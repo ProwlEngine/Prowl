@@ -553,18 +553,21 @@ public class EditorCamera
             consumed = true;
         }
 
-        // Right mouse = look + WASD (with cursor lock)
+        // Right mouse = look + WASD (with cursor lock). The press is recorded here rather than when the
+        // look starts, so a press released without moving is still recognised as a click.
         if (!_rightClickStartedHere && Input.GetMouseButtonDown(1))
-            _rightClickStartedHere = true;
-
-        if (_rightClickStartedHere && !_flying && Input.GetMouseButton(1) && _lastMousePos != mousePos)
         {
+            _rightClickStartedHere = true;
             _rightDownAt = Runtime.Time.UnscaledTotalTime;
             RightClickPointer = mousePos;
             _rightTravel = 0f;
             _rightMoved = false;
             _rightDownYaw = _yaw;
             _rightDownPitch = _pitch;
+        }
+
+        if (_rightClickStartedHere && !_flying && Input.GetMouseButton(1) && _lastMousePos != mousePos)
+        {
             _lockContext.PanelOrigin = panelOrigin;
             _lockContext.PanelSize = panelSize;
             _flying = true;
@@ -621,9 +624,13 @@ public class EditorCamera
         // button is no longer held; a lock left engaged would strand the cursor at the lock center.
         if (Input.GetMouseButtonUp(1) || (_flying && !Input.GetMouseButton(1)))
         {
-            _flying = false;
-            Input.UnlockCursor();
-            Input.PopLockContext();
+            // Only release the lock if this press actually took one; a press that never moved never did.
+            if (_flying)
+            {
+                _flying = false;
+                Input.UnlockCursor();
+                Input.PopLockContext();
+            }
 
             // A quick press that went nowhere was a click, not a look around, so the view goes back as it was
             if (!_rightMoved && _rightTravel < 4f && Runtime.Time.UnscaledTotalTime - _rightDownAt < 0.3)
