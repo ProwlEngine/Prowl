@@ -319,4 +319,149 @@ public class HierarchyTests : RuntimeTestBase
         // Parent is back on, but the child's own flag is still off.
         Assert.False(child.EnabledInHierarchy);
     }
+
+    private sealed class AddsSiblingOnEnable : Component
+    {
+        public override void OnEnable() => new GameObject("added").SetParent(GameObject.Parent);
+    }
+
+    [Fact]
+    public void EnablingAParent_WhoseChildAddsASiblingOnEnable_DoesNotThrow()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject("Parent");
+        GameObject child = CreateGameObject("Child");
+        child.AddComponent<AddsSiblingOnEnable>();
+        child.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        parent.Enabled = true;
+
+        Assert.Equal(2, parent.ChildCount);
+        Assert.True(parent.Children[1].EnabledInHierarchy);
+    }
+
+    private sealed class LeavesParentOnEnable : Component
+    {
+        public override void OnEnable()
+        {
+            if (GameObject.Parent.IsValid()) GameObject.SetParent(null!);
+        }
+    }
+
+    private sealed class CountsEnables : Component
+    {
+        public int Enables;
+        public override void OnEnable() => Enables++;
+    }
+
+    [Fact]
+    public void EnablingAParent_WhoseChildLeavesOnEnable_StillEnablesTheNextChild()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject("Parent");
+        GameObject leaving = CreateGameObject("Leaving");
+        leaving.AddComponent<LeavesParentOnEnable>();
+        leaving.SetParent(parent);
+        GameObject next = CreateGameObject("Next");
+        CountsEnables counter = next.AddComponent<CountsEnables>();
+        next.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        parent.Enabled = true;
+
+        Assert.False(leaving.Parent.IsValid());
+        Assert.True(next.EnabledInHierarchy);
+        Assert.Equal(1, counter.Enables);
+    }
+
+    private sealed class TakesAwayFirstSiblingAndLeavesOnEnable : Component
+    {
+        public override void OnEnable()
+        {
+            if (GameObject.Parent.IsNotValid()) return;
+            GameObject.Parent.Children[0].SetParent(null!);
+            GameObject.SetParent(null!);
+        }
+    }
+
+    [Fact]
+    public void EnablingAParent_WhoseChildTakesAwayAnEarlierSiblingAndLeaves_StillEnablesTheLastChild()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject("Parent");
+        CreateGameObject("First").SetParent(parent);
+        GameObject middle = CreateGameObject("Middle");
+        middle.AddComponent<TakesAwayFirstSiblingAndLeavesOnEnable>();
+        middle.SetParent(parent);
+        GameObject last = CreateGameObject("Last");
+        CountsEnables counter = last.AddComponent<CountsEnables>();
+        last.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        parent.Enabled = true;
+
+        Assert.True(last.EnabledInHierarchy);
+        Assert.Equal(1, counter.Enables);
+    }
+
+    private sealed class RemovesSiblingComponentsOnEnable : Component
+    {
+        public override void OnEnable()
+        {
+            if (GameObject.GetComponent<CountsEnables>() is { } counter) GameObject.RemoveComponent(counter);
+            if (GameObject.GetComponent<WindZone>() is { } zone) GameObject.RemoveComponent(zone);
+        }
+    }
+
+    [Fact]
+    public void EnablingAnObject_WhoseComponentRemovesASiblingOnEnable_DoesNotEnableRemovedSibling()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject("Holder");
+        go.AddComponent<RemovesSiblingComponentsOnEnable>();
+        CountsEnables counter = go.AddComponent<CountsEnables>();
+        WindZone zone = go.AddComponent<WindZone>();
+        go.Enabled = false;
+        scene.Add(go);
+
+        go.Enabled = true;
+
+        Assert.Equal(0, counter.Enables);
+        Assert.False(counter.EnabledInHierarchy);
+        Assert.DoesNotContain(zone, scene.WindZones);
+    }
+
+    private sealed class DisposesParentOnEnable : Component
+    {
+        public override void OnEnable()
+        {
+            if (GameObject.Parent is { } parent && parent.IsValid()) parent.Dispose();
+        }
+    }
+
+    [Fact]
+    public void EnablingAParent_WhoseChildDisposesParentOnEnable_DoesNotEnableDisposedSibling()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject("Parent");
+        GameObject first = CreateGameObject("First");
+        first.AddComponent<DisposesParentOnEnable>();
+        first.SetParent(parent);
+        GameObject second = CreateGameObject("Second");
+        CountsEnables counter = second.AddComponent<CountsEnables>();
+        second.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        parent.Enabled = true;
+
+        Assert.True(parent.IsDisposed);
+        Assert.True(second.IsDisposed);
+        Assert.False(second.EnabledInHierarchy);
+        Assert.Equal(0, counter.Enables);
+    }
 }

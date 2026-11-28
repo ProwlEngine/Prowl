@@ -59,18 +59,25 @@ public static class ObjectCopy
     /// <summary>
     /// Copies a GameObject tree onto an existing one. Objects the map pairs, then components and children of the
     /// same type in the same place, are filled in place so references to them stay valid. What the target has
-    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers.
+    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers. Whatever the
+    /// copy turns on or off then gets its enable or disable. The map's pairs must lie in the two trees, and children
+    /// the copy adds are left for the caller to put in the target's scene.
     /// </summary>
     public static void CopyTo(GameObject source, GameObject target, CopyMap? map = null)
+        => CopyTo(source, target, map ?? new CopyMap(), recompute: true);
+
+    /// <summary>The public <see cref="CopyTo(GameObject, GameObject, CopyMap?)"/>, skipping the final recompute when <paramref name="recompute"/> is false, for a caller that recomputes after changing the tree further so nothing turns on only to turn off again.</summary>
+    internal static void CopyTo(GameObject source, GameObject target, CopyMap map, bool recompute)
     {
-        map ??= new CopyMap();
         map.Fill(source, target);
         Pair(source, target, map, new HashSet<object>(map.Fills.Values, ReferenceEqualityComparer.Instance));
 
-        var identities = new List<(object Target, Guid Identifier)>();
+        // The data overwrites each filled component's enabled in hierarchy too, so it is put back to what the world
+        // has registered and the recompute runs the enable or disable for whatever the copy turned on or off
+        var kept = new List<(object Target, Guid Identifier, bool EnabledInHierarchy)>();
         foreach (object filled in map.Fills.Values)
-            if (filled is GameObject go) identities.Add((go, go.Identifier));
-            else if (filled is Component component) identities.Add((component, component.Identifier));
+            if (filled is GameObject go) kept.Add((go, go.Identifier, false));
+            else if (filled is Component component) kept.Add((component, component.Identifier, component._enabledInHierarchy));
 
         var links = new SharedLinks(Owned([source], map), map);
         var written = new SerializationContext { ExternalReferences = links };
@@ -81,12 +88,23 @@ public static class ObjectCopy
             if (written.objectToId.TryGetValue(from, out int id))
                 read.ReadInto(id, into);
 
-        Serializer.DeserializeInto(echo, target, read);
-        map.Ran(written, read);
-
-        foreach ((object? filled, Guid identifier) in identities)
-            if (filled is GameObject go) go.SetIdentifier(identifier);
-            else ((Component)filled).Identifier = identifier;
+        try
+        {
+            Serializer.DeserializeInto(echo, target, read);
+            map.Ran(written, read);
+        }
+        finally
+        {
+            foreach ((object filled, Guid identifier, bool enabledInHierarchy) in kept)
+                if (filled is GameObject go) go.SetIdentifier(identifier);
+                else
+                {
+                    var component = (Component)filled;
+                    component.Identifier = identifier;
+                    component._enabledInHierarchy = enabledInHierarchy;
+                }
+            if (recompute) target.RecomputeHierarchyState();
+        }
     }
 
     private static List<object> CloneRoots(List<object> roots, CopyMap map)

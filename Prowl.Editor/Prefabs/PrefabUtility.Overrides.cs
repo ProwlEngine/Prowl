@@ -136,6 +136,7 @@ public static partial class PrefabUtility
         return null;
     }
 
+    /// <summary>Writes one override value, leaving the enabled state it may change for the caller to recompute.</summary>
     private static void ApplyFieldValue(object target, string memberPath, EchoObject value, Scene? resolveIn)
     {
         string[] parts = memberPath.Split('.');
@@ -157,15 +158,12 @@ public static partial class PrefabUtility
         bool allowsNull = !member.MemberType.IsValueType || Nullable.GetUnderlyingType(member.MemberType) != null;
         if (deserialized == null && !allowsNull) return;
 
-        member.SetValue(parent, deserialized);
-
-        // Component enabled state is a serialized field, so an override writes it directly and skips
-        // the Enabled setter. Re-derive so dispatch registration matches what was just written.
-        if (parent is Component behaviour)
-            behaviour.HierarchyStateChanged();
+        if (parent is GameObject go && parts[^1] == nameof(GameObject.Enabled) && deserialized is bool enabled)
+            go.SetEnabledWithoutRecompute(enabled);
+        else member.SetValue(parent, deserialized);
     }
 
-    /// <summary>Write a set of overrides onto an instance tree.</summary>
+    /// <summary>Write a set of overrides onto an instance tree, leaving its enabled state for the caller to recompute once they all have landed.</summary>
     private static void ApplyPropertyOverridesToInstance(GameObject root, List<PropertyOverride> overrides)
     {
         // Collected rather than validated per member, so a component with several overridden members

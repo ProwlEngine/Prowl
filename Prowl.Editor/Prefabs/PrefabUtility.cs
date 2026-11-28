@@ -387,8 +387,15 @@ public static partial class PrefabUtility
 
         // Reverting brings the instance back into line with the prefab and drops what made it differ.
         // The objects themselves stay, so anything holding a reference to them still does.
-        ReconcileToSource(instanceRoot, source, instanceRoot.PrefabAssetId);
-        instanceRoot.PrefabOverrides.Clear();
+        try
+        {
+            ReconcileToSource(instanceRoot, source, instanceRoot.PrefabAssetId);
+            instanceRoot.PrefabOverrides.Clear();
+        }
+        finally
+        {
+            instanceRoot.RecomputeHierarchyState();
+        }
 
         Selection.Select(instanceRoot);
     }
@@ -470,6 +477,7 @@ public static partial class PrefabUtility
             if (target != null && !string.IsNullOrEmpty(fieldPath))
                 ApplyFieldValue(target, fieldPath, ov.Value, source.Scene);
         }
+        source.RecomputeHierarchyState();
 
         // Save back to the .prefab file
         StripInstanceDataForEditing(source, prefabGuid);
@@ -978,9 +986,12 @@ public static partial class PrefabUtility
         // component with different values, not a new one.
         Guid identity = component.Identifier;
         Guid sourceIdentity = component.SourceIdentifier;
+        bool registered = component._enabledInHierarchy;
         Serializer.DeserializeInto(defaults, component, InstanceValueContext());
         component.Identifier = identity;
         component.SourceIdentifier = sourceIdentity;
+        // The defaults overwrote enabled in hierarchy, so put back what the world has registered before recomputing it
+        component._enabledInHierarchy = registered;
         component.HierarchyStateChanged();
         component.OnValidate();
 
@@ -1415,12 +1426,21 @@ public static partial class PrefabUtility
         // this instance's structure has been brought back into line with its own source.
         List<GameObject> nested = CollectNestedInstances(root, prefabGuid);
 
-        ReconcileToSource(root, source, prefabGuid);
+        // Recomputed once the overrides are back, so what they turn off never turns on in between, and in a
+        // finally so a throw part way still leaves the world's registrations matching the instance
+        try
+        {
+            ReconcileToSource(root, source, prefabGuid);
 
-        ApplyPropertyOverridesToInstance(root, savedOverrides);
-        foreach (GameObject nestedRoot in nested)
-            if (nestedRoot.IsValid())
-                ApplyPropertyOverridesToInstance(nestedRoot, nestedRoot.PrefabOverrides);
+            ApplyPropertyOverridesToInstance(root, savedOverrides);
+            foreach (GameObject nestedRoot in nested)
+                if (nestedRoot.IsValid())
+                    ApplyPropertyOverridesToInstance(nestedRoot, nestedRoot.PrefabOverrides);
+        }
+        finally
+        {
+            root.RecomputeHierarchyState();
+        }
 
         RaiseInstanceUpdated(root);
     }
@@ -1461,7 +1481,8 @@ public static partial class PrefabUtility
     }
 
     /// <summary>
-    /// Make an instance match the prefab it came from, in place.
+    /// Make an instance match the prefab it came from, in place, leaving its enabled state for the
+    /// caller to recompute once placement, adoption and any overrides are settled.
     /// <para/>
     /// Objects are paired by source identifier first, so the copy lands on the instance's own objects
     /// and every reference to them stays valid. Anything the instance added, which has no source
@@ -1476,11 +1497,10 @@ public static partial class PrefabUtility
         PairToSource(instance, source, boundaryPrefabId, map, placement, isInstanceRoot: true);
         DropWhatTheSourceNoLongerHas(instance, source, boundaryPrefabId);
 
-        ObjectCopy.CopyTo(source, instance, map);
+        ObjectCopy.CopyTo(source, instance, map, recompute: false);
 
         foreach (PlacementState state in placement)
             state.Restore();
-
 
         AdoptCopiedObjects(instance, source, boundaryPrefabId, map);
     }

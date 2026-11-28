@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -1406,26 +1407,63 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="state">The new enabled state.</param>
     private void SetEnabled(bool state)
     {
-        MainThreadContext.AssertOwner(this, nameof(Enabled));
-        _enabled = state;
+        SetEnabledWithoutRecompute(state);
         HierarchyStateChanged();
     }
 
     /// <summary>
-    /// Updates the hierarchy state of the GameObject and its children.
+    /// Updates the hierarchy state of the GameObject, its components and its children.
     /// </summary>
     private void HierarchyStateChanged()
     {
+        if (IsDisposed) return;
+
         bool newState = _enabled && IsParentEnabled();
-        if (_enabledInHierarchy != newState)
+        // A component can be stale on an unchanged object too, as when a copy toggles it
+        if (_enabledInHierarchy != newState || HasStaleComponent(newState))
         {
             _enabledInHierarchy = newState;
             foreach (Component component in GetComponents<Component>())
-                component.HierarchyStateChanged();
+            {
+                if (IsDisposed) return;
+                if (component.IsValid() && _components.Contains(component)) component.HierarchyStateChanged();
+            }
         }
 
-        foreach (GameObject child in Children)
-            child.HierarchyStateChanged();
+        // Over a pooled snapshot, since an OnEnable this fires can change the child list; a child taken away is
+        // skipped and one added already took its state from SetParent
+        int count = Children.Count;
+        if (count == 0) return;
+        GameObject[] children = ArrayPool<GameObject>.Shared.Rent(count);
+        try
+        {
+            Children.CopyTo(children);
+            for (int i = 0; i < count; i++)
+            {
+                if (IsDisposed) break;
+                if (children[i].IsValid() && ReferenceEquals(children[i]._parent, this))
+                    children[i].HierarchyStateChanged();
+            }
+        }
+        finally
+        {
+            ArrayPool<GameObject>.Shared.Return(children, clearArray: true);
+        }
+    }
+
+    /// <summary>Writes Enabled without recomputing the hierarchy state, so the caller must recompute afterward.</summary>
+    internal void SetEnabledWithoutRecompute(bool enabled)
+    {
+        MainThreadContext.AssertOwner(this, nameof(Enabled));
+        _enabled = enabled;
+    }
+
+    // Checked over the live list first, so an unchanged object skips the snapshot GetComponents allocates
+    private bool HasStaleComponent(bool enabledInHierarchy)
+    {
+        foreach (Component component in _components)
+            if (component._enabledInHierarchy != (component._enabled && enabledInHierarchy)) return true;
+        return false;
     }
 
     /// <summary>
@@ -1572,7 +1610,9 @@ public partial class GameObject : EngineObject, ISerializable
         _identifier = PreservingIdentifiers && LoadedIdentifier != Guid.Empty ? storedId : Guid.NewGuid();
         _static = value["Static"]?.ByteValue == 1;
         _enabled = value["Enabled"]?.ByteValue == 1;
-        _enabledInHierarchy = value["EnabledInHierarchy"]?.ByteValue == 1;
+        // A live object keeps the state its world has registered, so whoever fills it in place recomputes from that
+        bool inScene = Scene.IsValid();
+        if (!inScene) _enabledInHierarchy = value["EnabledInHierarchy"]?.ByteValue == 1;
         TagIndex = value["TagIndex"]?.IntValue ?? 0;
         LayerIndex = value["LayerIndex"]?.IntValue ?? 0;
         HideFlags = (HideFlags)(value["HideFlags"]?.IntValue ?? 0);
@@ -1654,11 +1694,13 @@ public partial class GameObject : EngineObject, ISerializable
             if (component.IsValid() && existing.Add(component!)) AddLoadedComponent(component!);
         }
 
-        bool inScene = Scene.IsValid();
         for (int i = firstNewComponent; i < _components.Count; i++)
         {
             _components[i].AttachToGameObject(this);
-            if (inScene) NotifyComponentAddedToScene(_components[i]);
+            if (!inScene) continue;
+            // Joins disabled, since this object's own state is not settled yet, and the recompute enables it
+            _components[i]._enabledInHierarchy = false;
+            NotifyComponentAddedToScene(_components[i]);
         }
 
         // Children are deserialized AFTER components so the visit order matches serialization
@@ -1723,7 +1765,8 @@ public partial class GameObject : EngineObject, ISerializable
     /// <summary>
     /// Attaches a bare component of the given type, for a copy to fill. Unlike <see cref="AddComponent(Type)"/> this
     /// does not pull in required components, since the object being copied already has whatever it needs. Null when
-    /// the type's constructor throws, so one bad component is skipped rather than abandoning the whole copy.
+    /// the type's constructor throws, so one bad component is skipped rather than abandoning the whole copy. It joins
+    /// the scene disabled, and the next recompute enables it once it holds its values.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers",
         Justification = "Component types keep their parameterless constructor by contract.")]
@@ -1733,6 +1776,7 @@ public partial class GameObject : EngineObject, ISerializable
             return null;
 
         component.AttachToGameObject(this);
+        component._enabledInHierarchy = false;
         AddLoadedComponent(component);
         NotifyComponentAddedToScene(component);
         return component;
