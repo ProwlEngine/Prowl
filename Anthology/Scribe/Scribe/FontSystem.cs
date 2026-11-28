@@ -448,14 +448,20 @@ public class FontSystem
         newWidth = Math.Max(newWidth, atlasWidth + requiredWidth);
         newHeight = Math.Max(newHeight, atlasHeight + requiredHeight);
 
-        // Respect max size
+        // Full at the largest size: start over at this size, and the glyphs still in use are packed again as they are drawn
         if (newWidth > MaxAtlasSize || newHeight > MaxAtlasSize)
-            return false;
+        {
+            if (glyphCache.Count == 0)
+                return false;
+            newWidth = atlasWidth;
+            newHeight = atlasHeight;
+        }
 
-        // Create new atlas
+        object oldTexture = atlasTexture;
         atlasWidth = newWidth;
         atlasHeight = newHeight;
         atlasTexture = renderer.CreateTexture(atlasWidth, atlasHeight);
+        renderer.DestroyTexture(oldTexture);
 
         // Clear bin packer and glyph cache
         binPacker.Clear(atlasWidth, atlasHeight);

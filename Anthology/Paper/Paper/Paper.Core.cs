@@ -101,6 +101,16 @@ public partial class Paper
 
     /// <summary> Initializes a new Paper with a renderer, viewport dimensions, and font atlas settings for text rendering. </summary>
     public Paper(ICanvasRenderer renderer, float width, float height, FontAtlasSettings fontAtlas)
+        : this(renderer, width, height, new Canvas(renderer, fontAtlas)) { }
+
+    /// <summary>
+    /// Initializes a Paper that shares another canvas's text renderer and glyph atlas, for many Papers
+    /// drawing at once. The Paper that created the atlas has to outlive this one.
+    /// </summary>
+    public Paper(ICanvasRenderer renderer, float width, float height, TextRenderer sharedText)
+        : this(renderer, width, height, new Canvas(renderer, sharedText)) { }
+
+    private Paper(ICanvasRenderer renderer, float width, float height, Canvas canvas)
     {
         _width = width;
         _height = height;
@@ -119,8 +129,7 @@ public partial class Paper
         // Push the root element onto the stack
         _elementStack.Push(_rootElementHandle);
 
-        // Create canvas
-        _canvas = new Canvas(renderer, fontAtlas);
+        _canvas = canvas;
 
         _devTools = new PaperDevTools(this);
     }

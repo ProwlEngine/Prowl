@@ -103,12 +103,13 @@ Shader "Hidden/Paper/Canvas"
                 return clamp(smoothEdges.x, 0.0, 1.0) * clamp(smoothEdges.y, 0.0, 1.0);
             }
 
-            // The screen space span of one distance unit of the single channel SDF font atlas
+            // The screen space span of one distance unit of the single channel SDF font atlas, the smaller
+            // axis so text seen at an angle and stretched quads like underlines keep a soft edge
             float sdfScreenPxRange(vec2 uv)
             {
                 vec2 unitRange = vec2(sdfPxRange) * atlasTexelSize;
-                vec2 screenTexSize = vec2(1.0) / fwidth(uv);
-                return max(0.5 * dot(unitRange, screenTexSize), 1.0);
+                vec2 range = unitRange / fwidth(uv);
+                return max(min(range.x, range.y), 1.0);
             }
 
             float sampleCoverage(vec2 uv)

@@ -110,6 +110,11 @@ public sealed class PaperRenderer : ICanvasRenderer
         tex.SetData(new Memory<byte>(data), bounds.Min.X, bounds.Min.Y, (uint)bounds.Size.X, (uint)bounds.Size.Y);
     }
 
+    public void DestroyTexture(object texture)
+    {
+        if (texture is Texture2D tex && tex.IsValid()) tex.Dispose();
+    }
+
     private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
     // One draw call's values, worked out on the main thread so the render thread reads nothing of Paper's

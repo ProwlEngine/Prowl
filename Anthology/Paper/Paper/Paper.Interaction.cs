@@ -310,7 +310,7 @@ public partial class Paper
         _theHoveredElementId = 0;
 
         // Find the topmost element under the pointer
-        ElementHandle topmostInteractable = FindTopmostInteractableElement(ref _rootElementHandle);
+        ElementHandle topmostInteractable = _pointerPresent ? FindTopmostInteractableElement(ref _rootElementHandle, PointerPos) : default;
 
         if (topmostInteractable.IsValid)
         {
@@ -387,7 +387,7 @@ public partial class Paper
     /// from highest layer to lowest (last-added wins ties so DFS-front of the same layer
     /// hits first), then falls back to the Base tree.
     /// </summary>
-    private ElementHandle FindTopmostInteractableElement(ref ElementHandle handle)
+    private ElementHandle FindTopmostInteractableElement(ref ElementHandle handle, Float2 point)
     {
         // Find the highest layer present, hit-test that tier, then step down. O(N*L)
         // in the worst case where N = layered count and L = distinct layers, but both
@@ -407,7 +407,7 @@ public partial class Paper
                 ElementHandle layered = _layeredElements[i];
                 if (layered.Data.Layer != currentLayer) continue;
 
-                ElementHandle found = HitTestElementTree(ref layered);
+                ElementHandle found = HitTestElementTree(ref layered, point);
                 if (found.IsValid) return found;
             }
 
@@ -423,14 +423,53 @@ public partial class Paper
         }
 
         // Finally, Base layer tree walk (skipping anything that landed in _layeredElements).
-        return HitTestBaseLayer(ref handle);
+        return HitTestBaseLayer(ref handle, point);
+    }
+
+    /// <summary>
+    /// Whether a canvas point lands on something drawn or interactive in the last laid out frame. A bare
+    /// layout container over nothing does not count, so a host can let a ray pass through the empty parts
+    /// of a canvas placed in a 3D scene. Valid between <see cref="EndFrame"/> and the next <see cref="BeginFrame"/>.
+    /// Does not touch the pointer or hover.
+    /// </summary>
+    public bool HitsElement(Float2 point)
+    {
+        ElementHandle current = FindTopmostInteractableElement(ref _rootElementHandle, point);
+        while (current.IsValid && current.Index != _rootElementHandle.Index)
+        {
+            ref ElementData data = ref current.Data;
+            Float2 local = data._isIdentityWorldTransform ? point : data._worldInverse.TransformPoint(point);
+            if (IsSolid(data) && IsPointOverElementData(data, local.X, local.Y))
+                return true;
+            current = current.GetParentHandle();
+        }
+        return false;
+    }
+
+    // Draws something of its own or reacts to the pointer
+    private static bool IsSolid(in ElementData data)
+    {
+        if (data.OnClick != null || data.OnPress != null || data.OnRelease != null || data.OnDoubleClick != null ||
+            data.OnRightClick != null || data.OnHeld != null || data.OnDragStart != null || data.OnDragging != null ||
+            data.OnDragEnd != null || data.OnScroll != null || data.OnHover != null || data.OnEnter != null ||
+            data.OnLeave != null)
+            return true;
+
+        if (!string.IsNullOrEmpty(data.Paragraph) || data._renderCommands is { Count: > 0 } || data._foregroundRenderCommands is { Count: > 0 })
+            return true;
+
+        ElementStyle style = data._elementStyle;
+        return style.GetBackgroundColor().A > 0
+            || style.GetBackgroundGradient().Type != GradientType.None
+            || style.GetBackdropBlur() > 0f
+            || (style.GetBorderWidth() > 0f && style.GetBorderColor().A > 0);
     }
 
     /// <summary>
     /// Hit tests an element and its children as an independent tree (no parent clipping).
     /// Used for Topmost/Overlay elements.
     /// </summary>
-    private ElementHandle HitTestElementTree(ref ElementHandle handle, bool isRoot = true)
+    private ElementHandle HitTestElementTree(ref ElementHandle handle, Float2 point, bool isRoot = true)
     {
         if (!handle.IsValid) return default;
         ref ElementData data = ref handle.Data;
@@ -443,8 +482,8 @@ public partial class Paper
         // Resolved once for the frame. Where nothing in the ancestry transforms anything, which
         // is the usual case, the pointer is already in the element's own space.
         Float2 local = data._isIdentityWorldTransform
-            ? PointerPos
-            : data._worldInverse.TransformPoint(PointerPos);
+            ? point
+            : data._worldInverse.TransformPoint(point);
         bool isPointerOver = IsPointOverElementData(data, local.X, local.Y);
 
         // The layered root itself is not clipped by its original parent,
@@ -455,7 +494,7 @@ public partial class Paper
         {
             if (data._isolateLayers)
             {
-                ElementHandle found = HitTestIsolatedChildren(handle);
+                ElementHandle found = HitTestIsolatedChildren(handle, point);
                 if (found.IsValid) return found;
             }
             else
@@ -464,7 +503,7 @@ public partial class Paper
                 for (int i = childIndices.Count - 1; i >= 0; i--)
                 {
                     var childHandle = new ElementHandle(handle.Owner, childIndices[i]);
-                    ElementHandle found = HitTestElementTree(ref childHandle, false);
+                    ElementHandle found = HitTestElementTree(ref childHandle, point, false);
                     if (found.IsValid) return found;
                 }
             }
@@ -482,7 +521,7 @@ public partial class Paper
     /// Hit tests the children of an element that isolates its layers: its own raised layers first,
     /// highest down, then its base tree. The same rules as the whole screen, scoped to one element.
     /// </summary>
-    private ElementHandle HitTestIsolatedChildren(ElementHandle isolating)
+    private ElementHandle HitTestIsolatedChildren(ElementHandle isolating, Float2 point)
     {
         List<ElementHandle> layered = _isolatedLayerPool.Count > 0 ? _isolatedLayerPool.Pop() : [];
         layered.Clear();
@@ -502,7 +541,7 @@ public partial class Paper
             {
                 ElementHandle candidate = layered[i];
                 if (candidate.Data.Layer == currentLayer)
-                    result = HitTestElementTree(ref candidate);
+                    result = HitTestElementTree(ref candidate, point);
             }
         }
 
@@ -512,7 +551,7 @@ public partial class Paper
             for (int i = childIndices.Count - 1; i >= 0 && !result.IsValid; i--)
             {
                 var childHandle = new ElementHandle(this, childIndices[i]);
-                result = HitTestBaseLayer(ref childHandle);
+                result = HitTestBaseLayer(ref childHandle, point);
             }
         }
 
@@ -537,7 +576,7 @@ public partial class Paper
     /// <summary>
     /// Hit tests the Base layer tree, skipping elements on other layers.
     /// </summary>
-    private ElementHandle HitTestBaseLayer(ref ElementHandle handle)
+    private ElementHandle HitTestBaseLayer(ref ElementHandle handle, Float2 point)
     {
         if (!handle.IsValid) return default;
         ref ElementData data = ref handle.Data;
@@ -551,8 +590,8 @@ public partial class Paper
         // Resolved once for the frame. Where nothing in the ancestry transforms anything, which
         // is the usual case, the pointer is already in the element's own space.
         Float2 local = data._isIdentityWorldTransform
-            ? PointerPos
-            : data._worldInverse.TransformPoint(PointerPos);
+            ? point
+            : data._worldInverse.TransformPoint(point);
         bool isPointerOver = IsPointOverElementData(data, local.X, local.Y);
 
         bool shouldCheckChildren = data._scissorEnabled == false || isPointerOver;
@@ -560,7 +599,7 @@ public partial class Paper
         List<int> childIndices = data.ChildIndices;
         if (shouldCheckChildren && data._isolateLayers)
         {
-            ElementHandle found = HitTestIsolatedChildren(handle);
+            ElementHandle found = HitTestIsolatedChildren(handle, point);
             if (found.IsValid) return found;
         }
         else if (shouldCheckChildren && childIndices.Count > 0)
@@ -568,7 +607,7 @@ public partial class Paper
             for (int i = childIndices.Count - 1; i >= 0; i--)
             {
                 var childHandle = new ElementHandle(handle.Owner, childIndices[i]);
-                ElementHandle found = HitTestBaseLayer(ref childHandle);
+                ElementHandle found = HitTestBaseLayer(ref childHandle, point);
                 if (found.IsValid) return found;
             }
         }
@@ -971,8 +1010,8 @@ public partial class Paper
 
                     // Total movement since the initial click; TotalDelta always measures from there.
                     Float2 totalDelta = currentPos - startPos;
-                    bool dragExceedsThreshold = Math.Abs(totalDelta.X) > SystemInformation.DragThreshold.X ||
-                        Math.Abs(totalDelta.Y) > SystemInformation.DragThreshold.X;
+                    Float2 threshold = DragThreshold;
+                    bool dragExceedsThreshold = Math.Abs(totalDelta.X) > threshold.X || Math.Abs(totalDelta.Y) > threshold.Y;
 
                     // Only start dragging if we've moved beyond the threshold
                     if (!wasDragging && dragExceedsThreshold)

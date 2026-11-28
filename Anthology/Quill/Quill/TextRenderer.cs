@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 
 using Prowl.Scribe;
 using Prowl.Vector;
@@ -48,13 +49,17 @@ public class FontAtlasSettings
 }
 
 /// <summary>
-/// Handles text rendering by integrating with the Scribe font system.
+/// Handles text rendering by integrating with the Scribe font system. Several canvases can share one
+/// so they share one glyph atlas. The atlas lives through the renderer of the canvas that created it,
+/// and glyph quads go to whichever canvas most recently began a frame or drew text.
 /// </summary>
 public class TextRenderer : IFontRenderer
 {
-    private readonly Canvas _canvas;
+    private readonly Canvas _owner;
+    internal Canvas _canvas;
 
     private FontSystem _fontSystem;
+    private readonly List<object> _retiredTextures = [];
 
     /// <summary>
     /// Gets the underlying font system for advanced text operations.
@@ -63,6 +68,7 @@ public class TextRenderer : IFontRenderer
 
     internal TextRenderer(Canvas canvas, FontAtlasSettings settings)
     {
+        _owner = canvas;
         _canvas = canvas;
 
         _fontSystem = new FontSystem(this, settings.AtlasSize, settings.AtlasSize, true)
@@ -79,7 +85,7 @@ public class TextRenderer : IFontRenderer
     /// <summary>
     /// Creates a new texture with the specified dimensions.
     /// </summary>
-    public object CreateTexture(int width, int height) => _canvas._renderer.CreateTexture((uint)width, (uint)height);
+    public object CreateTexture(int width, int height) => _owner._renderer.CreateTexture((uint)width, (uint)height);
 
     /// <summary>
     /// Updates texture data in the specified region. Scribe now produces multi-channel signed
@@ -87,7 +93,18 @@ public class TextRenderer : IFontRenderer
     /// </summary>
     public void UpdateTextureRegion(object texture, AtlasRect bounds, byte[] data)
     {
-        _canvas._renderer.SetTextureData(texture, new IntRect(bounds.X, bounds.Y, bounds.X + bounds.Width, bounds.Y + bounds.Height), data);
+        _owner._renderer.SetTextureData(texture, new IntRect(bounds.X, bounds.Y, bounds.X + bounds.Width, bounds.Y + bounds.Height), data);
+    }
+
+    /// <summary>Held until the canvas drawing this frame has rendered, since its earlier draw calls may still sample it.</summary>
+    public void DestroyTexture(object texture) => _retiredTextures.Add(texture);
+
+    internal void ReleaseRetiredTextures()
+    {
+        if (_retiredTextures.Count == 0) return;
+        foreach (object texture in _retiredTextures)
+            _owner._renderer.DestroyTexture(texture);
+        _retiredTextures.Clear();
     }
 
     /// <summary>

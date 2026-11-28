@@ -658,6 +658,21 @@ public partial class Canvas
     }
 
     /// <summary>
+    /// Creates a canvas that shares another canvas's text renderer, and with it the glyph atlas, so text
+    /// is rasterized once for every canvas. The atlas texture is created through the original canvas's
+    /// renderer, so that canvas has to outlive this one.
+    /// </summary>
+    public Canvas(ICanvasRenderer renderer, TextRenderer sharedText)
+    {
+        _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer), "Renderer cannot be null.");
+        _scribeRenderer = sharedText ?? throw new ArgumentNullException(nameof(sharedText));
+
+        _currentFontAtlas = _scribeRenderer.FontEngine.Texture;
+        UpdatePixelCalculations();
+        Clear();
+    }
+
+    /// <summary>
     /// Begins a new frame.
     /// </summary>
     /// <remarks>
@@ -675,6 +690,9 @@ public partial class Canvas
         _framebufferScale = framebufferScale;
         _width = width;
         _height = height;
+
+        _scribeRenderer._canvas = this;
+        _currentFontAtlas = _scribeRenderer.FontEngine.Texture;
 
         UpdatePixelCalculations();
         Clear();
@@ -1465,6 +1483,7 @@ public partial class Canvas
     public void Render()
     {
         _renderer.RenderCalls(this, _drawCalls);
+        _scribeRenderer.ReleaseRetiredTextures();
     }
 
     #endregion
@@ -3016,6 +3035,7 @@ public partial class Canvas
             position.Y -= (textSize.Y / _framebufferScale) * origin.Value.Y;
         }
         Float2 pixelPosition = position * _framebufferScale;
+        _scribeRenderer._canvas = this;
         _scribeRenderer.FontEngine.DrawText(text, pixelPosition, new FontColor(color.R, color.G, color.B, color.A), scaled);
     }
 
@@ -3040,6 +3060,7 @@ public partial class Canvas
             position.Y -= (layoutSize.Y / _framebufferScale) * origin.Value.Y;
         }
         Float2 pixelPosition = position * _framebufferScale;
+        _scribeRenderer._canvas = this;
         _scribeRenderer.FontEngine.DrawLayout(layout, pixelPosition, new FontColor(color.R, color.G, color.B, color.A));
     }
 

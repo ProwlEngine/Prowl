@@ -28,4 +28,10 @@ public interface IFontRenderer
     object CreateTexture(int width, int height);
     void UpdateTextureRegion(object texture, AtlasRect bounds, byte[] data);
     void DrawQuads(object texture, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<int> indices);
+
+    /// <summary>
+    /// The atlas replaced this texture with a new one. Quads already drawn this frame may still sample it,
+    /// so a renderer that frees textures should wait until those draws are done.
+    /// </summary>
+    void DestroyTexture(object texture) { }
 }
