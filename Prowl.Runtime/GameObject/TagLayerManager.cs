@@ -135,12 +135,20 @@ public static class TagLayerManager
     /// </summary>
     public static int SortingOrderOf(int layerId, int order)
     {
+        int clamped = Math.Clamp(order, short.MinValue, short.MaxValue);
+        if (layerId == SortingLayer.DefaultId) return clamped;
         int index = SortingLayerIndex(layerId);
         int rank = index < 0 ? 0 : index - SortingLayerIndex(SortingLayer.DefaultId);
-        return rank * 65536 + Math.Clamp(order, short.MinValue, short.MaxValue);
+        return rank * 65536 + clamped;
     }
 
-    private static int SortingLayerIndex(int id) => s_sortingLayers.FindIndex(l => l.Id == id);
+    private static int SortingLayerIndex(int id)
+    {
+        for (int i = 0; i < s_sortingLayers.Count; i++)
+            if (s_sortingLayers[i].Id == id)
+                return i;
+        return -1;
+    }
 
     private static List<SortingLayerInfo> DefaultSortingLayers() => [new SortingLayerInfo { Id = SortingLayer.DefaultId, Name = "Default" }];
 
