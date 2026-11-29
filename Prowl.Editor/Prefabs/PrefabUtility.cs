@@ -986,12 +986,9 @@ public static partial class PrefabUtility
         // component with different values, not a new one.
         Guid identity = component.Identifier;
         Guid sourceIdentity = component.SourceIdentifier;
-        bool registered = component._enabledInHierarchy;
         Serializer.DeserializeInto(defaults, component, InstanceValueContext());
         component.Identifier = identity;
         component.SourceIdentifier = sourceIdentity;
-        // The defaults overwrote enabled in hierarchy, so put back what the world has registered before recomputing it
-        component._enabledInHierarchy = registered;
         component.HierarchyStateChanged();
         component.OnValidate();
 
@@ -1963,7 +1960,6 @@ public static partial class PrefabUtility
     private static readonly HashSet<string> s_skipFields =
     [
         "_identifier",          // regenerated per load; never per-instance state
-        "_enabledInHierarchy",  // derived from _enabled and the parent chain
         "_go",                  // back-reference to the owning GameObject
         "_hasStarted", "_hasBeenEnabled", "_executeAlwaysCached", // runtime lifecycle bookkeeping
         "HideFlags",            // editor presentation, not content

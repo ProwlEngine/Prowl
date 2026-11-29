@@ -72,12 +72,10 @@ public static class ObjectCopy
         map.Fill(source, target);
         Pair(source, target, map, new HashSet<object>(map.Fills.Values, ReferenceEqualityComparer.Instance));
 
-        // The data overwrites each filled component's enabled in hierarchy too, so it is put back to what the world
-        // has registered and the recompute runs the enable or disable for whatever the copy turned on or off
-        var kept = new List<(object Target, Guid Identifier, bool EnabledInHierarchy)>();
+        var identities = new List<(object Target, Guid Identifier)>();
         foreach (object filled in map.Fills.Values)
-            if (filled is GameObject go) kept.Add((go, go.Identifier, false));
-            else if (filled is Component component) kept.Add((component, component.Identifier, component._enabledInHierarchy));
+            if (filled is GameObject go) identities.Add((go, go.Identifier));
+            else if (filled is Component component) identities.Add((component, component.Identifier));
 
         var links = new SharedLinks(Owned([source], map), map);
         var written = new SerializationContext { ExternalReferences = links };
@@ -95,14 +93,9 @@ public static class ObjectCopy
         }
         finally
         {
-            foreach ((object filled, Guid identifier, bool enabledInHierarchy) in kept)
+            foreach ((object filled, Guid identifier) in identities)
                 if (filled is GameObject go) go.SetIdentifier(identifier);
-                else
-                {
-                    var component = (Component)filled;
-                    component.Identifier = identifier;
-                    component._enabledInHierarchy = enabledInHierarchy;
-                }
+                else ((Component)filled).Identifier = identifier;
             if (recompute) target.RecomputeHierarchyState();
         }
     }

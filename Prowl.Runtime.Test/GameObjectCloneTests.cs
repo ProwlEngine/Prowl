@@ -597,6 +597,29 @@ public class GameObjectCloneTests : RuntimeTestBase
         Assert.DoesNotContain(zone, scene.WindZones);
     }
 
+    [Fact]
+    public void ComponentSerialization_OmitsEnabledInHierarchy_AndPreservesDetachedAndLegacyDeserialize()
+    {
+        var detached = new Toggles { Enabled = false };
+        Echo.EchoObject echo = Echo.Serializer.Serialize(detached);
+        Assert.False(echo.TryGet("_enabledInHierarchy", out _));
+
+        Toggles cloned = ObjectCopy.Clone(detached);
+        Assert.False(cloned.Enabled);
+        Assert.False(cloned.EnabledInHierarchy);
+
+        // Legacy data carrying _enabledInHierarchy must not clobber a live disabled component
+        Scene scene = CreateScene(enable: true);
+        GameObject go = BuildToggled("go", false, out Toggles live, out _);
+        scene.Add(go);
+        echo["_enabled"] = new Echo.EchoObject(true);
+        echo["_enabledInHierarchy"] = new Echo.EchoObject(true);
+        Echo.Serializer.DeserializeInto(echo, live);
+
+        Assert.True(live.Enabled);
+        Assert.False(live.EnabledInHierarchy);
+    }
+
     #endregion
 
     #region Many roots
