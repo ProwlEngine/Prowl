@@ -972,7 +972,7 @@ public class SceneManagementTests : RuntimeTestBase
     }
 
     [Fact]
-    public void Active_FlowsThroughAwait_AndScopesNest()
+    public async Task Active_FlowsThroughAwait_AndScopesNest()
     {
         Scene a = CreateScene(enable: true);
         Scene b = CreateScene(enable: true);
@@ -982,7 +982,7 @@ public class SceneManagementTests : RuntimeTestBase
         {
             using (b.Enter())
             {
-                afterAwait = AfterYield().GetAwaiter().GetResult();
+                afterAwait = await AfterYield();
                 Assert.Same(b, Scene.Active);
             }
             Assert.Same(a, Scene.Active);
