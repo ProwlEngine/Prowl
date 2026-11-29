@@ -29,6 +29,12 @@ public enum DefaultShader
     DefaultUI,
     DefaultText,
     DefaultTextMesh,
+
+    /// <summary>Paper canvases placed in the scene, depth tested.</summary>
+    PaperSurface,
+
+    /// <summary>Paper canvases placed in the scene, drawn over whatever is in front.</summary>
+    PaperSurfaceOnTop,
 }
 
 /// <summary>
