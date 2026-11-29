@@ -174,4 +174,26 @@ public sealed class SortingLayerTests : RuntimeTestBase
         Assert.Equal(new SortGroupLevel(TagLayerManager.SortingOrderOf(Background, 5), (uint)canvas.InstanceID, new Double3(0, 1, 0)), chain[1]);
         Assert.Same(chain, canvas.SortChain(new Double3(0, 1, 0)));
     }
+
+    [Fact]
+    public void SortingOrderOf_AllocatesNothing()
+    {
+        // Warm up JIT before measuring
+        int warm = TagLayerManager.SortingOrderOf(SortingLayer.DefaultId, 5)
+            + TagLayerManager.SortingOrderOf(Foreground, -3);
+        Assert.NotEqual(0, warm);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int sum = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            sum += TagLayerManager.SortingOrderOf(SortingLayer.DefaultId, i);
+            sum += TagLayerManager.SortingOrderOf(Foreground, i);
+            sum += TagLayerManager.SortingOrderOf(99, i);
+        }
+        long after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.NotEqual(0, sum);
+        Assert.Equal(0, after - before);
+    }
 }
