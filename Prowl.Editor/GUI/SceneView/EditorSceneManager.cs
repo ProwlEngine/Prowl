@@ -110,15 +110,20 @@ public static class EditorSceneManager
 
     /// <summary>
     /// Captures the edit world, sends it dormant, restarts the session, and builds the play copy in the new session, so
-    /// work the copy starts as it fills belongs to play. A failed build wakes the edit world again and rethrows.
+    /// work the copy starts as it fills belongs to play. The edit world sleeps in edit mode and the copy fills in play
+    /// mode, as a player's first scene loads with <see cref="Application.IsPlaying"/> already set, so OnAddedToScene sees
+    /// the game running. A failed build leaves play mode, wakes the edit world again and rethrows.
     /// </summary>
     internal static Scene PreparePlayWorld()
     {
         List<(SceneSection Section, EchoObject Tree)> captured = CaptureEditSections();
         SleepEditWorld();
+        bool wasPlaying = Application.IsPlaying;
+        Application.IsPlaying = true;
         try { return BuildPlayWorld(captured); }
         catch
         {
+            Application.IsPlaying = wasPlaying;
             EditWorld.Activate();
             throw;
         }
