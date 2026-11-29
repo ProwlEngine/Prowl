@@ -22,11 +22,11 @@ public sealed class DesktopPlayer : Game, IDisposable
 
     public override void InitializeWindow(string title, int width, int height)
     {
-        Silk.NET.Windowing.WindowState startState = _manifest.Fullscreen
-            ? Silk.NET.Windowing.WindowState.Fullscreen
+        WindowState startState = _manifest.Fullscreen
+            ? WindowState.Fullscreen
             : _manifest.WindowMaximized
-                ? Silk.NET.Windowing.WindowState.Maximized
-                : Silk.NET.Windowing.WindowState.Normal;
+                ? WindowState.Maximized
+                : WindowState.Normal;
 
         Window.InitWindow(title, width, height, startState);
     }

@@ -9,10 +9,9 @@ using Prowl.Graphite;
 using Prowl.Graphite.Rendering;
 using Prowl.Graphite.ShaderDef;
 using Prowl.Graphite.ShaderDef.Compiler;
+using Prowl.Runtime.Windowing;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
-
-using Silk.NET.Windowing;
 
 using GShader = Prowl.Graphite.Rendering.Shader;
 using GTexture = Prowl.Graphite.Texture;
@@ -247,10 +246,10 @@ public static class Graphics
     }
 
     /// <summary>Opens the device on the window's Vulkan surface and starts the renderer.</summary>
-    internal static void Initialize(IWindow window, VSyncMode vsync)
+    internal static void Initialize(IPlatformWindow window, VSyncMode vsync)
     {
-        if (window.VkSurface == null)
-            throw new InvalidOperationException("The window has no Vulkan surface.");
+        if (!window.IsInitialized)
+            throw new InvalidOperationException("The window is not initialized.");
 
         GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2 };
 #if DEBUG

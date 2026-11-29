@@ -9,7 +9,6 @@ using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
 
 namespace Prowl.Runtime.GUI;
 
@@ -79,7 +78,7 @@ public static class PaperInputBridge
     /// </summary>
     private static Float2 ApplyPointerWrap(Paper paper, Float2 pointerPos)
     {
-        Vector2D<int> size = Window.Size;
+        Int2 size = Window.Size;
         if (!paper.TryWrapPointer(pointerPos, size.X, size.Y, out Float2 wrapped))
             return pointerPos;
 

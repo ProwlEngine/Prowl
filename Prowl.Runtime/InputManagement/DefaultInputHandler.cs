@@ -7,26 +7,21 @@ using System.Linq;
 
 using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
+using Prowl.Runtime.Windowing;
 using Prowl.Vector;
-
-using Silk.NET.GLFW;
-using Silk.NET.Input;
 
 namespace Prowl.Runtime;
 
 public sealed class DefaultInputHandler : IInputHandler, IDisposable
 {
-    public IInputContext Context { get; internal set; }
-
-    public IReadOnlyList<IKeyboard> Keyboards => Context.Keyboards;
-    public IReadOnlyList<IMouse> Mice => Context.Mice;
+    /// <summary>The platform window's keyboard, mouse and gamepads.</summary>
+    public IPlatformInput Context { get; internal set; }
 
     // Enum.GetValues builds a new array on every call, and these are walked every frame.
     // Distinct drops aliases like D0, which would otherwise update the same key twice a frame and hide its press.
     private static readonly KeyCode[] s_keyCodes = [.. Enum.GetValues<KeyCode>().Distinct()];
     private static readonly MouseButton[] s_mouseButtons = Enum.GetValues<MouseButton>();
     private static readonly GamepadButton[] s_gamepadButtons = Enum.GetValues<GamepadButton>();
-    public IReadOnlyList<IJoystick> Joysticks => Context.Joysticks;
 
     /// <summary>
     /// The system clipboard as text. Empty when the clipboard holds content that cannot be converted
@@ -34,23 +29,8 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
     /// </summary>
     public string Clipboard
     {
-        get
-        {
-            if (OperatingSystem.IsWindows()) return Win32Clipboard.ReadText() ?? "";
-
-            if (Context.Keyboards.Count == 0) return "";
-            try { return Context.Keyboards[0].ClipboardText ?? ""; }
-            catch (GlfwException) { return ""; }
-        }
-        set
-        {
-            if (Context.Keyboards.Count == 0) return;
-
-            // Another application holding the clipboard fails the open, which GLFW reports the same
-            // way it reports everything else.
-            try { Context.Keyboards[0].ClipboardText = value ?? ""; }
-            catch (GlfwException) { }
-        }
+        get => Context.ClipboardText;
+        set => Context.ClipboardText = value ?? "";
     }
 
 
@@ -65,7 +45,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         {
             _prevMousePos = value;
             _currentMousePos = value;
-            Mice[0].Position = (Float2)value;
+            Context.MousePosition = (Float2)value;
         }
     }
     public Float2 MouseDelta
@@ -76,8 +56,8 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             return new Float2(delta.X, delta.Y); // Invert Y to match gamepad (up = positive)
         }
     }
-    public float MouseWheelDelta => Mice[0].ScrollWheels[0].Y;
-    public float MouseWheelDeltaX => Mice[0].ScrollWheels[0].X;
+    public float MouseWheelDelta => Context.ScrollWheel.Y;
+    public float MouseWheelDeltaX => Context.ScrollWheel.X;
 
     private Dictionary<KeyCode, bool> wasKeyPressed = [];
     private Dictionary<KeyCode, bool> isKeyPressed = [];
@@ -100,11 +80,13 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
 
     public bool IsAnyKeyDown => isKeyPressed.ContainsValue(true);
 
-    public DefaultInputHandler(IInputContext context)
+    /// <summary>Creates the handler over a platform window's input.</summary>
+    /// <param name="context">The window's keyboard, mouse and gamepads.</param>
+    public DefaultInputHandler(IPlatformInput context)
     {
         Context = context;
-        _prevMousePos = (Int2)(Float2)Mice[0].Position;
-        _currentMousePos = (Int2)(Float2)Mice[0].Position;
+        _prevMousePos = (Int2)context.MousePosition;
+        _currentMousePos = (Int2)context.MousePosition;
 
         // initialize key states
         foreach (KeyCode key in s_keyCodes)
@@ -131,8 +113,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             InitializeGamepadState(i);
         }
 
-        foreach (IKeyboard keyboard in Keyboards)
-            keyboard.KeyChar += (keyboard, c) => { pressedChars.Enqueue(c); _inputString += c; };
+        context.KeyChar += c => { pressedChars.Enqueue(c); _inputString += c; };
 
         UpdateKeyStates();
     }
@@ -172,7 +153,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         ConfineCursor();
 
         _prevMousePos = _currentMousePos;
-        _currentMousePos = (Int2)(Float2)Mice[0].Position;
+        _currentMousePos = (Int2)Context.MousePosition;
         if (!_prevMousePos.Equals(_currentMousePos))
         {
             if (isMousePressed[MouseButton.Left])
@@ -195,14 +176,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             if (key != KeyCode.Unknown)
             {
                 wasKeyPressed[key] = isKeyPressed[key];
-                isKeyPressed[key] = false;
-                IReadOnlyList<IKeyboard> keyboards = Keyboards;
-                for (int k = 0; k < keyboards.Count; k++)
-                    if (keyboards[k].IsKeyPressed((Silk.NET.Input.Key)key))
-                    {
-                        isKeyPressed[key] = true;
-                        break;
-                    }
+                isKeyPressed[key] = Context.IsKeyPressed(key);
 
                 if (wasKeyPressed[key] != isKeyPressed[key])
                     OnKeyEvent?.Invoke(key, isKeyPressed[key]);
@@ -214,14 +188,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             if (button != MouseButton.Unknown)
             {
                 wasMousePressed[button] = isMousePressed[button];
-                isMousePressed[button] = false;
-                IReadOnlyList<IMouse> mice = Mice;
-                for (int m = 0; m < mice.Count; m++)
-                    if (mice[m].IsButtonPressed((Silk.NET.Input.MouseButton)button))
-                    {
-                        isMousePressed[button] = true;
-                        break;
-                    }
+                isMousePressed[button] = Context.IsButtonPressed(button);
                 if (wasMousePressed[button] != isMousePressed[button])
                     OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, isMousePressed[button], false);
             }
@@ -237,20 +204,13 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             if (!isGamepadButtonPressed.ContainsKey(gamepadIndex))
                 InitializeGamepadState(gamepadIndex);
 
-            IGamepad gamepad = Context.Gamepads[gamepadIndex];
+            IPlatformGamepad gamepad = Context.Gamepads[gamepadIndex];
             foreach (GamepadButton button in s_gamepadButtons)
             {
                 if (button != GamepadButton.Unknown)
                 {
                     wasGamepadButtonPressed[gamepadIndex][button] = isGamepadButtonPressed[gamepadIndex][button];
-                    isGamepadButtonPressed[gamepadIndex][button] = false;
-
-                    // Check if button is pressed
-                    int buttonIndex = (int)button;
-                    if (buttonIndex < gamepad.Buttons.Count && gamepad.Buttons[buttonIndex].Pressed)
-                    {
-                        isGamepadButtonPressed[gamepadIndex][button] = true;
-                    }
+                    isGamepadButtonPressed[gamepadIndex][button] = gamepad.IsButtonPressed(button);
                 }
             }
         }
@@ -284,8 +244,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {
-        ICursor cursor = Mice[0].Cursor;
-        CursorMode previous = cursor.CursorMode;
+        CursorMode previous = Context.CursorMode;
         CursorMode next = mode == CursorLockMode.Locked
             ? CursorMode.Disabled
             : visible ? CursorMode.Normal : CursorMode.Hidden;
@@ -293,12 +252,12 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (previous == next)
             return;
 
-        cursor.CursorMode = next;
+        Context.CursorMode = next;
 
         // Leaving Disabled restores the real position, but the cached ones still hold the unbounded
         // virtual coordinate from while it was locked - without this the next MouseDelta is that jump.
         if (previous == CursorMode.Disabled)
-            _prevMousePos = _currentMousePos = (Int2)(Float2)Mice[0].Position;
+            _prevMousePos = _currentMousePos = (Int2)Context.MousePosition;
     }
 
     // GLFW has no hidden-and-confined mode, so hold the cursor inside the bounds ourselves. Skipped
@@ -308,21 +267,20 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (Input.CursorLockState != CursorLockMode.Confined || !Window.IsFocused)
             return;
 
-        Int2 pos = (Int2)(Float2)Mice[0].Position;
+        Int2 pos = (Int2)Context.MousePosition;
         Int2 clamped = Input.CursorConfineBounds.ClosestPointTo(pos);
         if (!clamped.Equals(pos))
-            Mice[0].Position = (Float2)clamped;
+            Context.MousePosition = (Float2)clamped;
     }
 
     public void SetCursorShape(PaperCursor shape, int miceIndex = 0)
     {
-        ICursor cursor = Mice[miceIndex].Cursor;
         // Only relevant while the cursor is visible; don't fight a locked/hidden cursor (FPS mode).
-        if (cursor.CursorMode != CursorMode.Normal)
+        if (Context.CursorMode != CursorMode.Normal)
             return;
 
-        // Silk.NET has no grab/help shapes, so those fall back to the hand or the arrow.
-        cursor.StandardCursor = shape switch
+        // There are no grab/help shapes, so those fall back to the hand or the arrow.
+        Context.StandardCursor = shape switch
         {
             PaperCursor.Pointer or PaperCursor.Grab or PaperCursor.Grabbing => StandardCursor.Hand,
             PaperCursor.Text => StandardCursor.IBeam,
@@ -387,11 +345,11 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (!IsGamepadConnected(gamepadIndex))
             return Float2.Zero;
 
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (axisIndex < 0 || axisIndex >= gamepad.Thumbsticks.Count)
+        IPlatformGamepad gamepad = Context.Gamepads[gamepadIndex];
+        if (axisIndex < 0 || axisIndex >= gamepad.ThumbstickCount)
             return Float2.Zero;
 
-        Thumbstick thumbstick = gamepad.Thumbsticks[axisIndex];
+        Float2 thumbstick = gamepad.GetThumbstick(axisIndex);
         return new Float2(thumbstick.X, -thumbstick.Y); // We flip y to make UP on the stick positive
     }
 
@@ -400,11 +358,11 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (!IsGamepadConnected(gamepadIndex))
             return 0.0f;
 
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (triggerIndex < 0 || triggerIndex >= gamepad.Triggers.Count)
+        IPlatformGamepad gamepad = Context.Gamepads[gamepadIndex];
+        if (triggerIndex < 0 || triggerIndex >= gamepad.TriggerCount)
             return 0.0f;
 
-        return gamepad.Triggers[triggerIndex].Position;
+        return gamepad.GetTrigger(triggerIndex);
     }
 
     public void SetGamepadVibration(int gamepadIndex, float leftMotor, float rightMotor)
@@ -412,12 +370,9 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (!IsGamepadConnected(gamepadIndex))
             return;
 
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (gamepad.VibrationMotors.Count >= 2)
-        {
-            gamepad.VibrationMotors[0].Speed = (float)leftMotor;
-            gamepad.VibrationMotors[1].Speed = (float)rightMotor;
-        }
+        IPlatformGamepad gamepad = Context.Gamepads[gamepadIndex];
+        if (gamepad.VibrationMotorCount >= 2)
+            gamepad.SetVibration(leftMotor, rightMotor);
     }
 
     public void Dispose() => Context.Dispose();

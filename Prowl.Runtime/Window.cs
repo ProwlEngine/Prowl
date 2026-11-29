@@ -3,13 +3,10 @@
 
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 
 using Prowl.Runtime.Diagnostics;
-
-using Silk.NET.Input;
-using Silk.NET.Maths;
-using Silk.NET.Windowing;
+using Prowl.Runtime.Windowing;
+using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
@@ -19,8 +16,11 @@ public enum WindowMode { Windowed, Fullscreen, Borderless }
 public static class Window
 {
 
-    public static IWindow InternalWindow { get; internal set; }
-    public static IInputContext InternalInput { get; internal set; }
+    /// <summary>The platform window, or null when headless.</summary>
+    public static IPlatformWindow InternalWindow { get; internal set; }
+
+    /// <summary>The platform window's keyboard, mouse and gamepads, or null when headless.</summary>
+    public static IPlatformInput InternalInput { get; internal set; }
 
     /// <summary>Desktop app identifier (Wayland app_id, X11 class). Set before the window is created.</summary>
     public static string? AppId { get; set; }
@@ -50,8 +50,8 @@ public static class Window
     public static event Action<float>? Render;
     public static event Action<float>? PostRender;
     public static event Action<bool>? FocusChanged;
-    public static event Action<Vector2D<int>>? Resize;
-    public static event Action<Vector2D<int>>? FramebufferResize;
+    public static event Action<Int2>? Resize;
+    public static event Action<Int2>? FramebufferResize;
     public static event Action? Closing;
 
     /// <summary>Asked when the window is about to close. Returning false keeps it open.</summary>
@@ -59,85 +59,28 @@ public static class Window
 
     private static bool s_closeConfirmed;
 
-    public static event Action<Vector2D<int>>? Move;
+    public static event Action<Int2>? Move;
     public static event Action<WindowState>? StateChanged;
     public static event Action<string[]>? FileDrop;
 
-    private static nint s_contentScaleProc;
-    private static bool s_contentScaleResolved;
+    /// <summary>Physical-to-logical pixel ratio for the window's current display, e.g. 1.25 at 125%.</summary>
+    public static float ContentScale => InternalWindow?.ContentScale ?? 1f;
 
-    /// <summary>
-    /// Physical-to-logical pixel ratio for the window's current display.
-    /// <para>
-    /// On Windows, resolves <c>glfwGetWindowContentScale</c> via the native GLFW context
-    /// to capture the system DPI factor (e.g. 1.25 at 125%). This is needed because
-    /// <c>FramebufferSize / Size</c> only reflects the ratio when the process is
-    /// per-monitor DPI-aware; if DPI awareness failed at startup the OS virtualises
-    /// the framebuffer (fb == win) and the ratio collapses to 1.
-    /// </para>
-    /// <para>
-    /// On macOS and Linux the GLFW proc address is not reachable via this path, so we
-    /// fall back to <c>FramebufferSize / Size</c> which is always correct on those
-    /// platforms (Retina: 3024 fb / 1512 points = 2; 1× monitor: 1).
-    /// </para>
-    /// </summary>
-    public static unsafe float ContentScale
-    {
-        get
-        {
-            if (InternalWindow == null) return 1f;
-
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                nint? nativeGlfw = InternalWindow.Native?.Glfw;
-                if (nativeGlfw.HasValue && nativeGlfw.Value != 0 && TryGetContentScaleViaProc(nativeGlfw.Value, out float scale))
-                    return scale;
-            }
-
-            Vector2D<int> fb = InternalWindow.FramebufferSize;
-            Vector2D<int> win = InternalWindow.Size;
-            return win.X > 0 ? (float)fb.X / win.X : 1f;
-        }
-    }
-
-    private static unsafe bool TryGetContentScaleViaProc(nint glfwWindow, out float scale)
-    {
-        scale = 1f;
-
-        if (!s_contentScaleResolved)
-        {
-            s_contentScaleResolved = true;
-            try
-            {
-                s_contentScaleProc = Silk.NET.GLFW.GlfwProvider.GLFW.Value.Context.GetProcAddress("glfwGetWindowContentScale");
-            }
-            catch { }
-        }
-
-        if (s_contentScaleProc == 0) return false;
-
-        float x, y;
-        ((delegate* unmanaged[Cdecl]<nint, float*, float*, void>)s_contentScaleProc)(glfwWindow, &x, &y);
-        if (x <= 0) return false;
-        scale = x;
-        return true;
-    }
-
-    public static Vector2D<int> Position
+    public static Int2 Position
     {
         get { return InternalWindow.Position; }
         set { InternalWindow.Position = value; }
     }
 
-    public static Vector2D<int> Size
+    public static Int2 Size
     {
         get { return InternalWindow.Size; }
         set { InternalWindow.Size = value; }
     }
 
     private static WindowMode s_mode = WindowMode.Windowed;
-    private static Vector2D<int> s_windowedPosition;
-    private static Vector2D<int> s_windowedSize;
+    private static Int2 s_windowedPosition;
+    private static Int2 s_windowedSize;
 
     /// <summary>
     /// Windowed, exclusive fullscreen, or a borderless window covering its monitor. Leaving fullscreen or
@@ -175,9 +118,8 @@ public static class Window
                     InternalWindow.WindowBorder = WindowBorder.Hidden;
                     if (InternalWindow.Monitor is { } monitor)
                     {
-                        // Silk's GLFW monitor bounds are the work area, taskbar excluded, so the corner and size come from the monitor itself
-                        InternalWindow.Position = GetMonitorOrigin(monitor);
-                        InternalWindow.Size = monitor.VideoMode.Resolution ?? monitor.Bounds.Size;
+                        InternalWindow.Position = monitor.Origin;
+                        InternalWindow.Size = monitor.Resolution;
                     }
                     break;
 
@@ -191,17 +133,6 @@ public static class Window
         }
     }
 
-    // Silk's IMonitor hides its GLFW handle, but its Index is the monitor's slot in GLFW's monitor list
-    private static unsafe Vector2D<int> GetMonitorOrigin(IMonitor monitor)
-    {
-        Silk.NET.GLFW.Glfw glfw = Silk.NET.GLFW.GlfwProvider.GLFW.Value;
-        Silk.NET.GLFW.Monitor** monitors = glfw.GetMonitors(out int count);
-        if (monitor.Index < 0 || monitor.Index >= count) return monitor.Bounds.Origin;
-
-        glfw.GetMonitorPos(monitors[monitor.Index], out int x, out int y);
-        return new Vector2D<int>(x, y);
-    }
-
     public static bool IsVisible
     {
         get { return InternalWindow.IsVisible; }
@@ -210,7 +141,7 @@ public static class Window
 
     public static nint Handle
     {
-        get { return InternalWindow.Handle; }
+        get { return InternalWindow.Win32Handle; }
     }
 
     private static bool isFocused = true;
@@ -223,50 +154,22 @@ public static class Window
 
     public static void InitWindow(string title, int width, int height, WindowState startState = WindowState.Normal)
     {
-        WindowOptions options = WindowOptions.Default;
-        options.Title = title;
-        options.Size = new Vector2D<int>(width, height);
-        options.WindowState = startState;
+        var options = new PlatformWindowOptions
+        {
+            Title = title,
+            Size = new Int2(width, height),
+            WindowState = startState,
+            AppId = AppId,
+        };
         s_mode = startState == WindowState.Fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed;
         s_windowedPosition = options.Position;
         s_windowedSize = options.Size;
-        // Update and Render are driven by MainLoop, and frames present through Graphite's swapchain.
-        options.ShouldSwapAutomatically = false;
-        options.API = new GraphicsAPI(ContextAPI.Vulkan, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(1, 3));
-        InitializeVulkanLoader();
-
-        // Silk finds platforms by reflection, which NativeAOT cannot do, so name them up front.
-        Silk.NET.Windowing.Glfw.GlfwWindowing.RegisterPlatform();
-        Silk.NET.Input.Glfw.GlfwInput.RegisterPlatform();
-        if (!string.IsNullOrEmpty(AppId))
-        {
-            options.WindowClass = AppId;
-            // GLFW_WAYLAND_APP_ID, which Silk has no option for
-            Silk.NET.GLFW.GlfwProvider.GLFW.Value.WindowHintString(0x26001, AppId);
-        }
-        InternalWindow = Silk.NET.Windowing.Window.Create(options);
+        InternalWindow = PlatformWindowFactory.Create(options);
         HookEvents();
-    }
-
-    private delegate void GlfwInitVulkanLoader(nint vkGetInstanceProcAddr);
-
-    // GLFW on macOS only looks for the Vulkan SDK's loader, so it is handed MoltenVK's entry point before it starts.
-    private static void InitializeVulkanLoader()
-    {
-        if (!OperatingSystem.IsMacOS()) return;
-        string path = Path.Join(AppContext.BaseDirectory, "runtimes/osx/native/libMoltenVK.dylib");
-        if (!File.Exists(path)) return;
-        nint moltenVK = NativeLibrary.Load(path);
-        nint getInstanceProcAddr = NativeLibrary.GetExport(moltenVK, "vkGetInstanceProcAddr");
-        Silk.NET.GLFW.Glfw glfw = Silk.NET.GLFW.Glfw.GetApi();
-        nint initVulkanLoader = glfw.Context.GetProcAddress("glfwInitVulkanLoader");
-        if (initVulkanLoader != 0)
-            Marshal.GetDelegateForFunctionPointer<GlfwInitVulkanLoader>(initVulkanLoader)(getInstanceProcAddr);
     }
 
     private static void HookEvents()
     {
-        InternalWindow.Load += OnLoad;
         InternalWindow.Resize += OnResize;
         InternalWindow.FramebufferResize += OnFramebufferResize;
         InternalWindow.Move += OnMove;
@@ -279,11 +182,12 @@ public static class Window
         };
     }
 
-    private static void OnMove(Vector2D<int> d) => Move?.Invoke(d);
+    private static void OnMove(Int2 d) => Move?.Invoke(d);
 
     public static void Start()
     {
         InternalWindow.Initialize();
+        OnLoad();
         Load?.Invoke();
 
         try { MainLoop(); }
@@ -348,7 +252,7 @@ public static class Window
 
     public static void OnLoad()
     {
-        InternalInput = InternalWindow.CreateInput();
+        InternalInput = InternalWindow.Input;
         WindowInputHandler = new DefaultInputHandler(InternalInput);
         Graphics.Initialize(InternalWindow, Application.VSync);
         Input.PushHandler(WindowInputHandler);
@@ -376,23 +280,23 @@ public static class Window
             using var br = new System.IO.BinaryReader(stream);
 
             int count = br.ReadInt32();
-            var icons = new Silk.NET.Core.RawImage[count];
+            var icons = new WindowIcon[count];
             for (int i = 0; i < count; i++)
             {
                 int w = br.ReadInt32();
                 int h = br.ReadInt32();
                 byte[] pixels = br.ReadBytes(w * h * 4);
-                icons[i] = new Silk.NET.Core.RawImage(w, h, pixels);
+                icons[i] = new WindowIcon(w, h, pixels);
             }
             InternalWindow.SetWindowIcon(icons);
-            if (OperatingSystem.IsWindows() && InternalWindow.Native?.Win32 is { } win32)
-                Win32WindowIcon.CopyToClass(win32.Hwnd);
+            if (OperatingSystem.IsWindows() && InternalWindow.Win32Handle != 0)
+                Win32WindowIcon.CopyToClass(InternalWindow.Win32Handle);
         }
         catch { /* no icon shipped, or the platform doesn't support it - keep the default */ }
     }
 
-    public static void OnResize(Vector2D<int> size) => Resize?.Invoke(size);
-    public static void OnFramebufferResize(Vector2D<int> size)
+    public static void OnResize(Int2 size) => Resize?.Invoke(size);
+    public static void OnFramebufferResize(Int2 size)
     {
         Graphics.Resize(size.X, size.Y);
         FramebufferResize?.Invoke(size);

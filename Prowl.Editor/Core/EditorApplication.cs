@@ -28,9 +28,6 @@ using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using Silk.NET.Core.Contexts;
-using Silk.NET.Maths;
-
 namespace Prowl.Editor.Core;
 
 /// <summary> The editor application, the main entry point for the Prowl editor. Extends Game and manages the editor window, panels, play mode, asset pipeline, and UI lifecycle. </summary>
@@ -87,9 +84,9 @@ public partial class EditorApplication : Game
     public override void InitializeWindow(string title, int width, int height)
     {
         EditorSettings instance = EditorSettings.Instance;
-        Window.InitWindow(title, width, height, instance.WindowMaximized ? Silk.NET.Windowing.WindowState.Maximized : Silk.NET.Windowing.WindowState.Normal);
+        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
 
-        Window.Position = new Silk.NET.Maths.Vector2D<int>(
+        Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
     }
@@ -367,7 +364,7 @@ public partial class EditorApplication : Game
 
         Window.InternalWindow.StateChanged += (state) =>
         {
-            EditorSettings.Instance.WindowMaximized = state == Silk.NET.Windowing.WindowState.Maximized;
+            EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
 
             EditorSettings.Instance.Save();
         };
@@ -510,7 +507,7 @@ public partial class EditorApplication : Game
     /// <summary> Sets the Paper resolution and framebuffer scale, accounting for content scale and user scale. </summary>
     protected override void PreparePaperFrame()
     {
-        Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
+        Int2 fbSize = Window.InternalWindow.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float us = Math.Max(0.01f, EditorTheme.UserScale);
         PaperInstance.SetResolution(fbSize.X / (cs * us), fbSize.Y / (cs * us));
@@ -521,8 +518,8 @@ public partial class EditorApplication : Game
     protected override Float2 GetPaperMousePosition()
     {
         Int2 p = Input.MousePosition;
-        Vector2D<int> fb = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> win = Window.InternalWindow.Size;
+        Int2 fb = Window.InternalWindow.FramebufferSize;
+        Int2 win = Window.InternalWindow.Size;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float csFbWin = win.X > 0 ? (float)fb.X / win.X : 1f;
         float us = Math.Max(0.01f, EditorTheme.UserScale);
@@ -533,8 +530,7 @@ public partial class EditorApplication : Game
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
 
-        INativeWindow? native = Window.InternalWindow.Native;
-        nint hwnd = native?.Win32?.Hwnd ?? 0;
+        nint hwnd = Window.InternalWindow.Win32Handle;
         if (hwnd == 0) return;
 
         // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
@@ -1780,7 +1776,7 @@ public partial class EditorApplication : Game
         EditorSettings.Instance.WindowWidth = Window.Size.X;
         EditorSettings.Instance.WindowHeight = Window.Size.Y;
 
-        EditorSettings.Instance.WindowMaximized = Window.InternalWindow.WindowState == Silk.NET.Windowing.WindowState.Maximized;
+        EditorSettings.Instance.WindowMaximized = Window.InternalWindow.WindowState == WindowState.Maximized;
 
         EditorSettings.Instance.Save();
     }

@@ -25,7 +25,6 @@ using Prowl.Runtime.Resources;
 using Prowl.Scribe;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
 
 using Gradient = Prowl.Vector.Gradient;
 using MouseButton = Prowl.Runtime.MouseButton;
@@ -670,7 +669,7 @@ public sealed class PhysicsGrabber : Component
     {
         if (_line == null) CreateLine();
         Camera camera = GetComponent<Camera>()!;
-        Vector2D<int> size = Window.InternalWindow.Size;
+        Int2 size = Window.InternalWindow.Size;
         Ray ray = camera.ScreenPointToRay(new Float2(Input.MousePosition.X, Input.MousePosition.Y), new Float2(size.X, size.Y));
 
         bool overUi = Game.PaperInstance != null && Game.PaperInstance.WantsCapturePointer;

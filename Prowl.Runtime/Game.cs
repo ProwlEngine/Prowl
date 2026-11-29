@@ -13,7 +13,6 @@ using Prowl.Runtime.Resources;
 using Prowl.Runtime.UI;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
 
 namespace Prowl.Runtime;
 
@@ -36,7 +35,7 @@ public abstract class Game
     /// </summary>
     public virtual void InitializeWindow(string title, int width, int height)
     {
-        Window.InitWindow(title, width, height, Silk.NET.Windowing.WindowState.Normal);
+        Window.InitWindow(title, width, height, WindowState.Normal);
     } 
 
     // Invariant culture ensures consistent float parsing (dot decimal separator)
@@ -87,8 +86,8 @@ public abstract class Game
 
             // Renderer projection uses framebuffer (physical) pixels;
             // Paper resolution uses window (logical) size.
-            Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
-            Vector2D<int> winSize = Window.InternalWindow.Size;
+            Int2 fbSize = Window.InternalWindow.FramebufferSize;
+            Int2 winSize = Window.InternalWindow.Size;
 
             _paperRenderer = new PaperRenderer();
             _paperRenderer.Initialize(fbSize.X, fbSize.Y);
@@ -490,7 +489,7 @@ public abstract class Game
     /// </summary>
     protected virtual void PreparePaperFrame()
     {
-        Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
+        Int2 fbSize = Window.InternalWindow.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         // resolution × cs = fbSize, so vertices always span exactly [0, fbSize].
         // Using fbSize (not winSize) handles DPI-unaware Windows where winSize == fbSize
@@ -502,8 +501,8 @@ public abstract class Game
     protected virtual Float2 GetPaperMousePosition()
     {
         Int2 p = Input.MousePosition;
-        Vector2D<int> fb = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> win = Window.InternalWindow.Size;
+        Int2 fb = Window.InternalWindow.FramebufferSize;
+        Int2 win = Window.InternalWindow.Size;
         float cs = Math.Max(0.01f, Window.ContentScale);
         // Mouse is in winSize coords; paper space is [0, fbSize/cs].
         // csFbWin converts winSize → fbSize; dividing by cs then lands in paper space.

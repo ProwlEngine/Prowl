@@ -3,7 +3,6 @@
 
 using Prowl.Vector;
 
-using Silk.NET.Maths;
 
 namespace Prowl.Runtime;
 
@@ -47,7 +46,7 @@ public class CursorLockContext
     /// </summary>
     public virtual IntRect GetConfineBounds()
     {
-        Vector2D<int> size = Window.InternalWindow.Size;
+        Int2 size = Window.InternalWindow.Size;
         return new IntRect(Int2.Zero, new Int2(size.X - 1, size.Y - 1));
     }
 }
