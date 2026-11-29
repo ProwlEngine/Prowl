@@ -75,7 +75,7 @@ public readonly record struct LightmapBinding
 
 /// <summary>
 /// Geometry drawn for one frame, a mesh with every submesh drawn with the material, or inline positions with optional
-/// colours and indices, copied when drawn.
+/// colours, UVs and indices, copied when drawn.
 /// </summary>
 public struct TransientDraw
 {
@@ -85,6 +85,9 @@ public struct TransientDraw
     /// <summary>RGBA8 colours, one per position, read as the color stream.</summary>
     public ReadOnlyMemory<uint> Colors;
 
+    /// <summary>One per position, read as the uv0 and uv1 streams.</summary>
+    public ReadOnlyMemory<Float2> UV0, UV1;
+
     /// <summary>Indices into the positions, none for the positions in order.</summary>
     public ReadOnlyMemory<uint> Indices;
     public PrimitiveTopology Topology;
@@ -92,6 +95,19 @@ public struct TransientDraw
     public Double4x4 Transform;
     public uint LayerMask;
     public RenderableFlags Flags;
+
+    /// <summary>The object's custom data, as <see cref="DrawItem.Custom0"/> and <see cref="DrawItem.Custom1"/>.</summary>
+    public Float4 Custom0, Custom1;
+    public uint ObjectId;
+
+    /// <summary>How far back a transparent draw sorts, NaN for the view's sort of the transform's position.</summary>
+    public float SortDepth;
+
+    /// <summary>Where a transparent draw lands among the others, see <see cref="RenderableDesc.Sort"/>.</summary>
+    public TransparentOrder Sort;
+
+    /// <summary>The kinds of view it draws in.</summary>
+    public ViewKinds Views;
 
     /// <summary>What every instance covers relative to <see cref="Transform"/>, worked out from the instances when null.</summary>
     public AABB? InstanceBounds;
@@ -103,6 +119,8 @@ public struct TransientDraw
         LayerMask = ~0u;
         Flags = RenderableFlags.CastShadows | RenderableFlags.ReceiveShadows;
         Topology = PrimitiveTopology.TriangleList;
+        SortDepth = float.NaN;
+        Views = ViewKinds.All;
     }
 }
 
