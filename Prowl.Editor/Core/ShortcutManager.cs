@@ -73,6 +73,34 @@ public class ShortcutDefinition
 }
 
 /// <summary>
+/// One tab of the keyboard shortcuts window: the shortcuts whose id starts with its category, under a readable name,
+/// and keys or gestures that are fixed rather than rebindable. A tool registering shortcuts under a new category gets
+/// a group of its own, named from the category unless it registers a better name.
+/// </summary>
+public sealed class ShortcutGroup(string category)
+{
+    public string Category { get; } = category;
+    public string DisplayName { get; internal set; } = Nicify(category);
+    public int Order { get; internal set; } = 100;
+
+    /// <summary>Fixed keys and mouse gestures the group lists beside its shortcuts, such as "Space drag" to pan.</summary>
+    public List<(string Keys, string Action)> Gestures { get; } = [];
+
+    // "MeshEdit" reads as "Mesh Edit"
+    private static string Nicify(string category)
+    {
+        var sb = new StringBuilder(category.Length + 4);
+        for (int i = 0; i < category.Length; i++)
+        {
+            char c = category[i];
+            if (i > 0 && char.IsUpper(c) && char.IsLower(category[i - 1])) sb.Append(' ');
+            sb.Append(c == '/' ? ' ' : c);
+        }
+        return sb.ToString();
+    }
+}
+
+/// <summary>
 /// Central registry for named, rebindable keyboard shortcuts.
 /// Shortcuts are registered at startup and checked each frame via <see cref="IsPressed"/>.
 /// User overrides are persisted in <see cref="EditorSettings.ShortcutOverrides"/>.
@@ -83,6 +111,7 @@ public static class ShortcutManager
     public const string GlobalCategory = "Global";
 
     private static readonly Dictionary<string, ShortcutDefinition> _shortcuts = [];
+    private static readonly Dictionary<string, ShortcutGroup> _groups = [];
 
     /// <summary>Goes up whenever a binding changes, so anything built from the bindings knows to rebuild.</summary>
     public static int Version { get; private set; }
@@ -197,6 +226,50 @@ public static class ShortcutManager
     /// <summary>Get all registered shortcut definitions.</summary>
     public static IEnumerable<ShortcutDefinition> GetAllShortcuts()
         => _shortcuts.Values.OrderBy(s => s.Category).ThenBy(s => s.DisplayName);
+
+    // ================================================================
+    //  Groups
+    // ================================================================
+
+    /// <summary>Names the group of shortcuts under a category and places it among the others, lower first.</summary>
+    public static ShortcutGroup RegisterGroup(string category, string displayName, int order = 100)
+    {
+        ShortcutGroup group = GroupFor(category);
+        group.DisplayName = displayName;
+        group.Order = order;
+        return group;
+    }
+
+    /// <summary>Lists a fixed key or mouse gesture in a group, for help only: it is not rebindable and never fires.</summary>
+    public static void RegisterGesture(string category, string keys, string action)
+    {
+        ShortcutGroup group = GroupFor(category);
+        if (!group.Gestures.Contains((keys, action))) group.Gestures.Add((keys, action));
+    }
+
+    private static ShortcutGroup GroupFor(string category)
+    {
+        if (!_groups.TryGetValue(category, out ShortcutGroup? group))
+            _groups[category] = group = new ShortcutGroup(category);
+        return group;
+    }
+
+    /// <summary>Every group that has shortcuts or gestures, Global first, then by order and name.</summary>
+    public static List<ShortcutGroup> GetGroups()
+    {
+        foreach (ShortcutDefinition def in _shortcuts.Values) GroupFor(def.Category);
+        return _groups.Values
+            .Where(g => g.Gestures.Count > 0 || _shortcuts.Values.Any(s => s.Category == g.Category))
+            .OrderBy(g => g.Category == GlobalCategory ? 0 : 1).ThenBy(g => g.Order).ThenBy(g => g.DisplayName)
+            .ToList();
+    }
+
+    /// <summary>The readable name of the group a category belongs to.</summary>
+    public static string GroupName(string category) => GroupFor(category).DisplayName;
+
+    /// <summary>The shortcuts of one group, by name.</summary>
+    public static IEnumerable<ShortcutDefinition> ShortcutsIn(string category)
+        => _shortcuts.Values.Where(s => s.Category == category).OrderBy(s => s.DisplayName);
 
     // ================================================================
     //  Override Management
@@ -336,6 +409,16 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("Global/Redo", "Redo", KeyCode.Y, ctrl: true);
         ShortcutManager.Register("Global/TogglePlay", "Play / Stop", KeyCode.F5);
         ShortcutManager.Register("Global/TogglePause", "Pause / Resume", KeyCode.F7);
+
+        ShortcutManager.RegisterGroup(ShortcutManager.GlobalCategory, "Global", 0);
+        ShortcutManager.RegisterGroup("Scene", "Scene View", 10);
+        ShortcutManager.RegisterGroup("Game", "Game View", 11);
+        ShortcutManager.RegisterGroup("Hierarchy", "Hierarchy", 12);
+        ShortcutManager.RegisterGroup("Project", "Project", 13);
+        ShortcutManager.RegisterGroup("GraphEditor", "Graph Editor", 20);
+        ShortcutManager.RegisterGroup("CSG", "CSG", 30);
+        ShortcutManager.RegisterGroup("MeshEdit", "Mesh Editor", 31);
+        ShortcutManager.RegisterGroup("ModelEdit", "Model Editor", 32);
 
         // Scene View
         ShortcutManager.Register("Scene/Focus", "Focus Selection", KeyCode.F);
