@@ -36,6 +36,7 @@ public static class PlayerSettingsLoader
         ApplyTagsAndLayers(settingsDir);
         ApplyQuality(settingsDir);
         ApplyGraphics(settingsDir);
+        ApplyUI(settingsDir);
 
         ApplyPhysics(settingsDir);
 
@@ -275,6 +276,21 @@ public static class PlayerSettingsLoader
                 NavMeshWorld.ApplyProjectSettings(world);
         }
         catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply navigation settings: {ex.Message}"); }
+    }
+
+    /// <summary>The breakpoints designed screens style against.</summary>
+    private static void ApplyUI(string dir)
+    {
+        EchoObject? settings = Read(dir, PlayerSettingsFiles.UI);
+        if (settings == null) return;
+
+        try
+        {
+            if (settings.TryGet("Breakpoints", out EchoObject? breakpoints)
+                && Serializer.Deserialize<List<GUI.Designs.NamedBreakpoint>>(breakpoints) is { } list)
+                GUI.Designs.ScreenBreakpoints.All = list;
+        }
+        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply UI settings: {ex.Message}"); }
     }
 
     /// <summary>

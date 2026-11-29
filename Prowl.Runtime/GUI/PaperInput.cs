@@ -83,10 +83,13 @@ public sealed class PaperInput : Component
     {
         pointer.Prepare(scene);
         bool hasRay = pointer.TryGetRay(out Ray ray);
+        bool hasScreen = pointer.TryGetScreenPoint(out Camera? camera, out Float2 screenPoint) && camera.IsValid();
         PaperSurface? hit = null;
         Float2 hitPoint = Float2.Zero;
         float hitDistance = 0f;
-        if (hasRay && PaperSurface.Raycast(scene, ray, out hit, out hitPoint, out hitDistance) && hitDistance > pointer.MaxDistance)
+        if (hasScreen && PaperSurface.RaycastScreen(scene, camera!, screenPoint, out hit, out hitPoint))
+            hitDistance = 0f;
+        else if (hasRay && PaperSurface.Raycast(scene, ray, out hit, out hitPoint, out hitDistance) && hitDistance > pointer.MaxDistance)
             hit = null;
 
         // A surface another pointer holds is out of reach until that pointer lets go
@@ -99,7 +102,12 @@ public sealed class PaperInput : Component
         float? distance = hit.IsValid() ? hitDistance : null;
         if (target.IsValid() && !ReferenceEquals(target, hit))
         {
-            if (hasRay && target.TryProjectRay(ray, out Float2 projected, out float projectedDistance))
+            if (hasScreen && target.TryProjectScreen(camera!, screenPoint, out Float2 onScreen))
+            {
+                point = onScreen;
+                distance = 0f;
+            }
+            else if (hasRay && target.TryProjectRay(ray, out Float2 projected, out float projectedDistance))
             {
                 point = projected;
                 distance = projectedDistance;
@@ -223,6 +231,17 @@ public abstract class PaperPointer : Component
     /// <summary>The ray it points along this frame, false when it points nowhere.</summary>
     public abstract bool TryGetRay(out Ray ray);
 
+    /// <summary>
+    /// Where it points on a camera's picture this frame, 0 to 1 across the camera's target from the top left, for screen
+    /// canvases over that camera. False for a pointer that only points into the world.
+    /// </summary>
+    public virtual bool TryGetScreenPoint(out Camera? camera, out Float2 screenPoint)
+    {
+        camera = null;
+        screenPoint = Float2.Zero;
+        return false;
+    }
+
     /// <summary>Whether a button is held this frame.</summary>
     public abstract bool IsHeld(PaperMouseBtn button);
 
@@ -274,11 +293,25 @@ public sealed class MousePaperPointer : PaperPointer
     public override bool TryGetRay(out Ray ray)
     {
         ray = default;
-        Camera? camera = Camera.IsValid() ? Camera : GetComponent<Camera>();
-        if (camera.IsNotValid()) camera = GameObject.Scene.MainCamera;
+        Camera? camera = LookingThrough();
         if (camera.IsNotValid() || !ReadPointer(out Float2 size, out Float2 position)) return false;
         ray = camera.ScreenPointToRay(position, size);
         return true;
+    }
+
+    public override bool TryGetScreenPoint(out Camera? camera, out Float2 screenPoint)
+    {
+        screenPoint = Float2.Zero;
+        camera = LookingThrough();
+        if (camera.IsNotValid() || !ReadPointer(out Float2 size, out Float2 position)) return false;
+        screenPoint = new Float2(position.X / Maths.Max(size.X, 1f), position.Y / Maths.Max(size.Y, 1f));
+        return true;
+    }
+
+    private Camera? LookingThrough()
+    {
+        Camera? camera = Camera.IsValid() ? Camera : GetComponent<Camera>();
+        return camera.IsValid() ? camera : GameObject.Scene.MainCamera;
     }
 
     public override bool IsHeld(PaperMouseBtn button) => Receives() && button switch

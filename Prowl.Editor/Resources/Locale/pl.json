@@ -559,6 +559,8 @@
   "pref.rendering": "Renderowanie",
   "pref.override_stops": "Zastap wszystkie stopnie",
   "pref.shortcuts": "Skroty",
+  "pref.shortcuts_changed": "{count} zmienionych",
+  "pref.shortcuts_none": "Brak pasujacych skrotow",
   "pref.reset_all": "Przywroc wszystkie domyslne",
   "pref.reset_section": "Resetuj sekcje",
   "pref.search_all": "Szukaj we wszystkich preferencjach...",

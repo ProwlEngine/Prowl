@@ -559,6 +559,8 @@
   "pref.rendering": "Rendering",
   "pref.override_stops": "Sostituisci tutti gli stop",
   "pref.shortcuts": "Scorciatoie",
+  "pref.shortcuts_changed": "{count} modificati",
+  "pref.shortcuts_none": "Nessuna scorciatoia corrisponde",
   "pref.reset_all": "Ripristina tutto",
   "pref.reset_section": "Ripristina sezione",
   "pref.search_all": "Cerca in tutte le preferenze...",

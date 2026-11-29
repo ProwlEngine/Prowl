@@ -3,12 +3,15 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 using Prowl.Echo;
 using Prowl.Graphite;
 using Prowl.Graphite.Rendering;
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
+using Prowl.Runtime.GUI.Designs;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -28,20 +31,49 @@ public interface IPaperSurfaceGui
     void OnSurfaceGui(Paper paper);
 }
 
+/// <summary>Where a <see cref="PaperSurface"/> canvas lives.</summary>
+public enum PaperSurfaceSpace
+{
+    /// <summary>Placed in the scene as real geometry at the GameObject.</summary>
+    World,
+
+    /// <summary>Laid over everything a camera shows, filling its viewport.</summary>
+    Screen,
+}
+
 /// <summary>
-/// A Paper canvas placed in the scene as real geometry, so text and shapes stay sharp at any distance. It builds in its
-/// own LateUpdate, after gameplay has run, from <see cref="Gui"/> and every <see cref="IPaperSurfaceGui"/> on its
-/// GameObject, then draws just before the frame is submitted, where its GameObject is by then. The canvas is
-/// <see cref="Size"/> canvas pixels, <see cref="PixelsPerUnit"/> of them to a world unit, facing along the GameObject's
-/// forward axis with its front toward a camera looking down it. Every surface shares one glyph atlas. Input reaches it
-/// through a <see cref="PaperInput"/>.
+/// A Paper canvas, placed in the scene as real geometry so text and shapes stay sharp at any distance, or laid over a
+/// camera's picture. It builds in its own LateUpdate, in and out of play, from its <see cref="Screen"/>, then
+/// <see cref="Gui"/> and every <see cref="IPaperSurfaceGui"/> on its GameObject, and draws as part of each view that
+/// shows it: a world canvas in the scene, a screen canvas over every picture its camera draws, previews included. In the
+/// world the canvas is <see cref="Size"/> canvas pixels, <see cref="PixelsPerUnit"/> of them to a world unit, seen from
+/// both sides. Every surface shares one glyph atlas. Input reaches it through a <see cref="PaperInput"/>, in play only.
 /// </summary>
 [AddComponentMenu("UI/Paper Surface")]
 [ExecuteAlways]
 [ExecutionOrder(1000)]
 public class PaperSurface : Component
 {
-    /// <summary>The canvas size in canvas pixels.</summary>
+    /// <summary>Whether the canvas is placed in the scene or over a camera's picture.</summary>
+    public PaperSurfaceSpace Space = PaperSurfaceSpace.World;
+
+    /// <summary>The camera a screen canvas covers, null for the scene's main camera.</summary>
+    public Camera? TargetCamera;
+
+    /// <summary>Screen pixels per canvas pixel on a screen canvas, above 1 to make the UI larger.</summary>
+    [Range(0.25f, 4f)]
+    public float ScreenScale = 1f;
+
+    /// <summary>Where a screen canvas stacks among the others over the same picture, higher drawn on top and reached first.</summary>
+    public int SortOrder;
+
+    /// <summary>The designed screen played on the canvas, under whatever code draws on it. Go to screen moves it on to others.</summary>
+    public Screen? Screen;
+
+    /// <summary>Canvas pixels the design keeps clear on each edge, for notches or overscan: left, top, right, bottom.</summary>
+    public Float4 SafeArea;
+
+    /// <summary>The canvas size in canvas pixels, in the world.</summary>
     public Float2 Size = new(800, 600);
 
     /// <summary>Canvas pixels per world unit, so 1000 makes an 800 pixel wide canvas 0.8 units wide.</summary>
@@ -49,9 +81,6 @@ public class PaperSurface : Component
 
     /// <summary>The point of the canvas at the GameObject's position, 0 to 1 from its bottom left.</summary>
     public Float2 Pivot = new(0.5f, 0.5f);
-
-    /// <summary>Draws the back too, mirrored, rather than only the side facing along the GameObject's forward axis.</summary>
-    public bool DoubleSided;
 
     /// <summary>Draws over whatever is in front of it, for held tablets and tooltips.</summary>
     public bool AlwaysOnTop;
@@ -65,28 +94,62 @@ public class PaperSurface : Component
     /// </summary>
     public float Luminance = 20000;
 
-    /// <summary>
-    /// How finely curves and rounded corners are cut into segments. 1 matches a canvas seen at its own pixel size, raise
-    /// it for one seen larger, up close or in a headset, where facets would show.
-    /// </summary>
-    [Range(0.25f, 8f)]
-    public float CurveDetail = 2f;
+    [SerializeField, HideInInspector] private float _curveDetail = 2f;
 
-    /// <summary>Keeps the last built canvas, instead of building it, while the scene's main camera cannot see it. Edit mode always builds.</summary>
+    /// <summary>
+    /// How finely a world canvas cuts curves and rounded corners into segments, 0.25 to 8. 1 matches a canvas seen at its
+    /// own pixel size, raise it for one seen larger, up close or in a headset, where facets would show.
+    /// </summary>
+    public float CurveDetail
+    {
+        get => _curveDetail;
+        set => _curveDetail = Maths.Clamp(value, 0.25f, 8f);
+    }
+
+    /// <summary>Keeps the last built canvas, instead of building it, while the scene's main camera cannot see it in play.</summary>
     public bool PauseWhenUnseen = true;
 
-    /// <summary>Builds the canvas outside play mode too.</summary>
-    public bool RunInEditMode;
-
-    /// <summary>Called each frame the canvas builds.</summary>
+    /// <summary>Called each frame the canvas builds, after the design draws.</summary>
     public event Action<Paper>? Gui;
+
+    /// <summary>Raised when the design's Send event interaction fires, with the event's name.</summary>
+    public event Action<string>? DesignEvent;
+
+    /// <summary>A design event and the calls it makes when it fires, set up in the inspector.</summary>
+    [Serializable]
+    public class EventAction
+    {
+        public string Event = string.Empty;
+        public ProwlAction Action = new();
+    }
+
+    /// <summary>Calls made when the design sends an event, matched by the event's name.</summary>
+    [HideInInspector]
+    public List<EventAction> EventActions = [];
 
     [SerializeIgnore] private Paper? _paper;
     [SerializeIgnore] private SurfaceRenderer? _renderer;
+    [SerializeIgnore] private Float2 _canvasSize;
+    [SerializeIgnore] private PaperRenderer.UiView? _screenFrame;
+
+    // Earlier screen frames whose buffers the next capture reuses, once the render thread is done with them
+    [SerializeIgnore] private readonly PaperRenderer.UiView?[] _screenRing = new PaperRenderer.UiView?[3];
+    [SerializeIgnore] private int _screenRingIndex;
+
+    [SerializeIgnore] private Screen? _started, _showing;
+    [SerializeIgnore] private int _fingerprint;
+    [SerializeIgnore] private readonly Dictionary<string, Screen> _known = [];
+    [SerializeIgnore] private DesignDocument? _document;
+    [SerializeIgnore] private DesignRenderer? _designRenderer;
+    [SerializeIgnore] private readonly RenderPass _pass = new();
+    [SerializeIgnore] private UiRuntime? _runtime;
 
     private static readonly List<PaperSurface> s_active = [];
+    private static readonly List<PaperSurface> s_sorted = [];
     private static Canvas? s_textHost;
     private static bool s_hooked;
+    private static PaperRenderer? s_capture;
+    private static readonly Dictionary<RenderWorld, ScreenFeature> s_screenFeatures = [];
 
     /// <summary>Every enabled surface, in every scene.</summary>
     public static IReadOnlyList<PaperSurface> Active => s_active;
@@ -121,13 +184,13 @@ public class PaperSurface : Component
     {
         s_active.Remove(this);
         _renderer?.ReleaseMaterials();
+        _screenFrame = null;
     }
 
     public override void LateUpdate()
     {
         Scene scene = GameObject.Scene;
-        if (!scene.IsPlaying && !RunInEditMode) return;
-        if (scene.IsPlaying && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
+        if (scene.IsPlaying && Space == PaperSurfaceSpace.World && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
         try { Build(); }
         catch (Exception e) { Debug.LogErrorOnce($"PaperSurface.Build.{InstanceID}", $"Paper surface '{GameObject.Name}' threw while building: {e}"); }
     }
@@ -149,41 +212,357 @@ public class PaperSurface : Component
     private void Build()
     {
         Paper paper = Paper;
-        paper.SetResolution(Maths.Max(Size.X, 1f), Maths.Max(Size.Y, 1f));
-        paper.BeginFrame(Time.DeltaTime, 1f);
-        paper.Canvas.SetAntiAlias(false);
-        paper.Canvas.CurveDetail = CurveDetail;
+        bool screen = Space == PaperSurfaceSpace.Screen;
+        float scale = screen ? Maths.Max(ScreenScale, 0.01f) : 1f;
+        _canvasSize = screen ? (Float2)ScreenPixels() / scale : new Float2(Maths.Max(Size.X, 1f), Maths.Max(Size.Y, 1f));
+        paper.SetResolution(_canvasSize.X, _canvasSize.Y);
+        paper.BeginFrame(Time.DeltaTime, scale);
+        paper.Canvas.SetAntiAlias(screen);
+        paper.Canvas.CurveDetail = screen ? 1f : _curveDetail;
+        BuildContent(paper, _canvasSize);
+        paper.EndFrame();
+    }
 
+    private void BuildContent(Paper paper, Float2 size)
+    {
+        DrawDesign(paper, size);
         Gui?.Invoke(paper);
         foreach (Component component in GameObject.GetComponents<Component>())
             if (component is IPaperSurfaceGui gui && component.EnabledInHierarchy) gui.OnSurfaceGui(paper);
+    }
 
-        paper.EndFrame();
+    private void DrawDesign(Paper paper, Float2 size)
+    {
+        if (!EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) return;
+        DesignScreen screen = document.Screens[0];
+        if (paper.IsPointerPressed(PaperMouseBtn.Left)) runtime.KeyboardFocus = false;
+
+        _pass.Design = false;
+        _pass.Animate = true;
+        _pass.Screen = screen;
+        _pass.Runtime = runtime;
+        _pass.Variables = runtime.Variables;
+        _pass.DeviceWidth = size.X;
+        _pass.DeviceHeight = size.Y;
+        _pass.Safe = SafeArea / Maths.Max(0.01f, screen.ScaleFor(size.X, size.Y));
+
+        using (paper.Box("paperSurfaceDesign").PositionType(PositionType.SelfDirected).AnchorLeft(0).AnchorTop(0).Width(size.X).Height(size.Y).Enter())
+            _designRenderer!.RenderScreen(paper, document, _pass);
+    }
+
+    // Starts over when another screen is assigned, follows Go to screen and Back to other screen assets, and picks up
+    // edits to the screen or its components the frame after they are made
+    private bool EnsureScreen([NotNullWhen(true)] out DesignDocument? document, [NotNullWhen(true)] out UiRuntime? runtime)
+    {
+        document = null;
+        runtime = null;
+        if (Screen.IsNotValid())
+        {
+            _started = null;
+            _showing = null;
+            _document = null;
+            return false;
+        }
+
+        if (!ReferenceEquals(_started, Screen) || _runtime == null)
+        {
+            _started = Screen;
+            _showing = null;
+            _known.Clear();
+            _runtime = new UiRuntime();
+            _runtime.OnEvent += RaiseDesignEvent;
+            _runtime.CanNavigate = id => Resolve(id).IsValid();
+            _runtime.Reset(Screen.ScreenId);
+        }
+
+        if (_showing.IsNotValid() || _showing.ScreenId != _runtime.ScreenId)
+        {
+            Screen? next = Resolve(_runtime.ScreenId);
+            if (next.IsNotValid())
+            {
+                Debug.LogWarningOnce($"PaperSurface.Navigate.{InstanceID}.{_runtime.ScreenId}", $"Paper surface '{GameObject.Name}' was sent to a screen it cannot find.");
+                next = _showing.IsValid() ? _showing : Screen;
+                if (_runtime.History.Count > 0 && _runtime.History.Peek() == next.ScreenId) _runtime.History.Pop();
+                _runtime.ScreenId = next.ScreenId;
+            }
+            Load(next);
+        }
+        else if (_showing.Fingerprint() != _fingerprint)
+        {
+            // An edit to the screen or a component it uses shows straight away, in play too, keeping what is running
+            Load(_showing);
+        }
+
+        document = _document!;
+        runtime = _runtime;
+        return true;
+    }
+
+    private void Load(Screen screen)
+    {
+        _showing = screen;
+        _known[screen.ScreenId] = screen;
+        _fingerprint = screen.Fingerprint();
+        _document = screen.BuildDocument(live: false);
+        ComponentSync.Sync(_document);
+        _document.Reindex();
+        _designRenderer = new DesignRenderer(screen.BuildAssets());
+    }
+
+    // A screen by id among those reachable from the assigned one, or shown from code
+    private Screen? Resolve(string id)
+    {
+        if (_known.TryGetValue(id, out Screen? known) && known.IsValid()) return known;
+        foreach (Screen screen in Screen!.Reachable())
+            if (screen.ScreenId == id) return screen;
+        if (_showing.IsValid())
+            foreach (Screen screen in _showing.Reachable())
+                if (screen.ScreenId == id) return screen;
+        return null;
+    }
+
+    private void RaiseDesignEvent(string name)
+    {
+        foreach (EventAction entry in EventActions)
+            if (entry.Event == name) entry.Action.Invoke();
+        DesignEvent?.Invoke(name);
+    }
+
+    /// <summary>Plays the assigned screen from the start again, its variables back to their defaults.</summary>
+    public void Restart() => _started = null;
+
+    /// <summary>The screen showing, null without one.</summary>
+    public Screen? CurrentScreen => EnsureScreen(out _, out _) ? _showing : null;
+
+    /// <summary>Switches straight to another screen, remembering the current one for <see cref="Back"/>. Variables keep their values.</summary>
+    public void ShowScreen(Screen screen)
+    {
+        if (screen.IsNotValid() || !EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) return;
+        _known[screen.ScreenId] = screen;
+        runtime.Run(document, new Interaction { Action = InteractionAction.NavigateTo, Target = screen.ScreenId }, null);
+    }
+
+    /// <summary>Returns to the screen shown before the current one.</summary>
+    public void Back()
+    {
+        if (EnsureScreen(out DesignDocument? document, out UiRuntime? runtime))
+            runtime.Run(document, new Interaction { Action = InteractionAction.Back }, null);
+    }
+
+    /// <summary>Feeds a value to a variable by name, converted to its type when the screen showing declares it.</summary>
+    public void SetVariable(string name, object value)
+    {
+        if (!EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) return;
+        var (_, definition) = VariableStore.Find(document, null, name);
+        runtime.Variables.SetGlobal(name, definition == null ? value : VariableStore.Coerce(value, definition));
+    }
+
+    /// <summary>The current value of a variable by name, null when the screen showing does not declare it.</summary>
+    public object? GetVariable(string name)
+        => EnsureScreen(out DesignDocument? document, out UiRuntime? runtime) ? runtime.Variables.GetGlobal(document, name) : null;
+
+    /// <summary>Moves focus like a d-pad, (0, -1) for up, (1, 0) for right.</summary>
+    public void Navigate(Float2 direction)
+    {
+        if (!EnsureScreen(out _, out UiRuntime? runtime)) return;
+        runtime.KeyboardFocus = true;
+        if (FocusNavigation.Next(_pass, runtime.FocusedNode, direction) is { } next) runtime.PendingFocus = next;
+    }
+
+    /// <summary>Activates the focused element, like a confirm button.</summary>
+    public void Submit()
+    {
+        if (EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) runtime.Submit(document);
+    }
+
+    private Camera? ScreenCamera => TargetCamera.IsValid() ? TargetCamera : GameObject.Scene.MainCamera;
+
+    // The pixel size of the camera's picture a screen canvas covers: its viewport of where it last drew, else of the window
+    private Int2 ScreenPixels()
+    {
+        Camera? camera = ScreenCamera;
+        Int2 target;
+        if (camera.IsValid() && camera.LastTarget is { } last && last.IsValid()) target = new Int2(last.Width, last.Height);
+        else if (Window.InternalWindow is { } window) target = new Int2(window.FramebufferSize.X, window.FramebufferSize.Y);
+        else return new Int2((int)Maths.Max(Size.X, 1f), (int)Maths.Max(Size.Y, 1f));
+        Float4 viewport = ViewportOf(camera);
+        return new Int2(Maths.Max((int)Maths.Round(target.X * viewport.Z), 1), Maths.Max((int)Maths.Round(target.Y * viewport.W), 1));
+    }
+
+    private static Float4 ViewportOf(Camera? camera) => camera.IsValid() ? camera.ViewportRect : new Float4(0, 0, 1, 1);
+
+    // Every enabled surface by SortOrder, ties kept in the order they were enabled
+    private static List<PaperSurface> Sorted()
+    {
+        s_sorted.Clear();
+        foreach (PaperSurface surface in s_active)
+        {
+            int at = s_sorted.Count;
+            while (at > 0 && s_sorted[at - 1].SortOrder > surface.SortOrder) at--;
+            s_sorted.Insert(at, surface);
+        }
+        return s_sorted;
     }
 
     private static void DrawAll()
     {
-        foreach (PaperSurface surface in s_active)
+        foreach (ScreenFeature feature in s_screenFeatures.Values) feature.Pending.Clear();
+
+        foreach (PaperSurface surface in Sorted())
         {
             if (surface.IsNotValid() || !surface.EnabledInHierarchy || surface._renderer == null) continue;
             if (surface.GameObject.Scene is not { } scene || scene.IsNotValid() || scene.Rendering.World is not { } world) continue;
-            try { surface._renderer.Draw(world); }
+            try
+            {
+                if (surface.Space == PaperSurfaceSpace.Screen) surface.QueueScreen(world);
+                else surface._renderer.Draw(world);
+            }
             catch (Exception e) { Debug.LogErrorOnce($"PaperSurface.Draw.{surface.InstanceID}", $"Paper surface '{surface.GameObject.Name}' failed to draw: {e}"); }
+        }
+
+        List<RenderWorld>? unused = null;
+        foreach ((RenderWorld world, ScreenFeature feature) in s_screenFeatures)
+            if (feature.Pending.Count == 0 && !feature.Used) (unused ??= []).Add(world);
+        if (unused == null) return;
+        foreach (RenderWorld world in unused)
+        {
+            ScreenFeature feature = s_screenFeatures[world];
+            world.Features.Remove(feature);
+            feature.Release();
+            s_screenFeatures.Remove(world);
+        }
+    }
+
+    // Hands the last built screen frame to every view of this frame showing what the surface's camera sees
+    private void QueueScreen(RenderWorld world)
+    {
+        if (!s_screenFeatures.TryGetValue(world, out ScreenFeature? feature))
+        {
+            feature = new ScreenFeature(Graphics.Renderer!);
+            world.Features.Add(feature);
+            s_screenFeatures[world] = feature;
+        }
+        feature.Used = true;
+        if (_screenFrame == null || ScreenCamera is not { } camera || camera.IsNotValid()) return;
+
+        foreach (RenderView view in Graphics.FrameViews)
+        {
+            if (view.World != world || !camera.DrewView(view)) continue;
+            if (!feature.Pending.TryGetValue(view, out List<PaperRenderer.UiView>? frames))
+                feature.Pending[view] = frames = [];
+            frames.Add(_screenFrame);
+        }
+    }
+
+    private PaperRenderer.UiView? CaptureScreen(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
+    {
+        if (s_capture == null)
+        {
+            s_capture = new PaperRenderer();
+            s_capture.Initialize(1, 1);
+        }
+        _screenRingIndex = (_screenRingIndex + 1) % _screenRing.Length;
+        PaperRenderer.UiView? frame = s_capture.Capture(canvas, drawCalls, _screenRing[_screenRingIndex]);
+        _screenRing[_screenRingIndex] = frame;
+        return frame;
+    }
+
+    /// <summary>
+    /// Draws the screen canvases over each picture their camera draws, after post processing, so every host showing that
+    /// picture sees them, the editor's game view and camera previews included.
+    /// </summary>
+    private sealed class ScreenFeature : RenderFeature
+    {
+        public readonly Dictionary<RenderView, List<PaperRenderer.UiView>> Pending = [];
+        public bool Used;
+        private Dictionary<RenderView, PaperRenderer.UiView[]> _current = [];
+        private readonly FullscreenProgram _copy;
+        // A pass per view size, since each keeps a blur chain built for its size
+        private readonly Dictionary<(uint, uint), PaperRenderer.UiPass> _passes = [];
+
+        public ScreenFeature(Renderer renderer) : base(RenderSlot.Ui, order: 10, runsOn: ViewKinds.Game | ViewKinds.RenderTexture | ViewKinds.Preview)
+            => _copy = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "Paper Surface Copy");
+
+        public override void Extract()
+        {
+            var current = new Dictionary<RenderView, PaperRenderer.UiView[]>(Pending.Count);
+            foreach ((RenderView view, List<PaperRenderer.UiView> frames) in Pending) current[view] = [.. frames];
+            _current = current;
+            Used = false;
+        }
+
+        public override bool IsActive(in FeatureView view) => view.LayerCount == 1 && view.RenderView != null && _current.ContainsKey(view.RenderView);
+
+        public override void Setup(FeatureBuilder builder, in FeatureView view) => builder.WriteColor();
+
+        public override void Render(FeatureContext context)
+        {
+            context.Fullscreen(_copy);
+            if (context.View.RenderView is not { } view || !_current.TryGetValue(view, out PaperRenderer.UiView[]? frames)) return;
+            if (context.OutputFramebuffer is not { } output) return;
+            bool linear = !context.DisplayEncoded && context.Color?.Format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb
+                or PixelFormat.R16_Float or PixelFormat.R16_G16_Float or PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float
+                or PixelFormat.R32_Float or PixelFormat.R32_G32_Float or PixelFormat.R32_G32_B32_A32_Float;
+            foreach (PaperRenderer.UiView frame in frames)
+                PassFor(context.View.Width, context.View.Height).Draw(context.Graph, frame, output, context.Color, linear);
+        }
+
+        private PaperRenderer.UiPass PassFor(uint width, uint height)
+        {
+            if (!_passes.TryGetValue((width, height), out PaperRenderer.UiPass? pass))
+                _passes[(width, height)] = pass = new PaperRenderer.UiPass(null);
+            return pass;
+        }
+
+        public void Release()
+        {
+            Graphics.DeferDispose(_copy);
+            foreach (PaperRenderer.UiPass pass in _passes.Values) Graphics.DeferDispose(pass);
+            _passes.Clear();
         }
     }
 
     /// <summary>
-    /// Where a world space ray crosses the canvas plane from its front, or from either side when <see cref="DoubleSided"/>,
-    /// in canvas pixels, and how far along the ray. The point may lie outside the canvas, for a drag that left it.
+    /// Where a point on what a camera shows, 0 to 1 across its target from the top left, lands on this canvas when it is a
+    /// screen canvas over that camera, in canvas pixels.
+    /// </summary>
+    public bool TryProjectScreen(Camera camera, Float2 screenPoint, out Float2 canvasPoint)
+    {
+        Float4 viewport = ViewportOf(camera);
+        canvasPoint = (screenPoint - new Float2(viewport.X, viewport.Y)) / new Float2(Maths.Max(viewport.Z, 1e-4f), Maths.Max(viewport.W, 1e-4f)) * _canvasSize;
+        return Space == PaperSurfaceSpace.Screen && _paper != null && ReferenceEquals(ScreenCamera, camera);
+    }
+
+    /// <summary>The screen canvas over a camera that a point on its picture lands on something drawn or interactive on, the topmost first.</summary>
+    public static bool RaycastScreen(Scene scene, Camera camera, Float2 screenPoint, out PaperSurface? surface, out Float2 canvasPoint)
+    {
+        List<PaperSurface> sorted = Sorted();
+        for (int i = sorted.Count - 1; i >= 0; i--)
+        {
+            PaperSurface candidate = sorted[i];
+            if (candidate.IsNotValid() || !candidate.EnabledInHierarchy || !candidate.ReceivesInput || !ReferenceEquals(candidate.GameObject.Scene, scene)) continue;
+            if (!candidate.TryProjectScreen(camera, screenPoint, out canvasPoint) || !candidate.Contains(canvasPoint) || !candidate._paper!.HitsElement(canvasPoint)) continue;
+            surface = candidate;
+            return true;
+        }
+        surface = null;
+        canvasPoint = Float2.Zero;
+        return false;
+    }
+
+    /// <summary>
+    /// Where a world space ray crosses the canvas plane, from either side, in canvas pixels, and how far along the ray.
+    /// The point may lie outside the canvas, for a drag that left it.
     /// </summary>
     public bool TryProjectRay(Ray ray, out Float2 canvasPoint, out float distance)
     {
         canvasPoint = Float2.Zero;
         distance = 0f;
+        if (Space == PaperSurfaceSpace.Screen) return false;
         Float4x4 toLocal = Transform.LocalToWorldMatrix.Invert();
         Float3 origin = Float4x4.TransformPoint(ray.Origin, toLocal);
         Float3 direction = Float4x4.TransformPoint(ray.Origin + ray.Direction, toLocal) - origin;
-        if (Maths.Abs(direction.Z) < 1e-9f || (!DoubleSided && direction.Z < 0f)) return false;
+        if (Maths.Abs(direction.Z) < 1e-9f) return false;
 
         distance = -origin.Z / direction.Z;
         if (distance < 0f) return false;
@@ -216,7 +595,10 @@ public class PaperSurface : Component
 
     /// <summary>Whether a place on the canvas, in canvas pixels, lies within its bounds.</summary>
     public bool Contains(Float2 canvasPoint)
-        => canvasPoint.X >= 0f && canvasPoint.Y >= 0f && canvasPoint.X <= Size.X && canvasPoint.Y <= Size.Y;
+    {
+        Float2 size = Space == PaperSurfaceSpace.Screen ? _canvasSize : Size;
+        return canvasPoint.X >= 0f && canvasPoint.Y >= 0f && canvasPoint.X <= size.X && canvasPoint.Y <= size.Y;
+    }
 
     /// <summary>Whether a world space ray lands on something drawn or interactive on the canvas, as last built.</summary>
     public bool TryRaycast(Ray ray, out Float2 canvasPoint, out float distance)
@@ -261,7 +643,7 @@ public class PaperSurface : Component
     /// </summary>
     private sealed class SurfaceRenderer(PaperSurface? owner) : ICanvasRenderer
     {
-        private const ViewKinds DrawnIn = ViewKinds.Game | ViewKinds.SceneView | ViewKinds.RenderTexture;
+        private const ViewKinds DrawnIn = ViewKinds.Game | ViewKinds.SceneView | ViewKinds.RenderTexture | ViewKinds.Preview;
 
         private struct Call
         {
@@ -318,6 +700,13 @@ public class PaperSurface : Component
             _calls.Clear();
             _vertexCount = 0;
             _indexCount = 0;
+            owner._screenFrame = null;
+
+            if (owner.Space == PaperSurfaceSpace.Screen)
+            {
+                owner._screenFrame = owner.CaptureScreen(canvas, drawCalls);
+                return;
+            }
 
             float scale = canvas.FramebufferScale;
             float unit = 1f / (Maths.Max(owner.PixelsPerUnit, 1e-4f) * scale);
@@ -480,7 +869,7 @@ public class PaperSurface : Component
         private void Configure(Material material)
         {
             material.SetFloat("_Luminance", owner!.Luminance);
-            material.SetFloat("_DoubleSided", owner.DoubleSided ? 1f : 0f);
+            material.SetFloat("_DoubleSided", 1f);
             material.SetFloat("_SdfRange", SharedText.FontEngine.DistanceRange);
         }
 

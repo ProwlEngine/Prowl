@@ -559,6 +559,8 @@
   "pref.rendering": "Рендеринг",
   "pref.override_stops": "Переопределить все точки",
   "pref.shortcuts": "Горячие клавиши",
+  "pref.shortcuts_changed": "Изменено: {count}",
+  "pref.shortcuts_none": "Нет подходящих горячих клавиш",
   "pref.reset_all": "Сбросить всё",
   "pref.reset_section": "Сбросить раздел",
   "pref.search_all": "Поиск по всем настройкам...",

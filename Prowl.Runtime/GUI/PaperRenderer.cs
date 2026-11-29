@@ -118,7 +118,7 @@ public sealed class PaperRenderer : ICanvasRenderer
     private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
     // One draw call's values, worked out on the main thread so the render thread reads nothing of Paper's
-    private struct Call
+    internal struct Call
     {
         public int ElementCount;
         public GTexture? Texture, Font;
@@ -135,9 +135,9 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>A frame of UI as copied from Paper, and the target it draws into.</summary>
-    private sealed class UiView
+    internal sealed class UiView
     {
-        public required Framebuffer Framebuffer;
+        public required Framebuffer? Framebuffer;
         public required uint Width, Height;
         public required byte[] Vertices;
         public required int VertexBytes;
@@ -149,10 +149,30 @@ public sealed class PaperRenderer : ICanvasRenderer
         public required bool Clear;
         public required Sampler LinearClamp;
         public required GTexture White;
+        /// <summary>What a frosted shape blurs, the target itself when null.</summary>
+        public GTexture? BackdropSource;
+        /// <summary>Whether the target stores linear colour, so the display colours Paper composes are decoded first.</summary>
+        public bool Linear;
+        /// <summary>Whether the target holds its top row first, as a view's colour does, rather than its bottom row.</summary>
+        public bool TopRowFirst;
+        /// <summary>False for a frame drawn into many views, whose geometry is not pooled.</summary>
+        public bool Pooled = true;
+
+        public UiView For(Framebuffer target, GTexture? backdrop, bool linear)
+        {
+            var copy = (UiView)MemberwiseClone();
+            copy.Framebuffer = target;
+            copy.BackdropSource = backdrop;
+            copy.Linear = linear;
+            copy.TopRowFirst = true;
+            copy.Pooled = false;
+            return copy;
+        }
 
         // Returns the pooled geometry copies once the pass has uploaded them
         public void Release()
         {
+            if (!Pooled) return;
             ArrayPool<byte>.Shared.Return(Vertices);
             ArrayPool<uint>.Shared.Return(Indices);
         }
@@ -164,6 +184,22 @@ public sealed class PaperRenderer : ICanvasRenderer
         RenderTexture? target = Target.IsValid() ? Target : Graphics.WindowTarget;
         if (target.IsNotValid() || target.Framebuffer is not { } framebuffer) return;
 
+        UiView frame = Capture(canvas, drawCalls, framebuffer, (uint)target.Width, (uint)target.Height, pooled: true);
+        UiPass pass = PassFor(framebuffer);
+        Graphics.AddHostPass(graph => pass.Add(graph, frame));
+    }
+
+    /// <summary>A frame of Paper's draw calls copied for a feature to draw into any number of views, sized to the canvas.</summary>
+    internal UiView? Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls, UiView? recycle = null)
+    {
+        if (Graphics.Device == null) return null;
+        uint width = (uint)Math.Max(1, (int)MathF.Round(canvas.Width * canvas.FramebufferScale));
+        uint height = (uint)Math.Max(1, (int)MathF.Round(canvas.Height * canvas.FramebufferScale));
+        return Capture(canvas, drawCalls, null, width, height, pooled: false, recycle);
+    }
+
+    private UiView Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls, Framebuffer? framebuffer, uint width, uint height, bool pooled, UiView? recycle = null)
+    {
         float fbScale = canvas.FramebufferScale;
         GTexture white = _defaultTexture.GpuTexture!;
         Call[] calls = new Call[drawCalls.Count];
@@ -198,24 +234,28 @@ public sealed class PaperRenderer : ICanvasRenderer
             if (call.Texture is { } gpu && (gpu.Usage & TextureUsage.RenderTarget) != 0 && !sampled.Contains(gpu))
                 sampled.Add(gpu);
         }
-        foreach (FramebufferAttachment attachment in framebuffer.ColorTargets)
-            sampled.Remove(attachment.Target);
-
-        bool drawnUnder = false;
-        foreach (Graphite.Rendering.RenderView view in Graphics.FrameViews)
-            if (view.Target == framebuffer) drawnUnder = true;
+        bool drawnUnder = framebuffer == null;
+        if (framebuffer != null)
+        {
+            foreach (FramebufferAttachment attachment in framebuffer.ColorTargets)
+                sampled.Remove(attachment.Target);
+            foreach (Graphite.Rendering.RenderView view in Graphics.FrameViews)
+                if (view.Target == framebuffer) drawnUnder = true;
+        }
 
         ReadOnlySpan<byte> vertexBytes = MemoryMarshal.AsBytes(canvas.Vertices);
-        byte[] vertices = ArrayPool<byte>.Shared.Rent(vertexBytes.Length);
+        byte[] vertices = pooled ? ArrayPool<byte>.Shared.Rent(vertexBytes.Length)
+            : recycle != null && recycle.Vertices.Length >= vertexBytes.Length ? recycle.Vertices : new byte[vertexBytes.Length];
         vertexBytes.CopyTo(vertices);
-        uint[] indices = ArrayPool<uint>.Shared.Rent(canvas.Indices.Length);
+        uint[] indices = pooled ? ArrayPool<uint>.Shared.Rent(canvas.Indices.Length)
+            : recycle != null && recycle.Indices.Length >= canvas.Indices.Length ? recycle.Indices : new uint[canvas.Indices.Length];
         canvas.Indices.CopyTo(indices);
 
-        UiView frame = new()
+        return new UiView
         {
             Framebuffer = framebuffer,
-            Width = (uint)target.Width,
-            Height = (uint)target.Height,
+            Width = width,
+            Height = height,
             Vertices = vertices,
             VertexBytes = vertexBytes.Length,
             Indices = indices,
@@ -226,9 +266,8 @@ public sealed class PaperRenderer : ICanvasRenderer
             Clear = !drawnUnder,
             LinearClamp = Graphics.GetSampler(SamplerDescription.Linear with { AddressModeU = SamplerAddressMode.Clamp, AddressModeV = SamplerAddressMode.Clamp, AddressModeW = SamplerAddressMode.Clamp }),
             White = white,
+            Pooled = pooled,
         };
-        UiPass pass = PassFor(framebuffer);
-        Graphics.AddHostPass(graph => pass.Add(graph, frame));
     }
 
     /// <summary>
@@ -264,7 +303,7 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     // Draws a frame of UI into its target. Render thread.
-    private sealed class UiPass(Graphite.RenderTexture target) : IDisposable
+    internal sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
     {
         private ShaderPass? _canvasPass;
         private GraphicsProgram? _canvas;
@@ -282,7 +321,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         // Sampled as well so the backdrop blur may read what is already in the target
         public void Add(FrameGraph graph, UiView view)
         {
-            TextureHandle handle = graph.Import(target);
+            TextureHandle handle = graph.Import(target!);
             TargetLoadStoreOps ops = new(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
             TextureHandle[] reads = new TextureHandle[view.Sampled.Length];
             for (int i = 0; i < reads.Length; i++) reads[i] = graph.Import(view.Sampled[i]);
@@ -320,6 +359,13 @@ public sealed class PaperRenderer : ICanvasRenderer
             _canvas = device.ResourceFactory.CreateGraphicsProgram(description);
         }
 
+        /// <summary>
+        /// Draws a frame onto <paramref name="target"/>, already bound, frosted shapes blurring <paramref name="backdrop"/>.
+        /// The frame stays as it was, so other views can draw it too.
+        /// </summary>
+        internal void Draw(PassContext context, UiView view, Framebuffer target, GTexture? backdrop, bool linear)
+            => Render(context, view.For(target, backdrop, linear));
+
         private void Render(PassContext context, UiView view)
         {
             CommandBuffer cmd = context.Command;
@@ -336,11 +382,13 @@ public sealed class PaperRenderer : ICanvasRenderer
                 cmd.UpdateBuffer<uint>(indices, 0, view.Indices.AsSpan(0, view.IndexCount));
             }
 
-            Framebuffer target = view.Framebuffer;
+            Framebuffer target = view.Framebuffer!;
             if (!hasGeometry) return;
 
-            // Targets hold their bottom row first, as Graphite presents views
-            Float4x4 projection = Float4x4.CreateOrthoOffCenter(0, view.Width, 0, view.Height, -1, 1);
+            // Presented targets hold their bottom row first, a view's own colour its top row
+            Float4x4 projection = view.TopRowFirst
+                ? Float4x4.CreateOrthoOffCenter(0, view.Width, view.Height, 0, -1, 1)
+                : Float4x4.CreateOrthoOffCenter(0, view.Width, 0, view.Height, -1, 1);
             bool backdropDirty = true;
             float lastRadius = -1f;
             int indexOffset = 0;
@@ -376,6 +424,8 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat2("viewportSize", new Float2(view.Width, view.Height));
                 _properties.SetFloat("backdropBlurAmount", call.Blur);
                 _properties.SetFloat("backdropMix", blurMix);
+                _properties.SetInt("linearOutput", view.Linear ? 1 : 0);
+                _properties.SetInt("topRowFirst", view.TopRowFirst ? 1 : 0);
                 _properties.SetTexture("backdropTexture", backdrop ?? view.White, view.LinearClamp);
                 _properties.SetTexture("backdropSharpTexture", backdrop != null ? _capture! : view.White, view.LinearClamp);
 
@@ -404,7 +454,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             dirty = false;
             lastRadius = radius;
 
-            GTexture source = view.Framebuffer.ColorTargets[0].Target;
+            GTexture source = view.BackdropSource ?? view.Framebuffer!.ColorTargets[0].Target;
             Blit(cmd, source, _captureFB!, BlurCopy, 1f, view.LinearClamp);
             Blit(cmd, _capture!, _blurFB[0]!, BlurDown, 1f, view.LinearClamp);
             for (int i = 0; i < iterations; i++)
@@ -427,7 +477,7 @@ public sealed class PaperRenderer : ICanvasRenderer
 
         private void EnsureTargets(GraphicsDevice device, UiView view)
         {
-            PixelFormat format = view.Framebuffer.ColorTargets[0].Target.Format;
+            PixelFormat format = (view.BackdropSource ?? view.Framebuffer!.ColorTargets[0].Target).Format;
             if (_capture != null && _builtW == view.Width && _builtH == view.Height && _builtFormat == format) return;
             Release();
             _builtW = view.Width;

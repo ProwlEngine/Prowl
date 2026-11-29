@@ -559,6 +559,8 @@
   "pref.rendering": "Rendering",
   "pref.override_stops": "Alle Stops ueberschreiben",
   "pref.shortcuts": "Tastenkuerzel",
+  "pref.shortcuts_changed": "{count} geaendert",
+  "pref.shortcuts_none": "Keine Tastenkuerzel gefunden",
   "pref.reset_all": "Alle auf Standard zuruecksetzen",
   "pref.reset_section": "Abschnitt zuruecksetzen",
   "pref.search_all": "Alle Einstellungen durchsuchen...",

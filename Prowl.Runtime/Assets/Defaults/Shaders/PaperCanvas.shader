@@ -65,6 +65,16 @@ Shader "Hidden/Paper/Canvas"
             uniform vec2 viewportSize;
             uniform float backdropBlurAmount;
             uniform float backdropMix;
+            uniform int linearOutput;
+            uniform int topRowFirst;
+
+            vec4 toOutput(vec4 premultiplied)
+            {
+                if (linearOutput == 0 || premultiplied.a <= 0.0) return premultiplied;
+                vec3 c = premultiplied.rgb / premultiplied.a;
+                c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+                return vec4(c * premultiplied.a, premultiplied.a);
+            }
 
             vec2 applyTransform(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
 
@@ -130,7 +140,7 @@ Shader "Hidden/Paper/Canvas"
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
                 {
-                    finalColor = color * sampleCoverage(fragTexCoord - vec2(2.0)) * mask;
+                    finalColor = toOutput(color * sampleCoverage(fragTexCoord - vec2(2.0)) * mask);
                     return;
                 }
 
@@ -140,13 +150,15 @@ Shader "Hidden/Paper/Canvas"
 
                 if (backdropBlurAmount > 0.0)
                 {
-                    vec2 uv = vec2(fragPos.x / viewportSize.x, 1.0 - fragPos.y / viewportSize.y);
+                    vec2 uv = vec2(fragPos.x / viewportSize.x, topRowFirst != 0 ? fragPos.y / viewportSize.y : 1.0 - fragPos.y / viewportSize.y);
                     vec3 blurred = mix(texture(backdropSharpTexture, uv).rgb, texture(backdropTexture, uv).rgb, backdropMix);
-                    finalColor = vec4(blurred * (1.0 - fill.a) + fill.rgb, 1.0) * edgeAlpha * mask;
+                    // The backdrop already holds the target's own colour, so only the fill is converted
+                    vec4 over = toOutput(fill);
+                    finalColor = vec4(blurred * (1.0 - over.a) + over.rgb, 1.0) * edgeAlpha * mask;
                     return;
                 }
 
-                finalColor = fill * edgeAlpha * mask;
+                finalColor = toOutput(fill * edgeAlpha * mask);
             }
         }
         ENDGLSL

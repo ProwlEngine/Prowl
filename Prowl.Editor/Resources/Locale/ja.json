@@ -559,6 +559,8 @@
   "pref.rendering": "レンダリング",
   "pref.override_stops": "すべてのストップを上書き",
   "pref.shortcuts": "ショートカット",
+  "pref.shortcuts_changed": "{count} 件変更",
+  "pref.shortcuts_none": "一致するショートカットはありません",
   "pref.reset_all": "すべてデフォルトに戻す",
   "pref.reset_section": "セクションをリセット",
   "pref.search_all": "すべての設定を検索...",
