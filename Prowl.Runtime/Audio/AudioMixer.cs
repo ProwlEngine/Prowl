@@ -25,6 +25,7 @@ public sealed class AudioMixerGroup : Asset
 {
     /// <summary>Quietest volume, treated as silence rather than a very small gain.</summary>
     public const float MinVolumeDB = -80.0f;
+    /// <summary>Loudest volume a group can be set to, in decibels.</summary>
     public const float MaxVolumeDB = 20.0f;
 
     [SerializeField, Tooltip("Name shown when picking this group as a source's output.")]
@@ -108,6 +109,7 @@ public sealed class AudioMixerGroup : Asset
     [SerializeIgnore]
     private bool _effectProcessFailed;
 
+    /// <summary>Name shown when picking this group as a source's output.</summary>
     public string GroupName
     {
         get { EnsureLoaded(); return _groupName; }
@@ -129,10 +131,11 @@ public sealed class AudioMixerGroup : Asset
     /// <summary>The same level as a 0 to 1 linear gain, for volume sliders.</summary>
     public float Volume
     {
-        get => DecibelsToLinear(_volumeDB);
+        get { EnsureLoaded(); return DecibelsToLinear(_volumeDB); }
         set => VolumeDB = LinearToDecibels(value);
     }
 
+    /// <summary>Whether this group is silenced, independent of its volume.</summary>
     public bool Mute
     {
         get { EnsureLoaded(); return _mute; }
@@ -330,8 +333,8 @@ public sealed class AudioMixerGroup : Asset
         _onEffectNodeProcess = OnEffectProcess;
 
         ma_effect_node_config config = MiniAudioNative.ma_effect_node_config_init(
-            (UInt32)AudioContext.Channels,
-            (UInt32)AudioContext.SampleRate,
+            (uint)AudioContext.Channels,
+            (uint)AudioContext.SampleRate,
             _onEffectNodeProcess,
             IntPtr.Zero);
 
@@ -386,6 +389,7 @@ public sealed class AudioMixerGroup : Asset
         if (effect == null || !_effects.Remove(effect)) return;
 
         _chain.Publish(_effects);
+        _chain.WaitForIdle();
         Retire(effect);
     }
 
@@ -402,12 +406,9 @@ public sealed class AudioMixerGroup : Asset
     public void RefreshEffects()
     {
         // The inspector replaces the list rather than editing it, so an effect deleted there never
-        // passes through RemoveEffect. What was published last is what the bus used to hold.
-        foreach (AudioEffect previous in _chain.Current)
-        {
-            if (previous != null && !_effects.Contains(previous))
-                Retire(previous);
-        }
+        // passes through RemoveEffect. What was published last is what the bus used to hold, and
+        // Publish always swaps in a new array, so this one stays exactly that.
+        AudioEffect[] previous = _chain.Current;
 
         for (int i = _effects.Count - 1; i >= 0; i--)
         {
@@ -432,6 +433,24 @@ public sealed class AudioMixerGroup : Asset
         }
 
         _chain.Publish(_effects);
+
+        // Only once the audio thread has let go of the chain that still held them, and only waited
+        // for when something was actually dropped.
+        bool waited = false;
+
+        foreach (AudioEffect effect in previous)
+        {
+            if (effect == null || _effects.Contains(effect))
+                continue;
+
+            if (!waited)
+            {
+                _chain.WaitForIdle();
+                waited = true;
+            }
+
+            Retire(effect);
+        }
     }
 
     // Native calls this on the audio thread. An exception leaving it is undefined behaviour, so a
@@ -442,16 +461,18 @@ public sealed class AudioMixerGroup : Asset
             return;
 
         ma_effect_node* pEffectNode = (ma_effect_node*)pNode.pointer;
-        UInt32* frameCountIn = (UInt32*)pFrameCountIn;
-        UInt32* frameCountOut = (UInt32*)pFrameCountOut;
-        UInt32 channels = pEffectNode->config.channels;
+        uint* frameCountIn = (uint*)pFrameCountIn;
+        uint* frameCountOut = (uint*)pFrameCountOut;
+        uint channels = pEffectNode->config.channels;
 
         float** framesIn = (float**)ppFramesIn;
         float** framesOut = (float**)ppFramesOut;
 
         try
         {
-            *frameCountOut = _chain.Process(framesIn[0], *frameCountIn, framesOut[0], *frameCountOut, channels);
+            *frameCountOut = _chain.Process(
+                new ReadOnlySpan<float>(framesIn[0], (int)(*frameCountIn * channels)), *frameCountIn,
+                new Span<float>(framesOut[0], (int)(*frameCountOut * channels)), *frameCountOut, channels);
 
             if (MeteringWanted)
                 _peakLevel = Peak(framesOut[0], (int)(*frameCountOut * channels));
@@ -545,12 +566,14 @@ public sealed class AudioMixerGroup : Asset
         }
     }
 
+    /// <inheritdoc/>
     public override void OnValidate()
     {
         ApplyVolume();
         RefreshEffects();
     }
 
+    /// <inheritdoc/>
     protected override void OnUnload() => ReleaseNative();
 
     /// <summary>Converts a decibel level to a linear gain, with <see cref="MinVolumeDB"/> as silence.</summary>
@@ -650,6 +673,7 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
         return true;
     }
 
+    /// <summary>Creates a mixer containing a single root group named Master.</summary>
     public AudioMixer()
     {
         // A mixer with no root has nothing for a source to point at, so a new asset starts usable.
@@ -711,7 +735,17 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
         // The root has nowhere to re-point its children to, so it stays.
         if (index <= 0) return false;
 
+        // Released before anything is re-indexed. Releasing finds the buses feeding this one by
+        // asking each group whether this is its parent, and once they have been re-pointed none of
+        // them would say so, leaving them attached to a node that is about to go.
+        group.ReleaseNative();
+
+        // The parent's index is read before the removal, so it is in the old numbering. SetParent
+        // allows a parent later in the list, and one past the removed slot moves down with the rest.
         int newParent = group.ParentIndex;
+        if (newParent > index)
+            newParent--;
+
         _groups.RemoveAt(index);
 
         foreach (AudioMixerGroup other in _groups)
@@ -724,7 +758,6 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
 
         // Detached, so it cannot claim whichever group has taken its old index in the meantime.
         group.ParentIndex = -1;
-        group.ReleaseNative();
 
         Debug.LogWarning($"Removed audio mixer group '{group.GroupName}' from '{Name}'. " +
                          "Any AudioSource still routed to it now feeds the master output.");
@@ -776,6 +809,9 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
         return snapshot;
     }
 
+    /// <summary>Removes a snapshot from the mixer. If it was the active snapshot, none is active afterwards.</summary>
+    /// <param name="snapshot">The snapshot to remove.</param>
+    /// <returns><c>true</c> if the snapshot was in the mixer and was removed; otherwise <c>false</c>.</returns>
     public bool RemoveSnapshot(AudioMixerSnapshot snapshot)
     {
         if (ReferenceEquals(snapshot, ActiveSnapshot)) ActiveSnapshot = null;
@@ -928,6 +964,7 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
 
     #endregion
 
+    /// <inheritdoc/>
     public void OnBeforeSerialize() { }
 
     /// <summary>Groups arrive knowing their parent's index but not which mixer they belong to.</summary>
