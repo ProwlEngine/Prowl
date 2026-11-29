@@ -141,6 +141,7 @@ public class PaperSurface : Component
     [SerializeIgnore] private readonly Dictionary<string, Screen> _known = [];
     [SerializeIgnore] private DesignDocument? _document;
     [SerializeIgnore] private DesignRenderer? _designRenderer;
+    [SerializeIgnore] private DesignAssets? _designAssets;
     [SerializeIgnore] private readonly RenderPass _pass = new();
     [SerializeIgnore] private UiRuntime? _runtime;
 
@@ -306,7 +307,8 @@ public class PaperSurface : Component
         _document = screen.BuildDocument(live: false);
         ComponentSync.Sync(_document);
         _document.Reindex();
-        _designRenderer = new DesignRenderer(screen.BuildAssets());
+        _designAssets = screen.BuildAssets();
+        _designRenderer = new DesignRenderer(_designAssets);
     }
 
     // A screen by id among those reachable from the assigned one, or shown from code
@@ -373,6 +375,23 @@ public class PaperSurface : Component
     public void Submit()
     {
         if (EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) runtime.Submit(document);
+    }
+
+    /// <summary>
+    /// The top layer of the screen showing, for reading and changing what is shown from code. Changes apply to what
+    /// this surface plays, never to the Screen asset, and last until the screen changes or is edited.
+    /// </summary>
+    public UILayer? Root => EnsureScreen(out DesignDocument? document, out _) ? new UILayer(this, document.Screens[0].Root) : null;
+
+    /// <summary>A layer of the screen showing by its path of layer names, such as "Inventory/Slot", null when there is none.</summary>
+    public UILayer? Find(string path) => Root?.Find(path);
+
+    // What the screen showing is played from, for layer handles
+    internal bool TryPlaying([NotNullWhen(true)] out DesignDocument? document, [NotNullWhen(true)] out UiRuntime? runtime, [NotNullWhen(true)] out DesignAssets? assets)
+    {
+        bool playing = EnsureScreen(out document, out runtime);
+        assets = _designAssets;
+        return playing && assets != null;
     }
 
     private Camera? ScreenCamera => TargetCamera.IsValid() ? TargetCamera : GameObject.Scene.MainCamera;
