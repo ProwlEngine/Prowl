@@ -160,7 +160,7 @@ public static partial class NewScriptDialog
                         .Wrap(Scribe.TextWrapMode.Wrap);
 
                     // Target folder, with a picker limited to folders inside Assets.
-                    string folderDisplay = string.IsNullOrEmpty(s_folder) ? "Assets" : $"Assets/{s_folder}";
+                    string folderDisplay = string.IsNullOrEmpty(s_folder) ? "Assets" : Panels.ProjectPanel.IsPackagesRoot(s_folder.Split('/')[0]) ? s_folder : $"Assets/{s_folder}";
                     using (paper.Row("scr_path_row").Height(EditorTheme.RowHeight).Gap(6).Enter())
                     {
                         paper.Box("scr_path")
@@ -338,6 +338,10 @@ public static partial class NewScriptDialog
             return (false, Loc.Get("newscript.err_invalid"));
         if (s_reserved.Contains(name))
             return (false, Loc.Get("newscript.err_reserved", new { name }));
+
+        // A locked package's folder takes no new files; the dialog says why rather than failing on Create.
+        if (AssetWriteGuard.IsReadOnly(folder.Replace('\\', '/').Trim('/'), out string lockReason))
+            return (false, lockReason);
 
         string abs = AssetCreateMenu.GetAbsoluteFolder(folder);
         if (File.Exists(Path.Combine(abs, name + ".cs")))

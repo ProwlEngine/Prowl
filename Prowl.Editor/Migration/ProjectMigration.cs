@@ -228,10 +228,10 @@ public sealed class MigrationContext
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Directory.EnumerateFiles(Project.AssetsPath, "*.*", SearchOption.AllDirectories)
+        => Project.EnumerateAssetFiles("*.*")
             .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
-    private IEnumerable<string> MetaFiles() => Directory.EnumerateFiles(Project.AssetsPath, "*.meta", SearchOption.AllDirectories);
+    private IEnumerable<string> MetaFiles() => Project.EnumerateAssetFiles("*.meta");
 
     private static string ShortName(string typeName) => typeName[(typeName.LastIndexOf('.') + 1)..];
 }

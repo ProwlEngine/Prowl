@@ -87,13 +87,20 @@ public static class ExternalAssetDrop
     private static void HandleDrop(string[] paths, string? targetFolder, SceneDropContext? sceneTarget)
     {
         EditorAssetBackend db = EditorAssetBackend.Instance!;
-        string assetsPath = Project.Current!.AssetsPath;
+        Project project = Project.Current!;
 
         string destRel = targetFolder ?? ProjectPanel.Instance?.CurrentFolder ?? "";
-        if (!string.IsNullOrEmpty(destRel) && !Directory.Exists(Path.Combine(assetsPath, destRel)))
+        if (!string.IsNullOrEmpty(destRel) && !Directory.Exists(project.GetAbsolutePath(destRel)))
             destRel = "";
 
-        CopyPlan plan = PlanCopy(paths, assetsPath, destRel);
+        if (AssetWriteGuard.IsReadOnly(destRel, out string lockReason))
+        {
+            Runtime.Debug.LogWarning($"Files were not dropped into '{destRel}': {lockReason}");
+            if (!Program.BuildMode) Toasts.Show(Rosetta.Loc.Get("project.locked_title"), lockReason, ToastType.Warning, 5f);
+            return;
+        }
+
+        CopyPlan plan = PlanCopy(paths, project.AssetsPath, destRel, project);
 
         // Before the no-files return, so dropping an empty folder still creates it.
         foreach (string dir in plan.Directories)
@@ -196,11 +203,14 @@ public static class ExternalAssetDrop
         public readonly List<string> AlreadyInProject = []; // assets-relative
     }
 
-    /// <summary>Resolve dropped paths to copy operations. Reads the filesystem, never writes it.</summary>
-    internal static CopyPlan PlanCopy(IEnumerable<string> sources, string assetsPath, string destRel)
+    /// <summary>
+    /// Resolve dropped paths to copy operations. Reads the filesystem, never writes it. With <paramref name="project"/>,
+    /// its package folders outside Assets are the project's too.
+    /// </summary>
+    internal static CopyPlan PlanCopy(IEnumerable<string> sources, string assetsPath, string destRel, Project? project = null)
     {
         var plan = new CopyPlan();
-        string destAbs = Path.Combine(assetsPath, destRel);
+        string destAbs = project == null || destRel.Length == 0 ? Path.Combine(assetsPath, destRel) : project.GetAbsolutePath(destRel);
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (string raw in sources)
@@ -215,6 +225,11 @@ public static class ExternalAssetDrop
                 if (IsSameOrUnder(assetsPath, src))
                 {
                     plan.AlreadyInProject.Add(Path.GetRelativePath(assetsPath, src).Replace('\\', '/'));
+                    continue;
+                }
+                if (project?.GetAssetPath(src) is { Length: > 0 } inPackage)
+                {
+                    plan.AlreadyInProject.Add(inPackage);
                     continue;
                 }
 

@@ -66,7 +66,7 @@ public static partial class ProwlPackage
     {
         Project? project = Project.Current;
         if (project == null) return false;
-        string absPath = Path.Combine(project.AssetsPath, relativePath);
+        string absPath = project.GetAbsolutePath(relativePath);
         if (File.Exists(absPath))
             PackageImportDialog.Open(absPath);
         return true;
@@ -124,7 +124,7 @@ public static partial class ProwlPackage
 
         foreach (string relPath in allPaths)
         {
-            string absPath = Path.Combine(project.AssetsPath, relPath);
+            string absPath = project.GetAbsolutePath(relPath);
             if (!File.Exists(absPath)) continue;
 
             AssetEntry? entry = db.GetEntry(relPath);
@@ -142,7 +142,7 @@ public static partial class ProwlPackage
             foreach (string companion in GetCompanionFiles(absPath))
             {
                 if (!File.Exists(companion)) continue;
-                string companionRel = Path.GetRelativePath(project.AssetsPath, companion).Replace('\\', '/');
+                string companionRel = project.ToAssetPath(companion);
                 string companionZip = "Assets/" + companionRel;
                 // Avoid duplicates (companion might also be a tracked asset)
                 if (archive.GetEntry(companionZip) == null)
@@ -236,6 +236,8 @@ public static partial class ProwlPackage
 
         ZipArchiveEntry? assetEntry = archive.GetEntry(zipAssetPath);
         if (assetEntry == null) return false;
+        // Nothing is imported into a locked package; its companions sit beside it, so this covers them too.
+        if (AssetWriteGuard.Refuses(assetRelPath, "import")) return false;
 
         string destFile = Path.Combine(destAssetsPath, assetRelPath);
         Directory.CreateDirectory(Path.GetDirectoryName(destFile)!);

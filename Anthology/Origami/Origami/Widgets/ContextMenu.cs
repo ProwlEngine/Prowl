@@ -33,8 +33,9 @@ public sealed class ContextBuilder
     /// <param name="danger">Render the row in the danger (red) colour.</param>
     /// <param name="on">Render the row in the active/accent colour (the <c>.on</c> variant).</param>
     /// <param name="iconDraw">Optional leading icon, drawn tinted to the row's current text colour.</param>
+    /// <param name="tooltip">Optional hover text, shown on a disabled row too, as for saying why it can't be used.</param>
     public ContextBuilder Item(string label, Action onClick, bool enabled = true, string icon = "",
-        string shortcut = "", bool danger = false, bool on = false, IOrigamiIcon? iconDraw = null)
+        string shortcut = "", bool danger = false, bool on = false, IOrigamiIcon? iconDraw = null, string tooltip = "")
     {
         Items.Add(new ContextMenu.CtxItem(this)
         {
@@ -46,6 +47,7 @@ public sealed class ContextBuilder
             Danger = danger,
             On = on,
             IconDraw = iconDraw,
+            Tooltip = tooltip,
         });
         if (on || iconDraw is not null || !string.IsNullOrEmpty(icon))
             ReserveLeadingSpace = true;
@@ -473,7 +475,7 @@ public static class ContextMenu
 
     internal sealed class CtxItem(ContextBuilder builder) : ContextItem(builder)
     {
-        public string Label = "", Icon = "", Shortcut = "";
+        public string Label = "", Icon = "", Shortcut = "", Tooltip = "";
         public Action? OnClick;
         public IOrigamiIcon? IconDraw;
         public bool Enabled = true;
@@ -495,6 +497,8 @@ public static class ContextMenu
 
             if (Enabled)
                 row.OnClick(0, (_, _) => { OnClick?.Invoke(); close(); });
+            if (!string.IsNullOrEmpty(Tooltip))
+                row.Tooltip(Tooltip);
 
             using (row.Enter())
             {

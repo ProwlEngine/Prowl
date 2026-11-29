@@ -380,6 +380,11 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("Project/Paste", "Paste", KeyCode.V, ctrl: true);
         ShortcutManager.Register("Project/CancelCut", "Cancel Cut", KeyCode.Escape);
 
+        // Package Manager
+        ShortcutManager.Register("PackageManager/Find", "Find Package", KeyCode.F, ctrl: true);
+        ShortcutManager.Register("PackageManager/Remove", "Remove Package", KeyCode.Delete);
+        ShortcutManager.Register("PackageManager/CheckForUpdates", "Check for Updates", KeyCode.R, ctrl: true);
+
         // Graph Editor
         ShortcutManager.Register("GraphEditor/Delete", "Delete Selected", KeyCode.Delete);
         ShortcutManager.Register("GraphEditor/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);

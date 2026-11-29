@@ -701,6 +701,6 @@ public class AvatarEditorWindow : DockPanel
     private static string? MetaPath(AssetEntry entry)
     {
         if (Project.Current == null) return null;
-        return MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        return MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
     }
 }

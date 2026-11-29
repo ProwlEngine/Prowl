@@ -129,6 +129,208 @@ public class DirectoryBuildPropsTests : EditorTestHarness
         finally { TryDeleteDir(feed); }
     }
 
+    [Fact]
+    [Trait("Category", "Build")]
+    public void DefaultGroupPackage_ShipsIntoPlayerBuild()
+    {
+        string feed = NewFeedDir();
+        string outDir = Path.Combine(Path.GetTempPath(), "ProwlPlayerOut", Guid.NewGuid().ToString("N"));
+        try
+        {
+            PackLib(feed, "GamePkgLib", "namespace GamePkgLib { public static class GameApi { public static int Value => 7; } }");
+            WriteNugetConfig(feed);
+            WriteBuildProps(PropsWithPackage("GamePkgLib", "1.0.0"));
+
+            // Mirror the real pipeline layout: the player csproj lives under Temp/ inside the project
+            // root, so MSBuild auto-imports the project-root Directory.Build.props into it.
+            string playerDir = Path.Combine(Project.RootPath, "Temp", "PlayerBuild");
+            Directory.CreateDirectory(playerDir);
+            File.WriteAllText(Path.Combine(playerDir, "Program.cs"),
+                "using GamePkgLib; class Program { static void Main() { System.Console.WriteLine(GameApi.Value); } }");
+            File.WriteAllText(Path.Combine(playerDir, "TestPlayer.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <Compile Include="Program.cs" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            (int exit, string? stdout, string? stderr) = RunDotnet(
+                $"publish \"{Path.Combine(playerDir, "TestPlayer.csproj")}\" -c Release -o \"{outDir}\"", playerDir);
+            Assert.True(exit == 0, $"Player publish failed:\n{stdout}\n{stderr}");
+            Assert.True(File.Exists(Path.Combine(outDir, "GamePkgLib.dll")),
+                "A package declared in Directory.Build.props must ship next to the player.");
+        }
+        finally { TryDeleteDir(feed); TryDeleteDir(outDir); }
+    }
+
+    [Fact]
+    [Trait("Category", "Build")]
+    public void APlayerBuildRestoresUnderCentralPackageManagement()
+    {
+        string feed = NewFeedDir();
+        try
+        {
+            PackLib(feed, "GamePkgLib", "namespace GamePkgLib { public static class GameApi { public static int Value => 7; } }");
+            // A name of its own, so no copy in the NuGet cache from another run stands in for it.
+            string runtimeLib = $"CpmRuntimeLib{Guid.NewGuid():N}"[..21];
+            PackLib(feed, runtimeLib, $"namespace {runtimeLib} {{ public static class RuntimeApi {{ public static int Value => 5; }} }}");
+            WriteNugetConfig(feed);
+            // The project's own package without a version, which its Directory.Packages.props sets.
+            WriteBuildProps("""
+                <Project>
+                  <ItemGroup>
+                    <PackageReference Include="GamePkgLib" />
+                  </ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(Project.RootPath, "Directory.Packages.props"), """
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageVersion Include="GamePkgLib" Version="1.0.0" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            // The player project as the pipeline writes it, with a package of its own the central file doesn't list.
+            string playerDir = Path.Combine(Project.RootPath, "Temp", "PlayerBuild");
+            Directory.CreateDirectory(playerDir);
+            File.WriteAllText(Path.Combine(playerDir, "Program.cs"),
+                $"class Program {{ static void Main() {{ System.Console.WriteLine(GamePkgLib.GameApi.Value + {runtimeLib}.RuntimeApi.Value); }} }}");
+            var spec = new Prowl.Editor.Build.MSBuildProjectSpec
+            {
+                TargetFramework = "net11.0",
+                Properties = new Dictionary<string, string> { ["OutputType"] = "Exe", ["EnableDefaultCompileItems"] = "false" },
+                Packages = [new Prowl.Editor.Build.PackageRef(runtimeLib, "1.0.0")],
+                Compile = ["Program.cs"],
+            };
+            File.WriteAllText(Path.Combine(playerDir, "TestPlayer.csproj"), spec.ToXml());
+
+            (int exit, string? stdout, string? stderr) = RunDotnet($"build \"{Path.Combine(playerDir, "TestPlayer.csproj")}\" -c Release", playerDir);
+            Assert.True(exit == 0, $"Player build failed under central package management:\n{stdout}\n{stderr}");
+        }
+        finally { TryDeleteDir(feed); }
+    }
+
+    [Fact]
+    [Trait("Category", "Build")]
+    public void AUnitTheCacheWasNotMadeForGetsItsPackages_AndAFailedRestoreIsNotKept()
+    {
+        string feed = NewFeedDir();
+        try
+        {
+            // A name of its own, so no copy in the NuGet cache from another run stands in for it.
+            string lib = $"CacheLib{Guid.NewGuid():N}"[..16];
+            // The feed alone, so the restore that fails, fails here rather than asking nuget.org.
+            File.WriteAllText(Path.Combine(Project.RootPath, "nuget.config"), $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <configuration>
+                  <packageSources>
+                    <clear />
+                    <add key="ProwlLocalTestFeed" value="{feed}" />
+                  </packageSources>
+                </configuration>
+                """);
+            WriteBuildProps(PropsWithPackage(lib, "1.0.0"));
+            ScriptCompiler.CompilationUnit Unit(string name)
+            {
+                var unit = new ScriptCompiler.CompilationUnit { Name = name, CsprojPath = Path.Combine(Project.RootPath, $"{name}.csproj") };
+                File.WriteAllText(unit.CsprojPath, """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup>
+                        <TargetFramework>net11.0</TargetFramework>
+                        <EnableDefaultItems>false</EnableDefaultItems>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                return unit;
+            }
+            bool HasLib(PackageAssets assets) => assets.References.Any(r => Path.GetFileName(r).Equals($"{lib}.dll", StringComparison.OrdinalIgnoreCase));
+            ScriptCompiler.CompilationUnit game = Unit("Game");
+
+            // The package isn't on the feed yet: the restore fails, and that isn't what the next compile gets.
+            Assert.False(HasLib(NuGetReferenceResolver.Resolve(Project, [game])["Game"]));
+            PackLib(feed, lib, $"namespace {lib} {{ public static class Api {{ }} }}");
+            Assert.True(HasLib(NuGetReferenceResolver.Resolve(Project, [game])["Game"]));
+
+            // With the props as they were, a unit the cache wasn't made for (a package's new assembly) is restored too.
+            ScriptCompiler.CompilationUnit extra = Unit("Extra");
+            Dictionary<string, PackageAssets> both = NuGetReferenceResolver.Resolve(Project, [game, extra]);
+            Assert.True(HasLib(both["Game"]));
+            Assert.True(HasLib(both["Extra"]));
+        }
+        finally { TryDeleteDir(feed); }
+    }
+
+    // ---- Source generators shipped in packages ----
+
+    [Fact]
+    public void PackageAnalyzers_TakeTheCSharpAndNeutralOnes_AndTheNewestRoslynFolderThatFits()
+    {
+        Assert.Equal(
+            ["analyzers/dotnet/cs/Gen.dll", "analyzers/dotnet/Neutral.dll"],
+            NuGetReferenceResolver.CSharpAnalyzers(["lib/net8.0/Lib.dll", "analyzers/dotnet/cs/Gen.dll", "analyzers/dotnet/vb/Gen.dll",
+                "analyzers/dotnet/Neutral.dll", "analyzers/dotnet/cs/Gen.xml", "analyzers/dotnet/cs/de/Gen.resources.dll"]));
+
+        // Versioned folders win over plain ones, newest first, but never one newer than the compiler running them.
+        Assert.Equal(
+            ["analyzers/dotnet/roslyn4.8/cs/Gen.dll"],
+            NuGetReferenceResolver.CSharpAnalyzers(["analyzers/dotnet/cs/Gen.dll", "analyzers/dotnet/roslyn3.11/cs/Gen.dll",
+                "analyzers/dotnet/roslyn4.8/cs/Gen.dll", "analyzers/dotnet/roslyn99.0/cs/Gen.dll"]));
+    }
+
+    [Fact]
+    [Trait("Category", "Build")]
+    public void PackageSourceGenerator_RunsOverTheScripts_AndAgainAfterAnEdit()
+    {
+        string feed = NewFeedDir();
+        try
+        {
+            // An incremental generator that writes a member for every class carrying [Generated], the way Vortex and
+            // Codex generate from attributes: what it writes depends on the user's code.
+            PackGenerator(feed, "GenPkg", """
+                using Microsoft.CodeAnalysis;
+                using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+                [Generator]
+                public sealed class AnswerGenerator : IIncrementalGenerator
+                {
+                    public void Initialize(IncrementalGeneratorInitializationContext context)
+                    {
+                        context.RegisterPostInitializationOutput(c => c.AddSource("GeneratedAttribute.g.cs",
+                            "[System.AttributeUsage(System.AttributeTargets.Class)] public sealed class GeneratedAttribute : System.Attribute { }"));
+
+                        var classes = context.SyntaxProvider.ForAttributeWithMetadataName("GeneratedAttribute",
+                            (node, _) => node is ClassDeclarationSyntax, (c, _) => c.TargetSymbol.Name);
+                        context.RegisterSourceOutput(classes, (c, name) => c.AddSource(name + ".g.cs",
+                            "public static partial class " + name + " { public static int Answer => 42; }"));
+                    }
+                }
+                """);
+            WriteNugetConfig(feed);
+            WriteBuildProps(PropsWithPackage("GenPkg", "1.0.0"));
+
+            WriteScript("Uses.cs", "[Generated] public static partial class Answers { } public static class Uses { public static int X => Answers.Answer; }");
+            ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+            Assert.True(first.Success, $"The generated member was not there:\n{first.Errors}\n{first.Output}");
+
+            // A second class, compiled incrementally with the driver from the first run.
+            WriteScript("More.cs", "[Generated] public static partial class MoreAnswers { } public static class More { public static int X => MoreAnswers.Answer + Answers.Answer; }");
+            ScriptCompiler.CompileResult second = ScriptCompiler.CompileAll(Project);
+            Assert.True(second.Success, $"The generator did not run over the edit:\n{second.Errors}\n{second.Output}");
+        }
+        finally { TryDeleteDir(feed); }
+    }
+
     // ---- Helpers ----
 
     private void WriteBuildProps(string content)
@@ -174,6 +376,34 @@ public class DirectoryBuildPropsTests : EditorTestHarness
                 <Version>1.0.0</Version>
                 <Nullable>enable</Nullable>
               </PropertyGroup>
+            </Project>
+            """);
+
+        (int exit, string? stdout, string? stderr) = RunDotnet($"pack \"{Path.Combine(src, packageId + ".csproj")}\" -c Release -o \"{feedDir}\"", src);
+        Assert.True(exit == 0, $"Packing '{packageId}' failed:\n{stdout}\n{stderr}");
+        TryDeleteDir(src);
+    }
+
+    /// <summary>Packs a source generator the way generator packages ship: the assembly under analyzers/dotnet/cs, no lib.</summary>
+    private static void PackGenerator(string feedDir, string packageId, string code)
+    {
+        string src = Path.Combine(Path.GetTempPath(), "ProwlPkgSrc", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(src);
+        File.WriteAllText(Path.Combine(src, "Generator.cs"), code);
+        File.WriteAllText(Path.Combine(src, $"{packageId}.csproj"), $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>netstandard2.0</TargetFramework>
+                <PackageId>{{packageId}}</PackageId>
+                <Version>1.0.0</Version>
+                <IncludeBuildOutput>false</IncludeBuildOutput>
+                <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+                <NoWarn>NU5128</NoWarn>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+                <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+              </ItemGroup>
             </Project>
             """);
 

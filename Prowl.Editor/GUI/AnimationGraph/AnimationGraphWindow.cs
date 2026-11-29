@@ -445,7 +445,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
         {
             if (path == null || Project.Current == null || Graph.IsNotValid() || Animation is not { } domain) return;
 
-            string relative = EditorAssetBackend.NormalizePath(Path.GetRelativePath(Project.Current.AssetsPath, path));
+            string relative = Project.Current.ToAssetPath(path);
             if (!relative.EndsWith(".animgraph", StringComparison.OrdinalIgnoreCase)) relative += ".animgraph";
 
             Edit("Extract To Asset", () =>

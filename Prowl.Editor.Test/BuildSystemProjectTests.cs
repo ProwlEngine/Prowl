@@ -99,6 +99,9 @@ public class BuildSystemProjectTests : EditorTestHarness
         Assert.False(DesktopBuildPipeline.IsUsableOutputRoot("X", root, root));
         Assert.False(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.Combine(root, "Assets"), root));
         Assert.False(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.Combine(root, "Assets", "Sub"), root));
+        // Package folders there are scanned as Assets is.
+        Assert.False(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.Combine(root, "Packages"), root));
+        Assert.False(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.Combine(root, "Packages", "Build"), root));
 
         Assert.True(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.Combine(root, "Builds"), root));
         Assert.True(DesktopBuildPipeline.IsUsableOutputRoot("X", Path.GetTempPath(), root));

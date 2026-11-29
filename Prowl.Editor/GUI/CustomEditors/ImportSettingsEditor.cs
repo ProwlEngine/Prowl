@@ -61,7 +61,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
     protected static string? MetaPathOf(AssetEntry entry)
     {
         if (Project.Current == null) return null;
-        return MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        return MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
     }
 
     private static EchoObject ReadFromDisk(AssetEntry entry)
@@ -91,6 +91,12 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
 
         string? metaPath = MetaPathOf(entry);
         if (metaPath == null || !File.Exists(metaPath)) return false;
+        if (AssetWriteGuard.IsReadOnly(entry.Path, out string reason))
+        {
+            Runtime.Debug.LogWarning($"Can't change the import settings of '{entry.Path}': {reason}");
+            AssetWriteGuard.ReportRefused(reason);
+            return false;
+        }
 
         OnBeforeApply(entry, settings);
 

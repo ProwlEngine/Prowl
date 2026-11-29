@@ -115,17 +115,13 @@ public static class PluginScanner
     public static List<PluginInfo> ScanAll(Project project)
     {
         var result = new List<PluginInfo>();
-        if (!Directory.Exists(project.AssetsPath))
-            return result;
-
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.*", SearchOption.AllDirectories))
+        foreach (string file in project.EnumerateAssetFiles("*.*"))
         {
             string ext = Path.GetExtension(file);
             if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
                 continue;
 
-            string relative = Path.GetRelativePath(project.AssetsPath, file);
-            string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string[] segments = project.ToAssetPath(file).Split('/');
             if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
                 continue; // only files inside a Plugins/ folder are plugins
 

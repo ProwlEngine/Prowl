@@ -244,7 +244,7 @@ public sealed class LightmapBakeService
 
         foreach (OpenScene open in BakedScenes(world))
         {
-            if (open.Path is { } path && db != null && Project.Current != null && Directory.Exists(Path.Combine(Project.Current.AssetsPath, LightmapFolderOf(path))))
+            if (open.Path is { } path && db != null && Project.Current != null && Directory.Exists(Project.Current.GetAbsolutePath(LightmapFolderOf(path))))
                 db.DeleteAssetFolder(LightmapFolderOf(path));
             open.Section!.Lighting = new SceneLighting();
             EditorSceneManager.MarkDirty(open);
@@ -285,7 +285,7 @@ public sealed class LightmapBakeService
             float scale = 1f;
             if (share.Atlas is { Targets.Length: > 0 } atlas)
             {
-                string stagingAbs = Path.Combine(Project.Current.AssetsPath, staging);
+                string stagingAbs = Project.Current.GetAbsolutePath(staging);
                 if (Directory.Exists(stagingAbs)) db.DeleteAssetFolder(staging);
                 Directory.CreateDirectory(stagingAbs);
 
@@ -319,7 +319,7 @@ public sealed class LightmapBakeService
         int probeStart = 0;
         foreach ((SceneBake share, string folder, string staging, List<Texture2D> pages, float scale) in written)
         {
-            if (Directory.Exists(Path.Combine(Project.Current.AssetsPath, folder))) db.DeleteAssetFolder(folder);
+            if (Directory.Exists(Project.Current.GetAbsolutePath(folder))) db.DeleteAssetFolder(folder);
             if (pages.Count > 0 && !db.MoveFolder(staging, folder))
                 Runtime.Debug.LogWarning($"[Lightmap] Could not move the new pages to '{folder}', they stay in '{staging}'.");
 
@@ -375,7 +375,7 @@ public sealed class LightmapBakeService
         {
             if (share.Scene.Path is not { } path) continue;
             string staging = LightmapFolderOf(path) + "_baking";
-            try { if (Directory.Exists(Path.Combine(Project.Current.AssetsPath, staging))) db.DeleteAssetFolder(staging); }
+            try { if (Directory.Exists(Project.Current.GetAbsolutePath(staging))) db.DeleteAssetFolder(staging); }
             catch (Exception e) { Runtime.Debug.LogWarning($"[Lightmap] Could not remove '{staging}': {e.Message}"); }
         }
     }
@@ -473,7 +473,7 @@ public sealed class LightmapBakeService
     {
         string? rel = tex.AssetPath;
         if (string.IsNullOrEmpty(rel) || rel.Contains('#') || Project.Current == null) return null; // embedded sub-asset -> no file
-        string abs = Path.Combine(Project.Current.AssetsPath, rel);
+        string abs = Project.Current.GetAbsolutePath(rel);
         if (!File.Exists(abs)) return null;
         try
         {

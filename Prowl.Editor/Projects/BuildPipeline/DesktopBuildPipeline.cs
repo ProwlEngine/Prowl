@@ -1069,8 +1069,8 @@ public class DesktopBuildPipeline : BuildPipeline
     /// <remarks>
     /// Each build gets its own new folder in here, so the directory itself may hold as many previous
     /// builds as the user likes and nothing existing is ever touched. What is refused is a place that
-    /// would poison the project: the project root, or anywhere under Assets, which the asset database
-    /// scans and would import a whole player into.
+    /// would poison the project: the project root, or anywhere under Assets or the project's Packages folder,
+    /// which the asset database scans and would import a whole player into.
     /// </remarks>
     public static bool IsUsableOutputRoot(string rawOutput, string resolvedOutput, string projectRoot)
     {
@@ -1080,12 +1080,15 @@ public class DesktopBuildPipeline : BuildPipeline
         string output = Normalize(resolvedOutput);
         string root = Normalize(projectRoot);
         string assets = Path.Combine(root, "Assets");
+        string packages = Path.Combine(root, "Packages");
 
         // Case insensitive everywhere, which on Linux can refuse a path that would have been fine.
         // Refusing too much is the safe direction here.
         return !output.Equals(root, StringComparison.OrdinalIgnoreCase)
             && !output.Equals(assets, StringComparison.OrdinalIgnoreCase)
-            && !output.StartsWith(assets + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            && !output.StartsWith(assets + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            && !output.Equals(packages, StringComparison.OrdinalIgnoreCase)
+            && !output.StartsWith(packages + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Normalize(string path)

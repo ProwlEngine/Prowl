@@ -223,7 +223,7 @@ public static class PrefabEditingMode
 
             if (Path != null && Project.Current != null)
             {
-                string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, Path);
+                string absolutePath = Project.Current.GetAbsolutePath(Path);
                 if (!PrefabUtility.TryWriteFile(absolutePath, echo.WriteToString()))
                     return false;
 

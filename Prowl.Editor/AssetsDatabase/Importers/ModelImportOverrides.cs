@@ -196,7 +196,8 @@ public static class ModelImportOverrides
         {
             string modelFolder = Path.GetDirectoryName(modelRelativePath)?.Replace('\\', '/') ?? "";
             string relativeFolder = string.IsNullOrEmpty(modelFolder) ? "Materials" : modelFolder + "/Materials";
-            string absoluteFolder = Path.Combine(Projects.Project.Current.AssetsPath, relativeFolder.Replace('/', Path.DirectorySeparatorChar));
+            if (AssetWriteGuard.Refuses(relativeFolder, "extract a material into")) return Guid.Empty;
+            string absoluteFolder = Projects.Project.Current.GetAbsolutePath(relativeFolder.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(absoluteFolder);
 
             string fileName = Utils.UniqueNames.ForFile(absoluteFolder, Sanitize(materialName), ".mat");

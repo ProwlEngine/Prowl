@@ -187,38 +187,30 @@ public class EditorModelImporter : AssetImporter
 internal sealed class EditorModelTextureResolver : IModelTextureResolver
 {
     private readonly ImportContext _ctx;
-    private readonly string _assetsRoot;
+    private readonly Project? _project;
     private readonly EditorAssetBackend? _db;
 
     public EditorModelTextureResolver(ImportContext ctx)
     {
         _ctx = ctx;
-        // Project.AssetsPath is a plain Path.Combine(RootPath, "Assets"), not run through
-        // GetFullPath - sourcePath (below) comes from Clay's own, separately-normalized
-        // Path.GetFullPath pipeline. Normalizing both through GetFullPath here means a prefix
-        // comparison between them is comparing like with like, even if RootPath itself has a
-        // trailing separator or other cosmetic difference GetFullPath would otherwise collapse.
-        string assetsRoot = Project.Current?.AssetsPath ?? "";
-        _assetsRoot = string.IsNullOrEmpty(assetsRoot) ? "" : Path.GetFullPath(assetsRoot);
+        _project = Project.Current;
         _db = EditorAssetBackend.Instance;
     }
 
     // A texture file keeps its own import settings, its sRGB setting included
     public Texture2D? ResolveExternal(string sourcePath, bool srgb)
     {
-        if (_db == null || string.IsNullOrEmpty(_assetsRoot)) return null;
+        if (_db == null || _project == null) return null;
 
         // sourcePath is always already a resolved, existing, absolute path (guaranteed by Clay's
-        // Texture.SourcePath contract) - a plain prefix check + relative-path computation is enough,
-        // no need to re-resolve it against the model's own directory.
-        if (!sourcePath.StartsWith(_assetsRoot, StringComparison.OrdinalIgnoreCase))
+        // Texture.SourcePath contract), so its asset path is all that's needed: in Assets or in a package.
+        if (_project.GetAssetPath(sourcePath) is not { Length: > 0 } relativePath)
         {
             Debug.LogWarning($"[Clay] External texture '{sourcePath}' is not under the project's " +
-                $"Assets folder '{_assetsRoot}' - using the default fallback texture instead.");
+                "Assets folder or a package - using the default fallback texture instead.");
             return null;
         }
 
-        string relativePath = Path.GetRelativePath(_assetsRoot, sourcePath).Replace('\\', '/');
         AssetEntry? entry = _db.GetEntry(relativePath);
         if (entry == null)
         {

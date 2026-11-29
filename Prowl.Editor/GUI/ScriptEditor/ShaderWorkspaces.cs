@@ -42,7 +42,7 @@ internal static class ShaderWorkspaces
     private static ShaderSource? Find(string? dir, string name)
     {
         if (dir != null && Read(Path.Combine(dir, name)) is { } beside) return beside;
-        if (Project.Current is { } project && Read(Path.Combine(project.AssetsPath, name)) is { } inAssets) return inAssets;
+        if (Project.Current is { } project && Read(project.GetAbsolutePath(name)) is { } inAssets) return inAssets;
         return null;
     }
 
@@ -63,14 +63,14 @@ internal static class ShaderWorkspaces
                 yield return BuiltInShaders.Prefix + resource[(at + BuiltInFolder.Length)..];
         }
 
-        if (Project.Current is not { } project || !Directory.Exists(project.AssetsPath)) yield break;
+        if (Project.Current is not { } project) yield break;
         string? dir = fromPath != null && Path.IsPathRooted(fromPath) ? Path.GetDirectoryName(fromPath) : null;
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.glsl", SearchOption.AllDirectories))
+        foreach (string file in project.EnumerateAssetFiles("*.glsl"))
         {
             string full = Path.GetFullPath(file);
             if (string.Equals(full, fromPath, StringComparison.OrdinalIgnoreCase)) continue;
             bool beside = dir != null && string.Equals(Path.GetDirectoryName(full), dir, StringComparison.OrdinalIgnoreCase);
-            yield return (beside ? Path.GetFileName(full) : Path.GetRelativePath(project.AssetsPath, full)).Replace('\\', '/');
+            yield return beside ? Path.GetFileName(full) : project.ToAssetPath(full);
         }
     }
 

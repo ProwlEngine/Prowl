@@ -1504,10 +1504,15 @@ public class BuildSystemTests : IDisposable
         };
 
         XDocument doc = Render(spec);
-        XElement package = doc.Descendants("PackageReference").Single();
-
-        Assert.Equal("Some.Package", package.Attribute("Include")!.Value);
-        Assert.Equal("1.2.3", package.Attribute("Version")!.Value);
+        // Once with a Version, and once with a VersionOverride for a project under central package management.
+        XElement[] packages = [.. doc.Descendants("PackageReference")];
+        Assert.Equal(2, packages.Length);
+        Assert.All(packages, p => Assert.Equal("Some.Package", p.Attribute("Include")!.Value));
+        Assert.Equal("'$(ManagePackageVersionsCentrally)' != 'true'", packages[0].Parent!.Attribute("Condition")!.Value);
+        Assert.Equal("1.2.3", packages[0].Attribute("Version")!.Value);
+        Assert.Equal("'$(ManagePackageVersionsCentrally)' == 'true'", packages[1].Parent!.Attribute("Condition")!.Value);
+        Assert.Equal("1.2.3", packages[1].Attribute("VersionOverride")!.Value);
+        Assert.Null(packages[1].Attribute("Version"));
         Assert.Equal("Program.cs", doc.Descendants("Compile").Single().Attribute("Include")!.Value);
     }
 

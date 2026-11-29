@@ -476,7 +476,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
             bool unscaled = false;
             ForEachCompound(EchoObject.ReadFromString(File.ReadAllText(path)), tag => unscaled |= TypeName(tag) == SceneType && NeedsRebake(tag));
             if (unscaled)
-                Runtime.Debug.LogWarning($"{Path.GetRelativePath(ctx.Project.AssetsPath, path)} has baked lighting from before baking used physical light units, rebake it.");
+                Runtime.Debug.LogWarning($"{ctx.Project.ToAssetPath(path)} has baked lighting from before baking used physical light units, rebake it.");
         }
     }
 
@@ -771,7 +771,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
         {
             List<string> found = OldShaderNames(File.ReadAllText(path));
             if (found.Count > 0)
-                Runtime.Debug.LogWarning($"{Path.GetRelativePath(ctx.Project.AssetsPath, path)} may read Lit's properties by their names from before OpenPBR, change by hand where it does: {string.Join(", ", found)}");
+                Runtime.Debug.LogWarning($"{ctx.Project.ToAssetPath(path)} may read Lit's properties by their names from before OpenPBR, change by hand where it does: {string.Join(", ", found)}");
         }
     }
 
