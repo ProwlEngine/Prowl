@@ -902,7 +902,7 @@ public partial class Canvas
         {
             ref readonly Transform2D t = ref _state.transform;
             float scale = MathF.Sqrt(MathF.Max(t.A * t.A + t.B * t.B, t.C * t.C + t.D * t.D));
-            return _state.roundingMinDistance / Maths.Clamp(scale, 0.25f, 64f);
+            return _state.roundingMinDistance / (Maths.Clamp(scale, 0.25f, 64f) * _curveDetail);
         }
     }
 
@@ -1262,6 +1262,19 @@ public partial class Canvas
 
     /// <summary>Whether vector anti-aliasing is currently enabled (default true).</summary>
     public bool AntiAlias => _antiAlias;
+
+    private float _curveDetail = 1f;
+
+    /// <summary>
+    /// How finely curves, arcs and round joins are cut into segments, over the state's tessellation tolerance and
+    /// rounding distance. 1 suits a canvas seen at its own size, higher for one drawn larger, as on a canvas placed in a
+    /// scene and seen up close. Persists until changed; it is not reset per frame.
+    /// </summary>
+    public float CurveDetail
+    {
+        get => _curveDetail;
+        set => _curveDetail = Maths.Clamp(value, 0.05f, 64f);
+    }
 
     #endregion
 
@@ -1878,7 +1891,7 @@ public partial class Canvas
         Float2 p3 = new Float2(cp2x, cp2y);
         Float2 p4 = new Float2(x, y);
 
-        PathBezierToCasteljau(p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y, p4.X, p4.Y, _state.tess_tol, 0);
+        PathBezierToCasteljau(p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y, p4.X, p4.Y, _state.tess_tol / _curveDetail, 0);
     }
 
     private void PathBezierToCasteljau(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, float tess_tol, int level)
@@ -2193,7 +2206,7 @@ public partial class Canvas
         Color32 pmColor = PremultiplyColor(_state.strokeColor);
         PolylineMesher.Create(_strokePoints, pixelStrokeWidth, _antiAlias ? 1.0f : 0.0f, pmColor,
             _state.strokeJoint, _state.miterLimit, _state.strokeStartCap, _state.strokeEndCap,
-            _state.roundingMinDistance * _framebufferScale, out List<Vertex>? verts, out List<uint>? idxs);
+            _state.roundingMinDistance * _framebufferScale / _curveDetail, out List<Vertex>? verts, out List<uint>? idxs);
 
         if (idxs.Count == 0)
             return;

@@ -16,6 +16,7 @@ Shader "Hidden/Paper/Surface"
         _SdfRange("SDF Range", Float) = 4
         _Luminance("Luminance", Float) = 20000
         _DoubleSided("Double Sided", Float) = 0
+        _BackdropBlur("Backdrop Blur", Float) = 0
     }
 
     Pass

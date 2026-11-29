@@ -1,13 +1,18 @@
 // Paper canvases placed in the scene: Quill's canvas geometry through the object transform, and its fragment stage in
 // linear light, white emitting _Luminance nits so the canvas follows the view's exposure like any lit surface. UV0 is
 // Quill's texture coordinate (text from 2.0 up), UV1 the canvas position the scissor, brush and image transforms work
-// on. The scissor is the object's custom data: custom0 its transform, custom1 its translation and extent.
+// on. The scissor is the object's custom data: custom0 its transform, custom1 its translation and extent. With
+// PAPER_SURFACE_BLUR a fill is frosted glass: the opaque scene behind it, blurred through the scene colour's mips by
+// _BackdropBlur canvas pixels, under the fill.
 #pragma once
 
 #ifdef GRAPHITE_VERTEX
 #include "Graphite/Vertex.glsl"
 #else
 #include "Graphite/Fog.glsl"
+#ifdef PAPER_SURFACE_BLUR
+#include "Graphite/SceneColor.glsl"
+#endif
 #endif
 
 uniform sampler2D _MainTex;
@@ -24,6 +29,7 @@ uniform vec4 _TextureTranslation;
 uniform float _SdfRange;
 uniform float _Luminance;
 uniform float _DoubleSided;
+uniform float _BackdropBlur;
 
 #ifdef GRAPHITE_VERTEX
 out vec2 vTexCoord;
@@ -112,6 +118,24 @@ float Prowl_SdfScreenRange(vec2 uv)
     return max(min(range.x, range.y), 1.0);
 }
 
+// A premultiplied canvas colour as emitted light, through the scene's fog, which works on straight colour
+vec3 Prowl_Lit(vec4 color)
+{
+    vec3 lit = color.rgb * (_Luminance * Graphite_Exposure());
+    return color.a > 0.0 ? Graphite_ApplyFog(lit / color.a, vRelativePos) * color.a : lit;
+}
+
+#ifdef PAPER_SURFACE_BLUR
+// The opaque scene behind the fragment, blurred by _BackdropBlur canvas pixels turned into screen pixels at this distance
+vec3 Prowl_Backdrop()
+{
+    vec2 canvasPerPixel = max(fwidth(vCanvasPos), vec2(1e-5));
+    float radius = _BackdropBlur / max(canvasPerPixel.x, canvasPerPixel.y);
+    float lod = clamp(log2(max(radius * 0.5, 1.0)), 0.0, Graphite_SceneColorMips() - 1.0);
+    return Graphite_SampleSceneColor(Graphite_ScreenUV(), lod);
+}
+#endif
+
 void main()
 {
     float mask = Prowl_ScissorMask(vCanvasPos);
@@ -132,13 +156,16 @@ void main()
     }
     else
     {
-        color *= clamp(vTexCoord.x, 0.0, 1.0) * texture(_MainTex, Prowl_ApplyAffine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
+        float edge = clamp(vTexCoord.x, 0.0, 1.0);
+        color *= texture(_MainTex, Prowl_ApplyAffine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
+#ifdef PAPER_SURFACE_BLUR
+        finalColor = vec4(Prowl_Backdrop() * (1.0 - color.a) + Prowl_Lit(color), 1.0) * (edge * mask);
+        return;
+#endif
+        color *= edge;
     }
 
     color *= mask;
-    // The scene's fog works on straight colour, the canvas is premultiplied
-    vec3 lit = color.rgb * (_Luminance * Graphite_Exposure());
-    vec3 fogged = color.a > 0.0 ? Graphite_ApplyFog(lit / color.a, vRelativePos) * color.a : lit;
-    finalColor = vec4(fogged, color.a);
+    finalColor = vec4(Prowl_Lit(color), color.a);
 }
 #endif

@@ -65,6 +65,16 @@ public class PaperSurface : Component
     /// </summary>
     public float Luminance = 20000;
 
+    /// <summary>
+    /// How finely curves and rounded corners are cut into segments. 1 matches a canvas seen at its own pixel size, raise
+    /// it for one seen larger, up close or in a headset, where facets would show.
+    /// </summary>
+    [Range(0.25f, 8f)]
+    public float CurveDetail = 2f;
+
+    /// <summary>Keeps the last built canvas, instead of building it, while the scene's main camera cannot see it. Edit mode always builds.</summary>
+    public bool PauseWhenUnseen = true;
+
     /// <summary>Builds the canvas outside play mode too.</summary>
     public bool RunInEditMode;
 
@@ -115,9 +125,25 @@ public class PaperSurface : Component
 
     public override void LateUpdate()
     {
-        if (!GameObject.Scene.IsPlaying && !RunInEditMode) return;
+        Scene scene = GameObject.Scene;
+        if (!scene.IsPlaying && !RunInEditMode) return;
+        if (scene.IsPlaying && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
         try { Build(); }
         catch (Exception e) { Debug.LogErrorOnce($"PaperSurface.Build.{InstanceID}", $"Paper surface '{GameObject.Name}' threw while building: {e}"); }
+    }
+
+    // Whether the canvas's bounding sphere, grown a little for a headset's wider eyes, is in the camera's last frustum
+    private bool SeenBy(Camera? camera)
+    {
+        if (camera.IsNotValid()) return true;
+        Float4x4 projection = camera.ProjectionMatrix;
+        if (projection.Equals(default(Float4x4))) return true;
+
+        Double3 center = WorldCenter();
+        Float3 scale = Transform.LossyScale;
+        float radius = Float2.Length(Size) * 0.5f / Maths.Max(PixelsPerUnit, 1e-4f) * Maths.Max(scale.X, Maths.Max(scale.Y, scale.Z));
+        Frustum frustum = Frustum.FromMatrix(projection * camera.ViewMatrix);
+        return frustum.Intersects(new Sphere(new Float3((float)center.X, (float)center.Y, (float)center.Z), radius * 1.5f));
     }
 
     private void Build()
@@ -126,6 +152,7 @@ public class PaperSurface : Component
         paper.SetResolution(Maths.Max(Size.X, 1f), Maths.Max(Size.Y, 1f));
         paper.BeginFrame(Time.DeltaTime, 1f);
         paper.Canvas.SetAntiAlias(false);
+        paper.Canvas.CurveDetail = CurveDetail;
 
         Gui?.Invoke(paper);
         foreach (Component component in GameObject.GetComponents<Component>())
@@ -251,14 +278,14 @@ public class PaperSurface : Component
         private readonly List<Call> _calls = [];
         private int _vertexCount, _indexCount;
 
-        private Material? _material;
+        private Material? _material, _blurMaterial;
         private bool _materialOnTop;
         private readonly Dictionary<ChildKey, Child> _children = [];
         private readonly List<ChildKey> _stale = [];
         private SortGroupLevel _level;
         private SortGroupLevel[]? _groups;
 
-        public bool SupportsBackdropBlur => false;
+        public bool SupportsBackdropBlur => true;
 
         public object CreateTexture(uint width, uint height)
         {
@@ -353,7 +380,8 @@ public class PaperSurface : Component
                         ToFloat4(brush.Color1), ToFloat4(brush.Color2),
                         new Float4(brush.Point1.X, brush.Point1.Y, brush.Point2.X, brush.Point2.Y),
                         new Float4(brush.CornerRadii, brush.Feather, 0, 0),
-                        textureTransform, new Float4(textureTranslation.X, textureTranslation.Y, 0, 0)),
+                        textureTransform, new Float4(textureTranslation.X, textureTranslation.Y, 0, 0),
+                        brush.BackdropBlur),
                 });
                 _vertexCount += vertexCount;
                 _indexCount += count;
@@ -380,7 +408,7 @@ public class PaperSurface : Component
         public void Draw(RenderWorld world)
         {
             if (owner.IsNotValid() || _calls.Count == 0) return;
-            if (ParentMaterial() is not { } parent) return;
+            if (!ParentMaterials(out GMaterial? plain, out GMaterial? frosted)) return;
 
             object currentAtlas = SharedText.FontEngine.Texture;
             Double4x4 transform = (Double4x4)owner.Transform.LocalToWorldMatrix;
@@ -394,7 +422,7 @@ public class PaperSurface : Component
 
                 // The atlas was replaced since this frame was built, its glyph UVs no longer match it
                 if (call.FontAtlas != null && !ReferenceEquals(call.FontAtlas, currentAtlas)) continue;
-                if (ChildFor(parent, call.Key) is not { } material) continue;
+                if (ChildFor(call.Key.BackdropBlur > 0f ? frosted! : plain!, call.Key) is not { } material) continue;
 
                 world.DrawTransient(new TransientDraw
                 {
@@ -429,18 +457,31 @@ public class PaperSurface : Component
             return _groups;
         }
 
-        private GMaterial? ParentMaterial()
+        // The plain material, and the frosted glass one whose pass reads the scene colour, so only canvases with frosted
+        // fills make a view copy it
+        private bool ParentMaterials(out GMaterial? plain, out GMaterial? frosted)
         {
-            if (_material.IsNotValid() || _materialOnTop != owner!.AlwaysOnTop)
+            if (_material.IsNotValid() || _blurMaterial.IsNotValid() || _materialOnTop != owner!.AlwaysOnTop)
             {
                 ReleaseMaterials();
                 _materialOnTop = owner!.AlwaysOnTop;
-                _material = new Material(Shader.LoadDefault(owner.AlwaysOnTop ? DefaultShader.PaperSurfaceOnTop : DefaultShader.PaperSurface)) { Name = "Paper Surface" };
+                _material = Make(owner.AlwaysOnTop ? DefaultShader.PaperSurfaceOnTop : DefaultShader.PaperSurface);
+                _blurMaterial = Make(owner.AlwaysOnTop ? DefaultShader.PaperSurfaceBlurOnTop : DefaultShader.PaperSurfaceBlur);
             }
-            _material.SetFloat("_Luminance", owner.Luminance);
-            _material.SetFloat("_DoubleSided", owner.DoubleSided ? 1f : 0f);
-            _material.SetFloat("_SdfRange", SharedText.FontEngine.DistanceRange);
-            return _material.IsLoaded ? _material.GpuMaterial : null;
+            Configure(_material);
+            Configure(_blurMaterial);
+            plain = _material.IsLoaded ? _material.GpuMaterial : null;
+            frosted = _blurMaterial.IsLoaded ? _blurMaterial.GpuMaterial : null;
+            return plain != null && frosted != null;
+        }
+
+        private static Material Make(DefaultShader shader) => new(Shader.LoadDefault(shader)) { Name = "Paper Surface" };
+
+        private void Configure(Material material)
+        {
+            material.SetFloat("_Luminance", owner!.Luminance);
+            material.SetFloat("_DoubleSided", owner.DoubleSided ? 1f : 0f);
+            material.SetFloat("_SdfRange", SharedText.FontEngine.DistanceRange);
         }
 
         private GMaterial? ChildFor(GMaterial parent, in ChildKey key)
@@ -484,6 +525,7 @@ public class PaperSurface : Component
             made.SetFloat4("_BrushParams2", key.BrushParams2);
             made.SetFloat4("_TextureTransform", key.TextureTransform);
             made.SetFloat4("_TextureTranslation", key.TextureTranslation);
+            made.SetFloat("_BackdropBlur", key.BackdropBlur);
 
             _children[key] = new Child(parent, made) { LastUsed = Graphics.FrameIndex };
             return made;
@@ -506,7 +548,9 @@ public class PaperSurface : Component
             foreach (Child child in _children.Values) Graphics.DeferDispose(child.Material);
             _children.Clear();
             if (_material.IsValid()) _material.Dispose();
+            if (_blurMaterial.IsValid()) _blurMaterial.Dispose();
             _material = null;
+            _blurMaterial = null;
         }
 
         public void Dispose() => ReleaseMaterials();
@@ -515,7 +559,7 @@ public class PaperSurface : Component
     private readonly record struct ChildKey(
         object? Texture, object? FontAtlas, int BrushType,
         Float4 BrushTransform, Float4 BrushTranslation, Float4 BrushColor1, Float4 BrushColor2,
-        Float4 BrushParams, Float4 BrushParams2, Float4 TextureTransform, Float4 TextureTranslation);
+        Float4 BrushParams, Float4 BrushParams2, Float4 TextureTransform, Float4 TextureTranslation, float BackdropBlur);
 
     private sealed class Child(GMaterial parent, GMaterial material)
     {
