@@ -81,6 +81,7 @@ public sealed class PaperInput : Component
 
     private void Step(Scene scene, PaperPointer pointer)
     {
+        pointer.Prepare(scene);
         bool hasRay = pointer.TryGetRay(out Ray ray);
         PaperSurface? hit = null;
         Float2 hitPoint = Float2.Zero;
@@ -208,7 +209,16 @@ public abstract class PaperPointer : Component
     /// <summary>Raised the frame its last button comes up.</summary>
     public event Action<PaperPointer>? Released;
 
+    /// <summary>The id of the Paper element under it on <see cref="Target"/> as of the last build, 0 for none.</summary>
+    public int Element { get; private set; }
+
+    /// <summary>Raised when <see cref="Element"/> changes, the pointer moving onto another widget or off them all.</summary>
+    public event Action<PaperPointer>? ElementChanged;
+
     [SerializeIgnore] private bool _wasAnyHeld;
+
+    /// <summary>Called by the scene's <see cref="PaperInput"/> before it reads the pointer each frame.</summary>
+    protected internal virtual void Prepare(Scene scene) { }
 
     /// <summary>The ray it points along this frame, false when it points nowhere.</summary>
     public abstract bool TryGetRay(out Ray ray);
@@ -231,16 +241,21 @@ public abstract class PaperPointer : Component
         Holding = null;
         Target = null;
         Distance = null;
+        Element = 0;
         _wasAnyHeld = false;
     }
 
     internal void Report(PaperSurface? target, Float2 point, float? distance, bool anyDown, bool anyHeld)
     {
         bool changed = !ReferenceEquals(target, Target);
+        int element = target.IsValid() ? target.Paper.HoveredElementId : 0;
+        bool elementChanged = element != Element;
         Target = target;
         CanvasPoint = point;
         Distance = distance;
+        Element = element;
         if (changed) TargetChanged?.Invoke(this);
+        if (elementChanged) ElementChanged?.Invoke(this);
         if (anyDown) Pressed?.Invoke(this);
         if (_wasAnyHeld && !anyHeld) Released?.Invoke(this);
         _wasAnyHeld = anyHeld;
@@ -296,6 +311,128 @@ public sealed class MousePaperPointer : PaperPointer
         float sy = window.Y > 0 ? (float)framebuffer.Y / window.Y : 1f;
         position = new Float2(mouse.X * sx, mouse.Y * sy);
         return true;
+    }
+}
+
+/// <summary>
+/// A fingertip at this GameObject's position that presses <see cref="PaperSurface"/>s by touching them. It hovers within
+/// <see cref="HoverDistance"/> in front of a canvas, presses as it crosses the canvas moving in from the front, never from
+/// behind, and lets go once it comes back out past <see cref="ReleaseDistance"/>. On a press the point it reports holds
+/// still until the tip slides past <see cref="FreezeRadius"/>, so a jab does not become a small drag.
+/// </summary>
+[AddComponentMenu("UI/Poke Paper Pointer")]
+public sealed class PokePaperPointer : PaperPointer
+{
+    /// <summary>How far in front of a canvas the tip starts to hover it, in world units.</summary>
+    public float HoverDistance = 0.03f;
+
+    /// <summary>How far back out in front of the canvas the tip has to come to let go, in world units.</summary>
+    public float ReleaseDistance = 0.01f;
+
+    /// <summary>How far behind the canvas the tip can push before the press lets go, in world units.</summary>
+    public float PushThrough = 0.08f;
+
+    /// <summary>How far the tip slides along the canvas while pressed before the point it reports moves, in world units.</summary>
+    public float FreezeRadius = 0.006f;
+
+    // Rays are cast from this far in front of the touched point, well inside MaxDistance
+    private const float RayLift = 0.05f;
+
+    [SerializeIgnore] private PaperSurface? _surface;
+    [SerializeIgnore] private Float2 _point;
+    [SerializeIgnore] private Float3? _lastTip;
+    [SerializeIgnore] private bool _down, _frozen;
+    [SerializeIgnore] private Float3 _pressTip;
+    [SerializeIgnore] private Float2 _pressPoint;
+
+    public PokePaperPointer()
+    {
+        MaxDistance = 0.1f;
+        DragThreshold = 8f;
+    }
+
+    public override PaperPointerKind Kind => PaperPointerKind.Touch;
+
+    /// <summary>How far the tip is in front of the canvas it touches, negative pushed through, or null when it touches none.</summary>
+    public float? Depth { get; private set; }
+
+    /// <summary>The canvas the tip hovers or presses, null when none.</summary>
+    public PaperSurface? Touching => _surface;
+
+    protected internal override void Prepare(Scene scene)
+    {
+        Float3 tip = Transform.Position;
+
+        if (_down && _surface.IsValid() && _surface.EnabledInHierarchy)
+        {
+            _surface.ProjectPoint(tip, out _point, out float depth);
+            Depth = depth;
+            if (depth > ReleaseDistance || depth < -PushThrough) _down = false;
+        }
+        else
+        {
+            _down = false;
+            _surface = Nearest(scene, tip, out _point, out float depth);
+            Depth = _surface.IsValid() ? depth : null;
+
+            // Pressed when the tip's path since last frame crossed the canvas going in, however fast the jab
+            bool crossedIn = false;
+            if (_surface.IsValid() && _lastTip is { } last)
+            {
+                _surface.ProjectPoint(last, out _, out float before);
+                crossedIn = before > 0f && depth <= 0f;
+            }
+            if (crossedIn)
+            {
+                _down = true;
+                _frozen = true;
+                _pressTip = tip;
+                _pressPoint = _point;
+            }
+        }
+
+        _lastTip = tip;
+        if (_down && _frozen && Float3.Length(tip - _pressTip) > FreezeRadius) _frozen = false;
+        if (_down && _frozen) _point = _pressPoint;
+    }
+
+    // The canvas nearest the tip, within hover distance in front of it or pushed a little through it
+    private PaperSurface? Nearest(Scene scene, Float3 tip, out Float2 point, out float depth)
+    {
+        PaperSurface? best = null;
+        point = Float2.Zero;
+        depth = 0f;
+        foreach (PaperSurface surface in PaperSurface.Active)
+        {
+            if (surface.IsNotValid() || !surface.EnabledInHierarchy || !surface.ReceivesInput || !ReferenceEquals(surface.GameObject.Scene, scene)) continue;
+            surface.ProjectPoint(tip, out Float2 candidate, out float d);
+            if (d > HoverDistance || d < -PushThrough || !surface.Contains(candidate)) continue;
+            if (best.IsValid() && Maths.Abs(d) >= Maths.Abs(depth)) continue;
+            best = surface;
+            point = candidate;
+            depth = d;
+        }
+        return best;
+    }
+
+    public override bool TryGetRay(out Ray ray)
+    {
+        ray = default;
+        if (_surface.IsNotValid()) return false;
+        Float3 forward = _surface.Transform.Forward;
+        ray = new Ray(_surface.CanvasToWorld(_point) - forward * RayLift, forward);
+        return true;
+    }
+
+    public override bool IsHeld(PaperMouseBtn button) => button == PaperMouseBtn.Left && _down;
+
+    public override void OnDisable()
+    {
+        base.OnDisable();
+        _surface = null;
+        _down = false;
+        Depth = null;
+        _lastTip = null;
     }
 }
 

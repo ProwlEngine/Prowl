@@ -167,6 +167,30 @@ public class PaperSurface : Component
         return true;
     }
 
+    /// <summary>
+    /// A world space point dropped onto the canvas plane, in canvas pixels, and how far it is in front of the canvas in
+    /// world units, negative behind. The front is the side a camera looking down the GameObject's forward axis sees.
+    /// </summary>
+    public void ProjectPoint(Float3 point, out Float2 canvasPoint, out float depth)
+    {
+        Float3 local = Float4x4.TransformPoint(point, Transform.LocalToWorldMatrix.Invert());
+        float unit = Maths.Max(PixelsPerUnit, 1e-4f);
+        canvasPoint = new Float2(local.X * unit + Pivot.X * Size.X, (1f - Pivot.Y) * Size.Y - local.Y * unit);
+        depth = Float3.Dot(point - Transform.Position, -Transform.Forward);
+    }
+
+    /// <summary>The world space point of a place on the canvas, in canvas pixels.</summary>
+    public Float3 CanvasToWorld(Float2 canvasPoint)
+    {
+        float unit = Maths.Max(PixelsPerUnit, 1e-4f);
+        Float3 local = new((canvasPoint.X - Pivot.X * Size.X) / unit, ((1f - Pivot.Y) * Size.Y - canvasPoint.Y) / unit, 0f);
+        return Float4x4.TransformPoint(local, Transform.LocalToWorldMatrix);
+    }
+
+    /// <summary>Whether a place on the canvas, in canvas pixels, lies within its bounds.</summary>
+    public bool Contains(Float2 canvasPoint)
+        => canvasPoint.X >= 0f && canvasPoint.Y >= 0f && canvasPoint.X <= Size.X && canvasPoint.Y <= Size.Y;
+
     /// <summary>Whether a world space ray lands on something drawn or interactive on the canvas, as last built.</summary>
     public bool TryRaycast(Ray ray, out Float2 canvasPoint, out float distance)
     {
@@ -176,8 +200,7 @@ public class PaperSurface : Component
             distance = 0f;
             return false;
         }
-        bool inside = canvasPoint.X >= 0f && canvasPoint.Y >= 0f && canvasPoint.X <= Size.X && canvasPoint.Y <= Size.Y;
-        return inside && _paper.HitsElement(canvasPoint);
+        return Contains(canvasPoint) && _paper.HitsElement(canvasPoint);
     }
 
     /// <summary>The nearest enabled surface of a scene a world space ray lands on, and where.</summary>
