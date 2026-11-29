@@ -9,6 +9,7 @@ using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 
 using Color = System.Drawing.Color;
@@ -144,6 +145,19 @@ public static class PropertyGridUtils
 
     /// <summary>Convert "myFieldName" to "My Field Name".</summary>
     public static string NicifyName(string name) => PropertyGridRenderer.FormatFieldName(name);
+
+    /// <summary>
+    /// Picks the name to show for a field or enum member: the translation of the attribute's <see cref="InspectorNameAttribute.LocalizationKey"/>
+    /// if one resolves, else its <see cref="InspectorNameAttribute.DisplayName"/> if given, else the nicified member name.
+    /// </summary>
+    /// <param name="attr">The member's <see cref="InspectorNameAttribute"/>, or <c>null</c> if it has none.</param>
+    /// <param name="memberName">The member's symbol name.</param>
+    /// <returns>The name to display.</returns>
+    public static string ResolveDisplayName(InspectorNameAttribute? attr, string memberName)
+    {
+        if (attr?.LocalizationKey != null && Loc.TryGet(attr.LocalizationKey, out string? translation)) return translation;
+        return attr?.DisplayName ?? NicifyName(memberName);
+    }
 
     /// <summary>Get serializable fields for a type.</summary>
     public static FieldInfo[] GetSerializableFields(Type type) => PropertyGridRenderer.GetSerializableFields(type);
