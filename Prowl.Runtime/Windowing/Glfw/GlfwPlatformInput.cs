@@ -21,6 +21,8 @@ internal sealed class GlfwPlatformInput : IPlatformInput
     private readonly IKeyboard _keyboard;
     private readonly IMouse _mouse;
     private readonly GlfwPlatformGamepad[] _gamepads;
+    private Float2 _scroll; // the total of the last DoEvents
+    private Float2 _pendingScroll; // the total so far of the DoEvents in progress
 
     /// <summary>Wraps a Silk.NET input context.</summary>
     /// <param name="context">The GLFW window's input context.</param>
@@ -30,6 +32,9 @@ internal sealed class GlfwPlatformInput : IPlatformInput
         _keyboard = context.Keyboards[0];
         _mouse = context.Mice[0];
         _keyboard.KeyChar += (_, c) => KeyChar?.Invoke(c);
+        // Silk's ScrollWheels keeps only a frame's last scroll, and clears it only when no scroll changed it, so
+        // the scroll is added up from the events instead.
+        _mouse.Scroll += (_, wheel) => _pendingScroll += new Float2(wheel.X, wheel.Y);
 
         _gamepads = new GlfwPlatformGamepad[context.Gamepads.Count];
         for (int i = 0; i < _gamepads.Length; i++)
@@ -65,7 +70,7 @@ internal sealed class GlfwPlatformInput : IPlatformInput
     }
 
     /// <inheritdoc />
-    public Float2 ScrollWheel => new(_mouse.ScrollWheels[0].X, _mouse.ScrollWheels[0].Y);
+    public Float2 ScrollWheel => _scroll;
 
     /// <inheritdoc />
     public CursorMode CursorMode
@@ -125,6 +130,13 @@ internal sealed class GlfwPlatformInput : IPlatformInput
     /// <inheritdoc />
     public void Dispose() => _context.Dispose();
 
+    /// <summary>Publishes the scroll that the events of a <see cref="IPlatformWindow.DoEvents"/> added up.</summary>
+    internal void AfterEvents()
+    {
+        _scroll = _pendingScroll;
+        _pendingScroll = default;
+    }
+
     /// <summary>A Silk.NET gamepad seen through <see cref="IPlatformGamepad"/>.</summary>
     private sealed class GlfwPlatformGamepad(IGamepad gamepad) : IPlatformGamepad
     {
@@ -156,7 +168,9 @@ internal sealed class GlfwPlatformInput : IPlatformInput
         }
 
         /// <inheritdoc />
-        public float GetTrigger(int index) => index >= 0 && index < gamepad.Triggers.Count ? gamepad.Triggers[index].Position : 0f;
+        // GLFW's gamepad mapping reports triggers from -1 when released to 1 when fully pressed.
+        public float GetTrigger(int index) =>
+            index >= 0 && index < gamepad.Triggers.Count ? Math.Clamp((gamepad.Triggers[index].Position + 1f) / 2f, 0f, 1f) : 0f;
 
         /// <inheritdoc />
         public void SetVibration(float left, float right)

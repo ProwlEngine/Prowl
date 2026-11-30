@@ -26,7 +26,7 @@ public interface IPlatformInput : IDisposable
     /// </summary>
     Float2 MousePosition { get; set; }
 
-    /// <summary>The scroll wheel movement reported in the last <see cref="IPlatformWindow.DoEvents"/>.</summary>
+    /// <summary>The total scroll wheel movement reported in the last <see cref="IPlatformWindow.DoEvents"/>, in notches.</summary>
     Float2 ScrollWheel { get; }
 
     /// <summary>Whether the cursor is shown, hidden over the window, or hidden and locked to it.</summary>
@@ -82,7 +82,7 @@ public interface IPlatformGamepad
 
     /// <summary>Gets a trigger's position, as of the last <see cref="IPlatformWindow.DoEvents"/>.</summary>
     /// <param name="index">0 for the left trigger, 1 for the right.</param>
-    /// <returns>The trigger position, from -1 when released to 1 when fully pressed.</returns>
+    /// <returns>The trigger position, from 0 when released to 1 when fully pressed.</returns>
     float GetTrigger(int index);
 
     /// <summary>Sets the speed of the gamepad's vibration motors.</summary>

@@ -178,9 +178,8 @@ internal sealed unsafe class XInputGamepads
             _axes[1] = -(pad.ThumbLY + 0.5f) / 32767.5f;
             _axes[2] = (pad.ThumbRX + 0.5f) / 32767.5f;
             _axes[3] = -(pad.ThumbRY + 0.5f) / 32767.5f;
-            // Triggers rest at -1, as GLFW's gamepad mapping reports them.
-            _axes[4] = Math.Clamp(pad.LeftTrigger / 127.5f - 1f, -1f, 1f);
-            _axes[5] = Math.Clamp(pad.RightTrigger / 127.5f - 1f, -1f, 1f);
+            _axes[4] = pad.LeftTrigger / 255f;
+            _axes[5] = pad.RightTrigger / 255f;
 
             ushort b = pad.Buttons;
             _buttons[(int)GamepadButton.A] = (b & AButton) != 0;

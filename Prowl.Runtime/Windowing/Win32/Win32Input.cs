@@ -21,8 +21,8 @@ internal sealed unsafe class Win32Input : IPlatformInput
     private readonly Win32Window _window;
     private readonly IPlatformGamepad[] _gamepads;
     private StandardCursor _standardCursor;
-    private Float2 _scroll;
-    private bool _scrollModified;
+    private Float2 _scroll; // the total of the last DoEvents
+    private Float2 _pendingScroll; // the total so far of the DoEvents in progress
 
     /// <summary>Creates the input of a window that has been created.</summary>
     /// <param name="window">The window.</param>
@@ -191,23 +191,14 @@ internal sealed unsafe class Win32Input : IPlatformInput
     /// <summary>Raises <see cref="KeyChar"/> for a typed character.</summary>
     internal void RaiseKeyChar(char c) => KeyChar?.Invoke(c);
 
-    /// <summary>Silk.NET's scroll callback, which keeps only the last scroll of a frame.</summary>
-    internal void InputScroll(float x, float y)
-    {
-        Float2 value = new(x, y);
-        if (_scroll.X != value.X || _scroll.Y != value.Y)
-            _scrollModified = true;
-        _scroll = value;
-    }
+    /// <summary>Adds a wheel message's movement to the scroll of the <see cref="IPlatformWindow.DoEvents"/> in progress.</summary>
+    internal void InputScroll(float x, float y) => _pendingScroll += new Float2(x, y);
 
-    /// <summary>Silk.NET's per-frame input update: clears an unchanged scroll and reads the gamepads.</summary>
+    /// <summary>The per-frame input update: publishes the frame's total scroll and reads the gamepads.</summary>
     internal void AfterEvents()
     {
-        // Silk clears the scroll only when no scroll event changed it, so an identical scroll in two frames in
-        // a row reads as zero the second time.
-        if (!_scrollModified)
-            _scroll = default;
-        _scrollModified = false;
+        _scroll = _pendingScroll;
+        _pendingScroll = default;
 
         XInput.Poll();
     }

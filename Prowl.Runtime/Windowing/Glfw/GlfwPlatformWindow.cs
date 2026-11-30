@@ -189,7 +189,11 @@ internal sealed class GlfwPlatformWindow : IPlatformWindow
     }
 
     /// <inheritdoc />
-    public void DoEvents() => _window.DoEvents();
+    public void DoEvents()
+    {
+        _window.DoEvents();
+        _input?.AfterEvents();
+    }
 
     /// <inheritdoc />
     public void Close() => _window.Close();
