@@ -90,9 +90,7 @@ public static class Input
     /// elements can request a shape (pointer, resize, text, ...).</summary>
     public static void SetCursorShape(PaperCursor shape, int miceIndex = 0) => Current.SetCursorShape(shape, miceIndex);
 
-    /// <summary>
-    /// Whether the cursor is currently locked (hidden + recentered each frame).
-    /// </summary>
+    /// <summary>Whether the cursor is currently locked (hidden + recentered each frame).</summary>
     public static bool CursorLocked => _lockMode == CursorLockMode.Locked;
 
     /// <summary>
@@ -121,9 +119,7 @@ public static class Input
         }
     }
 
-    /// <summary>
-    /// Whether the hardware cursor is drawn. <see cref="CursorLockMode.Locked"/> hides it regardless.
-    /// </summary>
+    /// <summary>Whether the hardware cursor is drawn. <see cref="CursorLockMode.Locked"/> hides it regardless.</summary>
     public static bool CursorVisible
     {
         get => _cursorVisible;
@@ -268,22 +264,16 @@ public static class Input
             _actionMaps.Add(map);
     }
 
-    /// <summary>
-    /// Unregisters an input action map from the input system.
-    /// </summary>
+    /// <summary>Unregisters an input action map from the input system.</summary>
     public static void UnregisterActionMap(InputActionMap map)
     {
         _actionMaps.Remove(map);
     }
 
-    /// <summary>
-    /// Gets all registered action maps.
-    /// </summary>
+    /// <summary>Gets all registered action maps.</summary>
     public static IReadOnlyList<InputActionMap> ActionMaps => _actionMaps.AsReadOnly();
 
-    /// <summary>
-    /// Finds an action across all registered maps.
-    /// </summary>
+    /// <summary>Finds an action across all registered maps.</summary>
     public static InputAction? FindAction(string actionName)
     {
         foreach (InputActionMap map in _actionMaps)
@@ -295,18 +285,14 @@ public static class Input
         return null;
     }
 
-    /// <summary>
-    /// Finds an action in a specific map using "mapName/actionName" syntax.
-    /// </summary>
+    /// <summary>Finds an action in a specific map using "mapName/actionName" syntax.</summary>
     public static InputAction? FindAction(string mapName, string actionName)
     {
         InputActionMap? map = _actionMaps.FirstOrDefault(m => m.Name == mapName);
         return map.IsValid() ? map.FindAction(actionName) : null;
     }
 
-    /// <summary>
-    /// Updates all registered action maps. Should be called once per frame.
-    /// </summary>
+    /// <summary>Updates all registered action maps. Should be called once per frame.</summary>
     internal static void UpdateActions(float deltaTime)
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
@@ -329,9 +315,7 @@ public static class Input
 
     #region Utility Methods
 
-    /// <summary>
-    /// Checks if any key is currently pressed.
-    /// </summary>
+    /// <summary>Checks if any key is currently pressed.</summary>
     public static bool AnyKey => Current.IsAnyKeyDown;
 
     private static readonly KeyCode[] s_anyKeys = [.. Enum.GetValues<KeyCode>().Distinct().Where(k => k != KeyCode.Unknown)];
@@ -374,32 +358,22 @@ public static class Input
         }
     }
 
-    /// <summary>
-    /// Checks if a specific key combination is pressed (e.g., Ctrl+S).
-    /// </summary>
+    /// <summary>Checks if a specific key combination is pressed (e.g., Ctrl+S).</summary>
     public static bool GetKeyCombo(KeyCode modifier, KeyCode key)
     {
         return GetKey(modifier) && GetKeyDown(key);
     }
 
-    /// <summary>
-    /// Checks if Ctrl is held (handles both left and right Ctrl).
-    /// </summary>
+    /// <summary>Checks if Ctrl is held (handles both left and right Ctrl).</summary>
     public static bool IsCtrlPressed => GetKey(KeyCode.ControlLeft) || GetKey(KeyCode.ControlRight);
 
-    /// <summary>
-    /// Checks if Shift is held (handles both left and right Shift).
-    /// </summary>
+    /// <summary>Checks if Shift is held (handles both left and right Shift).</summary>
     public static bool IsShiftPressed => GetKey(KeyCode.ShiftLeft) || GetKey(KeyCode.ShiftRight);
 
-    /// <summary>
-    /// Checks if Alt is held (handles both left and right Alt).
-    /// </summary>
+    /// <summary>Checks if Alt is held (handles both left and right Alt).</summary>
     public static bool IsAltPressed => GetKey(KeyCode.AltLeft) || GetKey(KeyCode.AltRight);
 
-    /// <summary>
-    /// Gets a Vector2 from WASD keys (normalized).
-    /// </summary>
+    /// <summary>Gets a Vector2 from WASD keys (normalized).</summary>
     public static Float2 GetWASD()
     {
         Float2 input = Float2.Zero;
@@ -416,9 +390,7 @@ public static class Input
         return input;
     }
 
-    /// <summary>
-    /// Gets a Vector2 from arrow keys (normalized).
-    /// </summary>
+    /// <summary>Gets a Vector2 from arrow keys (normalized).</summary>
     public static Float2 GetArrowKeys()
     {
         Float2 input = Float2.Zero;

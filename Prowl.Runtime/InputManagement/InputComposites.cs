@@ -7,9 +7,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
-/// <summary>
-/// Base class for composite bindings that combine multiple inputs into a single value.
-/// </summary>
+/// <summary>Base class for composite bindings that combine multiple inputs into a single value.</summary>
 public abstract class InputCompositeBinding : IInputInteractionSettings
 {
     public InputInteractionType Interaction { get; set; } = InputInteractionType.Default;
@@ -19,9 +17,7 @@ public abstract class InputCompositeBinding : IInputInteractionSettings
     public float MaxTapDuration { get; set; } = 0.2f;
     public float PressPoint { get; set; } = 0.5f;
 
-    /// <summary>
-    /// The component bindings that make up this composite.
-    /// </summary>
+    /// <summary>The component bindings that make up this composite.</summary>
     public Dictionary<string, InputBinding> Parts { get; set; } = [];
 
     /// <summary>
@@ -30,9 +26,7 @@ public abstract class InputCompositeBinding : IInputInteractionSettings
     /// </summary>
     public List<IInputProcessor> Processors { get; set; } = [];
 
-    /// <summary>
-    /// Reads the composite value based on the current state of its component parts.
-    /// </summary>
+    /// <summary>Reads the composite value based on the current state of its component parts.</summary>
     public abstract object ReadValue(IInputHandler inputHandler);
 }
 

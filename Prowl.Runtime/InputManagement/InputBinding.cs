@@ -9,9 +9,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
-/// <summary>
-/// Internal state tracker for interaction logic.
-/// </summary>
+/// <summary>Internal state tracker for interaction logic.</summary>
 internal class InteractionState
 {
     public bool WasActuated { get; set; }
@@ -25,9 +23,7 @@ internal class InteractionState
     public bool TapCompleted { get; set; }
 }
 
-/// <summary>
-/// Defines what type of input control a binding refers to.
-/// </summary>
+/// <summary>Defines what type of input control a binding refers to.</summary>
 public enum InputBindingType
 {
     Key,
@@ -60,9 +56,7 @@ public interface IInputInteractionSettings
     float TapWindow { get; set; }
     float MaxTapDuration { get; set; }
 
-    /// <summary>
-    /// How far an analog value must go, from 0 to 1, to count as pressed for Button actions and interactions.
-    /// </summary>
+    /// <summary>How far an analog value must go, from 0 to 1, to count as pressed for Button actions and interactions.</summary>
     float PressPoint { get; set; }
 }
 
@@ -72,29 +66,19 @@ public interface IInputInteractionSettings
 /// </summary>
 public class InputBinding : IInputInteractionSettings
 {
-    /// <summary>
-    /// The type of input control this binding refers to.
-    /// </summary>
+    /// <summary>The type of input control this binding refers to.</summary>
     public InputBindingType BindingType { get; set; }
 
-    /// <summary>
-    /// The specific key if this is a keyboard binding.
-    /// </summary>
+    /// <summary>The specific key if this is a keyboard binding.</summary>
     public KeyCode? Key { get; set; }
 
-    /// <summary>
-    /// The specific mouse button if this is a mouse button binding.
-    /// </summary>
+    /// <summary>The specific mouse button if this is a mouse button binding.</summary>
     public MouseButton? MouseButton { get; set; }
 
-    /// <summary>
-    /// The specific gamepad button if this is a gamepad binding.
-    /// </summary>
+    /// <summary>The specific gamepad button if this is a gamepad binding.</summary>
     public GamepadButton? GamepadButton { get; set; }
 
-    /// <summary>
-    /// The axis index if this is an axis binding.
-    /// </summary>
+    /// <summary>The axis index if this is an axis binding.</summary>
     public int? AxisIndex { get; set; }
 
     /// <summary>The controller hand for an XR binding.</summary>
@@ -109,41 +93,27 @@ public class InputBinding : IInputInteractionSettings
     /// <summary>The control a finger rests on for an <see cref="InputBindingType.XRTouch"/> binding.</summary>
     public XRTouch? XRTouch { get; set; }
 
-    /// <summary>
-    /// Optional interaction that determines how this binding triggers the action.
-    /// </summary>
+    /// <summary>Optional interaction that determines how this binding triggers the action.</summary>
     public InputInteractionType Interaction { get; set; } = InputInteractionType.Default;
 
-    /// <summary>
-    /// Duration (in seconds) required for Hold interaction. Default: 0.4s
-    /// </summary>
+    /// <summary>Duration (in seconds) required for Hold interaction. Default: 0.4s</summary>
     public float HoldDuration { get; set; } = 0.4f;
 
-    /// <summary>
-    /// Number of taps required for MultiTap interaction. Default: 2
-    /// </summary>
+    /// <summary>Number of taps required for MultiTap interaction. Default: 2</summary>
     public int TapCount { get; set; } = 2;
 
-    /// <summary>
-    /// Maximum time window (in seconds) between taps for MultiTap. Default: 0.3s
-    /// </summary>
+    /// <summary>Maximum time window (in seconds) between taps for MultiTap. Default: 0.3s</summary>
     public float TapWindow { get; set; } = 0.3f;
 
-    /// <summary>
-    /// Maximum duration (in seconds) for a Tap to be valid. Default: 0.2s
-    /// </summary>
+    /// <summary>Maximum duration (in seconds) for a Tap to be valid. Default: 0.2s</summary>
     public float MaxTapDuration { get; set; } = 0.2f;
 
     public float PressPoint { get; set; } = 0.5f;
 
-    /// <summary>
-    /// Optional processors to apply to the input value (e.g., normalize, clamp, invert).
-    /// </summary>
+    /// <summary>Optional processors to apply to the input value (e.g., normalize, clamp, invert).</summary>
     public List<IInputProcessor> Processors { get; set; } = [];
 
-    /// <summary>
-    /// The gamepad this binding reads. Null reads every connected gamepad.
-    /// </summary>
+    /// <summary>The gamepad this binding reads. Null reads every connected gamepad.</summary>
     public int? RequiredDeviceIndex { get; set; }
 
     /// <summary>Clears every control field, so switching <see cref="BindingType"/> leaves nothing stale behind.</summary>
@@ -159,9 +129,7 @@ public class InputBinding : IInputInteractionSettings
         XRTouch = null;
     }
 
-    /// <summary>
-    /// Creates a keyboard key binding.
-    /// </summary>
+    /// <summary>Creates a keyboard key binding.</summary>
     public static InputBinding CreateKeyBinding(KeyCode key, InputInteractionType interaction = InputInteractionType.Default)
     {
         return new InputBinding
@@ -172,9 +140,7 @@ public class InputBinding : IInputInteractionSettings
         };
     }
 
-    /// <summary>
-    /// Creates a mouse button binding.
-    /// </summary>
+    /// <summary>Creates a mouse button binding.</summary>
     public static InputBinding CreateMouseButtonBinding(MouseButton button, InputInteractionType interaction = InputInteractionType.Default)
     {
         return new InputBinding
@@ -185,9 +151,7 @@ public class InputBinding : IInputInteractionSettings
         };
     }
 
-    /// <summary>
-    /// Creates a gamepad button binding.
-    /// </summary>
+    /// <summary>Creates a gamepad button binding.</summary>
     public static InputBinding CreateGamepadButtonBinding(GamepadButton button, int deviceIndex = 0, InputInteractionType interaction = InputInteractionType.Default)
     {
         return new InputBinding
@@ -199,9 +163,7 @@ public class InputBinding : IInputInteractionSettings
         };
     }
 
-    /// <summary>
-    /// Creates a gamepad axis binding (for thumbsticks).
-    /// </summary>
+    /// <summary>Creates a gamepad axis binding (for thumbsticks).</summary>
     public static InputBinding CreateGamepadAxisBinding(int axisIndex, int deviceIndex = 0)
     {
         return new InputBinding
@@ -212,9 +174,7 @@ public class InputBinding : IInputInteractionSettings
         };
     }
 
-    /// <summary>
-    /// Creates a gamepad trigger binding.
-    /// </summary>
+    /// <summary>Creates a gamepad trigger binding.</summary>
     public static InputBinding CreateGamepadTriggerBinding(int triggerIndex, int deviceIndex = 0)
     {
         return new InputBinding
@@ -225,9 +185,7 @@ public class InputBinding : IInputInteractionSettings
         };
     }
 
-    /// <summary>
-    /// Creates a mouse axis binding (0 = X delta, 1 = Y delta, 2 = wheel).
-    /// </summary>
+    /// <summary>Creates a mouse axis binding (0 = X delta, 1 = Y delta, 2 = wheel).</summary>
     public static InputBinding CreateMouseAxisBinding(int axisIndex)
     {
         return new InputBinding

@@ -11,34 +11,22 @@ namespace Prowl.Runtime;
 /// </summary>
 public readonly struct InputActionContext
 {
-    /// <summary>
-    /// The action that was triggered.
-    /// </summary>
+    /// <summary>The action that was triggered.</summary>
     public InputAction Action { get; }
 
-    /// <summary>
-    /// The current phase of the action.
-    /// </summary>
+    /// <summary>The current phase of the action.</summary>
     public InputActionPhase Phase { get; }
 
-    /// <summary>
-    /// The binding that triggered this action. Null when a composite triggered it.
-    /// </summary>
+    /// <summary>The binding that triggered this action. Null when a composite triggered it.</summary>
     public InputBinding? Binding { get; }
 
-    /// <summary>
-    /// The time when the action was triggered.
-    /// </summary>
+    /// <summary>The time when the action was triggered.</summary>
     public float Time { get; }
 
-    /// <summary>
-    /// The time since the action was started.
-    /// </summary>
+    /// <summary>The time since the action was started.</summary>
     public float Duration { get; }
 
-    /// <summary>
-    /// The processed value.
-    /// </summary>
+    /// <summary>The processed value.</summary>
     private readonly object _value;
 
     public InputActionContext(
@@ -57,9 +45,7 @@ public readonly struct InputActionContext
         Duration = duration;
     }
 
-    /// <summary>
-    /// Reads the value as the specified type.
-    /// </summary>
+    /// <summary>Reads the value as the specified type.</summary>
     public T ReadValue<T>() where T : struct
     {
         if (_value is T typedValue)
@@ -69,23 +55,15 @@ public readonly struct InputActionContext
         return (T)Convert.ChangeType(_value, typeof(T));
     }
 
-    /// <summary>
-    /// Gets the value as an object.
-    /// </summary>
+    /// <summary>Gets the value as an object.</summary>
     public object ReadValueAsObject() => _value;
 
-    /// <summary>
-    /// Checks if the action is in the performed phase.
-    /// </summary>
+    /// <summary>Checks if the action is in the performed phase.</summary>
     public bool IsPerformed => Phase == InputActionPhase.Performed;
 
-    /// <summary>
-    /// Checks if the action is in the started phase.
-    /// </summary>
+    /// <summary>Checks if the action is in the started phase.</summary>
     public bool IsStarted => Phase == InputActionPhase.Started;
 
-    /// <summary>
-    /// Checks if the action is in the canceled phase.
-    /// </summary>
+    /// <summary>Checks if the action is in the canceled phase.</summary>
     public bool IsCanceled => Phase == InputActionPhase.Canceled;
 }
