@@ -602,6 +602,18 @@ public sealed class DesignDocument
         return doc;
     }
 
+    /// <summary>A copy of only what the asset itself holds: its screens, variables and which component each instance comes from, without the component trees, breakpoints or devices.</summary>
+    public DesignDocument CloneOwn()
+    {
+        var doc = new DesignDocument();
+        foreach (var v in Variables) doc.Variables.Add(v.Clone());
+        foreach (var s in Screens) doc.Screens.Add(s.Clone(false));
+        foreach (var (id, owner) in _owners) doc._owners[id] = owner;
+        doc.HasMissingComponents = HasMissingComponents;
+        doc.Reindex();
+        return doc;
+    }
+
     [SerializeIgnore] private readonly Dictionary<string, DesignNode> _index = new();
 
     /// <summary>Rebuilds the id lookup and every node's parent link. Lookups still work between rebuilds, falling back to a walk for new nodes.</summary>

@@ -406,11 +406,11 @@ internal sealed partial class Designer
         _sharedDirty = true;
     }
 
-    internal DesignSnapshot Snapshot() => new(Doc.Clone(), new List<string>(_selection));
+    internal DesignSnapshot Snapshot() => new(Doc.CloneOwn(), new List<string>(_selection));
 
     internal void Restore(DesignSnapshot snapshot)
     {
-        ReplaceDocument(snapshot.Doc.Clone());
+        ReplaceDocument(snapshot.Doc.CloneOwn());
         // Components come from their assets as they are now, not as they were when the snapshot was taken
         Doc.ClearComponents();
         List<UIComponent> components = _design.AllComponents(out bool missing);
