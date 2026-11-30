@@ -159,8 +159,9 @@ internal sealed unsafe class Win32Input : IPlatformInput
                 return;
             }
 
-            EmptyClipboard();
-            SetClipboardData(CF_UNICODETEXT, handle);
+            // The clipboard owns the memory only once SetClipboardData succeeds.
+            if (!EmptyClipboard() || SetClipboardData(CF_UNICODETEXT, handle) == 0)
+                GlobalFree(handle);
             CloseClipboard();
         }
     }
