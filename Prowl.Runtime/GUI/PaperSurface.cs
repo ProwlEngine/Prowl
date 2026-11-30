@@ -1032,8 +1032,9 @@ public class PaperSurface : Component
         {
             foreach (Child child in _children.Values) Graphics.DeferDispose(child.Material);
             _children.Clear();
-            if (_material.IsValid()) _material.Dispose();
-            if (_blurMaterial.IsValid()) _blurMaterial.Dispose();
+            // Frames still in flight may draw with them, so they go once those are done
+            if (_material.IsValid()) Graphics.DeferDispose(_material);
+            if (_blurMaterial.IsValid()) Graphics.DeferDispose(_blurMaterial);
             _material = null;
             _blurMaterial = null;
         }
