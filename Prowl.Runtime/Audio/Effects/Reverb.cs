@@ -17,6 +17,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
 
+/// <summary>A Freeverb style reverb built from parallel comb filters feeding series allpass filters. Works with one or two channels at sample rates of 22050 Hz and above.</summary>
 public class Reverb
 {
     private const int MAX_SAMPLERATE_MULTIPLIER = 4;
@@ -65,7 +66,7 @@ public class Reverb
     private const int ALLPASSTUNING_L4 = 225;
     private const int ALLPASSTUNING_R4 = (225 + STEREO_SPREAD);
 
-    private UInt32 channels;
+    private uint channels;
     private float gain;
     private float roomsize, roomsize1;
     private float damp, damp1;
@@ -98,6 +99,7 @@ public class Reverb
         }
     }
 
+    /// <summary>How quickly high frequencies are absorbed, from 0 to 1.</summary>
     public float Damping
     {
         get
@@ -111,6 +113,7 @@ public class Reverb
         }
     }
 
+    /// <summary>Level of the reverberated signal, from 0 to 1.</summary>
     public float Wet
     {
         get
@@ -124,6 +127,7 @@ public class Reverb
         }
     }
 
+    /// <summary>Level of the untouched signal, from 0 to 1.</summary>
     public float Dry
     {
         get
@@ -136,6 +140,7 @@ public class Reverb
         }
     }
 
+    /// <summary>Stereo spread of the reverb tail, from 0 to 1.</summary>
     public float Width
     {
         get
@@ -149,6 +154,7 @@ public class Reverb
         }
     }
 
+    /// <summary>Widens or narrows the stereo image going in. 0 sums it to mono.</summary>
     public float InputWidth
     {
         get
@@ -161,6 +167,7 @@ public class Reverb
         }
     }
 
+    /// <summary>1 holds the tail forever instead of letting it decay; 0 is normal operation.</summary>
     public float Mode
     {
         get
@@ -182,7 +189,7 @@ public class Reverb
     /// How long the tail takes to fall below audibility, in frames. Zero means it never does, which
     /// is what freezing asks for and what a room that returns every pass unattenuated amounts to.
     /// </summary>
-    public UInt64 DecayTimeInFrames
+    public ulong DecayTimeInFrames
     {
         get
         {
@@ -204,11 +211,15 @@ public class Reverb
             float decay = SILENCE_THRESHOLD / attenuation;
             decay *= (float)(combR[7].bufsize * 2);
 
-            return float.IsFinite(decay) && decay > 0.0f ? (UInt64)decay : 0;
+            return float.IsFinite(decay) && decay > 0.0f ? (ulong)decay : 0;
         }
     }
 
-    public Reverb(UInt32 sampleRate, UInt32 channels)
+    /// <summary>Creates a reverb for a sample rate and channel count.</summary>
+    /// <param name="sampleRate">The sample rate in hertz.</param>
+    /// <param name="channels">The number of interleaved channels. Must be 1 or 2.</param>
+    /// <exception cref="ArgumentException"><paramref name="channels"/> is not 1 or 2.</exception>
+    public Reverb(uint sampleRate, uint channels)
     {
         if (channels != 1 && channels != 2)
         {
@@ -278,20 +289,22 @@ public class Reverb
         Mute();
     }
 
-    public void Process(NativeArray<float> inputBuffer, NativeArray<float> outputBuffer, UInt32 frames)
-    {
-        unsafe
-        {
-            float* pInput = (float*)inputBuffer.Pointer;
-            float* pOutput = (float*)outputBuffer.Pointer;
-            Process(pInput, pOutput, frames);
-        }
-    }
-
-    public unsafe void Process(float* inputBuffer, float* outputBuffer, UInt32 frames)
+    /// <summary>
+    /// Runs the reverb over interleaved audio, replacing whatever <paramref name="outputBuffer"/> held.
+    /// </summary>
+    /// <param name="inputBuffer">The interleaved input samples.</param>
+    /// <param name="outputBuffer">The interleaved buffer that receives the processed samples.</param>
+    /// <param name="frames">How many frames to process. Clamped to what both buffers can hold.</param>
+    public void Process(ReadOnlySpan<float> inputBuffer, Span<float> outputBuffer, uint frames)
     {
         int i;
         float outL, outR, input;
+
+        int frameSize = (int)Math.Max(1u, channels);
+        uint available = (uint)(Math.Min(inputBuffer.Length, outputBuffer.Length) / frameSize);
+
+        if (frames > available)
+            frames = available;
 
         if (channels == 1)
         {
@@ -316,8 +329,8 @@ public class Reverb
                 outputBuffer[0] = outL * wet1 + inputBuffer[0] * dry;
 
                 /* Increment sample pointers. */
-                ++inputBuffer;
-                ++outputBuffer;
+                inputBuffer = inputBuffer[1..];
+                outputBuffer = outputBuffer[1..];
             }
         }
         else if (channels == 2)
@@ -366,8 +379,8 @@ public class Reverb
                     outputBuffer[1] = outR * wet1 + outL * wet2 + inputBuffer[1] * dry;
 
                     /* Increment sample pointers. */
-                    inputBuffer += 2;
-                    outputBuffer += 2;
+                    inputBuffer = inputBuffer[2..];
+                    outputBuffer = outputBuffer[2..];
                 }
             }
             else /* Stereo input is summed to mono. */
@@ -396,8 +409,8 @@ public class Reverb
                     outputBuffer[1] = outR * wet1 + outL * wet2 + inputBuffer[1] * dry;
 
                     /* Increment sample pointers. */
-                    inputBuffer += 2;
-                    outputBuffer += 2;
+                    inputBuffer = inputBuffer[2..];
+                    outputBuffer = outputBuffer[2..];
                 }
             }
         }
@@ -453,7 +466,7 @@ public class Reverb
         }
     }
 
-    private static int GetScaledBufferSize(UInt32 sampleRate, UInt32 value)
+    private static int GetScaledBufferSize(uint sampleRate, uint value)
     {
         float result = (float)sampleRate;
         result /= 44100.0f;

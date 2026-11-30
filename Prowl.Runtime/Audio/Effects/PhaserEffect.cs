@@ -4,7 +4,6 @@
 using System;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 
 namespace Prowl.Runtime.Audio.Effects;
 
@@ -26,45 +25,53 @@ public sealed class PhaserEffect : AudioEffect
     // together and advances the sweep once per sample per channel.
     private Phaser[] _phasers = [];
 
+    /// <summary>How much of the shifted signal is mixed back in.</summary>
     public float Depth
     {
         get => _depth;
-        set { _depth = value; foreach (Phaser phaser in _phasers) phaser.Depth = value; }
+        set { _depth = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Depth = value; }
     }
 
+    /// <summary>How much output is fed back into the input.</summary>
     public float Feedback
     {
         get => _feedback;
-        set { _feedback = value; foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
+        set { _feedback = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
     }
 
+    /// <summary>Lowest frequency the sweep reaches, in hertz.</summary>
     public float Minimum
     {
         get => _minimum;
-        set { _minimum = value; foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
+        set { _minimum = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
     }
 
+    /// <summary>Highest frequency the sweep reaches, in hertz.</summary>
     public float Maximum
     {
         get => _maximum;
-        set { _maximum = value; foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
+        set { _maximum = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
     }
 
+    /// <summary>Sweep speed in hertz.</summary>
     public float Rate
     {
         get => _rate;
-        set { _rate = value; foreach (Phaser phaser in _phasers) phaser.Rate = value; }
+        set { _rate = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Rate = value; }
     }
 
+    /// <inheritdoc/>
     protected override void OnInitialize() => Allocate(Channels);
 
+    /// <inheritdoc/>
     public override void OnValidate()
     {
         foreach (Phaser phaser in _phasers)
             Configure(phaser);
     }
 
-    protected override void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         if (channels == 0)
             return;
@@ -117,5 +124,16 @@ public sealed class PhaserEffect : AudioEffect
         phaser.Rate = _rate;
         // Last: its setter recomputes the sweep increment and the normalised sweep range.
         phaser.SampleRate = SampleRate > 0 ? SampleRate : AudioContext.SampleRate;
+    }
+
+    /// <summary>
+    /// Throws if <paramref name="value"/> is NaN or infinite. Either would reach the allpass state and
+    /// stay there, so the effect would be silence or noise until it was rebuilt.
+    /// </summary>
+    private static float RequireFinite(float value, string name)
+    {
+        if (!float.IsFinite(value))
+            throw new ArgumentOutOfRangeException(name, value, "The value must be a finite number.");
+        return value;
     }
 }

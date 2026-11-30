@@ -22,6 +22,7 @@ public sealed class FilterEffect : AudioEffect
 
     private Filter _filter;
 
+    /// <summary>The filter's response shape.</summary>
     public FilterType Type
     {
         get => _type;
@@ -33,6 +34,7 @@ public sealed class FilterEffect : AudioEffect
         }
     }
 
+    /// <summary>Cutoff or centre frequency in hertz. Clamped to what the sample rate supports.</summary>
     public float Frequency
     {
         get => _frequency;
@@ -47,6 +49,7 @@ public sealed class FilterEffect : AudioEffect
         }
     }
 
+    /// <summary>Resonance. Higher is a narrower, more emphasised peak.</summary>
     public float Q
     {
         get => _q;
@@ -61,6 +64,7 @@ public sealed class FilterEffect : AudioEffect
         }
     }
 
+    /// <summary>Shelf or peak gain in decibels. Only the shelf and peak types use it.</summary>
     public float GainDB
     {
         get => _gainDB;
@@ -113,7 +117,8 @@ public sealed class FilterEffect : AudioEffect
         _q = _filter.Q;
     }
 
-    protected override void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         // Passing audio through untouched is the only safe answer to either of these, but doing it
         // without a word is how an effect ends up looking broken rather than misconfigured.

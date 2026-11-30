@@ -8,21 +8,30 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
 
+/// <summary>The response shape of a <see cref="Filter"/>.</summary>
 public enum FilterType
 {
+    /// <summary>Passes frequencies below the cutoff.</summary>
     Lowpass,
+    /// <summary>Passes frequencies above the cutoff.</summary>
     Highpass,
+    /// <summary>Passes frequencies around the centre frequency.</summary>
     Bandpass,
+    /// <summary>Boosts or cuts frequencies below the corner frequency.</summary>
     Lowshelf,
+    /// <summary>Boosts or cuts frequencies above the corner frequency.</summary>
     Highshelf,
+    /// <summary>Boosts or cuts a band around the centre frequency.</summary>
     Peak,
+    /// <summary>Rejects frequencies around the centre frequency.</summary>
     Notch
 }
 
+/// <summary>A biquad filter that processes interleaved audio, keeping separate state for each channel.</summary>
 public sealed class Filter
 {
     private FilterType type;
-    private Int32 sampleRate;
+    private int sampleRate;
     private float frequency;
     private float q;
     private float gainDB;
@@ -131,13 +140,17 @@ public sealed class Filter
     }
 
     /// <summary>Filters <paramref name="frameCount"/> interleaved frames, each channel against its own state.</summary>
-    public void Process(NativeArray<float> framesIn, NativeArray<float> framesOut, ulong frameCount, int channels)
+    /// <param name="framesIn">The interleaved input samples.</param>
+    /// <param name="framesOut">The interleaved buffer that receives the filtered samples.</param>
+    /// <param name="frameCount">How many frames to filter. Clamped to what both buffers can hold.</param>
+    /// <param name="channels">The number of interleaved channels. Must not exceed the count the filter was built for.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is more than the filter holds state for.</exception>
+    public void Process(ReadOnlySpan<float> framesIn, Span<float> framesOut, ulong frameCount, int channels)
     {
         if (channels <= 0)
             return;
-
         if (channels > z1.Length)
-            AllocateState(channels);
+            throw new ArgumentOutOfRangeException(nameof(channels), channels, $"The filter was built for {z1.Length} channels.");
 
         int frames = (int)frameCount;
         int available = Math.Min(framesIn.Length, framesOut.Length) / channels;
