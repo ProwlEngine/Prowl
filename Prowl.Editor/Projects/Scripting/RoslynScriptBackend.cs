@@ -418,7 +418,7 @@ internal static class NuGetReferenceResolver
         foreach (CompilationUnit unit in units)
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
-            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand($"restore \"{unit.CsprojPath}\"", project.RootPath);
+            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");

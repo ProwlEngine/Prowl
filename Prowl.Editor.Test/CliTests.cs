@@ -853,7 +853,7 @@ public class CliAssetCommandTests : EditorTestHarness
         Assert.IsType<SceneAsset>(AssetDatabase.Get(Assets.PathToGuid("Levels/First.scene")));
 
         Ok("scene", "--action", "open", "--path", "Levels/First.scene");
-        Assert.Contains(EditorSceneManager.EditWorld.ActiveSection.Roots, go => go.GetComponent<Camera>() != null);
+        Assert.Contains(EditorSceneManager.EditWorld.ActiveSection.Roots, go => go.GetComponent<Camera>() is not null);
     }
 
     [Fact]

@@ -59,11 +59,16 @@ public static class ObjectCopy
     /// <summary>
     /// Copies a GameObject tree onto an existing one. Objects the map pairs, then components and children of the
     /// same type in the same place, are filled in place so references to them stay valid. What the target has
-    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers.
+    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers. Whatever the
+    /// copy turns on or off then gets its enable or disable. The map's pairs must lie in the two trees, and children
+    /// the copy adds are left for the caller to put in the target's scene.
     /// </summary>
     public static void CopyTo(GameObject source, GameObject target, CopyMap? map = null)
+        => CopyTo(source, target, map ?? new CopyMap(), recompute: true);
+
+    /// <summary>The public <see cref="CopyTo(GameObject, GameObject, CopyMap?)"/>, skipping the final recompute when <paramref name="recompute"/> is false, for a caller that recomputes after changing the tree further so nothing turns on only to turn off again.</summary>
+    internal static void CopyTo(GameObject source, GameObject target, CopyMap map, bool recompute)
     {
-        map ??= new CopyMap();
         map.Fill(source, target);
         Pair(source, target, map, new HashSet<object>(map.Fills.Values, ReferenceEqualityComparer.Instance));
 
@@ -81,12 +86,18 @@ public static class ObjectCopy
             if (written.objectToId.TryGetValue(from, out int id))
                 read.ReadInto(id, into);
 
-        Serializer.DeserializeInto(echo, target, read);
-        map.Ran(written, read);
-
-        foreach ((object? filled, Guid identifier) in identities)
-            if (filled is GameObject go) go.SetIdentifier(identifier);
-            else ((Component)filled).Identifier = identifier;
+        try
+        {
+            Serializer.DeserializeInto(echo, target, read);
+            map.Ran(written, read);
+        }
+        finally
+        {
+            foreach ((object filled, Guid identifier) in identities)
+                if (filled is GameObject go) go.SetIdentifier(identifier);
+                else ((Component)filled).Identifier = identifier;
+            if (recompute) target.RecomputeHierarchyState();
+        }
     }
 
     private static List<object> CloneRoots(List<object> roots, CopyMap map)

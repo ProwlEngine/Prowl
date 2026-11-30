@@ -115,7 +115,8 @@ public class ModifierTests : EditorTestHarness
         File.WriteAllBytes(AssetAbsolutePath("Slab.pmesh"), new PMeshDocument { Objects = { item } }.Write());
         Assets.Refresh();
 
-        GameObject root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Slab.pmesh")!.Guid)!);
+        GameObject? root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Slab.pmesh")!.Guid)!);
+        Assert.NotNull(root);
 
         Mesh mesh = root.Transform.Find("Body")!.GameObject.GetComponent<MeshRenderer>()!.Mesh!;
         Assert.Equal(12, Triangles(mesh));

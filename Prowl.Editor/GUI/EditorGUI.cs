@@ -2,12 +2,14 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 
-using Prowl.Editor;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 
 using Color = System.Drawing.Color;
@@ -170,7 +172,7 @@ public static class EditorGUI
     /// <summary> A label + enum dropdown settings row. Calls EditorRegistries.SaveSettings() on change. </summary>
     public static void SettingsEnumDropdown<T>(Paper paper, string id, string label, T value, Action<T> setter, string? tooltip = null) where T : struct, Enum
         => Row(paper, id, label, () =>
-            Origami.EnumDropdown(paper, $"{id}_v", value, v => { setter(v); EditorRegistries.SaveSettings(); }).Show(), tooltip: tooltip);
+            EnumDropdown(paper, $"{id}_v", value, v => { setter(v); EditorRegistries.SaveSettings(); }).Show(), tooltip: tooltip);
 
     /// <summary> A checkbox with a right-aligned label settings row. Calls EditorRegistries.SaveSettings() on change. </summary>
     public static void SettingsCheckbox(Paper paper, string id, string label, bool value, Action<bool> setter)
@@ -619,5 +621,99 @@ public static class EditorGUI
         int g = Math.Clamp((int)(c.G * 255), 0, 255);
         int b = Math.Clamp((int)(c.B * 255), 0, 255);
         return $"#{r:X2}{g:X2}{b:X2}";
+    }
+
+    // =====================================================================
+    //  Enum dropdowns — declaration-ordered items labelled by [InspectorName]
+    // =====================================================================
+
+    /// <summary>
+    /// Begins an enum dropdown whose items are in declaration order and whose labels come from each member's
+    /// <see cref="InspectorNameAttribute"/>, else its nicified member name.
+    /// </summary>
+    /// <typeparam name="T">The enum type.</typeparam>
+    /// <param name="paper">The paper to draw into.</param>
+    /// <param name="id">The element id.</param>
+    /// <param name="value">The current value.</param>
+    /// <param name="setter">Called with the newly picked value.</param>
+    /// <returns>The dropdown builder; call <c>Show()</c> to render it.</returns>
+    public static DropdownBuilder<T> EnumDropdown<T>(Paper paper, string id, T value, Action<T> setter) where T : struct, Enum
+        => Origami.Dropdown(paper, id, value, setter, EnumDropdownLabelBuilder<T>.Values).Display(EnumDropdownLabelBuilder<T>.Label);
+
+    /// <summary>A label plus an enum dropdown row, using the item order and labels of <see cref="EnumDropdown{T}"/>.</summary>
+    /// <typeparam name="T">The enum type.</typeparam>
+    /// <param name="paper">The paper to draw into.</param>
+    /// <param name="id">The element id; the dropdown uses <c>{id}_v</c>.</param>
+    /// <param name="label">The row label.</param>
+    /// <param name="value">The current value.</param>
+    /// <param name="setter">Called with the newly picked value.</param>
+    public static void EnumRow<T>(Paper paper, string id, string label, T value, Action<T> setter) where T : struct, Enum
+        => Row(paper, id, label, () => EnumDropdown(paper, $"{id}_v", value, setter).Show());
+
+    /// <summary>The labels an enum dropdown shows, in item order: declaration order, with aliases of an earlier value left out.</summary>
+    internal static IReadOnlyList<string> GetEnumDropdownLabels<T>() where T : struct, Enum
+    {
+        IReadOnlyList<T> values = EnumDropdownLabelBuilder<T>.Values;
+        var labels = new string[values.Count];
+        for (int i = 0; i < labels.Length; i++)
+            labels[i] = EnumDropdownLabelBuilder<T>.Label(values[i]);
+        return labels;
+    }
+
+    // Items and labels for one enum type, built once. Items are in declaration order rather than numeric order,
+    // so reordering the dropdown never touches serialized values.
+    private static class EnumDropdownLabelBuilder<T> where T : struct, Enum
+    {
+        // The fallback is the name shown when there is no localization key or it has no translation, worked out once
+        // because it never changes; the key itself is looked up on each draw so locale changes show up.
+        private sealed record Entry(T Value, string? Key, string Fallback);
+
+        private static readonly Entry[] s_entries = BuildEntries();
+        private static readonly Dictionary<T, Entry> s_byValue = BuildLookup(s_entries);
+
+        public static IReadOnlyList<T> Values { get; } = BuildValues(s_entries);
+
+        /// <summary>The label to show for a value, or its ToString if it isn't a declared member.</summary>
+        public static string Label(T value)
+        {
+            if (!s_byValue.TryGetValue(value, out Entry? entry)) return value.ToString();
+            if (entry.Key != null && Loc.TryGet(entry.Key, out string? translation)) return translation;
+            return entry.Fallback;
+        }
+
+        /// <summary>Reads every declared member in source order; the metadata token follows declaration order, unlike Enum.GetValues.</summary>
+        private static Entry[] BuildEntries()
+        {
+            FieldInfo[] fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Static);
+            Array.Sort(fields, (a, b) => a.MetadataToken.CompareTo(b.MetadataToken));
+
+            var entries = new Entry[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+            {
+                InspectorNameAttribute? attr = fields[i].GetCustomAttribute<InspectorNameAttribute>();
+                entries[i] = new Entry((T)fields[i].GetValue(null)!, attr?.LocalizationKey,
+                    attr?.DisplayName ?? PropertyGridUtils.NicifyName(fields[i].Name));
+            }
+            return entries;
+        }
+
+        /// <summary>Maps each value to its first declared member, so aliases share the label of the member they repeat.</summary>
+        private static Dictionary<T, Entry> BuildLookup(Entry[] entries)
+        {
+            var lookup = new Dictionary<T, Entry>();
+            foreach (Entry entry in entries)
+                lookup.TryAdd(entry.Value, entry);
+            return lookup;
+        }
+
+        /// <summary>Lists each distinct value once, in declaration order.</summary>
+        private static List<T> BuildValues(Entry[] entries)
+        {
+            var seen = new HashSet<T>();
+            var values = new List<T>(entries.Length);
+            foreach (Entry entry in entries)
+                if (seen.Add(entry.Value)) values.Add(entry.Value);
+            return values;
+        }
     }
 }

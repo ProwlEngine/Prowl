@@ -47,6 +47,7 @@ public static partial class Loc
     /// <summary>
     /// Configure Rosetta. Call once at startup.
     /// </summary>
+    /// <param name="configure">A callback that receives a <see cref="LocConfig"/> to set the fallback locale, initial locale, providers and missing-key behavior.</param>
     /// <remarks> This method is not thread-safe. </remarks>
     public static void Configure(Action<LocConfig> configure)
     {
@@ -80,7 +81,9 @@ public static partial class Loc
 
     /// <summary>
     /// Switch the active locale. Loads translations from all providers.
+    /// Raises <see cref="LocaleChanged"/> if the locale actually changed.
     /// </summary>
+    /// <param name="locale">The locale identifier to switch to (e.g. "en", "fr").</param>
     public static void SetLocale(string locale)
     {
         string previousLocale;
@@ -107,6 +110,7 @@ public static partial class Loc
     /// re-configuring the entire system. Later providers override earlier ones on
     /// key conflicts. Automatically reloads the cache.
     /// </summary>
+    /// <param name="provider">The provider to register.</param>
     public static void AddProvider(ILocalizationProvider provider)
     {
         _lock.EnterWriteLock();
@@ -125,6 +129,7 @@ public static partial class Loc
     /// <summary>
     /// Force reload all cached translations for the current locale.
     /// </summary>
+    /// <remarks>The fallback locale is reloaded as well.</remarks>
     public static void Reload()
     {
         _lock.EnterWriteLock();
@@ -149,6 +154,8 @@ public static partial class Loc
     /// <summary>
     /// Temporarily override the locale for the current thread.
     /// </summary>
+    /// <param name="locale">The locale identifier to use within the scope. Its translations are loaded if not already cached.</param>
+    /// <returns>An <see cref="IDisposable"/> that restores the previous scoped locale when disposed.</returns>
     public static IDisposable BeginScope(string locale)
     {
         _lock.EnterUpgradeableReadLock();
@@ -182,12 +189,19 @@ public static partial class Loc
     /// <summary>
     /// Get a translated string by key.
     /// </summary>
+    /// <param name="key">The translation key.</param>
+    /// <returns>The translated string, or the result of the configured missing-key behavior if the key is not found.</returns>
+    /// <exception cref="KeyNotFoundException">The key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string Get(string key) => Resolve(key, CurrentLocale);
 
     /// <summary>
     /// Get a translated string with named interpolation.
     /// Values are taken from the properties of the args object.
     /// </summary>
+    /// <param name="key">The translation key.</param>
+    /// <param name="args">An object whose properties supply values for the <c>{{name}}</c> placeholders.</param>
+    /// <returns>The translated string with placeholders substituted.</returns>
+    /// <exception cref="KeyNotFoundException">The key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string Get(string key, object args)
     {
         string raw = Resolve(key, CurrentLocale);
@@ -195,9 +209,37 @@ public static partial class Loc
     }
 
     /// <summary>
+    /// Attempts to get a translated string for the current locale without applying
+    /// fallback or missing-key behavior.
+    /// </summary>
+    /// <param name="key">The translation key.</param>
+    /// <param name="translation">When this method returns <c>true</c>, the translated string; otherwise <c>null</c>.</param>
+    /// <returns><c>true</c> if the key exists in the current locale; otherwise <c>false</c>.</returns>
+    public static bool TryGet(string key, [NotNullWhen(true)] out string? translation)
+    {
+        _lock.EnterReadLock();
+        try
+        {
+            // Try current locale
+            if (TryGetInternal(key, CurrentLocale, out translation))
+                return true;
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Get a plural-aware translated string.
     /// The translation file should have sub-keys matching CLDR categories (zero, one, two, few, many, other).
+    /// The count is available to the translation as the <c>{{count}}</c> placeholder.
     /// </summary>
+    /// <param name="key">The base translation key; the plural category is appended as a sub-key.</param>
+    /// <param name="count">The quantity used to select the plural category.</param>
+    /// <returns>The translated string for the plural category of <paramref name="count"/>.</returns>
+    /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetPlural(string key, int count)
     {
         string locale = CurrentLocale;
@@ -208,7 +250,14 @@ public static partial class Loc
 
     /// <summary>
     /// Get a plural-aware translated string with additional interpolation args.
+    /// The count is also available as the <c>{{count}}</c> placeholder and overrides any
+    /// <c>count</c> property on <paramref name="args"/>.
     /// </summary>
+    /// <param name="key">The base translation key; the plural category is appended as a sub-key.</param>
+    /// <param name="count">The quantity used to select the plural category.</param>
+    /// <param name="args">An object whose properties supply values for the <c>{{name}}</c> placeholders.</param>
+    /// <returns>The translated string for the plural category of <paramref name="count"/>, with placeholders substituted.</returns>
+    /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetPlural(string key, int count, object args)
     {
         string locale = CurrentLocale;
@@ -224,6 +273,10 @@ public static partial class Loc
     /// Get a gender-variant translated string.
     /// The translation file should have sub-keys: male, female, other.
     /// </summary>
+    /// <param name="key">The base translation key; the gender suffix is appended as a sub-key.</param>
+    /// <param name="gender">The gender used to select the variant. Any value other than male or female selects "other".</param>
+    /// <returns>The translated string for the given gender.</returns>
+    /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetGender(string key, Gender gender)
     {
         string suffix = gender switch
@@ -238,6 +291,11 @@ public static partial class Loc
     /// <summary>
     /// Get a gender-variant translated string with interpolation.
     /// </summary>
+    /// <param name="key">The base translation key; the gender suffix is appended as a sub-key.</param>
+    /// <param name="gender">The gender used to select the variant. Any value other than male or female selects "other".</param>
+    /// <param name="args">An object whose properties supply values for the <c>{{name}}</c> placeholders.</param>
+    /// <returns>The translated string for the given gender, with placeholders substituted.</returns>
+    /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetGender(string key, Gender gender, object args)
     {
         string suffix = gender switch

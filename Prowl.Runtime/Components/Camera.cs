@@ -586,8 +586,10 @@ public class Camera : Component
 
     internal static Float4 ClampViewport(Float4 rect)
     {
-        float x = Maths.Clamp(rect.X, 0, 0.999f), y = Maths.Clamp(rect.Y, 0, 0.999f);
-        return new Float4(x, y, Maths.Clamp(rect.Z, 0.001f, 1 - x), Maths.Clamp(rect.W, 0.001f, 1 - y));
+        const float min = 0.001f, max = 0.999f;
+        float x = Maths.Clamp(rect.X, 0, max), y = Maths.Clamp(rect.Y, 0, max);
+        float mX = Maths.Max(1 - x, min), mY = Maths.Max(1 - y, min);
+        return new Float4(x, y, Maths.Clamp(rect.Z, min, mX), Maths.Clamp(rect.W, min, mY));
     }
 
     /// <summary>

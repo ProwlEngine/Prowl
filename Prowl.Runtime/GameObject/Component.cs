@@ -40,7 +40,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
 
     [SerializeField, HideInInspector]
     protected internal bool _enabled = true;
-    [SerializeField, HideInInspector]
+    [SerializeIgnore]
     protected internal bool _enabledInHierarchy = true;
 
     private GameObject _go;
@@ -645,6 +645,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         _loadedIdentifier = _identifier;
         if (!GameObject.PreservingIdentifiers)
             _identifier = Guid.NewGuid();
+        if (_go.IsNotValid())
+            _enabledInHierarchy = _enabled;
 
         OnAfterDeserialize();
     }

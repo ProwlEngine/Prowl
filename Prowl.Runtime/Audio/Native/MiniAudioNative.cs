@@ -10,7 +10,7 @@ using ma_bool8 = System.Byte;
 // ma_typedefs
 using ma_channel = System.Byte;
 using ma_handle = System.IntPtr;
-using ma_int32 = System.UInt32;
+using ma_int32 = System.Int32;
 using ma_int64 = System.Int64;
 using ma_spinlock = System.UInt32;
 using ma_uint16 = System.UInt16;
@@ -2792,7 +2792,6 @@ internal unsafe struct ma_device_info
 internal unsafe struct ma_device_info_ex
 {
     internal ma_device_info deviceInfo;
-    internal ma_device_id_ptr pDeviceId;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -3038,7 +3037,7 @@ internal unsafe struct ma_decoder_config
 
         if (count > 0)
         {
-            vtableMemory = Marshal.AllocHGlobal(sizeof(IntPtr) * count);
+            vtableMemory = (IntPtr)NativeMemory.Alloc((nuint)(sizeof(IntPtr) * count));
 
             ma_decoding_backend_vtable** pCustomBackendVTables = (ma_decoding_backend_vtable**)vtableMemory;
 
@@ -3060,7 +3059,7 @@ internal unsafe struct ma_decoder_config
     {
         if (ppCustomBackendVTables != IntPtr.Zero)
         {
-            Marshal.FreeHGlobal(ppCustomBackendVTables);
+            NativeMemory.Free((void*)ppCustomBackendVTables);
             ppCustomBackendVTables = IntPtr.Zero;
             customBackendCount = 0;
         }
@@ -3445,7 +3444,7 @@ internal unsafe struct ma_resource_manager_config
 
         if (count > 0)
         {
-            vtableMemory = Marshal.AllocHGlobal(sizeof(IntPtr) * count);
+            vtableMemory = (IntPtr)NativeMemory.Alloc((nuint)(sizeof(IntPtr) * count));
 
             ma_decoding_backend_vtable** pCustomBackendVTables = (ma_decoding_backend_vtable**)vtableMemory;
 
@@ -3467,7 +3466,7 @@ internal unsafe struct ma_resource_manager_config
     {
         if (ppCustomDecodingBackendVTables != IntPtr.Zero)
         {
-            Marshal.FreeHGlobal(ppCustomDecodingBackendVTables);
+            NativeMemory.Free((void*)ppCustomDecodingBackendVTables);
             ppCustomDecodingBackendVTables = IntPtr.Zero;
             customDecodingBackendCount = 0;
         }
@@ -3976,7 +3975,6 @@ internal static partial class MiniAudioNative
             for (int i = 0; i < playbackCount; i++)
             {
                 ppPlaybackDeviceInfos[i].deviceInfo = pPlayback[i];
-                ppPlaybackDeviceInfos[i].pDeviceId = new ma_device_id_ptr(new IntPtr(&pPlayback[i]));
             }
         }
 
@@ -3987,7 +3985,6 @@ internal static partial class MiniAudioNative
             for (int i = 0; i < captureCount; i++)
             {
                 ppCaptureDeviceInfos[i].deviceInfo = pCapture[i];
-                ppCaptureDeviceInfos[i].pDeviceId = new ma_device_id_ptr(new IntPtr(&pCapture[i]));
             }
         }
 
@@ -4171,9 +4168,6 @@ internal static partial class MiniAudioNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial ma_result ma_sound_init_from_file(ma_engine_ptr pEngine, string pFilePath, ma_sound_flags flags, ma_sound_group_ptr pGroup, ma_fence_ptr pDoneFence, ma_sound_ptr pSound);
 
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_init_from_file_w", StringMarshalling = StringMarshalling.Utf8)]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_sound_init_from_file_w(ma_engine_ptr pEngine, string pFilePath, ma_sound_flags flags, ma_sound_group_ptr pGroup, ma_fence_ptr pDoneFence, ma_sound_ptr pSound);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_init_from_memory")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -4221,7 +4215,7 @@ internal static partial class MiniAudioNative
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_stop_with_fade_in_milliseconds")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_sound_stop_with_fade_in_milliseconds(ma_sound_ptr pSound, ma_uint64 fadeLengthInFrames);   /* Will overwrite any scheduled stop and fade. */
+    internal static partial ma_result ma_sound_stop_with_fade_in_milliseconds(ma_sound_ptr pSound, ma_uint64 fadeLengthInMilliseconds);   /* Will overwrite any scheduled stop and fade. */
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_set_volume")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -4461,7 +4455,7 @@ internal static partial class MiniAudioNative
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_get_data_format")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_sound_get_data_format(ma_sound_ptr pSound, out ma_format pFormat, out ma_uint32 pChannels, out ma_uint32 pSampleRate, Byte pChannelMap, size_t channelMapCap);
+    internal static partial ma_result ma_sound_get_data_format(ma_sound_ptr pSound, out ma_format pFormat, out ma_uint32 pChannels, out ma_uint32 pSampleRate, ma_channel_ptr pChannelMap, size_t channelMapCap);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_sound_get_cursor_in_pcm_frames")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -4989,9 +4983,6 @@ internal static partial class MiniAudioNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial ma_result ma_decoder_init_vfs(ma_vfs_ptr pVFS, string pFilePath, ref ma_decoder_config pConfig, ma_decoder_ptr pDecoder);
 
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_decoder_init_vfs_w", StringMarshalling = StringMarshalling.Utf8)]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_decoder_init_vfs_w(ma_vfs_ptr pVFS, string pFilePath, ref ma_decoder_config pConfig, ma_decoder_ptr pDecoder);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_decoder_init_file", StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -5003,9 +4994,6 @@ internal static partial class MiniAudioNative
         return ma_decoder_init_file(pFilePath, ref config, pDecoder);
     }
 
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_decoder_init_file_w", StringMarshalling = StringMarshalling.Utf8)]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_decoder_init_file_w(string pFilePath, ref ma_decoder_config pConfig, ma_decoder_ptr pDecoder);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_decoder_uninit")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -5025,7 +5013,7 @@ internal static partial class MiniAudioNative
             }
             else
             {
-                ma_uint64* pointer = (ma_uint64*)pFramesOut.ToPointer();
+                ma_uint64* pointer = (ma_uint64*)pFramesRead.ToPointer();
                 return ma_decoder_read_pcm_frames(pDecoder, pFramesOut, frameCount, pointer);
             }
         }
@@ -5111,7 +5099,7 @@ internal static partial class MiniAudioNative
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_gainer_set_gains")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_gainer_set_gains(ma_gainer_ptr pGainer, out float pNewGains);
+    internal static partial ma_result ma_gainer_set_gains(ma_gainer_ptr pGainer, IntPtr pNewGains);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_gainer_set_master_volume")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -5183,9 +5171,9 @@ internal static partial class MiniAudioNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial ma_result ma_log_post(ma_log_ptr pLog, ma_uint32 level, string pMessage);
 
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_log_level_to_string", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_log_level_to_string")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial string ma_log_level_to_string(ma_uint32 logLevel);
+    internal static partial IntPtr ma_log_level_to_string(ma_uint32 logLevel);
 
     // ma_node_graph
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_node_graph_config_init")]
@@ -5516,13 +5504,6 @@ internal static partial class MiniAudioNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial ma_data_source_ptr ma_data_source_get_next(ma_data_source_ptr pDataSource);
 
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_data_source_set_next_callback")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_result ma_data_source_set_next_callback(ma_data_source_ptr pDataSource, ma_data_source_get_next_proc onGetNext);
-
-    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_data_source_get_next_callback")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial ma_data_source_get_next_proc ma_data_source_get_next_callback(ma_data_source_ptr pDataSource);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_data_source_node_config_init")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -5723,33 +5704,29 @@ internal static class MarshalHelper
         return System.Text.Encoding.UTF8.GetString(bytes);
     }
 
-    internal static IntPtr AllocHGlobal(int cb)
+    /// <summary>Allocates <paramref name="cb"/> bytes of native memory; free it with <see cref="Free"/>.</summary>
+    internal static unsafe IntPtr Alloc(int cb)
     {
-        return Marshal.AllocHGlobal(cb);
+        return (IntPtr)NativeMemory.Alloc((nuint)cb);
     }
 
-    internal static IntPtr AllocHGlobal(byte[] data, out int size)
+    /// <summary>Copies <paramref name="data"/> into new native memory; free it with <see cref="Free"/>.</summary>
+    internal static unsafe IntPtr Alloc(byte[] data, out int size)
     {
         size = 0;
 
-        if (data == null)
+        if (data == null || data.Length == 0)
             return IntPtr.Zero;
 
-        if (data.Length == 0)
-            return IntPtr.Zero;
-
-        IntPtr pData = Marshal.AllocHGlobal(data.Length);
-
-        if (pData == IntPtr.Zero)
-            return IntPtr.Zero;
-
+        IntPtr pData = (IntPtr)NativeMemory.Alloc((nuint)data.Length);
         Marshal.Copy(data, 0, pData, data.Length);
         size = data.Length;
         return pData;
     }
 
-    internal static void FreeHGlobal(IntPtr hglobal)
+    /// <summary>Frees native memory allocated by <see cref="Alloc(int)"/> or <see cref="Alloc(byte[], out int)"/>.</summary>
+    private static unsafe void Free(IntPtr p)
     {
-        Marshal.FreeHGlobal(hglobal);
+        NativeMemory.Free((void*)p);
     }
 }

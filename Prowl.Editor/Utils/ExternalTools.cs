@@ -96,7 +96,7 @@ public static class ExternalTools
     /// <summary>Opens a file with the system's app for it.</summary>
     public static void OpenWithSystem(string path)
     {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) { Toasts.Error("Could not open", ex.Message); }
     }
 
@@ -203,7 +203,12 @@ public static class ExternalTools
 
     private static void Start(ProcessStartInfo info)
     {
-        try { Process.Start(info); }
+        try
+        {
+            // StartAndForget needs a real process ID, which ShellExecute can't promise.
+            if (info.UseShellExecute) Process.Start(info)?.Dispose();
+            else Process.StartAndForget(info);
+        }
         catch (Exception ex) { Toasts.Error("Could not start", $"{info.FileName}: {ex.Message}"); }
     }
 

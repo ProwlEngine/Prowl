@@ -349,8 +349,8 @@ public static partial class CliRefs
         return json;
     }
 
-    // Identity and derived state, already in the summary or not meant to be set.
-    private static readonly string[] s_hiddenFields = ["_identifier", "_enabledInHierarchy", "_instanceID"];
+    // Identity, already in the summary or not meant to be set.
+    private static readonly string[] s_hiddenFields = ["_identifier", "_instanceID"];
 
     /// <summary>
     /// Writes one field path from JSON. A string is accepted for a scene reference (any ref) or an asset reference (a

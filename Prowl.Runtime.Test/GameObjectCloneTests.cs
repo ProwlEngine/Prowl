@@ -25,10 +25,11 @@ public class GameObjectCloneTests : RuntimeTestBase
     [RequireComponent(typeof(Required))]
     private sealed class Requires : Component { public int Value; }
 
-    private sealed class Lifecycle : Component
+    private sealed class Toggles : Component
     {
-        public static int Enables, Starts;
+        [Echo.SerializeIgnore] public int Enables, Disables, Starts;
         public override void OnEnable() => Enables++;
+        public override void OnDisable() => Disables++;
         public override void Start() => Starts++;
     }
 
@@ -394,6 +395,232 @@ public class GameObjectCloneTests : RuntimeTestBase
         Assert.Same(scene, target.Scene);
     }
 
+    private static GameObject BuildToggled(string name, bool enabled, out Toggles toggles, out WindZone zone)
+    {
+        var go = new GameObject(name);
+        toggles = go.AddComponent<Toggles>();
+        zone = go.AddComponent<WindZone>();
+        toggles.Enabled = enabled;
+        zone.Enabled = enabled;
+        return go;
+    }
+
+    [Fact]
+    public void CopyTo_DisablingAComponent_RunsItsDisable()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", false, out _, out _);
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out WindZone zone);
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.False(toggles.EnabledInHierarchy);
+        Assert.Equal(1, toggles.Disables);
+        Assert.DoesNotContain(zone, scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_EnablingAComponent_RunsItsEnable()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        GameObject target = BuildToggled("target", false, out Toggles toggles, out WindZone zone);
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.True(toggles.EnabledInHierarchy);
+        Assert.Equal(1, toggles.Enables);
+        Assert.Contains(zone, scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_DisablingTheGameObject_DisablesItsComponentsAndChildren()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        BuildToggled("child", true, out _, out _).SetParent(source);
+        source.Enabled = false;
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out WindZone zone);
+        GameObject targetChild = BuildToggled("child", true, out Toggles childToggles, out WindZone childZone);
+        targetChild.SetParent(target);
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.False(target.EnabledInHierarchy);
+        Assert.False(targetChild.EnabledInHierarchy);
+        Assert.Equal(1, toggles.Disables);
+        Assert.Equal(1, childToggles.Disables);
+        Assert.DoesNotContain(zone, scene.WindZones);
+        Assert.DoesNotContain(childZone, scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_UnderADisabledParent_StaysDisabledInHierarchy()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        BuildToggled("child", true, out _, out _).SetParent(source);
+        var parent = new GameObject("parent");
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out WindZone zone);
+        target.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.False(target.EnabledInHierarchy);
+        Assert.False(toggles.EnabledInHierarchy);
+        Assert.Equal(0, toggles.Enables);
+        Assert.DoesNotContain(zone, scene.WindZones);
+
+        // The copy adds the child outside the scene, and adding it must not enable it under the disabled parent
+        GameObject addedChild = target.Children.Single();
+        Toggles addedToggles = Assert.IsType<Toggles>(addedChild.GetComponent<Toggles>());
+        Assert.False(addedChild.EnabledInHierarchy);
+        Assert.False(addedToggles.EnabledInHierarchy);
+        scene.Add(addedChild);
+        Assert.Equal(0, addedToggles.Enables);
+        Assert.DoesNotContain(Assert.IsType<WindZone>(addedChild.GetComponent<WindZone>()), scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_AddingAComponentUnderADisabledParent_RunsNoEnable()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        var parent = new GameObject("parent");
+        var target = new GameObject("target");
+        target.SetParent(parent);
+        parent.Enabled = false;
+        scene.Add(parent);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Toggles added = Assert.IsType<Toggles>(target.GetComponent<Toggles>());
+        Assert.False(added.EnabledInHierarchy);
+        Assert.Equal(0, added.Enables);
+        Assert.DoesNotContain(Assert.IsType<WindZone>(target.GetComponent<WindZone>()), scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_AddingAComponentToAnObjectItDisables_RunsNoTransitions()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        source.Enabled = false;
+        var target = new GameObject("target");
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Toggles added = Assert.IsType<Toggles>(target.GetComponent<Toggles>());
+        Assert.False(added.EnabledInHierarchy);
+        Assert.Equal((0, 0), (added.Enables, added.Disables));
+    }
+
+    [Fact]
+    public void CopyTo_UnchangedEnabledState_RunsNoTransitions()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        BuildToggled("child", false, out _, out _).SetParent(source);
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out WindZone zone);
+        GameObject targetChild = BuildToggled("child", false, out Toggles childToggles, out _);
+        targetChild.SetParent(target);
+        scene.Add(target);
+        int enables = toggles.Enables;
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.Equal((enables, 0), (toggles.Enables, toggles.Disables));
+        Assert.Equal((0, 0), (childToggles.Enables, childToggles.Disables));
+        Assert.Contains(zone, scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_DetachedTarget_TakesTheSourcesEnabledState()
+    {
+        GameObject source = BuildToggled("source", false, out _, out _);
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out _);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.False(toggles.Enabled);
+        Assert.False(toggles.EnabledInHierarchy);
+        Assert.Equal(0, toggles.Disables);
+    }
+
+    [Fact]
+    public void CopyTo_EnablingTheGameObject_EnablesItsComponentsAndChildren()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject source = BuildToggled("source", true, out _, out _);
+        BuildToggled("child", true, out _, out _).SetParent(source);
+        GameObject target = BuildToggled("target", true, out Toggles toggles, out WindZone zone);
+        GameObject targetChild = BuildToggled("child", true, out Toggles childToggles, out WindZone childZone);
+        targetChild.SetParent(target);
+        target.Enabled = false;
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.True(target.EnabledInHierarchy);
+        Assert.True(targetChild.EnabledInHierarchy);
+        Assert.Equal(1, toggles.Enables);
+        Assert.Equal(1, childToggles.Enables);
+        Assert.Contains(zone, scene.WindZones);
+        Assert.Contains(childZone, scene.WindZones);
+    }
+
+    [Fact]
+    public void CopyTo_DormantScene_DefersCallbacksUntilActivate()
+    {
+        Scene scene = CreateScene(enable: false);
+        GameObject source = BuildToggled("source", true, out _, out WindZone sourceZone);
+        sourceZone.Enabled = false;
+        GameObject target = BuildToggled("target", false, out Toggles toggles, out WindZone zone);
+        zone.Enabled = true;
+        scene.Add(target);
+
+        ObjectCopy.CopyTo(source, target);
+
+        Assert.True(toggles.EnabledInHierarchy);
+        Assert.False(zone.EnabledInHierarchy);
+        Assert.Equal((0, 0), (toggles.Enables, toggles.Disables));
+        Assert.DoesNotContain(zone, scene.WindZones);
+
+        scene.Activate();
+
+        Assert.Equal((1, 0), (toggles.Enables, toggles.Disables));
+        Assert.DoesNotContain(zone, scene.WindZones);
+    }
+
+    [Fact]
+    public void ComponentSerialization_OmitsEnabledInHierarchy_AndPreservesDetachedAndLegacyDeserialize()
+    {
+        var detached = new Toggles { Enabled = false };
+        Echo.EchoObject echo = Echo.Serializer.Serialize(detached);
+        Assert.False(echo.TryGet("_enabledInHierarchy", out _));
+
+        Toggles cloned = ObjectCopy.Clone(detached);
+        Assert.False(cloned.Enabled);
+        Assert.False(cloned.EnabledInHierarchy);
+
+        // Legacy data carrying _enabledInHierarchy must not clobber a live disabled component
+        Scene scene = CreateScene(enable: true);
+        GameObject go = BuildToggled("go", false, out Toggles live, out _);
+        scene.Add(go);
+        echo["_enabled"] = new Echo.EchoObject(true);
+        echo["_enabledInHierarchy"] = new Echo.EchoObject(true);
+        Echo.Serializer.DeserializeInto(echo, live);
+
+        Assert.True(live.Enabled);
+        Assert.False(live.EnabledInHierarchy);
+    }
+
     #endregion
 
     #region Many roots
@@ -513,18 +740,16 @@ public class GameObjectCloneTests : RuntimeTestBase
         Bind(scene);
 
         var original = new GameObject("orig");
-        original.AddComponent<Lifecycle>();
+        original.AddComponent<Toggles>();
         scene.Add(original);
         Tick(scene);
-
-        Lifecycle.Enables = Lifecycle.Starts = 0;
 
         GameObject? copy = GameObject.Instantiate(original);
         Tick(scene);
 
-        Assert.NotNull(copy);
-        Assert.Equal(1, Lifecycle.Enables);
-        Assert.Equal(1, Lifecycle.Starts);
+        Toggles copied = Assert.IsType<Toggles>(copy?.GetComponent<Toggles>());
+        Assert.Equal(1, copied.Enables);
+        Assert.Equal(1, copied.Starts);
     }
 
     [Fact]
