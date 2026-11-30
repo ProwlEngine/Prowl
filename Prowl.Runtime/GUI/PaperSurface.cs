@@ -37,7 +37,10 @@ public enum PaperSurfaceSpace
     /// <summary>Placed in the scene as real geometry at the GameObject.</summary>
     World,
 
-    /// <summary>Laid over everything a camera shows, filling its viewport.</summary>
+    /// <summary>
+    /// Laid over everything a camera shows, filling its viewport. Not drawn in stereo views such as a headset's, where
+    /// a <see cref="World"/> panel in front of the player is the way to show UI.
+    /// </summary>
     Screen,
 }
 
