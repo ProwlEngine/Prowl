@@ -106,6 +106,8 @@ internal sealed partial class Designer
     private float _statusTime;
 
     private DesignEdit _edit;
+    // True from an edit recorded here while a mouse button is held until it is let go, the drags that change values every frame
+    private bool _dragging;
     private string _historyKey;
     private double _historyTime;
     private static Clip s_clipboard;
@@ -206,7 +208,8 @@ internal sealed partial class Designer
         Doc.Devices = Prefs.Devices;
         if (!ReferenceEquals(ScreenBreakpoints.All, Settings.Breakpoints)) Settings.Apply();
         // A drag records once and keeps changing values every frame it is held
-        if (_docDirty || Undo.InteractionActive && _edit is { Open: true })
+        if (_dragging && !Ui.IsPointerDown(PaperMouseBtn.Left)) _dragging = false;
+        if (_docDirty || _dragging)
         {
             ComponentSync.Sync(Doc);
             _design.WriteBack(Doc);
@@ -378,6 +381,7 @@ internal sealed partial class Designer
     public void Record(string key = null)
     {
         _docDirty = true;
+        _dragging = Ui != null && Ui.IsPointerDown(PaperMouseBtn.Left);
         _design.MarkChanged();
         double now = Ui?.Time ?? 0;
         if (key != null && key == _historyKey && now - _historyTime < 0.8 && _edit is { Open: true })
