@@ -190,7 +190,7 @@ public abstract class UIAsset : Asset
         UpdateLinks();
     }
 
-    // Resolves Go to screen targets only when the set of them changed
+    // Resolves Go to screen targets when the set of them changed, or one did not resolve last time
     private void UpdateLinks()
     {
         int count = 0;
@@ -202,21 +202,27 @@ public abstract class UIAsset : Asset
                 same &= count < _linkTargets.Count && _linkTargets[count] == interaction.Target;
                 count++;
             }
-        if (same && count == _linkTargets.Count) return;
+        if (same && count == _linkTargets.Count && !_linksMissing && Links.TrueForAll(l => l.IsValid())) return;
 
         _linkTargets.Clear();
+        _linksMissing = false;
         var links = new List<Screen>();
         foreach (DesignNode node in Root.Walk())
             foreach (Interaction interaction in node.Interactions)
             {
                 if (interaction.Action != InteractionAction.NavigateTo || string.IsNullOrEmpty(interaction.Target)) continue;
                 _linkTargets.Add(interaction.Target);
-                if (Guid.TryParse(interaction.Target, out Guid id) && id != AssetID
-                    && AssetDatabase.Get<Screen>(id) is { } target && target.IsValid() && !links.Contains(target))
-                    links.Add(target);
+                if (!Guid.TryParse(interaction.Target, out Guid id) || id == AssetID) continue;
+                if (AssetDatabase.Get<Screen>(id) is { } target && target.IsValid())
+                {
+                    if (!links.Contains(target)) links.Add(target);
+                }
+                else _linksMissing = true;
             }
         Links = links;
     }
+
+    [SerializeIgnore] private bool _linksMissing;
 
     protected abstract DesignScreen MakeScreen(DesignNode root);
 
