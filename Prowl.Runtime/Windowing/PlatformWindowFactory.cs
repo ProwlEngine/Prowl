@@ -12,13 +12,11 @@ namespace Prowl.Runtime.Windowing;
 /// <summary>Picks the window back-end for the current platform.</summary>
 internal static class PlatformWindowFactory
 {
-    // Set to "glfw" to use the GLFW back-end on Windows too, to compare the two.
-    private const string BackendVariable = "PROWL_WINDOW_BACKEND";
-
     /// <summary>Creates an uninitialized window: native Win32 on Windows, GLFW elsewhere.</summary>
     public static IPlatformWindow Create(PlatformWindowOptions options)
     {
-        if (OperatingSystem.IsWindows() && !string.Equals(Environment.GetEnvironmentVariable(BackendVariable), "glfw", StringComparison.OrdinalIgnoreCase))
+        // Comment this out to use GLFW on Windows.
+        if (OperatingSystem.IsWindows())
             return new Win32Window(options);
 
         return new GlfwPlatformWindow(options);

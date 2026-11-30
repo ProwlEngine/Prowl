@@ -205,9 +205,6 @@ internal sealed class GlfwPlatformWindow : IPlatformWindow
         for (int i = 0; i < icons.Length; i++)
             images[i] = new Silk.NET.Core.RawImage(icons[i].Width, icons[i].Height, icons[i].Pixels.ToArray());
         _window.SetWindowIcon(images);
-
-        if (OperatingSystem.IsWindows() && icons.Length > 0)
-            Win32WindowIcon.CopyToClass(Win32Handle);
     }
 
     /// <inheritdoc />
