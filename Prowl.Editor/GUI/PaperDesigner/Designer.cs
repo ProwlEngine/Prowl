@@ -135,7 +135,7 @@ internal sealed partial class Designer
         _renderer = new DesignRenderer(_assets);
         RefreshAssets();
         Doc = BuildLive();
-        _componentsSeen = ComponentsFingerprint();
+        _componentsSeen = _design.ComponentsFingerprint();
         _runtime.CanNavigate = id => id == Screen.Id || FindScreenAsset(id).IsValid();
         _runtime.OnEvent += name =>
         {
@@ -159,14 +159,6 @@ internal sealed partial class Designer
         doc.Breakpoints = Settings.Breakpoints;
         doc.Devices = Prefs.Devices;
         return doc;
-    }
-
-    private int ComponentsFingerprint()
-    {
-        int hash = 0;
-        foreach (UIComponent component in _design.AllComponents())
-            hash = HashCode.Combine(hash, component.Revision, component.ContentVersion);
-        return hash;
     }
 
     public IEnumerable<DesignNode> Selected
@@ -197,7 +189,7 @@ internal sealed partial class Designer
         _width = width;
         _height = height;
         _statusTime -= Ui.DeltaTime;
-        int components = ComponentsFingerprint();
+        int components = _design.ComponentsFingerprint();
         if (components != _componentsSeen)
         {
             _componentsSeen = components;
@@ -209,6 +201,7 @@ internal sealed partial class Designer
         if (!ReferenceEquals(ScreenBreakpoints.All, Settings.Breakpoints)) Settings.Apply();
         // A drag records once and keeps changing values every frame it is held
         if (_dragging && !Ui.IsPointerDown(PaperMouseBtn.Left)) _dragging = false;
+        bool edited = _docDirty;
         if (_docDirty || _dragging)
         {
             ComponentSync.Sync(Doc);
@@ -218,8 +211,11 @@ internal sealed partial class Designer
             if (_sharedDirty) SaveShared();
             _docDirty = false;
         }
-        Doc.Reindex();
-        _selection.RemoveAll(id => Doc.FindNode(id) == null);
+        if (edited)
+        {
+            Doc.Reindex();
+            _selection.RemoveAll(id => Doc.FindNode(id) == null);
+        }
 
         if (shortcuts) HandleShortcuts();
 

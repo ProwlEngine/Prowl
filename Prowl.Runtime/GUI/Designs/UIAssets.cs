@@ -103,9 +103,12 @@ public abstract class UIAsset : Asset
     }
 
     /// <summary>A number that changes whenever this asset, a component it uses or the project's breakpoints change.</summary>
-    public int Fingerprint()
+    public int Fingerprint() => HashCode.Combine(_revision, ContentVersion, ScreenBreakpoints.Version, ComponentsFingerprint());
+
+    /// <summary>A number that changes whenever a component this asset uses, directly or through others, changes.</summary>
+    public int ComponentsFingerprint()
     {
-        int hash = HashCode.Combine(_revision, ContentVersion, ScreenBreakpoints.Version);
+        int hash = 0;
         t_pending ??= new Stack<UIComponent>();
         t_seen ??= [];
         t_pending.Clear();

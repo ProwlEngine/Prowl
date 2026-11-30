@@ -28,14 +28,23 @@ internal sealed partial class Designer
     /// <summary>Every component asset in the project except the one open here.</summary>
     private List<UIComponent> ProjectComponents()
     {
-        var list = new List<UIComponent>();
-        if (EditorAssetBackend.Instance is not { } backend) return list;
+        if (EditorAssetBackend.Instance is not { } backend)
+        {
+            _projectComponents.Clear();
+            return _projectComponents;
+        }
+        if (backend.IndexVersion == _projectComponentsVersion && _projectComponents.TrueForAll(c => c.IsValid())) return _projectComponents;
+        _projectComponentsVersion = backend.IndexVersion;
+        _projectComponents.Clear();
         foreach (AssetEntry entry in backend.FindAssetsOfType<UIComponent>())
             if (AssetDatabase.Load<UIComponent>(entry.Guid) is { } component && component.IsValid() && !ReferenceEquals(component, _design))
-                list.Add(component);
-        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        return list;
+                _projectComponents.Add(component);
+        _projectComponents.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        return _projectComponents;
     }
+
+    private readonly List<UIComponent> _projectComponents = [];
+    private int _projectComponentsVersion = -1;
 
     private int InstanceCount(UIComponent component) => Screen.Root.Walk().Count(n => n.SourceId == component.Root.Id);
 
