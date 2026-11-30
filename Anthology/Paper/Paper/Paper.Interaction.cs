@@ -235,58 +235,41 @@ public partial class Paper
     {
         ElementHandle target = element ?? CurrentParent;
         if (!target.IsValid) return;
-        if (_focusedElementId == target.Data.ID) return;
-
-        // Notify the previously focused element that it is losing focus.
-        if (_focusedElementId != 0)
-        {
-            ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-            if (oldFocusedElement.IsValid)
-            {
-                ref ElementData oldData = ref oldFocusedElement.Data;
-                oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-                PropagateEventToHookedChildren(oldFocusedElement, child =>
-                {
-                    ref ElementData childData = ref child.Data;
-                    childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                });
-            }
-        }
-
-        _focusedElementId = target.Data.ID;
-
-        // Notify the new element that it gained focus.
-        ref ElementData data = ref target.Data;
-        data.OnFocusChange?.Invoke(new FocusEvent(target, true));
-        PropagateEventToHookedChildren(target, child =>
-        {
-            ref ElementData childData = ref child.Data;
-            childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
-        });
+        ChangeFocus(target, FocusOrigin.Code);
     }
 
     /// <summary>
     /// Clear focus from any currently focused element, firing <c>OnFocusChange(false)</c> on it
     /// (and its hooked children) so it can react to losing focus.
     /// </summary>
-    public void ClearFocus()
+    public void ClearFocus() => ChangeFocus(default, FocusOrigin.Code);
+
+    /// <summary> Moves focus to <paramref name="target"/>, or clears it for an invalid handle, notifying the old element first. </summary>
+    private void ChangeFocus(ElementHandle target, FocusOrigin origin)
     {
-        if (_focusedElementId == 0) return;
+        int targetId = target.IsValid ? target.Data.ID : 0;
+        if (_focusedElementId == targetId) return;
 
-        // Clear first so a handler that re-enters ClearFocus sees no focus and stops.
-        ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-        _focusedElementId = 0;
+        // Switched before notifying so a handler that re-enters sees the new focus and stops.
+        ElementHandle old = ElementOrNone(_focusedElementId);
+        _focusedElementId = targetId;
+        _focusOrigin = origin;
+        if (target.IsValid && IsNavigationCandidate(target.Data))
+            _navAnchorId = targetId;
 
-        if (oldFocusedElement.IsValid)
-        {
-            ref ElementData oldData = ref oldFocusedElement.Data;
-            oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-            PropagateEventToHookedChildren(oldFocusedElement, child =>
-            {
-                ref ElementData childData = ref child.Data;
-                childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-            });
-        }
+        if (old.IsValid)
+            NotifyFocus(old, false, origin);
+        if (target.IsValid)
+            NotifyFocus(target, true, origin);
+    }
+
+    // Id 0 is the root, so a cleared id must not resolve to it.
+    private ElementHandle ElementOrNone(int id) => id == 0 ? default : FindElementByID(id);
+
+    private static void NotifyFocus(ElementHandle element, bool focused, FocusOrigin origin)
+    {
+        element.Data.OnFocusChange?.Invoke(new FocusEvent(element, focused, origin));
+        PropagateEventToHookedChildren(element, child => child.Data.OnFocusChange?.Invoke(new FocusEvent(child, focused, origin)));
     }
 
     /// <summary> Indicates whether the UI currently has a hovered or active (pressed) element, and therefore wants to capture the pointer. The host can check this to decide whether to forward pointer events to the UI or handle them elsewhere. </summary>
@@ -342,7 +325,8 @@ public partial class Paper
         // Process mouse button events
         HandleMouseEvents();
 
-        // Process keyboard events for focused element
+        // Navigation requests and built-in navigation keys, then key events for the focused element
+        HandleNavigation();
         HandleKeyboardEvents();
 
         // Cache the focus ancestor chain for next frame's IsElementFocusWithin checks
@@ -865,6 +849,7 @@ public partial class Paper
         // Handle press
         if (leftMousePressed || rightMousePressed)
         {
+            _navigationActive = false;
             if (_theHoveredElementId != 0)
             {
                 _activeElementId = _theHoveredElementId;
@@ -881,36 +866,8 @@ public partial class Paper
                     PropagateClickToHookedChildren(activeElement, ClickPhase.Press);
                     BubbleEventToParents(activeElement, pressEvt);
 
-                    // Update focus state
                     if (data.IsFocusable)
-                    {
-                        if (_focusedElementId != _activeElementId)
-                        {
-                            data.OnFocusChange?.Invoke(new FocusEvent(activeElement, true));
-                            PropagateEventToHookedChildren(activeElement, child =>
-                            {
-                                ref ElementData childData = ref child.Data;
-                                childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
-                            });
-
-                            if (_focusedElementId != 0)
-                            {
-                                ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-                                if (oldFocusedElement.IsValid)
-                                {
-                                    ref ElementData oldData = ref oldFocusedElement.Data;
-                                    oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-                                    PropagateEventToHookedChildren(oldFocusedElement, child =>
-                                    {
-                                        ref ElementData childData = ref child.Data;
-                                        childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                                    });
-                                }
-                            }
-
-                            _focusedElementId = _activeElementId;
-                        }
-                    }
+                        ChangeFocus(activeElement, FocusOrigin.Pointer);
                 }
             }
         }
@@ -1071,16 +1028,12 @@ public partial class Paper
     }
 
     /// <summary>
-    /// Process keyboard events for the focused element and global navigation
+    /// Process keyboard events for the focused element
     /// </summary>
     private void HandleKeyboardEvents()
     {
-        // Process global navigation keys first (Tab)
-        if (!SkipKeyboardNavigation && IsKeyPressed(PaperKey.Tab))
-        {
-            HandleTabNavigation();
-            return; // Don't process other keys when Tab is pressed
-        }
+        if (_tabConsumedFrame)
+            return;
 
         // If no element has focus, there's nothing to do for other keys
         if (_focusedElementId == 0)
@@ -1095,7 +1048,7 @@ public partial class Paper
         // Process key presses
         foreach (PaperKey key in KeyValues)
         {
-            if (IsKeyPressed(key))
+            if (IsKeyPressed(key) && !_navConsumedKeys[(int)key])
             {
                 data.OnKeyPressed?.Invoke(new KeyEvent(focusedElement, key, IsKeyRepeating(key)));
 
@@ -1119,118 +1072,6 @@ public partial class Paper
             {
                 ref ElementData childData = ref child.Data;
                 childData.OnTextInput?.Invoke(new TextInputEvent(child, c));
-            });
-        }
-    }
-
-    /// <summary>
-    /// Handles Tab key navigation between elements with TabIndex
-    /// </summary>
-    private void HandleTabNavigation()
-    {
-        // Get all elements with valid tab indices
-        var tabbableElements = new List<(int tabIndex, int elementId)>();
-        var unindexedTabbableElements = new List<(int tabInex, int elementId)>();
-
-        // Brute force search through all elements
-        for (int i = 0; i < _elementCount; i++)
-        {
-            ref ElementData data = ref _elements[i];
-            if (data.TabIndex >= 0 && data.IsFocusable && data.Visible)
-            {
-                if (data.TabIndex == 0)
-                {
-                    unindexedTabbableElements.Add((0, data.ID)); //unindexed - keep in order seen (do not Sort)
-                }
-                else
-                {
-                    tabbableElements.Add((data.TabIndex, data.ID));
-                }
-            }
-        }
-
-        // If no tabbable elements, do nothing
-        if (unindexedTabbableElements.Count == 0 && tabbableElements.Count == 0)
-            return;
-
-        // Sort by tab index
-        tabbableElements.Sort((a, b) => a.tabIndex.CompareTo(b.tabIndex));
-        tabbableElements.AddRange(unindexedTabbableElements);  // add unindexed to back of list
-
-        int nextElementId;
-
-        if (_focusedElementId == 0)
-        {
-            // No element focused, focus the first one (lowest TabIndex)
-            nextElementId = tabbableElements[0].elementId;
-        }
-        else
-        {
-            // Find current element in the list
-            int currentIndex = -1;
-            for (int i = 0; i < tabbableElements.Count; i++)
-            {
-                if (tabbableElements[i].elementId == _focusedElementId)
-                {
-                    currentIndex = i;
-                    break;
-                }
-            }
-
-            if (currentIndex == -1)
-            {
-                // Current focused element doesn't have a TabIndex, focus first tabbable element
-                nextElementId = tabbableElements[0].elementId;
-            }
-            else
-            {
-                if (IsKeyDown(PaperKey.LeftShift) || IsKeyDown(PaperKey.RightShift))
-                {
-                    // Shift-Tab to Tab backwards
-                    // Move to previous element, wrapping around to last if at start
-                    int prevIndex = (currentIndex - 1 + tabbableElements.Count) % tabbableElements.Count;
-                    nextElementId = tabbableElements[prevIndex].elementId;
-                }
-                else
-                {
-                    // Move to next element, wrapping around to first if at end
-                    int nextIndex = (currentIndex + 1) % tabbableElements.Count;
-                    nextElementId = tabbableElements[nextIndex].elementId;
-                }
-            }
-        }
-
-        // Focus the next element
-        ElementHandle nextElement = FindElementByID(nextElementId);
-        if (nextElement.IsValid)
-        {
-            // Update focused element
-            if (_focusedElementId != 0)
-            {
-                ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-                if (oldFocusedElement.IsValid)
-                {
-                    ref ElementData oldData = ref oldFocusedElement.Data;
-                    oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-
-                    // Propagate focus loss to hooked children
-                    PropagateEventToHookedChildren(oldFocusedElement, child =>
-                    {
-                        ref ElementData childData = ref child.Data;
-                        childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                    });
-                }
-            }
-
-            _focusedElementId = nextElementId;
-            ref ElementData nextData = ref nextElement.Data;
-            nextData.OnFocusChange?.Invoke(new FocusEvent(nextElement, true));
-
-            // Propagate focus gain to hooked children
-            PropagateEventToHookedChildren(nextElement, child =>
-            {
-                ref ElementData childData = ref child.Data;
-                childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
             });
         }
     }

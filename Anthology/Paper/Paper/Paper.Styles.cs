@@ -913,6 +913,7 @@ public partial class Paper
         {
             ("hovered", IsElementHovered(element.Data.ID)),
             ("focused", IsElementFocused(element.Data.ID)),
+            ("focus-visible", IsElementFocusVisible(element.Data.ID)),
             ("active", IsElementActive(element.Data.ID))
         };
 
