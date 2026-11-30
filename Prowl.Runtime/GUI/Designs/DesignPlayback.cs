@@ -128,7 +128,11 @@ public sealed class UiRuntime
             case InteractionAction.NavigateTo:
                 if (!string.IsNullOrEmpty(interaction.Target) && interaction.Target != ScreenId && (CanNavigate == null || CanNavigate(interaction.Target)))
                 {
-                    History.Push(ScreenId);
+                    // Going to a screen already behind this one unwinds back to it, so loops never grow the history
+                    if (History.Contains(interaction.Target))
+                        while (History.Pop() != interaction.Target) { }
+                    else
+                        History.Push(ScreenId);
                     ScreenId = interaction.Target;
                     PendingFocus = "";
                     ScreenShownAt = float.NaN;
