@@ -28,8 +28,6 @@ public static class Input
     public static void PushHandler(IInputHandler handler) => _handlers.Push(handler);
     public static void PopHandler() => _handlers.Pop();
 
-    #region Low-Level Direct Input API (Backward Compatible)
-
     // Clipboard
     public static string Clipboard
     {
@@ -250,10 +248,6 @@ public static class Input
         s_expiredVibrations.Clear();
     }
 
-    #endregion
-
-    #region High-Level Action-Based Input API
-
     /// <summary>
     /// Registers an input action map with the input system.
     /// The map's actions will be updated each frame.
@@ -265,10 +259,7 @@ public static class Input
     }
 
     /// <summary>Unregisters an input action map from the input system.</summary>
-    public static void UnregisterActionMap(InputActionMap map)
-    {
-        _actionMaps.Remove(map);
-    }
+    public static void UnregisterActionMap(InputActionMap map) => _actionMaps.Remove(map);
 
     /// <summary>Gets all registered action maps.</summary>
     public static IReadOnlyList<InputActionMap> ActionMaps => _actionMaps.AsReadOnly();
@@ -285,7 +276,7 @@ public static class Input
         return null;
     }
 
-    /// <summary>Finds an action in a specific map using "mapName/actionName" syntax.</summary>
+    /// <summary>Finds an action in the registered map named <paramref name="mapName"/>.</summary>
     public static InputAction? FindAction(string mapName, string actionName)
     {
         InputActionMap? map = _actionMaps.FirstOrDefault(m => m.Name == mapName);
@@ -310,10 +301,6 @@ public static class Input
                 map.UpdateActions(Current, _currentTime);
         }
     }
-
-    #endregion
-
-    #region Utility Methods
 
     /// <summary>Checks if any key is currently pressed.</summary>
     public static bool AnyKey => Current.IsAnyKeyDown;
@@ -359,10 +346,7 @@ public static class Input
     }
 
     /// <summary>Checks if a specific key combination is pressed (e.g., Ctrl+S).</summary>
-    public static bool GetKeyCombo(KeyCode modifier, KeyCode key)
-    {
-        return GetKey(modifier) && GetKeyDown(key);
-    }
+    public static bool GetKeyCombo(KeyCode modifier, KeyCode key) => GetKey(modifier) && GetKeyDown(key);
 
     /// <summary>Checks if Ctrl is held (handles both left and right Ctrl).</summary>
     public static bool IsCtrlPressed => GetKey(KeyCode.ControlLeft) || GetKey(KeyCode.ControlRight);
@@ -374,38 +358,15 @@ public static class Input
     public static bool IsAltPressed => GetKey(KeyCode.AltLeft) || GetKey(KeyCode.AltRight);
 
     /// <summary>Gets a Vector2 from WASD keys (normalized).</summary>
-    public static Float2 GetWASD()
-    {
-        Float2 input = Float2.Zero;
-        if (GetKey(KeyCode.W)) input.Y += 1;
-        if (GetKey(KeyCode.S)) input.Y -= 1;
-        if (GetKey(KeyCode.A)) input.X -= 1;
-        if (GetKey(KeyCode.D)) input.X += 1;
-
-        // Normalize diagonal movement
-        float magnitude = Maths.Sqrt(input.X * input.X + input.Y * input.Y);
-        if (magnitude > 1.0)
-            input /= magnitude;
-
-        return input;
-    }
+    public static Float2 GetWASD() => GetDirection(KeyCode.W, KeyCode.S, KeyCode.A, KeyCode.D);
 
     /// <summary>Gets a Vector2 from arrow keys (normalized).</summary>
-    public static Float2 GetArrowKeys()
+    public static Float2 GetArrowKeys() => GetDirection(KeyCode.Up, KeyCode.Down, KeyCode.Left, KeyCode.Right);
+
+    private static Float2 GetDirection(KeyCode up, KeyCode down, KeyCode left, KeyCode right)
     {
-        Float2 input = Float2.Zero;
-        if (GetKey(KeyCode.Up)) input.Y += 1;
-        if (GetKey(KeyCode.Down)) input.Y -= 1;
-        if (GetKey(KeyCode.Left)) input.X -= 1;
-        if (GetKey(KeyCode.Right)) input.X += 1;
-
-        // Normalize diagonal movement
-        float magnitude = Maths.Sqrt(input.X * input.X + input.Y * input.Y);
-        if (magnitude > 1.0)
-            input /= magnitude;
-
-        return input;
+        var input = new Float2((GetKey(right) ? 1 : 0) - (GetKey(left) ? 1 : 0), (GetKey(up) ? 1 : 0) - (GetKey(down) ? 1 : 0));
+        float length = Float2.Length(input);
+        return length > 1f ? input / length : input;
     }
-
-    #endregion
 }
