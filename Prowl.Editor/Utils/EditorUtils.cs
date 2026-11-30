@@ -87,11 +87,11 @@ public static class EditorUtils
         try
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                Process.Start("open", url);
+                Process.StartAndForget("open", [url]);
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                Process.Start("xdg-open", url);
+                Process.StartAndForget("xdg-open", [url]);
         }
         catch (Exception ex)
         {
@@ -109,18 +109,18 @@ public static class EditorUtils
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 if (Directory.Exists(absPath))
-                    Process.Start("explorer.exe", absPath);
+                    Process.StartAndForget("explorer.exe", [absPath]);
                 else if (File.Exists(absPath))
-                    Process.Start("explorer.exe", $"/select,\"{absPath}\"");
+                    Process.StartAndForget(new ProcessStartInfo("explorer.exe", $"/select,\"{absPath}\""));
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                Process.Start("open", $"-R \"{absPath}\"");
+                Process.StartAndForget("open", ["-R", absPath]);
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
             {
                 if (Directory.Exists(absPath))
-                    Process.Start("xdg-open", absPath);
+                    Process.StartAndForget("xdg-open", [absPath]);
                 else if (File.Exists(absPath))
-                    Process.Start("xdg-open", $"\"{Path.GetDirectoryName(absPath)}\"");
+                    Process.StartAndForget("xdg-open", [Path.GetDirectoryName(absPath)!]);
             }
         }
         catch { }

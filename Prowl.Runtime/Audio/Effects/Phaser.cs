@@ -24,6 +24,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
 
+/// <summary>A phaser: a bank of allpass filters whose centre frequency is swept by a low frequency oscillator. Processes one channel; use one instance per channel.</summary>
 public sealed class Phaser
 {
     private float zm1;
@@ -41,6 +42,7 @@ public sealed class Phaser
 
     private const float KDenorm = 1E-25f;
 
+    /// <summary>Creates a phaser with default settings at 44100 Hz.</summary>
     public Phaser()
     {
         sampleRate = 44100f;
@@ -55,6 +57,9 @@ public sealed class Phaser
             _allpassDelay[i] = new AllPass();
     }
 
+    /// <summary>Runs one sample through the phaser.</summary>
+    /// <param name="x">The input sample.</param>
+    /// <returns>The processed sample.</returns>
     public float Process(float x)
     {
         // Calculate and update phaser sweep LFO
@@ -80,63 +85,101 @@ public sealed class Phaser
         return (float)Math.Tanh(1.4f * (x + result * depth));
     }
 
+    // The lowest normalised sweep position allowed, a couple of hertz at common rates.
+    private const float MinSweep = 1E-4f;
+
+    /// <summary>Converts the sweep range to the normalised positions the allpass stages use.</summary>
     private void Calculate()
     {
-        min = minimum / (sampleRate / 2);
-        max = maximum / (sampleRate / 2);
+        min = Math.Max(minimum / (sampleRate / 2), MinSweep);
+        max = Math.Max(maximum / (sampleRate / 2), MinSweep);
     }
 
+    /// <summary>Converts the sweep speed to a phase step per sample.</summary>
+    private void CalculateRate()
+    {
+        // A negative speed would only run the sweep backwards, and anything past Nyquist is no longer
+        // a sweep, so both are clamped rather than let the phase run away from the wrap below.
+        float clamped = Math.Clamp(rate, 0f, sampleRate / 2);
+        lfoInc = 2 * (float)Maths.PI * (clamped / sampleRate);
+    }
+
+    /// <summary>The sample rate in hertz. Changing it rescales the sweep.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is NaN, infinite, zero or negative.</exception>
     public float SampleRate
     {
         get => sampleRate;
         set
         {
+            if (!float.IsFinite(value) || value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The sample rate must be a positive, finite number.");
+
             sampleRate = value;
-            Rate = rate;
+            CalculateRate();
             Calculate();
         }
     }
 
+    /// <summary>How much of the shifted signal is mixed back in.</summary>
     public float Depth
     {
         get => depth;
-        set => depth = value;
+        set => depth = RequireFinite(value, nameof(value));
     }
 
+    /// <summary>How much output is fed back into the input.</summary>
     public float Feedback
     {
         get => feedback;
-        set => feedback = value;
+        set => feedback = RequireFinite(value, nameof(value));
     }
 
+    /// <summary>
+    /// Lowest frequency the sweep reaches, in hertz.
+    /// </summary>
     public float Minimum
     {
         get => minimum;
         set
         {
-            minimum = value;
+            minimum = RequireFinite(value, nameof(value));
             Calculate();
         }
     }
 
+    /// <summary>
+    /// Highest frequency the sweep reaches, in hertz.
+    /// </summary>
     public float Maximum
     {
         get => maximum;
         set
         {
-            maximum = value;
+            maximum = RequireFinite(value, nameof(value));
             Calculate();
         }
     }
 
+    /// <summary>Sweep speed in hertz. The speed used is held between 0 and half the sample rate.</summary>
     public float Rate
     {
         get => rate;
         set
         {
-            rate = value;
-            lfoInc = 2 * (float)Maths.PI * (rate / sampleRate);
+            rate = RequireFinite(value, nameof(value));
+            CalculateRate();
         }
+    }
+
+    /// <summary>
+    /// Throws if <paramref name="value"/> is NaN or infinite. Either would reach the allpass state and
+    /// stay there, so the effect would be silence or noise until it was rebuilt.
+    /// </summary>
+    private static float RequireFinite(float value, string name)
+    {
+        if (!float.IsFinite(value))
+            throw new ArgumentOutOfRangeException(name, value, "The value must be a finite number.");
+        return value;
     }
 
     private class AllPass

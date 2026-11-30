@@ -355,7 +355,14 @@ public class ModelRigImportTests
 
     private sealed class ReferenceTextureResolver : IModelTextureResolver
     {
-        public readonly Texture2D Texture = AssetDatabase.Get<Texture2D>(Guid.NewGuid());
+        public readonly Texture2D Texture;
+
+        public ReferenceTextureResolver()
+        {
+            Texture2D? texture = AssetDatabase.Get<Texture2D>(Guid.NewGuid());
+            Assert.NotNull(texture);
+            Texture = texture;
+        }
 
         public Texture2D? ResolveExternal(string sourcePath, bool srgb) => Texture;
 

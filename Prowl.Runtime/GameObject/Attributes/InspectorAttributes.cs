@@ -73,7 +73,20 @@ public class EnableIfAttribute : Attribute
 [AttributeUsage(AttributeTargets.Field)]
 public class InspectorNameAttribute : Attribute
 {
-    public string DisplayName { get; }
+    /// <summary>
+    /// The name shown in the inspector, or <c>null</c> to use the nicified member name. When <see cref="LocalizationKey"/> is set,
+    /// this is the fallback used if the key has no translation.
+    /// </summary>
+    public string? DisplayName { get; }
+
+    /// <summary>An optional localization key the editor translates to get the displayed name, in preference to <see cref="DisplayName"/>.</summary>
+    public string? LocalizationKey { get; set; }
+
+    /// <summary>Overrides the inspector display name with a localization key only, as in <c>[InspectorName(LocalizationKey = "...")]</c>.</summary>
+    public InspectorNameAttribute() { }
+
+    /// <summary>Overrides the inspector display name of the field or enum member this is applied to.</summary>
+    /// <param name="displayName">The name to show in the inspector.</param>
     public InspectorNameAttribute(string displayName) => DisplayName = displayName;
 }
 

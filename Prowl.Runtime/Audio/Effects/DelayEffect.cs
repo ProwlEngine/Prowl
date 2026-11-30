@@ -84,10 +84,12 @@ public sealed class DelayEffect : AudioEffect
     }
 
     /// <summary>The delay length the buffer was actually sized to.</summary>
-    public UInt32 DelayInFrames => (UInt32)_line.FrameCount;
+    public uint DelayInFrames => (uint)_line.FrameCount;
 
+    /// <inheritdoc/>
     protected override void OnInitialize() => Resize();
 
+    /// <inheritdoc/>
     public override void OnValidate()
     {
         // The inspector writes the fields directly, so this is where a value it wrote is checked.
@@ -109,7 +111,7 @@ public sealed class DelayEffect : AudioEffect
     /// </remarks>
     private void Resize()
     {
-        int frames = Maths.Max(1, (Int32)Maths.Ceiling(_delaySeconds * Math.Max(1, SampleRate)));
+        int frames = Maths.Max(1, (int)Maths.Ceiling(_delaySeconds * Math.Max(1, SampleRate)));
         int channelCount = Math.Max(1, Channels);
 
         DelayLine current = _line;
@@ -120,7 +122,8 @@ public sealed class DelayEffect : AudioEffect
         _line = new DelayLine(frames, channelCount);
     }
 
-    protected override unsafe void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         // Read once. Everything below works against this one set, so a resize landing mid block takes
         // effect on the next one rather than halfway through this one.
@@ -138,9 +141,6 @@ public sealed class DelayEffect : AudioEffect
         if (frames > available)
             frames = available;
 
-        float* pFramesOutF32 = (float*)framesOut.Pointer;
-        float* pFramesInF32 = (float*)framesIn.Pointer;
-
         int cursor = line.Cursor % line.FrameCount;
         float wet = _mix;
         float dry = 1.0f - _mix;
@@ -148,25 +148,24 @@ public sealed class DelayEffect : AudioEffect
 
         for (int iFrame = 0; iFrame < frames; iFrame += 1)
         {
+            int sampleBase = iFrame * line.Channels;
+
             for (int iChannel = 0; iChannel < line.Channels; iChannel += 1)
             {
-                Int32 iBuffer = (cursor * line.Channels) + iChannel;
+                int iBuffer = (cursor * line.Channels) + iChannel;
 
                 // Read before write, always. The cursor is a whole delay length behind what is about
                 // to be written to it, so this is the sample from that long ago. Writing first turned
                 // the effect into something else, and it was the feedback amount that decided which,
                 // because a delay with no feedback took one branch and a delay with feedback the other.
                 float delayed = buffer[iBuffer];
-                float input = pFramesInF32[iChannel];
+                float input = framesIn[sampleBase + iChannel];
 
                 buffer[iBuffer] = input + (delayed * decay);
-                pFramesOutF32[iChannel] = (input * dry) + (delayed * wet);
+                framesOut[sampleBase + iChannel] = (input * dry) + (delayed * wet);
             }
 
             cursor = (cursor + 1) % line.FrameCount;
-
-            pFramesOutF32 += line.Channels;
-            pFramesInF32 += line.Channels;
         }
 
         line.Cursor = cursor;

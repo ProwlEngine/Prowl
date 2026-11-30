@@ -42,7 +42,7 @@ internal static partial class MiniAudioExNative
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_ex_free")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial IntPtr ma_ex_free(IntPtr pointer);
+    internal static partial void ma_ex_free(IntPtr pointer);
 
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_ex_playback_devices_get")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

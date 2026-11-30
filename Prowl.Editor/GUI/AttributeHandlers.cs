@@ -165,7 +165,7 @@ public class InspectorNameAttributeHandler : OrigamiUI.AttributeHandler
     {
         // Nothing type-specific here: an enum's member names come from the field drawer
         // registered for its type, which DrawField resolves like any other.
-        PropertyGridUtils.DrawField(paper, id, ((InspectorNameAttribute)attr).DisplayName,
+        PropertyGridUtils.DrawField(paper, id, PropertyGridUtils.ResolveDisplayName((InspectorNameAttribute)attr, field.Name),
             field.FieldType, field.GetValue(target), onChange, depth);
         return true;
     }
