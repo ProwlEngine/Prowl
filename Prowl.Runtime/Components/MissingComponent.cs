@@ -41,7 +41,7 @@ public class MissingComponent : Component, ISerializable
         compound["Name"] = Serializer.Serialize(typeof(string), Name, ctx);
         compound["_identifier"] = Serializer.Serialize(typeof(Guid), Identifier, ctx);
         compound["_enabled"] = new EchoObject(_enabled);
-        compound["_enabledInHierarchy"] = new EchoObject(_enabledInHierarchy);
+        compound.Remove("_enabledInHierarchy");
         compound["HideFlags"] = Serializer.Serialize(typeof(HideFlags), HideFlags, ctx);
         if (IsFromPrefab)
             compound["_prefabTemplateIdentity"] = Serializer.Serialize(typeof(Guid), SourceIdentifier, ctx);
@@ -89,7 +89,6 @@ public class MissingComponent : Component, ISerializable
         Name = Read(fields, "Name", Name, ctx);
         Identifier = Read(fields, "_identifier", Guid.Empty, ctx);
         _enabled = Read(fields, "_enabled", true, ctx);
-        _enabledInHierarchy = Read(fields, "_enabledInHierarchy", true, ctx);
         HideFlags = Read(fields, "HideFlags", default(HideFlags), ctx);
         SourceIdentifier = Read(fields, "_prefabTemplateIdentity", Guid.Empty, ctx);
     }
