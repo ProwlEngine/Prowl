@@ -237,17 +237,18 @@ public static class ComponentSync
             present++;
         }
         if (target.Values.Count == present) return;
-        s_stale.Clear();
+        var stale = t_stale ??= new();
+        stale.Clear();
         foreach (var p in target.Values.Keys)
         {
             if (source.Values.ContainsKey(p) || root && IsPlacement(p)) continue;
             if (inst.Overridden.Contains(new OverrideKey(target.Breakpoint, target.State, p))) continue;
-            s_stale.Add(p);
+            stale.Add(p);
         }
-        foreach (var p in s_stale) target.Values.Remove(p);
+        foreach (var p in stale) target.Values.Remove(p);
     }
 
-    private static readonly List<P> s_stale = new();
+    [ThreadStatic] private static List<P> t_stale;
 
     /// <summary>The component a node sits in, if any. Edits outside every component never need a sync.</summary>
     public static bool InsideComponent(DesignNode node) => ComponentOf(node) != null;
