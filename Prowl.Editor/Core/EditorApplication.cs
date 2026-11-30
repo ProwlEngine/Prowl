@@ -524,8 +524,6 @@ public partial class EditorApplication : Game
     // Panels act inside the world they edit, so Camera.Main, Physics and Debug.Draw reach it rather than Main.
     protected override Scene? GuiWorld => Scene.HasMain ? EditorSceneManager.EditedWorld : null;
 
-    private WindowState prior;
-
     /// <summary> Begins the editor GUI frame: flushes the undo system, handles global keyboard shortcuts, pushes the Origami theme, processes asset changes, and draws the project launcher or editor backdrop and header. </summary>
     public override void BeginGui(Paper paper)
     {
