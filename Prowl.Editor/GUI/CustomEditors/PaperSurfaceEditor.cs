@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
@@ -60,30 +61,78 @@ public class PaperSurfaceEditor : CustomEditor
             PrefabUtility.NotifyEdited(surface);
         });
 
+    // The events a surface's screens send, kept until one of those screens changes
+    private sealed class Events
+    {
+        public Screen? Root;
+        public readonly List<(Screen Screen, int Fingerprint)> Screens = [];
+        public readonly List<string> Names = [];
+    }
+
+    private static readonly ConditionalWeakTable<PaperSurface, Events> s_events = new();
+
+    private static List<string> EventNames(PaperSurface surface)
+    {
+        Events events = s_events.GetOrCreateValue(surface);
+        bool current = ReferenceEquals(events.Root, surface.Screen);
+        foreach ((Screen screen, int fingerprint) in events.Screens)
+            if (!current || screen.IsNotValid() || screen.Fingerprint() != fingerprint) { current = false; break; }
+        if (current) return events.Names;
+
+        events.Root = surface.Screen;
+        events.Screens.Clear();
+        var all = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (Screen screen in surface.Screen!.Reachable())
+        {
+            events.Screens.Add((screen, screen.Fingerprint()));
+            all.UnionWith(screen.EventNames());
+        }
+        events.Names.Clear();
+        events.Names.AddRange(all);
+        Sync(surface, events.Names);
+        return events.Names;
+    }
+
+    // Gives every event an entry, and drops entries for events no screen sends any more that hold no calls
+    private static void Sync(PaperSurface surface, List<string> names)
+    {
+        bool missing = names.Exists(n => !surface.EventActions.Exists(e => e.Event == n));
+        bool dead = surface.EventActions.Exists(e => !names.Contains(e.Event) && e.Action.Calls.Count == 0);
+        if (!missing && !dead) return;
+        Undo.RecordObject(surface, "Sync Design Events");
+        surface.EventActions.RemoveAll(e => !names.Contains(e.Event) && e.Action.Calls.Count == 0);
+        foreach (string name in names)
+            if (!surface.EventActions.Exists(e => e.Event == name))
+                surface.EventActions.Add(new PaperSurface.EventAction { Event = name });
+        PrefabUtility.NotifyEdited(surface);
+    }
+
     private static void EventRows(Paper paper, string id, PaperSurface surface)
     {
         if (surface.Screen.IsNotValid()) return;
-        var all = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (Screen screen in surface.Screen.Reachable()) all.UnionWith(screen.EventNames());
-        List<string> names = [.. all];
-        // Entries for events no screen sends any more, holding no calls, carry nothing worth keeping
-        surface.EventActions.RemoveAll(e => !names.Contains(e.Event) && e.Action.Calls.Count == 0);
-        var stale = surface.EventActions.FindAll(e => !names.Contains(e.Event));
-        if (names.Count == 0 && stale.Count == 0) return;
+        List<string> names = EventNames(surface);
+        bool anyStale = surface.EventActions.Exists(e => !names.Contains(e.Event) && e.Action.Calls.Count > 0);
+        if (names.Count == 0 && !anyStale) return;
 
         paper.Box($"{id}_ev_sp").Height(6);
         Origami.Header(paper, $"{id}_ev_h", "Design Events").Show();
 
         foreach (string name in names)
         {
-            PaperSurface.EventAction entry = surface.EventActions.Find(e => e.Event == name) ?? Add(surface, name);
+            PaperSurface.EventAction? entry = surface.EventActions.Find(e => e.Event == name);
+            if (entry == null)
+            {
+                // An undo took the entry away, so the next repaint syncs again
+                s_events.Remove(surface);
+                continue;
+            }
             using (Undo.InspectorHolder(surface))
                 PropertyGridUtils.DrawField(paper, $"{id}_ev_{name}", name, typeof(ProwlAction), entry.Action, _ => { }, 0);
         }
 
-        foreach (PaperSurface.EventAction entry in stale)
+        foreach (PaperSurface.EventAction entry in surface.EventActions)
         {
-            if (entry.Action.Calls.Count == 0) continue;
+            if (names.Contains(entry.Event) || entry.Action.Calls.Count == 0) continue;
             EditorGUI.Row(paper, $"{id}_stale_{entry.Event}", $"{entry.Event} (not in design)", () =>
                 Origami.Button(paper, $"{id}_stale_{entry.Event}_x", "Remove", () =>
                 {
@@ -91,12 +140,5 @@ public class PaperSurfaceEditor : CustomEditor
                     surface.EventActions.Remove(entry);
                 }).Show());
         }
-    }
-
-    private static PaperSurface.EventAction Add(PaperSurface surface, string name)
-    {
-        var entry = new PaperSurface.EventAction { Event = name };
-        surface.EventActions.Add(entry);
-        return entry;
     }
 }
