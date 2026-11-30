@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -16,6 +15,9 @@ using Silk.NET.Core.Native;
 using static Prowl.Runtime.Windowing.Win32.Win32Native;
 
 namespace Prowl.Runtime.Windowing.Win32;
+
+// Disable Ember warnings; this is native interop code.
+#pragma warning disable EMBA002
 
 /// <summary>
 /// A native Win32 <see cref="IPlatformWindow"/>. It reproduces what GLFW 3.4's Win32 back-end, driven by

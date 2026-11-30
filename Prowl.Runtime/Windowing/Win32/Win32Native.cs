@@ -7,6 +7,9 @@ using System.Runtime.Versioning;
 
 namespace Prowl.Runtime.Windowing.Win32;
 
+// Disable Ember warnings; these are native interop types, and are never serialized.
+#pragma warning disable EMBA002
+
 /// <summary>The user32, kernel32, gdi32, shell32 and shcore declarations the Win32 window back-end uses.</summary>
 [SupportedOSPlatform("windows")]
 internal static unsafe partial class Win32Native
