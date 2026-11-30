@@ -620,7 +620,6 @@ public class InputAction
             phase,
             _activeBinding,
             _currentValue,
-            _currentValue,
             time,
             duration
         );

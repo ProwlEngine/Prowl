@@ -37,11 +37,6 @@ public readonly struct InputActionContext
     public float Duration { get; }
 
     /// <summary>
-    /// The raw value before processing.
-    /// </summary>
-    private readonly object _rawValue;
-
-    /// <summary>
     /// The processed value.
     /// </summary>
     private readonly object _value;
@@ -50,7 +45,6 @@ public readonly struct InputActionContext
         InputAction action,
         InputActionPhase phase,
         InputBinding? binding,
-        object rawValue,
         object value,
         float time,
         float duration)
@@ -58,7 +52,6 @@ public readonly struct InputActionContext
         Action = action;
         Phase = phase;
         Binding = binding;
-        _rawValue = rawValue;
         _value = value;
         Time = time;
         Duration = duration;
@@ -74,17 +67,6 @@ public readonly struct InputActionContext
 
         // Attempt conversion
         return (T)Convert.ChangeType(_value, typeof(T));
-    }
-
-    /// <summary>
-    /// Reads the raw, unprocessed value as the specified type.
-    /// </summary>
-    public T ReadRawValue<T>() where T : struct
-    {
-        if (_rawValue is T typedValue)
-            return typedValue;
-
-        return (T)Convert.ChangeType(_rawValue, typeof(T));
     }
 
     /// <summary>
