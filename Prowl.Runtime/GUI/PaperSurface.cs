@@ -137,11 +137,22 @@ public class PaperSurface : Component
     [SerializeIgnore] private int _screenRingIndex;
 
     [SerializeIgnore] private Screen? _started, _showing;
-    [SerializeIgnore] private int _fingerprint;
     [SerializeIgnore] private readonly Dictionary<string, Screen> _known = [];
+    [SerializeIgnore] private readonly Dictionary<string, BuiltScreen> _built = [];
+    [SerializeIgnore] private BuiltScreen? _current;
     [SerializeIgnore] private DesignDocument? _document;
     [SerializeIgnore] private DesignRenderer? _designRenderer;
     [SerializeIgnore] private DesignAssets? _designAssets;
+
+    // A screen as this surface built it, kept while the surface plays so what code changed in it survives going elsewhere and back
+    private sealed class BuiltScreen(Screen screen, DesignDocument document, DesignAssets assets, int fingerprint)
+    {
+        public readonly Screen Screen = screen;
+        public readonly DesignDocument Document = document;
+        public readonly DesignAssets Assets = assets;
+        public readonly DesignRenderer Renderer = new(assets);
+        public readonly int Fingerprint = fingerprint;
+    }
     [SerializeIgnore] private readonly RenderPass _pass = new();
     [SerializeIgnore] private UiRuntime? _runtime;
 
@@ -191,6 +202,8 @@ public class PaperSurface : Component
     public override void LateUpdate()
     {
         Scene scene = GameObject.Scene;
+        // Outside play the surface follows edits to its screens as they are made; in play it keeps what it built until told to rebuild
+        if (!scene.IsPlaying && _current != null && _current.Screen.Fingerprint() != _current.Fingerprint) Rebuild();
         if (scene.IsPlaying && Space == PaperSurfaceSpace.World && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
         try { Build(); }
         catch (Exception e) { Debug.LogErrorOnce($"PaperSurface.Build.{InstanceID}", $"Paper surface '{GameObject.Name}' threw while building: {e}"); }
@@ -251,8 +264,8 @@ public class PaperSurface : Component
             _designRenderer!.RenderScreen(paper, document, _pass);
     }
 
-    // Starts over when another screen is assigned, follows Go to screen and Back to other screen assets, and picks up
-    // edits to the screen or its components the frame after they are made
+    // Starts over when another screen is assigned, and follows Go to screen and Back to other screen assets, each built
+    // once and kept
     private bool EnsureScreen([NotNullWhen(true)] out DesignDocument? document, [NotNullWhen(true)] out UiRuntime? runtime)
     {
         document = null;
@@ -270,6 +283,8 @@ public class PaperSurface : Component
             _started = Screen;
             _showing = null;
             _known.Clear();
+            _built.Clear();
+            Screen.Reachable();
             _runtime = new UiRuntime();
             _runtime.OnEvent += RaiseDesignEvent;
             _runtime.CanNavigate = id => Resolve(id).IsValid();
@@ -288,11 +303,6 @@ public class PaperSurface : Component
             }
             Load(next);
         }
-        else if (_showing.Fingerprint() != _fingerprint)
-        {
-            // An edit to the screen or a component it uses shows straight away, in play too, keeping what is running
-            Load(_showing);
-        }
 
         document = _document!;
         runtime = _runtime;
@@ -303,12 +313,18 @@ public class PaperSurface : Component
     {
         _showing = screen;
         _known[screen.ScreenId] = screen;
-        _fingerprint = screen.Fingerprint();
-        _document = screen.BuildDocument(live: false);
-        ComponentSync.Sync(_document);
-        _document.Reindex();
-        _designAssets = screen.BuildAssets();
-        _designRenderer = new DesignRenderer(_designAssets);
+        if (!_built.TryGetValue(screen.ScreenId, out BuiltScreen? built))
+        {
+            DesignDocument document = screen.BuildDocument(live: false);
+            ComponentSync.Sync(document);
+            document.Reindex();
+            built = new BuiltScreen(screen, document, screen.BuildAssets(), screen.Fingerprint());
+            _built[screen.ScreenId] = built;
+        }
+        _current = built;
+        _document = built.Document;
+        _designAssets = built.Assets;
+        _designRenderer = built.Renderer;
     }
 
     // A screen by id among those reachable from the assigned one, or shown from code
@@ -332,6 +348,17 @@ public class PaperSurface : Component
 
     /// <summary>Plays the assigned screen from the start again, its variables back to their defaults.</summary>
     public void Restart() => _started = null;
+
+    /// <summary>
+    /// Builds the screens again from their assets, dropping what code changed in them, for after editing the assets in
+    /// play. Variable values, the screen showing and the Back history stay. Outside play this happens by itself.
+    /// </summary>
+    public void Rebuild()
+    {
+        _built.Clear();
+        _current = null;
+        _showing = null;
+    }
 
     /// <summary>The screen showing, null without one.</summary>
     public Screen? CurrentScreen => EnsureScreen(out _, out _) ? _showing : null;
