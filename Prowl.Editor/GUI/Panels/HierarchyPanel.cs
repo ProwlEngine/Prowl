@@ -1088,11 +1088,6 @@ public class HierarchyPanel : DockPanel
                 StartRenameGO(clickedItem, selectedGOs);
             }, icon: EditorIcons.PenToSquare);
 
-            builder.Item($"{Loc.Get("hierarchy.delete")} ({selectedGOs.Count})", () =>
-            {
-                DeleteGameObjects([.. ExcludeNestedSelections(selectedGOs)]);
-            }, icon: EditorIcons.Trash);
-
             builder.Separator();
 
             bool anyEnabled = selectedGOs.Any(g => g.Enabled);
@@ -1114,7 +1109,6 @@ public class HierarchyPanel : DockPanel
             {
                 StartRenameGO(clickedItem, [clickedItem]);
             }, icon: EditorIcons.PenToSquare);
-            builder.Item(Loc.Get("hierarchy.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash);
             builder.Separator();
             builder.Item(clickedItem.Enabled ? Loc.Get("hierarchy.disable") : Loc.Get("hierarchy.enable"), () =>
             {
