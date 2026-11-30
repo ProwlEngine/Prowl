@@ -109,7 +109,7 @@ public class PaperSurface : Component
         set => _curveDetail = Maths.Clamp(value, 0.25f, 8f);
     }
 
-    /// <summary>Keeps the last built canvas, instead of building it, while the scene's main camera cannot see it in play.</summary>
+    /// <summary>Keeps the last built canvas, instead of building it, while no camera of the scene can see it in play.</summary>
     public bool PauseWhenUnseen = true;
 
     /// <summary>Called each frame the canvas builds, after the design draws.</summary>
@@ -207,9 +207,22 @@ public class PaperSurface : Component
         Scene scene = GameObject.Scene;
         // Outside play the surface follows edits to its screens as they are made; in play it keeps what it built until told to rebuild
         if (!scene.IsPlaying && _current != null && _current.Screen.Fingerprint() != _current.Fingerprint) Rebuild();
-        if (scene.IsPlaying && Space == PaperSurfaceSpace.World && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
+        if (scene.IsPlaying && Space == PaperSurfaceSpace.World && PauseWhenUnseen && _paper != null && !SeenByAnyCamera(scene)) return;
         try { Build(); }
         catch (Exception e) { Report("building", e); }
+    }
+
+    // Whether an enabled camera of the scene can see the canvas: split screen players, render texture cameras and headsets count too
+    private bool SeenByAnyCamera(Scene scene)
+    {
+        bool any = false;
+        foreach (Camera camera in scene.Cameras)
+        {
+            if (camera.IsNotValid() || !camera.EnabledInHierarchy) continue;
+            any = true;
+            if (SeenBy(camera)) return true;
+        }
+        return !any;
     }
 
     // Whether the canvas's bounding sphere, grown a little for a headset's wider eyes, is in the camera's last frustum
