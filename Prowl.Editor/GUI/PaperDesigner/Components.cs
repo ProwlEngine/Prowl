@@ -85,10 +85,14 @@ internal sealed partial class Designer
                 component.Components.Add(used);
         // Show, Hide and Toggle aimed outside the new component would point at this screen's layers
         var inside = component.Root.Walk().Select(n => n.Id).ToHashSet();
+        int cleared = 0;
         foreach (var n in component.Root.Walk())
             foreach (var i in n.Interactions)
-                if (i.Action is InteractionAction.Show or InteractionAction.Hide or InteractionAction.Toggle && !inside.Contains(i.Target))
+                if (i.Action is InteractionAction.Show or InteractionAction.Hide or InteractionAction.Toggle && !string.IsNullOrEmpty(i.Target) && !inside.Contains(i.Target))
+                {
                     i.Target = "";
+                    cleared++;
+                }
 
         Record();
         backend.CreateAsset(component, Path.Combine(folder, file).Replace('\\', '/'));
@@ -96,13 +100,21 @@ internal sealed partial class Designer
         if (instance == null) return;
         foreach (var (p, v) in node.Base.Values.Where(kv => ComponentSync.IsPlacement(kv.Key)).ToList())
             instance.Base.Values[p] = v;
+        // The instance mirrors the layer tree in order, so the rest of the screen's targets move onto its layers
+        var moved = node.Walk().Zip(instance.Walk()).ToDictionary(pair => pair.First.Id, pair => pair.Second.Id);
         var parent = node.Parent;
         int index = parent.Children.IndexOf(node);
         parent.Children.RemoveAt(index);
         parent.Add(instance, index);
+        foreach (var n in Screen.Root.Walk())
+            foreach (var i in n.Interactions)
+                if (i.Action is InteractionAction.Show or InteractionAction.Hide or InteractionAction.Toggle && i.Target != null && moved.TryGetValue(i.Target, out var target))
+                    i.Target = target;
         Doc.Reindex();
         Select(instance);
-        Status($"Created the component {component.Name}. Double click it in the Project panel to edit it.");
+        Status(cleared == 0
+            ? $"Created the component {component.Name}. Double click it in the Project panel to edit it."
+            : $"Created the component {component.Name}. {cleared} interaction(s) aimed at layers outside it lost their target.");
     }
 
     /// <summary>Layers inside an instance mirror their component, so adding, removing or reordering them would just be undone by the next sync.</summary>
