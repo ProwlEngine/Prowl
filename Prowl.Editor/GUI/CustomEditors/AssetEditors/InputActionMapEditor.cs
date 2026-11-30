@@ -322,7 +322,7 @@ public class InputActionMapEditor : AssetImporterEditor
             .Enter();
     }
 
-    private static void DrawInteractionTags(Paper paper, string id, IInputInteractionSettings settings, bool analog)
+    private static void DrawInteractionTags(Paper paper, string id, InputInteractionSettings settings, bool analog)
     {
         if (settings.Interaction != InputInteractionType.Default)
             InputBindingDisplay.Tag(paper, $"{id}_it", InputBindingDisplay.InteractionSummary(settings), EditorTheme.AccentText).IsNotInteractable();

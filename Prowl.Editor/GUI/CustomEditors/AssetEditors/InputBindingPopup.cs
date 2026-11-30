@@ -174,7 +174,7 @@ internal sealed class InputBindingPopup
         }
     }
 
-    private static void DrawBehaviour(Paper paper, InputAction action, IInputInteractionSettings settings,
+    private static void DrawBehaviour(Paper paper, InputAction action, InputInteractionSettings settings,
         List<IInputProcessor> processors, bool analog, bool givesVector)
     {
         DrawInteraction(paper, action, settings, analog, givesVector);
@@ -562,7 +562,7 @@ internal sealed class InputBindingPopup
     //  Interaction and press point
     // ================================================================
 
-    private static void DrawInteraction(Paper paper, InputAction action, IInputInteractionSettings settings, bool analog, bool givesVector)
+    private static void DrawInteraction(Paper paper, InputAction action, InputInteractionSettings settings, bool analog, bool givesVector)
     {
         string badge = InputBindingDisplay.InteractionSummary(settings) + (analog ? $", press at {settings.PressPoint:0.##}" : "");
 
@@ -594,7 +594,7 @@ internal sealed class InputBindingPopup
         });
     }
 
-    private static void DrawInteractionParams(Paper paper, string id, IInputInteractionSettings s)
+    private static void DrawInteractionParams(Paper paper, string id, InputInteractionSettings s)
     {
         switch (s.Interaction)
         {

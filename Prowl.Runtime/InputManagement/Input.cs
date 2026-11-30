@@ -366,7 +366,6 @@ public static class Input
     private static Float2 GetDirection(KeyCode up, KeyCode down, KeyCode left, KeyCode right)
     {
         var input = new Float2((GetKey(right) ? 1 : 0) - (GetKey(left) ? 1 : 0), (GetKey(up) ? 1 : 0) - (GetKey(down) ? 1 : 0));
-        float length = Float2.Length(input);
-        return length > 1f ? input / length : input;
+        return NormalizeProcessor.ClampLength(input);
     }
 }

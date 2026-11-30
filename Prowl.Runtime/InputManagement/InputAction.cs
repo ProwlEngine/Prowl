@@ -24,7 +24,7 @@ public class InputAction
 
     /// <summary>The composite bindings for this action (read-only).</summary>
     public IReadOnlyList<InputCompositeBinding> CompositeBindings => _composites;
-    private Dictionary<IInputInteractionSettings, InteractionState> _interactionStates = [];
+    private Dictionary<InputInteractionSettings, InteractionState> _interactionStates = [];
     private long _changeCounter;
     private bool _performedThisFrame;
 
@@ -190,7 +190,7 @@ public class InputAction
         _performedThisFrame = false;
 
         // Read the current value from bindings with interaction logic
-        object newValue = ReadValueFromBindings(inputHandler, currentTime, out IInputInteractionSettings? source);
+        object newValue = ReadValueFromBindings(inputHandler, currentTime, out InputInteractionSettings? source);
 
         bool valueChanged = !newValue.Equals(_currentValue);
         bool actuated = IsValueActuated(newValue);
@@ -233,10 +233,10 @@ public class InputAction
     /// Runs every binding and composite through its interaction, so each keeps its own timing, then picks one.
     /// Button and Value actions take the one pushed furthest. PassThrough takes the one that moved last.
     /// </summary>
-    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime, out IInputInteractionSettings? source)
+    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime, out InputInteractionSettings? source)
     {
         object? best = null;
-        IInputInteractionSettings? bestSource = null;
+        InputInteractionSettings? bestSource = null;
         float bestMagnitude = 0f;
         long bestChange = -1;
 
@@ -263,7 +263,7 @@ public class InputAction
         source = bestSource;
         return best ?? GetDefaultValue();
 
-        void Consider(IInputInteractionSettings source, object rawValue)
+        void Consider(InputInteractionSettings source, object rawValue)
         {
             InteractionState state = StateFor(source);
             if (!rawValue.Equals(state.LastRaw))
@@ -299,7 +299,7 @@ public class InputAction
         _ => 0f
     };
 
-    private InteractionState StateFor(IInputInteractionSettings source)
+    private InteractionState StateFor(InputInteractionSettings source)
     {
         if (!_interactionStates.TryGetValue(source, out InteractionState? state))
             _interactionStates[source] = state = new InteractionState();
@@ -310,7 +310,7 @@ public class InputAction
     /// A plain Value or PassThrough binding passes any movement through. Button actions and interactions
     /// wait for the press point.
     /// </summary>
-    private bool IsActuated(IInputInteractionSettings settings, object value)
+    private bool IsActuated(InputInteractionSettings settings, object value)
     {
         if (ActionType != InputActionType.Button && settings.Interaction == InputInteractionType.Default)
             return IsValueActuated(value);
@@ -319,7 +319,7 @@ public class InputAction
     }
 
     /// <summary>Runs one binding or composite through its interaction. A performed value is the value it was pressed with.</summary>
-    private bool EvaluateInteraction(IInputInteractionSettings binding, object rawValue, bool isActuated, float currentTime, out object value)
+    private bool EvaluateInteraction(InputInteractionSettings binding, object rawValue, bool isActuated, float currentTime, out object value)
     {
         InteractionState state = StateFor(binding);
 
@@ -491,13 +491,7 @@ public class InputAction
                 or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
             InputBindingType.GamepadAxis => binding.ReadGamepadAxis(inputHandler),
             InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
-            InputBindingType.MouseAxis => binding.AxisIndex switch
-            {
-                0 => inputHandler.MouseDelta.X,
-                1 => inputHandler.MouseDelta.Y,
-                2 => inputHandler.MouseWheelDelta,
-                _ => 0.0f
-            },
+            InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
             InputBindingType.XRButton or InputBindingType.XRTouch => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
             // A button reads a trigger or grip as pressed past its press point, the same point composites use.
             InputBindingType.XRAxis => ActionType == InputActionType.Button ? (binding.IsPressed(inputHandler) ? 1.0f : 0.0f) : binding.ReadXRAxis(),
