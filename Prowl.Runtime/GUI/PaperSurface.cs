@@ -206,7 +206,7 @@ public class PaperSurface : Component
         if (!scene.IsPlaying && _current != null && _current.Screen.Fingerprint() != _current.Fingerprint) Rebuild();
         if (scene.IsPlaying && Space == PaperSurfaceSpace.World && PauseWhenUnseen && _paper != null && !SeenBy(scene.MainCamera)) return;
         try { Build(); }
-        catch (Exception e) { Debug.LogErrorOnce($"PaperSurface.Build.{InstanceID}", $"Paper surface '{GameObject.Name}' threw while building: {e}"); }
+        catch (Exception e) { Report("building", e); }
     }
 
     // Whether the canvas's bounding sphere, grown a little for a headset's wider eyes, is in the camera's last frustum
@@ -233,17 +233,32 @@ public class PaperSurface : Component
         paper.BeginFrame(Time.UnscaledDeltaTime, scale);
         paper.Canvas.SetAntiAlias(screen);
         paper.Canvas.CurveDetail = screen ? 1f : _curveDetail;
-        BuildContent(paper, _canvasSize);
-        paper.EndFrame();
+        // A throw part way still ends the frame, so the surface keeps drawing and taking input
+        try { BuildContent(paper, _canvasSize); }
+        finally { paper.EndFrame(); }
     }
 
     private void BuildContent(Paper paper, Float2 size)
     {
-        DrawDesign(paper, size);
-        Gui?.Invoke(paper);
+        try { DrawDesign(paper, size); }
+        catch (Exception e) { Report("drawing its screen", e); }
+        if (Gui != null)
+            foreach (Action<Paper> handler in Gui.GetInvocationList())
+            {
+                try { handler(paper); }
+                catch (Exception e) { Report("running a Gui handler", e); }
+            }
         foreach (Component component in GameObject.GetComponents<Component>())
-            if (component is IPaperSurfaceGui gui && component.EnabledInHierarchy) gui.OnSurfaceGui(paper);
+        {
+            if (component is not IPaperSurfaceGui gui || !component.EnabledInHierarchy) continue;
+            try { gui.OnSurfaceGui(paper); }
+            catch (Exception e) { Report($"running {component.GetType().Name}.OnSurfaceGui", e); }
+        }
     }
+
+    // Logs each different failure once, so a new one still shows after an earlier one
+    private void Report(string doing, Exception e)
+        => Debug.LogErrorOnce($"PaperSurface.{InstanceID}.{doing}.{e.GetType().Name}.{e.Message}", $"Paper surface '{GameObject.Name}' threw while {doing}: {e}");
 
     private void DrawDesign(Paper paper, Float2 size)
     {
@@ -342,8 +357,17 @@ public class PaperSurface : Component
     private void RaiseDesignEvent(string name)
     {
         foreach (EventAction entry in EventActions)
-            if (entry.Event == name) entry.Action.Invoke();
-        DesignEvent?.Invoke(name);
+        {
+            if (entry.Event != name) continue;
+            try { entry.Action.Invoke(); }
+            catch (Exception e) { Report($"running the calls for the event {name}", e); }
+        }
+        if (DesignEvent == null) return;
+        foreach (Action<string> handler in DesignEvent.GetInvocationList())
+        {
+            try { handler(name); }
+            catch (Exception e) { Report($"handling the event {name}", e); }
+        }
     }
 
     /// <summary>Plays the assigned screen from the start again, its variables back to their defaults.</summary>
