@@ -66,6 +66,7 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     private int _lastCursorX, _lastCursorY;
     private double _restoreCursorX, _restoreCursorY;
     private bool _disabledCursorActive; // GLFW's _glfw.win32.disabledCursorWindow == window
+    private bool _rawMouseMotion; // registered for raw mouse input, while the cursor is disabled
     private bool _cursorCaptured; // GLFW's _glfw.win32.capturedCursorWindow == window
     internal nint CursorHandle;
     private Win32Input? _input;
@@ -311,7 +312,9 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             ReleaseIfUp(VK_RWIN, KeyCode.SuperRight);
         }
 
-        if (_disabledCursorActive)
+        // Raw mouse motion does not need the cursor kept in the middle. Without it, the cursor's own movement is
+        // used, so it is moved back to the middle before it reaches an edge of the client area.
+        if (_disabledCursorActive && !_rawMouseMotion)
         {
             Int2 size = GetClientSize();
             // Re-centered only if it moved, to avoid breaking a wait for events with WM_MOUSEMOVE
@@ -1065,15 +1068,39 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         UpdateCursorImage();
         CenterCursorInContentArea();
         CaptureCursor();
+        EnableRawMouseMotion();
     }
 
     /// <summary>Leaves disabled cursor mode, putting the cursor back where it was.</summary>
     private void EnableCursor()
     {
         _disabledCursorActive = false;
+        DisableRawMouseMotion();
         ReleaseCursor();
         SetCursorPosition(_restoreCursorX, _restoreCursorY);
         UpdateCursorImage();
+    }
+
+    /// <summary>
+    /// Registers for raw mouse input, so a disabled cursor moves by the mouse's own motion rather than the
+    /// accelerated cursor's, as GLFW does with GLFW_RAW_MOUSE_MOTION.
+    /// </summary>
+    private void EnableRawMouseMotion()
+    {
+        if (_rawMouseMotion) return;
+        RAWINPUTDEVICE device = new() { UsagePage = HID_USAGE_PAGE_GENERIC, Usage = HID_USAGE_GENERIC_MOUSE, Target = _hwnd };
+        _rawMouseMotion = RegisterRawInputDevices(&device, 1, (uint)sizeof(RAWINPUTDEVICE));
+        if (!_rawMouseMotion)
+            Debug.LogWarning("Registering for raw input failed.");
+    }
+
+    /// <summary>Stops the raw mouse input that <see cref="EnableRawMouseMotion"/> asked for.</summary>
+    private void DisableRawMouseMotion()
+    {
+        if (!_rawMouseMotion) return;
+        RAWINPUTDEVICE device = new() { UsagePage = HID_USAGE_PAGE_GENERIC, Usage = HID_USAGE_GENERIC_MOUSE, Flags = RIDEV_REMOVE };
+        RegisterRawInputDevices(&device, 1, (uint)sizeof(RAWINPUTDEVICE));
+        _rawMouseMotion = false;
     }
 
     /// <summary>Whether the cursor is over the client area of this window.</summary>
@@ -1142,10 +1169,12 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             if (mode == CursorMode.Disabled)
             {
                 _disabledCursorActive = true;
+                EnableRawMouseMotion();
             }
             else if (_disabledCursorActive)
             {
                 _disabledCursorActive = false;
+                DisableRawMouseMotion();
                 SetCursorPosition(_restoreCursorX, _restoreCursorY);
             }
         }
@@ -1425,7 +1454,7 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                     int dx = x - _lastCursorX;
                     int dy = y - _lastCursorY;
 
-                    if (!_disabledCursorActive)
+                    if (!_disabledCursorActive || _rawMouseMotion)
                         break;
 
                     InputCursorPos(VirtualCursorX + dx, VirtualCursorY + dy);
@@ -1443,6 +1472,11 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             case WM_MOUSELEAVE:
                 _cursorTracked = false;
                 return true;
+
+            case WM_INPUT:
+                if (_disabledCursorActive && _rawMouseMotion)
+                    HandleRawInput(lParam);
+                break; // DefWindowProc frees the input
 
             case WM_MOUSEWHEEL:
                 _input?.InputScroll(0, (short)HiWord(wParam) / (float)WHEEL_DELTA);
@@ -1631,6 +1665,60 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         {
             InputKey(key, pressed);
         }
+    }
+
+    /// <summary>GLFW's WM_INPUT handling: moves the disabled cursor by the mouse's raw motion.</summary>
+    private void HandleRawInput(nint input)
+    {
+        const int MaxSize = 256; // a mouse's RAWINPUT is 48 bytes
+        uint headerSize = (uint)sizeof(RAWINPUTHEADER);
+        uint size = 0;
+        GetRawInputData(input, RID_INPUT, null, &size, headerSize);
+        if (size < headerSize + sizeof(RAWMOUSE) || size > MaxSize)
+            return;
+
+        byte* buffer = stackalloc byte[MaxSize];
+        if (GetRawInputData(input, RID_INPUT, buffer, &size, headerSize) == uint.MaxValue)
+            return;
+        if (((RAWINPUTHEADER*)buffer)->Type != RIM_TYPEMOUSE)
+            return;
+
+        RAWMOUSE* mouse = (RAWMOUSE*)(buffer + headerSize);
+        int dx, dy;
+        if ((mouse->Flags & MOUSE_MOVE_ABSOLUTE) != 0)
+        {
+            // Remote Desktop, virtual machines and pen tablets report where the cursor is, not how far it moved
+            POINT pos = default;
+            int width, height;
+            if ((mouse->Flags & MOUSE_VIRTUAL_DESKTOP) != 0)
+            {
+                pos.X = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                pos.Y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            }
+            else
+            {
+                width = GetSystemMetrics(SM_CXSCREEN);
+                height = GetSystemMetrics(SM_CYSCREEN);
+            }
+
+            pos.X += (int)(mouse->LastX / 65535f * width);
+            pos.Y += (int)(mouse->LastY / 65535f * height);
+            ScreenToClient(_hwnd, &pos);
+
+            dx = pos.X - _lastCursorX;
+            dy = pos.Y - _lastCursorY;
+        }
+        else
+        {
+            dx = mouse->LastX;
+            dy = mouse->LastY;
+        }
+
+        InputCursorPos(VirtualCursorX + dx, VirtualCursorY + dy);
+        _lastCursorX += dx;
+        _lastCursorY += dy;
     }
 
     /// <summary>GLFW's WM_SIZE handling: state changes, then the framebuffer and window size.</summary>

@@ -41,6 +41,7 @@ internal static unsafe partial class Win32Native
     public const uint WM_UNICHAR = 0x0109;
     public const uint WM_SYSCOMMAND = 0x0112;
     public const uint WM_MOUSEMOVE = 0x0200;
+    public const uint WM_INPUT = 0x00FF;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_RBUTTONDOWN = 0x0204;
@@ -162,6 +163,21 @@ internal static unsafe partial class Win32Native
     public const int SM_CXICON = 11;
     public const int SM_CYICON = 12;
     public const int SM_CXCURSOR = 13;
+    public const int SM_CXSCREEN = 0;
+    public const int SM_CYSCREEN = 1;
+    public const int SM_XVIRTUALSCREEN = 76;
+    public const int SM_YVIRTUALSCREEN = 77;
+    public const int SM_CXVIRTUALSCREEN = 78;
+    public const int SM_CYVIRTUALSCREEN = 79;
+
+    // Raw input
+    public const ushort HID_USAGE_PAGE_GENERIC = 0x01;
+    public const ushort HID_USAGE_GENERIC_MOUSE = 0x02;
+    public const uint RIDEV_REMOVE = 0x00000001;
+    public const uint RID_INPUT = 0x10000003;
+    public const uint RIM_TYPEMOUSE = 0;
+    public const ushort MOUSE_MOVE_ABSOLUTE = 0x01;
+    public const ushort MOUSE_VIRTUAL_DESKTOP = 0x02;
     public const int SM_CYCURSOR = 14;
     public const int SM_CYCAPTION = 4;
     public const int SM_CXSMICON = 49;
@@ -323,6 +339,35 @@ internal static unsafe partial class Win32Native
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTDEVICE
+    {
+        public ushort UsagePage;
+        public ushort Usage;
+        public uint Flags;
+        public nint Target;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTHEADER
+    {
+        public uint Type;
+        public uint Size;
+        public nint Device;
+        public nint WParam;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWMOUSE
+    {
+        public ushort Flags;
+        public uint Buttons; // usButtonFlags and usButtonData, after two bytes of padding
+        public uint RawButtons;
+        public int LastX;
+        public int LastY;
+        public uint ExtraInformation;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct TRACKMOUSEEVENT
     {
         public uint CbSize;
@@ -476,6 +521,13 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ScreenToClient(nint hwnd, POINT* point);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RegisterRawInputDevices(RAWINPUTDEVICE* devices, uint count, uint size);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetRawInputData(nint rawInput, uint command, void* data, uint* size, uint headerSize);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
