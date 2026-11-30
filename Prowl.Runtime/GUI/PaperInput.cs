@@ -22,8 +22,9 @@ namespace Prowl.Runtime.GUI;
 /// <remarks>
 /// Each pointer reaches the nearest surface its ray lands on something drawn or interactive. A surface pressed is held by
 /// that pointer until its buttons are all up, the pointer projected onto its plane wherever it goes so drags keep
-/// tracking, and no other pointer reaches it meanwhile. A surface no pointer reaches sees its pointer go absent. Any press
-/// moves the keyboard to the surface pressed, or away from them all when it lands on none.
+/// tracking, and no other pointer reaches it meanwhile. A surface no pointer reaches sees its pointer go absent. A press
+/// on a surface moves the keyboard to it. A press on none only lets go of a text field, so menu focus survives clicks in
+/// the game. Keys and the gamepad go to the surface last pressed, or to the screen surface on top when none was.
 /// </remarks>
 [AddComponentMenu("UI/Paper Input")]
 [ExecutionOrder(-1000)]
@@ -35,8 +36,20 @@ public sealed class PaperInput : Component
     [SerializeIgnore] private readonly Dictionary<PaperSurface, PaperPointer> _holders = [];
     [SerializeIgnore] private HashSet<PaperSurface> _reached = [], _reachedLast = [];
 
+    /// <summary>Whether the first gamepad's d-pad, left stick, A and B move focus, confirm and back out on the surface keys go to.</summary>
+    public bool GamepadNavigation = true;
+
+    /// <summary>Which gamepad navigates, 0 for the first.</summary>
+    public int GamepadIndex;
+
+    [SerializeIgnore] private NavigationDirection? _stickDirection;
+    [SerializeIgnore] private float _stickRepeatAt;
+
     /// <summary>The surface that receives the keyboard, the last one pressed. Null when none.</summary>
     public PaperSurface? Focused => _focused;
+
+    /// <summary>Where keys and the gamepad go: the surface last pressed, else the screen surface on top.</summary>
+    public PaperSurface? KeyTarget => _focused.IsValid() ? _focused : PaperSurface.TopScreen(GameObject.Scene);
 
     /// <summary>The input driving a scene, the first enabled one in it, or null.</summary>
     public static PaperInput? Of(Scene? scene)
@@ -76,7 +89,42 @@ public sealed class PaperInput : Component
         (_reached, _reachedLast) = (_reachedLast, _reached);
 
         if (_focused.IsValid() && !_focused.EnabledInHierarchy) Focus(null);
-        if (_focused.IsValid()) PaperInputBridge.PumpKeys(_focused.Paper);
+        PaperSurface? keys = KeyTarget;
+        if (keys.IsValid())
+        {
+            PaperInputBridge.PumpKeys(keys.Paper);
+            if (GamepadNavigation) PumpGamepad(keys);
+        }
+    }
+
+    // The d-pad steps once per press, the stick steps when pushed past half way and repeats while held
+    private void PumpGamepad(PaperSurface surface)
+    {
+        if (!Input.IsGamepadConnected(GamepadIndex)) return;
+        Paper paper = surface.Paper;
+        if (Input.GetGamepadButtonDown(GamepadButton.DPadUp, GamepadIndex)) paper.Navigate(NavigationDirection.Up);
+        if (Input.GetGamepadButtonDown(GamepadButton.DPadDown, GamepadIndex)) paper.Navigate(NavigationDirection.Down);
+        if (Input.GetGamepadButtonDown(GamepadButton.DPadLeft, GamepadIndex)) paper.Navigate(NavigationDirection.Left);
+        if (Input.GetGamepadButtonDown(GamepadButton.DPadRight, GamepadIndex)) paper.Navigate(NavigationDirection.Right);
+        if (Input.GetGamepadButtonDown(GamepadButton.A, GamepadIndex)) paper.Submit();
+        if (Input.GetGamepadButtonDown(GamepadButton.B, GamepadIndex)) paper.Cancel();
+
+        Float2 stick = Input.GetGamepadLeftStick(GamepadIndex);
+        NavigationDirection? direction = Maths.Max(Maths.Abs(stick.X), Maths.Abs(stick.Y)) < 0.5f ? null
+            : Maths.Abs(stick.X) > Maths.Abs(stick.Y) ? (stick.X > 0 ? NavigationDirection.Right : NavigationDirection.Left)
+            : stick.Y > 0 ? NavigationDirection.Up : NavigationDirection.Down;
+        float now = Time.UnscaledTotalTime;
+        if (direction != _stickDirection)
+        {
+            _stickDirection = direction;
+            _stickRepeatAt = now + 0.4f;
+            if (direction is { } first) paper.Navigate(first);
+        }
+        else if (direction is { } held && now >= _stickRepeatAt)
+        {
+            _stickRepeatAt = now + 0.12f;
+            paper.Navigate(held);
+        }
     }
 
     private void Step(Scene scene, PaperPointer pointer)
@@ -147,9 +195,10 @@ public sealed class PaperInput : Component
             _reached.Add(target);
         }
 
+        if (anyDown && target.IsValid()) Focus(target);
+        else if (anyDown && _focused.IsValid() && _focused.Paper.WantsCaptureKeyboard) _focused.Paper.ClearFocus();
         if (anyDown)
         {
-            Focus(target);
             pointer.Holding = target;
             if (target.IsValid()) _holders[target] = pointer;
         }
