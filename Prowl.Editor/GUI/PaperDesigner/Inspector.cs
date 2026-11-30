@@ -1216,6 +1216,13 @@ internal sealed partial class Designer
                     Num("t", "Time", P.AppearDuration, 0.01f, 10f, "0.##");
                 }
             }
+            using (Row("disappear"))
+            {
+                PropLabel("l", "Disappear", P.Disappear, P.DisappearDuration);
+                Choice<AppearAnimation>("v", P.Disappear, new[] { "None", "Fade", "Slide up", "Slide down", "Slide left", "Slide right", "Pop" });
+                if (Value<AppearAnimation>(node, P.Disappear) != AppearAnimation.None)
+                    Num("t", "Time", P.DisappearDuration, 0.01f, 10f, "0.##");
+            }
             using (Row("idle"))
             {
                 PropLabel("l", "Idle loop", P.Idle);

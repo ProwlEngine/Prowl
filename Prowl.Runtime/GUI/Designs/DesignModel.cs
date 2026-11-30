@@ -70,6 +70,8 @@ public enum P
     Appear, AppearDelay, AppearDuration,
 
     TextQuality,
+
+    Disappear, DisappearDuration,
 }
 
 /// <summary>One overridden value on an instance node: which layer and which property.</summary>
@@ -205,6 +207,8 @@ public static class Props
         Add(P.Appear, "Appear", AppearAnimation.None, PropGroup.Transition);
         Add(P.AppearDelay, "Appear delay", 0f, PropGroup.Transition);
         Add(P.AppearDuration, "Appear duration", 0.35f, PropGroup.Transition);
+        Add(P.Disappear, "Disappear", AppearAnimation.None, PropGroup.Transition);
+        Add(P.DisappearDuration, "Disappear duration", 0.25f, PropGroup.Transition);
     }
 
     private static void Add<T>(P id, string label, T def, PropGroup group, bool animatable = false) =>

@@ -89,9 +89,7 @@ public sealed class UILayer
         set
         {
             if (!IsValid || !_surface.TryPlaying(out _, out UiRuntime? runtime, out _)) return;
-            bool now = runtime.IsVisible(_node);
-            runtime.Visibility[_node.Id] = value;
-            if (value && !now) runtime.ShownAt[_node.Id] = float.NaN;
+            runtime.SetVisible(_node, value);
         }
     }
 

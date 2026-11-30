@@ -55,6 +55,8 @@ public sealed class UiRuntime
     public float ScreenShownAt = float.NaN;
     /// <summary>When layers were last shown by an interaction, so their appear animation replays. NaN until drawn.</summary>
     public readonly Dictionary<string, float> ShownAt = new();
+    /// <summary>When each layer still playing its disappear animation was hidden, NaN until it next draws.</summary>
+    public readonly Dictionary<string, float> HiddenAt = new();
     /// <summary>Raised for Event interactions, the hook a game uses to react to its UI.</summary>
     public event Action<string> OnEvent;
     /// <summary>Whether a Go to screen target can be shown, asked before the current screen is left. Null allows any.</summary>
@@ -69,6 +71,7 @@ public sealed class UiRuntime
             Resolved.Remove(n.Id);
             Inputs.Remove(n.Id);
             ShownAt.Remove(n.Id);
+            HiddenAt.Remove(n.Id);
             Variables.Forget(n.Id);
             if (FocusedNode == n.Id) FocusedNode = null;
         }
@@ -86,6 +89,7 @@ public sealed class UiRuntime
         PendingFocus = "";
         ScreenShownAt = float.NaN;
         ShownAt.Clear();
+        HiddenAt.Clear();
     }
 
     /// <summary>Activates the focused layer the way a click would: confirm on a gamepad, Enter or Space on a keyboard.</summary>
@@ -137,6 +141,7 @@ public sealed class UiRuntime
                     PendingFocus = "";
                     ScreenShownAt = float.NaN;
                     ShownAt.Clear();
+        HiddenAt.Clear();
                 }
                 break;
             case InteractionAction.Back:
@@ -146,6 +151,7 @@ public sealed class UiRuntime
                     PendingFocus = "";
                     ScreenShownAt = float.NaN;
                     ShownAt.Clear();
+        HiddenAt.Clear();
                 }
                 break;
             case InteractionAction.Toggle:
@@ -160,10 +166,23 @@ public sealed class UiRuntime
                     InteractionAction.Hide => false,
                     _ => !now,
                 };
-                Visibility[target.Id] = visible;
-                if (visible && !now) ShownAt[target.Id] = float.NaN;
+                SetVisible(target, visible);
                 break;
         }
+    }
+
+    /// <summary>Shows or hides a layer, starting its appear or disappear animation when that changes whether it shows.</summary>
+    public void SetVisible(DesignNode node, bool visible)
+    {
+        bool now = IsVisible(node);
+        Visibility[node.Id] = visible;
+        if (visible == now) return;
+        if (visible)
+        {
+            ShownAt[node.Id] = float.NaN;
+            HiddenAt.Remove(node.Id);
+        }
+        else HiddenAt[node.Id] = float.NaN;
     }
 
     public bool IsVisible(DesignNode node) =>
@@ -415,24 +434,27 @@ public sealed class DesignRenderer
         if (ResolveForBreakpoints<bool>(node, P.HookToParent, pass.MatchedBreakpoints)) b.HookToParent();
 
         Resolve(node, pass, id);
+        float leaving = float.NaN;
         if (!pass.Design)
         {
             bool visible = Get<bool>(P.Visible);
             pass.Runtime.Resolved[node.Id] = visible;
             if (pass.Runtime.Visibility.TryGetValue(node.Id, out bool toggled)) visible = toggled;
-            if (!visible)
+            if (!visible && !Leaving(node, pass, out leaving))
             {
                 b.Visible(false);
                 return;
             }
         }
         ApplyBehaviour(b, node, pass);
+        if (!float.IsNaN(leaving)) b.IsNotInteractable();
         if (!isRoot) ApplySelf(b, node, parentAuto);
         ApplyContainer(b, node);
         ApplyVisual(b);
         ApplyTransform(b);
         if (pass.Animate) ApplyIdle(b);
         ApplyAppear(b, node, pass);
+        if (!float.IsNaN(leaving)) Animate(b, Get<AppearAnimation>(P.Disappear), 1f - Easing.EaseIn(leaving), 1f - leaving);
         if (!pass.Design) ApplyTransitions(b, node);
         ApplyContent(b, node, pass);
 
@@ -869,8 +891,30 @@ public sealed class DesignRenderer
         }
         if (float.IsNaN(start)) return;
         float t = Math.Clamp((_paper.Time - start - Get<float>(P.AppearDelay)) / MathF.Max(0.01f, Get<float>(P.AppearDuration)), 0f, 1f);
-        if (t >= 1f) return;
-        float e = Easing.CubicOut(t);
+        if (t < 1f) Animate(b, kind, Easing.CubicOut(t), t);
+    }
+
+    /// <summary>How far a hidden layer is through its disappear animation, false once it is done or has none.</summary>
+    private bool Leaving(DesignNode node, RenderPass pass, out float t)
+    {
+        t = float.NaN;
+        if (!pass.Runtime.HiddenAt.TryGetValue(node.Id, out float hidden)) return false;
+        if (Get<AppearAnimation>(P.Disappear) == AppearAnimation.None)
+        {
+            pass.Runtime.HiddenAt.Remove(node.Id);
+            return false;
+        }
+        if (float.IsNaN(hidden)) pass.Runtime.HiddenAt[node.Id] = hidden = _paper.Time;
+        t = Math.Clamp((_paper.Time - hidden) / MathF.Max(0.01f, Get<float>(P.DisappearDuration)), 0f, 1f);
+        if (t < 1f) return true;
+        pass.Runtime.HiddenAt.Remove(node.Id);
+        t = float.NaN;
+        return false;
+    }
+
+    // Poses a layer part way in, e from hidden at 0 to fully shown at 1
+    private void Animate(ElementBuilder b, AppearAnimation kind, float e, float t)
+    {
         b.Opacity(Get<float>(P.Opacity) * e);
         float slide = (1f - e) * 48f;
         switch (kind)
