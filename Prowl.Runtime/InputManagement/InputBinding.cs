@@ -131,110 +131,39 @@ public class InputBinding : IInputInteractionSettings
 
     /// <summary>Creates a keyboard key binding.</summary>
     public static InputBinding CreateKeyBinding(KeyCode key, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.Key,
-            Key = key,
-            Interaction = interaction
-        };
-    }
+        => new() { BindingType = InputBindingType.Key, Key = key, Interaction = interaction };
 
     /// <summary>Creates a mouse button binding.</summary>
     public static InputBinding CreateMouseButtonBinding(MouseButton button, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.MouseButton,
-            MouseButton = button,
-            Interaction = interaction
-        };
-    }
+        => new() { BindingType = InputBindingType.MouseButton, MouseButton = button, Interaction = interaction };
 
     /// <summary>Creates a gamepad button binding.</summary>
     public static InputBinding CreateGamepadButtonBinding(GamepadButton button, int deviceIndex = 0, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.GamepadButton,
-            GamepadButton = button,
-            RequiredDeviceIndex = deviceIndex,
-            Interaction = interaction
-        };
-    }
+        => new() { BindingType = InputBindingType.GamepadButton, GamepadButton = button, RequiredDeviceIndex = deviceIndex, Interaction = interaction };
 
     /// <summary>Creates a gamepad axis binding (for thumbsticks).</summary>
     public static InputBinding CreateGamepadAxisBinding(int axisIndex, int deviceIndex = 0)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.GamepadAxis,
-            AxisIndex = axisIndex,
-            RequiredDeviceIndex = deviceIndex
-        };
-    }
+        => new() { BindingType = InputBindingType.GamepadAxis, AxisIndex = axisIndex, RequiredDeviceIndex = deviceIndex };
 
     /// <summary>Creates a gamepad trigger binding.</summary>
     public static InputBinding CreateGamepadTriggerBinding(int triggerIndex, int deviceIndex = 0)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.GamepadTrigger,
-            AxisIndex = triggerIndex,
-            RequiredDeviceIndex = deviceIndex
-        };
-    }
+        => new() { BindingType = InputBindingType.GamepadTrigger, AxisIndex = triggerIndex, RequiredDeviceIndex = deviceIndex };
 
     /// <summary>Creates a mouse axis binding (0 = X delta, 1 = Y delta, 2 = wheel).</summary>
     public static InputBinding CreateMouseAxisBinding(int axisIndex)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.MouseAxis,
-            AxisIndex = axisIndex
-        };
-    }
+        => new() { BindingType = InputBindingType.MouseAxis, AxisIndex = axisIndex };
 
     public static InputBinding CreateXRButtonBinding(XRHand hand, XRButton button, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.XRButton,
-            XRHand = hand,
-            XRButton = button,
-            Interaction = interaction
-        };
-    }
+        => new() { BindingType = InputBindingType.XRButton, XRHand = hand, XRButton = button, Interaction = interaction };
 
     public static InputBinding CreateXRAxisBinding(XRHand hand, XRAxis axis)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.XRAxis,
-            XRHand = hand,
-            XRAxis = axis
-        };
-    }
+        => new() { BindingType = InputBindingType.XRAxis, XRHand = hand, XRAxis = axis };
 
     public static InputBinding CreateXRTouchBinding(XRHand hand, XRTouch touch, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.XRTouch,
-            XRHand = hand,
-            XRTouch = touch,
-            Interaction = interaction
-        };
-    }
+        => new() { BindingType = InputBindingType.XRTouch, XRHand = hand, XRTouch = touch, Interaction = interaction };
 
     public static InputBinding CreateXRStickBinding(XRHand hand)
-    {
-        return new InputBinding
-        {
-            BindingType = InputBindingType.XRStick,
-            XRHand = hand
-        };
-    }
+        => new() { BindingType = InputBindingType.XRStick, XRHand = hand };
 
     /// <summary>Whether this button style binding is held. Triggers and XR axes count once past <see cref="PressPoint"/>.</summary>
     internal bool IsPressed(IInputHandler inputHandler) => BindingType switch
