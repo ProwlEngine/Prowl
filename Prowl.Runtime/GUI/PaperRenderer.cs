@@ -145,31 +145,14 @@ public sealed class PaperRenderer : ICanvasRenderer
         public required uint[] Indices;
         public required int IndexCount;
         public required Call[] Calls;
+        public required int CallCount;
         public required GTexture[] Sampled;
         public required float SdfRange;
         public required float TextEffectReach;
         public required bool Clear;
         public required Sampler LinearClamp;
         public required GTexture White;
-        /// <summary>What a frosted shape blurs, the target itself when null.</summary>
-        public GTexture? BackdropSource;
-        /// <summary>Whether the target stores linear colour, so the display colours Paper composes are decoded first.</summary>
-        public bool Linear;
-        /// <summary>Whether the target holds its top row first, as a view's colour does, rather than its bottom row.</summary>
-        public bool TopRowFirst;
-        /// <summary>False for a frame drawn into many views, whose geometry is not pooled.</summary>
         public bool Pooled = true;
-
-        public UiView For(Framebuffer target, GTexture? backdrop, bool linear)
-        {
-            var copy = (UiView)MemberwiseClone();
-            copy.Framebuffer = target;
-            copy.BackdropSource = backdrop;
-            copy.Linear = linear;
-            copy.TopRowFirst = true;
-            copy.Pooled = false;
-            return copy;
-        }
 
         private int _references = 1;
 
@@ -182,8 +165,18 @@ public sealed class PaperRenderer : ICanvasRenderer
             if (!Pooled || Interlocked.Decrement(ref _references) > 0) return;
             ArrayPool<byte>.Shared.Return(Vertices);
             ArrayPool<uint>.Shared.Return(Indices);
+            ArrayPool<Call>.Shared.Return(Calls, clearArray: true);
         }
     }
+
+    // Where one draw of a frame goes: the target, what frosted shapes blur (the target itself when null), whether it
+    // stores linear colour, and whether it holds its top row first as a view's colour does
+    private readonly record struct DrawTarget(Framebuffer Framebuffer, GTexture? Backdrop, bool Linear, bool TopRowFirst)
+    {
+        public GTexture Source => Backdrop ?? Framebuffer.ColorTargets[0].Target;
+    }
+
+    private readonly List<GTexture> _sampled = [];
 
     public void RenderCalls(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
     {
@@ -209,8 +202,9 @@ public sealed class PaperRenderer : ICanvasRenderer
     {
         float fbScale = canvas.FramebufferScale;
         GTexture white = _defaultTexture.GpuTexture!;
-        Call[] calls = new Call[drawCalls.Count];
-        for (int i = 0; i < calls.Length; i++)
+        int callCount = drawCalls.Count;
+        Call[] calls = pooled ? ArrayPool<Call>.Shared.Rent(callCount) : new Call[callCount];
+        for (int i = 0; i < callCount; i++)
         {
             DrawCall drawCall = drawCalls[i];
             Texture2D? texture = drawCall.Texture as Texture2D;
@@ -234,9 +228,11 @@ public sealed class PaperRenderer : ICanvasRenderer
             call.Blur = (float)drawCall.Brush.BackdropBlur;
         }
 
-        List<GTexture> sampled = [];
-        foreach (Call call in calls)
+        List<GTexture> sampled = _sampled;
+        sampled.Clear();
+        for (int i = 0; i < callCount; i++)
         {
+            ref Call call = ref calls[i];
             if (call.Texture is { } gpu && (gpu.Usage & TextureUsage.RenderTarget) != 0 && !sampled.Contains(gpu))
                 sampled.Add(gpu);
         }
@@ -265,7 +261,8 @@ public sealed class PaperRenderer : ICanvasRenderer
             Indices = indices,
             IndexCount = canvas.Indices.Length,
             Calls = calls,
-            Sampled = sampled.ToArray(),
+            CallCount = callCount,
+            Sampled = sampled.Count == 0 ? [] : sampled.ToArray(),
             SdfRange = canvas.Text.FontEngine.DistanceRange,
             TextEffectReach = canvas.TextEffectReach,
             Clear = !drawnUnder,
@@ -338,7 +335,7 @@ public sealed class PaperRenderer : ICanvasRenderer
                 pass.Write(handle, TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
             }, context =>
             {
-                try { Render(context, view); }
+                try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
                 finally { view.Release(); }
             });
         }
@@ -374,14 +371,14 @@ public sealed class PaperRenderer : ICanvasRenderer
         /// The frame stays as it was, so other views can draw it too.
         /// </summary>
         internal void Draw(PassContext context, UiView view, Framebuffer target, GTexture? backdrop, bool linear)
-            => Render(context, view.For(target, backdrop, linear));
+            => Render(context, view, new DrawTarget(target, backdrop, linear, true));
 
-        private void Render(PassContext context, UiView view)
+        private void Render(PassContext context, UiView view, DrawTarget draw)
         {
             CommandBuffer cmd = context.Command;
             GraphicsDevice device = Graphics.Device!;
             EnsurePrograms(device);
-            bool hasGeometry = view.Calls.Length > 0 && view.VertexBytes > 0 && view.IndexCount > 0;
+            bool hasGeometry = view.CallCount > 0 && view.VertexBytes > 0 && view.IndexCount > 0;
 
             DeviceBuffer? vertices = null, indices = null;
             if (hasGeometry)
@@ -392,32 +389,33 @@ public sealed class PaperRenderer : ICanvasRenderer
                 cmd.UpdateBuffer<uint>(indices, 0, view.Indices.AsSpan(0, view.IndexCount));
             }
 
-            Framebuffer target = view.Framebuffer!;
+            Framebuffer target = draw.Framebuffer;
             if (!hasGeometry) return;
 
             // Presented targets hold their bottom row first, a view's own colour its top row
             // A view of another shape than the canvas shows all of it, centred, with the spare room left clear
             Float2 origin = Float2.Zero, extent = new(view.Width, view.Height);
-            if (view.TopRowFirst && target.ColorTargets.Count > 0)
+            if (draw.TopRowFirst && target.ColorTargets.Count > 0)
             {
                 GTexture output = target.ColorTargets[0].Target;
                 float fit = MathF.Min(output.Width / (float)view.Width, output.Height / (float)view.Height);
                 extent = new Float2(output.Width / fit, output.Height / fit);
                 origin = (new Float2(view.Width, view.Height) - extent) * 0.5f;
             }
-            Float4x4 projection = view.TopRowFirst
+            Float4x4 projection = draw.TopRowFirst
                 ? Float4x4.CreateOrthoOffCenter(origin.X, origin.X + extent.X, origin.Y + extent.Y, origin.Y, -1, 1)
                 : Float4x4.CreateOrthoOffCenter(0, view.Width, 0, view.Height, -1, 1);
             bool backdropDirty = true;
             float lastRadius = -1f;
             int indexOffset = 0;
-            foreach (Call call in view.Calls)
+            for (int c = 0; c < view.CallCount; c++)
             {
+                ref Call call = ref view.Calls[c];
                 float blurMix = 1f;
                 GTexture? backdrop = null;
                 if (call.Blur > 0f)
                 {
-                    backdrop = Backdrop(cmd, device, view, call.Blur, ref backdropDirty, ref lastRadius, out blurMix);
+                    backdrop = Backdrop(cmd, device, view, draw, call.Blur, ref backdropDirty, ref lastRadius, out blurMix);
                     cmd.SetFramebuffer(target, new TargetLoadStoreOps(AttachmentOps.Loaded, AttachmentOps.Loaded));
                 }
 
@@ -447,8 +445,8 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat2("viewportOrigin", origin);
                 _properties.SetFloat("backdropBlurAmount", call.Blur);
                 _properties.SetFloat("backdropMix", blurMix);
-                _properties.SetInt("linearOutput", view.Linear ? 1 : 0);
-                _properties.SetInt("topRowFirst", view.TopRowFirst ? 1 : 0);
+                _properties.SetInt("linearOutput", draw.Linear ? 1 : 0);
+                _properties.SetInt("topRowFirst", draw.TopRowFirst ? 1 : 0);
                 _properties.SetTexture("backdropTexture", backdrop ?? view.White, view.LinearClamp);
                 _properties.SetTexture("backdropSharpTexture", backdrop != null ? _capture! : view.White, view.LinearClamp);
 
@@ -468,17 +466,16 @@ public sealed class PaperRenderer : ICanvasRenderer
         }
 
         // Copies what is in the target at half size, then dual Kawase blurs it into the pyramid's base level
-        private GTexture Backdrop(CommandBuffer cmd, GraphicsDevice device, UiView view, float radius, ref bool dirty, ref float lastRadius, out float blurMix)
+        private GTexture Backdrop(CommandBuffer cmd, GraphicsDevice device, UiView view, DrawTarget draw, float radius, ref bool dirty, ref float lastRadius, out float blurMix)
         {
-            EnsureTargets(device, view);
+            EnsureTargets(device, view, draw.Source.Format);
             ComputeBlurParams(radius, out int iterations, out float offset, out blurMix);
             if (!dirty && radius == lastRadius)
                 return _blurTex[0]!;
             dirty = false;
             lastRadius = radius;
 
-            GTexture source = view.BackdropSource ?? view.Framebuffer!.ColorTargets[0].Target;
-            Blit(cmd, source, _captureFB!, BlurCopy, 1f, view.LinearClamp);
+            Blit(cmd, draw.Source, _captureFB!, BlurCopy, 1f, view.LinearClamp);
             Blit(cmd, _capture!, _blurFB[0]!, BlurDown, 1f, view.LinearClamp);
             for (int i = 0; i < iterations; i++)
                 Blit(cmd, _blurTex[i]!, _blurFB[i + 1]!, BlurDown, offset, view.LinearClamp);
@@ -498,9 +495,8 @@ public sealed class PaperRenderer : ICanvasRenderer
             cmd.Draw(3);
         }
 
-        private void EnsureTargets(GraphicsDevice device, UiView view)
+        private void EnsureTargets(GraphicsDevice device, UiView view, PixelFormat format)
         {
-            PixelFormat format = (view.BackdropSource ?? view.Framebuffer!.ColorTargets[0].Target).Format;
             if (_capture != null && _builtW == view.Width && _builtH == view.Height && _builtFormat == format) return;
             Release();
             _builtW = view.Width;

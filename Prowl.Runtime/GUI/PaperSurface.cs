@@ -511,7 +511,7 @@ public class PaperSurface : Component
 
     private static void DrawAll()
     {
-        foreach (ScreenFeature feature in s_screenFeatures.Values) feature.Pending.Clear();
+        foreach (ScreenFeature feature in s_screenFeatures.Values) feature.ClearPending();
 
         foreach (PaperSurface surface in Sorted())
         {
@@ -553,9 +553,7 @@ public class PaperSurface : Component
         foreach (RenderView view in Graphics.FrameViews)
         {
             if (view.World != world || !camera.DrewView(view)) continue;
-            if (!feature.Pending.TryGetValue(view, out List<PaperRenderer.UiView>? frames))
-                feature.Pending[view] = frames = [];
-            frames.Add(_screenFrame);
+            feature.PendingFor(view).Add(_screenFrame);
         }
     }
 
@@ -576,7 +574,25 @@ public class PaperSurface : Component
     private sealed class ScreenFeature : RenderFeature
     {
         public readonly Dictionary<RenderView, List<PaperRenderer.UiView>> Pending = [];
+        private readonly Stack<List<PaperRenderer.UiView>> _freeLists = [];
         public bool Used;
+
+        public void ClearPending()
+        {
+            foreach (List<PaperRenderer.UiView> frames in Pending.Values)
+            {
+                frames.Clear();
+                _freeLists.Push(frames);
+            }
+            Pending.Clear();
+        }
+
+        public List<PaperRenderer.UiView> PendingFor(RenderView view)
+        {
+            if (!Pending.TryGetValue(view, out List<PaperRenderer.UiView>? frames))
+                Pending[view] = frames = _freeLists.Count > 0 ? _freeLists.Pop() : [];
+            return frames;
+        }
         private Dictionary<RenderView, PaperRenderer.UiView[]> _current = [];
         private readonly FullscreenProgram _copy;
         // A pass per view, each keeping a blur chain built for its view's size, dropped once its view stops drawing. Render thread only.
