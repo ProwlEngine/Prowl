@@ -13,6 +13,12 @@ public class RangeAttribute : Attribute
     public float Min { get; }
     public float Max { get; }
     public RangeAttribute(float min, float max) { Min = min; Max = max; }
+
+    public static object Clamp(object? value, RangeAttribute range, Type type)
+     => type == typeof(float)
+     ? (object)Math.Clamp((float)(value ?? 0f), range.Min, range.Max)
+     : (object)Math.Clamp((int)(value ?? 0), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max));
+
 }
 
 /// <summary>Draws a header label above the field in the inspector.</summary>
