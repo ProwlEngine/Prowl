@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -17,11 +18,37 @@ using Color = Prowl.Vector.Color;
 
 namespace Prowl.Runtime.GUI.Designs;
 
+/// <summary>How designed text turns {#key} tokens into the player's language, through whatever localisation the game uses.</summary>
+public static class UILocalization
+{
+    private static Func<string, string> s_translate;
+    private static int s_version;
+
+    /// <summary>Gives the text for a key in the current language. Unset, or returning null, shows the key itself.</summary>
+    public static Func<string, string> Translate
+    {
+        get => s_translate;
+        set
+        {
+            s_translate = value;
+            Refresh();
+        }
+    }
+
+    /// <summary>Goes up on every <see cref="Refresh"/>, so text built from translations knows to build again.</summary>
+    public static int Version => Volatile.Read(ref s_version);
+
+    /// <summary>Call after the language changes or translations reload, so the text on screen translates again.</summary>
+    public static void Refresh() => Interlocked.Increment(ref s_version);
+
+    public static string Lookup(string key) => s_translate?.Invoke(key) ?? key;
+}
+
 /// <summary>Current variable values. Anything never set reads as its declared default.</summary>
 public sealed class VariableStore
 {
     private readonly Dictionary<string, object> _values = new();
-    private readonly Dictionary<(string Node, string Text), (int Version, DesignDocument Doc, string Result)> _templates = new();
+    private readonly Dictionary<(string Node, string Text), (int Version, int Locale, DesignDocument Doc, string Result)> _templates = new();
     private readonly StringBuilder _builder = new();
     private int _version;
 
@@ -123,13 +150,25 @@ public sealed class VariableStore
         _ => v.ToString(),
     };
 
-    /// <summary>Replaces {name} and {name:format} in text with variable values seen from <paramref name="node"/>.</summary>
+    /// <summary>
+    /// Replaces {name} and {name:format} in text with variable values seen from <paramref name="node"/>, and {#key}
+    /// with the key's text from <see cref="UILocalization"/>, whose own {name} placeholders fill in too.
+    /// </summary>
     public string Template(DesignDocument doc, DesignNode node, string text)
     {
         if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text;
         string nodeId = node?.Id ?? "";
-        if (_templates.TryGetValue((nodeId, text), out var cached) && cached.Version == _version && ReferenceEquals(cached.Doc, doc)) return cached.Result;
+        int locale = UILocalization.Version;
+        if (_templates.TryGetValue((nodeId, text), out var cached) && cached.Version == _version && cached.Locale == locale && ReferenceEquals(cached.Doc, doc)) return cached.Result;
         var sb = _builder.Clear();
+        Append(sb, doc, node, text, true);
+        string result = sb.ToString();
+        _templates[(nodeId, text)] = (_version, locale, doc, result);
+        return result;
+    }
+
+    private void Append(StringBuilder sb, DesignDocument doc, DesignNode node, string text, bool translate)
+    {
         int i = 0;
         while (i < text.Length)
         {
@@ -142,6 +181,13 @@ public sealed class VariableStore
             }
             sb.Append(text, i, open - i);
             string token = text.Substring(open + 1, close - open - 1);
+            if (token.StartsWith('#'))
+            {
+                if (translate && token.Length > 1) Append(sb, doc, node, UILocalization.Lookup(token[1..]), false);
+                else sb.Append(text, open, close - open + 1);
+                i = close + 1;
+                continue;
+            }
             int colon = token.IndexOf(':');
             string name = colon < 0 ? token : token[..colon];
             var value = Get(doc, node, name);
@@ -149,9 +195,6 @@ public sealed class VariableStore
             else sb.Append(Format(value, colon < 0 ? null : token[(colon + 1)..]));
             i = close + 1;
         }
-        string result = sb.ToString();
-        _templates[(nodeId, text)] = (_version, doc, result);
-        return result;
     }
 
     /// <summary>The value a binding gives its property right now.</summary>
