@@ -694,32 +694,68 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     /// <summary>Silk.NET's WindowState setter, over GLFW's iconify, restore, maximize and set-monitor calls.</summary>
     private void SetWindowStateCore(WindowState value)
     {
-        if (_cachedState != WindowState.Fullscreen)
+        // Whether the window is fullscreen comes from its monitor rather than the cached state, which says
+        // Minimized for a minimized fullscreen window.
+        bool fullscreen = _monitor != 0;
+        bool iconic = IsIconic(_hwnd);
+
+        if (!fullscreen)
         {
-            _nonFullscreenPosition = Position;
-            _nonFullscreenSize = Size;
+            WINDOWPLACEMENT placement = GetPlacement();
+            if (iconic)
+            {
+                // A minimized window's own position and size are its icon's, so the rect it restores to is kept.
+                RECT rect = placement.RcNormalPosition;
+                Int2 offset = GetWorkspaceOffset(rect);
+                RECT frame = default;
+                AdjustForFrame(&frame);
+                int left = rect.Left + offset.X - frame.Left, top = rect.Top + offset.Y - frame.Top;
+                int right = rect.Right + offset.X - frame.Right, bottom = rect.Bottom + offset.Y - frame.Bottom;
+                _nonFullscreenPosition = new Int2(left, top);
+                _nonFullscreenSize = new Int2(right - left, bottom - top);
+            }
+            else
+            {
+                _nonFullscreenPosition = Position;
+                _nonFullscreenSize = Size;
+            }
 
             // A maximized window's size is the monitor's, so its restored rect is kept to go back to.
-            _maximizedBeforeFullscreen = value == WindowState.Fullscreen && IsZoomed(_hwnd);
+            bool maximized = iconic ? (placement.Flags & WPF_RESTORETOMAXIMIZED) != 0 : IsZoomed(_hwnd);
+            _maximizedBeforeFullscreen = value == WindowState.Fullscreen && maximized;
             if (_maximizedBeforeFullscreen)
-            {
-                _placementBeforeFullscreen = default;
-                _placementBeforeFullscreen.Length = (uint)sizeof(WINDOWPLACEMENT);
-                fixed (WINDOWPLACEMENT* wp = &_placementBeforeFullscreen)
-                    GetWindowPlacement(_hwnd, wp);
-            }
+                _placementBeforeFullscreen = placement;
         }
-
-        if (_cachedState == WindowState.Fullscreen && value != WindowState.Fullscreen)
+        else if (value != WindowState.Fullscreen)
         {
+            if (value == WindowState.Maximized && !iconic)
+            {
+                LeaveFullscreenMaximized();
+                return;
+            }
+
             SetWindowMonitor(0, _nonFullscreenPosition.X, _nonFullscreenPosition.Y, _nonFullscreenSize.X, _nonFullscreenSize.Y);
 
-            if (_maximizedBeforeFullscreen && value is WindowState.Normal or WindowState.Maximized)
+            if (_maximizedBeforeFullscreen)
             {
-                // Back to maximized, or to the size it had before it was maximized
+                // Back to maximized, or to the size it had before it was maximized. Minimized, it is maximized
+                // again when it is restored.
                 _maximizedBeforeFullscreen = false;
                 WINDOWPLACEMENT wp = _placementBeforeFullscreen;
-                wp.ShowCmd = (uint)(value == WindowState.Maximized ? SW_MAXIMIZE : SW_SHOWNORMAL);
+                wp.Flags &= ~WPF_RESTORETOMAXIMIZED;
+                switch (value)
+                {
+                    case WindowState.Maximized:
+                        wp.ShowCmd = SW_MAXIMIZE;
+                        break;
+                    case WindowState.Minimized:
+                        wp.ShowCmd = SW_MINIMIZE;
+                        wp.Flags |= WPF_RESTORETOMAXIMIZED;
+                        break;
+                    default:
+                        wp.ShowCmd = SW_SHOWNORMAL;
+                        break;
+                }
                 SetWindowPlacement(_hwnd, &wp);
                 return;
             }
@@ -742,14 +778,93 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                 // Fullscreen on the monitor the window overlaps most (for a minimized window, the one it was on
                 // before), at the monitor's current video mode, so the display mode never changes.
                 nint monitor = MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST);
+                if (iconic)
+                {
+                    // A window minimized from maximized would be maximized again as it is restored below
+                    WINDOWPLACEMENT wp = GetPlacement();
+                    wp.Flags &= ~WPF_RESTORETOMAXIMIZED;
+                    wp.ShowCmd = SW_SHOWMINNOACTIVE;
+                    SetWindowPlacement(_hwnd, &wp);
+                }
+
                 GetVideoMode(monitor, out int width, out int height, out _);
                 SetWindowMonitor(monitor, 0, 0, width, height);
+
+                // A minimized window is shown, and HandleSize fits it to the monitor as it is restored.
+                if (iconic)
+                    ShowWindow(_hwnd, SW_RESTORE);
                 break;
         }
     }
 
-    /// <summary>GLFW's maximizeWindowManually, for maximizing a hidden window.</summary>
-    private void MaximizeWindowManually()
+    /// <summary>
+    /// Takes a fullscreen window straight to maximized. Going through the windowed rect and then ShowWindow would
+    /// make Windows play its maximize animation, growing the window from the windowed rect.
+    /// </summary>
+    private void LeaveFullscreenMaximized()
+    {
+        ReleaseMonitor();
+        _monitor = 0;
+
+        uint style = (uint)GetWindowLongW(_hwnd, GWL_STYLE);
+        style &= ~(WS_OVERLAPPEDWINDOW | WS_POPUP);
+        style |= GetWindowStyle();
+        SetWindowLongW(_hwnd, GWL_STYLE, (int)style);
+
+        // The rect it restores to: the one it had before it was maximized, or the windowed rect it had before
+        // fullscreen, in workspace coordinates.
+        RECT normal;
+        if (_maximizedBeforeFullscreen)
+        {
+            normal = _placementBeforeFullscreen.RcNormalPosition;
+            _maximizedBeforeFullscreen = false;
+        }
+        else
+        {
+            Int2 pos = _nonFullscreenPosition, size = _nonFullscreenSize;
+            normal = new RECT { Left = pos.X, Top = pos.Y, Right = pos.X + size.X, Bottom = pos.Y + size.Y };
+            AdjustForFrame(&normal);
+            Int2 offset = GetWorkspaceOffset(normal);
+            normal.Left -= offset.X;
+            normal.Top -= offset.Y;
+            normal.Right -= offset.X;
+            normal.Bottom -= offset.Y;
+        }
+
+        MaximizeWindowManually(leaveTopmost: true);
+
+        // Already maximized, so SW_SHOWNA keeps it so and only the restored rect changes
+        WINDOWPLACEMENT wp = GetPlacement();
+        wp.RcNormalPosition = normal;
+        wp.Flags &= ~WPF_RESTORETOMAXIMIZED;
+        wp.ShowCmd = SW_SHOWNA;
+        SetWindowPlacement(_hwnd, &wp);
+    }
+
+    /// <summary>The window's placement: its show state, and the rect it restores to in workspace coordinates.</summary>
+    private WINDOWPLACEMENT GetPlacement()
+    {
+        WINDOWPLACEMENT wp = default;
+        wp.Length = (uint)sizeof(WINDOWPLACEMENT);
+        GetWindowPlacement(_hwnd, &wp);
+        return wp;
+    }
+
+    /// <summary>
+    /// How far the workspace coordinates of <see cref="WINDOWPLACEMENT"/> are from screen coordinates, on the monitor
+    /// nearest the given rect: workspace coordinates start at the corner of the monitor's work area.
+    /// </summary>
+    private static Int2 GetWorkspaceOffset(RECT rect)
+    {
+        MONITORINFOEXW mi = GetMonitorInfo(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST));
+        return new Int2(mi.RcWork.Left - mi.RcMonitor.Left, mi.RcWork.Top - mi.RcMonitor.Top);
+    }
+
+    /// <summary>
+    /// GLFW's maximizeWindowManually, for maximizing a hidden window, or a fullscreen one without the animation.
+    /// With <paramref name="leaveTopmost"/>, the window also stops being topmost.
+    /// </summary>
+    private void MaximizeWindowManually(bool leaveTopmost = false)
     {
         MONITORINFOEXW mi = GetMonitorInfo(MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST));
         RECT rect = mi.RcWork;
@@ -769,8 +884,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             rect.Bottom = Math.Min(rect.Bottom, mi.RcWork.Bottom);
         }
 
-        SetWindowPos(_hwnd, HWND_TOP, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        SetWindowPos(_hwnd, leaveTopmost ? HWND_NOTOPMOST : HWND_TOP, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED | (leaveTopmost ? SWP_NOCOPYBITS : SWP_NOZORDER));
     }
 
     /// <summary>GLFW's _glfwSetWindowMonitorWin32: makes the window fullscreen on a monitor, or windowed at a rect.</summary>
@@ -827,21 +942,46 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         }
         else
         {
-            RECT rect = new() { Left = x, Top = y, Right = x + width, Bottom = y + height };
+            // The windowed style is rebuilt whether or not the window is decorated, as the border may have been
+            // changed while it was fullscreen. (GLFW only does this for a decorated window, so a window made
+            // undecorated while fullscreen came back without its system menu and minimize box.)
             uint style = (uint)GetWindowLongW(_hwnd, GWL_STYLE);
-            uint flags = SWP_NOACTIVATE | SWP_NOCOPYBITS;
+            style &= ~(WS_OVERLAPPEDWINDOW | WS_POPUP);
+            style |= GetWindowStyle();
+            SetWindowLongW(_hwnd, GWL_STYLE, (int)style);
+            uint flags = SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_FRAMECHANGED;
 
-            if (_decorated)
-            {
-                style &= ~WS_POPUP;
-                style |= GetWindowStyle();
-                SetWindowLongW(_hwnd, GWL_STYLE, (int)style);
-                flags |= SWP_FRAMECHANGED;
-            }
-
+            RECT rect = new() { Left = x, Top = y, Right = x + width, Bottom = y + height };
             AdjustForFrame(&rect);
-            SetWindowPos(_hwnd, HWND_NOTOPMOST, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, flags);
+
+            if (IsIconic(_hwnd))
+            {
+                // A minimized window restores to its placement's rect, not to where SetWindowPos would move it
+                SetWindowPos(_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE);
+                SetRestoredRect(rect);
+            }
+            else
+            {
+                SetWindowPos(_hwnd, HWND_NOTOPMOST, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, flags);
+            }
         }
+    }
+
+    /// <summary>Sets the window rect, in screen coordinates, that a minimized window restores to.</summary>
+    private void SetRestoredRect(RECT rect)
+    {
+        Int2 offset = GetWorkspaceOffset(rect);
+        WINDOWPLACEMENT wp = GetPlacement();
+        wp.RcNormalPosition = new RECT
+        {
+            Left = rect.Left - offset.X,
+            Top = rect.Top - offset.Y,
+            Right = rect.Right - offset.X,
+            Bottom = rect.Bottom - offset.Y,
+        };
+        wp.Flags &= ~WPF_RESTORETOMAXIMIZED;
+        wp.ShowCmd = SW_SHOWMINNOACTIVE;
+        SetWindowPlacement(_hwnd, &wp);
     }
 
     /// <summary>
@@ -940,14 +1080,17 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         return xdpi;
     }
 
-    /// <summary>GLFW's _glfwGetHMONITORContentScaleWin32.</summary>
+    /// <summary>
+    /// GLFW's _glfwGetHMONITORContentScaleWin32, except that it gives 1 rather than 0 when the DPI can not be read,
+    /// so callers can divide by it.
+    /// </summary>
     private static float GetMonitorContentScale(nint monitor)
     {
         uint xdpi, ydpi;
         if (OperatingSystem.IsWindowsVersionAtLeast(6, 3))
         {
-            if (GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &xdpi, &ydpi) != 0)
-                return 0f;
+            if (monitor == 0 || GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &xdpi, &ydpi) != 0)
+                return 1f;
         }
         else
         {

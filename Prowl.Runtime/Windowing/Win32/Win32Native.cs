@@ -140,7 +140,11 @@ internal static unsafe partial class Win32Native
     public const int SW_SHOWNA = 8;
     public const int SW_MINIMIZE = 6;
     public const int SW_SHOWMINIMIZED = 2;
+    public const int SW_SHOWMINNOACTIVE = 7;
     public const int SW_RESTORE = 9;
+
+    // WINDOWPLACEMENT flags
+    public const uint WPF_RESTORETOMAXIMIZED = 0x0002;
 
     // SetWindowPos
     public const uint SWP_NOSIZE = 0x0001;
@@ -584,6 +588,9 @@ internal static unsafe partial class Win32Native
 
     [LibraryImport("user32.dll")]
     public static partial nint MonitorFromPoint(POINT point, uint flags);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint MonitorFromRect(RECT* rect, uint flags);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
