@@ -230,7 +230,7 @@ public class PaperSurface : Component
         float scale = screen ? Maths.Max(ScreenScale, 0.01f) : 1f;
         _canvasSize = screen ? (Float2)ScreenPixels() / scale : new Float2(Maths.Max(Size.X, 1f), Maths.Max(Size.Y, 1f));
         paper.SetResolution(_canvasSize.X, _canvasSize.Y);
-        paper.BeginFrame(Time.DeltaTime, scale);
+        paper.BeginFrame(Time.UnscaledDeltaTime, scale);
         paper.Canvas.SetAntiAlias(screen);
         paper.Canvas.CurveDetail = screen ? 1f : _curveDetail;
         BuildContent(paper, _canvasSize);
