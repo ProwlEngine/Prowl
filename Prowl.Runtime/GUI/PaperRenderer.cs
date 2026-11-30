@@ -396,8 +396,17 @@ public sealed class PaperRenderer : ICanvasRenderer
             if (!hasGeometry) return;
 
             // Presented targets hold their bottom row first, a view's own colour its top row
+            // A view of another shape than the canvas shows all of it, centred, with the spare room left clear
+            Float2 origin = Float2.Zero, extent = new(view.Width, view.Height);
+            if (view.TopRowFirst && target.ColorTargets.Count > 0)
+            {
+                GTexture output = target.ColorTargets[0].Target;
+                float fit = MathF.Min(output.Width / (float)view.Width, output.Height / (float)view.Height);
+                extent = new Float2(output.Width / fit, output.Height / fit);
+                origin = (new Float2(view.Width, view.Height) - extent) * 0.5f;
+            }
             Float4x4 projection = view.TopRowFirst
-                ? Float4x4.CreateOrthoOffCenter(0, view.Width, view.Height, 0, -1, 1)
+                ? Float4x4.CreateOrthoOffCenter(origin.X, origin.X + extent.X, origin.Y + extent.Y, origin.Y, -1, 1)
                 : Float4x4.CreateOrthoOffCenter(0, view.Width, 0, view.Height, -1, 1);
             bool backdropDirty = true;
             float lastRadius = -1f;
@@ -434,7 +443,8 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat2("brushParams2", call.BrushParams2);
                 _properties.SetFloat4("textureTransform", call.TextureTransform);
                 _properties.SetFloat2("textureTranslation", call.TextureTranslation);
-                _properties.SetFloat2("viewportSize", new Float2(view.Width, view.Height));
+                _properties.SetFloat2("viewportSize", extent);
+                _properties.SetFloat2("viewportOrigin", origin);
                 _properties.SetFloat("backdropBlurAmount", call.Blur);
                 _properties.SetFloat("backdropMix", blurMix);
                 _properties.SetInt("linearOutput", view.Linear ? 1 : 0);

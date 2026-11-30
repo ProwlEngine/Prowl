@@ -68,6 +68,7 @@ Shader "Hidden/Paper/Canvas"
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
             uniform vec2 viewportSize;
+            uniform vec2 viewportOrigin;
             uniform float backdropBlurAmount;
             uniform float backdropMix;
             uniform int linearOutput;
@@ -141,7 +142,8 @@ Shader "Hidden/Paper/Canvas"
 
                 if (backdropBlurAmount > 0.0)
                 {
-                    vec2 uv = vec2(fragPos.x / viewportSize.x, topRowFirst != 0 ? fragPos.y / viewportSize.y : 1.0 - fragPos.y / viewportSize.y);
+                    vec2 local = (fragPos - viewportOrigin) / viewportSize;
+                    vec2 uv = vec2(local.x, topRowFirst != 0 ? local.y : 1.0 - local.y);
                     vec3 blurred = mix(texture(backdropSharpTexture, uv).rgb, texture(backdropTexture, uv).rgb, backdropMix);
                     // The backdrop already holds the target's own colour, so only the fill is converted
                     vec4 over = toOutput(fill);
