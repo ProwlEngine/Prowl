@@ -175,6 +175,9 @@ public class PaperSurface : Component
             _renderer = new SurfaceRenderer(this);
             _paper = new Paper(_renderer, Size.X, Size.Y, SharedText);
             _paper.SetPointerAbsent();
+            _paper.KeyboardNavigation = true;
+            _paper.AutoFocus = true;
+            _paper.OnCancel += Back;
             return _paper;
         }
     }
@@ -264,10 +267,10 @@ public class PaperSurface : Component
     {
         if (!EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) return;
         DesignScreen screen = document.Screens[0];
-        if (paper.IsPointerPressed(PaperMouseBtn.Left)) runtime.KeyboardFocus = false;
 
         _pass.Design = false;
         _pass.Animate = true;
+        _pass.PaperNavigation = true;
         _pass.Screen = screen;
         _pass.Runtime = runtime;
         _pass.Variables = runtime.Variables;
@@ -414,18 +417,27 @@ public class PaperSurface : Component
     public object? GetVariable(string name)
         => EnsureScreen(out DesignDocument? document, out UiRuntime? runtime) ? runtime.Variables.GetGlobal(document, name) : null;
 
-    /// <summary>Moves focus like a d-pad, (0, -1) for up, (1, 0) for right.</summary>
-    public void Navigate(Float2 direction)
-    {
-        if (!EnsureScreen(out _, out UiRuntime? runtime)) return;
-        runtime.KeyboardFocus = true;
-        if (FocusNavigation.Next(_pass, runtime.FocusedNode, direction) is { } next) runtime.PendingFocus = next;
-    }
+    /// <summary>Moves focus like a d-pad or Tab. Takes effect when the surface next builds.</summary>
+    public void Navigate(NavigationDirection direction) => Paper.Navigate(direction);
 
-    /// <summary>Activates the focused element, like a confirm button.</summary>
-    public void Submit()
+    /// <summary>Activates the focused element like a click, as a confirm button does. Takes effect when the surface next builds.</summary>
+    public void Submit() => Paper.Submit();
+
+    /// <summary>Backs out, as a cancel button does: leaves a text field, or goes back a screen. Takes effect when the surface next builds.</summary>
+    public void Cancel() => Paper.Cancel();
+
+    /// <summary>The screen surface of a scene keys and gamepads go to when none was clicked: the one drawn on top that takes input.</summary>
+    internal static PaperSurface? TopScreen(Scene scene)
     {
-        if (EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) runtime.Submit(document);
+        List<PaperSurface> sorted = Sorted();
+        for (int i = sorted.Count - 1; i >= 0; i--)
+        {
+            PaperSurface surface = sorted[i];
+            if (surface.IsValid() && surface.EnabledInHierarchy && surface.ReceivesInput && surface.Space == PaperSurfaceSpace.Screen
+                && ReferenceEquals(surface.GameObject.Scene, scene) && surface.Screen.IsValid())
+                return surface;
+        }
+        return null;
     }
 
     /// <summary>

@@ -191,6 +191,8 @@ public sealed class RenderPass
     public readonly Dictionary<string, Float2> ScrollContent = new();
     /// <summary>Layers that can take focus, in paint order, as drawn this frame.</summary>
     public readonly List<string> Focusables = new();
+    /// <summary>Focus moves through Paper's own navigation, for a Paper that only this design draws into.</summary>
+    public bool PaperNavigation;
     /// <summary>Nodes whose drawn transform should be captured into <see cref="Transforms"/>, for exact overlays.</summary>
     public readonly HashSet<string> TrackTransforms = new();
     /// <summary>Selected node ids, so layers hidden in game can still be shown faintly while being edited.</summary>
@@ -320,7 +322,17 @@ public sealed class DesignRenderer
         if (!pass.Design && node.Interactions.Count > 0)
             WireInteractions(b, node, pass);
 
-        if (!pass.Design)
+        if (!pass.Design && pass.PaperNavigation)
+        {
+            if (node.Kind != NodeKind.Input && (Get<bool>(P.Focusable) || node.Interactions.Any(i => i.Trigger == InteractionTrigger.Click)))
+            {
+                b.Navigable();
+                if (Get<bool>(P.DefaultFocus)) b.DefaultFocus();
+            }
+            if (_paper.IsElementFocusWithin(id) && (pass.Runtime.FocusedNode == null || node.Parent != null && pass.Runtime.FocusedNode == node.Parent.Id))
+                pass.Runtime.FocusedNode = node.Id;
+        }
+        else if (!pass.Design)
         {
             if (Get<bool>(P.Focusable) || node.Kind == NodeKind.Input || node.Interactions.Any(i => i.Trigger == InteractionTrigger.Click))
             {
@@ -396,6 +408,13 @@ public sealed class DesignRenderer
         else content.AnchorLeft(-offset.X).AnchorTop(-offset.Y).Width(UnitValue.Auto).Height(UnitValue.Auto);
         ApplyLayout(content, node);
         content.OnPostLayout((pass, id), static (s, h, r) => s.pass.ScrollContent[s.id] = r.Size);
+        if (pass.PaperNavigation)
+            frame.OnScrollIntoView(e =>
+            {
+                var current = pass.ScrollTargets.TryGetValue(id, out var at) ? at : default;
+                var next = current + e.Delta;
+                pass.ScrollTargets[id] = new Float2(Math.Clamp(next.X, 0, max.X), Math.Clamp(next.Y, 0, max.Y));
+            });
 
         if (!pass.Design)
         {
@@ -476,7 +495,8 @@ public sealed class DesignRenderer
         {
             UiState.Hovered => _paper.IsElementHovered(id),
             UiState.Pressed => _paper.IsElementActive(id),
-            UiState.Focused => _paper.IsElementFocusWithin(FocusElement(node, pass, id)) && (pass.Runtime?.KeyboardFocus != false || node.Kind == NodeKind.Input),
+            UiState.Focused => _paper.IsElementFocusWithin(FocusElement(node, pass, id))
+                && ((pass.PaperNavigation ? _paper.IsNavigationActive : pass.Runtime?.KeyboardFocus != false) || node.Kind == NodeKind.Input),
             _ => false,
         };
     }
@@ -824,6 +844,11 @@ public sealed class DesignRenderer
                         var paper = _paper;
                         var fieldHandle = field._handle;
                         b.OnPress(_ => paper.SetFocus(fieldHandle));
+                        if (pass.PaperNavigation)
+                        {
+                            field.Navigable();
+                            if (Get<bool>(P.DefaultFocus)) field.DefaultFocus();
+                        }
                     }
                 }
                 break;
