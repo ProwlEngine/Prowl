@@ -5,12 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.PaperUI;
-using Prowl.PaperUI.Events;
 using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Scribe;
@@ -125,6 +123,7 @@ public sealed partial class CodeEditor
             .PositionType(PositionType.SelfDirected)
             .Position(x - v.X, y - v.Y)
             .Width(w).Height(h)
+            .Cursor(PaperCursor.Default)
             .BackgroundColor(pal.Popup)
             .BorderColor(pal.PopupBorder).BorderWidth(1)
             .Rounded(6)
@@ -341,6 +340,7 @@ public sealed partial class CodeEditor
         public CodeCompletionItem? DescriptionFor;
         public double SelectedSince;
         public int LastSelected = -1;
+        public int LastScrolledSelected = -1;
     }
 
     private CompletionState? _completion;
@@ -476,6 +476,7 @@ public sealed partial class CodeEditor
                 if (ReferenceEquals(c.Filtered[i].Item, prevItem)) { c.Selected = i; break; }
         }
         c.Scroll = Math.Clamp(c.Scroll, 0, Math.Max(0, c.Filtered.Count - CompletionRows));
+        c.LastScrolledSelected = -1;
     }
 
     /// <summary>Scores how well <paramref name="pattern"/> matches <paramref name="word"/>, or -1 for no match. Prefix matches win, then camel hump and substring matches.</summary>
@@ -596,8 +597,14 @@ public sealed partial class CodeEditor
         float rowH = MathF.Round(PopupLineH * 1.08f);
         int rows = Math.Min(CompletionRows, c.Filtered.Count);
         c.Selected = Math.Clamp(c.Selected, 0, c.Filtered.Count - 1);
-        if (c.Selected < c.Scroll) c.Scroll = c.Selected;
-        if (c.Selected >= c.Scroll + rows) c.Scroll = c.Selected - rows + 1;
+
+        // Only keep the selection in view when it changed; otherwise mouse-wheel scrolling would be undone every frame.
+        if (c.LastScrolledSelected != c.Selected)
+        {
+            c.LastScrolledSelected = c.Selected;
+            if (c.Selected < c.Scroll) c.Scroll = c.Selected;
+            if (c.Selected >= c.Scroll + rows) c.Scroll = c.Selected - rows + 1;
+        }
 
         int labelChars = 16, detailChars = 0;
         int scan = Math.Min(c.Filtered.Count, 200);
@@ -1256,6 +1263,7 @@ public sealed partial class CodeEditor
         public List<ListItem> Items = [];
         public int Selected;
         public int Scroll;
+        public int LastScrolledSelected = -1;
         public Float2 Anchor;
     }
 
@@ -1313,8 +1321,10 @@ public sealed partial class CodeEditor
         float w = Math.Max(260, chars * cw + 40);
         float h = (rows + 1) * rowH + 6;
 
-        if (list.Selected >= 0)
+        // Only keep the selection in view when it changed; otherwise mouse-wheel scrolling would be undone every frame.
+        if (list.Selected >= 0 && list.LastScrolledSelected != list.Selected)
         {
+            list.LastScrolledSelected = list.Selected;
             if (list.Selected < list.Scroll) list.Scroll = list.Selected > 0 && list.Items[list.Selected - 1].Header ? list.Selected - 1 : list.Selected;
             if (list.Selected >= list.Scroll + rows) list.Scroll = list.Selected - rows + 1;
         }

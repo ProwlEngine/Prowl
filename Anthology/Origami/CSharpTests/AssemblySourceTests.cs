@@ -41,7 +41,7 @@ public class AssemblySourceTests
 
         Assert.NotNull(location.Path);
         Assert.EndsWith("CodeEditor.Popups.cs", location.Path);
-        Assert.Equal(1135, location.Line);
+        Assert.Equal(1142, location.Line);
     }
 
     [Fact]
