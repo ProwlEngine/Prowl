@@ -785,7 +785,6 @@ public sealed class DesignRenderer
                     .Wrap(Get<TextWrapMode>(P.TextWrap));
                 if (Get<bool>(P.Truncate)) b.TextTruncate();
                 if (Get<bool>(P.RichText)) b.RichText(_assets.Font(FontVariant(font, "Bold")), null, null, _assets.Font("JetBrainsMono"));
-                if (node.Id != pass.EditingText) TextEffects(b, text, font);
                 break;
 
             case NodeKind.Image:
@@ -831,48 +830,6 @@ public sealed class DesignRenderer
         }
     }
 
-    private static readonly Float2[] s_outlineDirections =
-    {
-        new(1, 0), new(-1, 0), new(0, 1), new(0, -1), new(0.7071f, 0.7071f), new(-0.7071f, 0.7071f), new(0.7071f, -0.7071f), new(-0.7071f, -0.7071f),
-    };
-
-    /// <summary>
-    /// Shadow and outline for text that has to read over busy game scenes. The layer keeps its own
-    /// text for sizing but draws it clear, and stacked copies covering its content box draw the
-    /// shadow, the outline, then the text on top.
-    /// </summary>
-    private void TextEffects(ElementBuilder b, string text, FontFile font)
-    {
-        var shadow = Get<Color>(P.TextShadowColor);
-        var outline = Get<Color>(P.TextOutlineColor);
-        float outlineWidth = Get<float>(P.TextOutlineWidth);
-        bool hasOutline = outline.A > 0 && outlineWidth > 0;
-        if (shadow.A <= 0 && !hasOutline) return;
-
-        var color = Get<Color>(P.TextColor);
-        b.TextColor(Color.Transparent);
-        int copy = 0;
-        using (b.Enter())
-        {
-            if (shadow.A > 0) TextCopy(copy++, text, font, shadow, new Float2(Get<float>(P.TextShadowX), Get<float>(P.TextShadowY)));
-            if (hasOutline)
-                foreach (var d in s_outlineDirections)
-                    TextCopy(copy++, text, font, outline, d * outlineWidth);
-            TextCopy(copy, text, font, color, default);
-        }
-    }
-
-    private void TextCopy(int index, string text, FontFile font, Color color, Float2 offset)
-    {
-        var c = _paper.Box("textCopy", index).PositionType(PositionType.SelfDirected)
-            .AnchorLeft(0).AnchorRight(0).AnchorTop(0).AnchorBottom(0)
-            .IsNotInteractable();
-        ApplyTextStyle(c);
-        c.TextColor(color).Text(text, font).Alignment(Get<TextAlignment>(P.TextAlign)).Wrap(Get<TextWrapMode>(P.TextWrap));
-        if (Get<bool>(P.Truncate)) c.TextTruncate();
-        if (offset.X != 0 || offset.Y != 0) c.Translate(offset.X, offset.Y);
-    }
-
     private string FontVariant(FontFile font, string suffix)
     {
         foreach (var kv in _assets.Fonts)
@@ -891,6 +848,11 @@ public sealed class DesignRenderer
         if (Has(P.LetterSpacing)) b.LetterSpacing(Get<float>(P.LetterSpacing));
         if (Has(P.WordSpacing)) b.WordSpacing(Get<float>(P.WordSpacing));
         if (Has(P.LineHeight)) b.LineHeight(Get<float>(P.LineHeight));
+        var outline = Get<Color>(P.TextOutlineColor);
+        float outlineWidth = Get<float>(P.TextOutlineWidth);
+        if (outline.A > 0 && outlineWidth > 0) b.TextOutline(outline, outlineWidth);
+        var shadow = Get<Color>(P.TextShadowColor);
+        if (shadow.A > 0) b.TextShadow(shadow, Get<float>(P.TextShadowX), Get<float>(P.TextShadowY));
     }
 
     private static void DrawMissingImage(Canvas canvas, Rect r)
