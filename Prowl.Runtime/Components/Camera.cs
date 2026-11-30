@@ -207,6 +207,11 @@ public class Camera : Component
 
     [SerializeField] private RenderTexture? target;
 
+    /// <summary>Where its last render drew, its own target or the host's fallback, null for the window. Previews leave it be.</summary>
+    public RenderTexture? LastTarget => _lastTarget;
+
+    [SerializeIgnore, NonSerialized, NotHeld] private RenderTexture? _lastTarget;
+
     // Moves whenever which camera is main could have changed, so each world finds it again only then.
     internal static int MainVersion => s_mainVersion;
 
@@ -248,6 +253,8 @@ public class Camera : Component
     [SerializeIgnore, NonSerialized, NotHeld] internal bool SkipsOcclusionCulling;
 
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _views = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _drawnViews = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private ulong _drawnFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private RenderView? _stereoView;
     [SerializeIgnore, NonSerialized, NotHeld] private ulong _viewsFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private int _viewsUsed;
@@ -402,6 +409,19 @@ public class Camera : Component
         else Graphics.CameraPipeline.Render(this, options);
     }
 
+    /// <summary>Whether a view of this frame, a preview's included, shows what this camera sees.</summary>
+    public bool DrewView(RenderView view) => _drawnFrame == Graphics.FrameIndex && _drawnViews.Contains(view);
+
+    private void NoteDrawn(RenderView view)
+    {
+        if (_drawnFrame != Graphics.FrameIndex)
+        {
+            _drawnFrame = Graphics.FrameIndex;
+            _drawnViews.Clear();
+        }
+        _drawnViews.Add(view);
+    }
+
     /// <summary>
     /// Tells the next frame the camera jumped, like a teleport or a scene switch, so motion and every effect's history
     /// start over instead of smearing the old view into the new one.
@@ -444,10 +464,12 @@ public class Camera : Component
             preview.Features = BuildFeatures(options.Features, _previewFeatures);
             preview.Keywords = options.Keywords;
             Graphics.AddView(preview);
+            NoteDrawn(preview);
             return;
         }
 
         RenderTexture? target = UpdateRenderData(options.FallbackTarget);
+        _lastTarget = target;
         RenderTexture? window = Graphics.WindowTarget;
         Graphite.Framebuffer? framebuffer = target.IsValid() ? target.Framebuffer : window.IsValid() ? window.Framebuffer : null;
 
@@ -459,6 +481,7 @@ public class Camera : Component
                 stereo.Features = BuildFeatures(options.Features);
                 stereo.Keywords = options.Keywords;
                 Graphics.AddView(stereo);
+                NoteDrawn(stereo);
             }
             if (framebuffer != null) XR.MirrorEyes(this, framebuffer);
             return;
@@ -475,6 +498,7 @@ public class Camera : Component
         if (gizmos)
             Debug.SubmitGizmos(GameObject.Scene, world);
         Graphics.AddView(view);
+        NoteDrawn(view);
     }
 
     /// <summary>

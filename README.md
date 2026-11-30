@@ -399,17 +399,17 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/ArtemkaKun">
-                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
-                    <br />
-                    <sub><b>Artem Yurchenko</b></sub>
-                </a>
-            </td>
-            <td align="center">
                 <a href="https://github.com/BayouBushBaby">
                     <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
                     <br />
                     <sub><b>BayouBushBaby</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/ArtemkaKun">
+                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
+                    <br />
+                    <sub><b>Artem Yurchenko</b></sub>
                 </a>
             </td>
 		</tr>

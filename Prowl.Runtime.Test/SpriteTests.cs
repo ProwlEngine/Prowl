@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Prowl.Runtime.Test;
 
-public sealed class SpriteTests
+public sealed class SpriteTests : RuntimeTestBase
 {
     private const int Size = 32;
 
@@ -25,6 +25,55 @@ public sealed class SpriteTests
                 alpha[y * Size + x] = d <= radius && d >= hole ? (byte)255 : (byte)0;
             }
         return alpha;
+    }
+
+    private static Sprite Quad()
+    {
+        var sprite = new Sprite { Rect = new SpriteRect(0, 0, 200, 100), PixelsPerUnit = 100, Pivot = new Float2(0, 0) };
+        sprite.BuildQuadGeometry(200, 100);
+        return sprite;
+    }
+
+    [Fact]
+    public void Renderers_DrawingOneSprite_ShareItsMesh_WhateverTheirFlip()
+    {
+        Sprite sprite = Quad();
+        var a = CreateGameObject().AddComponent<SpriteRenderer>();
+        var b = CreateGameObject().AddComponent<SpriteRenderer>();
+        a.Sprite = sprite;
+        b.Sprite = sprite;
+        b.FlipX = true;
+
+        Assert.Same(a.DrawnMesh(), b.DrawnMesh());
+        Assert.Same(sprite.Mesh, a.DrawnMesh());
+    }
+
+    [Fact]
+    public void SpriteMesh_FollowsNewGeometry_InTheSameMesh()
+    {
+        Sprite sprite = Quad();
+        Mesh mesh = sprite.Mesh!;
+
+        sprite.Pivot = new Float2(0.5f, 0.5f);
+        sprite.BuildQuadGeometry(200, 100);
+
+        Assert.Same(mesh, sprite.Mesh);
+        Assert.Equal(new Float3(-1, -0.5f, 0), mesh.Vertices[0]);
+    }
+
+    [Fact]
+    public void Flip_MirrorsTheDrawMatrix_AboutThePivot()
+    {
+        var renderer = CreateGameObject().AddComponent<SpriteRenderer>();
+        renderer.Transform.Position = new Float3(3, 4, 0);
+        renderer.FlipX = true;
+
+        Float4x4 draw = renderer.DrawMatrix();
+
+        Assert.Equal(new Float3(1, 4, 0), Float4x4.TransformPoint(new Float3(2, 0, 0), draw));
+        renderer.FlipX = false;
+        renderer.FlipY = true;
+        Assert.Equal(new Float3(3, 3, 0), Float4x4.TransformPoint(new Float3(0, 1, 0), renderer.DrawMatrix()));
     }
 
     private static bool Covered(SpriteMeshTracer.TracedMesh mesh, Float2 p)

@@ -18,8 +18,9 @@ internal sealed class TransientDraws : RenderProvider
         public Material Material;
         public DrawItem Item;
         public PrimitiveTopology Topology;
+        public ViewKinds Views;
         public int FirstWord, Vertices, FirstIndex, Indices;
-        public bool Colors;
+        public bool Colors, UV0, UV1;
         public AABB Bounds;
         public MeshPlacement? Placement;
         public int FirstInstance, Instances;
@@ -29,6 +30,7 @@ internal sealed class TransientDraws : RenderProvider
     }
 
     private const uint PositionStream = 1u << (int)VertexSemantic.Position, ColorStream = 1u << (int)VertexSemantic.Color;
+    private const uint UV0Stream = 1u << (int)VertexSemantic.UV0, UV1Stream = 1u << (int)VertexSemantic.UV1;
 
     private List<Draw> _host = [], _render = [];
     private List<uint> _hostWords = [], _renderWords = [];
@@ -46,8 +48,19 @@ internal sealed class TransientDraws : RenderProvider
         {
             Mesh = draw.Mesh,
             Material = draw.Material,
-            Item = new DrawItem { Transform = draw.Transform, LayerMask = draw.LayerMask, Flags = draw.Flags },
+            Item = new DrawItem
+            {
+                Transform = draw.Transform,
+                LayerMask = draw.LayerMask,
+                Flags = draw.Flags,
+                Custom0 = draw.Custom0,
+                Custom1 = draw.Custom1,
+                ObjectId = draw.ObjectId,
+                SortDepth = draw.SortDepth,
+                Sort = draw.Sort,
+            },
             Topology = draw.Topology,
+            Views = draw.Views,
         };
         if (!instances.IsEmpty)
         {
@@ -68,6 +81,10 @@ internal sealed class TransientDraws : RenderProvider
                 throw new ArgumentException("A transient draw needs a mesh or positions.", nameof(draw));
             if (!draw.Colors.IsEmpty && draw.Colors.Length != positions.Length)
                 throw new ArgumentException($"A transient draw has {positions.Length} positions and {draw.Colors.Length} colours.", nameof(draw));
+            if (!draw.UV0.IsEmpty && draw.UV0.Length != positions.Length)
+                throw new ArgumentException($"A transient draw has {positions.Length} positions and {draw.UV0.Length} UV0s.", nameof(draw));
+            if (!draw.UV1.IsEmpty && draw.UV1.Length != positions.Length)
+                throw new ArgumentException($"A transient draw has {positions.Length} positions and {draw.UV1.Length} UV1s.", nameof(draw));
             ReadOnlySpan<uint> indices = draw.Indices.Span;
             foreach (uint index in indices)
             {
@@ -82,9 +99,15 @@ internal sealed class TransientDraws : RenderProvider
             entry.FirstWord = _hostWords.Count;
             entry.Vertices = positions.Length;
             entry.Colors = !draw.Colors.IsEmpty;
+            entry.UV0 = !draw.UV0.IsEmpty;
+            entry.UV1 = !draw.UV1.IsEmpty;
             _hostWords.AddRange(MemoryMarshal.Cast<Float3, uint>(positions));
             if (entry.Colors)
                 _hostWords.AddRange(draw.Colors.Span);
+            if (entry.UV0)
+                _hostWords.AddRange(MemoryMarshal.Cast<Float2, uint>(draw.UV0.Span));
+            if (entry.UV1)
+                _hostWords.AddRange(MemoryMarshal.Cast<Float2, uint>(draw.UV1.Span));
 
             entry.FirstIndex = _hostIndices.Count;
             entry.Indices = indices.IsEmpty ? positions.Length : indices.Length;
@@ -133,11 +156,25 @@ internal sealed class TransientDraws : RenderProvider
             uint vertices = (uint)draw.Vertices, count = (uint)draw.Indices;
             ReadOnlySpan<uint> positions = words.Slice(draw.FirstWord, draw.Vertices * 3);
             ReadOnlySpan<uint> drawIndices = indices.Slice(draw.FirstIndex, draw.Indices);
-            MeshPlacement placement = pool.PlaceTransient(draw.Colors ? PositionStream | ColorStream : PositionStream, vertices, count, Chunks(positions, drawIndices, draw.Topology), [new SubMesh { IndexStart = 0, IndexCount = count, Topology = draw.Topology }], draw.Bounds);
+            uint streams = PositionStream | (draw.Colors ? ColorStream : 0) | (draw.UV0 ? UV0Stream : 0) | (draw.UV1 ? UV1Stream : 0);
+            MeshPlacement placement = pool.PlaceTransient(streams, vertices, count, Chunks(positions, drawIndices, draw.Topology), [new SubMesh { IndexStart = 0, IndexCount = count, Topology = draw.Topology }], draw.Bounds);
             DeviceBuffer page = pool.Pages[placement.Page].Vertices;
             uploader.Write(page, placement.StreamOffsets[(int)VertexSemantic.Position], positions);
+
+            // The optional streams follow the positions in the order they were added
+            int word = draw.FirstWord + draw.Vertices * 3;
             if (draw.Colors)
-                uploader.Write(page, placement.StreamOffsets[(int)VertexSemantic.Color], words.Slice(draw.FirstWord + draw.Vertices * 3, draw.Vertices));
+            {
+                uploader.Write(page, placement.StreamOffsets[(int)VertexSemantic.Color], words.Slice(word, draw.Vertices));
+                word += draw.Vertices;
+            }
+            if (draw.UV0)
+            {
+                uploader.Write(page, placement.StreamOffsets[(int)VertexSemantic.UV0], words.Slice(word, draw.Vertices * 2));
+                word += draw.Vertices * 2;
+            }
+            if (draw.UV1)
+                uploader.Write(page, placement.StreamOffsets[(int)VertexSemantic.UV1], words.Slice(word, draw.Vertices * 2));
             uploader.Write(pool.Pages[placement.Page].Indices, placement.IndexBase, drawIndices);
             draw.Placement = placement;
             _placed.Add(placement);
@@ -174,9 +211,12 @@ internal sealed class TransientDraws : RenderProvider
     public override void Cull(in ProviderView view, DrawItemSink sink)
     {
         Span<Draw> draws = CollectionsMarshal.AsSpan(_render);
+        ViewKinds kind = (ViewKinds)(1 << (int)view.View.Kind);
         for (int d = 0; d < draws.Length; d++)
         {
             ref Draw draw = ref draws[d];
+            if ((draw.Views & kind) == 0)
+                continue;
             MeshPlacement? placement = draw.Mesh != null ? draw.Mesh.Placement : draw.Placement;
             if (placement == null || (draw.Mesh?.IsDisposed ?? false))
                 continue;

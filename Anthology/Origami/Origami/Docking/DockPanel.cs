@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Text.Json.Nodes;
 
 using Prowl.PaperUI;
@@ -46,4 +47,10 @@ public abstract class DockPanel
     /// subscriptions, etc.) the panel would otherwise hold onto for the rest of the process.
     /// </summary>
     public virtual void OnClosed() { }
+
+    /// <summary>
+    /// Asked when the user clicks the tab's close button. Return false to keep the panel open, for example to ask about
+    /// unsaved changes first, then call <paramref name="close"/> to finish closing once the answer is in.
+    /// </summary>
+    public virtual bool OnCloseRequested(Action close) => true;
 }

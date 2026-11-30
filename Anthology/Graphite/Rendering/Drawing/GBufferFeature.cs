@@ -179,6 +179,9 @@ public sealed class GBufferFeature : RenderFeature
 /// </summary>
 public struct GBufferRead
 {
+    /// <summary>The index of the baked light among a GBuffer texture's own targets.</summary>
+    public const int OwnBaked = 3;
+
     /// <summary>The indices of a GBuffer texture's own normal and motion targets, where it has them.</summary>
     public const int OwnNormal = 5, OwnMotion = 6;
 

@@ -97,7 +97,51 @@ public sealed class Sprite : Asset
     /// </summary>
     public Float2[][]? PhysicsShape;
 
+    [NonSerialized, NotHeld, SerializeIgnore, NotContent] private Mesh? _mesh;
+    [NonSerialized, NotHeld, SerializeIgnore, NotContent] private object? _meshVertices, _meshUV, _meshIndices;
+
     public Sprite() : base("Sprite") { }
+
+    /// <summary>
+    /// The geometry as one mesh shared by every renderer drawing the sprite, null without a triangle. The same mesh
+    /// is rebuilt in place when <see cref="Vertices"/>, <see cref="UV"/> or <see cref="Indices"/> are replaced.
+    /// </summary>
+    public Mesh? Mesh
+    {
+        get
+        {
+            EnsureLoaded();
+            Float2[] vertices = Vertices, uv = UV;
+            ushort[] indices = Indices;
+            if (vertices.Length < 3 || indices.Length < 3 || uv.Length != vertices.Length)
+                return null;
+            if (_mesh.IsValid() && ReferenceEquals(_meshVertices, vertices) && ReferenceEquals(_meshUV, uv) && ReferenceEquals(_meshIndices, indices))
+                return _mesh;
+
+            Float3[] positions = new Float3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+                positions[i] = new Float3(vertices[i].X, vertices[i].Y, 0f);
+            uint[] triangles = new uint[indices.Length];
+            for (int i = 0; i < indices.Length; i++)
+                triangles[i] = indices[i];
+
+            if (_mesh.IsNotValid()) _mesh = new Mesh { Name = Name };
+            _mesh.Vertices = positions;
+            _mesh.UV = uv;
+            _mesh.Indices = triangles;
+            _mesh.RecalculateBounds();
+            _mesh.Upload();
+            (_meshVertices, _meshUV, _meshIndices) = (vertices, uv, indices);
+            return _mesh;
+        }
+    }
+
+    protected override void OnUnload()
+    {
+        if (!IsDisposed) return;
+        if (_mesh.IsValid()) _mesh.Dispose();
+        _mesh = null;
+    }
 
     /// <summary>True if any border edge is non-zero (i.e. the sprite can be 9-sliced).</summary>
     public bool HasBorder { get { EnsureLoaded(); return Border.X > 0 || Border.Y > 0 || Border.Z > 0 || Border.W > 0; } }

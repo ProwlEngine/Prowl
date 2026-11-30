@@ -559,6 +559,8 @@
   "pref.rendering": "渲染",
   "pref.override_stops": "覆盖所有色标",
   "pref.shortcuts": "快捷键",
+  "pref.shortcuts_changed": "已更改 {count} 个",
+  "pref.shortcuts_none": "没有匹配的快捷键",
   "pref.reset_all": "全部重置为默认",
   "pref.reset_section": "重置此部分",
   "pref.search_all": "搜索所有偏好设置...",

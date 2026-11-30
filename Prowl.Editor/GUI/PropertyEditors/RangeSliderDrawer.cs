@@ -60,8 +60,8 @@ public sealed class RangeSliderDrawer : OrigamiUI.FieldDrawer
                 v => onChange(v), range.Min, range.Max)
                 .Format("F2").Show();
         else
-            OrigamiUI.Origami.Slider(paper, $"{id}_sl", (float)(int)(value ?? 0),
-                v => onChange((int)MathF.Round(v)), range.Min, range.Max)
-                .Format("F0").Step(1f).Show();
+            OrigamiUI.Origami.IntSlider(paper, $"{id}_sl", (int)(value ?? 0),
+                v => onChange(v), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max))
+                .Format("F0").Step(1).Show();
     }
 }

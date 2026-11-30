@@ -89,17 +89,19 @@ public partial class Canvas
         int tlS = SegCount(tlRadii), trS = SegCount(trRadii), brS = SegCount(brRadii), blS = SegCount(blRadii);
         int columns = (tlRadii > 0 ? tlS + 1 : 1) + (trRadii > 0 ? trS + 1 : 1)
                     + (brRadii > 0 ? brS + 1 : 1) + (blRadii > 0 ? blS + 1 : 1);
-        _vertices.Reserve(columns * 4);  // 4 verts per column
-        _indices.Reserve(columns * 18);  // 6 triangles (18 indices) per segment
+        bool fringe = hp > 0f;
+        _vertices.Reserve(columns * (fringe ? 4 : 2));
+        _indices.Reserve(columns * (fringe ? 18 : 6));
 
-        // Appends one outline vertex's 4-vertex column (screen-space positions), in radial order
-        // outer->inner: outer fringe (coverage 0), outer core (1), inner core (1), inner fringe (0).
+        // Appends one outline vertex's column (screen-space positions), in radial order outer->inner:
+        // outer fringe (coverage 0), outer core (1), inner core (1), inner fringe (0). Without anti
+        // aliasing only the two core vertices are written.
         void Column(Float2 of, Float2 oc, Float2 ic, Float2 inf)
         {
-            _vertices.Add(new Vertex(of, edge, pm));
+            if (fringe) _vertices.Add(new Vertex(of, edge, pm));
             _vertices.Add(new Vertex(oc, solid, pm));
             _vertices.Add(new Vertex(ic, solid, pm));
-            _vertices.Add(new Vertex(inf, edge, pm));
+            if (fringe) _vertices.Add(new Vertex(inf, edge, pm));
             ring++;
         }
 
@@ -146,7 +148,7 @@ public partial class Canvas
         EmitCorner(x + width - brRadii, y + height - brRadii, brRadii, 0, brS, x + width, y + height, 1, 1);
         EmitCorner(x + blRadii, y + height - blRadii, blRadii, Maths.PI * 0.5f, blS, x, y + height, -1, 1);
 
-        EmitBand(b, ring);
+        EmitBand(b, ring, fringe);
     }
 
     /// <summary>
@@ -182,29 +184,45 @@ public partial class Canvas
         Float2 edge = new Float2(0f, 0f);
         Color32 pm = PremultiplyColor(color); // premultiply once; append raw (see RoundedRectBorder)
         uint b = (uint)_vertices.Count;
-        _vertices.Reserve(segments * 4);  // 4 verts per column
-        _indices.Reserve(segments * 18);  // 6 triangles (18 indices) per segment
+        bool fringe = hp > 0f;
+        _vertices.Reserve(segments * (fringe ? 4 : 2));
+        _indices.Reserve(segments * (fringe ? 18 : 6));
 
         double da = Math.PI * 2 / segments, ca = Math.Cos(da), sa = Math.Sin(da);
         double dx = 1, dy = 0;
         for (int i = 0; i < segments; i++)
         {
             Float2 radial = ex * (float)dx + ey * (float)dy; // once per step, shared by 4 verts
-            _vertices.Add(new Vertex(c + radial * rOF, edge, pm));
+            if (fringe) _vertices.Add(new Vertex(c + radial * rOF, edge, pm));
             _vertices.Add(new Vertex(c + radial * rOC, solid, pm));
             _vertices.Add(new Vertex(c + radial * rIC, solid, pm));
-            _vertices.Add(new Vertex(c + radial * rIF, edge, pm));
+            if (fringe) _vertices.Add(new Vertex(c + radial * rIF, edge, pm));
             double ndx = dx * ca - dy * sa, ndy = dx * sa + dy * ca;
             dx = ndx; dy = ndy;
         }
 
-        EmitBand(b, segments);
+        EmitBand(b, segments, fringe);
     }
 
-    // Stitches a closed ring of 4-vertex columns (outer fringe, outer core, inner core, inner fringe)
-    // into three bands: outer fringe, solid, inner fringe. Column k lives at b + k*4.
-    private void EmitBand(uint b, int ring)
+    // Stitches a closed ring of columns into bands. With a fringe each column is 4 vertices (outer
+    // fringe, outer core, inner core, inner fringe) making three bands, column k at b + k*4. Without,
+    // each column is the 2 core vertices making the solid band alone, column k at b + k*2.
+    private void EmitBand(uint b, int ring, bool fringe)
     {
+        if (!fringe)
+        {
+            for (int k = 0; k < ring; k++)
+            {
+                int n = (k + 1) % ring;
+                uint oc0 = b + (uint)(k * 2), ic0 = oc0 + 1;
+                uint oc1 = b + (uint)(n * 2), ic1 = oc1 + 1;
+                _indices.Add(oc0); _indices.Add(ic0); _indices.Add(ic1);
+                _indices.Add(oc0); _indices.Add(ic1); _indices.Add(oc1);
+            }
+            AddTriangleCount(ring * 2);
+            return;
+        }
+
         for (int k = 0; k < ring; k++)
         {
             int n = (k + 1) % ring;

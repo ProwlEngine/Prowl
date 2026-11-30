@@ -44,6 +44,10 @@ uniform vec4 textureTransform;
 uniform vec2 textureTranslation;
 uniform vec2 atlasTexelSize;
 uniform float sdfPxRange;
+uniform vec4 textOutlineColor;
+uniform vec4 textShadowColor;
+uniform vec4 textEffect;
+uniform float textEffectReach;
 uniform vec2 viewportSize;
 uniform float backdropBlurAmount;
 uniform int backdropFlipY;
@@ -138,10 +142,174 @@ float calculateBrushFactor_0(vec2 fragPos_0)
     return 0.0;
 }
 
-float sdfScreenPxRange_0(vec2 uv_0)
+float edgeDistance_0(vec2 uv_0, float pixelsPerUnit_0)
+{
+    float sd_0 = (textureLod((fontTexture), (uv_0), (0.0))).x;
+
+    float _S3;
+    if(sd_0 > 0.00400000018998981)
+    {
+
+        _S3 = (0.5 - sd_0) * pixelsPerUnit_0;
+
+    }
+    else
+    {
+
+        _S3 = 1.0e+05;
+
+    }
+
+    return _S3;
+}
+
+float glyphDistance_0(vec2 uv_1, vec2 uvX_0, vec2 uvY_0, float pixelsPerTexel_0, float radius_1)
+{
+    float pixelsPerUnit_1 = sdfPxRange * pixelsPerTexel_0;
+    float best_0 = edgeDistance_0(uv_1, pixelsPerUnit_1);
+
+    bool _S4;
+    if(best_0 <= 0.0)
+    {
+
+        _S4 = true;
+
+    }
+    else
+    {
+
+        _S4 = radius_1 <= 0.0;
+
+    }
+
+    if(_S4)
+    {
+
+        return best_0;
+    }
+    float spacing_0 = 0.60000002384185791 * sdfPxRange * pixelsPerTexel_0;
+    int _S5 = int(clamp(ceil(radius_1 / spacing_0), 1.0, 6.0));
+
+    float best_1 = best_0;
+
+    int i_0 = 1;
+    for(;;)
+    {
+
+        if(i_0 <= _S5)
+        {
+        }
+        else
+        {
+
+            break;
+        }
+        float r_0 = radius_1 * float(i_0) / float(_S5);
+        if(best_1 <= (r_0 - 0.5 * pixelsPerUnit_1))
+        {
+
+            break;
+        }
+
+        int count_0 = int(clamp(ceil(6.28318548202514648 * r_0 / spacing_0), 6.0, 24.0));
+        float _S6 = 6.28318548202514648 / float(count_0);
+
+        int j_0 = 0;
+        for(;;)
+        {
+
+            if(j_0 < count_0)
+            {
+            }
+            else
+            {
+
+                break;
+            }
+            float a_0 = (float(j_0) + 0.5 * float(i_0 & 1)) * _S6;
+            vec2 offset_0 = vec2(cos(a_0), sin(a_0)) * r_0;
+            float _S7 = min(best_1, edgeDistance_0(uv_1 + uvX_0 * offset_0.x + uvY_0 * offset_0.y, pixelsPerUnit_1) + r_0);
+
+            int _S8 = j_0 + 1;
+
+            best_1 = _S7;
+
+            j_0 = _S8;
+
+        }
+
+        i_0 = i_0 + 1;
+
+    }
+
+    return best_1;
+}
+
+vec4 textEffectLayer_0(vec2 uv_2, vec2 pos_0, float layer_0, float alpha_0)
+{
+    vec2 jx_0 = dFdx(uv_2);
+
+    vec2 jy_0 = dFdy(uv_2);
+    vec2 px_0 = dFdx(pos_0);
+
+    vec2 py_0 = dFdy(pos_0);
+    float _S9 = px_0.x;
+
+    float _S10 = py_0.y;
+
+    float _S11 = py_0.x;
+
+    float _S12 = px_0.y;
+
+    float det_0 = _S9 * _S10 - _S11 * _S12;
+    if((abs(det_0)) < 9.999999960041972e-13)
+    {
+
+        return vec4(0.0);
+    }
+
+    vec2 uvX_1 = (jx_0 * _S10 - jy_0 * _S12) / det_0;
+    vec2 uvY_1 = (jy_0 * _S9 - jx_0 * _S11) / det_0;
+
+    float pixelsPerTexel_1 = 1.0 / max(max(length(uvX_1 / atlasTexelSize), length(uvY_1 / atlasTexelSize)), 9.99999997475242708e-07);
+    float _S13 = max(max(length(px_0), length(py_0)), 0.00009999999747379);
+    float maxReach_0 = textEffectReach * pixelsPerTexel_1;
+    float _S14 = min(textEffect.x, maxReach_0);
+
+    if(layer_0 < 1.5)
+    {
+
+        return textOutlineColor * (alpha_0 * clamp((_S14 - glyphDistance_0(uv_2, uvX_1, uvY_1, pixelsPerTexel_1, min(_S14 + _S13, maxReach_0))) / _S13 + 0.5, 0.0, 1.0));
+    }
+
+    float _S15 = max(textEffect.y, _S13 * 0.5);
+    float _S16 = _S14 + _S15;
+
+    float _S17 = min(_S16, maxReach_0);
+    vec2 offset_1 = textEffect.zw;
+    float offsetLength_0 = length(offset_1);
+
+    vec2 offset_2;
+    if(offsetLength_0 > 0.0)
+    {
+
+        offset_2 = offset_1 * min(1.0, max(maxReach_0 - _S17, 0.0) / offsetLength_0);
+
+    }
+    else
+    {
+
+        offset_2 = offset_1;
+
+    }
+
+    return textShadowColor * (alpha_0 * (1.0 - smoothstep(_S14 - _S15, _S16, glyphDistance_0(uv_2 - uvX_1 * offset_2.x - uvY_1 * offset_2.y, uvX_1, uvY_1, pixelsPerTexel_1, _S17))));
+}
+
+float sdfScreenPxRange_0(vec2 uv_3)
 {
 
-    vec2 range_0 = vec2(sdfPxRange) * atlasTexelSize * (vec2(1.0) / (fwidth((uv_0))));
+    vec2 range_0 = vec2(sdfPxRange) * atlasTexelSize * (vec2(1.0) / (fwidth((uv_3))));
     return max(min(range_0.x, range_0.y), 1.0);
 }
 
@@ -172,9 +340,17 @@ void main()
 
     if((vary_fragTexCoord.x) >= 2.0)
     {
-        vec2 uv_1 = vary_fragTexCoord - vec2(2.0);
+        float layer_1 = floor((vary_fragTexCoord.x - 1.0) / 4.0);
+        vec2 uv_4 = vary_fragTexCoord - vec2(2.0 + 4.0 * layer_1);
+        if(layer_1 > 0.5)
+        {
 
-        gl_FragColor = color_0 * clamp(sdfScreenPxRange_0(uv_1) * ((texture2D((fontTexture), (uv_1))).x - 0.5) + 0.5, 0.0, 1.0) * mask_0;
+            gl_FragColor = textEffectLayer_0(uv_4, vary_fragPos, layer_1, vary_fragColor.w) * mask_0;
+
+            return;
+        }
+
+        gl_FragColor = color_0 * clamp(sdfScreenPxRange_0(uv_4) * ((texture2D((fontTexture), (uv_4))).x - 0.5) + 0.5, 0.0, 1.0) * mask_0;
 
         return;
     }
@@ -185,15 +361,15 @@ void main()
 
     if((backdropBlurAmount) > 0.0)
     {
-        vec2 uv_2 = vary_fragPos / viewportSize;
+        vec2 uv_5 = vary_fragPos / viewportSize;
         if((backdropFlipY) == 1)
         {
 
-            uv_2[1] = 1.0 - uv_2.y;
+            uv_5[1] = 1.0 - uv_5.y;
 
         }
 
-        gl_FragColor = vec4((texture2D((backdropTexture), (uv_2))).xyz * (1.0 - fill_0.w) + fill_0.xyz, 1.0) * edgeAlpha_0 * mask_0;
+        gl_FragColor = vec4((texture2D((backdropTexture), (uv_5))).xyz * (1.0 - fill_0.w) + fill_0.xyz, 1.0) * edgeAlpha_0 * mask_0;
 
         return;
     }

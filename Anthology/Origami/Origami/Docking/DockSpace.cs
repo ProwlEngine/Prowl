@@ -59,6 +59,28 @@ public class DockSpace
 
     public DockSpace(DockNode root) { Root = root; }
 
+    /// <summary>Removes a panel's tab wherever it is docked or floating, and tells the panel it closed. False when it is not here.</summary>
+    public bool Close(DockPanel panel)
+    {
+        if (RemoveFrom(Root, panel)) return true;
+        foreach (FloatingWindow window in FloatingWindows)
+            if (RemoveFrom(window.Node, panel)) return true;
+        return false;
+    }
+
+    private static bool RemoveFrom(DockNode? node, DockPanel panel)
+    {
+        if (node == null) return false;
+        int index = node.Tabs?.IndexOf(panel) ?? -1;
+        if (index >= 0)
+        {
+            node.RemoveTab(index);
+            panel.OnClosed();
+            return true;
+        }
+        return RemoveFrom(node.ChildA, panel) || RemoveFrom(node.ChildB, panel);
+    }
+
     /// <summary>Find the screen rect of the leaf that hosts a panel of the given type (searches tabs,
     /// so the panel need not be the active tab). Returns false if no such panel is currently docked.
     /// Rects come from the last <see cref="Draw"/>, so call after the dock space has been drawn.</summary>
@@ -458,7 +480,13 @@ public class DockSpace
                         .Rounded(closeSz / 2)
                         .Hovered.BackgroundColor(OrigamiTheme.WithAlpha(theme.Primary.C500, 60)).End()
                         // Per-event stop so closing a tab doesn't select/drag it, while the wheel bubbles.
-                        .OnClick((node, ci, fw), (cap, e) => { e.StopPropagation(); cap.node.RemoveTab(cap.ci)?.OnClosed(); })
+                        .OnClick((node, ci, fw), (cap, e) =>
+                        {
+                            e.StopPropagation();
+                            if (cap.ci < 0 || cap.ci >= cap.node.Tabs!.Count) return;
+                            DockPanel closing = cap.node.Tabs[cap.ci];
+                            if (closing.OnCloseRequested(() => Close(closing))) Close(closing);
+                        })
                         .Cursor(PaperCursor.Pointer)
                         .OnPostLayout((h2, r2) => paper.Draw(ref h2, (canvas, rr) =>
                         {

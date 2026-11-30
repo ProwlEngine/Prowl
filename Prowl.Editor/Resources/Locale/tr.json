@@ -559,6 +559,8 @@
   "pref.rendering": "Isleme",
   "pref.override_stops": "Tum duraklari gecersiz kil",
   "pref.shortcuts": "Kisayollar",
+  "pref.shortcuts_changed": "{count} degistirildi",
+  "pref.shortcuts_none": "Eslesen kisayol yok",
   "pref.reset_all": "Tumunu varsayilana sifirla",
   "pref.reset_section": "Bolumu sifirla",
   "pref.search_all": "Tum tercihlerde ara...",

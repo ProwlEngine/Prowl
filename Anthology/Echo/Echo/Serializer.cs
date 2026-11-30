@@ -40,6 +40,7 @@ public static class Serializer
             new DateTimeOffsetFormat(),
             new TimeSpanFormat(),
             new GuidFormat(),
+            new DrawingColorFormat(),
             new Formatters.UriFormat(),
             new VersionFormat(),
             new EnumFormat(),

@@ -289,6 +289,18 @@ public abstract class StyleSetterBase<T> : IStyleSetter<T> where T : StyleSetter
     /// Normal is fine for typical UI text. Defaults to <see cref="FontQuality.Normal"/>.</summary>
     public T TextQuality(FontQuality quality) => SetStyleProperty(GuiProp.TextQuality, quality);
 
+    /// <summary>Draws an outline <paramref name="width"/> logical pixels wide around all of this element's text, text fields included.</summary>
+    public T TextOutline(Color color, float width) => SetStyleProperty(GuiProp.TextOutline, new TextOutline(color, width));
+
+    /// <summary>Draws an outline around all of this element's text, text fields included.</summary>
+    public T TextOutline(TextOutline outline) => SetStyleProperty(GuiProp.TextOutline, outline);
+
+    /// <summary>Draws a shadow of this element's text, and its outline, offset by (<paramref name="offsetX"/>, <paramref name="offsetY"/>) and softened over <paramref name="blur"/> logical pixels.</summary>
+    public T TextShadow(Color color, float offsetX, float offsetY, float blur = 0f) => SetStyleProperty(GuiProp.TextShadow, new TextShadow(color, offsetX, offsetY, blur));
+
+    /// <summary>Draws a shadow of this element's text and its outline.</summary>
+    public T TextShadow(TextShadow shadow) => SetStyleProperty(GuiProp.TextShadow, shadow);
+
     #endregion
 
     #region Transform Properties
@@ -578,6 +590,9 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Style properties applied when the element has focus.</summary>
     public StateDrivenStyle Focused => StateDrivenStyle.Get(this, _paper.IsElementFocused(_handle.Data.ID));
 
+    /// <summary>Style properties applied when the element has focus while navigation is active, for focus rings that only keyboard and gamepad users see.</summary>
+    public StateDrivenStyle FocusVisible => StateDrivenStyle.Get(this, _paper.IsElementFocusVisible(_handle.Data.ID));
+
     // <summary>Style properties applied when the _Parent_ element has focus - but we want to apply to this element even though it's not interactable
     public StateDrivenStyle ParentFocused => StateDrivenStyle.Get(this, _paper.IsParentFocused);
 
@@ -710,6 +725,38 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     public ElementBuilder TabIndex(int index)
     {
         _handle.Data.TabIndex = index;
+        return this;
+    }
+
+    /// <summary>
+    /// Lets keyboard and gamepad navigation move focus to this element: arrow keys or
+    /// <see cref="Paper.Navigate"/> pick it spatially and Tab visits it in tree order after any positive TabIndex.
+    /// </summary>
+    public ElementBuilder Navigable(bool navigable = true)
+    {
+        _handle.Data.Navigable = navigable;
+        return this;
+    }
+
+    /// <summary> Makes this element navigable and the one navigation focuses first on screen, or inside a scope passed to <see cref="Paper.FocusDefault"/>. </summary>
+    public ElementBuilder DefaultFocus(bool isDefault = true)
+    {
+        _handle.Data.DefaultFocus = isDefault;
+        if (isDefault) _handle.Data.Navigable = true;
+        return this;
+    }
+
+    /// <summary> Sets a callback for <see cref="Paper.Cancel"/> while focus is on this element or inside it. Stop propagation to keep it from reaching parents and <see cref="Paper.OnCancel"/>. </summary>
+    public ElementBuilder OnCancel(Action<ElementEvent> handler)
+    {
+        _handle.Data.OnCancel += handler;
+        return this;
+    }
+
+    /// <summary> Sets a callback for when navigation focuses an element inside this one, so a scroll container can scroll by <see cref="ScrollIntoViewEvent.Delta"/>. </summary>
+    public ElementBuilder OnScrollIntoView(Action<ScrollIntoViewEvent> handler)
+    {
+        _handle.Data.OnScrollIntoView += handler;
         return this;
     }
 
@@ -2313,7 +2360,9 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
                         drawSettings.Alignment = drawn.ScribeAlignment;
                         shownLayout = InputLayout(shown, drawSettings);
                     }
+                    Paper.ApplyTextEffect(canvas, elHandle.Data._elementStyle);
                     canvas.DrawLayout(shownLayout, r.Min.X, r.Min.Y + drawn.OffsetY, empty ? settings.PlaceholderColor : settings.TextColor);
+                    canvas.ClearTextEffect();
                 }
 
                 // Draw selection and cursor if focused

@@ -559,6 +559,8 @@
   "pref.rendering": "Rendu",
   "pref.override_stops": "Remplacer tous les paliers",
   "pref.shortcuts": "Raccourcis",
+  "pref.shortcuts_changed": "{count} modifies",
+  "pref.shortcuts_none": "Aucun raccourci ne correspond",
   "pref.reset_all": "Tout reinitialiser",
   "pref.reset_section": "Reinitialiser la section",
   "pref.search_all": "Rechercher dans toutes les preferences...",

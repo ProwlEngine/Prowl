@@ -139,8 +139,8 @@ public sealed class AmbientOcclusion : VolumeComponent<G.Gtao>
 
 /// <summary>
 /// Realtime global illumination on a deferred camera: bounced light and sky occlusion traced on screen and through
-/// voxels of the scene in a box around the camera. Past the box the baked light stands. The box belongs to the scene,
-/// so where several cameras ask for one the last to draw places it.
+/// voxels of the scene in a box around the camera. Past the box, or without voxels, it traces the screen alone over the
+/// baked light. The box belongs to the scene, so where several cameras ask for one the last to draw places it.
 /// </summary>
 [VolumeComponentMenu("Lighting/Global Illumination")]
 public sealed class GlobalIllumination : VolumeComponent<G.WorldGI>
@@ -153,6 +153,9 @@ public sealed class GlobalIllumination : VolumeComponent<G.WorldGI>
     public VolumeParameter<bool> DirectionalOcclusion = new(true);
     public VolumeParameter<float> OcclusionRadius = new(1f);
     public VolumeParameter<float> OcclusionThickness = new(0.3f);
+
+    /// <summary>Whether rays also trace voxels of the scene in a box around the camera, off for screen space GI alone.</summary>
+    public VolumeParameter<bool> Voxels = new(true);
 
     /// <summary>The edge of one voxel in metres.</summary>
     public VolumeParameter<float> VoxelSize = new(0.2f);
@@ -176,6 +179,8 @@ public sealed class GlobalIllumination : VolumeComponent<G.WorldGI>
         feature.DirectionalOcclusion = DirectionalOcclusion;
         feature.OcclusionRadius = OcclusionRadius;
         feature.OcclusionThickness = OcclusionThickness;
+        if (!Voxels.Value)
+            return;
 
         Float3 position = camera.Transform.Position;
         int side = Maths.Clamp(VoxelResolution.Value / 32 * 32, 32, 512);

@@ -559,6 +559,8 @@
   "pref.rendering": "Renderizado",
   "pref.override_stops": "Anular todas las paradas",
   "pref.shortcuts": "Atajos",
+  "pref.shortcuts_changed": "{count} cambiados",
+  "pref.shortcuts_none": "Ningun atajo coincide",
   "pref.reset_all": "Restablecer todo",
   "pref.reset_section": "Restablecer seccion",
   "pref.search_all": "Buscar en todas las preferencias...",

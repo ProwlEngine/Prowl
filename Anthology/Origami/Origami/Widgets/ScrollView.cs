@@ -216,6 +216,35 @@ public sealed class ScrollViewBuilder
                     _paper.SetElementStorage(outerHandle, "scrollY", scroll);
                     e.StopPropagation();
                 }
+            })
+            // A touch or ray pointer scrolls by dragging the content itself. Drags bubble up from whatever the press
+            // landed on, and a press that became a drag no longer clicks, so a tap still presses a button inside.
+            .OnDragStart(e =>
+            {
+                if (!outerHandle.IsValid || _paper.PointerKind == PaperPointerKind.Mouse) return;
+                if (_paper.GetElementStorage(outerHandle, "barDrag", 0f) > 0.5f) return;
+                _paper.SetElementStorage(outerHandle, "contentDrag", 1f);
+            })
+            .OnDragging(e =>
+            {
+                if (!outerHandle.IsValid || _paper.GetElementStorage(outerHandle, "contentDrag", 0f) < 0.5f) return;
+                if (_horizontal)
+                {
+                    float contentW = _paper.GetElementStorage(outerHandle, "contentW", _width);
+                    float scroll = _paper.GetElementStorage(outerHandle, "scrollX", 0f) - (float)e.ScreenDelta.X;
+                    _paper.SetElementStorage(outerHandle, "scrollX", Clamp(scroll, 0f, MathF.Max(0f, contentW - _width)));
+                }
+                if (_vertical)
+                {
+                    float contentH = _paper.GetElementStorage(outerHandle, "contentH", _height);
+                    float scroll = _paper.GetElementStorage(outerHandle, "scrollY", 0f) - (float)e.ScreenDelta.Y;
+                    _paper.SetElementStorage(outerHandle, "scrollY", Clamp(scroll, 0f, MathF.Max(0f, contentH - _height)));
+                }
+                e.StopPropagation();
+            })
+            .OnDragEnd(e =>
+            {
+                if (outerHandle.IsValid) _paper.SetElementStorage(outerHandle, "contentDrag", 0f);
             });
 
         using (outer.Enter())
@@ -450,6 +479,9 @@ public sealed class ScrollViewBuilder
     {
         float duration = 0.33f * _paper.TransitionScale;
         if (!_smoothScroll || duration <= 0f) return target;
+
+        // Content held under a finger follows it exactly
+        if (_paper.GetElementStorage(outerHandle, "contentDrag", 0f) > 0.5f) duration = 0f;
 
         ScrollEase? ease = _paper.GetElementStorage<ScrollEase?>(outerHandle, key, null);
         if (ease == null)
