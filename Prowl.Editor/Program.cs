@@ -129,9 +129,8 @@ public static class Program
             // Request a full recompile of scripts so that any missing API or compiler error can be caught right away
             ScriptAssemblyManager.RequestRecompile();
 
-            // Project settings load first, since some decide how assets import
-            EditorRegistries.Initialize();
-            EditorRegistries.OnProjectOpened();
+            // Rescan so user editor types register, then load project settings, since some decide how assets import
+            EditorRegistries.Reinitialize();
 
             // Initialize asset database for the already-opened project
             var db = new EditorAssetBackend(Project.Current!);

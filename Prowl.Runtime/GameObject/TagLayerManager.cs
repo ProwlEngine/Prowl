@@ -30,7 +30,9 @@ public static class TagLayerManager
     /// <summary>
     /// Array of available layers for GameObjects.
     /// </summary>
-    public static string[] Layers { get; set; } =
+    public static string[] Layers { get; set; } = DefaultLayers();
+
+    private static string[] DefaultLayers() =>
     [
         "Default",
         "TransparentFX",
@@ -168,20 +170,7 @@ public static class TagLayerManager
             "Game Controller"
         ];
 
-        // Array of available layers for GameObjects.
-        Layers =
-        [
-            "Default",
-            "TransparentFX",
-            "Ignore Raycast",
-            "Water",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", ""
-        ];
+        Layers = DefaultLayers();
     }
 }
 
