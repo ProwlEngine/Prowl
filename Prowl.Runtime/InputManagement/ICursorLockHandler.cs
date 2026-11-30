@@ -3,12 +3,9 @@
 
 using Prowl.Vector;
 
-
 namespace Prowl.Runtime;
 
-/// <summary>
-/// How the cursor is constrained - independent of cursor visibility.
-/// </summary>
+/// <summary>How the cursor is constrained - independent of cursor visibility.</summary>
 public enum CursorLockMode
 {
     /// <summary>The cursor moves freely and may leave the window.</summary>

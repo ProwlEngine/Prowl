@@ -164,9 +164,6 @@ public class ConeLimitConstraint : PhysicsConstraint
         Float3 apex = WorldPivot;
         Float3 dir = WorldCentre();
 
-        DrawJointMarker(apex);
-        Debug.DrawAxisLine(apex, dir, scale * 1.5f, AxisColor);
-
         float min = ClampedMinAngle;
         float max = ClampedMaxAngle;
 

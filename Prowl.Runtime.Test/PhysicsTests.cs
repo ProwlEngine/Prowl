@@ -8,7 +8,6 @@ using Jitter2.Collision.Shapes;
 using Prowl.Echo;
 
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.Utils;
 using Prowl.Vector;
 
 using Xunit;

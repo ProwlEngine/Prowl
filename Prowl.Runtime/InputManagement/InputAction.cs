@@ -15,6 +15,8 @@ namespace Prowl.Runtime;
 public class InputAction
 {
     private object _currentValue = 0.0f;
+    // The binding that last drove the action, kept through the cancel so it reports what was released.
+    private InputBinding? _activeBinding;
     private object _previousValue = 0.0f;
     private InputActionPhase _phase = InputActionPhase.Disabled;
     private float _startTime;
@@ -22,25 +24,19 @@ public class InputAction
 
     /// <summary>The composite bindings for this action (read-only).</summary>
     public IReadOnlyList<InputCompositeBinding> CompositeBindings => _composites;
-    private Dictionary<IInputInteractionSettings, InteractionState> _interactionStates = [];
+    private Dictionary<InputInteractionSettings, InteractionState> _interactionStates = [];
     private long _changeCounter;
     private bool _performedThisFrame;
 
-    /// <summary>
-    /// The name of this action.
-    /// </summary>
+    /// <summary>The name of this action.</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// The type of action (Value, Button, or PassThrough).
-    /// </summary>
+    /// <summary>The type of action (Value, Button, or PassThrough).</summary>
     public InputActionType ActionType { get; set; } = InputActionType.Button;
 
     private Type _expectedValueType = typeof(float);
 
-    /// <summary>
-    /// The expected value type for this action (typeof(float), typeof(Float2)).
-    /// </summary>
+    /// <summary>The expected value type for this action (typeof(float), typeof(Float2)).</summary>
     public Type ExpectedValueType
     {
         get => _expectedValueType;
@@ -57,69 +53,43 @@ public class InputAction
         }
     }
 
-    /// <summary>
-    /// The list of bindings for this action.
-    /// </summary>
+    /// <summary>The list of bindings for this action.</summary>
     public List<InputBinding> Bindings { get; set; } = [];
 
-    /// <summary>
-    /// The current phase of this action.
-    /// </summary>
+    /// <summary>The current phase of this action.</summary>
     public InputActionPhase Phase => _phase;
 
-    /// <summary>
-    /// Whether this action is currently enabled.
-    /// </summary>
+    /// <summary>Whether this action is currently enabled.</summary>
     public bool Enabled => _phase != InputActionPhase.Disabled;
 
-    /// <summary>
-    /// The action map this action belongs to (if any).
-    /// </summary>
+    /// <summary>The action map this action belongs to (if any).</summary>
     public InputActionMap? ActionMap { get; internal set; }
 
-    /// <summary>
-    /// Called when the action is started.
-    /// </summary>
+    /// <summary>Called when the action is started.</summary>
     public event Action<InputActionContext>? Started;
 
-    /// <summary>
-    /// Called when the action is performed.
-    /// </summary>
+    /// <summary>Called when the action is performed.</summary>
     public event Action<InputActionContext>? Performed;
 
-    /// <summary>
-    /// Called when the action is canceled.
-    /// </summary>
+    /// <summary>Called when the action is canceled.</summary>
     public event Action<InputActionContext>? Canceled;
 
-    /// <summary>
-    /// Creates a new input action with the specified name and type.
-    /// </summary>
+    /// <summary>Creates a new input action with the specified name and type.</summary>
     public InputAction(string name, InputActionType type = InputActionType.Button)
     {
         Name = name;
         ActionType = type;
-        ExpectedValueType = type == InputActionType.Button ? typeof(float) : typeof(float);
-
-        // Initialize with proper default value based on type
-        _currentValue = GetDefaultValue();
-        _previousValue = GetDefaultValue();
+        ExpectedValueType = typeof(float);
     }
 
-    /// <summary>
-    /// Enables this action to start listening for input.
-    /// </summary>
+    /// <summary>Enables this action to start listening for input.</summary>
     public void Enable()
     {
         if (_phase == InputActionPhase.Disabled)
-        {
             _phase = InputActionPhase.Waiting;
-        }
     }
 
-    /// <summary>
-    /// Disables this action to stop listening for input.
-    /// </summary>
+    /// <summary>Disables this action to stop listening for input.</summary>
     public void Disable()
     {
         if (_phase != InputActionPhase.Disabled)
@@ -127,53 +97,34 @@ public class InputAction
             _phase = InputActionPhase.Disabled;
             _currentValue = GetDefaultValue();
             _previousValue = GetDefaultValue();
+            _activeBinding = null;
         }
     }
 
-    /// <summary>
-    /// Adds a binding to this action.
-    /// </summary>
+    /// <summary>Adds a binding to this action.</summary>
     public InputAction AddBinding(InputBinding binding)
     {
         Bindings.Add(binding);
         return this;
     }
 
-    /// <summary>
-    /// Adds a keyboard key binding.
-    /// </summary>
+    /// <summary>Adds a keyboard key binding.</summary>
     public InputAction AddBinding(KeyCode key, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return AddBinding(InputBinding.CreateKeyBinding(key, interaction));
-    }
+        => AddBinding(InputBinding.CreateKeyBinding(key, interaction));
 
-    /// <summary>
-    /// Adds a mouse button binding.
-    /// </summary>
+    /// <summary>Adds a mouse button binding.</summary>
     public InputAction AddBinding(MouseButton button, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return AddBinding(InputBinding.CreateMouseButtonBinding(button, interaction));
-    }
+        => AddBinding(InputBinding.CreateMouseButtonBinding(button, interaction));
 
-    /// <summary>
-    /// Adds a gamepad button binding.
-    /// </summary>
+    /// <summary>Adds a gamepad button binding.</summary>
     public InputAction AddBinding(GamepadButton button, int deviceIndex = 0, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return AddBinding(InputBinding.CreateGamepadButtonBinding(button, deviceIndex, interaction));
-    }
+        => AddBinding(InputBinding.CreateGamepadButtonBinding(button, deviceIndex, interaction));
 
-    /// <summary>
-    /// Adds a headset controller button binding.
-    /// </summary>
+    /// <summary>Adds a headset controller button binding.</summary>
     public InputAction AddBinding(XRHand hand, XRButton button, InputInteractionType interaction = InputInteractionType.Default)
-    {
-        return AddBinding(InputBinding.CreateXRButtonBinding(hand, button, interaction));
-    }
+        => AddBinding(InputBinding.CreateXRButtonBinding(hand, button, interaction));
 
-    /// <summary>
-    /// Takes what another action was configured with, keeping this one's listeners, for a map read again.
-    /// </summary>
+    /// <summary>Takes what another action was configured with, keeping this one's listeners, for a map read again.</summary>
     internal void TakeConfiguration(InputAction from)
     {
         ActionType = from.ActionType;
@@ -200,50 +151,20 @@ public class InputAction
         _composites.RemoveAt(index);
     }
 
-    /// <summary>
-    /// Reads the current value of this action.
-    /// </summary>
-    public T ReadValue<T>() where T : struct
-    {
-        if (!Enabled)
-            return default;
+    /// <summary>Reads the current value of this action.</summary>
+    public T ReadValue<T>() where T : struct => Enabled ? ConvertValue<T>(_currentValue) : default;
 
-        if (_currentValue is T typedValue)
-            return typedValue;
+    internal static T ConvertValue<T>(object value) where T : struct
+        => value is T typed ? typed : (T)Convert.ChangeType(value, typeof(T));
 
-        return (T)Convert.ChangeType(_currentValue, typeof(T));
-    }
-
-    /// <summary>
-    /// Reads the current value as an object.
-    /// </summary>
+    /// <summary>Reads the current value as an object.</summary>
     public object ReadValueAsObject() => _currentValue;
 
-    /// <summary>
-    /// Checks if the action was pressed this frame (for button actions).
-    /// </summary>
-    public bool WasPressedThisFrame()
-    {
-        if (!Enabled || ActionType != InputActionType.Button)
-            return false;
+    /// <summary>Checks if the action was pressed this frame (for button actions).</summary>
+    public bool WasPressedThisFrame() => IsButton && IsValueActuated(_currentValue) && !IsValueActuated(_previousValue);
 
-        bool currentActuated = IsValueActuated(_currentValue);
-        bool previousActuated = IsValueActuated(_previousValue);
-        return currentActuated && !previousActuated;
-    }
-
-    /// <summary>
-    /// Checks if the action was released this frame (for button actions).
-    /// </summary>
-    public bool WasReleasedThisFrame()
-    {
-        if (!Enabled || ActionType != InputActionType.Button)
-            return false;
-
-        bool currentActuated = IsValueActuated(_currentValue);
-        bool previousActuated = IsValueActuated(_previousValue);
-        return !currentActuated && previousActuated;
-    }
+    /// <summary>Checks if the action was released this frame (for button actions).</summary>
+    public bool WasReleasedThisFrame() => IsButton && !IsValueActuated(_currentValue) && IsValueActuated(_previousValue);
 
     /// <summary>
     /// Whether the action performed this frame, for any action type. For a Value action with an interaction,
@@ -251,16 +172,10 @@ public class InputAction
     /// </summary>
     public bool WasPerformedThisFrame() => Enabled && _performedThisFrame;
 
-    /// <summary>
-    /// Checks if the action is currently pressed (for button actions).
-    /// </summary>
-    public bool IsPressed()
-    {
-        if (!Enabled || ActionType != InputActionType.Button)
-            return false;
+    /// <summary>Checks if the action is currently pressed (for button actions).</summary>
+    public bool IsPressed() => IsButton && IsValueActuated(_currentValue);
 
-        return IsValueActuated(_currentValue);
-    }
+    private bool IsButton => Enabled && ActionType == InputActionType.Button;
 
     /// <summary>
     /// Internal method to update the action state based on input.
@@ -275,11 +190,13 @@ public class InputAction
         _performedThisFrame = false;
 
         // Read the current value from bindings with interaction logic
-        object newValue = ReadValueFromBindings(inputHandler, currentTime);
+        object newValue = ReadValueFromBindings(inputHandler, currentTime, out InputInteractionSettings? source);
 
         bool valueChanged = !newValue.Equals(_currentValue);
         bool actuated = IsValueActuated(newValue);
         _currentValue = newValue;
+        if (actuated)
+            _activeBinding = source as InputBinding;
 
         // A button performs every frame it is held. Values perform when they change and cancel when they
         // go back to rest, so holding a stick still is not a cancel and a double tap performs once.
@@ -316,9 +233,10 @@ public class InputAction
     /// Runs every binding and composite through its interaction, so each keeps its own timing, then picks one.
     /// Button and Value actions take the one pushed furthest. PassThrough takes the one that moved last.
     /// </summary>
-    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime)
+    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime, out InputInteractionSettings? source)
     {
         object? best = null;
+        InputInteractionSettings? bestSource = null;
         float bestMagnitude = 0f;
         long bestChange = -1;
 
@@ -342,9 +260,10 @@ public class InputAction
             Consider(binding, rawValue);
         }
 
+        source = bestSource;
         return best ?? GetDefaultValue();
 
-        void Consider(IInputInteractionSettings source, object rawValue)
+        void Consider(InputInteractionSettings source, object rawValue)
         {
             InteractionState state = StateFor(source);
             if (!rawValue.Equals(state.LastRaw))
@@ -361,6 +280,7 @@ public class InputAction
                 if (state.ChangeOrder <= bestChange) return;
                 bestChange = state.ChangeOrder;
                 best = value;
+                bestSource = source;
                 return;
             }
 
@@ -368,6 +288,7 @@ public class InputAction
             if (best != null && magnitude <= bestMagnitude) return;
             bestMagnitude = magnitude;
             best = value;
+            bestSource = source;
         }
     }
 
@@ -378,7 +299,7 @@ public class InputAction
         _ => 0f
     };
 
-    private InteractionState StateFor(IInputInteractionSettings source)
+    private InteractionState StateFor(InputInteractionSettings source)
     {
         if (!_interactionStates.TryGetValue(source, out InteractionState? state))
             _interactionStates[source] = state = new InteractionState();
@@ -389,7 +310,7 @@ public class InputAction
     /// A plain Value or PassThrough binding passes any movement through. Button actions and interactions
     /// wait for the press point.
     /// </summary>
-    private bool IsActuated(IInputInteractionSettings settings, object value)
+    private bool IsActuated(InputInteractionSettings settings, object value)
     {
         if (ActionType != InputActionType.Button && settings.Interaction == InputInteractionType.Default)
             return IsValueActuated(value);
@@ -398,7 +319,7 @@ public class InputAction
     }
 
     /// <summary>Runs one binding or composite through its interaction. A performed value is the value it was pressed with.</summary>
-    private bool EvaluateInteraction(IInputInteractionSettings binding, object rawValue, bool isActuated, float currentTime, out object value)
+    private bool EvaluateInteraction(InputInteractionSettings binding, object rawValue, bool isActuated, float currentTime, out object value)
     {
         InteractionState state = StateFor(binding);
 
@@ -570,13 +491,7 @@ public class InputAction
                 or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
             InputBindingType.GamepadAxis => binding.ReadGamepadAxis(inputHandler),
             InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
-            InputBindingType.MouseAxis => binding.AxisIndex switch
-            {
-                0 => inputHandler.MouseDelta.X,
-                1 => inputHandler.MouseDelta.Y,
-                2 => inputHandler.MouseWheelDelta,
-                _ => 0.0f
-            },
+            InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
             InputBindingType.XRButton or InputBindingType.XRTouch => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
             // A button reads a trigger or grip as pressed past its press point, the same point composites use.
             InputBindingType.XRAxis => ActionType == InputActionType.Button ? (binding.IsPressed(inputHandler) ? 1.0f : 0.0f) : binding.ReadXRAxis(),
@@ -609,8 +524,7 @@ public class InputAction
         var context = new InputActionContext(
             this,
             phase,
-            null, // Could track which binding triggered this
-            _currentValue,
+            _activeBinding,
             _currentValue,
             time,
             duration

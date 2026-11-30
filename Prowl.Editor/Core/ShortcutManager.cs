@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -134,7 +135,7 @@ public static class ShortcutManager
         // Most Mac keyboards (laptops especially) have no dedicated forward-delete
         // key; the key labeled "delete" reports as Backspace. Default Delete-bound
         // shortcuts to Backspace on macOS so they work out of the box.
-        if (key == KeyCode.Delete && RuntimeUtils.IsMac())
+        if (key == KeyCode.Delete && OperatingSystem.IsMacOS())
             key = KeyCode.Backspace;
 
         var def = new ShortcutDefinition(id, displayName, new ShortcutBinding(key, ctrl, shift, alt));
@@ -203,7 +204,7 @@ public static class ShortcutManager
     /// </summary>
     private static bool IsPlatformCtrlPressed()
     {
-        if (RuntimeUtils.IsMac())
+        if (OperatingSystem.IsMacOS())
             return Input.GetKey(KeyCode.SuperLeft) || Input.GetKey(KeyCode.SuperRight);
         return Input.IsCtrlPressed;
     }
@@ -355,7 +356,7 @@ public static class ShortcutManager
     {
         if (binding == null || !binding.IsBound) return Rosetta.Loc.Get("pref.not_bound");
 
-        bool isMac = RuntimeUtils.IsMac();
+        bool isMac = OperatingSystem.IsMacOS();
         var sb = new StringBuilder();
         if (binding.Ctrl) sb.Append(isMac ? "Cmd+" : "Ctrl+");
         if (binding.Shift) sb.Append("Shift+");

@@ -349,7 +349,7 @@ internal static class InputBindingDisplay
         _ => "Performs on press and again on release."
     };
 
-    public static string InteractionSummary(IInputInteractionSettings settings) => settings.Interaction switch
+    public static string InteractionSummary(InputInteractionSettings settings) => settings.Interaction switch
     {
         InputInteractionType.Hold => $"Hold {settings.HoldDuration:0.##}s",
         InputInteractionType.MultiTap => $"{settings.TapCount}x tap",

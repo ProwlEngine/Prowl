@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 using Prowl.PaperUI;
@@ -19,9 +20,9 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
 
     // Enum.GetValues builds a new array on every call, and these are walked every frame.
     // Distinct drops aliases like D0, which would otherwise update the same key twice a frame and hide its press.
-    private static readonly KeyCode[] s_keyCodes = [.. Enum.GetValues<KeyCode>().Distinct()];
-    private static readonly MouseButton[] s_mouseButtons = Enum.GetValues<MouseButton>();
-    private static readonly GamepadButton[] s_gamepadButtons = Enum.GetValues<GamepadButton>();
+    private static readonly KeyCode[] s_keyCodes = [.. Enum.GetValues<KeyCode>().Distinct().Where(k => k != KeyCode.Unknown)];
+    private static readonly MouseButton[] s_mouseButtons = [.. Enum.GetValues<MouseButton>().Where(b => b != MouseButton.Unknown)];
+    private static readonly GamepadButton[] s_gamepadButtons = [.. Enum.GetValues<GamepadButton>().Where(b => b != GamepadButton.Unknown)];
 
     /// <summary>
     /// The system clipboard as text. Empty when the clipboard holds content that cannot be converted
@@ -32,7 +33,6 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         get => Context.ClipboardText;
         set => Context.ClipboardText = value ?? "";
     }
-
 
     private Int2 _currentMousePos;
     private Int2 _prevMousePos;
@@ -48,14 +48,7 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             Context.MousePosition = (Float2)value;
         }
     }
-    public Float2 MouseDelta
-    {
-        get
-        {
-            Int2 delta = _currentMousePos - _prevMousePos;
-            return new Float2(delta.X, delta.Y); // Invert Y to match gamepad (up = positive)
-        }
-    }
+    public Float2 MouseDelta => (Float2)(_currentMousePos - _prevMousePos);
     public float MouseWheelDelta => Context.ScrollWheel.Y;
     public float MouseWheelDeltaX => Context.ScrollWheel.X;
 
@@ -88,49 +81,9 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         _prevMousePos = (Int2)context.MousePosition;
         _currentMousePos = (Int2)context.MousePosition;
 
-        // initialize key states
-        foreach (KeyCode key in s_keyCodes)
-        {
-            if (key != KeyCode.Unknown)
-            {
-                wasKeyPressed[key] = false;
-                isKeyPressed[key] = false;
-            }
-        }
-
-        foreach (MouseButton button in s_mouseButtons)
-        {
-            if (button != MouseButton.Unknown)
-            {
-                wasMousePressed[button] = false;
-                isMousePressed[button] = false;
-            }
-        }
-
-        // Initialize gamepad state for all connected gamepads
-        for (int i = 0; i < Context.Gamepads.Count; i++)
-        {
-            InitializeGamepadState(i);
-        }
-
         context.KeyChar += c => { pressedChars.Enqueue(c); _inputString += c; };
 
         UpdateKeyStates();
-    }
-
-    private void InitializeGamepadState(int gamepadIndex)
-    {
-        wasGamepadButtonPressed[gamepadIndex] = [];
-        isGamepadButtonPressed[gamepadIndex] = [];
-
-        foreach (GamepadButton button in s_gamepadButtons)
-        {
-            if (button != GamepadButton.Unknown)
-            {
-                wasGamepadButtonPressed[gamepadIndex][button] = false;
-                isGamepadButtonPressed[gamepadIndex][button] = false;
-            }
-        }
     }
 
     /// <summary>
@@ -156,14 +109,11 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         _currentMousePos = (Int2)Context.MousePosition;
         if (!_prevMousePos.Equals(_currentMousePos))
         {
-            if (isMousePressed[MouseButton.Left])
-                OnMouseEvent?.Invoke(MouseButton.Left, MousePosition.X, MousePosition.Y, false, true);
-            else if (isMousePressed[MouseButton.Right])
-                OnMouseEvent?.Invoke(MouseButton.Right, MousePosition.X, MousePosition.Y, false, true);
-            else if (isMousePressed[MouseButton.Middle])
-                OnMouseEvent?.Invoke(MouseButton.Middle, MousePosition.X, MousePosition.Y, false, true);
-            else
-                OnMouseEvent?.Invoke(MouseButton.Unknown, MousePosition.X, MousePosition.Y, false, true);
+            MouseButton held = Down(isMousePressed, MouseButton.Left) ? MouseButton.Left
+                : Down(isMousePressed, MouseButton.Right) ? MouseButton.Right
+                : Down(isMousePressed, MouseButton.Middle) ? MouseButton.Middle
+                : MouseButton.Unknown;
+            OnMouseEvent?.Invoke(held, MousePosition.X, MousePosition.Y, false, true);
         }
         UpdateKeyStates();
     }
@@ -173,25 +123,24 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
     {
         foreach (KeyCode key in s_keyCodes)
         {
-            if (key != KeyCode.Unknown)
-            {
-                wasKeyPressed[key] = isKeyPressed[key];
-                isKeyPressed[key] = Context.IsKeyPressed(key);
+            bool was = isKeyPressed.GetValueOrDefault(key);
+            bool now = Context.IsKeyPressed(key);
 
-                if (wasKeyPressed[key] != isKeyPressed[key])
-                    OnKeyEvent?.Invoke(key, isKeyPressed[key]);
-            }
+            wasKeyPressed[key] = was;
+            isKeyPressed[key] = now;
+            if (was != now)
+                OnKeyEvent?.Invoke(key, now);
         }
 
         foreach (MouseButton button in s_mouseButtons)
         {
-            if (button != MouseButton.Unknown)
-            {
-                wasMousePressed[button] = isMousePressed[button];
-                isMousePressed[button] = Context.IsButtonPressed(button);
-                if (wasMousePressed[button] != isMousePressed[button])
-                    OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, isMousePressed[button], false);
-            }
+            bool was = isMousePressed.GetValueOrDefault(button);
+            bool now = Context.IsButtonPressed(button);
+
+            wasMousePressed[button] = was;
+            isMousePressed[button] = now;
+            if (was != now)
+                OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, now, false);
         }
 
         // Update gamepad button states
@@ -200,28 +149,23 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             if (!Context.Gamepads[gamepadIndex].IsConnected)
                 continue;
 
-            // Initialize if needed
-            if (!isGamepadButtonPressed.ContainsKey(gamepadIndex))
-                InitializeGamepadState(gamepadIndex);
+            if (!isGamepadButtonPressed.TryGetValue(gamepadIndex, out Dictionary<GamepadButton, bool>? now))
+            {
+                isGamepadButtonPressed[gamepadIndex] = now = [];
+                wasGamepadButtonPressed[gamepadIndex] = [];
+            }
+            Dictionary<GamepadButton, bool> was = wasGamepadButtonPressed[gamepadIndex];
 
             IPlatformGamepad gamepad = Context.Gamepads[gamepadIndex];
             foreach (GamepadButton button in s_gamepadButtons)
             {
-                if (button != GamepadButton.Unknown)
-                {
-                    wasGamepadButtonPressed[gamepadIndex][button] = isGamepadButtonPressed[gamepadIndex][button];
-                    isGamepadButtonPressed[gamepadIndex][button] = gamepad.IsButtonPressed(button);
-                }
+                was[button] = now.GetValueOrDefault(button);
+                now[button] = gamepad.IsButtonPressed(button);
             }
         }
     }
 
-    public char? GetPressedChar()
-    {
-        if (pressedChars.TryDequeue(out char c))
-            return c;
-        return null;
-    }
+    public char? GetPressedChar() => pressedChars.TryDequeue(out char c) ? c : null;
 
     public string InputString => _inputString;
 
@@ -260,8 +204,8 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
             _prevMousePos = _currentMousePos = (Int2)Context.MousePosition;
     }
 
-    // GLFW has no hidden-and-confined mode, so hold the cursor inside the bounds ourselves. Skipped
-    // while unfocused so alt-tabbing away doesn't fight the user for the pointer.
+    // The platform cursor modes have no hidden-and-confined option, so hold the cursor inside the
+    // bounds ourselves. Skip this while unfocused so alt-tabbing away doesn't fight for the pointer.
     private void ConfineCursor()
     {
         if (Input.CursorLockState != CursorLockMode.Confined || !Window.IsFocused)
@@ -301,43 +245,28 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
     // Backends expose a fixed block of slots (16 under GLFW) whether or not anything is plugged into
     // them, so Context.Gamepads.Count is a capacity rather than a device count. Every other method here
     // already gates on IsGamepadConnected; this one now agrees with them.
-    public int GetGamepadCount()
-    {
-        int count = 0;
-        for (int i = 0; i < Context.Gamepads.Count; i++)
-            if (Context.Gamepads[i].IsConnected)
-                count++;
-        return count;
-    }
+    public int GetGamepadCount() => Context.Gamepads.Count(g => g.IsConnected);
 
     public int GetGamepadSlotCount() => Context.Gamepads.Count;
 
     public bool IsGamepadConnected(int gamepadIndex)
-    {
-        return gamepadIndex >= 0 && gamepadIndex < Context.Gamepads.Count && Context.Gamepads[gamepadIndex].IsConnected;
-    }
+        => gamepadIndex >= 0 && gamepadIndex < Context.Gamepads.Count && Context.Gamepads[gamepadIndex].IsConnected;
 
     public bool GetGamepadButton(int gamepadIndex, GamepadButton button)
-    {
-        if (!IsGamepadConnected(gamepadIndex) || !isGamepadButtonPressed.TryGetValue(gamepadIndex, out Dictionary<GamepadButton, bool>? pressed))
-            return false;
-        return pressed.GetValueOrDefault(button, false);
-    }
+        => PadStates(gamepadIndex, out var now, out _) && now.GetValueOrDefault(button);
 
     public bool GetGamepadButtonDown(int gamepadIndex, GamepadButton button)
-    {
-        if (!IsGamepadConnected(gamepadIndex) || !isGamepadButtonPressed.TryGetValue(gamepadIndex, out Dictionary<GamepadButton, bool>? pressed))
-            return false;
-        return pressed.GetValueOrDefault(button, false) &&
-               !wasGamepadButtonPressed[gamepadIndex].GetValueOrDefault(button, false);
-    }
+        => PadStates(gamepadIndex, out var now, out var was) && now.GetValueOrDefault(button) && !was.GetValueOrDefault(button);
 
     public bool GetGamepadButtonUp(int gamepadIndex, GamepadButton button)
+        => PadStates(gamepadIndex, out var now, out var was) && !now.GetValueOrDefault(button) && was.GetValueOrDefault(button);
+
+    private bool PadStates(int gamepadIndex, [NotNullWhen(true)] out Dictionary<GamepadButton, bool>? now, [NotNullWhen(true)] out Dictionary<GamepadButton, bool>? was)
     {
-        if (!IsGamepadConnected(gamepadIndex) || !isGamepadButtonPressed.TryGetValue(gamepadIndex, out Dictionary<GamepadButton, bool>? pressed))
-            return false;
-        return !pressed.GetValueOrDefault(button, false) &&
-               wasGamepadButtonPressed[gamepadIndex].GetValueOrDefault(button, false);
+        now = was = null;
+        return IsGamepadConnected(gamepadIndex)
+            && isGamepadButtonPressed.TryGetValue(gamepadIndex, out now)
+            && wasGamepadButtonPressed.TryGetValue(gamepadIndex, out was);
     }
 
     public Float2 GetGamepadAxis(int gamepadIndex, int axisIndex)

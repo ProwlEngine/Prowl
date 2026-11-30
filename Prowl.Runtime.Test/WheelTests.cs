@@ -4,7 +4,6 @@
 using System.Collections.Generic;
 
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.Utils;
 using Prowl.Vector;
 
 using Xunit;

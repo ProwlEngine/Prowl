@@ -29,7 +29,7 @@ public partial class GameObject : EngineObject, ISerializable
     // in OnHotReload.
     internal List<Component> _components = [];
     // Type-keyed lookup - skipped by the walk (its keys reference old types) and rebuilt in OnHotReload.
-    [ReloadIgnore, NotHeld] private MultiValueDictionary<Type, Component> _componentCache = [];
+    [ReloadIgnore, NotHeld] private Dictionary<Type, List<Component>> _componentCache = [];
 
     private Guid _identifier = Guid.NewGuid();
 
@@ -809,7 +809,7 @@ public partial class GameObject : EngineObject, ISerializable
 
             newComponent.AttachToGameObject(this);
             _components.Add(newComponent);
-            _componentCache.Add(type, newComponent);
+            CacheComponent(newComponent);
 
             NotifyComponentAddedToScene(newComponent);
 
@@ -906,7 +906,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         comp.AttachToGameObject(this);
         _components.Add(comp);
-        _componentCache.Add(comp.GetType(), comp);
+        CacheComponent(comp);
 
         NotifyComponentAddedToScene(comp);
         return true;
@@ -937,7 +937,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         _componentCache = [];
         foreach (Component comp in _components)
-            _componentCache.Add(comp.GetType(), comp);
+            CacheComponent(comp);
     }
 
     /// <summary>
@@ -965,7 +965,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <typeparam name="T">The type of components to remove.</typeparam>
     public void RemoveAll<T>() where T : Component
     {
-        if (_componentCache.TryGetValue(typeof(T), out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(typeof(T), out List<Component>? components))
         {
             // Create a copy to avoid potential collection modification issues
             var componentList = components.ToList();
@@ -1038,7 +1038,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         if (_components.Remove(component))
         {
-            _componentCache.Remove(component.GetType(), component);
+            UncacheComponent(component);
 
             // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
             // ownership of something from its constructor, long before it is ever enabled.
@@ -1057,7 +1057,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         if (!_components.Remove(component)) return;
 
-        _componentCache.Remove(component.GetType(), component);
+        UncacheComponent(component);
 
         if (component.HasBeenEnabled && component.EnabledInHierarchy)
             component.InternalOnDisable();
@@ -1091,7 +1091,7 @@ public partial class GameObject : EngineObject, ISerializable
     public Component? GetComponent(Type type)
     {
         if (type == null) return null;
-        if (_componentCache.TryGetValue(type, out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(type, out List<Component>? components))
             return components.FirstOrDefault();
         else
             foreach (Component comp in _components)
@@ -1148,7 +1148,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (type == typeof(Component))
             return [.. _components];
 
-        if (_componentCache.TryGetValue(type, out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(type, out List<Component>? components))
             return [.. components];
 
         return [.. _components.Where(comp => comp.GetType().IsAssignableTo(type))];
@@ -1729,10 +1729,25 @@ public partial class GameObject : EngineObject, ISerializable
 
     private protected override Scene? OwningScene => Scene;
 
+    private void CacheComponent(Component component)
+    {
+        Type type = component.GetType();
+        if (!_componentCache.TryGetValue(type, out List<Component>? list))
+            _componentCache[type] = list = [];
+        list.Add(component);
+    }
+
+    private void UncacheComponent(Component component)
+    {
+        Type type = component.GetType();
+        if (_componentCache.TryGetValue(type, out List<Component>? list) && list.Remove(component) && list.Count == 0)
+            _componentCache.Remove(type);
+    }
+
     private void AddLoadedComponent(Component component)
     {
         _components.Add(component);
-        _componentCache.Add(component.GetType(), component);
+        CacheComponent(component);
     }
 
     /// <summary>
@@ -1744,7 +1759,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(this, nameof(AttachComponent));
         index = Math.Clamp(index, 0, _components.Count);
         _components.Insert(index, component);
-        _componentCache.Add(component.GetType(), component);
+        CacheComponent(component);
         component.AttachToGameObject(this);
         NotifyComponentAddedToScene(component);
     }
