@@ -85,10 +85,10 @@ public sealed class UILayer
     /// <summary>Whether the layer shows, the same switch Show, Hide and Toggle interactions use, so showing it plays its appear animation.</summary>
     public bool Visible
     {
-        get => _surface.TryPlaying(out _, out UiRuntime? runtime, out _) && runtime.IsVisible(_node);
+        get => IsValid && _surface.TryPlaying(out _, out UiRuntime? runtime, out _) && runtime.IsVisible(_node);
         set
         {
-            if (!_surface.TryPlaying(out _, out UiRuntime? runtime, out _)) return;
+            if (!IsValid || !_surface.TryPlaying(out _, out UiRuntime? runtime, out _)) return;
             bool now = runtime.IsVisible(_node);
             runtime.Visibility[_node.Id] = value;
             if (value && !now) runtime.ShownAt[_node.Id] = float.NaN;
@@ -100,12 +100,14 @@ public sealed class UILayer
     {
         get
         {
+            if (!IsValid) return string.Empty;
             if (_node.Kind == NodeKind.Input && _surface.TryPlaying(out _, out UiRuntime? runtime, out _) && runtime.Inputs.TryGetValue(_node.Id, out string? typed))
                 return typed;
             return _node.Get<string>(P.Text);
         }
         set
         {
+            if (!IsValid) return;
             if (_node.Kind == NodeKind.Input && _surface.TryPlaying(out _, out UiRuntime? runtime, out _)) runtime.Inputs[_node.Id] = value;
             else Set(P.Text, value);
         }
@@ -121,7 +123,7 @@ public sealed class UILayer
     /// <summary>Shows a texture loaded at runtime, on an image layer or as any other layer's fill image.</summary>
     public void SetImage(Texture2D texture)
     {
-        if (texture.IsNotValid() || !_surface.TryPlaying(out _, out _, out DesignAssets? assets)) return;
+        if (texture.IsNotValid() || !IsValid || !_surface.TryPlaying(out _, out _, out DesignAssets? assets)) return;
         string name = "$code/" + texture.InstanceID;
         assets.Images[name] = new ImageAsset(texture, (int)texture.Width, (int)texture.Height);
         Image = name;
