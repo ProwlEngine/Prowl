@@ -130,21 +130,25 @@ public sealed class UILayer
     /// <summary>A property's value as set on the layer, before state and breakpoint styles apply.</summary>
     public T Get<T>(P property) => _node.Get<T>(property);
 
-    /// <summary>Sets a property on the layer. Hover, press and breakpoint styles set in the designer still apply over it.</summary>
+    /// <summary>
+    /// Sets a property on the layer, converting numbers and colours to the type it stores and throwing for a value it
+    /// cannot take. Hover, press and breakpoint styles set in the designer still apply over it.
+    /// </summary>
     public UILayer Set(P property, object value)
     {
-        if (IsValid) _node.Set(property, value);
+        object coerced = Props.Coerce(property, value);
+        if (IsValid) _node.Set(property, coerced);
         return this;
     }
 
     /// <summary>Sets a variable declared on this layer or one above it, so each copy of a template keeps its own values.</summary>
     public void SetVariable(string name, object value)
     {
-        if (_surface.TryPlaying(out DesignDocument? document, out UiRuntime? runtime, out _)) runtime.Variables.Set(document, _node, name, value);
+        if (IsValid && _surface.TryPlaying(out DesignDocument? document, out UiRuntime? runtime, out _)) runtime.Variables.Set(document, _node, name, value);
     }
 
     public object? GetVariable(string name)
-        => _surface.TryPlaying(out DesignDocument? document, out UiRuntime? runtime, out _) ? runtime.Variables.Get(document, _node, name) : null;
+        => IsValid && _surface.TryPlaying(out DesignDocument? document, out UiRuntime? runtime, out _) ? runtime.Variables.Get(document, _node, name) : null;
 
     /// <summary>Where the layer sits among its siblings, 0 first.</summary>
     public int SiblingIndex

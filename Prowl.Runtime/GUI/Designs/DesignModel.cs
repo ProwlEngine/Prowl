@@ -211,6 +211,28 @@ public static class Props
         _info[id] = new PropInfo(id, label, typeof(T), def, group, animatable);
 
     public static T Default<T>(P p) => (T)_info[p].Default;
+
+    /// <summary>
+    /// A value as the type a property stores: numbers become floats, ints or pixel sizes, colours of any kind become
+    /// <see cref="Color"/>. Throws when the value cannot be that type.
+    /// </summary>
+    public static object Coerce(P p, object value)
+    {
+        Type type = _info[p].Type;
+        if (value != null && type.IsInstanceOfType(value)) return value;
+        object converted = value switch
+        {
+            int or long or double or decimal or short or byte when type == typeof(float) => Convert.ToSingle(value, System.Globalization.CultureInfo.InvariantCulture),
+            float or long or double or decimal or short or byte when type == typeof(int) => Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture),
+            int or float or long or double or decimal or short or byte when type == typeof(UnitValue) => UnitValue.Pixels(Convert.ToSingle(value, System.Globalization.CultureInfo.InvariantCulture)),
+            Color32 c when type == typeof(Color) => (Color)c,
+            System.Drawing.Color c when type == typeof(Color) => new Color(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f),
+            string text when type.IsEnum && Enum.TryParse(type, text, true, out object? parsed) => parsed!,
+            int number when type.IsEnum => Enum.ToObject(type, number),
+            _ => null,
+        };
+        return converted ?? throw new ArgumentException($"{_info[p].Label} takes a {type.Name}, not {(value == null ? "null" : value.GetType().Name)}.", nameof(value));
+    }
 }
 
 /// <summary>Property values that apply under one breakpoint (null for every size) and one interaction state.</summary>
