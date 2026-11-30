@@ -15,6 +15,8 @@ namespace Prowl.Runtime;
 public class InputAction
 {
     private object _currentValue = 0.0f;
+    // The binding that last drove the action, kept through the cancel so it reports what was released.
+    private InputBinding? _activeBinding;
     private object _previousValue = 0.0f;
     private InputActionPhase _phase = InputActionPhase.Disabled;
     private float _startTime;
@@ -127,6 +129,7 @@ public class InputAction
             _phase = InputActionPhase.Disabled;
             _currentValue = GetDefaultValue();
             _previousValue = GetDefaultValue();
+            _activeBinding = null;
         }
     }
 
@@ -275,11 +278,13 @@ public class InputAction
         _performedThisFrame = false;
 
         // Read the current value from bindings with interaction logic
-        object newValue = ReadValueFromBindings(inputHandler, currentTime);
+        object newValue = ReadValueFromBindings(inputHandler, currentTime, out IInputInteractionSettings? source);
 
         bool valueChanged = !newValue.Equals(_currentValue);
         bool actuated = IsValueActuated(newValue);
         _currentValue = newValue;
+        if (actuated)
+            _activeBinding = source as InputBinding;
 
         // A button performs every frame it is held. Values perform when they change and cancel when they
         // go back to rest, so holding a stick still is not a cancel and a double tap performs once.
@@ -316,9 +321,10 @@ public class InputAction
     /// Runs every binding and composite through its interaction, so each keeps its own timing, then picks one.
     /// Button and Value actions take the one pushed furthest. PassThrough takes the one that moved last.
     /// </summary>
-    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime)
+    private object ReadValueFromBindings(IInputHandler inputHandler, float currentTime, out IInputInteractionSettings? source)
     {
         object? best = null;
+        IInputInteractionSettings? bestSource = null;
         float bestMagnitude = 0f;
         long bestChange = -1;
 
@@ -342,6 +348,7 @@ public class InputAction
             Consider(binding, rawValue);
         }
 
+        source = bestSource;
         return best ?? GetDefaultValue();
 
         void Consider(IInputInteractionSettings source, object rawValue)
@@ -361,6 +368,7 @@ public class InputAction
                 if (state.ChangeOrder <= bestChange) return;
                 bestChange = state.ChangeOrder;
                 best = value;
+                bestSource = source;
                 return;
             }
 
@@ -368,6 +376,7 @@ public class InputAction
             if (best != null && magnitude <= bestMagnitude) return;
             bestMagnitude = magnitude;
             best = value;
+            bestSource = source;
         }
     }
 
@@ -609,7 +618,7 @@ public class InputAction
         var context = new InputActionContext(
             this,
             phase,
-            null, // Could track which binding triggered this
+            _activeBinding,
             _currentValue,
             _currentValue,
             time,

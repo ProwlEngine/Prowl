@@ -22,7 +22,7 @@ public readonly struct InputActionContext
     public InputActionPhase Phase { get; }
 
     /// <summary>
-    /// The binding that triggered this action.
+    /// The binding that triggered this action. Null when a composite triggered it.
     /// </summary>
     public InputBinding? Binding { get; }
 
