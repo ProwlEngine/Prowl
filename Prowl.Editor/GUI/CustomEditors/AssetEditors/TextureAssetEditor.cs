@@ -8,7 +8,6 @@ using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.PropertyEditors;
 using Prowl.Editor.Importers;
-using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -140,7 +139,7 @@ public class TextureAssetEditor : ImportSettingsEditor
         TextureImportType type = current.Type;
 
         EditorGUI.Row(paper, $"{id}_type", "Texture Type", () =>
-            Origami.EnumDropdown(paper, $"{id}_type_v", type, v => ApplyType(entry, settings, spriteTarget, v)).Show());
+            EditorGUI.EnumDropdown(paper, $"{id}_type_v", type, v => ApplyType(entry, settings, spriteTarget, v)).Show());
 
         switch (type)
         {
@@ -378,9 +377,8 @@ public class TextureAssetEditor : ImportSettingsEditor
     private static void Toggle(Paper paper, string id, string label, EchoObject settings, string key, bool value)
         => EditorGUI.SettingsToggle(paper, id, label, value, v => { settings[key] = new EchoObject(v); });
 
+    // An enum row that stores the pick under the given key as its integer value.
     private static void EnumRow<T>(Paper paper, string id, string label, EchoObject settings, string key, T value) where T : struct, Enum
-        => EditorGUI.Row(paper, id, label, () =>
-            Origami.EnumDropdown(paper, $"{id}_v", value,
-                v => { settings[key] = new EchoObject(Convert.ToInt32(v)); }).Show());
+        => EditorGUI.EnumRow(paper, id, label, value, v => { settings[key] = new EchoObject(Convert.ToInt32(v)); });
 
 }
