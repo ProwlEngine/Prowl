@@ -194,9 +194,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             bool decorated = value != WindowBorder.Hidden;
             bool resizable = value == WindowBorder.Resizable;
 
-            // Silk sets GLFW_DECORATED then GLFW_RESIZABLE, and GLFW restyles a windowed window after each.
+            if (decorated == _decorated && resizable == _resizable) return;
             _decorated = decorated;
-            if (IsInitialized && _monitor == 0) UpdateWindowStyles();
             _resizable = resizable;
             if (IsInitialized && _monitor == 0) UpdateWindowStyles();
             ThrowPendingException();
@@ -256,19 +255,33 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     {
         if (IsInitialized) return;
 
-        // Silk.NET's CoreInitialize, with GLFW's window creation in the middle
         _nonFullscreenSize = _options.Size;
         _nonFullscreenPosition = _options.Position;
 
+        // The window is created hidden at its final position and size, and shown once in its starting state, so
+        // it never appears anywhere else first.
         CreateNativeWindow();
         IsInitialized = true;
-        ShowAndFocus(); // glfwCreateWindow shows and focuses a visible window
 
-        if (_options.WindowState != WindowState.Fullscreen)
-            SetWindowPosition(_options.Position);
-
-        ShowAndFocus();
-        WindowState = _options.WindowState;
+        WindowState state = _options.WindowState;
+        switch (state)
+        {
+            case WindowState.Fullscreen:
+                SetWindowStateCore(WindowState.Fullscreen); // shows the window on its monitor
+                Focus();
+                break;
+            case WindowState.Maximized:
+                ShowWindow(_hwnd, SW_MAXIMIZE);
+                Focus();
+                break;
+            case WindowState.Minimized:
+                ShowWindow(_hwnd, SW_SHOWMINIMIZED);
+                break;
+            default:
+                ShowAndFocus();
+                break;
+        }
+        _cachedState = state;
 
         _input = new Win32Input(this);
         _eventsEnabled = true;
@@ -480,6 +493,9 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         wc.LpfnWndProc = &WindowProc;
         wc.HInstance = s_instance;
         wc.HCursor = LoadCursorW(0, IDC_ARROW);
+        // Until the first frame is presented, the window is painted black rather than left for Windows to fill
+        // white. The prevents any possible white flash that can happen prior to device initialization.
+        wc.HbrBackground = GetStockObject(BLACK_BRUSH);
 
         // Load the user-provided icon if available, as GLFW does
         fixed (char* iconName = "GLFW_ICON")
@@ -512,14 +528,17 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         uint style = GetWindowStyle();
         uint exStyle = GetWindowExStyle();
 
-        RECT rect = new() { Right = _options.Size.X, Bottom = _options.Size.Y };
-        AdjustWindowRectEx(&rect, style, false, exStyle);
+        // The position and size are of the client area, so the frame is added for the DPI of the monitor that the
+        // window will be on.
+        Int2 pos = _options.Position, size = _options.Size;
+        RECT rect = new() { Left = pos.X, Top = pos.Y, Right = pos.X + size.X, Bottom = pos.Y + size.Y };
+        uint dpi = GetMonitorDpi(MonitorFromPoint(new POINT { X = pos.X, Y = pos.Y }, MONITOR_DEFAULTTONEAREST));
+        AdjustWindowRectExForDpi(&rect, style, false, exStyle, dpi);
 
-        // Silk sets no GLFW_POSITION hints, so GLFW lets Windows place the window and Silk moves it afterwards.
         fixed (char* title = _options.Title)
         {
             _hwnd = CreateWindowExW(exStyle, s_windowClass, title, style,
-                CW_USEDEFAULT, CW_USEDEFAULT, rect.Right - rect.Left, rect.Bottom - rect.Top,
+                rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
                 0, 0, s_instance, 0);
         }
         if (_hwnd == 0)
@@ -531,24 +550,29 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         ChangeWindowMessageFilterEx(_hwnd, WM_COPYDATA, MSGFLT_ALLOW, 0);
         ChangeWindowMessageFilterEx(_hwnd, WM_COPYGLOBALDATA, MSGFLT_ALLOW, 0);
 
-        // The frame can only be sized for the DPI once the window is on a monitor. Only the restored rect is
-        // updated, as the window may be maximized.
-        rect = new RECT { Right = _options.Size.X, Bottom = _options.Size.Y };
-        AdjustWindowRectExForDpi(&rect, style, false, exStyle, GetDpiForWindow(_hwnd));
-        WINDOWPLACEMENT wp = default;
-        wp.Length = (uint)sizeof(WINDOWPLACEMENT);
-        GetWindowPlacement(_hwnd, &wp);
-        int dx = wp.RcNormalPosition.Left - rect.Left, dy = wp.RcNormalPosition.Top - rect.Top;
-        rect.Left += dx; rect.Right += dx; rect.Top += dy; rect.Bottom += dy;
-        wp.RcNormalPosition = rect;
-        wp.ShowCmd = SW_HIDE;
-        SetWindowPlacement(_hwnd, &wp);
+        // If the window landed on a monitor with a different DPI than expected (its corner on one monitor and most
+        // of it on another, say), the frame is sized again for the window's own DPI while it is still hidden.
+        uint windowDpi = GetDpiForWindow(_hwnd);
+        if (windowDpi != dpi)
+        {
+            rect = new RECT { Left = pos.X, Top = pos.Y, Right = pos.X + size.X, Bottom = pos.Y + size.Y };
+            AdjustWindowRectExForDpi(&rect, style, false, exStyle, windowDpi);
+            SetWindowPos(_hwnd, 0, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
+                SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+
+        // Editor only: set the title bar to use the dark theme.
+        if (Application.IsEditor)
+        {
+            int darkMode = 1;
+            DwmSetWindowAttribute(_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(int));
+        }
 
         DragAcceptFiles(_hwnd, true);
 
-        Int2 size = GetClientSize();
-        _width = size.X;
-        _height = size.Y;
+        Int2 clientSize = GetClientSize();
+        _width = clientSize.X;
+        _height = clientSize.Y;
 
         // GLFW registers for HID arrivals on its helper window, to find new joysticks.
         DEV_BROADCAST_DEVICEINTERFACE_W filter = default;
@@ -624,6 +648,12 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     {
         if (_monitor != 0) return;
         ShowWindow(_hwnd, SW_SHOWNA);
+        Focus();
+    }
+
+    /// <summary>glfwFocusWindow: brings the window to the front and gives it the keyboard focus.</summary>
+    private void Focus()
+    {
         BringWindowToTop(_hwnd);
         SetForegroundWindow(_hwnd);
         SetFocus(_hwnd);
@@ -877,6 +907,15 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             height = info.RcMonitor.Bottom - info.RcMonitor.Top;
             refreshRate = 0;
         }
+    }
+
+    /// <summary>The DPI of a monitor, or the default DPI if it can not be read.</summary>
+    private static uint GetMonitorDpi(nint monitor)
+    {
+        uint xdpi, ydpi;
+        if (monitor == 0 || GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &xdpi, &ydpi) != 0)
+            return USER_DEFAULT_SCREEN_DPI;
+        return xdpi;
     }
 
     /// <summary>GLFW's _glfwGetHMONITORContentScaleWin32.</summary>
@@ -1438,10 +1477,6 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                 }
                 return true;
             }
-
-            case WM_ERASEBKGND:
-                result = 1;
-                return true;
 
             case WM_NCACTIVATE:
             case WM_NCPAINT:

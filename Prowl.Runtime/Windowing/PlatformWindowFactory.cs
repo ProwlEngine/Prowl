@@ -29,10 +29,8 @@ internal static class PlatformWindowFactory
 internal sealed class PlatformWindowOptions
 {
     public string Title = "Prowl";
-    /// <inheritdoc />
-    public Int2 Position = new(50, 50); // Silk.NET's default
-    /// <inheritdoc />
-    public Int2 Size = new(1280, 720);
+    public Int2 Position = new(50, 50); // of the client area; Silk.NET's default
+    public Int2 Size = new(1280, 720); // of the client area
     public WindowState WindowState = WindowState.Normal;
     public WindowBorder WindowBorder = WindowBorder.Resizable;
 

@@ -21,7 +21,6 @@ internal static unsafe partial class Win32Native
     public const uint WM_PAINT = 0x000F;
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_QUIT = 0x0012;
-    public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_SETCURSOR = 0x0020;
     public const uint WM_MOUSEACTIVATE = 0x0021;
     public const uint WM_GETMINMAXINFO = 0x0024;
@@ -132,13 +131,13 @@ internal static unsafe partial class Win32Native
     public const uint CS_HREDRAW = 0x0002;
     public const uint CS_OWNDC = 0x0020;
 
-    public const int CW_USEDEFAULT = unchecked((int)0x80000000);
 
     // ShowWindow
     public const int SW_HIDE = 0;
     public const int SW_MAXIMIZE = 3;
     public const int SW_SHOWNA = 8;
     public const int SW_MINIMIZE = 6;
+    public const int SW_SHOWMINIMIZED = 2;
     public const int SW_RESTORE = 9;
 
     // SetWindowPos
@@ -209,6 +208,8 @@ internal static unsafe partial class Win32Native
 
     public const uint MDT_EFFECTIVE_DPI = 0;
     public const int USER_DEFAULT_SCREEN_DPI = 96;
+    public const int BLACK_BRUSH = 4;
+    public const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int LOGPIXELSX = 88;
     public const int LOGPIXELSY = 90;
 
@@ -253,18 +254,6 @@ internal static unsafe partial class Win32Native
         public char* LpszMenuName;
         public char* LpszClassName;
         public nint HIconSm;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct WINDOWPLACEMENT
-    {
-        public uint Length;
-        public uint Flags;
-        public uint ShowCmd;
-        public POINT PtMinPosition;
-        public POINT PtMaxPosition;
-        public RECT RcNormalPosition;
-        public RECT RcDevice;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -456,14 +445,6 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -680,6 +661,9 @@ internal static unsafe partial class Win32Native
     [LibraryImport("gdi32.dll")]
     public static partial int GetDeviceCaps(nint dc, int index);
 
+    [LibraryImport("gdi32.dll")]
+    public static partial nint GetStockObject(int index);
+
     // shell32
 
     [LibraryImport("shell32.dll")]
@@ -694,6 +678,11 @@ internal static unsafe partial class Win32Native
 
     [LibraryImport("shell32.dll")]
     public static partial void DragFinish(nint drop);
+
+    // dwmapi
+
+    [LibraryImport("dwmapi.dll")]
+    public static partial int DwmSetWindowAttribute(nint hwnd, uint attribute, void* value, uint size);
 
     // shcore
 
