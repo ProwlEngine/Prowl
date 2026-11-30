@@ -385,17 +385,10 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/mrunion">
-                    <img src="https://avatars.githubusercontent.com/u/5022458?v=4" width="100;" alt="mrunion"/>
+                <a href="https://github.com/ArtemkaKun">
+                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
                     <br />
-                    <sub><b>Matt Runion</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/keithwill">
-                    <img src="https://avatars.githubusercontent.com/u/33398353?v=4" width="100;" alt="keithwill"/>
-                    <br />
-                    <sub><b>Keith Williams</b></sub>
+                    <sub><b>Artem Yurchenko</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -406,40 +399,26 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/ArtemkaKun">
-                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
+                <a href="https://github.com/keithwill">
+                    <img src="https://avatars.githubusercontent.com/u/33398353?v=4" width="100;" alt="keithwill"/>
                     <br />
-                    <sub><b>Artem Yurchenko</b></sub>
+                    <sub><b>Keith Williams</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/jaydenbgn">
+                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
+                    <br />
+                    <sub><b>jaydenbgn</b></sub>
                 </a>
             </td>
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/Porphyri0n">
-                    <img src="https://avatars.githubusercontent.com/u/119479540?v=4" width="100;" alt="Porphyri0n"/>
+                <a href="https://github.com/mrunion">
+                    <img src="https://avatars.githubusercontent.com/u/5022458?v=4" width="100;" alt="mrunion"/>
                     <br />
-                    <sub><b>Erdoğan Başer</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/jihadkhawaja">
-                    <img src="https://avatars.githubusercontent.com/u/47315122?v=4" width="100;" alt="jihadkhawaja"/>
-                    <br />
-                    <sub><b>Jay Khawaja</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/JaggerJo">
-                    <img src="https://avatars.githubusercontent.com/u/13090415?v=4" width="100;" alt="JaggerJo"/>
-                    <br />
-                    <sub><b>Josua Jäger</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/peremunoz">
-                    <img src="https://avatars.githubusercontent.com/u/73690199?v=4" width="100;" alt="peremunoz"/>
-                    <br />
-                    <sub><b>Pere Muñoz</b></sub>
+                    <sub><b>Matt Runion</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -450,70 +429,40 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/treviasxk">
-                    <img src="https://avatars.githubusercontent.com/u/24716901?v=4" width="100;" alt="treviasxk"/>
+                <a href="https://github.com/peremunoz">
+                    <img src="https://avatars.githubusercontent.com/u/73690199?v=4" width="100;" alt="peremunoz"/>
                     <br />
-                    <sub><b>Trevias Xk</b></sub>
+                    <sub><b>Pere Muñoz</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/JaggerJo">
+                    <img src="https://avatars.githubusercontent.com/u/13090415?v=4" width="100;" alt="JaggerJo"/>
+                    <br />
+                    <sub><b>Josua Jäger</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/jihadkhawaja">
+                    <img src="https://avatars.githubusercontent.com/u/47315122?v=4" width="100;" alt="jihadkhawaja"/>
+                    <br />
+                    <sub><b>Jay Khawaja</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/Porphyri0n">
+                    <img src="https://avatars.githubusercontent.com/u/119479540?v=4" width="100;" alt="Porphyri0n"/>
+                    <br />
+                    <sub><b>Erdoğan Başer</b></sub>
                 </a>
             </td>
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/recore67">
-                    <img src="https://avatars.githubusercontent.com/u/29689492?v=4" width="100;" alt="recore67"/>
+                <a href="https://github.com/CodyDream">
+                    <img src="https://avatars.githubusercontent.com/u/153939536?v=4" width="100;" alt="CodyDream"/>
                     <br />
-                    <sub><b>salman ameeri</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/notgiven688">
-                    <img src="https://avatars.githubusercontent.com/u/37874600?v=4" width="100;" alt="notgiven688"/>
-                    <br />
-                    <sub><b>notgiven688</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/Ywingpilot2">
-                    <img src="https://avatars.githubusercontent.com/u/136618828?v=4" width="100;" alt="Ywingpilot2"/>
-                    <br />
-                    <sub><b>Y wingpilot2</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/jaydenbgn">
-                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
-                    <br />
-                    <sub><b>jaydenbgn</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/draxxris">
-                    <img src="https://avatars.githubusercontent.com/u/24984408?v=4" width="100;" alt="draxxris"/>
-                    <br />
-                    <sub><b>draxxris</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/UBTL">
-                    <img src="https://avatars.githubusercontent.com/u/105142453?v=4" width="100;" alt="UBTL"/>
-                    <br />
-                    <sub><b>Uncle Bane</b></sub>
-                </a>
-            </td>
-		</tr>
-		<tr>
-            <td align="center">
-                <a href="https://github.com/mberthaud">
-                    <img src="https://avatars.githubusercontent.com/u/26536123?v=4" width="100;" alt="mberthaud"/>
-                    <br />
-                    <sub><b>Michael Berthaud</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/japsuu">
-                    <img src="https://avatars.githubusercontent.com/u/55388432?v=4" width="100;" alt="japsuu"/>
-                    <br />
-                    <sub><b>Jasper Honkasalo</b></sub>
+                    <sub><b>Cody Dream</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -524,10 +473,61 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/CodyDream">
-                    <img src="https://avatars.githubusercontent.com/u/153939536?v=4" width="100;" alt="CodyDream"/>
+                <a href="https://github.com/japsuu">
+                    <img src="https://avatars.githubusercontent.com/u/55388432?v=4" width="100;" alt="japsuu"/>
                     <br />
-                    <sub><b>Cody Dream</b></sub>
+                    <sub><b>Jasper Honkasalo</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/mberthaud">
+                    <img src="https://avatars.githubusercontent.com/u/26536123?v=4" width="100;" alt="mberthaud"/>
+                    <br />
+                    <sub><b>Michael Berthaud</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/UBTL">
+                    <img src="https://avatars.githubusercontent.com/u/105142453?v=4" width="100;" alt="UBTL"/>
+                    <br />
+                    <sub><b>Uncle Bane</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/draxxris">
+                    <img src="https://avatars.githubusercontent.com/u/24984408?v=4" width="100;" alt="draxxris"/>
+                    <br />
+                    <sub><b>draxxris</b></sub>
+                </a>
+            </td>
+		</tr>
+		<tr>
+            <td align="center">
+                <a href="https://github.com/Ywingpilot2">
+                    <img src="https://avatars.githubusercontent.com/u/136618828?v=4" width="100;" alt="Ywingpilot2"/>
+                    <br />
+                    <sub><b>Y wingpilot2</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/notgiven688">
+                    <img src="https://avatars.githubusercontent.com/u/37874600?v=4" width="100;" alt="notgiven688"/>
+                    <br />
+                    <sub><b>notgiven688</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/recore67">
+                    <img src="https://avatars.githubusercontent.com/u/29689492?v=4" width="100;" alt="recore67"/>
+                    <br />
+                    <sub><b>salman ameeri</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/treviasxk">
+                    <img src="https://avatars.githubusercontent.com/u/24716901?v=4" width="100;" alt="treviasxk"/>
+                    <br />
+                    <sub><b>Trevias Xk</b></sub>
                 </a>
             </td>
 		</tr>
