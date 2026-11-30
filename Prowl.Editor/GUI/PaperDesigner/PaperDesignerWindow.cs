@@ -78,7 +78,7 @@ public sealed class PaperDesignerWindow : DockPanel
 
     public override void OnClosed() => s_open.Remove(this);
 
-    /// <summary>An unsaved design asks first: Save writes it, Don't Save puts the file's version back, Cancel keeps the window.</summary>
+    /// <summary>An unsaved design asks first: Save writes it, Don't Save puts the file's version back and drops its undo steps, Cancel keeps the window.</summary>
     public override bool OnCloseRequested(Action close)
     {
         if (_design.IsNotValid() || !EditorUtility.IsDirty(_design)) return true;
@@ -92,7 +92,8 @@ public sealed class PaperDesignerWindow : DockPanel
             discard: () =>
             {
                 EditorAssetBackend.Instance?.RevertToSaved(design);
-                EditorUtility.ClearAssetDirty(design.AssetID);
+                // Steps for the edits just thrown away would put them back over the saved version
+                Undo.DropAsset(design.AssetID);
                 close();
             });
         return false;
