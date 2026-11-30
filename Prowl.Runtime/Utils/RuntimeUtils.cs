@@ -7,7 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.InteropServices;
 
 using Prowl.Echo;
 
@@ -32,10 +31,6 @@ public static class RuntimeUtils
     /// </summary>
     public static Func<IEnumerable<Assembly>> AssemblySource { get; set; }
         = static () => AppDomain.CurrentDomain.GetAssemblies();
-
-    public static bool IsWindows() => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-    public static bool IsLinux() => RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-    public static bool IsMac() => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     public static Type? FindType(string qualifiedTypeName)
     {
