@@ -60,7 +60,7 @@ public interface IPlatformWindow : IDisposable
     nint Win32Handle { get; }
 
     /// <summary>The Vulkan surface source for the window. Only valid after <see cref="Initialize"/>.</summary>
-    IVkSurface VkSurface { get; }
+    internal IVkSurface VkSurface { get; }
 
     /// <summary>The window's keyboard, mouse and gamepads. Only valid after <see cref="Initialize"/>.</summary>
     IPlatformInput Input { get; }
