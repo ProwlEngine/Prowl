@@ -239,8 +239,104 @@ public sealed class DesignRenderer
     private readonly List<string> _definedBreakpoints = new();
     private DesignDocument _doc;
     private Paper _paper;
+    private readonly HashSet<string> _painted = new();
+    private readonly List<string> _unpainted = new();
+    private readonly Dictionary<(FontFile, string), string> _fontVariants = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DesignNode, Hooks> _hooks = new();
 
     public DesignRenderer(DesignAssets assets) => _assets = assets;
+
+    /// <summary>
+    /// The event handlers of one layer, made once and reused every frame so building allocates none. They read what can
+    /// change, such as the scroll range or the text field's element, from fields set while the layer builds.
+    /// </summary>
+    private sealed class Hooks
+    {
+        public readonly DesignNode Node;
+        public readonly RenderPass Pass;
+        public readonly DesignDocument Doc;
+        public Paper Paper;
+        public bool Horizontal, Vertical;
+        public Float2 Max, Viewport, Content;
+        public ElementHandle Field;
+
+        public readonly Action<ClickEvent> Click, Press, FieldPress;
+        public readonly Action<ElementEvent> Enter, Leave;
+        public readonly Action<DragEvent> Drag, BarX, BarY;
+        public readonly Action<ScrollEvent> Scroll;
+        public readonly Action<ScrollIntoViewEvent> Reveal;
+        public readonly Action<string> Typed;
+
+        public Hooks(DesignNode node, RenderPass pass, DesignDocument doc)
+        {
+            Node = node;
+            Pass = pass;
+            Doc = doc;
+            Click = _ => Run(InteractionTrigger.Click);
+            Enter = _ => Run(InteractionTrigger.PointerEnter);
+            Leave = _ => Run(InteractionTrigger.PointerLeave);
+            Press = e => FromPointer(e);
+            Drag = e => FromPointer(e);
+            FieldPress = _ => Paper.SetFocus(Field);
+            Typed = v => Pass.Runtime.Inputs[Node.Id] = v;
+            Scroll = e =>
+            {
+                var step = new Float2(Horizontal && !Vertical ? -e.Delta * 60 : 0, Vertical ? -e.Delta * 60 : 0);
+                ScrollTo(Target + step);
+                e.StopPropagation();
+            };
+            Reveal = e => ScrollTo(Target + e.Delta);
+            BarY = e =>
+            {
+                var at = Target;
+                at.Y += e.Delta.Y * Content.Y / MathF.Max(1, Viewport.Y);
+                ScrollTo(at, snap: true);
+            };
+            BarX = e =>
+            {
+                var at = Target;
+                at.X += e.Delta.X * Content.X / MathF.Max(1, Viewport.X);
+                ScrollTo(at, snap: true);
+            };
+        }
+
+        private Float2 Target => Pass.ScrollTargets.TryGetValue(Node.Id, out var at) ? at : default;
+
+        private void ScrollTo(Float2 at, bool snap = false)
+        {
+            at = new Float2(Math.Clamp(at.X, 0, Max.X), Math.Clamp(at.Y, 0, Max.Y));
+            Pass.ScrollTargets[Node.Id] = at;
+            if (snap) Pass.ScrollOffsets[Node.Id] = at;
+        }
+
+        private void Run(InteractionTrigger trigger)
+        {
+            foreach (var interaction in Node.Interactions)
+                if (interaction.Action != InteractionAction.SetFromPointer && interaction.Trigger == trigger)
+                    Pass.Runtime.Run(Doc, ComponentSync.Localize(interaction, Node, Doc), Node);
+        }
+
+        private void FromPointer(ElementEvent e)
+        {
+            var fraction = new Float2(
+                e.ElementRect.Size.X > 0 ? e.RelativePosition.X / e.ElementRect.Size.X : 0,
+                e.ElementRect.Size.Y > 0 ? e.RelativePosition.Y / e.ElementRect.Size.Y : 0);
+            foreach (var interaction in Node.Interactions)
+                if (interaction.Action == InteractionAction.SetFromPointer)
+                    Pass.Runtime.Run(Doc, interaction, Node, fraction);
+        }
+    }
+
+    private Hooks HooksFor(DesignNode node, RenderPass pass)
+    {
+        if (!_hooks.TryGetValue(node, out var hooks) || !ReferenceEquals(hooks.Pass, pass) || !ReferenceEquals(hooks.Doc, _doc))
+        {
+            hooks = new Hooks(node, pass, _doc);
+            _hooks.AddOrUpdate(node, hooks);
+        }
+        hooks.Paper = _paper;
+        return hooks;
+    }
 
     public static readonly UiState[] StateOrder = { UiState.Hovered, UiState.Focused, UiState.Pressed };
 
@@ -271,9 +367,12 @@ public sealed class DesignRenderer
         if (pass.Runtime != null && !pass.Design && float.IsNaN(pass.Runtime.ScreenShownAt))
             pass.Runtime.ScreenShownAt = paper.Time;
         pass.ElementIds.Clear();
-        var painted = new HashSet<string>(pass.PaintOrder);
-        foreach (var id in pass.Layouts.Keys.Where(k => !painted.Contains(k)).ToList())
-            pass.Layouts.Remove(id);
+        _painted.Clear();
+        foreach (var id in pass.PaintOrder) _painted.Add(id);
+        _unpainted.Clear();
+        foreach (var id in pass.Layouts.Keys)
+            if (!_painted.Contains(id)) _unpainted.Add(id);
+        foreach (var id in _unpainted) pass.Layouts.Remove(id);
         pass.PaintOrder.Clear();
         pass.Focusables.Clear();
         if (pass.Runtime != null && !pass.Design) pass.Runtime.FocusedNode = null;
@@ -436,44 +535,40 @@ public sealed class DesignRenderer
         else content.AnchorLeft(-offset.X).AnchorTop(-offset.Y).Width(UnitValue.Auto).Height(UnitValue.Auto);
         ApplyLayout(content, node);
         content.OnPostLayout((pass, id), static (s, h, r) => s.pass.ScrollContent[s.id] = r.Size);
-        if (pass.PaperNavigation)
-            frame.OnScrollIntoView(e =>
-            {
-                var current = pass.ScrollTargets.TryGetValue(id, out var at) ? at : default;
-                var next = current + e.Delta;
-                pass.ScrollTargets[id] = new Float2(Math.Clamp(next.X, 0, max.X), Math.Clamp(next.Y, 0, max.Y));
-            });
-
-        if (!pass.Design)
+        if (pass.Design)
         {
-            frame.OnScroll(e =>
-            {
-                var step = new Float2(horizontal && !vertical ? -e.Delta * 60 : 0, vertical ? -e.Delta * 60 : 0);
-                var next = pass.ScrollTargets.TryGetValue(id, out var cur) ? cur + step : step;
-                pass.ScrollTargets[id] = new Float2(Math.Clamp(next.X, 0, max.X), Math.Clamp(next.Y, 0, max.Y));
-                e.StopPropagation();
-            });
+            Scrollbars(frame, null, max, viewport, contentSize, offset);
+            return content;
         }
 
+        var hooks = HooksFor(node, pass);
+        hooks.Horizontal = horizontal;
+        hooks.Vertical = vertical;
+        hooks.Max = max;
+        hooks.Viewport = viewport;
+        hooks.Content = contentSize;
+        if (pass.PaperNavigation) frame.OnScrollIntoView(hooks.Reveal);
+        frame.OnScroll(hooks.Scroll);
+        Scrollbars(frame, hooks, max, viewport, contentSize, offset);
+        return content;
+    }
+
+    // A thumb along each scrolling edge, sized to how much of the content shows, dragged to scroll outside designing
+    private void Scrollbars(ElementBuilder frame, Hooks hooks, Float2 max, Float2 viewport, Float2 content, Float2 offset)
+    {
         float barWidth = Get<float>(P.ScrollbarWidth);
-        if (barWidth > 0 && vertical && max.Y > 0 && contentSize.Y > 0)
+        if (barWidth <= 0) return;
+        var color = Get<Color>(P.ScrollbarColor);
+        if (max.Y > 0 && content.Y > 0)
         {
             float track = viewport.Y - 4;
-            float thumb = MathF.Max(24, track * viewport.Y / contentSize.Y);
+            float thumb = MathF.Max(24, track * viewport.Y / content.Y);
             var bar = _paper.Box("scrollbar").PositionType(PositionType.SelfDirected)
                 .AnchorRight(2).AnchorTop(2 + (track - thumb) * offset.Y / max.Y)
-                .Width(barWidth).Height(thumb).Rounded(barWidth * 0.5f).BackgroundColor(Get<Color>(P.ScrollbarColor))
-                .Layer(Layer.Base);
-            if (pass.Design) bar.IsNotInteractable();
-            else bar.Cursor(PaperCursor.Grab).OnDragging(e =>
-            {
-                var cur = pass.ScrollTargets.TryGetValue(id, out var c) ? c : default;
-                float y = Math.Clamp(cur.Y + e.Delta.Y * contentSize.Y / MathF.Max(1, viewport.Y), 0, max.Y);
-                pass.ScrollTargets[id] = new Float2(cur.X, y);
-                pass.ScrollOffsets[id] = new Float2(cur.X, y);
-            });
+                .Width(barWidth).Height(thumb).Rounded(barWidth * 0.5f).BackgroundColor(color).Layer(Layer.Base);
+            if (hooks == null) bar.IsNotInteractable();
+            else bar.Cursor(PaperCursor.Grab).OnDragging(hooks.BarY);
         }
-        return content;
     }
 
     #region Resolution
@@ -856,7 +951,8 @@ public sealed class DesignRenderer
                 settings.PlaceholderColor = new Color(pc.R, pc.G, pc.B, pc.A * 0.45f);
                 if (Get<bool>(P.Password)) settings.MaskChar = '*';
                 string value = pass.Runtime != null && pass.Runtime.Inputs.TryGetValue(node.Id, out var typed) ? typed : Get<string>(P.Text);
-                Action<string> onChange = pass.Runtime == null ? null : v => pass.Runtime.Inputs[node.Id] = v;
+                var inputHooks = pass.Runtime == null ? null : HooksFor(node, pass);
+                Action<string> onChange = inputHooks?.Typed;
 
                 if (!multiline) b.JustifyContent(LayoutJustification.Center);
                 using (b.Enter())
@@ -869,9 +965,8 @@ public sealed class DesignRenderer
                     else field.TextField(value, settings, onChange);
                     if (!pass.Design)
                     {
-                        var paper = _paper;
-                        var fieldHandle = field._handle;
-                        b.OnPress(_ => paper.SetFocus(fieldHandle));
+                        inputHooks.Field = field._handle;
+                        b.OnPress(inputHooks.FieldPress);
                         if (pass.PaperNavigation)
                         {
                             field.Navigable();
@@ -885,14 +980,18 @@ public sealed class DesignRenderer
 
     private string FontVariant(FontFile font, string suffix)
     {
+        if (_fontVariants.TryGetValue((font, suffix), out var known)) return known;
+        string found = null;
         foreach (var kv in _assets.Fonts)
             if (kv.Value == font)
             {
-                string family = kv.Key.Split(' ')[0];
-                string candidate = family + " " + suffix;
-                return _assets.Fonts.ContainsKey(candidate) ? candidate : kv.Key;
+                int space = kv.Key.IndexOf(' ');
+                string candidate = (space < 0 ? kv.Key : kv.Key[..space]) + " " + suffix;
+                found = _assets.Fonts.ContainsKey(candidate) ? candidate : kv.Key;
+                break;
             }
-        return null;
+        _fontVariants[(font, suffix)] = found;
+        return found;
     }
 
     private void ApplyTextStyle(ElementBuilder b)
@@ -925,26 +1024,22 @@ public sealed class DesignRenderer
 
     private void WireInteractions(ElementBuilder b, DesignNode node, RenderPass pass)
     {
-        var runtime = pass.Runtime;
-        var doc = _doc;
+        bool click = false, enter = false, leave = false, pointer = false;
         foreach (var interaction in node.Interactions)
         {
-            var i = ComponentSync.Localize(interaction, node, doc);
-            if (i.Action == InteractionAction.SetFromPointer)
-            {
-                static Float2 Fraction(Prowl.PaperUI.Events.ElementEvent e) => new(
-                    e.ElementRect.Size.X > 0 ? e.RelativePosition.X / e.ElementRect.Size.X : 0,
-                    e.ElementRect.Size.Y > 0 ? e.RelativePosition.Y / e.ElementRect.Size.Y : 0);
-                b.OnPress(e => runtime.Run(doc, i, node, Fraction(e)));
-                b.OnDragging(e => runtime.Run(doc, i, node, Fraction(e)));
-                continue;
-            }
-            switch (i.Trigger)
-            {
-                case InteractionTrigger.Click: b.OnClick(_ => runtime.Run(doc, i, node)); break;
-                case InteractionTrigger.PointerEnter: b.OnEnter(_ => runtime.Run(doc, i, node)); break;
-                case InteractionTrigger.PointerLeave: b.OnLeave(_ => runtime.Run(doc, i, node)); break;
-            }
+            if (interaction.Action == InteractionAction.SetFromPointer) pointer = true;
+            else if (interaction.Trigger == InteractionTrigger.Click) click = true;
+            else if (interaction.Trigger == InteractionTrigger.PointerEnter) enter = true;
+            else if (interaction.Trigger == InteractionTrigger.PointerLeave) leave = true;
+        }
+        var hooks = HooksFor(node, pass);
+        if (click) b.OnClick(hooks.Click);
+        if (enter) b.OnEnter(hooks.Enter);
+        if (leave) b.OnLeave(hooks.Leave);
+        if (pointer)
+        {
+            b.OnPress(hooks.Press);
+            b.OnDragging(hooks.Drag);
         }
     }
 }

@@ -212,6 +212,7 @@ internal sealed partial class Designer
         if (_docDirty || _dragging)
         {
             ComponentSync.Sync(Doc);
+            _runtime.Variables.Touch();
             _design.WriteBack(Doc);
             _design.MarkChanged();
             if (_sharedDirty) SaveShared();

@@ -21,8 +21,18 @@ namespace Prowl.Runtime.GUI.Designs;
 public sealed class VariableStore
 {
     private readonly Dictionary<string, object> _values = new();
+    private readonly Dictionary<(string Node, string Text), (int Version, DesignDocument Doc, string Result)> _templates = new();
+    private readonly StringBuilder _builder = new();
+    private int _version;
 
-    public void Clear() => _values.Clear();
+    public void Clear()
+    {
+        _values.Clear();
+        _version++;
+    }
+
+    /// <summary>Marks every value as possibly changed, after defaults were edited, so templated text fills in again.</summary>
+    public void Touch() => _version++;
 
     private readonly List<string> _forget = new();
 
@@ -34,6 +44,11 @@ public sealed class VariableStore
         foreach (var key in _values.Keys)
             if (key.StartsWith(prefix, StringComparison.Ordinal)) _forget.Add(key);
         foreach (var key in _forget) _values.Remove(key);
+        _forget.Clear();
+        foreach (var key in _templates.Keys)
+            if (key.Node == nodeId) _forget.Add(key.Text);
+        foreach (var text in _forget) _templates.Remove((nodeId, text));
+        _version++;
     }
 
     /// <summary>Finds a variable by name from a node: the nearest layer declaring it, then the document.</summary>
@@ -62,9 +77,14 @@ public sealed class VariableStore
         var (key, def) = Find(doc, node, name);
         if (key == null) return;
         _values[key] = Coerce(value, def);
+        _version++;
     }
 
-    public void SetGlobal(string name, object value) => _values["/" + name] = value;
+    public void SetGlobal(string name, object value)
+    {
+        _values["/" + name] = value;
+        _version++;
+    }
 
     public object GetGlobal(DesignDocument doc, string name) => Get(doc, null, name);
 
@@ -107,7 +127,9 @@ public sealed class VariableStore
     public string Template(DesignDocument doc, DesignNode node, string text)
     {
         if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text;
-        var sb = new StringBuilder(text.Length);
+        string nodeId = node?.Id ?? "";
+        if (_templates.TryGetValue((nodeId, text), out var cached) && cached.Version == _version && ReferenceEquals(cached.Doc, doc)) return cached.Result;
+        var sb = _builder.Clear();
         int i = 0;
         while (i < text.Length)
         {
@@ -127,7 +149,9 @@ public sealed class VariableStore
             else sb.Append(Format(value, colon < 0 ? null : token[(colon + 1)..]));
             i = close + 1;
         }
-        return sb.ToString();
+        string result = sb.ToString();
+        _templates[(nodeId, text)] = (_version, doc, result);
+        return result;
     }
 
     /// <summary>The value a binding gives its property right now.</summary>
