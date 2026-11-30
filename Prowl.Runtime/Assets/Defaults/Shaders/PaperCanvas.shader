@@ -32,6 +32,8 @@ Shader "Hidden/Paper/Canvas"
 
         Fragment
         {
+            #include "Prowl/PaperText.glsl"
+
             in vec2 fragTexCoord;
             in vec4 fragColor;
             in vec2 fragPos;
@@ -57,8 +59,11 @@ Shader "Hidden/Paper/Canvas"
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
 
-            uniform vec2 atlasTexelSize;
             uniform float sdfPxRange;
+            uniform vec4 textOutlineColor;
+            uniform vec4 textShadowColor;
+            uniform vec4 textEffect;
+            uniform float textEffectReach;
 
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
@@ -113,22 +118,6 @@ Shader "Hidden/Paper/Canvas"
                 return clamp(smoothEdges.x, 0.0, 1.0) * clamp(smoothEdges.y, 0.0, 1.0);
             }
 
-            // The screen space span of one distance unit of the single channel SDF font atlas, the smaller
-            // axis so text seen at an angle and stretched quads like underlines keep a soft edge
-            float sdfScreenPxRange(vec2 uv)
-            {
-                vec2 unitRange = vec2(sdfPxRange) * atlasTexelSize;
-                vec2 range = unitRange / fwidth(uv);
-                return max(min(range.x, range.y), 1.0);
-            }
-
-            float sampleCoverage(vec2 uv)
-            {
-                float d = texture(fontTexture, uv).r;
-                float sd = (d - 0.5) * sdfScreenPxRange(uv);
-                return clamp(sd + 0.5, 0.0, 1.0);
-            }
-
             void main()
             {
                 float mask = scissorMask(fragPos);
@@ -140,7 +129,9 @@ Shader "Hidden/Paper/Canvas"
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
                 {
-                    finalColor = toOutput(color * sampleCoverage(fragTexCoord - vec2(2.0)) * mask);
+                    vec4 text = Paper_Text(fontTexture, fragTexCoord, fragPos, color, fragColor.a, sdfPxRange,
+                        textOutlineColor, textShadowColor, textEffect, textEffectReach);
+                    finalColor = toOutput(text * mask);
                     return;
                 }
 

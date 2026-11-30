@@ -124,7 +124,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         public GTexture? Texture, Font;
         public TextureView? TextureView;
         public Sampler? TextureSampler, FontSampler;
-        public Float2 AtlasTexel;
+        public Float4 TextOutlineColor, TextShadowColor, TextEffect;
         public Float4 ScissorTransform; public Float2 ScissorTranslation, ScissorExtent;
         public Float4 BrushTransform; public Float2 BrushTranslation;
         public int BrushType;
@@ -146,6 +146,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         public required Call[] Calls;
         public required GTexture[] Sampled;
         public required float SdfRange;
+        public required float TextEffectReach;
         public required bool Clear;
         public required Sampler LinearClamp;
         public required GTexture White;
@@ -215,8 +216,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             call.TextureSampler = texture.IsValid() ? Graphics.GetSampler(texture.SamplerUnchecked) : null;
             call.Font = font.IsValid() ? font.GpuIfLoaded : null;
             call.FontSampler = font.IsValid() ? Graphics.GetSampler(font.SamplerUnchecked) : null;
-            Int2 atlasSize = font.IsValid() ? new Int2((int)font.Width, (int)font.Height) : new Int2(1, 1);
-            call.AtlasTexel = new Float2(atlasSize.X > 0 ? 1f / atlasSize.X : 0f, atlasSize.Y > 0 ? 1f / atlasSize.Y : 0f);
+            drawCall.GetTextEffect(out call.TextOutlineColor, out call.TextShadowColor, out call.TextEffect);
             drawCall.GetScissor(fbScale, out call.ScissorTransform, out call.ScissorTranslation, out call.ScissorExtent);
             drawCall.GetBrushTransform(fbScale, out call.BrushTransform, out call.BrushTranslation);
             call.BrushType = (int)drawCall.Brush.Type;
@@ -263,6 +263,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             Calls = calls,
             Sampled = sampled.ToArray(),
             SdfRange = canvas.Text.FontEngine.DistanceRange,
+            TextEffectReach = canvas.TextEffectReach,
             Clear = !drawnUnder,
             LinearClamp = Graphics.GetSampler(SamplerDescription.Linear with { AddressModeU = SamplerAddressMode.Clamp, AddressModeV = SamplerAddressMode.Clamp, AddressModeW = SamplerAddressMode.Clamp }),
             White = white,
@@ -407,8 +408,11 @@ public sealed class PaperRenderer : ICanvasRenderer
                 if (call.TextureView != null) _properties.SetTexture("texture0", call.TextureView, call.TextureSampler ?? view.LinearClamp);
                 else _properties.SetTexture("texture0", call.Texture ?? view.White, call.TextureSampler ?? view.LinearClamp);
                 _properties.SetTexture("fontTexture", call.Font ?? view.White, call.FontSampler ?? view.LinearClamp);
-                _properties.SetFloat2("atlasTexelSize", call.AtlasTexel);
                 _properties.SetFloat("sdfPxRange", view.SdfRange);
+                _properties.SetFloat4("textOutlineColor", call.TextOutlineColor);
+                _properties.SetFloat4("textShadowColor", call.TextShadowColor);
+                _properties.SetFloat4("textEffect", call.TextEffect);
+                _properties.SetFloat("textEffectReach", view.TextEffectReach);
                 _properties.SetFloat4("scissorTransform", call.ScissorTransform);
                 _properties.SetFloat2("scissorTranslation", call.ScissorTranslation);
                 _properties.SetFloat2("scissorExt", call.ScissorExtent);

@@ -125,7 +125,7 @@ public partial class Canvas
 
             // A fresh draw call whose state matches the one before it was split on request.
             bool fresh = d != _captureDrawCall || _captureDrawCallElements == 0;
-            bool forced = fresh && d > 0 && SameDrawState(in _drawCalls[d - 1], in call.Brush, in call.scissor, call.scissorExtent, call.fontAtlas);
+            bool forced = fresh && d > 0 && SameDrawState(in _drawCalls[d - 1], in call.Brush, in call.scissor, call.scissorExtent, call.fontAtlas, in call.textEffect);
 
             s.AddSegment(new CanvasSnapshot.Segment {
                 ElementCount = elements,
@@ -133,6 +133,7 @@ public partial class Canvas
                 Scissor = call.scissor,
                 ScissorExtent = call.scissorExtent,
                 FontAtlas = call.fontAtlas,
+                TextEffect = call.textEffect,
                 Forced = forced,
             });
             s.HasCustomShader |= call.Brush.Shader != null;
@@ -145,6 +146,7 @@ public partial class Canvas
         s.HasText = _textDraws != _captureTextDraws;
         s.HasTessellation = _tessellations != _captureTessellations;
         s.EndFontAtlas = _currentFontAtlas;
+        s.EndTextEffect = _currentTextEffect;
         s.Pinned = _anchorVersion != _captureAnchorVersion;
         s.EndsWithNewDrawCallRequest = _isNewDrawCallRequested && _newDrawCallRequests != _captureNewDrawCallRequests;
         s.IsValid = valid && total == indexCount;
@@ -244,15 +246,19 @@ public partial class Canvas
 
                 // Shapes never sample the atlas, so only segments holding text need their own.
                 object? atlas = s.HasText ? segment.FontAtlas ?? _currentFontAtlas : _currentFontAtlas;
+                TextEffect effect = s.HasText ? segment.TextEffect : _currentTextEffect;
                 if (s.Pinned)
-                    AppendSegment(segment.ElementCount, in brush, in segment.Scissor, segment.ScissorExtent, atlas, segment.Forced);
+                    AppendSegment(segment.ElementCount, in brush, in segment.Scissor, segment.ScissorExtent, atlas, in effect, segment.Forced);
                 else
-                    AppendSegment(segment.ElementCount, in brush, in _state.scissor, _state.scissorExtent, atlas, segment.Forced);
+                    AppendSegment(segment.ElementCount, in brush, in _state.scissor, _state.scissorExtent, atlas, in effect, segment.Forced);
             }
         }
 
         if (s.HasText)
+        {
             SetFontAtlas(s.EndFontAtlas);
+            SetDrawTextEffect(in s.EndTextEffect);
+        }
         if (s.EndsWithNewDrawCallRequest)
             RequestNewDrawCall();
         _verifiedDrawCall = -1;
@@ -275,21 +281,22 @@ public partial class Canvas
             dst[dstStart + i] = src[i] + offset;
     }
 
-    private static bool SameDrawState(in DrawCall call, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas)
+    private static bool SameDrawState(in DrawCall call, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas, in TextEffect textEffect)
         => ReferenceEquals(call.fontAtlas, fontAtlas)
+            && call.textEffect.Equals(textEffect)
             && call.scissorExtent.X == scissorExtent.X
             && call.scissorExtent.Y == scissorExtent.Y
             && call.Brush.Matches(in brush)
             && DrawCall.SameTransform(in call.scissor, in scissor);
 
     // Mirrors AddTriangleCount, but with the state carried by a snapshot segment instead of _state.
-    private void AppendSegment(int elements, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas, bool forceNew)
+    private void AppendSegment(int elements, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas, in TextEffect textEffect, bool forceNew)
     {
         if (_drawCalls.Count > 0)
         {
             ref DrawCall last = ref _drawCalls.Last;
             if (!forceNew && !_isNewDrawCallRequested && last.ElementCount != 0
-                && SameDrawState(in last, in brush, in scissor, scissorExtent, fontAtlas))
+                && SameDrawState(in last, in brush, in scissor, scissorExtent, fontAtlas, in textEffect))
             {
                 last.ElementCount += elements;
                 return;
@@ -302,10 +309,11 @@ public partial class Canvas
         call.scissor = scissor;
         call.scissorExtent = scissorExtent;
         call.fontAtlas = fontAtlas;
+        call.textEffect = textEffect;
         call.scissorInverse = scissor.Inverse();
         call.brushInverse = brush.Transform.Inverse();
         call.textureInverse = brush.TextureTransform.Inverse();
-        call.stateHash = ComputeStateHash(in scissorExtent, in scissor, in brush, fontAtlas);
+        call.stateHash = ComputeStateHash(in scissorExtent, in scissor, in brush, fontAtlas, in textEffect);
         _isNewDrawCallRequested = false;
     }
 
@@ -320,6 +328,7 @@ public partial class Canvas
             && a.brush.Matches(in b.brush)
             && a.fillColor.Equals(b.fillColor)
             && a.fillMode == b.fillMode
+            && a.textEffect.Equals(b.textEffect)
             && a.strokeColor.Equals(b.strokeColor)
             && a.strokeWidth == b.strokeWidth
             && a.strokeScale == b.strokeScale

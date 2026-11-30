@@ -44,6 +44,8 @@ internal struct StyleValues
     public int TabSize;
     public float FontSize;
     public FontQuality TextQuality;
+    public TextOutline TextOutline;
+    public TextShadow TextShadow;
 
     public readonly bool Has(GuiProp p) => (_set & (1UL << (int)p)) != 0;
 
@@ -54,7 +56,7 @@ internal struct StyleValues
     /// <summary>The kind of value a property holds. Every property of one kind is stored,
     /// compared and interpolated the same way, so the switches below are per kind rather than
     /// per property.</summary>
-    internal enum PropKind { Float, Unit, Color, Float4, Gradient, BoxShadow, Transform, Int, Quality, Object }
+    internal enum PropKind { Float, Unit, Color, Float4, Gradient, BoxShadow, Transform, Int, Quality, Object, TextOutline, TextShadow }
 
     internal static PropKind KindOf(GuiProp p) => p switch
     {
@@ -88,6 +90,8 @@ internal struct StyleValues
         GuiProp.TabSize => PropKind.Int,
         GuiProp.TextQuality => PropKind.Quality,
         GuiProp.BackgroundImage => PropKind.Object,
+        GuiProp.TextOutline => PropKind.TextOutline,
+        GuiProp.TextShadow => PropKind.TextShadow,
         _ => PropKind.Float,
     };
 
@@ -218,6 +222,18 @@ internal struct StyleValues
         }
     }
 
+    internal static ref TextOutline TextOutlineRef(ref StyleValues v, GuiProp p)
+    {
+        if (p != GuiProp.TextOutline) throw new ArgumentException($"{p} is not a TextOutline property", nameof(p));
+        return ref v.TextOutline;
+    }
+
+    internal static ref TextShadow TextShadowRef(ref StyleValues v, GuiProp p)
+    {
+        if (p != GuiProp.TextShadow) throw new ArgumentException($"{p} is not a TextShadow property", nameof(p));
+        return ref v.TextShadow;
+    }
+
     /// <summary>The object field a property maps to, by reference so it can be read and written.</summary>
     internal static ref object? ObjectRef(ref StyleValues v, GuiProp p)
     {
@@ -250,6 +266,8 @@ internal struct StyleValues
         if (typeof(T) == typeof(Transform2D)) { TransformRef(ref this, p) = Unsafe.As<T, Transform2D>(ref value); return; }
         if (typeof(T) == typeof(int)) { IntRef(ref this, p) = Unsafe.As<T, int>(ref value); return; }
         if (typeof(T) == typeof(FontQuality)) { QualityRef(ref this, p) = Unsafe.As<T, FontQuality>(ref value); return; }
+        if (typeof(T) == typeof(TextOutline)) { TextOutlineRef(ref this, p) = Unsafe.As<T, TextOutline>(ref value); return; }
+        if (typeof(T) == typeof(TextShadow)) { TextShadowRef(ref this, p) = Unsafe.As<T, TextShadow>(ref value); return; }
 
         if (KindOf(p) == PropKind.Object) { ObjectRef(ref this, p) = value; return; }
 
@@ -271,6 +289,8 @@ internal struct StyleValues
             case PropKind.Int: IntRef(ref to, p) = IntRef(ref from, p); break;
             case PropKind.Quality: QualityRef(ref to, p) = QualityRef(ref from, p); break;
             case PropKind.Object: ObjectRef(ref to, p) = ObjectRef(ref from, p); break;
+            case PropKind.TextOutline: TextOutlineRef(ref to, p) = TextOutlineRef(ref from, p); break;
+            case PropKind.TextShadow: TextShadowRef(ref to, p) = TextShadowRef(ref from, p); break;
         }
         to._set |= 1UL << (int)p;
     }
@@ -287,6 +307,8 @@ internal struct StyleValues
         PropKind.Transform => TransformRef(ref a, p).Equals(TransformRef(ref b, p)),
         PropKind.Int => IntRef(ref a, p) == IntRef(ref b, p),
         PropKind.Quality => QualityRef(ref a, p) == QualityRef(ref b, p),
+        PropKind.TextOutline => TextOutlineRef(ref a, p).Equals(TextOutlineRef(ref b, p)),
+        PropKind.TextShadow => TextShadowRef(ref a, p).Equals(TextShadowRef(ref b, p)),
         _ => ReferenceEquals(ObjectRef(ref a, p), ObjectRef(ref b, p)),
     };
 
@@ -321,6 +343,12 @@ internal struct StyleValues
                 break;
             case PropKind.Int:
                 IntRef(ref dst, p) = IntRef(ref from, p) + (int)((IntRef(ref to, p) - IntRef(ref from, p)) * t);
+                break;
+            case PropKind.TextOutline:
+                TextOutlineRef(ref dst, p) = TextOutline.Lerp(TextOutlineRef(ref from, p), TextOutlineRef(ref to, p), t);
+                break;
+            case PropKind.TextShadow:
+                TextShadowRef(ref dst, p) = TextShadow.Lerp(TextShadowRef(ref from, p), TextShadowRef(ref to, p), t);
                 break;
             default:
                 Copy(p, ref to, ref dst);
@@ -403,6 +431,8 @@ internal struct StyleValues
         GuiProp.TabSize => TabSize,
         GuiProp.FontSize => FontSize,
         GuiProp.TextQuality => TextQuality,
+        GuiProp.TextOutline => TextOutline,
+        GuiProp.TextShadow => TextShadow,
         _ => null
     };
 

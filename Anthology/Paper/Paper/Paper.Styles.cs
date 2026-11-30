@@ -89,6 +89,8 @@ public enum GuiProp
     TabSize,
     FontSize,
     TextQuality,
+    TextOutline,
+    TextShadow,
     #endregion
 }
 
@@ -440,6 +442,8 @@ internal class ElementStyle
     public float GetWordSpacing() => (_parent != null && !_current.Has(GuiProp.WordSpacing)) ? (float)_parent.GetValue(GuiProp.WordSpacing)! : _current.WordSpacing;
     public int GetTabSize() => (_parent != null && !_current.Has(GuiProp.TabSize)) ? (int)_parent.GetValue(GuiProp.TabSize)! : _current.TabSize;
     public FontQuality GetTextQuality() => (_parent != null && !_current.Has(GuiProp.TextQuality)) ? (FontQuality)_parent.GetValue(GuiProp.TextQuality)! : _current.TextQuality;
+    public TextOutline GetTextOutline() => (_parent != null && !_current.Has(GuiProp.TextOutline)) ? (TextOutline)_parent.GetValue(GuiProp.TextOutline)! : _current.TextOutline;
+    public TextShadow GetTextShadow() => (_parent != null && !_current.Has(GuiProp.TextShadow)) ? (TextShadow)_parent.GetValue(GuiProp.TextShadow)! : _current.TextShadow;
 
     /// <summary>
     /// Sets a property value directly (already-resolved values such as the root size). In the new
@@ -609,7 +613,9 @@ internal class ElementStyle
             LineHeight = 1.0f,
             TabSize = 4,
             FontSize = 16.0f,
-            TextQuality = FontQuality.Normal
+            TextQuality = FontQuality.Normal,
+            TextOutline = TextOutline.None,
+            TextShadow = TextShadow.None
         };
 
         return d; // mask stays 0: these are defaults, not "explicitly set"

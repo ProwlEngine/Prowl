@@ -289,6 +289,18 @@ public abstract class StyleSetterBase<T> : IStyleSetter<T> where T : StyleSetter
     /// Normal is fine for typical UI text. Defaults to <see cref="FontQuality.Normal"/>.</summary>
     public T TextQuality(FontQuality quality) => SetStyleProperty(GuiProp.TextQuality, quality);
 
+    /// <summary>Draws an outline <paramref name="width"/> logical pixels wide around all of this element's text, text fields included.</summary>
+    public T TextOutline(Color color, float width) => SetStyleProperty(GuiProp.TextOutline, new TextOutline(color, width));
+
+    /// <summary>Draws an outline around all of this element's text, text fields included.</summary>
+    public T TextOutline(TextOutline outline) => SetStyleProperty(GuiProp.TextOutline, outline);
+
+    /// <summary>Draws a shadow of this element's text, and its outline, offset by (<paramref name="offsetX"/>, <paramref name="offsetY"/>) and softened over <paramref name="blur"/> logical pixels.</summary>
+    public T TextShadow(Color color, float offsetX, float offsetY, float blur = 0f) => SetStyleProperty(GuiProp.TextShadow, new TextShadow(color, offsetX, offsetY, blur));
+
+    /// <summary>Draws a shadow of this element's text and its outline.</summary>
+    public T TextShadow(TextShadow shadow) => SetStyleProperty(GuiProp.TextShadow, shadow);
+
     #endregion
 
     #region Transform Properties
@@ -2348,7 +2360,9 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
                         drawSettings.Alignment = drawn.ScribeAlignment;
                         shownLayout = InputLayout(shown, drawSettings);
                     }
+                    Paper.ApplyTextEffect(canvas, elHandle.Data._elementStyle);
                     canvas.DrawLayout(shownLayout, r.Min.X, r.Min.Y + drawn.OffsetY, empty ? settings.PlaceholderColor : settings.TextColor);
+                    canvas.ClearTextEffect();
                 }
 
                 // Draw selection and cursor if focused

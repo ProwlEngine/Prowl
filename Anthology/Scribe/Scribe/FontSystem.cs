@@ -62,6 +62,7 @@ public class FontSystem
     public bool AllowExpansion { get; set; } = true;
     public float ExpansionFactor { get; set; } = 2f;
     public int MaxAtlasSize { get; set; } = 4096;
+    /// <summary> Empty texels kept around every packed glyph. They are written as fully outside, so effects that sample past a glyph read nothing. </summary>
     public int Padding { get; set; } = 1;
 
     /// <summary>
@@ -101,9 +102,10 @@ public class FontSystem
     /// </summary>
     public int AtlasVersion { get; private set; }
 
-    public FontSystem(IFontRenderer renderer, int initialWidth = 512, int initialHeight = 512, bool includeWhiteRect = true)
+    public FontSystem(IFontRenderer renderer, int initialWidth = 512, int initialHeight = 512, bool includeWhiteRect = true, int padding = 1)
     {
         this.renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
+        Padding = padding;
 
         atlasWidth = initialWidth;
         atlasHeight = initialHeight;
@@ -159,7 +161,9 @@ public class FontSystem
             }
         }
 
-        renderer.UpdateTextureRegion(atlasTexture, new AtlasRect(x, y, Width, height), data);
+        UploadPadded(x, y, x + Padding, y + Padding, Width, height, data);
+        x += Padding;
+        y += Padding;
 
         // Texel centres, not the tile's outer edges. Sampling at an edge blends the first texel
         // with whatever is packed next to it, and on a quad stretched to the width of a line of
@@ -194,14 +198,33 @@ public class FontSystem
             byte[] whiteData = new byte[4 * 4 * 4];
             Array.Fill<byte>(whiteData, 255);
 
-            renderer.UpdateTextureRegion(atlasTexture,
-                new AtlasRect(x, y, 4, 4), whiteData);
+            UploadPadded(x, y, x + Padding, y + Padding, 4, 4, whiteData);
+            x += Padding;
+            y += Padding;
 
             whiteU0 = (float)x / atlasWidth;
             whiteV0 = (float)y / atlasHeight;
             whiteU1 = (float)(x + 1) / atlasWidth;
             whiteV1 = (float)(y + 1) / atlasHeight;
         }
+    }
+
+    // Uploads a packed cell: the content at its place and the rest of the cell cleared, since a new atlas texture may hold anything.
+    private void UploadPadded(int cellX, int cellY, int x, int y, int width, int height, byte[] rgba)
+    {
+        if (Padding <= 0)
+        {
+            renderer.UpdateTextureRegion(atlasTexture, new AtlasRect(x, y, width, height), rgba);
+            return;
+        }
+
+        int cellWidth = Math.Min(width + Padding * 2, atlasWidth - cellX);
+        int cellHeight = Math.Min(height + Padding * 2, atlasHeight - cellY);
+        byte[] cell = new byte[cellWidth * cellHeight * 4];
+        int dx = x - cellX, dy = y - cellY;
+        for (int row = 0; row < height && row + dy < cellHeight; row++)
+            Buffer.BlockCopy(rgba, row * width * 4, cell, ((row + dy) * cellWidth + dx) * 4, Math.Min(width, cellWidth - dx) * 4);
+        renderer.UpdateTextureRegion(atlasTexture, new AtlasRect(cellX, cellY, cellWidth, cellHeight), cell);
     }
 
     public void AddFallbackFont(FontFile font)
@@ -422,10 +445,7 @@ public class FontSystem
             glyph.RegionX1 = result.Rx1;
             glyph.RegionY1 = result.Ry1;
 
-            // Upload distance field to atlas
-            renderer.UpdateTextureRegion(atlasTexture,
-                new AtlasRect(glyph.AtlasX, glyph.AtlasY, glyph.AtlasWidth, glyph.AtlasHeight),
-                result.Rgba);
+            UploadPadded(x, y, glyph.AtlasX, glyph.AtlasY, glyph.AtlasWidth, glyph.AtlasHeight, result.Rgba);
 
             return true;
         }

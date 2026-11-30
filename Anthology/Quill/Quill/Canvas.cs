@@ -76,6 +76,7 @@ public struct DrawCall
     internal Float2 scissorExtent;
     internal int stateHash;
     internal object? fontAtlas;
+    internal TextEffect textEffect;
 
     // Inverses are what the shader actually wants, and they only change when the draw call is
     // built, so they are computed once here rather than on every property read by the backend.
@@ -96,6 +97,27 @@ public struct DrawCall
     public object? FontAtlas => fontAtlas;
 
     /// <summary>
+    /// Outline and shadow for text in this draw call, in framebuffer pixels. Text fragments come in
+    /// layers flagged by their UV: 2 up the glyph fill, 6 up the outline, 10 up the shadow, so a
+    /// shader draws each layer from the one distance field.
+    /// </summary>
+    public TextEffect TextEffect => textEffect;
+
+    /// <summary>The text effect packed for a shader: premultiplied colours, then (outline width, shadow blur, shadow offset x, shadow offset y) in framebuffer pixels.</summary>
+    public void GetTextEffect(out Float4 outlineColor, out Float4 shadowColor, out Float4 parameters)
+    {
+        outlineColor = Premultiplied(textEffect.OutlineColor);
+        shadowColor = Premultiplied(textEffect.ShadowColor);
+        parameters = new Float4(textEffect.OutlineWidth, textEffect.ShadowBlur, textEffect.ShadowOffset.X, textEffect.ShadowOffset.Y);
+    }
+
+    private static Float4 Premultiplied(Color32 c)
+    {
+        float a = c.A / 255f;
+        return new Float4(c.R / 255f * a, c.G / 255f * a, c.B / 255f * a, a);
+    }
+
+    /// <summary>
     /// Gets the custom shader from the brush. Returns null if no custom shader is set (uses default).
     /// </summary>
     public object? Shader => Brush.Shader;
@@ -109,9 +131,10 @@ public struct DrawCall
     /// Whether this draw call was built from the given state, so more geometry can be folded into
     /// it. Ordered cheapest-discriminating-first so the common mismatch exits on the first test.
     /// </summary>
-    internal bool MatchesState(in ProwlCanvasState state, object? currentFontAtlas)
+    internal bool MatchesState(in ProwlCanvasState state, object? currentFontAtlas, in TextEffect currentTextEffect)
     {
         return ReferenceEquals(fontAtlas, currentFontAtlas)
+            && textEffect.Equals(currentTextEffect)
             && scissorExtent.X == state.scissorExtent.X
             && scissorExtent.Y == state.scissorExtent.Y
             && Brush.Matches(in state.brush)
@@ -482,6 +505,7 @@ internal struct ProwlCanvasState
 
     internal Color32 fillColor;
     internal WindingMode fillMode;
+    internal TextEffect textEffect;
 
     internal void Reset()
     {
@@ -508,6 +532,7 @@ internal struct ProwlCanvasState
         };
         fillColor = Color32.FromArgb(255, 0, 0, 0); // Default fill color (black)
         fillMode = WindingMode.OddEven; // Default winding mode
+        textEffect = default;
     }
 }
 
@@ -584,6 +609,10 @@ public partial class Canvas
     // (not per-save/restore) that only changes when the atlas is (re)allocated, so text batches
     // with shapes. Part of the draw-state hash so a change cleanly splits the batch.
     private object? _currentFontAtlas;
+
+    // The text effect the last effect text was drawn with, in framebuffer pixels. Like the atlas it
+    // persists, since plain text and shapes ignore it and can keep batching after effect text.
+    private TextEffect _currentTextEffect;
 
     internal GeometryBuffer<uint> _indices = new GeometryBuffer<uint>();
     internal GeometryBuffer<Vertex> _vertices = new GeometryBuffer<Vertex>();
@@ -693,6 +722,7 @@ public partial class Canvas
 
         _scribeRenderer._canvas = this;
         _currentFontAtlas = _scribeRenderer.FontEngine.Texture;
+        _currentTextEffect = default;
 
         UpdatePixelCalculations();
         Clear();
@@ -783,12 +813,12 @@ public partial class Canvas
         if (!_drawStateDirty)
             return _currentDrawStateHash;
 
-        _currentDrawStateHash = ComputeStateHash(in _state.scissorExtent, in _state.scissor, in _state.brush, _currentFontAtlas);
+        _currentDrawStateHash = ComputeStateHash(in _state.scissorExtent, in _state.scissor, in _state.brush, _currentFontAtlas, in _currentTextEffect);
         _drawStateDirty = false;
         return _currentDrawStateHash;
     }
 
-    private static int ComputeStateHash(in Float2 scissorExtent, in Transform2D scissor, in Brush brush, object? fontAtlas)
+    private static int ComputeStateHash(in Float2 scissorExtent, in Transform2D scissor, in Brush brush, object? fontAtlas, in TextEffect textEffect)
     {
         unchecked
         {
@@ -797,6 +827,7 @@ public partial class Canvas
             hash = hash * 31 + scissor.GetHashCode();
             hash = hash * 31 + brush.ComputeHash();
             hash = hash * 31 + (fontAtlas?.GetHashCode() ?? 0);
+            hash = hash * 31 + textEffect.GetHashCode();
             return hash;
         }
     }
@@ -957,6 +988,29 @@ public partial class Canvas
     /// UV (>= 2) and sample this atlas; shapes sample the brush texture. It only changes when the
     /// atlas is (re)allocated, so it rarely breaks a batch.
     /// </summary>
+    /// <summary>
+    /// Sets an outline and shadow for text drawn after this, in logical units. It is part of the
+    /// saved state, so RestoreState puts back the effect that was there before.
+    /// </summary>
+    public void SetTextEffect(in TextEffect effect) => _state.textEffect = effect;
+
+    /// <summary>Stops drawing text outlines and shadows.</summary>
+    public void ClearTextEffect() => _state.textEffect = default;
+
+    /// <summary>The outline and shadow text is drawn with, in logical units.</summary>
+    public TextEffect TextEffect => _state.textEffect;
+
+    /// <summary>How far, in atlas texels, a text outline and shadow can reach past the glyph before neighbours in the atlas would show through. Shaders clamp the effect to it.</summary>
+    public float TextEffectReach => Math.Max(0, _scribeRenderer.FontEngine.Padding - 1);
+
+    internal void SetDrawTextEffect(in TextEffect effect)
+    {
+        if (_currentTextEffect.Equals(effect))
+            return;
+        _currentTextEffect = effect;
+        InvalidateDrawState();
+    }
+
     internal void SetFontAtlas(object? texture)
     {
         if (ReferenceEquals(_currentFontAtlas, texture))
@@ -1457,7 +1511,7 @@ public partial class Canvas
         // The hash is the cheap rejection; the field comparison is what makes the merge correct.
         // On a collision the old code would silently fold two different brushes into one batch.
         bool isDrawStateSame = lastDrawCall.stateHash == currentHash
-                            && lastDrawCall.MatchesState(in _state, _currentFontAtlas);
+                            && lastDrawCall.MatchesState(in _state, _currentFontAtlas, in _currentTextEffect);
 
         if (!isDrawStateSame || _isNewDrawCallRequested)
         {
@@ -1469,6 +1523,7 @@ public partial class Canvas
             lastDrawCall.scissorExtent = _state.scissorExtent;
             lastDrawCall.Brush = _state.brush;
             lastDrawCall.fontAtlas = _currentFontAtlas;
+            lastDrawCall.textEffect = _currentTextEffect;
 
             // Invert once here rather than on every backend property read.
             lastDrawCall.scissorInverse = _state.scissor.Inverse();

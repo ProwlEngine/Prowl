@@ -23,6 +23,7 @@ public sealed class CanvasSnapshot
         public Transform2D Scissor;
         public Float2 ScissorExtent;
         public object? FontAtlas;
+        public TextEffect TextEffect;
 
         // Split from the draw call before it only because a new one was requested.
         public bool Forced;
@@ -56,6 +57,7 @@ public sealed class CanvasSnapshot
     internal bool HasTessellation;
     internal int AtlasVersion;
     internal object? EndFontAtlas;
+    internal TextEffect EndTextEffect;
     internal bool HasCustomShader;
     internal bool EndsWithNewDrawCallRequest;
 

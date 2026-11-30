@@ -37,8 +37,8 @@ Shader "Quill/CanvasShader"
             #pragma warning(disable : 3557)
             #endif
 
-            #line 9 "Canvas.slang"
-            #line 9
+            #line 3305 "core.meta.slang"
+            #line 3305
             float4x4 projection;
                 float2 fragTexCoord_0 : TEXCOORD0;
                 float4 fragColor_0 : COLOR0;
@@ -53,7 +53,7 @@ Shader "Quill/CanvasShader"
                 float4 aColor_0 : COLOR0;
             };
 
-            #line 69
+            #line 76
             VertexOutput_0 Vertex(VertexInput_0 input_0)
             {
                 VertexOutput_0 output_0;
@@ -106,40 +106,44 @@ Shader "Quill/CanvasShader"
             float2 textureTranslation;
             float2 atlasTexelSize;
             float sdfPxRange;
+            float4 textOutlineColor;
+            float4 textShadowColor;
+            float4 textEffect;
+            float textEffectReach;
             float2 viewportSize;
             float backdropBlurAmount;
             int backdropFlipY;
             }
 
-            #line 114
+            #line 121
             float scissorMask_0(float2 p_1)
             {
 
-            #line 114
+            #line 121
                 bool _S1;
 
                 if((scissorExt.x) < 0.0f)
                 {
 
-            #line 116
+            #line 123
                     _S1 = true;
 
-            #line 116
+            #line 123
                 }
                 else
                 {
 
-            #line 116
+            #line 123
                     _S1 = (scissorExt.y) < 0.0f;
 
-            #line 116
+            #line 123
                 }
 
-            #line 116
+            #line 123
                 if(_S1)
                 {
 
-            #line 117
+            #line 124
                     return 1.0f;
                 }
 
@@ -148,7 +152,7 @@ Shader "Quill/CanvasShader"
                 return clamp(smoothEdges_0.x, 0.0f, 1.0f) * clamp(smoothEdges_0.y, 0.0f, 1.0f);
             }
 
-            #line 80
+            #line 87
             float calculateBrushFactor_0(float2 fragPos_0)
             {
                 float2 transformedPoint_0 = applyTransform_0(brushTransform, brushTranslation, fragPos_0);
@@ -162,11 +166,11 @@ Shader "Quill/CanvasShader"
                     if(lineLength_0 < 0.00100000004749745f)
                     {
 
-            #line 90
+            #line 97
                         return 0.0f;
                     }
 
-            #line 91
+            #line 98
                     return clamp(dot(transformedPoint_0 - startPoint_0, line_0) / (lineLength_0 * lineLength_0), 0.0f, 1.0f);
                 }
                 if((brushType) == int(2))
@@ -181,30 +185,30 @@ Shader "Quill/CanvasShader"
                     float radius_0 = brushParams2.x;
                     float feather_0 = brushParams2.y;
 
-            #line 103
+            #line 110
                     bool _S2;
                     if((halfSize_0.x) < 0.00100000004749745f)
                     {
 
-            #line 104
+            #line 111
                         _S2 = true;
 
-            #line 104
+            #line 111
                     }
                     else
                     {
 
-            #line 104
+            #line 111
                         _S2 = (halfSize_0.y) < 0.00100000004749745f;
 
-            #line 104
+            #line 111
                     }
 
-            #line 104
+            #line 111
                     if(_S2)
                     {
 
-            #line 104
+            #line 111
                         return 0.0f;
                     }
                     float2 q_0 = abs(transformedPoint_0 - center_0) - (halfSize_0 - (float2)radius_0);
@@ -214,12 +218,220 @@ Shader "Quill/CanvasShader"
                 return 0.0f;
             }
 
-            #line 128
-            float sdfScreenPxRange_0(float2 uv_0)
+            #line 151
+            float edgeDistance_0(float2 uv_0, float pixelsPerUnit_0)
+            {
+                float sd_0 = fontTexture.SampleLevel(sampler_fontTexture, uv_0, 0.0f).x;
+
+            #line 153
+                float _S3;
+                if(sd_0 > 0.00400000018998981f)
+                {
+
+            #line 154
+                    _S3 = (0.5f - sd_0) * pixelsPerUnit_0;
+
+            #line 154
+                }
+                else
+                {
+
+            #line 154
+                    _S3 = 1.0e+05f;
+
+            #line 154
+                }
+
+            #line 154
+                return _S3;
+            }
+
+            float glyphDistance_0(float2 uv_1, float2 uvX_0, float2 uvY_0, float pixelsPerTexel_0, float radius_1)
+            {
+                float pixelsPerUnit_1 = sdfPxRange * pixelsPerTexel_0;
+                float best_0 = edgeDistance_0(uv_1, pixelsPerUnit_1);
+
+            #line 163
+                bool _S4;
+                if(best_0 <= 0.0f)
+                {
+
+            #line 164
+                    _S4 = true;
+
+            #line 164
+                }
+                else
+                {
+
+            #line 164
+                    _S4 = radius_1 <= 0.0f;
+
+            #line 164
+                }
+
+            #line 164
+                if(_S4)
+                {
+
+            #line 164
+                    return best_0;
+                }
+                float spacing_0 = 0.60000002384185791f * sdfPxRange * pixelsPerTexel_0;
+                int _S5 = int(clamp(ceil(radius_1 / spacing_0), 1.0f, 6.0f));
+
+            #line 167
+                float best_1 = best_0;
+
+            #line 167
+                int i_0 = int(1);
+                for(;;)
+                {
+
+            #line 168
+                    if(i_0 <= _S5)
+                    {
+                    }
+                    else
+                    {
+
+            #line 168
+                        break;
+                    }
+                    float r_0 = radius_1 * float(i_0) / float(_S5);
+                    if(best_1 <= (r_0 - 0.5f * pixelsPerUnit_1))
+                    {
+
+            #line 171
+                        break;
+                    }
+
+            #line 172
+                    int count_0 = int(clamp(ceil(6.28318548202514648f * r_0 / spacing_0), 6.0f, 24.0f));
+                    float _S6 = 6.28318548202514648f / float(count_0);
+
+            #line 173
+                    int j_0 = int(0);
+                    for(;;)
+                    {
+
+            #line 174
+                        if(j_0 < count_0)
+                        {
+                        }
+                        else
+                        {
+
+            #line 174
+                            break;
+                        }
+                        float a_0 = (float(j_0) + 0.5f * float(i_0 & int(1))) * _S6;
+                        float2 offset_0 = float2(cos(a_0), sin(a_0)) * r_0;
+                        float _S7 = min(best_1, edgeDistance_0(uv_1 + uvX_0 * offset_0.x + uvY_0 * offset_0.y, pixelsPerUnit_1) + r_0);
+
+            #line 174
+                        int _S8 = j_0 + int(1);
+
+            #line 174
+                        best_1 = _S7;
+
+            #line 174
+                        j_0 = _S8;
+
+            #line 174
+                    }
+
+            #line 168
+                    i_0 = i_0 + int(1);
+
+            #line 168
+                }
+
+            #line 181
+                return best_1;
+            }
+
+            float4 textEffectLayer_0(float2 uv_2, float2 pos_0, float layer_0, float alpha_0)
+            {
+                float2 jx_0 = ddx(uv_2);
+
+            #line 187
+                float2 jy_0 = ddy(uv_2);
+                float2 px_0 = ddx(pos_0);
+
+            #line 188
+                float2 py_0 = ddy(pos_0);
+                float _S9 = px_0.x;
+
+            #line 189
+                float _S10 = py_0.y;
+
+            #line 189
+                float _S11 = py_0.x;
+
+            #line 189
+                float _S12 = px_0.y;
+
+            #line 189
+                float det_0 = _S9 * _S10 - _S11 * _S12;
+                if((abs(det_0)) < 9.999999960041972e-13f)
+                {
+
+            #line 190
+                    return (float4)0.0f;
+                }
+
+            #line 191
+                float2 uvX_1 = (jx_0 * _S10 - jy_0 * _S12) / det_0;
+                float2 uvY_1 = (jy_0 * _S9 - jx_0 * _S11) / det_0;
+
+                float pixelsPerTexel_1 = 1.0f / max(max(length(uvX_1 / atlasTexelSize), length(uvY_1 / atlasTexelSize)), 9.99999997475242708e-07f);
+                float _S13 = max(max(length(px_0), length(py_0)), 0.00009999999747379f);
+                float maxReach_0 = textEffectReach * pixelsPerTexel_1;
+                float _S14 = min(textEffect.x, maxReach_0);
+
+                if(layer_0 < 1.5f)
+                {
+
+                    return textOutlineColor * (alpha_0 * clamp((_S14 - glyphDistance_0(uv_2, uvX_1, uvY_1, pixelsPerTexel_1, min(_S14 + _S13, maxReach_0))) / _S13 + 0.5f, 0.0f, 1.0f));
+                }
+
+                float _S15 = max(textEffect.y, _S13 * 0.5f);
+                float _S16 = _S14 + _S15;
+
+            #line 206
+                float _S17 = min(_S16, maxReach_0);
+                float2 offset_1 = textEffect.zw;
+                float offsetLength_0 = length(offset_1);
+
+            #line 208
+                float2 offset_2;
+                if(offsetLength_0 > 0.0f)
+                {
+
+            #line 209
+                    offset_2 = offset_1 * min(1.0f, max(maxReach_0 - _S17, 0.0f) / offsetLength_0);
+
+            #line 209
+                }
+                else
+                {
+
+            #line 209
+                    offset_2 = offset_1;
+
+            #line 209
+                }
+
+                return textShadowColor * (alpha_0 * (1.0f - smoothstep(_S14 - _S15, _S16, glyphDistance_0(uv_2 - uvX_1 * offset_2.x - uvY_1 * offset_2.y, uvX_1, uvY_1, pixelsPerTexel_1, _S17))));
+            }
+
+            #line 135
+            float sdfScreenPxRange_0(float2 uv_3)
             {
 
-            #line 138
-                float2 range_0 = (float2)sdfPxRange * atlasTexelSize * ((float2)1.0f / (fwidth((uv_0))));
+            #line 145
+                float2 range_0 = (float2)sdfPxRange * atlasTexelSize * ((float2)1.0f / (fwidth((uv_3))));
                 return max(min(range_0.x, range_0.y), 1.0f);
             }
 
@@ -232,71 +444,80 @@ Shader "Quill/CanvasShader"
                 float2 fragPos_1 : TEXCOORD1;
             };
 
-            #line 144
+            #line 217
             float4 Fragment(VertexOutput_0 input_0) : SV_TARGET
             {
                 float mask_0 = scissorMask_0(input_0.fragPos_1);
 
-            #line 146
-                float4 _S3 = input_0.fragColor_0;
+            #line 219
+                float4 _S18 = input_0.fragColor_0;
 
-            #line 146
+            #line 219
                 float4 color_0;
 
                 if((brushType) > int(0))
                 {
 
-            #line 150
+            #line 223
                     color_0 = lerp(brushColor1, brushColor2, (float4)calculateBrushFactor_0(input_0.fragPos_1));
 
-            #line 150
+            #line 223
                 }
                 else
                 {
 
-            #line 150
-                    color_0 = _S3;
+            #line 223
+                    color_0 = _S18;
 
-            #line 150
+            #line 223
                 }
 
-            #line 158
+            #line 232
                 if((input_0.fragTexCoord_0.x) >= 2.0f)
                 {
-                    float2 uv_1 = input_0.fragTexCoord_0 - (float2)2.0f;
+                    float layer_1 = floor((input_0.fragTexCoord_0.x - 1.0f) / 4.0f);
+                    float2 uv_4 = input_0.fragTexCoord_0 - (float2)(2.0f + 4.0f * layer_1);
+                    if(layer_1 > 0.5f)
+                    {
+
+            #line 237
+                        return textEffectLayer_0(uv_4, input_0.fragPos_1, layer_1, input_0.fragColor_0.w) * mask_0;
+                    }
+
+            #line 238
                     ;
 
-                    return color_0 * clamp(sdfScreenPxRange_0(uv_1) * (fontTexture.Sample(sampler_fontTexture, uv_1).x - 0.5f) + 0.5f, 0.0f, 1.0f) * mask_0;
+                    return color_0 * clamp(sdfScreenPxRange_0(uv_4) * (fontTexture.Sample(sampler_fontTexture, uv_4).x - 0.5f) + 0.5f, 0.0f, 1.0f) * mask_0;
                 }
 
                 float edgeAlpha_0 = clamp(input_0.fragTexCoord_0.x, 0.0f, 1.0f);
 
-                float2 _S4 = applyTransform_0(textureTransform, textureTranslation, input_0.fragPos_1);
+                float2 _S19 = applyTransform_0(textureTransform, textureTranslation, input_0.fragPos_1);
 
-            #line 171
+            #line 248
                 ;
 
-            #line 171
-                float4 fill_0 = color_0 * texture0.Sample(sampler_texture0, _S4);
+            #line 248
+                float4 fill_0 = color_0 * texture0.Sample(sampler_texture0, _S19);
 
                 if((backdropBlurAmount) > 0.0f)
                 {
-                    float2 uv_2 = input_0.fragPos_1 / viewportSize;
+                    float2 uv_5 = input_0.fragPos_1 / viewportSize;
                     if((backdropFlipY) == int(1))
                     {
 
-            #line 178
-                        uv_2[int(1)] = 1.0f - uv_2.y;
+            #line 255
+                        uv_5[int(1)] = 1.0f - uv_5.y;
 
-            #line 177
+            #line 254
                     }
 
-                    float2 _S5 = uv_2;
+                    float2 _S20 = uv_5;
 
-            #line 179
+            #line 256
                     ;
 
-                    return float4(backdropTexture.Sample(sampler_backdropTexture, _S5).xyz * (1.0f - fill_0.w) + fill_0.xyz, 1.0f) * edgeAlpha_0 * mask_0;
+                    return float4(backdropTexture.Sample(sampler_backdropTexture, _S20).xyz * (1.0f - fill_0.w) + fill_0.xyz, 1.0f) * edgeAlpha_0 * mask_0;
                 }
 
                 return fill_0 * edgeAlpha_0 * mask_0;
