@@ -146,6 +146,7 @@ public partial class Paper
     /// <summary> Registers a font that Paper will use as a fallback when a glyph is missing from the primary font. </summary>
     public void AddFallbackFont(FontFile font)
     {
+        if (_canvas.Text.FontEngine.FallbackFonts.Contains(font)) return;
         _canvas.AddFallbackFont(font);
         // The fallback chain is not part of an element's text fingerprint, so glyphs that
         // previously resolved elsewhere would keep their stale measurement without this.

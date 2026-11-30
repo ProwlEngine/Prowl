@@ -58,6 +58,8 @@ public abstract class UIAsset : Asset
     {
         public string Name = string.Empty;
         public FontAsset? Font;
+        /// <summary>Draws characters the font a text layer uses lacks, such as another script or emoji.</summary>
+        public bool Fallback;
     }
 
     public DesignNode Root = new(NodeKind.Frame, "Root");
@@ -256,7 +258,10 @@ public abstract class UIAsset : Asset
     {
         foreach (NamedFont font in source.Fonts)
             if (Ready(font.Font) && font.Font!.FontFile is { } file)
+            {
                 assets.Fonts[font.Name] = file;
+                if (font.Fallback && !assets.Fallbacks.Contains(file)) assets.Fallbacks.Add(file);
+            }
         foreach (NamedImage image in source.Images)
             if (Ready(image.Texture))
                 assets.Images[image.Name] = new ImageAsset(image.Texture!, (int)image.Texture!.Width, (int)image.Texture.Height);

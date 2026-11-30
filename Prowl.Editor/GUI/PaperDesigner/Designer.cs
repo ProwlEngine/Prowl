@@ -450,6 +450,8 @@ internal sealed partial class Designer
         _assets.DefaultFont = built.DefaultFont;
         _assets.Fonts.Clear();
         _assets.Images.Clear();
+        _assets.Fallbacks.Clear();
+        _assets.Fallbacks.AddRange(built.Fallbacks);
         foreach (var (name, font) in built.Fonts) _assets.Fonts[name] = font;
         foreach (var (name, image) in built.Images) _assets.Images[name] = image;
     }

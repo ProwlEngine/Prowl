@@ -88,7 +88,7 @@ internal sealed partial class Designer
         foreach (var p in component.Root.Base.Values.Keys.Where(ComponentSync.IsPlacement).ToList())
             component.Root.Base.Values.Remove(p);
         component.Images.AddRange(_design.Images.Select(i => new UIAsset.NamedImage { Name = i.Name, Texture = i.Texture }));
-        component.Fonts.AddRange(_design.Fonts.Select(f => new UIAsset.NamedFont { Name = f.Name, Font = f.Font }));
+        component.Fonts.AddRange(_design.Fonts.Select(f => new UIAsset.NamedFont { Name = f.Name, Font = f.Font, Fallback = f.Fallback }));
         foreach (var n in component.Root.Walk())
             if (n.SourceId != null && Doc.OwnerOf(n.SourceId) is { } used && !component.Components.Contains(used))
                 component.Components.Add(used);

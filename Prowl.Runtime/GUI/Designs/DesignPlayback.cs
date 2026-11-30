@@ -28,6 +28,8 @@ public sealed class DesignAssets
 {
     public readonly SortedDictionary<string, FontFile> Fonts = new(StringComparer.OrdinalIgnoreCase);
     public readonly SortedDictionary<string, ImageAsset> Images = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Fonts any text falls back to for characters its own font lacks, in the order they are tried.</summary>
+    public readonly List<FontFile> Fallbacks = new();
     public FontFile DefaultFont;
 
     public FontFile Font(string name) => name != null && Fonts.TryGetValue(name, out var f) ? f : DefaultFont;
@@ -381,6 +383,9 @@ public sealed class DesignRenderer
             paper.DefineBreakpoint(bp.Id, bp.Range);
             _definedBreakpoints.Add(bp.Id);
         }
+
+        // Fallbacks join the Paper's font system for good: it has one list for all text
+        foreach (var fallback in _assets.Fallbacks) paper.AddFallbackFont(fallback);
 
         var screen = pass.Screen;
         pass.UiScale = screen.ScaleFor(pass.DeviceWidth, pass.DeviceHeight);

@@ -229,6 +229,7 @@ public class FontSystem
 
     public void AddFallbackFont(FontFile font)
     {
+        if (fallbackFonts.Contains(font)) return;
         fallbackFonts.Add(font);
 
         // Fallback list changed -> cached glyphs may resolve to different fonts now.

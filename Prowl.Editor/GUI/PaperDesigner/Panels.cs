@@ -445,14 +445,25 @@ internal sealed partial class Designer
             foreach (var (name, font) in _assets.Fonts)
             {
                 var fontName = name;
-                using (Ui.Column("font", f++).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Rounded(8).Gap(2)
-                    .Hovered.BackgroundColor(RowHover).End()
-                    .Cursor(PaperCursor.Pointer)
-                    .OnClick(_ => SetFontOnSelection(fontName))
-                    .Tooltip("Click to use on the selected text").Enter())
+                var own = _design.Fonts.Find(n => string.Equals(n.Name, fontName, StringComparison.OrdinalIgnoreCase));
+                using (Ui.Row("fontRow", f++).Height(UnitValue.Auto).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
                 {
-                    Label("sample", "Aa Bb 123", 20, T.Ink.C600, font);
-                    Label("name", fontName, 12, T.Ink.C300);
+                    using (Ui.Column("font").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Rounded(8).Gap(2)
+                        .Hovered.BackgroundColor(RowHover).End()
+                        .Cursor(PaperCursor.Pointer)
+                        .OnClick(_ => SetFontOnSelection(fontName))
+                        .Tooltip("Click to use on the selected text").Enter())
+                    {
+                        Label("sample", "Aa Bb 123", 20, T.Ink.C600, font);
+                        Label("name", own is { Fallback: true } ? $"{fontName}  (fallback)" : fontName, 12, T.Ink.C300);
+                    }
+                    if (own != null)
+                        Origami.Button(Ui, "fallback", own.Fallback ? "Not fallback" : "Fallback", () =>
+                        {
+                            Record();
+                            own.Fallback = !own.Fallback;
+                            RefreshAssets();
+                        }).Small().Ghost().Tooltip("Fallback fonts draw characters other fonts lack, such as another script or emoji").Show();
                 }
             }
         });
