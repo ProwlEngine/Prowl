@@ -643,7 +643,7 @@ public static class Debug
 
     /// <summary>
     /// A cone described by the half-angle it opens to from its axis, for swing limits, spotlights and
-    /// vision cones. <paramref name="length"/> is the slant length, so every drawn edge is that far from
+    /// vision cones. <paramref name="length"/> is the slant length, so the bottom edges are that far from
     /// the apex.
     /// </summary>
     public static void DrawWireConeAngle(Float3 apex, Float3 axis, float angleDegrees, float length, Color color, int segments = 32)

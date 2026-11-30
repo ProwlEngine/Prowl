@@ -479,6 +479,27 @@ public sealed class GizmoBatch
         Arc(apex, v, n, -angle, length, color, width, segments);
         Arc(apex, u, n, angle, length, color, width, segments);
         Arc(apex, u, n, -angle, length, color, width, segments);
+
+        SlantLine(apex, n, u, angle, length, color, width);
+        SlantLine(apex, n, u, -angle, length, color, width);
+        SlantLine(apex, n, v, angle, length, color, width);
+        SlantLine(apex, n, v, -angle, length, color, width);
+    }
+
+    /// <summary>
+    /// A line deviating from its axis by an angle in radians.
+    /// </summary>
+    public void SlantLine(Float3 start, Float3 axis, Float3 rotationAxis, float angle, float length, Color32 color, float width = 1.5f)
+    {
+        Float3 n = Float3.Normalize(rotationAxis);
+        Float3 u = Float3.NormalizeSafe(axis - n * Float3.Dot(axis, n), Basis(n).U);
+        Float3 v = Float3.Cross(n, u);
+
+        u *= length;
+        v *= length;
+        Float3 end = start + (u * MathF.Cos(angle)) + (v * MathF.Sin(angle));
+
+        Line(start, end, color, width);
     }
 
     /// <summary>Arrows along a frame's X, Y and Z axes in red, green and blue.</summary>
