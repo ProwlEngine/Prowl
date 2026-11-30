@@ -569,6 +569,16 @@ public sealed class DesignRenderer
             if (hooks == null) bar.IsNotInteractable();
             else bar.Cursor(PaperCursor.Grab).OnDragging(hooks.BarY);
         }
+        if (max.X > 0 && content.X > 0)
+        {
+            float track = viewport.X - 4;
+            float thumb = MathF.Max(24, track * viewport.X / content.X);
+            var bar = _paper.Box("scrollbarX").PositionType(PositionType.SelfDirected)
+                .AnchorBottom(2).AnchorLeft(2 + (track - thumb) * offset.X / max.X)
+                .Height(barWidth).Width(thumb).Rounded(barWidth * 0.5f).BackgroundColor(color).Layer(Layer.Base);
+            if (hooks == null) bar.IsNotInteractable();
+            else bar.Cursor(PaperCursor.Grab).OnDragging(hooks.BarX);
+        }
     }
 
     #region Resolution
