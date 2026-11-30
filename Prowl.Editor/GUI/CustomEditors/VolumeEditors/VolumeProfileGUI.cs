@@ -191,7 +191,7 @@ public static class VolumeProfileGUI
             PropertyGridUtils.DrawField(paper, id, label, type, parameter.BoxedValue, value =>
             {
                 record($"Change {label}");
-                parameter.BoxedValue = ranged ? Clamp(value, range!, type) : value;
+                parameter.BoxedValue = ranged ? RangeAttribute.Clamp(value, range!, type) : value;
             });
         }
         finally
@@ -199,11 +199,6 @@ public static class VolumeProfileGUI
             if (ranged) RangeSliderDrawer.Pending = null;
         }
     }
-
-    private static object? Clamp(object? value, RangeAttribute range, Type type)
-        => type == typeof(float)
-            ? (object?)Math.Clamp((float)(value ?? 0f), range.Min, range.Max)
-            : Math.Clamp((int)(value ?? 0), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max));
 
     /// <summary>
     /// A profile field with New and Clone beside it, and Save As Asset for a profile embedded in the scene.

@@ -206,7 +206,7 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
             // The grid makes a numeric field's label a drag-scrubber that writes straight through
             // onChange, so the bounds have to be enforced here rather than by the slider alone.
             PropertyGridUtils.DrawField(paper, id, label, type, field.GetValue(target),
-                v => onChange(Clamp(v, range, type)), depth);
+                v => onChange(RangeAttribute.Clamp(v, range, type)), depth);
         }
         finally
         {
@@ -215,10 +215,6 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
         return true;
     }
 
-    private static object Clamp(object? value, RangeAttribute range, Type type)
-        => type == typeof(float)
-            ? Math.Clamp((float)(value ?? 0f), range.Min, range.Max)
-            : Math.Clamp((int)(value ?? 0), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max));
 }
 
 /// <summary>[Tooltip("text")] - attaches a tooltip to the field row.</summary>
