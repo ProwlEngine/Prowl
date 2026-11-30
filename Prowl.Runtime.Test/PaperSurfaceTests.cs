@@ -218,7 +218,7 @@ public class PaperSurfaceTests : RuntimeTestBase
     }
 
     [Fact]
-    public void Pressing_a_surface_takes_the_keyboard_and_pressing_elsewhere_gives_it_back()
+    public void Pressing_a_surface_takes_the_keyboard_and_pressing_elsewhere_keeps_it()
     {
         (Scene scene, PaperSurface surface, RayPaperPointer pointer, PaperInput input, _) = Pointed();
 
@@ -228,7 +228,7 @@ public class PaperSurfaceTests : RuntimeTestBase
 
         Point(scene, pointer, new Float3(5f, 0f, 0f), true);
         Point(scene, pointer, new Float3(5f, 0f, 0f), false);
-        Assert.False(input.Focused.IsValid());
+        Assert.Same(surface, input.Focused);
     }
 
     [Fact]

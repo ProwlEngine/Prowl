@@ -352,6 +352,7 @@ public class PaperDesignTests : RuntimeTestBase
         Update(scene, 3);
 
         surface.Submit();
+        Update(scene);
 
         Assert.Equal(1, counter.Hits);
         Assert.Equal("Play", raised);

@@ -137,6 +137,55 @@ public class UIAssetSplitTests : RuntimeTestBase
     }
 
     [Fact]
+    public void Going_to_a_screen_behind_the_current_one_unwinds_the_history()
+    {
+        var doc = new DesignDocument();
+        var runtime = new UiRuntime();
+        runtime.Reset("menu");
+        void Go(string id) => runtime.Run(doc, new Interaction { Action = InteractionAction.NavigateTo, Target = id }, null);
+
+        for (int i = 0; i < 5; i++) { Go("options"); Go("audio"); Go("menu"); }
+        Go("options");
+
+        Assert.Equal("options", runtime.ScreenId);
+        Assert.Equal(["menu"], runtime.History);
+    }
+
+    [Fact]
+    public void Text_keys_translate_through_the_hook_and_fill_their_placeholders()
+    {
+        var doc = new DesignDocument();
+        doc.Variables.Add(new Variable { Name = "score", Type = VarType.Number });
+        var store = new VariableStore();
+        store.SetGlobal("score", 7f);
+        string language = "en";
+        try
+        {
+            UILocalization.Translate = key => key == "test.score" ? (language == "en" ? "Score {score}" : "Points {score}") : null;
+            Assert.Equal("Score 7!", store.Template(doc, null, "{#test.score}!"));
+            Assert.Equal("test.missing", store.Template(doc, null, "{#test.missing}"));
+
+            language = "fr";
+            UILocalization.Refresh();
+            Assert.Equal("Points 7!", store.Template(doc, null, "{#test.score}!"));
+        }
+        finally { UILocalization.Translate = null; }
+    }
+
+    [Fact]
+    public void Fonts_marked_fallback_are_listed_for_the_renderer()
+    {
+        var screen = new Screen();
+        FontAsset font = FontAsset.LoadDefault();
+        screen.Fonts.Add(new UIAsset.NamedFont { Name = "Main", Font = font });
+        screen.Fonts.Add(new UIAsset.NamedFont { Name = "Symbols", Font = font, Fallback = true });
+
+        DesignAssets assets = screen.BuildAssets();
+
+        Assert.Equal([font.FontFile], assets.Fallbacks);
+    }
+
+    [Fact]
     public void New_ids_are_unique()
     {
         var ids = Enumerable.Range(0, 20000).Select(_ => DesignNode.NewId()).ToHashSet();
@@ -145,7 +194,7 @@ public class UIAssetSplitTests : RuntimeTestBase
     }
 
     [Fact]
-    public void A_playing_surface_picks_up_screen_edits_and_keeps_its_values()
+    public void Rebuilding_picks_up_screen_edits_and_keeps_variable_values()
     {
         var screen = new Screen();
         screen.Variables.Add(new Variable { Name = "score", Type = VarType.Number });
@@ -158,7 +207,7 @@ public class UIAssetSplitTests : RuntimeTestBase
         surface.SetVariable("score", 7);
 
         screen.Variables.Add(new Variable { Name = "lives", Type = VarType.Number, Default = 3f });
-        screen.MarkChanged();
+        surface.Rebuild();
         Update(scene);
 
         Assert.Equal(3f, surface.GetVariable("lives"));
