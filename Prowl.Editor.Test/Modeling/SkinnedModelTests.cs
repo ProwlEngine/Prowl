@@ -68,7 +68,8 @@ public class SkinnedModelTests : EditorTestHarness
         File.WriteAllBytes(AssetAbsolutePath("Strip.pmesh"), new PMeshDocument { Objects = { SkinnedItem() } }.Write());
         Assets.Refresh();
 
-        GameObject root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Strip.pmesh")!.Guid)!);
+        GameObject? root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Strip.pmesh")!.Guid)!);
+        Assert.NotNull(root);
 
         GameObject body = root.Transform.Find("Body")!.GameObject;
         Assert.Null(body.GetComponent<MeshRenderer>());

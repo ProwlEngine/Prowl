@@ -309,8 +309,10 @@ public class CSGModelTests : RuntimeTestBase
 
         Update(_scene);
 
-        MeshRenderer renderer = _model.GameObject.GetComponent<MeshRenderer>();
-        MeshCollider collider = _model.GameObject.GetComponent<MeshCollider>();
+        MeshRenderer? renderer = _model.GameObject.GetComponent<MeshRenderer>();
+        MeshCollider? collider = _model.GameObject.GetComponent<MeshCollider>();
+        Assert.NotNull(renderer);
+        Assert.NotNull(collider);
 
         Assert.True(renderer.IsValid());
         Assert.Same(_model.GeneratedMesh, renderer.Mesh);
@@ -547,7 +549,8 @@ public class CSGModelTests : RuntimeTestBase
             _model.RefreshHidden();
             Assert.Equal(builds, _model.BuildCount);
 
-            MeshRenderer renderer = _model.GetComponent<MeshRenderer>();
+            MeshRenderer? renderer = _model.GetComponent<MeshRenderer>();
+            Assert.NotNull(renderer);
             Assert.Equal(8f, VolumeOf(renderer.DrawOverride!), 2);
             Assert.Same(_model.GeneratedMesh, renderer.Mesh);
             Assert.Equal(16f, VolumeOf(renderer.Mesh!), 2);
@@ -571,7 +574,8 @@ public class CSGModelTests : RuntimeTestBase
             CSGModel.EditorHidden = b => ReferenceEquals(b, only);
             _model.RefreshHidden();
 
-            MeshRenderer renderer = _model.GetComponent<MeshRenderer>();
+            MeshRenderer? renderer = _model.GetComponent<MeshRenderer>();
+            Assert.NotNull(renderer);
             Assert.True(renderer.DrawsNothing);
             Assert.Equal(8f, VolumeOf(renderer.Mesh!), 2);
 
@@ -876,7 +880,9 @@ public class CSGModelTests : RuntimeTestBase
             Update(_scene);
 
             Assert.Equal(16f, VolumeOf(_model.GeneratedMesh!), 2);
-            Assert.Equal(8f, VolumeOf(_model.GetComponent<MeshRenderer>().DrawOverride!), 2);
+            MeshRenderer? renderer = _model.GetComponent<MeshRenderer>();
+            Assert.NotNull(renderer);
+            Assert.Equal(8f, VolumeOf(renderer.DrawOverride!), 2);
         }
         finally
         {
@@ -911,7 +917,9 @@ public class CSGModelTests : RuntimeTestBase
 
             _model.OnBeforeSerialize();
 
-            Assert.Same(_model.GeneratedCollisionMesh, _model.GameObject.GetComponent<MeshCollider>().Mesh);
+            MeshCollider? collider = _model.GameObject.GetComponent<MeshCollider>();
+            Assert.NotNull(collider);
+            Assert.Same(_model.GeneratedCollisionMesh, collider.Mesh);
         }
         finally
         {
