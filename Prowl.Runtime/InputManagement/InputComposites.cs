@@ -60,12 +60,6 @@ public class Vector2CompositeBinding : InputCompositeBinding
         Parts[LEFT] = left;
         Parts[RIGHT] = right;
         Normalize = normalize;
-
-        // Mark these as composite parts
-        up.CompositePartName = UP;
-        down.CompositePartName = DOWN;
-        left.CompositePartName = LEFT;
-        right.CompositePartName = RIGHT;
     }
 
     public override object ReadValue(IInputHandler inputHandler)
@@ -115,9 +109,6 @@ public class DualAxisCompositeBinding : InputCompositeBinding
     {
         Parts[X_AXIS] = xAxis;
         Parts[Y_AXIS] = yAxis;
-
-        xAxis.CompositePartName = X_AXIS;
-        yAxis.CompositePartName = Y_AXIS;
     }
 
     public override object ReadValue(IInputHandler inputHandler)
@@ -170,9 +161,6 @@ public class AxisCompositeBinding : InputCompositeBinding
     {
         Parts[POSITIVE] = positive;
         Parts[NEGATIVE] = negative;
-
-        positive.CompositePartName = POSITIVE;
-        negative.CompositePartName = NEGATIVE;
     }
 
     public override object ReadValue(IInputHandler inputHandler)

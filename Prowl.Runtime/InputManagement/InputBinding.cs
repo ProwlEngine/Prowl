@@ -142,21 +142,6 @@ public class InputBinding : IInputInteractionSettings
     public List<IInputProcessor> Processors { get; set; } = [];
 
     /// <summary>
-    /// For composite bindings, references to the component bindings.
-    /// </summary>
-    public Dictionary<string, InputBinding> CompositeParts { get; set; } = [];
-
-    /// <summary>
-    /// Indicates if this binding is part of a composite.
-    /// </summary>
-    public bool IsComposite => BindingType == InputBindingType.Composite;
-
-    /// <summary>
-    /// Indicates if this binding is a part within a composite.
-    /// </summary>
-    public string? CompositePartName { get; set; }
-
-    /// <summary>
     /// The gamepad this binding reads. Null reads every connected gamepad.
     /// </summary>
     public int? RequiredDeviceIndex { get; set; }
