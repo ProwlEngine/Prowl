@@ -134,6 +134,7 @@ internal static unsafe partial class Win32Native
 
     // ShowWindow
     public const int SW_HIDE = 0;
+    public const int SW_SHOWNORMAL = 1;
     public const int SW_MAXIMIZE = 3;
     public const int SW_SHOWNA = 8;
     public const int SW_MINIMIZE = 6;
@@ -197,8 +198,6 @@ internal static unsafe partial class Win32Native
 
     public const uint ES_CONTINUOUS = 0x80000000;
     public const uint ES_DISPLAY_REQUIRED = 0x00000002;
-    public const uint SPI_GETMOUSETRAILS = 0x005E;
-    public const uint SPI_SETMOUSETRAILS = 0x005D;
 
     public const uint CF_UNICODETEXT = 13;
     public const uint GMEM_MOVEABLE = 0x0002;
@@ -254,6 +253,18 @@ internal static unsafe partial class Win32Native
         public char* LpszMenuName;
         public char* LpszClassName;
         public nint HIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public uint Length;
+        public uint Flags;
+        public uint ShowCmd;
+        public POINT PtMinPosition;
+        public POINT PtMaxPosition;
+        public RECT RcNormalPosition;
+        public RECT RcDevice;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -448,6 +459,14 @@ internal static unsafe partial class Win32Native
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetClientRect(nint hwnd, RECT* rect);
 
     [LibraryImport("user32.dll")]
@@ -506,6 +525,9 @@ internal static unsafe partial class Win32Native
     public static partial nint GetActiveWindow();
 
     [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
     public static partial nint MonitorFromWindow(nint hwnd, uint flags);
 
     [LibraryImport("user32.dll")]
@@ -514,10 +536,6 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetMonitorInfoW(nint monitor, MONITORINFOEXW* info);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool EnumDisplayMonitors(nint hdc, RECT* clip, delegate* unmanaged<nint, nint, RECT*, nint, int> callback, nint data);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -591,10 +609,6 @@ internal static unsafe partial class Win32Native
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool UnregisterDeviceNotification(nint handle);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SystemParametersInfoW(uint action, uint param, void* pvParam, uint winIni);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

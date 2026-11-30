@@ -30,7 +30,6 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     private static nint s_instance;
     private static nint s_blankCursor;
     private static int s_acquiredMonitorCount;
-    private static uint s_mouseTrailSize;
     private static readonly Dictionary<nint, Win32Window> s_windows = [];
 
     private const int ApplicationIconId = 32512; // the resource ID that the .NET SDK gives <ApplicationIcon>
@@ -56,6 +55,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     // Silk's cached window state, and where it puts the window back after fullscreen
     private WindowState _cachedState;
     private Int2 _nonFullscreenPosition, _nonFullscreenSize;
+    private bool _maximizedBeforeFullscreen;
+    private WINDOWPLACEMENT _placementBeforeFullscreen; // with its restored rect, when maximized before fullscreen
 
     // Input state, as GLFW tracks it per window
     internal readonly bool[] Keys = new bool[Win32Keys.Last + 1];
@@ -235,16 +236,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         {
             if (!IsInitialized) return null;
 
-            nint monitor = _monitor;
-            if (monitor == 0 && WindowState != WindowState.Fullscreen)
-            {
-                // Silk picks the first monitor whose work area holds the window's center.
-                Int2 pos = Position;
-                Int2 size = Size;
-                monitor = FindMonitorByWorkArea(new POINT { X = pos.X + size.X / 2, Y = pos.Y + size.Y / 2 });
-            }
-            if (monitor == 0)
-                monitor = GetPrimaryMonitor();
+            // A fullscreen window's own monitor, else the one the window overlaps most
+            nint monitor = _monitor != 0 ? _monitor : MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST);
 
             MONITORINFOEXW info = GetMonitorInfo(monitor);
             GetVideoMode(monitor, out int width, out int height, out _);
@@ -702,10 +695,32 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         {
             _nonFullscreenPosition = Position;
             _nonFullscreenSize = Size;
+
+            // A maximized window's size is the monitor's, so its restored rect is kept to go back to.
+            _maximizedBeforeFullscreen = value == WindowState.Fullscreen && IsZoomed(_hwnd);
+            if (_maximizedBeforeFullscreen)
+            {
+                _placementBeforeFullscreen = default;
+                _placementBeforeFullscreen.Length = (uint)sizeof(WINDOWPLACEMENT);
+                fixed (WINDOWPLACEMENT* wp = &_placementBeforeFullscreen)
+                    GetWindowPlacement(_hwnd, wp);
+            }
         }
 
         if (_cachedState == WindowState.Fullscreen && value != WindowState.Fullscreen)
+        {
             SetWindowMonitor(0, _nonFullscreenPosition.X, _nonFullscreenPosition.Y, _nonFullscreenSize.X, _nonFullscreenSize.Y);
+
+            if (_maximizedBeforeFullscreen && value is WindowState.Normal or WindowState.Maximized)
+            {
+                // Back to maximized, or to the size it had before it was maximized
+                _maximizedBeforeFullscreen = false;
+                WINDOWPLACEMENT wp = _placementBeforeFullscreen;
+                wp.ShowCmd = (uint)(value == WindowState.Maximized ? SW_MAXIMIZE : SW_SHOWNORMAL);
+                SetWindowPlacement(_hwnd, &wp);
+                return;
+            }
+        }
 
         switch (value)
         {
@@ -721,11 +736,11 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                 else MaximizeWindowManually();
                 break;
             case WindowState.Fullscreen:
-                // Silk always goes fullscreen on the primary monitor, at its current video mode, so GLFW never
-                // needs to change the display mode.
-                nint primary = GetPrimaryMonitor();
-                GetVideoMode(primary, out int width, out int height, out _);
-                SetWindowMonitor(primary, 0, 0, width, height);
+                // Fullscreen on the monitor the window overlaps most (for a minimized window, the one it was on
+                // before), at the monitor's current video mode, so the display mode never changes.
+                nint monitor = MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST);
+                GetVideoMode(monitor, out int width, out int height, out _);
+                SetWindowMonitor(monitor, 0, 0, width, height);
                 break;
         }
     }
@@ -783,6 +798,15 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         if (_monitor != 0)
         {
             uint flags = SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOCOPYBITS;
+
+            // A maximized window stops being maximized, or it would still report itself as maximized
+            uint maximizedStyle = (uint)GetWindowLongW(_hwnd, GWL_STYLE);
+            if ((maximizedStyle & WS_MAXIMIZE) != 0)
+            {
+                SetWindowLongW(_hwnd, GWL_STYLE, (int)(maximizedStyle & ~WS_MAXIMIZE));
+                flags |= SWP_FRAMECHANGED;
+            }
+
             if (_decorated)
             {
                 uint style = (uint)GetWindowLongW(_hwnd, GWL_STYLE);
@@ -817,6 +841,23 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         }
     }
 
+    /// <summary>
+    /// Makes a fullscreen window topmost, or not. A window that stops being topmost goes just behind the
+    /// foreground window, which is above it.
+    /// </summary>
+    private void SetTopmost(bool topmost)
+    {
+        nint insertAfter = HWND_TOPMOST;
+        if (!topmost)
+        {
+            // Placing a topmost window behind a window that is not topmost takes away its topmost status
+            nint foreground = GetForegroundWindow();
+            insertAfter = foreground != 0 && foreground != _hwnd ? foreground : HWND_NOTOPMOST;
+        }
+
+        SetWindowPos(_hwnd, insertAfter, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
     /// <summary>Fits a fullscreen window to its monitor.</summary>
     private void FitToMonitor()
     {
@@ -832,12 +873,6 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         if (s_acquiredMonitorCount == 0)
         {
             SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED);
-
-            // GLFW: mouse trails make the cursor invisible when an OpenGL ICD switches to page flipping
-            uint trails = 0;
-            SystemParametersInfoW(SPI_GETMOUSETRAILS, 0, &trails, 0);
-            s_mouseTrailSize = trails;
-            SystemParametersInfoW(SPI_SETMOUSETRAILS, 0, null, 0);
         }
 
         if (!_monitorAcquired)
@@ -859,37 +894,10 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         if (s_acquiredMonitorCount == 0)
         {
             SetThreadExecutionState(ES_CONTINUOUS);
-            SystemParametersInfoW(SPI_SETMOUSETRAILS, s_mouseTrailSize, null, 0);
         }
     }
 
     // ---------------------------------------------------------------- monitors
-
-    private static readonly List<nint> s_enumeratedMonitors = [];
-
-    /// <summary>The primary monitor.</summary>
-    private static nint GetPrimaryMonitor() => MonitorFromPoint(default, MONITOR_DEFAULTTOPRIMARY);
-
-    /// <summary>The first monitor whose work area holds the point, or zero.</summary>
-    private static nint FindMonitorByWorkArea(POINT point)
-    {
-        s_enumeratedMonitors.Clear();
-        EnumDisplayMonitors(0, null, &CollectMonitor, 0);
-        foreach (nint monitor in s_enumeratedMonitors)
-        {
-            RECT work = GetMonitorInfo(monitor).RcWork;
-            if (point.X >= work.Left && point.X < work.Right && point.Y >= work.Top && point.Y < work.Bottom)
-                return monitor;
-        }
-        return 0;
-    }
-
-    [UnmanagedCallersOnly]
-    private static int CollectMonitor(nint monitor, nint dc, RECT* rect, nint data)
-    {
-        s_enumeratedMonitors.Add(monitor);
-        return 1;
-    }
 
     /// <summary>The monitor's bounds, work area and device name.</summary>
     private static MONITORINFOEXW GetMonitorInfo(nint monitor)
@@ -1284,6 +1292,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                 break;
 
             case WM_SETFOCUS:
+                if (_monitor != 0)
+                    SetTopmost(true);
                 InputFocus(true);
                 // GLFW: do not disable the cursor while the user is interacting with a caption button
                 if (_frameAction)
@@ -1295,9 +1305,10 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             case WM_KILLFOCUS:
                 if (CursorModeValue == CursorMode.Disabled)
                     EnableCursor();
-                // GLFW_AUTO_ICONIFY
+                // A fullscreen window stays where it is when it loses focus, rather than minimizing as GLFW's
+                // GLFW_AUTO_ICONIFY does, but it stops being topmost so the window that took focus can be seen.
                 if (_monitor != 0)
-                    ShowWindow(_hwnd, SW_MINIMIZE);
+                    SetTopmost(false);
                 InputFocus(false);
                 return true;
 
@@ -1312,7 +1323,7 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
                         break;
 
                     case SC_KEYMENU:
-                        // Alt does not open the window menu (GLFW_WIN32_KEYBOARD_MENU is off)
+                        // Alt does not open the window menu.
                         return true;
                 }
                 break;
