@@ -418,11 +418,14 @@ public class PaperSurface : Component
             runtime.Run(document, new Interaction { Action = InteractionAction.Back }, null);
     }
 
-    /// <summary>Feeds a value to a variable by name, converted to its type when the screen showing declares it.</summary>
+    /// <summary>Feeds a value to a variable by name, converted to its type when the screen showing declares it. Warns once for a name it does not declare.</summary>
     public void SetVariable(string name, object value)
     {
         if (!EnsureScreen(out DesignDocument? document, out UiRuntime? runtime)) return;
         var (_, definition) = VariableStore.Find(document, null, name);
+        if (definition == null)
+            Debug.LogWarningOnce($"PaperSurface.Variable.{InstanceID}.{name}",
+                $"Paper surface '{GameObject.Name}' set the variable '{name}', which its screen does not declare, so nothing shows it. Declare it under Game variables in the designer, or set a layer's own variables through UILayer.SetVariable.");
         runtime.Variables.SetGlobal(name, definition == null ? value : VariableStore.Coerce(value, definition));
     }
 
