@@ -33,6 +33,8 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
     private static uint s_mouseTrailSize;
     private static readonly Dictionary<nint, Win32Window> s_windows = [];
 
+    private const int ApplicationIconId = 32512; // the resource ID that the .NET SDK gives <ApplicationIcon>
+
     private readonly PlatformWindowOptions _options;
     private nint _hwnd;
     private nint _deviceNotification;
@@ -497,11 +499,10 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
         // white. The prevents any possible white flash that can happen prior to device initialization.
         wc.HbrBackground = GetStockObject(BLACK_BRUSH);
 
-        // Load the user-provided icon if available, as GLFW does
-        fixed (char* iconName = "GLFW_ICON")
-            wc.HIcon = LoadImageW(GetModuleHandleW(null), (nint)iconName, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
-        if (wc.HIcon == 0)
-            wc.HIcon = LoadImageW(0, IDI_APPLICATION, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
+        // The executable's own icon, which the .NET SDK embeds from <ApplicationIcon> with the resource ID 32512,
+        // at both the large and small sizes. Without one, Windows' default application icon is used.
+        wc.HIcon = LoadClassIcon(SM_CXICON, SM_CYICON);
+        wc.HIconSm = LoadClassIcon(SM_CXSMICON, SM_CYSMICON);
 
         fixed (char* className = "Prowl")
         {
@@ -520,6 +521,16 @@ internal sealed unsafe partial class Win32Window : IPlatformWindow, IVkSurface
             pixels[3] = 1;
             s_blankCursor = CreateIcon(new WindowIcon(width, height, pixels), 0, 0, false);
         }
+    }
+
+    /// <summary>Loads the executable's icon at a system icon size, falling back to the default application icon.</summary>
+    private static nint LoadClassIcon(int widthMetric, int heightMetric)
+    {
+        int width = GetSystemMetrics(widthMetric), height = GetSystemMetrics(heightMetric);
+        nint icon = LoadImageW(s_instance, ApplicationIconId, IMAGE_ICON, width, height, LR_SHARED);
+        if (icon == 0)
+            icon = LoadImageW(0, IDI_APPLICATION, IMAGE_ICON, width, height, LR_SHARED);
+        return icon;
     }
 
     /// <summary>GLFW's createNativeWindow, for a windowed window.</summary>

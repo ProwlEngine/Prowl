@@ -5,7 +5,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Prowl.Runtime;
+namespace Prowl.Runtime.Windowing.Glfw;
 
 /// <summary>
 /// The taskbar shows a window's class icon, which GLFW only fills from a resource named "GLFW_ICON", so the class
@@ -20,6 +20,7 @@ internal static partial class Win32WindowIcon
     private const int GCLP_HICON = -14;
     private const int GCLP_HICONSM = -34;
 
+    /// <summary>Gives the window's class copies of the large and small icons the window has.</summary>
     public static void CopyToClass(IntPtr hwnd)
     {
         CopyOne(hwnd, ICON_BIG, GCLP_HICON);

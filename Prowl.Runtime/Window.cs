@@ -256,7 +256,11 @@ public static class Window
         WindowInputHandler = new DefaultInputHandler(InternalInput);
         Graphics.Initialize(InternalWindow, Application.VSync);
         Input.PushHandler(WindowInputHandler);
-        TrySetWindowIcon();
+
+        // On Windows the window class already has the executable's own icon (the <ApplicationIcon>, which a built
+        // game gets from the same pixels as its "prowl-icon.rgba"), so the window needs no icon of its own.
+        if (!OperatingSystem.IsWindows())
+            TrySetWindowIcon();
     }
 
 
@@ -264,10 +268,6 @@ public static class Window
     // Format: int32 count, then per image: int32 width, int32 height, width*height*4 straight-alpha RGBA.
     private static void TrySetWindowIcon()
     {
-        // Note: GLFW for Windows initially creates windows with an icon that is sourced from a specific named
-        // resource ("GLFW_ICON"). In a .rc file the needed resource would look like this:
-        //
-        // GLFW_ICON ICON DISCARDABLE "<path to .ico file>"
         try
         {
             var asm = System.Reflection.Assembly.GetEntryAssembly();
@@ -289,8 +289,6 @@ public static class Window
                 icons[i] = new WindowIcon(w, h, pixels);
             }
             InternalWindow.SetWindowIcon(icons);
-            if (OperatingSystem.IsWindows() && InternalWindow.Win32Handle != 0)
-                Win32WindowIcon.CopyToClass(InternalWindow.Win32Handle);
         }
         catch { /* no icon shipped, or the platform doesn't support it - keep the default */ }
     }
