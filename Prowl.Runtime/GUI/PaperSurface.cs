@@ -559,8 +559,9 @@ public class PaperSurface : Component
         public bool Used;
         private Dictionary<RenderView, PaperRenderer.UiView[]> _current = [];
         private readonly FullscreenProgram _copy;
-        // A pass per view size, since each keeps a blur chain built for its size
-        private readonly Dictionary<(uint, uint), PaperRenderer.UiPass> _passes = [];
+        // A pass per view, each keeping a blur chain built for its view's size, dropped once its view stops drawing. Render thread only.
+        private readonly Dictionary<RenderView, (PaperRenderer.UiPass Pass, ulong Frame)> _passes = [];
+        private readonly List<RenderView> _stalePasses = [];
 
         public ScreenFeature(Renderer renderer) : base(RenderSlot.Ui, order: 10, runsOn: ViewKinds.Game | ViewKinds.RenderTexture | ViewKinds.Preview)
             => _copy = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "Paper Surface Copy");
@@ -586,20 +587,30 @@ public class PaperSurface : Component
                 or PixelFormat.R16_Float or PixelFormat.R16_G16_Float or PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float
                 or PixelFormat.R32_Float or PixelFormat.R32_G32_Float or PixelFormat.R32_G32_B32_A32_Float;
             foreach (PaperRenderer.UiView frame in frames)
-                PassFor(context.View.Width, context.View.Height).Draw(context.Graph, frame, output, context.Color, linear);
+                PassFor(view).Draw(context.Graph, frame, output, context.Color, linear);
         }
 
-        private PaperRenderer.UiPass PassFor(uint width, uint height)
+        private PaperRenderer.UiPass PassFor(RenderView view)
         {
-            if (!_passes.TryGetValue((width, height), out PaperRenderer.UiPass? pass))
-                _passes[(width, height)] = pass = new PaperRenderer.UiPass(null);
+            ulong frame = Graphics.FrameIndex;
+            PaperRenderer.UiPass pass = _passes.TryGetValue(view, out var entry) ? entry.Pass : new PaperRenderer.UiPass(null);
+            _passes[view] = (pass, frame);
+
+            _stalePasses.Clear();
+            foreach ((RenderView other, (PaperRenderer.UiPass _, ulong used)) in _passes)
+                if (frame - used > 240) _stalePasses.Add(other);
+            foreach (RenderView other in _stalePasses)
+            {
+                Graphics.DeferDispose(_passes[other].Pass);
+                _passes.Remove(other);
+            }
             return pass;
         }
 
         public void Release()
         {
             Graphics.DeferDispose(_copy);
-            foreach (PaperRenderer.UiPass pass in _passes.Values) Graphics.DeferDispose(pass);
+            foreach ((PaperRenderer.UiPass pass, ulong _) in _passes.Values) Graphics.DeferDispose(pass);
             _passes.Clear();
         }
     }

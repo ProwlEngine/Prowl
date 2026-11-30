@@ -306,9 +306,11 @@ public sealed class PaperRenderer : ICanvasRenderer
     // Draws a frame of UI into its target. Render thread.
     internal sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
     {
-        private ShaderPass? _canvasPass;
-        private GraphicsProgram? _canvas;
-        private ShaderPass? _blur;
+        // One compiled canvas program for every pass on the device. Render thread only.
+        private static GraphicsDevice? s_device;
+        private static ShaderPass? s_canvasPass;
+        private static GraphicsProgram? s_canvas;
+        private static ShaderPass? s_blur;
         private readonly PropertySet _properties = new();
         private readonly PropertySet _blurProperties = new();
 
@@ -339,13 +341,15 @@ public sealed class PaperRenderer : ICanvasRenderer
 
         private void EnsurePrograms(GraphicsDevice device)
         {
-            if (_canvas != null) return;
+            if (s_canvas != null && ReferenceEquals(s_device, device)) return;
             ShaderDefinition definition = ShaderParser.Parse(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/PaperCanvas.shader"));
             definition.Create(device, Graphics.ShaderCompiler);
-            _canvasPass = definition.Passes![0];
-            _blur = definition.Passes[1];
+            ShaderPass canvasPass = definition.Passes![0];
+            s_blur = definition.Passes[1];
+            s_canvasPass = canvasPass;
+            s_device = device;
 
-            if (!_canvasPass.GetVariant().TryGetDescription(device.BackendType, out ShaderDescription description))
+            if (!canvasPass.GetVariant().TryGetDescription(device.BackendType, out ShaderDescription description))
                 throw new InvalidOperationException("The Paper canvas shader did not compile.");
             description.VertexLayouts =
             [
@@ -354,10 +358,11 @@ public sealed class PaperRenderer : ICanvasRenderer
                     new VertexElementDescription("aTexCoord", VertexElementFormat.Float2, 8),
                     new VertexElementDescription("aColor", VertexElementFormat.Byte4_Norm, 16))
             ];
-            description.BlendState = _canvasPass.State.ToBlendState(BlendStateDescription.SingleDisabled);
-            description.DepthStencilState = _canvasPass.State.ToDepthStencilState(DepthStencilStateDescription.Disabled);
-            description.RasterizerState = _canvasPass.State.ToRasterizerState(new(FaceCullMode.None, FrontFace.Clockwise, true, false));
-            _canvas = device.ResourceFactory.CreateGraphicsProgram(description);
+            description.BlendState = canvasPass.State.ToBlendState(BlendStateDescription.SingleDisabled);
+            description.DepthStencilState = canvasPass.State.ToDepthStencilState(DepthStencilStateDescription.Disabled);
+            description.RasterizerState = canvasPass.State.ToRasterizerState(new(FaceCullMode.None, FrontFace.Clockwise, true, false));
+            s_canvas?.Dispose();
+            s_canvas = device.ResourceFactory.CreateGraphicsProgram(description);
         }
 
         /// <summary>
@@ -438,7 +443,7 @@ public sealed class PaperRenderer : ICanvasRenderer
                     VertexSource source = new VertexSource()
                         .SetBuffer("aPosition", vertices!)
                         .SetIndexBuffer(indices!, IndexFormat.UInt32, (uint)call.ElementCount);
-                    cmd.SetShader(_canvas!);
+                    cmd.SetShader(s_canvas!);
                     cmd.SetVertexSource(source);
                     cmd.SetProperties(_properties);
                     cmd.DrawIndexed(1, (uint)indexOffset, 0, 0);
@@ -473,7 +478,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             cmd.SetFramebuffer(target, new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Discard));
             _blurProperties.SetTexture("_MainTex", source, sampler);
             _blurProperties.SetFloat("_Offset", offset);
-            cmd.SetShader(_blur!, [mode]);
+            cmd.SetShader(s_blur!, [mode]);
             cmd.SetVertexSource(VertexSource.None);
             cmd.SetProperties(_blurProperties);
             cmd.Draw(3);
@@ -513,11 +518,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             }
         }
 
-        public void Dispose()
-        {
-            Release();
-            _canvas?.Dispose();
-        }
+        public void Dispose() => Release();
     }
 
     public void Cleanup()
