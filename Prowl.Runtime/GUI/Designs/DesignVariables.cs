@@ -24,6 +24,18 @@ public sealed class VariableStore
 
     public void Clear() => _values.Clear();
 
+    private readonly List<string> _forget = new();
+
+    /// <summary>Drops the values of variables declared on a layer that is gone.</summary>
+    public void Forget(string nodeId)
+    {
+        string prefix = nodeId + "/";
+        _forget.Clear();
+        foreach (var key in _values.Keys)
+            if (key.StartsWith(prefix, StringComparison.Ordinal)) _forget.Add(key);
+        foreach (var key in _forget) _values.Remove(key);
+    }
+
     /// <summary>Finds a variable by name from a node: the nearest layer declaring it, then the document.</summary>
     public static (string key, Variable def) Find(DesignDocument doc, DesignNode node, string name)
     {

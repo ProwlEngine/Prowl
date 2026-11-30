@@ -60,6 +60,20 @@ public sealed class UiRuntime
     /// <summary>Whether a Go to screen target can be shown, asked before the current screen is left. Null allows any.</summary>
     public Func<string, bool> CanNavigate;
 
+    /// <summary>Drops everything remembered about the layers of a subtree that was removed.</summary>
+    public void Forget(DesignNode removed)
+    {
+        foreach (var n in removed.Walk())
+        {
+            Visibility.Remove(n.Id);
+            Resolved.Remove(n.Id);
+            Inputs.Remove(n.Id);
+            ShownAt.Remove(n.Id);
+            Variables.Forget(n.Id);
+            if (FocusedNode == n.Id) FocusedNode = null;
+        }
+    }
+
     public void Reset(string screenId)
     {
         ScreenId = screenId;
@@ -195,6 +209,20 @@ public sealed class RenderPass
     public bool PaperNavigation;
     /// <summary>Nodes whose drawn transform should be captured into <see cref="Transforms"/>, for exact overlays.</summary>
     public readonly HashSet<string> TrackTransforms = new();
+
+    /// <summary>Drops the layout and scroll state of the layers of a subtree that was removed.</summary>
+    public void Forget(DesignNode removed)
+    {
+        foreach (var n in removed.Walk())
+        {
+            Layouts.Remove(n.Id);
+            ElementIds.Remove(n.Id);
+            ScrollOffsets.Remove(n.Id);
+            ScrollTargets.Remove(n.Id);
+            ScrollContent.Remove(n.Id);
+            Transforms.Remove(n.Id);
+        }
+    }
     /// <summary>Selected node ids, so layers hidden in game can still be shown faintly while being edited.</summary>
     public readonly HashSet<string> Selected = new();
     /// <summary>A text node being edited on the canvas. Its own text is hidden so the editor shows instead.</summary>

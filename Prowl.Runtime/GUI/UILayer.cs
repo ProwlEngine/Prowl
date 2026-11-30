@@ -175,7 +175,7 @@ public sealed class UILayer
         if (target == null) return null;
         DesignNode copy = _node.CloneFresh();
         target.Add(copy, parent == null ? target.Children.IndexOf(_node) + 1 : -1);
-        document.Reindex();
+        document.IndexSubtree(copy);
         return new UILayer(_surface, copy);
     }
 
@@ -185,7 +185,8 @@ public sealed class UILayer
         if (_node.Parent is not { } parent || !_surface.TryPlaying(out DesignDocument? document, out _, out _) || !IsValid) return;
         parent.Children.Remove(_node);
         _node.Parent = null;
-        document.Reindex();
+        document.UnindexSubtree(_node);
+        _surface.Forget(_node);
     }
 
     public override string ToString() => Name;

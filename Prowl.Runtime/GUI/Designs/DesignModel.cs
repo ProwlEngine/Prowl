@@ -556,6 +556,20 @@ public sealed class DesignDocument
 
     public bool IsComponentRoot(DesignNode node) => Components.Contains(node);
 
+    /// <summary>Adds a subtree placed in the document since the last reindex to the id lookup, without walking the rest.</summary>
+    public void IndexSubtree(DesignNode root)
+    {
+        foreach (var n in root.Walk()) _index[n.Id] = n;
+        _localized.Clear();
+    }
+
+    /// <summary>Takes a subtree removed from the document out of the id lookup, without walking the rest.</summary>
+    public void UnindexSubtree(DesignNode root)
+    {
+        foreach (var n in root.Walk()) _index.Remove(n.Id);
+        _localized.Clear();
+    }
+
     /// <summary>Drops every component root, to load them again from their assets.</summary>
     public void ClearComponents()
     {

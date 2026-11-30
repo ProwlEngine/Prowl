@@ -449,6 +449,13 @@ public class PaperSurface : Component
     /// <summary>A layer of the screen showing by its path of layer names, such as "Inventory/Slot", null when there is none.</summary>
     public UILayer? Find(string path) => Root?.Find(path);
 
+    // Forgets what the surface remembered about a subtree code removed
+    internal void Forget(DesignNode removed)
+    {
+        _runtime?.Forget(removed);
+        _pass.Forget(removed);
+    }
+
     // What the screen showing is played from, for layer handles
     internal bool TryPlaying([NotNullWhen(true)] out DesignDocument? document, [NotNullWhen(true)] out UiRuntime? runtime, [NotNullWhen(true)] out DesignAssets? assets)
     {
