@@ -132,10 +132,6 @@ public class PaperSurface : Component
     [SerializeIgnore] private Float2 _canvasSize;
     [SerializeIgnore] private PaperRenderer.UiView? _screenFrame;
 
-    // Earlier screen frames whose buffers the next capture reuses, once the render thread is done with them
-    [SerializeIgnore] private readonly PaperRenderer.UiView?[] _screenRing = new PaperRenderer.UiView?[3];
-    [SerializeIgnore] private int _screenRingIndex;
-
     [SerializeIgnore] private Screen? _started, _showing;
     [SerializeIgnore] private readonly Dictionary<string, Screen> _known = [];
     [SerializeIgnore] private readonly Dictionary<string, BuiltScreen> _built = [];
@@ -199,6 +195,7 @@ public class PaperSurface : Component
     {
         s_active.Remove(this);
         _renderer?.ReleaseMaterials();
+        _screenFrame?.Release();
         _screenFrame = null;
     }
 
@@ -543,10 +540,7 @@ public class PaperSurface : Component
             s_capture = new PaperRenderer();
             s_capture.Initialize(1, 1);
         }
-        _screenRingIndex = (_screenRingIndex + 1) % _screenRing.Length;
-        PaperRenderer.UiView? frame = s_capture.Capture(canvas, drawCalls, _screenRing[_screenRingIndex]);
-        _screenRing[_screenRingIndex] = frame;
-        return frame;
+        return s_capture.Capture(canvas, drawCalls);
     }
 
     /// <summary>
@@ -569,7 +563,11 @@ public class PaperSurface : Component
         public override void Extract()
         {
             var current = new Dictionary<RenderView, PaperRenderer.UiView[]>(Pending.Count);
-            foreach ((RenderView view, List<PaperRenderer.UiView> frames) in Pending) current[view] = [.. frames];
+            foreach ((RenderView view, List<PaperRenderer.UiView> frames) in Pending)
+            {
+                foreach (PaperRenderer.UiView frame in frames) frame.Retain();
+                current[view] = [.. frames];
+            }
             _current = current;
             Used = false;
         }
@@ -587,7 +585,10 @@ public class PaperSurface : Component
                 or PixelFormat.R16_Float or PixelFormat.R16_G16_Float or PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float
                 or PixelFormat.R32_Float or PixelFormat.R32_G32_Float or PixelFormat.R32_G32_B32_A32_Float;
             foreach (PaperRenderer.UiView frame in frames)
-                PassFor(view).Draw(context.Graph, frame, output, context.Color, linear);
+            {
+                try { PassFor(view).Draw(context.Graph, frame, output, context.Color, linear); }
+                finally { frame.Release(); }
+            }
         }
 
         private PaperRenderer.UiPass PassFor(RenderView view)
@@ -793,6 +794,8 @@ public class PaperSurface : Component
             _calls.Clear();
             _vertexCount = 0;
             _indexCount = 0;
+            // The surface lets go of its last frame, which stays alive while a view still has it to draw
+            owner._screenFrame?.Release();
             owner._screenFrame = null;
 
             if (owner.Space == PaperSurfaceSpace.Screen)

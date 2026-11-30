@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 using Prowl.Graphite;
 using Prowl.Graphite.ShaderDef;
@@ -170,10 +171,15 @@ public sealed class PaperRenderer : ICanvasRenderer
             return copy;
         }
 
-        // Returns the pooled geometry copies once the pass has uploaded them
+        private int _references = 1;
+
+        /// <summary>Keeps the geometry from going back to the pool until a matching <see cref="Release"/>, for each view that draws it.</summary>
+        public void Retain() => Interlocked.Increment(ref _references);
+
+        // Returns the pooled geometry copies once every holder is done with them
         public void Release()
         {
-            if (!Pooled) return;
+            if (!Pooled || Interlocked.Decrement(ref _references) > 0) return;
             ArrayPool<byte>.Shared.Return(Vertices);
             ArrayPool<uint>.Shared.Return(Indices);
         }
@@ -191,15 +197,15 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>A frame of Paper's draw calls copied for a feature to draw into any number of views, sized to the canvas.</summary>
-    internal UiView? Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls, UiView? recycle = null)
+    internal UiView? Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
     {
         if (Graphics.Device == null) return null;
         uint width = (uint)Math.Max(1, (int)MathF.Round(canvas.Width * canvas.FramebufferScale));
         uint height = (uint)Math.Max(1, (int)MathF.Round(canvas.Height * canvas.FramebufferScale));
-        return Capture(canvas, drawCalls, null, width, height, pooled: false, recycle);
+        return Capture(canvas, drawCalls, null, width, height, pooled: true);
     }
 
-    private UiView Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls, Framebuffer? framebuffer, uint width, uint height, bool pooled, UiView? recycle = null)
+    private UiView Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls, Framebuffer? framebuffer, uint width, uint height, bool pooled)
     {
         float fbScale = canvas.FramebufferScale;
         GTexture white = _defaultTexture.GpuTexture!;
@@ -244,11 +250,9 @@ public sealed class PaperRenderer : ICanvasRenderer
         }
 
         ReadOnlySpan<byte> vertexBytes = MemoryMarshal.AsBytes(canvas.Vertices);
-        byte[] vertices = pooled ? ArrayPool<byte>.Shared.Rent(vertexBytes.Length)
-            : recycle != null && recycle.Vertices.Length >= vertexBytes.Length ? recycle.Vertices : new byte[vertexBytes.Length];
+        byte[] vertices = pooled ? ArrayPool<byte>.Shared.Rent(vertexBytes.Length) : new byte[vertexBytes.Length];
         vertexBytes.CopyTo(vertices);
-        uint[] indices = pooled ? ArrayPool<uint>.Shared.Rent(canvas.Indices.Length)
-            : recycle != null && recycle.Indices.Length >= canvas.Indices.Length ? recycle.Indices : new uint[canvas.Indices.Length];
+        uint[] indices = pooled ? ArrayPool<uint>.Shared.Rent(canvas.Indices.Length) : new uint[canvas.Indices.Length];
         canvas.Indices.CopyTo(indices);
 
         return new UiView
