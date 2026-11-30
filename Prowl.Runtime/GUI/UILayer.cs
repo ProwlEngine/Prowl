@@ -125,6 +125,10 @@ public sealed class UILayer
     {
         if (texture.IsNotValid() || !IsValid || !_surface.TryPlaying(out _, out _, out DesignAssets? assets)) return;
         string name = "$code/" + texture.InstanceID;
+        List<string>? dead = null;
+        foreach ((string key, ImageAsset image) in assets.Images)
+            if (key.StartsWith("$code/", StringComparison.Ordinal) && image.Texture is Texture2D old && old.IsNotValid()) (dead ??= []).Add(key);
+        if (dead != null) foreach (string key in dead) assets.Images.Remove(key);
         assets.Images[name] = new ImageAsset(texture, (int)texture.Width, (int)texture.Height);
         Image = name;
     }
