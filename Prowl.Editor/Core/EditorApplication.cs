@@ -554,17 +554,6 @@ public partial class EditorApplication : Game
             Input.CursorVisible = true;
         }
 
-        if (Input.GetKeyCombo(KeyCode.AltLeft, KeyCode.Enter))
-        {
-            if (Window.InternalWindow.WindowState != WindowState.Fullscreen)
-            {
-                prior = Window.InternalWindow.WindowState;
-                Window.InternalWindow.WindowState = WindowState.Fullscreen;
-            }
-            else
-                Window.InternalWindow.WindowState = prior;
-        }
-
         // Global keyboard shortcuts
         if (!ShortcutManager.IsRebinding)
         {
