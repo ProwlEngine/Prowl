@@ -1,62 +1,34 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System;
-
 namespace Prowl.Runtime;
 
 /// <summary>
 /// Contains contextual information about an input action callback.
 /// Passed to action callbacks to provide information about what triggered the action.
 /// </summary>
-public readonly struct InputActionContext
+public readonly struct InputActionContext(InputAction action, InputActionPhase phase, InputBinding? binding, object value, float time, float duration)
 {
     /// <summary>The action that was triggered.</summary>
-    public InputAction Action { get; }
+    public InputAction Action { get; } = action;
 
     /// <summary>The current phase of the action.</summary>
-    public InputActionPhase Phase { get; }
+    public InputActionPhase Phase { get; } = phase;
 
     /// <summary>The binding that triggered this action. Null when a composite triggered it.</summary>
-    public InputBinding? Binding { get; }
+    public InputBinding? Binding { get; } = binding;
 
     /// <summary>The time when the action was triggered.</summary>
-    public float Time { get; }
+    public float Time { get; } = time;
 
     /// <summary>The time since the action was started.</summary>
-    public float Duration { get; }
-
-    /// <summary>The processed value.</summary>
-    private readonly object _value;
-
-    public InputActionContext(
-        InputAction action,
-        InputActionPhase phase,
-        InputBinding? binding,
-        object value,
-        float time,
-        float duration)
-    {
-        Action = action;
-        Phase = phase;
-        Binding = binding;
-        _value = value;
-        Time = time;
-        Duration = duration;
-    }
+    public float Duration { get; } = duration;
 
     /// <summary>Reads the value as the specified type.</summary>
-    public T ReadValue<T>() where T : struct
-    {
-        if (_value is T typedValue)
-            return typedValue;
-
-        // Attempt conversion
-        return (T)Convert.ChangeType(_value, typeof(T));
-    }
+    public T ReadValue<T>() where T : struct => InputAction.ConvertValue<T>(value);
 
     /// <summary>Gets the value as an object.</summary>
-    public object ReadValueAsObject() => _value;
+    public object ReadValueAsObject() => value;
 
     /// <summary>Checks if the action is in the performed phase.</summary>
     public bool IsPerformed => Phase == InputActionPhase.Performed;
