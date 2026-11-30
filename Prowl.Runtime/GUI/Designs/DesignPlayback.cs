@@ -907,7 +907,7 @@ public sealed class DesignRenderer
     private void ApplyTransitions(ElementBuilder b, DesignNode node)
     {
         float duration = Get<float>(P.TransitionDuration);
-        if (duration <= 0 || node.Overrides.Count == 0 && node.Bindings.Count == 0) return;
+        if (duration <= 0) return;
         var easing = EasingFor(Get<TransitionEase>(P.TransitionEase));
         foreach (var (prop, gui) in s_transitionMap)
             if (Has(prop))
