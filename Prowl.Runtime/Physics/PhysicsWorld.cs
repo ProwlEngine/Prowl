@@ -130,16 +130,10 @@ public class PhysicsWorld
     // query rather than captured here, so terrain can be moved and scaled after registration.
     internal readonly Dictionary<TerrainHeightmapProxy, ITerrainHeightProvider> _terrainProxies = [];
 
-    private Float3 _gravity = new(0, -9.81f, 0);
-    private int _solverIterations = 12;
-    private int _relaxIterations = 4;
-    private int _substep = 3;
-    private float _speculativeRelaxationFactor = 0.9f;
-
     /// <summary>Acceleration applied to every body with <see cref="Rigidbody3D.AffectedByGravity"/>.</summary>
     public Float3 Gravity
     {
-        get => _gravity;
+        get;
         set
         {
             if (!IsFinite(value))
@@ -148,30 +142,18 @@ public class PhysicsWorld
                 return;
             }
 
-            _gravity = value;
+            field = value;
         }
-    }
+    } = new(0, -9.81f, 0);
 
     /// <summary>Constraint solver iterations per substep. At least 1.</summary>
-    public int SolverIterations
-    {
-        get => _solverIterations;
-        set => _solverIterations = Maths.Max(1, value);
-    }
+    public int SolverIterations { get; set => field = Maths.Max(1, value); } = 12;
 
     /// <summary>Velocity relaxation iterations per substep. At least 0.</summary>
-    public int RelaxIterations
-    {
-        get => _relaxIterations;
-        set => _relaxIterations = Maths.Max(0, value);
-    }
+    public int RelaxIterations { get; set => field = Maths.Max(0, value); } = 4;
 
     /// <summary>How many substeps each fixed step is divided into. At least 1.</summary>
-    public int Substep
-    {
-        get => _substep;
-        set => _substep = Maths.Max(1, value);
-    }
+    public int Substep { get; set => field = Maths.Max(1, value); } = 3;
 
     public bool AllowSleep = true;
     public bool UseMultithreading = true;
@@ -449,21 +431,13 @@ public class PhysicsWorld
     /// The <see cref="Collider"/> that created the given shape, or null if the shape is not tracked.
     /// </summary>
     public Collider GetShapeOwner(RigidBodyShape shape)
-    {
-        if (shape != null && _shapeOwners.TryGetValue(shape, out Collider collider) && collider.IsValid())
-            return collider;
-        return null;
-    }
+        => shape != null && _shapeOwners.TryGetValue(shape, out Collider collider) && collider.IsValid() ? collider : null;
 
     /// <summary>
     /// The <see cref="Collider"/> that created the shape with the given id, or null if it is not tracked.
     /// </summary>
     public Collider GetShapeOwner(ulong shapeId)
-    {
-        if (_shapeOwnersById.TryGetValue(shapeId, out Collider collider) && collider.IsValid())
-            return collider;
-        return null;
-    }
+        => _shapeOwnersById.TryGetValue(shapeId, out Collider collider) && collider.IsValid() ? collider : null;
 
     /// <summary>
     /// The Transform of the terrain owning the given proxy, or null if the proxy is not registered
@@ -551,10 +525,7 @@ public class PhysicsWorld
     }
 
     private bool AcceptsProxy(IDynamicTreeProxy proxy, in QueryFilter filter)
-    {
-        if (proxy is RigidBodyShape shape) return Accepts(shape, filter);
-        return TerrainAccepted(proxy, filter);
-    }
+        => proxy is RigidBodyShape shape ? Accepts(shape, filter) : TerrainAccepted(proxy, filter);
 
     /// <summary>
     /// The Transform a query hit should report: the rigidbody's when there is one, otherwise the
@@ -649,11 +620,7 @@ public class PhysicsWorld
     /// Fraction of the predicted gap that CCD allows bodies to close during a step (0..1).
     /// Lower values stop bodies earlier. Default 0.9.
     /// </summary>
-    public float SpeculativeRelaxationFactor
-    {
-        get => _speculativeRelaxationFactor;
-        set => _speculativeRelaxationFactor = Maths.Clamp(value, 0.0f, 1.0f);
-    }
+    public float SpeculativeRelaxationFactor { get; set => field = Maths.Clamp(value, 0.0f, 1.0f); } = 0.9f;
 
     /// <summary>
     /// Event triggered before each physics step.
@@ -1158,7 +1125,7 @@ public class PhysicsWorld
 
     private void ExitQuery() => Interlocked.Decrement(ref _queryDepth);
 
-    private static bool IsFinite(Float3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+    internal static bool IsFinite(Float3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     /// <summary>
     /// Rejects query inputs that would take NaN or infinity into the solver. Jitter's support maps use
@@ -1304,9 +1271,6 @@ public class PhysicsWorld
 
         if (bestLambda < float.MaxValue)
         {
-            // The height provider is the TerrainCollider component itself, so it can name the GameObject
-            // even though terrain has no RigidBodyShape to look up.
-            var terrain = hp as Component;
             hits.Add(new ShapeCastHit
             {
                 Hit = true,
@@ -1315,10 +1279,7 @@ public class PhysicsWorld
                 Normal = -(bestNormal.ToProwl()),
                 Point = bestPointA.ToProwl(),
                 HitPoint = bestPointB.ToProwl(),
-                Rigidbody = null,
-                Shape = null,
-                Collider = null,
-                Transform = terrain.IsValid() && terrain.GameObject.IsValid() ? terrain.GameObject.Transform : null,
+                Transform = GetTerrainTransform(terrainProxy),
             });
         }
     }
@@ -1370,7 +1331,6 @@ public class PhysicsWorld
 
         if (bestPenetration <= 0.0f) return;
 
-        var terrain = hp as Component;
         hits.Add(new ShapeCastHit
         {
             Hit = true,
@@ -1379,7 +1339,7 @@ public class PhysicsWorld
             Normal = -(bestNormal.ToProwl()),
             Point = bestPointA.ToProwl(),
             HitPoint = bestPointB.ToProwl(),
-            Transform = terrain.IsValid() && terrain.GameObject.IsValid() ? terrain.GameObject.Transform : null,
+            Transform = GetTerrainTransform(terrainProxy),
         });
     }
 
