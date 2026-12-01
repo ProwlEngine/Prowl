@@ -26,11 +26,7 @@ public static class CollisionMatrix
     /// that runs for every broad-phase pair.
     /// </summary>
     public static bool GetLayerCollision(int layer1, int layer2)
-    {
-        if (!InRange(layer1) || !InRange(layer2)) return false;
-
-        return (Volatile.Read(ref s_rows)[layer1] & Bit(layer2)) != 0;
-    }
+        => InRange(layer1) && InRange(layer2) && (Volatile.Read(ref s_rows)[layer1] & Bit(layer2)) != 0;
 
     /// <summary>Sets whether two layers collide. Always applied symmetrically.</summary>
     public static void SetLayerCollision(int layer1Index, int layer2Index, bool shouldCollide)

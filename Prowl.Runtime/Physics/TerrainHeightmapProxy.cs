@@ -131,14 +131,7 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
     /// the walk.
     /// </summary>
     private static bool HasLeftGrid(int x, int z, int stepX, int stepZ, int width, int height)
-    {
-        if (x < 0 && stepX <= 0) return true;
-        if (z < 0 && stepZ <= 0) return true;
-        if (x >= width - 1 && stepX >= 0) return true;
-        if (z >= height - 1 && stepZ >= 0) return true;
-
-        return false;
-    }
+        => (x < 0 && stepX <= 0) || (z < 0 && stepZ <= 0) || (x >= width - 1 && stepX >= 0) || (z >= height - 1 && stepZ >= 0);
 
     /// <summary>
     /// Intersects a terrain-local ray with one cell's two triangles, nearest hit winning. The normal
@@ -319,9 +312,5 @@ public interface ITerrainHeightProvider
         return true;
     }
 
-    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld)
-    {
-        Float3 world = Float4x4.TransformPoint(local, localToWorld);
-        return world.ToJitter();
-    }
+    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld) => Float4x4.TransformPoint(local, localToWorld).ToJitter();
 }

@@ -51,13 +51,6 @@ public sealed class BakedPhysicsMesh
         ArgumentNullException.ThrowIfNull(mesh);
 
         uint version = mesh.Version;
-        List<JTriangle> triangles = ExtractTriangles(mesh);
-        var triangleMesh = new TriangleMesh(triangles, true);
-        return new BakedPhysicsMesh(triangles, triangleMesh, version);
-    }
-
-    private static List<JTriangle> ExtractTriangles(Mesh mesh)
-    {
         Float3[] vertices = mesh.Vertices;
         uint[] indices = mesh.Indices;
         var triangles = new List<JTriangle>(indices.Length / 3);
@@ -74,15 +67,9 @@ public sealed class BakedPhysicsMesh
             if (i0 >= vertices.Length || i1 >= vertices.Length || i2 >= vertices.Length)
                 continue;
 
-            Float3 v0 = vertices[i0];
-            Float3 v1 = vertices[i1];
-            Float3 v2 = vertices[i2];
-            triangles.Add(new JTriangle(
-                v0.ToJitter(),
-                v1.ToJitter(),
-                v2.ToJitter()));
+            triangles.Add(new JTriangle(vertices[i0].ToJitter(), vertices[i1].ToJitter(), vertices[i2].ToJitter()));
         }
 
-        return triangles;
+        return new BakedPhysicsMesh(triangles, new TriangleMesh(triangles, true), version);
     }
 }
