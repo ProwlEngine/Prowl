@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Jitter2.Collision;
 using Jitter2.LinearMath;
 
@@ -299,6 +301,21 @@ public interface ITerrainHeightProvider
         b = ToWorld(new Float3((x + 1) * cellSize, h10, (z + 0) * cellSize), localToWorld);
         c = ToWorld(new Float3((x + 1) * cellSize, h11, (z + 1) * cellSize), localToWorld);
         d = ToWorld(new Float3((x + 0) * cellSize, h01, (z + 1) * cellSize), localToWorld);
+        return true;
+    }
+
+    /// <summary>The two world-space triangles of a solid cell, wound so their normals face out of the surface.</summary>
+    /// <returns>False for a missing cell, a hole, or a corner with no height.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool TryGetCellTriangles(ITerrainHeightProvider terrain, int x, int z, out CollisionTriangle first, out CollisionTriangle second)
+    {
+        first = second = default;
+        if (!terrain.IsValidCell(x, z) || terrain.IsCellHole(x, z) ||
+            !terrain.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+            return false;
+
+        first.A = a; first.B = c; first.C = b;
+        second.A = a; second.B = d; second.C = c;
         return true;
     }
 

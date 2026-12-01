@@ -218,57 +218,31 @@ public class PhysicsWorld
     private int _queryDepth;
     private readonly List<ShapeCastHit> _queryHits = [];
 
-    private readonly struct ShapeCastSink<TShape> : ISink<IDynamicTreeProxy>
+    private readonly struct ShapeCastSink<TShape>(PhysicsWorld world, TShape shape, JQuaternion orientation,
+        JVector origin, JVector sweep, JVector direction, float maxDistance,
+        JBoundingBox sweepBox, List<ShapeCastHit> hits, QueryFilter filter) : ISink<IDynamicTreeProxy>
         where TShape : ISupportMappable
     {
-        private readonly PhysicsWorld _world;
-        private readonly TShape _shape;
-        private readonly JQuaternion _orientation;
-        private readonly JVector _origin;
-        private readonly JVector _sweep;
-        private readonly JVector _direction;
-        private readonly float _maxDistance;
-        private readonly JBoundingBox _sweepBox;
-        private readonly List<ShapeCastHit> _hits;
-        private readonly QueryFilter _filter;
-
-        public ShapeCastSink(PhysicsWorld world, TShape shape, JQuaternion orientation,
-            JVector origin, JVector sweep, JVector direction, float maxDistance,
-            JBoundingBox sweepBox, List<ShapeCastHit> hits, QueryFilter filter)
-        {
-            _world = world;
-            _shape = shape;
-            _orientation = orientation;
-            _origin = origin;
-            _sweep = sweep;
-            _direction = direction;
-            _maxDistance = maxDistance;
-            _sweepBox = sweepBox;
-            _hits = hits;
-            _filter = filter;
-        }
-
         public readonly void Add(in IDynamicTreeProxy proxy)
         {
             if (proxy is TerrainHeightmapProxy terrainProxy)
             {
-                if (_world.TerrainAccepted(terrainProxy, _filter))
-                    _world.SweepAgainstTerrain(_shape, _orientation, _origin, _sweep,
-                        _maxDistance, terrainProxy, _sweepBox, _hits);
+                if (world.TerrainAccepted(terrainProxy, filter))
+                    world.SweepAgainstTerrain(shape, orientation, origin, sweep,
+                        maxDistance, terrainProxy, sweepBox, hits);
                 return;
             }
 
-            if (proxy is not RigidBodyShape targetShape || !_world.Accepts(targetShape, _filter))
+            if (proxy is not RigidBodyShape targetShape || !world.Accepts(targetShape, filter))
                 return;
 
-            var userData = targetShape.RigidBody.Tag as Rigidbody3D.RigidBodyUserData;
             RigidBody targetBody = targetShape.RigidBody;
 
             bool hit = NarrowPhase.Sweep(
-                _shape, targetShape,
-                _orientation, targetBody.Data.Orientation,
-                _origin, targetBody.Data.Position,
-                _sweep, JVector.Zero,
+                shape, targetShape,
+                orientation, targetBody.Data.Orientation,
+                origin, targetBody.Data.Position,
+                sweep, JVector.Zero,
                 out JVector pointA, out JVector pointB, out JVector normal, out float lambda);
 
             // Use the original inclusive range check in its negated form so NaN is rejected too.
@@ -276,29 +250,36 @@ public class PhysicsWorld
 
             float penetration = 0.0f;
 
-            if (normal.LengthSquared() <= 0 && !ResolveStartContact(_shape, targetShape, _orientation, _origin,
-                    _direction, _maxDistance, ref pointA, ref pointB, out normal, out lambda, out penetration))
+            if (normal.LengthSquared() <= 0 && !ResolveStartContact(shape, targetShape, orientation, origin,
+                    direction, maxDistance, ref pointA, ref pointB, out normal, out lambda, out penetration))
                 return;
 
             // Starting in contact, a move along the surface or away from it is not stopped by it.
-            if (StartsAlong(lambda, penetration, _direction, normal)) return;
+            if (StartsAlong(lambda, penetration, direction, normal)) return;
 
-            Collider owner = _world.GetShapeOwner(targetShape);
-            _hits.Add(new ShapeCastHit
-            {
-                Hit = true,
-                Fraction = lambda,
-                Distance = lambda * _maxDistance,
-                Penetration = penetration,
-                Normal = -(normal.ToProwl()),
-                Point = pointA.ToProwl(),
-                HitPoint = pointB.ToProwl(),
-                Rigidbody = userData.Rigidbody,
-                Shape = targetShape,
-                Collider = owner,
-                Transform = ResolveHitTransform(userData.Rigidbody, owner)
-            });
+            hits.Add(world.ShapeHit(targetShape, lambda, lambda * maxDistance, penetration, normal, pointA, pointB));
         }
+    }
+
+    private ShapeCastHit ShapeHit(RigidBodyShape target, float fraction, float distance, float penetration,
+        in JVector normal, in JVector pointA, in JVector pointB)
+    {
+        Rigidbody3D rigidbody = ((Rigidbody3D.RigidBodyUserData)target.RigidBody.Tag).Rigidbody;
+        Collider owner = GetShapeOwner(target);
+        return new ShapeCastHit
+        {
+            Hit = true,
+            Fraction = fraction,
+            Distance = distance,
+            Penetration = penetration,
+            Normal = -(normal.ToProwl()),
+            Point = pointA.ToProwl(),
+            HitPoint = pointB.ToProwl(),
+            Rigidbody = rigidbody,
+            Shape = target,
+            Collider = owner,
+            Transform = ResolveHitTransform(rigidbody, owner)
+        };
     }
 
     // How far a move is tried ahead to tell whether it presses into a surface it starts exactly touching.
@@ -362,67 +343,34 @@ public class PhysicsWorld
         return false;
     }
 
-    private readonly struct OverlapSink<TShape> : ISink<IDynamicTreeProxy>
+    private readonly struct OverlapSink<TShape>(PhysicsWorld world, TShape shape, JQuaternion orientation,
+        JVector position, JBoundingBox bounds, List<ShapeCastHit> hits, QueryFilter filter) : ISink<IDynamicTreeProxy>
         where TShape : ISupportMappable
     {
-        private readonly PhysicsWorld _world;
-        private readonly TShape _shape;
-        private readonly JQuaternion _orientation;
-        private readonly JVector _position;
-        private readonly JBoundingBox _bounds;
-        private readonly List<ShapeCastHit> _hits;
-        private readonly QueryFilter _filter;
-
-        public OverlapSink(PhysicsWorld world, TShape shape, JQuaternion orientation,
-            JVector position, JBoundingBox bounds, List<ShapeCastHit> hits, QueryFilter filter)
-        {
-            _world = world;
-            _shape = shape;
-            _orientation = orientation;
-            _position = position;
-            _bounds = bounds;
-            _hits = hits;
-            _filter = filter;
-        }
-
         public readonly void Add(in IDynamicTreeProxy proxy)
         {
             if (proxy is TerrainHeightmapProxy terrainProxy)
             {
-                if (_world.TerrainAccepted(terrainProxy, _filter))
-                    _world.OverlapTerrain(_shape, _orientation, _position, terrainProxy, _bounds, _hits);
+                if (world.TerrainAccepted(terrainProxy, filter))
+                    world.OverlapTerrain(shape, orientation, position, terrainProxy, bounds, hits);
                 return;
             }
 
-            if (proxy is not RigidBodyShape targetShape || !_world.Accepts(targetShape, _filter))
+            if (proxy is not RigidBodyShape targetShape || !world.Accepts(targetShape, filter))
                 return;
 
-            var userData = targetShape.RigidBody.Tag as Rigidbody3D.RigidBodyUserData;
-            Jitter2.Dynamics.RigidBody targetBody = targetShape.RigidBody;
+            RigidBody targetBody = targetShape.RigidBody;
 
             bool overlaps = NarrowPhase.MprEpa(
-                _shape, targetShape,
-                _orientation, targetBody.Data.Orientation,
-                _position, targetBody.Data.Position,
+                shape, targetShape,
+                orientation, targetBody.Data.Orientation,
+                position, targetBody.Data.Position,
                 out JVector pointA, out JVector pointB, out JVector normal, out float penetration);
 
             // A comparison with NaN is false; negate the valid condition to reject it.
             if (!overlaps || !(penetration > 0)) return;
 
-            Collider owner = _world.GetShapeOwner(targetShape);
-            _hits.Add(new ShapeCastHit
-            {
-                Hit = true,
-                Fraction = 0,
-                Penetration = penetration,
-                Normal = -(normal.ToProwl()),
-                Point = pointA.ToProwl(),
-                HitPoint = pointB.ToProwl(),
-                Rigidbody = userData.Rigidbody,
-                Shape = targetShape,
-                Collider = owner,
-                Transform = ResolveHitTransform(userData.Rigidbody, owner)
-            });
+            hits.Add(world.ShapeHit(targetShape, 0, 0, penetration, normal, pointA, pointB));
         }
     }
 
@@ -1318,18 +1266,12 @@ public class PhysicsWorld
         {
             for (int z = minZ; z < maxZ; z++)
             {
-                if (!hp.IsValidCell(x, z) || hp.IsCellHole(x, z)) continue;
-
-                if (!hp.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+                if (!ITerrainHeightProvider.TryGetCellTriangles(hp, x, z, out CollisionTriangle first, out CollisionTriangle second))
                     continue;
 
-                // Two triangles per cell, wound so their normals face out of the surface.
                 for (int tri = 0; tri < 2; tri++)
                 {
-                    CollisionTriangle triangle;
-                    triangle.A = a;
-                    triangle.B = tri == 0 ? c : d;
-                    triangle.C = tri == 0 ? b : c;
+                    CollisionTriangle triangle = tri == 0 ? first : second;
 
                     bool hit = NarrowPhase.Sweep(
                         shape, triangle,
@@ -1403,17 +1345,12 @@ public class PhysicsWorld
         {
             for (int z = minZ; z < maxZ; z++)
             {
-                if (!hp.IsValidCell(x, z) || hp.IsCellHole(x, z)) continue;
-
-                if (!hp.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+                if (!ITerrainHeightProvider.TryGetCellTriangles(hp, x, z, out CollisionTriangle first, out CollisionTriangle second))
                     continue;
 
                 for (int tri = 0; tri < 2; tri++)
                 {
-                    CollisionTriangle triangle;
-                    triangle.A = a;
-                    triangle.B = tri == 0 ? c : d;
-                    triangle.C = tri == 0 ? b : c;
+                    CollisionTriangle triangle = tri == 0 ? first : second;
 
                     bool overlaps = NarrowPhase.MprEpa(
                         shape, triangle,
