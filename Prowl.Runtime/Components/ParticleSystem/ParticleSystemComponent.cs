@@ -417,11 +417,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (count <= 0) return;
         ApplyMaxParticles();
         RefreshSpaces();
-        if (!_isPlaying)
-        {
-            _isPlaying = true;
-            _isEmitting = false;
-        }
+        PlayWithoutEmitting();
 
         float time01 = _time / EffectiveDuration;
         for (int i = 0; i < count && _count < MaxParticles; i++)
@@ -461,11 +457,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         particles[.._count].CopyTo(_particles);
         for (int i = 0; i < _count; i++)
             _particles[i].TrailSlot = 0;
-        if (_count > 0 && !_isPlaying)
-        {
-            _isPlaying = true;
-            _isEmitting = false;
-        }
+        if (_count > 0) PlayWithoutEmitting();
         RefreshSpaces();
         RecalculateBounds();
     }
@@ -481,11 +473,15 @@ public class ParticleSystemComponent : Component, IRenderSync
                 if (child.IsAlive(false))
                     return true;
 
+        return SubEmitterChildrenAlive();
+    }
+
+    private bool SubEmitterChildrenAlive()
+    {
         if (SubEmitters.Enabled)
             foreach (SubEmitter entry in SubEmitters.Emitters)
                 if (entry.System.IsValid() && !ReferenceEquals(entry.System, this) && entry.System.ParticleCount > 0)
                     return true;
-
         return false;
     }
 
@@ -679,6 +675,14 @@ public class ParticleSystemComponent : Component, IRenderSync
         }
     }
 
+    // Marks a stopped system playing with emission off, for particles handed to it from outside
+    private void PlayWithoutEmitting()
+    {
+        if (_isPlaying) return;
+        _isPlaying = true;
+        _isEmitting = false;
+    }
+
     private void StartPlayback()
     {
         ClaimSubEmitters();
@@ -737,10 +741,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (_count > 0 || Trails.HasOrphans) return;
 
         bool driven = IsDriven;
-        if (!driven && SubEmitters.Enabled)
-            foreach (SubEmitter entry in SubEmitters.Emitters)
-                if (entry.System.IsValid() && !ReferenceEquals(entry.System, this) && entry.System.ParticleCount > 0)
-                    return;
+        if (!driven && SubEmitterChildrenAlive()) return;
 
         _isPlaying = false;
         _isPaused = false;
@@ -1276,7 +1277,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     internal Float3 LocalVectorToSim(Float3 vector)
         => SimulationSpace == SimulationSpace.Local ? vector : WorldVectorToSim(Transform.Rotation * vector);
 
-    private static Float3 Point(in Float4x4 m, Float3 p) => (m * new Float4(p, 1f)).XYZ;
+    internal static Float3 Point(in Float4x4 m, Float3 p) => (m * new Float4(p, 1f)).XYZ;
     private static Float3 Vector(in Float4x4 m, Float3 v) => (m * new Float4(v, 0f)).XYZ;
 
     #endregion
@@ -1460,11 +1461,7 @@ public class ParticleSystemComponent : Component, IRenderSync
             RefreshSpaces();
             _emitSpacesFrame = Time.FrameCount;
         }
-        if (!_isPlaying)
-        {
-            _isPlaying = true;
-            _isEmitting = false;
-        }
+        PlayWithoutEmitting();
         _isPaused = false;
 
         int count = request.Count >= 0 ? request.Count : BurstTotal();
