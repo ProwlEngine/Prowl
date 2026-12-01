@@ -562,76 +562,12 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
 
     // ---- Physics callbacks: gameplay-gated + exception-guarded, dispatched by SceneDispatcher ----
 
-    internal void InternalOnCollisionBegin(in Collision collision)
+    internal void InternalOnEvent<TEvent>(in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
         using Scene.SceneScope active = EnterOwnWorld();
         if (!RunsGameplay) return;
-        try { OnCollisionBegin(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionBegin() threw", ex); }
-    }
-
-    internal void InternalOnCollisionStay(in Collision collision)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCollisionStay(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionStay() threw", ex); }
-    }
-
-    internal void InternalOnCollisionEnd(in Collision collision)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCollisionEnd(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionEnd() threw", ex); }
-    }
-
-    internal void InternalOnTriggerEnter(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerEnter(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerEnter() threw", ex); }
-    }
-
-    internal void InternalOnTriggerStay(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerStay(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerStay() threw", ex); }
-    }
-
-    internal void InternalOnTriggerExit(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerExit(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerExit() threw", ex); }
-    }
-
-    internal void InternalOnCharacterEnter(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterEnter(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterEnter() threw", ex); }
-    }
-
-    internal void InternalOnCharacterStay(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterStay(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterStay() threw", ex); }
-    }
-
-    internal void InternalOnCharacterExit(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterExit(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterExit() threw", ex); }
+        try { evt.Invoke(this); }
+        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] {TEvent.Name}() threw", ex); }
     }
 
     // Implemented explicitly so the identity rules below always run. They used to live in the virtual
