@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -25,11 +27,10 @@ public static class AudioContext
 {
     private static IntPtr audioContext;
     private static unsafe delegate* unmanaged[Cdecl]<ma_device_ptr, IntPtr, IntPtr, uint, void> deviceDataProc;
-    private static Dictionary<ulong, IntPtr> audioClipHandles = [];
-    // Ref-count per shared handle: clips with identical data share one native allocation, so it must
-    // only be freed once the last clip using it is disposed (otherwise: double-free / use-after-free).
-    private static Dictionary<ulong, int> audioClipRefCounts = [];
-    // Guards the two dictionaries above. Add/AddRef/Remove are called from the main thread during
+    // Clips with identical data share one native allocation, counted so it is only freed once the last
+    // clip using it is disposed (otherwise: double-free / use-after-free).
+    private static readonly Dictionary<ulong, (IntPtr Handle, int RefCount)> clipBuffers = [];
+    // Guards the dictionary above. Add/AddRef/Remove are called from the main thread during
     // normal loading, but AudioClip getting a GC finalizer means Remove can now also run on the
     // dedicated finalizer thread concurrently - a plain Dictionary would corrupt under that race.
     private static readonly object clipTableLock = new();
@@ -60,13 +61,7 @@ public static class AudioContext
     /// </summary>
     public static event Action DeviceClosing;
 
-    internal static IntPtr NativeContext
-    {
-        get
-        {
-            return audioContext;
-        }
-    }
+    internal static IntPtr NativeContext => audioContext;
 
     /// <summary>
     /// Converts a world position, direction or velocity into the space the audio engine works in.
@@ -94,39 +89,16 @@ public static class AudioContext
     /// </summary>
     public static int DeviceGeneration { get; private set; }
 
-    /// <summary>
-    /// Gets the chosen sample rate.
-    /// </summary>
-    /// <value></value>
-    public static int SampleRate
-    {
-        get
-        {
-            return (int)sampleRate;
-        }
-    }
+    /// <summary>The chosen sample rate.</summary>
+    public static int SampleRate => (int)sampleRate;
 
     /// <summary>The channel count of the output device.</summary>
-    public static int Channels
-    {
-        get
-        {
-            return (int)channels;
-        }
-    }
+    public static int Channels => (int)channels;
 
-    /// <summary>
-    /// Controls the master volume.
-    /// </summary>
-    /// <value></value>
+    /// <summary>Controls the master volume.</summary>
     public static float MasterVolume
     {
-        get
-        {
-            if (!IsInitialized)
-                return masterVolume;
-            return MiniAudioExNative.ma_ex_context_get_master_volume(audioContext);
-        }
+        get => IsInitialized ? MiniAudioExNative.ma_ex_context_get_master_volume(audioContext) : masterVolume;
         set
         {
             // Remembered either way, so a volume set before the device opens (settings load) is not
@@ -210,17 +182,8 @@ public static class AudioContext
         suspensionApplied = suspend;
     }
 
-    /// <summary>
-    /// The elapsed time since last call to 'Update'.
-    /// </summary>
-    /// <value></value>
-    public static float DeltaTime
-    {
-        get
-        {
-            return deltaTime;
-        }
-    }
+    /// <summary>The elapsed time since last call to 'Update'.</summary>
+    public static float DeltaTime => deltaTime;
 
     /// <summary>
     /// Initializes MiniAudioEx. Call this once at the start of your application.
@@ -360,23 +323,8 @@ public static class AudioContext
     public static DeviceInfo FindDevice(string name, int index = -1)
     {
         DeviceInfo[] devices = GetDevices();
-
-        if (!string.IsNullOrEmpty(name))
-        {
-            foreach (DeviceInfo device in devices)
-            {
-                if (device.Name == name)
-                    return device;
-            }
-        }
-
-        foreach (DeviceInfo device in devices)
-        {
-            if (index >= 0 && device.Index == index)
-                return device;
-        }
-
-        return null;
+        return (string.IsNullOrEmpty(name) ? null : Array.Find(devices, d => d.Name == name))
+            ?? (index >= 0 ? Array.Find(devices, d => d.Index == index) : null);
     }
 
     /// <summary>
@@ -515,7 +463,7 @@ public static class AudioContext
         {
             IntPtr elementPtr = IntPtr.Add(pDevices, (int)i * Marshal.SizeOf<ma_ex_device_info>());
             ma_ex_device_info deviceInfo = Marshal.PtrToStructure<ma_ex_device_info>(elementPtr);
-            devices[i] = new DeviceInfo(deviceInfo.pName, deviceInfo.index, deviceInfo.isDefault > 0 ? true : false, deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount);
+            devices[i] = new DeviceInfo(deviceInfo.pName, deviceInfo.index, deviceInfo.isDefault > 0, deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount);
         }
 
         MiniAudioExNative.ma_ex_playback_devices_free(pDevices, count);
@@ -557,8 +505,7 @@ public static class AudioContext
             // A counter rather than a hash of the data, which is the whole point: two clips holding
             // the same bytes have to come out with different keys here.
             key = UniqueKeyFlag | ++uniqueKeyCounter;
-            audioClipHandles[key] = handle;
-            audioClipRefCounts[key] = 1;
+            clipBuffers[key] = (handle, 1);
             return handle;
         }
     }
@@ -589,16 +536,16 @@ public static class AudioContext
 
         lock (clipTableLock)
         {
-            if (audioClipHandles.TryGetValue(hash, out IntPtr existing) && existing != IntPtr.Zero)
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrAddDefault(clipBuffers, hash, out bool exists);
+            if (exists)
             {
-                audioClipRefCounts[hash] = audioClipRefCounts.TryGetValue(hash, out int count) ? count + 1 : 1;
-                return existing;
+                entry.RefCount++;
+                return entry.Handle;
             }
 
             IntPtr handle = (IntPtr)NativeMemory.Alloc((nuint)length);
             data.CopyTo(new Span<byte>((void*)handle, length));
-            audioClipHandles[hash] = handle;
-            audioClipRefCounts[hash] = 1;
+            entry = (handle, 1);
             return handle;
         }
     }
@@ -621,10 +568,11 @@ public static class AudioContext
 
         lock (clipTableLock)
         {
-            if (!audioClipHandles.TryGetValue(hash, out IntPtr handle) || handle == IntPtr.Zero)
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrNullRef(clipBuffers, hash);
+            if (Unsafe.IsNullRef(ref entry))
                 return false;
 
-            audioClipRefCounts[hash] = audioClipRefCounts.TryGetValue(hash, out int count) ? count + 1 : 1;
+            entry.RefCount++;
             return true;
         }
     }
@@ -633,9 +581,7 @@ public static class AudioContext
     internal static int GetClipRefCount(ulong hash)
     {
         lock (clipTableLock)
-        {
-            return audioClipRefCounts.TryGetValue(hash, out int count) ? count : 0;
-        }
+            return clipBuffers.TryGetValue(hash, out (IntPtr Handle, int RefCount) entry) ? entry.RefCount : 0;
     }
 
     /// <summary>Drops one reference on a shared buffer, freeing it once the last holder lets go.</summary>
@@ -646,20 +592,15 @@ public static class AudioContext
 
         lock (clipTableLock)
         {
-            if (!audioClipRefCounts.TryGetValue(hash, out int count))
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrNullRef(clipBuffers, hash);
+            if (Unsafe.IsNullRef(ref entry))
                 return;
 
-            if (count > 1)
-            {
-                audioClipRefCounts[hash] = count - 1;
+            if (--entry.RefCount > 0)
                 return;
-            }
 
-            if (audioClipHandles.TryGetValue(hash, out IntPtr handle) && handle != IntPtr.Zero)
-                NativeMemory.Free((void*)handle);
-
-            audioClipHandles.Remove(hash);
-            audioClipRefCounts.Remove(hash);
+            NativeMemory.Free((void*)entry.Handle);
+            clipBuffers.Remove(hash);
         }
     }
 
@@ -757,34 +698,17 @@ public struct DeviceDataFormat
 /// <summary>Describes an audio output device, as reported by the audio backend.</summary>
 public sealed class DeviceInfo
 {
-    private string name;
-    private int index;
-    private bool isDefault;
-    private DeviceDataFormat[] formats;
-
     /// <summary>The device's display name.</summary>
-    public string Name
-    {
-        get => name;
-    }
+    public string Name { get; }
 
     /// <summary>The device's index within the list returned by <see cref="AudioContext.GetDevices"/>.</summary>
-    public int Index
-    {
-        get => index;
-    }
+    public int Index { get; }
 
     /// <summary>Whether this is the system's default output device.</summary>
-    public bool IsDefault
-    {
-        get => isDefault;
-    }
+    public bool IsDefault { get; }
 
     /// <summary>The native formats the device reports, or <c>null</c> if it reported none.</summary>
-    public DeviceDataFormat[] Formats
-    {
-        get => formats;
-    }
+    public DeviceDataFormat[] Formats { get; }
 
     /// <summary>Reads a device description from the native backend's structures.</summary>
     /// <param name="pName">Pointer to the device name as a null terminated UTF-8 string, or zero for no name.</param>
@@ -794,19 +718,14 @@ public sealed class DeviceInfo
     /// <param name="formatCount">How many entries <paramref name="pFormats"/> holds.</param>
     public DeviceInfo(IntPtr pName, int index, bool isDefault, IntPtr pFormats, uint formatCount)
     {
-        if (pName != IntPtr.Zero)
-            // Miniaudio reports names in UTF-8.
-            name = Marshal.PtrToStringUTF8(pName);
-        else
-            name = string.Empty;
+        // Miniaudio reports names in UTF-8.
+        Name = pName != IntPtr.Zero ? Marshal.PtrToStringUTF8(pName) : string.Empty;
+        Index = index;
+        IsDefault = isDefault;
 
-        this.index = index;
-        this.isDefault = isDefault;
-
-        formats = (formatCount > 0 && pFormats != IntPtr.Zero) ? new DeviceDataFormat[formatCount] : null;
-
-        if (formats != null)
+        if (formatCount > 0 && pFormats != IntPtr.Zero)
         {
+            DeviceDataFormat[] formats = Formats = new DeviceDataFormat[formatCount];
             for (int i = 0; i < formats.Length; i++)
             {
                 IntPtr elementPtr = IntPtr.Add(pFormats, i * Marshal.SizeOf<ma_ex_native_data_format>());
@@ -822,7 +741,6 @@ public sealed class DeviceInfo
         }
     }
 }
-
 
 /// <summary>
 /// Hands the most recent block of audio from the audio thread to the game thread, for meters, scopes
@@ -855,10 +773,9 @@ public sealed class AudioBuffer
     /// <exception cref="ArgumentException"><paramref name="capacityPowerOfTwo"/> is not a positive power of two.</exception>
     public AudioBuffer(int capacityPowerOfTwo)
     {
-        if (capacityPowerOfTwo <= 0 || (capacityPowerOfTwo & (capacityPowerOfTwo - 1)) != 0)
+        if (!BitOperations.IsPow2(capacityPowerOfTwo))
             throw new ArgumentException("capacityPowerOfTwo must be power of two");
-        int capacity = capacityPowerOfTwo;
-        buffer = new float[capacity];
+        buffer = new float[capacityPowerOfTwo];
     }
 
     /// <summary>
