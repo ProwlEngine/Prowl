@@ -140,12 +140,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     /// <summary>The renderable in the scene's world, invalid while nothing draws.</summary>
     public RenderableHandle Renderable => _renderable.Handle;
 
-    private void SetField<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        _dirty = true;
-    }
+    private void SetField<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) _dirty = true; }
 
     /// <summary>Force the cached mesh to rebuild on the next sync (e.g. after editing the font asset).</summary>
     public void MarkDirty() => _dirty = true;

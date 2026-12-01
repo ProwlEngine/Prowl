@@ -477,6 +477,14 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
 
     private protected override Scene? OwningScene => ReferenceEquals(_go, null) ? null : _go.Scene;
 
+    // Writes the value and returns true when it differs from the field
+    private protected static bool SetIfChanged<T>(ref T field, T value)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        return true;
+    }
+
     /// <summary>Gated Start only runs in play mode or with [ExecuteAlways].</summary>
     internal void InternalStart()
     {
