@@ -53,7 +53,7 @@ internal enum SceneCallbacks
     Resolved = 1 << 30,
 }
 
-/// <summary>A physics callback and its argument. A struct, so each dispatch compiles to a direct call.</summary>
+/// <summary>A component callback and its argument. A struct, so each dispatch compiles to a direct call.</summary>
 internal interface IComponentEvent
 {
     static abstract SceneCallbacks Bit { get; }
@@ -332,43 +332,42 @@ internal sealed class SceneDispatcher
         if (anyStarted) _start.Dirty = true;
     }
 
-    public void RunUpdate()
+    public void RunUpdate() => RunChannel<UpdateEvent>(_update);
+    public void RunLateUpdate() => RunChannel<LateUpdateEvent>(_lateUpdate);
+    public void RunFixedUpdate() => RunChannel<FixedUpdateEvent>(_fixedUpdate);
+
+    private void RunChannel<TEvent>(Channel channel) where TEvent : struct, IComponentEvent
     {
-        int count = _update.Snapshot(this, out Component[] items);
+        int count = channel.Snapshot(this, out Component[] items);
         for (int i = 0; i < count; i++)
         {
             Component c = items[i];
             if (c.IsDisposed || !c.EnabledInHierarchy) continue;
 
-            try { c.InternalUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.Update), ex); }
+            try { c.InternalOnEvent(default(TEvent)); }
+            catch (Exception ex) { Report(c, TEvent.Name, ex); }
         }
     }
 
-    public void RunLateUpdate()
+    private readonly struct UpdateEvent : IComponentEvent
     {
-        int count = _lateUpdate.Snapshot(this, out Component[] items);
-        for (int i = 0; i < count; i++)
-        {
-            Component c = items[i];
-            if (c.IsDisposed || !c.EnabledInHierarchy) continue;
-
-            try { c.InternalLateUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.LateUpdate), ex); }
-        }
+        public static SceneCallbacks Bit => SceneCallbacks.Update;
+        public static string Name => nameof(Component.Update);
+        public void Invoke(Component component) => component.Update();
     }
 
-    public void RunFixedUpdate()
+    private readonly struct LateUpdateEvent : IComponentEvent
     {
-        int count = _fixedUpdate.Snapshot(this, out Component[] items);
-        for (int i = 0; i < count; i++)
-        {
-            Component c = items[i];
-            if (c.IsDisposed || !c.EnabledInHierarchy) continue;
+        public static SceneCallbacks Bit => SceneCallbacks.LateUpdate;
+        public static string Name => nameof(Component.LateUpdate);
+        public void Invoke(Component component) => component.LateUpdate();
+    }
 
-            try { c.InternalFixedUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.FixedUpdate), ex); }
-        }
+    private readonly struct FixedUpdateEvent : IComponentEvent
+    {
+        public static SceneCallbacks Bit => SceneCallbacks.FixedUpdate;
+        public static string Name => nameof(Component.FixedUpdate);
+        public void Invoke(Component component) => component.FixedUpdate();
     }
 
     // ---- rendering and gizmo callbacks (run in edit mode too, so not gameplay gated) -----------------

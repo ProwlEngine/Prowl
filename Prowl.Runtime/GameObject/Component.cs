@@ -488,33 +488,6 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Start() threw", ex); }
     }
 
-    /// <summary>Gated Update only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { Update(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Update() threw", ex); }
-    }
-
-    /// <summary>Gated LateUpdate only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalLateUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { LateUpdate(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] LateUpdate() threw", ex); }
-    }
-
-    /// <summary>Gated FixedUpdate only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalFixedUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { FixedUpdate(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] FixedUpdate() threw", ex); }
-    }
-
     /// <summary>Gated OnEnable only runs in play mode or with [ExecuteAlways].</summary>
     internal void InternalOnEnable()
     {
@@ -560,8 +533,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnDisable() threw", ex); }
     }
 
-    // ---- Physics callbacks: gameplay-gated + exception-guarded, dispatched by SceneDispatcher ----
-
+    /// <summary>Gated updates and physics callbacks only run in play mode or with [ExecuteAlways].</summary>
     internal void InternalOnEvent<TEvent>(in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
         using Scene.SceneScope active = EnterOwnWorld();
