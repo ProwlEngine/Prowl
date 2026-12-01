@@ -7,7 +7,7 @@ using System.Collections.Generic;
 namespace Prowl.Runtime;
 
 /// <summary>A kind of graph node, found by the registry. Declare pins and settings in the constructor, in saved order.</summary>
-public abstract class AnimationGraphNode
+public abstract class AnimationGraphNode(string id, string displayName, string category, string description = "")
 {
     private readonly List<InputPin> _pins = [];
     private readonly List<NodeSetting> _settings = [];
@@ -15,14 +15,14 @@ public abstract class AnimationGraphNode
     private int _variadicStart = -1;
 
     /// <summary>What graphs save the node as. Never changes once graphs use it.</summary>
-    public abstract string Id { get; }
+    public string Id { get; } = id;
 
-    public abstract string DisplayName { get; }
+    public string DisplayName { get; } = displayName;
 
     /// <summary>The group the editor lists the node under.</summary>
-    public abstract string Category { get; }
+    public string Category { get; } = category;
 
-    public virtual string Description => string.Empty;
+    public string Description { get; } = description;
 
     /// <summary>What the node produces. Only a pose node can be the graph's root.</summary>
     public virtual NodePinKind Output => NodePinKind.Pose;

@@ -15,16 +15,11 @@ public sealed class AimConstraintNode : AnimationGraphNode
     private readonly TextSetting _bone = BoneName("Bone");
     private readonly VectorSetting _axis = new("Axis", Float3.UnitY);
 
-    public AimConstraintNode()
+    public AimConstraintNode() : base(AnimationNodeIds.AimConstraint, "Aim Constraint", "Rig", "Points one bone's axis at a target.")
     {
         Pins(_pose, _target);
         Settings(_bone, _axis);
     }
-
-    public override string Id => AnimationNodeIds.AimConstraint;
-    public override string DisplayName => "Aim Constraint";
-    public override string Category => "Rig";
-    public override string Description => "Points one bone's axis at a target.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddAimConstraint(ctx.Input(r, _pose), ctx.BoneId(r, _bone), ctx.Input(r, _target), r.Get(_axis));
@@ -37,16 +32,11 @@ public sealed class CopyConstraintNode : AnimationGraphNode
     private readonly ChoiceSetting<CopySource> _from = Choice("From", CopySource.Bone);
     private readonly ChoiceSetting<TransformChannels> _channels = Choice("Channels", TransformChannels.PositionAndRotation);
 
-    public CopyConstraintNode()
+    public CopyConstraintNode() : base(AnimationNodeIds.CopyConstraint, "Copy Transform", "Rig", "Puts a bone where another bone is, or where a target says.")
     {
         Pins(_pose, _target);
         Settings(_bone, _from, _source, _channels);
     }
-
-    public override string Id => AnimationNodeIds.CopyConstraint;
-    public override string DisplayName => "Copy Transform";
-    public override string Category => "Rig";
-    public override string Description => "Puts a bone where another bone is, or where a target says.";
 
     protected override bool PinShown(GraphNodeRecord r, InputPin pin)
         => pin != _target || r.Get(_from) == CopySource.Target;
@@ -71,15 +61,10 @@ public sealed class IKRigNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput(variadic: true), _weight = NumberInput("Weight", variadic: true);
 
-    public IKRigNode()
+    public IKRigNode() : base(AnimationNodeIds.IKRig, "IK Rig", "Rig", "Solves several effectors at once. Each input names its effector and its bone chain.")
     {
         Pins(_pose, _target, _weight);
     }
-
-    public override string Id => AnimationNodeIds.IKRig;
-    public override string DisplayName => "IK Rig";
-    public override string Category => "Rig";
-    public override string Description => "Solves several effectors at once. Each input names its effector and its bone chain.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -99,16 +84,11 @@ public sealed class LookAtNode : AnimationGraphNode
     private readonly InputPin _pose = PoseInput(), _target = TargetInput();
     private readonly NumberSetting _clamp = Driven("Clamp", 0.3f), _body = Driven("Body", 0.4f), _head = Driven("Head", 1f), _eyes = Driven("Eyes", 1f), _weight = Driven("Weight", 1f);
 
-    public LookAtNode()
+    public LookAtNode() : base(AnimationNodeIds.LookAt, "Look At", "Rig", "Turns the spine, head and eyes toward a target.")
     {
         Pins(_pose, _target);
         Settings(_clamp, _body, _head, _eyes, _weight);
     }
-
-    public override string Id => AnimationNodeIds.LookAt;
-    public override string DisplayName => "Look At";
-    public override string Category => "Rig";
-    public override string Description => "Turns the spine, head and eyes toward a target.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddNode(new LookAtDefinition(ctx.Input(r, _pose), ctx.Input(r, _target),
@@ -123,16 +103,11 @@ public sealed class RagdollNode : AnimationGraphNode
     private readonly ChoiceSetting<RagdollPinning> _pinning = Choice("Pinning", RagdollPinning.All);
     private readonly FlagSetting _handsAndFeet = Toggle("Hands and Feet");
 
-    public RagdollNode()
+    public RagdollNode() : base(AnimationNodeIds.Ragdoll, "Ragdoll", "Rig", "Makes a physics ragdoll of the humanoid that follows the pose, and shows the pose it took. Muscles turn the joints toward the animation, the pin holds every part or only the hips to it. Active slides from following (1) to limp (0).")
     {
         Pins(_pose, _active.Pin);
         Settings(_active, _muscle, _pin, _pinning, _blend, _mass, _handsAndFeet);
     }
-
-    public override string Id => AnimationNodeIds.Ragdoll;
-    public override string DisplayName => "Ragdoll";
-    public override string Category => "Rig";
-    public override string Description => "Makes a physics ragdoll of the humanoid that follows the pose, and shows the pose it took. Muscles turn the joints toward the animation, the pin holds every part or only the hips to it. Active slides from following (1) to limp (0).";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddNode(new Definition(ctx.Input(r, _pose))
@@ -213,16 +188,11 @@ public sealed class SpringBonesNode : AnimationGraphNode
     private readonly NumberSetting _stiffness = Driven("Stiffness", 40f), _damping = Driven("Damping", 6f);
     private readonly VectorSetting _gravity = new("Gravity");
 
-    public SpringBonesNode()
+    public SpringBonesNode() : base(AnimationNodeIds.SpringBones, "Spring Bones", "Rig", "Gives a chain secondary motion that lags and settles.")
     {
         Pins(_pose);
         Settings(_root, _count, _stiffness, _damping, _gravity);
     }
-
-    public override string Id => AnimationNodeIds.SpringBones;
-    public override string DisplayName => "Spring Bones";
-    public override string Category => "Rig";
-    public override string Description => "Gives a chain secondary motion that lags and settles.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddNode(new SpringBonesDefinition(ctx.Input(r, _pose), ctx.BoneId(r, _root), Math.Max(1, r.Get(_count)))
@@ -239,16 +209,11 @@ public sealed class TwistDistributionNode : AnimationGraphNode
     private readonly TextSetting _driver = BoneName("Driver"), _twist = BoneList("Twist");
     private readonly VectorSetting _axis = new("Axis", Float3.UnitX);
 
-    public TwistDistributionNode()
+    public TwistDistributionNode() : base(AnimationNodeIds.TwistDistribution, "Twist Distribution", "Rig", "Spreads a bone's roll across twist bones, written as \"bone:share\" pairs.")
     {
         Pins(_pose);
         Settings(_driver, _twist, _axis);
     }
-
-    public override string Id => AnimationNodeIds.TwistDistribution;
-    public override string DisplayName => "Twist Distribution";
-    public override string Category => "Rig";
-    public override string Description => "Spreads a bone's roll across twist bones, written as \"bone:share\" pairs.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -265,16 +230,11 @@ public sealed class TwoBoneIKNode : AnimationGraphNode
     private readonly WiredNumber _weight = new("Weight", 1f);
     private readonly TextSetting _upper = BoneName("Upper"), _mid = BoneName("Mid"), _end = BoneName("End");
 
-    public TwoBoneIKNode()
+    public TwoBoneIKNode() : base(AnimationNodeIds.TwoBoneIK, "Two Bone IK", "Rig", "Bends a limb so its end reaches a target.")
     {
         Pins(_pose, _target, _weight.Pin);
         Settings(_upper, _mid, _end, _weight);
     }
-
-    public override string Id => AnimationNodeIds.TwoBoneIK;
-    public override string DisplayName => "Two Bone IK";
-    public override string Category => "Rig";
-    public override string Description => "Bends a limb so its end reaches a target.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {

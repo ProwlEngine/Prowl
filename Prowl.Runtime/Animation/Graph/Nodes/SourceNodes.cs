@@ -16,16 +16,11 @@ public sealed class AnimationPoseNode : AnimationGraphNode
     private readonly InputPin _time = NumberInput("Time", optional: false);
     private readonly AssetSetting _clip = Asset("Clip", NodeValueKind.Clip);
 
-    public AnimationPoseNode()
+    public AnimationPoseNode() : base(AnimationNodeIds.AnimationPose, "Animation Pose", "Sources", "Samples one clip at a time a value node picks, with no clock of its own.")
     {
         Pins(_time);
         Settings(_clip);
     }
-
-    public override string Id => AnimationNodeIds.AnimationPose;
-    public override string DisplayName => "Animation Pose";
-    public override string Category => "Sources";
-    public override string Description => "Samples one clip at a time a value node picks, with no clock of its own.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Clip(r, _clip) is { } resolved ? ctx.Graph.AddAnimationPose(resolved, ctx.Input(r, _time)) : ctx.Graph.AddReferencePose();
@@ -40,16 +35,11 @@ public sealed class ClipNode : AnimationGraphNode
     private readonly FlagSetting _randomStart = Toggle("Random Start");
     private readonly IntegerSetting _seed = Count("Seed");
 
-    public ClipNode()
+    public ClipNode() : base(AnimationNodeIds.Clip, "Clip", "Sources", "Plays one animation clip.")
     {
         Pins(_reverse, _restart);
         Settings(_clip, _looping, _speed, _start, _randomStart, _seed);
     }
-
-    public override string Id => AnimationNodeIds.Clip;
-    public override string DisplayName => "Clip";
-    public override string Category => "Sources";
-    public override string Description => "Plays one animation clip.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -76,16 +66,11 @@ public sealed class ExternalGraphSlotNode : AnimationGraphNode
     private readonly InputPin _fallback = PoseInput("Fallback");
     internal static readonly TextSetting Slot = new("Slot");
 
-    public ExternalGraphSlotNode()
+    public ExternalGraphSlotNode() : base(AnimationNodeIds.ExternalGraphSlot, "Graph Slot", "Sources", "A named hole the game plugs a running graph into, falling back to its input.")
     {
         Pins(_fallback);
         Settings(Slot);
     }
-
-    public override string Id => AnimationNodeIds.ExternalGraphSlot;
-    public override string DisplayName => "Graph Slot";
-    public override string Category => "Sources";
-    public override string Description => "A named hole the game plugs a running graph into, falling back to its input.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -103,15 +88,10 @@ public sealed class ExternalPoseNode : AnimationGraphNode
     private readonly AssetSetting _source = Asset("Source", NodeValueKind.Avatar);
     private readonly ChoiceSetting<PoseTransferMode> _mode = Choice("Mode", PoseTransferMode.Auto);
 
-    public ExternalPoseNode()
+    public ExternalPoseNode() : base(AnimationNodeIds.ExternalPose, "External Pose", "Sources", "A pose the game writes in each frame: a ragdoll, a hit reaction, a tracked performer.")
     {
         Settings(NameSetting, _source, _mode);
     }
-
-    public override string Id => AnimationNodeIds.ExternalPose;
-    public override string DisplayName => "External Pose";
-    public override string Category => "Sources";
-    public override string Description => "A pose the game writes in each frame: a ragdoll, a hit reaction, a tracked performer.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -129,15 +109,10 @@ public sealed class GraphOutputNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
 
-    public GraphOutputNode()
+    public GraphOutputNode() : base(AnimationNodeIds.GraphOutput, "Graph Output", "Sources", "What an embedded sub graph plays.")
     {
         Pins(_pose);
     }
-
-    public override string Id => AnimationNodeIds.GraphOutput;
-    public override string DisplayName => "Graph Output";
-    public override string Category => "Sources";
-    public override string Description => "What an embedded sub graph plays.";
 
     public override bool Hidden => true;
 
@@ -147,10 +122,7 @@ public sealed class GraphOutputNode : AnimationGraphNode
 
 public sealed class ReferencePoseNode : AnimationGraphNode
 {
-    public override string Id => AnimationNodeIds.ReferencePose;
-    public override string DisplayName => "Reference Pose";
-    public override string Category => "Sources";
-    public override string Description => "The rig as it was authored.";
+    public ReferencePoseNode() : base(AnimationNodeIds.ReferencePose, "Reference Pose", "Sources", "The rig as it was authored.") { }
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddReferencePose();
@@ -162,15 +134,10 @@ public sealed class SubGraphNode : AnimationGraphNode
     internal static readonly FlagSetting Embedded = new("Embedded");
     internal static readonly AssetSetting GraphAssetSetting = new("Graph", NodeValueKind.Graph);
 
-    public SubGraphNode()
+    public SubGraphNode() : base(AnimationNodeIds.SubGraph, "Sub Graph", "Sources", "Runs another graph as one node, either its own nodes or a graph asset. An asset's parameters are ports: wire in what each should read, or leave one at its default.")
     {
         Settings(Embedded, GraphAssetSetting);
     }
-
-    public override string Id => AnimationNodeIds.SubGraph;
-    public override string DisplayName => "Sub Graph";
-    public override string Category => "Sources";
-    public override string Description => "Runs another graph as one node, either its own nodes or a graph asset. An asset's parameters are ports: wire in what each should read, or leave one at its default.";
 
     public override IReadOnlyList<InputPin> NamedInputs(GraphNodeRecord r)
     {
@@ -228,10 +195,7 @@ public sealed class SubGraphNode : AnimationGraphNode
 
 public sealed class ZeroPoseNode : AnimationGraphNode
 {
-    public override string Id => AnimationNodeIds.ZeroPose;
-    public override string DisplayName => "Zero Pose";
-    public override string Category => "Sources";
-    public override string Description => "The additive identity: no rotation, no translation.";
+    public ZeroPoseNode() : base(AnimationNodeIds.ZeroPose, "Zero Pose", "Sources", "The additive identity: no rotation, no translation.") { }
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddZeroPose();

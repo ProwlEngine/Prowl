@@ -14,16 +14,11 @@ public sealed class CachedValueNode : AnimationGraphNode
     private readonly InputPin _value = NumberInput("Value", optional: false), _sample = FlagInput("Sample");
     private readonly ChoiceSetting<CachedValueMode> _mode = Choice("Mode", CachedValueMode.OnEntry);
 
-    public CachedValueNode()
+    public CachedValueNode() : base(AnimationNodeIds.CachedValue, "Hold Value", "Values", "Samples its input once and holds it.")
     {
         Pins(_value, _sample);
         Settings(_mode);
     }
-
-    public override string Id => AnimationNodeIds.CachedValue;
-    public override string DisplayName => "Hold Value";
-    public override string Category => "Values";
-    public override string Description => "Samples its input once and holds it.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -35,15 +30,10 @@ public sealed class ConstBoolNode : AnimationGraphNode
 {
     private readonly FlagSetting _value = Toggle("Value");
 
-    public ConstBoolNode()
+    public ConstBoolNode() : base(AnimationNodeIds.ConstBool, "Flag", "Values", "A fixed true or false.")
     {
         Settings(_value);
     }
-
-    public override string Id => AnimationNodeIds.ConstBool;
-    public override string DisplayName => "Flag";
-    public override string Category => "Values";
-    public override string Description => "A fixed true or false.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -55,15 +45,10 @@ public sealed class ConstFloatNode : AnimationGraphNode
 {
     private readonly NumberSetting _value = Number("Value");
 
-    public ConstFloatNode()
+    public ConstFloatNode() : base(AnimationNodeIds.ConstFloat, "Number", "Values", "A fixed number.")
     {
         Settings(_value);
     }
-
-    public override string Id => AnimationNodeIds.ConstFloat;
-    public override string DisplayName => "Number";
-    public override string Category => "Values";
-    public override string Description => "A fixed number.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -75,15 +60,10 @@ public sealed class ConstIdNode : AnimationGraphNode
 {
     private readonly TextSetting _value = Name("Value");
 
-    public ConstIdNode()
+    public ConstIdNode() : base(AnimationNodeIds.ConstId, "Name", "Values", "A fixed name, for matching against events and states.")
     {
         Settings(_value);
     }
-
-    public override string Id => AnimationNodeIds.ConstId;
-    public override string DisplayName => "Name";
-    public override string Category => "Values";
-    public override string Description => "A fixed name, for matching against events and states.";
 
     public override NodePinKind Output => NodePinKind.Id;
 
@@ -95,15 +75,10 @@ public sealed class ConstIntNode : AnimationGraphNode
 {
     private readonly IntegerSetting _value = Count("Value");
 
-    public ConstIntNode()
+    public ConstIntNode() : base(AnimationNodeIds.ConstInt, "Whole Number", "Values", "A fixed integer.")
     {
         Settings(_value);
     }
-
-    public override string Id => AnimationNodeIds.ConstInt;
-    public override string DisplayName => "Whole Number";
-    public override string Category => "Values";
-    public override string Description => "A fixed integer.";
 
     public override NodePinKind Output => NodePinKind.Integer;
 
@@ -115,15 +90,10 @@ public sealed class ConstVectorNode : AnimationGraphNode
 {
     private readonly VectorSetting _value = new("Value");
 
-    public ConstVectorNode()
+    public ConstVectorNode() : base(AnimationNodeIds.ConstVector, "Vector", "Values", "A fixed direction or position.")
     {
         Settings(_value);
     }
-
-    public override string Id => AnimationNodeIds.ConstVector;
-    public override string DisplayName => "Vector";
-    public override string Category => "Values";
-    public override string Description => "A fixed direction or position.";
 
     public override NodePinKind Output => NodePinKind.Vector;
 
@@ -136,16 +106,11 @@ public sealed class CurveNode : AnimationGraphNode
     private readonly InputPin _value = NumberInput("Value", optional: false);
     private readonly AssetSetting _curve = Asset("Curve", NodeValueKind.Curve);
 
-    public CurveNode()
+    public CurveNode() : base(AnimationNodeIds.Curve, "Curve", "Values", "Shapes a number through an authored curve.")
     {
         Pins(_value);
         Settings(_curve);
     }
-
-    public override string Id => AnimationNodeIds.Curve;
-    public override string DisplayName => "Curve";
-    public override string Category => "Values";
-    public override string Description => "Shapes a number through an authored curve.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -158,16 +123,11 @@ public sealed class FloatAngleNode : AnimationGraphNode
     private readonly InputPin _degrees = NumberInput("Degrees", optional: false);
     private readonly ChoiceSetting<AngleOp> _op = Choice("Op", AngleOp.ClampTo180);
 
-    public FloatAngleNode()
+    public FloatAngleNode() : base(AnimationNodeIds.FloatAngle, "Angle", "Values", "Wraps or flips an angle in degrees.")
     {
         Pins(_degrees);
         Settings(_op);
     }
-
-    public override string Id => AnimationNodeIds.FloatAngle;
-    public override string DisplayName => "Angle";
-    public override string Category => "Values";
-    public override string Description => "Wraps or flips an angle in degrees.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -180,16 +140,11 @@ public sealed class FloatCompareNode : AnimationGraphNode
     private readonly InputPin _a = NumberInput("A", optional: false), _b = NumberInput("B", optional: false);
     private readonly ChoiceSetting<CompareOp> _op = Choice("Op", CompareOp.Greater);
 
-    public FloatCompareNode()
+    public FloatCompareNode() : base(AnimationNodeIds.FloatCompare, "Compare", "Values", "Tests two numbers against each other.")
     {
         Pins(_a, _b);
         Settings(_op);
     }
-
-    public override string Id => AnimationNodeIds.FloatCompare;
-    public override string DisplayName => "Compare";
-    public override string Category => "Values";
-    public override string Description => "Tests two numbers against each other.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -204,16 +159,11 @@ public sealed class FloatEaseNode : AnimationGraphNode
     private readonly ChoiceSetting<EasingOp> _easing = Choice("Easing", EasingOp.EaseInOut);
     private readonly FlagSetting _useStart = Toggle("UseStartValue", label: "Use Start Value");
 
-    public FloatEaseNode()
+    public FloatEaseNode() : base(AnimationNodeIds.FloatEase, "Ease", "Values", "Eases toward its input rather than jumping to it.")
     {
         Pins(_value);
         Settings(_seconds, _easing, _useStart, _startValue);
     }
-
-    public override string Id => AnimationNodeIds.FloatEase;
-    public override string DisplayName => "Ease";
-    public override string Category => "Values";
-    public override string Description => "Eases toward its input rather than jumping to it.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -226,16 +176,11 @@ public sealed class FloatMathNode : AnimationGraphNode
     private readonly InputPin _a = NumberInput("A", optional: false), _b = NumberInput("B", optional: false);
     private readonly ChoiceSetting<FloatMathOp> _op = Choice("Op", FloatMathOp.Add);
 
-    public FloatMathNode()
+    public FloatMathNode() : base(AnimationNodeIds.FloatMath, "Maths", "Values", "Combines two numbers, or changes one.")
     {
         Pins(_a, _b);
         Settings(_op);
     }
-
-    public override string Id => AnimationNodeIds.FloatMath;
-    public override string DisplayName => "Maths";
-    public override string Category => "Values";
-    public override string Description => "Combines two numbers, or changes one.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -254,16 +199,11 @@ public sealed class FloatRangeNode : AnimationGraphNode
     private readonly NumberSetting _min = Number("Min"), _max = Number("Max", 1f);
     private readonly FlagSetting _inclusive = Toggle("Inclusive", true);
 
-    public FloatRangeNode()
+    public FloatRangeNode() : base(AnimationNodeIds.FloatRange, "In Range", "Values", "True while a number sits between two bounds.")
     {
         Pins(_value);
         Settings(_min, _max, _inclusive);
     }
-
-    public override string Id => AnimationNodeIds.FloatRange;
-    public override string DisplayName => "In Range";
-    public override string Category => "Values";
-    public override string Description => "True while a number sits between two bounds.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -278,16 +218,11 @@ public sealed class FloatRemapNode : AnimationGraphNode
     private readonly NumberSetting _outMin = Number("OutMin", label: "Out Min"), _outMax = Number("OutMax", 1f, "Out Max");
     private readonly FlagSetting _clamp = Toggle("Clamp");
 
-    public FloatRemapNode()
+    public FloatRemapNode() : base(AnimationNodeIds.FloatRemap, "Remap", "Values", "Maps a number from one range onto another. Clamp stops it at the ends, which with the same range on both sides is a plain clamp.")
     {
         Pins(_value);
         Settings(_inMin, _inMax, _outMin, _outMax, _clamp);
     }
-
-    public override string Id => AnimationNodeIds.FloatRemap;
-    public override string DisplayName => "Remap";
-    public override string Category => "Values";
-    public override string Description => "Maps a number from one range onto another. Clamp stops it at the ends, which with the same range on both sides is a plain clamp.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -303,16 +238,11 @@ public sealed class FloatSpringNode : AnimationGraphNode
     private readonly InputPin _value = NumberInput("Value", optional: false);
     private readonly NumberSetting _frequency = Number("Frequency", 4f), _damping = Number("Damping", 1f);
 
-    public FloatSpringNode()
+    public FloatSpringNode() : base(AnimationNodeIds.FloatSpring, "Spring", "Values", "Chases its input under a spring, so it never jumps.")
     {
         Pins(_value);
         Settings(_frequency, _damping);
     }
-
-    public override string Id => AnimationNodeIds.FloatSpring;
-    public override string DisplayName => "Spring";
-    public override string Category => "Values";
-    public override string Description => "Chases its input under a spring, so it never jumps.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -326,16 +256,11 @@ public sealed class IdComparisonNode : AnimationGraphNode
     private readonly ChoiceSetting<IdComparison> _comparison = Choice("Comparison", IdComparison.Matches);
     private readonly TextSetting _names = TextList("Names");
 
-    public IdComparisonNode()
+    public IdComparisonNode() : base(AnimationNodeIds.IdComparison, "Name Matches", "Values", "Tests a name against a comma separated list.")
     {
         Pins(_name);
         Settings(_comparison, _names);
     }
-
-    public override string Id => AnimationNodeIds.IdComparison;
-    public override string DisplayName => "Name Matches";
-    public override string Category => "Values";
-    public override string Description => "Tests a name against a comma separated list.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -350,17 +275,12 @@ public sealed class IdToFloatNode : AnimationGraphNode
     private readonly TextSetting _names;
     private readonly NumberSetting _fallback = Number("Default");
 
-    public IdToFloatNode()
+    public IdToFloatNode() : base(AnimationNodeIds.IdToFloat, "Name To Number", "Values", "Maps each name in a list to the number beside it.")
     {
         _names = new TextSetting("Names") { List = true, PairedWith = _values };
         Pins(_name);
         Settings(_names, _values, _fallback);
     }
-
-    public override string Id => AnimationNodeIds.IdToFloat;
-    public override string DisplayName => "Name To Number";
-    public override string Category => "Values";
-    public override string Description => "Maps each name in a list to the number beside it.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -380,16 +300,11 @@ public sealed class LogicNode : AnimationGraphNode
     private readonly InputPin _a = FlagInput("A", optional: false), _b = FlagInput("B", optional: false);
     private readonly ChoiceSetting<BoolOp> _op = Choice("Op", BoolOp.And);
 
-    public LogicNode()
+    public LogicNode() : base(AnimationNodeIds.Logic, "Logic", "Values", "And, Or, or Not of flags.")
     {
         Pins(_a, _b);
         Settings(_op);
     }
-
-    public override string Id => AnimationNodeIds.Logic;
-    public override string DisplayName => "Logic";
-    public override string Category => "Values";
-    public override string Description => "And, Or, or Not of flags.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -410,15 +325,10 @@ public sealed class NoiseNode : AnimationGraphNode
     private readonly NumberSetting _frequency = Number("Frequency", 1f), _amplitude = Number("Amplitude", 1f);
     private readonly IntegerSetting _seed = Count("Seed", 1), _octaves = Count("Octaves", 1);
 
-    public NoiseNode()
+    public NoiseNode() : base(AnimationNodeIds.Noise, "Noise", "Values", "A wandering number, for idle variation.")
     {
         Settings(_frequency, _amplitude, _seed, _octaves);
     }
-
-    public override string Id => AnimationNodeIds.Noise;
-    public override string DisplayName => "Noise";
-    public override string Category => "Values";
-    public override string Description => "A wandering number, for idle variation.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -431,15 +341,10 @@ public sealed class ParameterNode : AnimationGraphNode
     /// <summary>The parameter read, which a Virtual Parameter names the same way.</summary>
     internal static readonly TextSetting NameSetting = new("Name");
 
-    public ParameterNode()
+    public ParameterNode() : base(AnimationNodeIds.Parameter, "Parameter", "Values", "Reads a value the game sets on the animator.")
     {
         Settings(NameSetting);
     }
-
-    public override string Id => AnimationNodeIds.Parameter;
-    public override string DisplayName => "Parameter";
-    public override string Category => "Values";
-    public override string Description => "Reads a value the game sets on the animator.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -471,16 +376,11 @@ public sealed class PickNumberNode : AnimationGraphNode
     private readonly NumberSetting _fallback = Driven("Default"), _easeTime = Number("EaseTime", 0.2f, "Ease Time");
     private readonly ChoiceSetting<EasingOp> _easing = Choice("Easing", EasingOp.None);
 
-    public PickNumberNode()
+    public PickNumberNode() : base(AnimationNodeIds.PickNumber, "Choose Number", "Values", "The value beside the first condition that reads true, or the default when none does.")
     {
         Pins(_condition, _value);
         Settings(_fallback, _easeTime, _easing);
     }
-
-    public override string Id => AnimationNodeIds.PickNumber;
-    public override string DisplayName => "Choose Number";
-    public override string Category => "Values";
-    public override string Description => "The value beside the first condition that reads true, or the default when none does.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -509,16 +409,11 @@ public sealed class TargetInfoNode : AnimationGraphNode
     private readonly InputPin _target = TargetInput();
     private readonly ChoiceSetting<TargetField> _info = Choice("Info", TargetField.Distance);
 
-    public TargetInfoNode()
+    public TargetInfoNode() : base(AnimationNodeIds.TargetInfo, "Target Info", "Values", "Reads something out of a target: whether it is set, its point, a distance or an angle.")
     {
         Pins(_target);
         Settings(_info);
     }
-
-    public override string Id => AnimationNodeIds.TargetInfo;
-    public override string DisplayName => "Target Info";
-    public override string Category => "Values";
-    public override string Description => "Reads something out of a target: whether it is set, its point, a distance or an angle.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -571,16 +466,11 @@ public sealed class TargetOffsetNode : AnimationGraphNode
     private readonly InputPin _target = TargetInput();
     private readonly VectorSetting _rotation = new("Rotation"), _translation = new("Translation");
 
-    public TargetOffsetNode()
+    public TargetOffsetNode() : base(AnimationNodeIds.TargetOffset, "Offset Target", "Values", "Shifts and turns a target by a fixed amount.")
     {
         Pins(_target);
         Settings(_rotation, _translation);
     }
-
-    public override string Id => AnimationNodeIds.TargetOffset;
-    public override string DisplayName => "Offset Target";
-    public override string Category => "Values";
-    public override string Description => "Shifts and turns a target by a fixed amount.";
 
     public override NodePinKind Output => NodePinKind.Target;
 
@@ -594,16 +484,11 @@ public sealed class TimerNode : AnimationGraphNode
     private readonly NumberSetting _loop = Number("Loop");
     private readonly FlagSetting _normalized = Toggle("Normalized");
 
-    public TimerNode()
+    public TimerNode() : base(AnimationNodeIds.Timer, "Timer", "Values", "Counts seconds, optionally looping.")
     {
         Pins(_reset);
         Settings(_loop, _normalized);
     }
-
-    public override string Id => AnimationNodeIds.Timer;
-    public override string DisplayName => "Timer";
-    public override string Category => "Values";
-    public override string Description => "Counts seconds, optionally looping.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -615,15 +500,10 @@ public sealed class VectorCreateNode : AnimationGraphNode
 {
     private readonly InputPin _x = NumberInput("X", optional: false), _y = NumberInput("Y", optional: false), _z = NumberInput("Z", optional: false);
 
-    public VectorCreateNode()
+    public VectorCreateNode() : base(AnimationNodeIds.VectorCreate, "Make Vector", "Values", "Builds a vector from three numbers.")
     {
         Pins(_x, _y, _z);
     }
-
-    public override string Id => AnimationNodeIds.VectorCreate;
-    public override string DisplayName => "Make Vector";
-    public override string Category => "Values";
-    public override string Description => "Builds a vector from three numbers.";
 
     public override NodePinKind Output => NodePinKind.Vector;
 
@@ -636,16 +516,11 @@ public sealed class VectorInfoNode : AnimationGraphNode
     private readonly InputPin _vector = VectorInput("Vector");
     private readonly ChoiceSetting<VectorComponent> _component = Choice("Component", VectorComponent.X);
 
-    public VectorInfoNode()
+    public VectorInfoNode() : base(AnimationNodeIds.VectorInfo, "Vector Component", "Values", "Reads one component of a vector, or its length.")
     {
         Pins(_vector);
         Settings(_component);
     }
-
-    public override string Id => AnimationNodeIds.VectorInfo;
-    public override string DisplayName => "Vector Component";
-    public override string Category => "Values";
-    public override string Description => "Reads one component of a vector, or its length.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -657,15 +532,10 @@ public sealed class VectorNegateNode : AnimationGraphNode
 {
     private readonly InputPin _vector = VectorInput("Vector");
 
-    public VectorNegateNode()
+    public VectorNegateNode() : base(AnimationNodeIds.VectorNegate, "Negate Vector", "Values", "Points a vector the other way.")
     {
         Pins(_vector);
     }
-
-    public override string Id => AnimationNodeIds.VectorNegate;
-    public override string DisplayName => "Negate Vector";
-    public override string Category => "Values";
-    public override string Description => "Points a vector the other way.";
 
     public override NodePinKind Output => NodePinKind.Vector;
 
@@ -677,16 +547,11 @@ public sealed class VirtualParameterNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
 
-    public VirtualParameterNode()
+    public VirtualParameterNode() : base(AnimationNodeIds.VirtualParameter, "Virtual Parameter", "Values", "Names a value, which Parameter nodes can then read by that name like any parameter.")
     {
         Pins(_value);
         Settings(ParameterNode.NameSetting);
     }
-
-    public override string Id => AnimationNodeIds.VirtualParameter;
-    public override string DisplayName => "Virtual Parameter";
-    public override string Category => "Values";
-    public override string Description => "Names a value, which Parameter nodes can then read by that name like any parameter.";
 
     public override NodePinKind Output => NodePinKind.Number;
 

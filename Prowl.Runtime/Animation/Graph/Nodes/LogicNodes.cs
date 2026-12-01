@@ -11,15 +11,10 @@ public sealed class ConditionSelectorNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(variadic: true), _condition = FlagInput("Condition", variadic: true);
 
-    public ConditionSelectorNode()
+    public ConditionSelectorNode() : base(AnimationNodeIds.ConditionSelector, "Choose Pose by Condition", "Logic", "Shows the first input whose condition reads true.")
     {
         Pins(_pose, _condition);
     }
-
-    public override string Id => AnimationNodeIds.ConditionSelector;
-    public override string DisplayName => "Choose Pose by Condition";
-    public override string Category => "Logic";
-    public override string Description => "Shows the first input whose condition reads true.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -37,16 +32,11 @@ public sealed class RandomSelectorNode : AnimationGraphNode
     private readonly InputPin _children = PoseInput("Poses", variadic: true);
     private readonly IntegerSetting _seed = Count("Seed");
 
-    public RandomSelectorNode()
+    public RandomSelectorNode() : base(AnimationNodeIds.RandomSelector, "Choose Pose at Random", "Logic", "Picks one input at random each time it starts. Each input carries its weight.")
     {
         Pins(_children);
         Settings(_seed);
     }
-
-    public override string Id => AnimationNodeIds.RandomSelector;
-    public override string DisplayName => "Choose Pose at Random";
-    public override string Category => "Logic";
-    public override string Description => "Picks one input at random each time it starts. Each input carries its weight.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -68,15 +58,10 @@ public sealed class SelectorNode : AnimationGraphNode
 {
     private readonly InputPin _index = IntegerInput("Index", optional: false), _children = PoseInput("Poses", variadic: true);
 
-    public SelectorNode()
+    public SelectorNode() : base(AnimationNodeIds.Selector, "Choose Pose by Index", "Logic", "Shows whichever input an integer picks.")
     {
         Pins(_index, _children);
     }
-
-    public override string Id => AnimationNodeIds.Selector;
-    public override string DisplayName => "Choose Pose by Index";
-    public override string Category => "Logic";
-    public override string Description => "Shows whichever input an integer picks.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -90,16 +75,11 @@ public sealed class SequenceNode : AnimationGraphNode
     private readonly InputPin _children = PoseInput("Poses", variadic: true);
     private readonly FlagSetting _loop = Toggle("Loop");
 
-    public SequenceNode()
+    public SequenceNode() : base(AnimationNodeIds.Sequence, "Sequence", "Logic", "Plays its inputs one after another.")
     {
         Pins(_children);
         Settings(_loop);
     }
-
-    public override string Id => AnimationNodeIds.Sequence;
-    public override string DisplayName => "Sequence";
-    public override string Category => "Logic";
-    public override string Description => "Plays its inputs one after another.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -114,16 +94,11 @@ public sealed class StateFinishedNode : AnimationGraphNode
     private readonly ChoiceSetting<StateDoneMeasure> _by = Choice("By", StateDoneMeasure.Progress);
     private readonly NumberSetting _threshold = Number("Threshold", 0.99f), _seconds = Number("Seconds", 1f);
 
-    public StateFinishedNode()
+    public StateFinishedNode() : base(AnimationNodeIds.StateFinished, "State Done", "Logic", "True once the current state has played through, or has run for a while. Inside a state, it reads that state's machine unless wired.")
     {
         Pins(_machine);
         Settings(_by, _threshold, _seconds);
     }
-
-    public override string Id => AnimationNodeIds.StateFinished;
-    public override string DisplayName => "State Done";
-    public override string Category => "Logic";
-    public override string Description => "True once the current state has played through, or has run for a while. Inside a state, it reads that state's machine unless wired.";
 
     public override NodePinKind Output => NodePinKind.Flag;
 
@@ -151,10 +126,7 @@ public enum StateDoneMeasure
 
 public sealed class StateMachineNode : AnimationGraphNode
 {
-    public override string Id => AnimationNodeIds.StateMachine;
-    public override string DisplayName => "State Machine";
-    public override string Category => "Logic";
-    public override string Description => "States and the transitions between them.";
+    public StateMachineNode() : base(AnimationNodeIds.StateMachine, "State Machine", "Logic", "States and the transitions between them.") { }
 
     // The Any State is not a real state: its transitions leave every other state, gated only by their target's Enter.
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
@@ -239,15 +211,10 @@ public sealed class StateOutputNode : AnimationGraphNode
 
     private readonly InputPin _pose = PoseInput();
 
-    public StateOutputNode()
+    public StateOutputNode() : base(AnimationNodeIds.StateOutput, "State Output", "Logic", "What a state plays, whether it wants to be entered, and whether it is willing to be left.")
     {
         Pins(_pose, Enter, Exit);
     }
-
-    public override string Id => AnimationNodeIds.StateOutput;
-    public override string DisplayName => "State Output";
-    public override string Category => "Logic";
-    public override string Description => "What a state plays, whether it wants to be entered, and whether it is willing to be left.";
 
     public override bool Hidden => true;
 
@@ -260,16 +227,11 @@ public sealed class StateQueryNode : AnimationGraphNode
     private readonly InputPin _machine = PoseInput("State Machine");
     private readonly ChoiceSetting<StateQuery> _query = Choice("Query", StateQuery.NormalizedTime);
 
-    public StateQueryNode()
+    public StateQueryNode() : base(AnimationNodeIds.StateQuery, "State Query", "Logic", "How long a state machine has been in its state, or how far through it is. Inside a state, it reads that state's machine unless wired.")
     {
         Pins(_machine);
         Settings(_query);
     }
-
-    public override string Id => AnimationNodeIds.StateQuery;
-    public override string DisplayName => "State Query";
-    public override string Category => "Logic";
-    public override string Description => "How long a state machine has been in its state, or how far through it is. Inside a state, it reads that state's machine unless wired.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
