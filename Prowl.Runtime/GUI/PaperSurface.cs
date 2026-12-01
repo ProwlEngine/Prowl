@@ -797,7 +797,7 @@ public class PaperSurface : Component
         private int _vertexCount, _indexCount;
 
         private Material? _material, _blurMaterial;
-        private bool _materialOnTop;
+        private bool? _depthTest;
         private readonly Dictionary<ChildKey, Child> _children = [];
         private readonly List<ChildKey> _stale = [];
         private SortGroupLevel _level;
@@ -905,11 +905,11 @@ public class PaperSurface : Component
                     Key = new ChildKey(
                         drawCall.Texture, drawCall.FontAtlas, (int)brush.Type,
                         brushTransform, new Float4(brushTranslation.X, brushTranslation.Y, 0, 0),
-                        ToFloat4(brush.Color1), ToFloat4(brush.Color2),
+                        ToLinear(brush.Color1), ToLinear(brush.Color2),
                         new Float4(brush.Point1.X, brush.Point1.Y, brush.Point2.X, brush.Point2.Y),
                         new Float4(brush.CornerRadii, brush.Feather, 0, 0),
                         textureTransform, new Float4(textureTranslation.X, textureTranslation.Y, 0, 0),
-                        brush.BackdropBlur, outlineColor, shadowColor, textEffect),
+                        brush.BackdropBlur, PremultipliedToLinear(outlineColor), PremultipliedToLinear(shadowColor), textEffect),
                 });
                 _vertexCount += vertexCount;
                 _indexCount += count;
@@ -930,7 +930,20 @@ public class PaperSurface : Component
                 Array.Resize(ref _indices, Math.Max(indices, _indices.Length * 2));
         }
 
-        private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
+        // Straight display colour as premultiplied linear
+        private static Float4 ToLinear(Color32 color)
+        {
+            float a = color.A / 255f;
+            return new(DecodeSrgb(color.R / 255f) * a, DecodeSrgb(color.G / 255f) * a, DecodeSrgb(color.B / 255f) * a, a);
+        }
+
+        private static Float4 PremultipliedToLinear(Float4 c)
+        {
+            if (c.W <= 0f) return default;
+            return new(DecodeSrgb(c.X / c.W) * c.W, DecodeSrgb(c.Y / c.W) * c.W, DecodeSrgb(c.Z / c.W) * c.W, c.W);
+        }
+
+        private static float DecodeSrgb(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
 
         /// <summary>Draws the last built frame into a world. Main thread, before the frame is submitted.</summary>
         public void Draw(RenderWorld world)
@@ -989,15 +1002,22 @@ public class PaperSurface : Component
         // fills make a view copy it
         private bool ParentMaterials(out GMaterial? plain, out GMaterial? frosted)
         {
-            if (_material.IsNotValid() || _blurMaterial.IsNotValid() || _materialOnTop != owner!.AlwaysOnTop)
+            if (_material.IsNotValid() || _blurMaterial.IsNotValid())
             {
                 ReleaseMaterials();
-                _materialOnTop = owner!.AlwaysOnTop;
-                _material = Make(owner.AlwaysOnTop ? DefaultShader.PaperSurfaceOnTop : DefaultShader.PaperSurface);
-                _blurMaterial = Make(owner.AlwaysOnTop ? DefaultShader.PaperSurfaceBlurOnTop : DefaultShader.PaperSurfaceBlur);
+                _material = Make(DefaultShader.PaperSurface);
+                _blurMaterial = Make(DefaultShader.PaperSurfaceBlur);
+                _depthTest = null;
             }
             Configure(_material);
             Configure(_blurMaterial);
+            if (_depthTest != !owner!.AlwaysOnTop)
+            {
+                _depthTest = !owner.AlwaysOnTop;
+                float zTest = owner.AlwaysOnTop ? 0f : 1 + (int)Prowl.Graphite.ComparisonKind.GreaterEqual;
+                _material.SetFloat("_ZTest", zTest);
+                _blurMaterial.SetFloat("_ZTest", zTest);
+            }
             plain = _material.IsLoaded ? _material.GpuMaterial : null;
             frosted = _blurMaterial.IsLoaded ? _blurMaterial.GpuMaterial : null;
             return plain != null && frosted != null;

@@ -1,10 +1,52 @@
+// Fragment helpers shared by Paper's screen canvas and its scene surfaces. Define PAPER_TEXT_ATLAS as the glyph atlas
+// sampler before including.
+#pragma once
+
+vec2 Paper_Affine(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
+
+vec3 Paper_DecodeSrgb(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+// How far q in brush space is from colour 1 to colour 2. params holds the two brush points, params2 corner radius and feather
+float Paper_BrushFactor(int type, vec2 q, vec4 params, vec2 params2)
+{
+    if (type == 1)
+    {
+        vec2 line = params.zw - params.xy;
+        float lengthSq = dot(line, line);
+        if (lengthSq < 1e-6) return 0.0;
+        return clamp(dot(q - params.xy, line) / lengthSq, 0.0, 1.0);
+    }
+    if (type == 2)
+        return clamp(smoothstep(params.z, params.w, length(q - params.xy)), 0.0, 1.0);
+    if (type == 3)
+    {
+        vec2 halfSize = params.zw;
+        float radius = params2.x;
+        float feather = params2.y;
+        if (halfSize.x < 0.001 || halfSize.y < 0.001) return 0.0;
+        vec2 d = abs(q - params.xy) - (halfSize - vec2(radius));
+        float dist = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - radius;
+        return smoothstep(-feather * 0.5, feather * 0.5, dist);
+    }
+    return 0.0;
+}
+
+// Coverage inside the scissor rectangle, 1 everywhere when its extent is negative
+float Paper_ScissorMask(vec4 xf, vec2 t, vec2 extent, vec2 p)
+{
+    if (extent.x < 0.0 || extent.y < 0.0) return 1.0;
+    vec2 edges = extent - abs(Paper_Affine(xf, t, p));
+    return clamp(edges.x, 0.0, 1.0) * clamp(edges.y, 0.0, 1.0);
+}
+
 // Text from Paper's glyph atlas, a single channel distance field. Quill flags text by its UV: from 2 up the glyph
 // fill, from 6 up its outline and from 10 up its drop shadow, each layer a padded copy of the glyph quads. The
 // outline and shadow need distances well past the few texels the field holds, and the field is only accurate close
 // to the edge, so they are measured from rings of samples around the fragment: each sample that sees the edge gives
 // an upper bound of its own distance plus how far it was taken from, and the smallest bound is the distance.
-// Define PAPER_TEXT_ATLAS as the glyph atlas sampler before including.
-#pragma once
 
 // Distance to the glyph edge in canvas pixels, positive outside. A sample past the field's range does not know it.
 float Paper_EdgeDistance(vec2 uv, float pixelsPerUnit)

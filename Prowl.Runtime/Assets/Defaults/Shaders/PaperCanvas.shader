@@ -64,7 +64,7 @@ Shader "Hidden/Paper/Canvas"
             uniform float textEffectReach;
 
             #define PAPER_TEXT_ATLAS fontTexture
-            #include "Prowl/PaperText.glsl"
+            #include "Prowl/Paper.glsl"
 
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
@@ -78,55 +78,17 @@ Shader "Hidden/Paper/Canvas"
             vec4 toOutput(vec4 premultiplied)
             {
                 if (linearOutput == 0 || premultiplied.a <= 0.0) return premultiplied;
-                vec3 c = premultiplied.rgb / premultiplied.a;
-                c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-                return vec4(c * premultiplied.a, premultiplied.a);
-            }
-
-            vec2 applyTransform(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
-
-            float calculateBrushFactor()
-            {
-                vec2 transformedPoint = applyTransform(brushTransform, brushTranslation, fragPos);
-
-                if (brushType == 1)
-                {
-                    vec2 startPoint = brushParams.xy; vec2 endPoint = brushParams.zw;
-                    vec2 line = endPoint - startPoint; float lineLength = length(line);
-                    if (lineLength < 0.001) return 0.0;
-                    return clamp(dot(transformedPoint - startPoint, line) / (lineLength * lineLength), 0.0, 1.0);
-                }
-                if (brushType == 2)
-                {
-                    vec2 center = brushParams.xy;
-                    return clamp(smoothstep(brushParams.z, brushParams.w, length(transformedPoint - center)), 0.0, 1.0);
-                }
-                if (brushType == 3)
-                {
-                    vec2 center = brushParams.xy; vec2 halfSize = brushParams.zw;
-                    float radius = brushParams2.x; float feather = brushParams2.y;
-                    if (halfSize.x < 0.001 || halfSize.y < 0.001) return 0.0;
-                    vec2 q = abs(transformedPoint - center) - (halfSize - vec2(radius));
-                    float dist = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-                    return smoothstep(-feather * 0.5, feather * 0.5, dist);
-                }
-                return 0.0;
-            }
-
-            float scissorMask(vec2 p)
-            {
-                if (scissorExt.x < 0.0 || scissorExt.y < 0.0) return 1.0;
-                vec2 smoothEdges = scissorExt - abs(applyTransform(scissorTransform, scissorTranslation, p));
-                return clamp(smoothEdges.x, 0.0, 1.0) * clamp(smoothEdges.y, 0.0, 1.0);
+                return vec4(Paper_DecodeSrgb(premultiplied.rgb / premultiplied.a) * premultiplied.a, premultiplied.a);
             }
 
             void main()
             {
-                float mask = scissorMask(fragPos);
+                float mask = Paper_ScissorMask(scissorTransform, scissorTranslation, scissorExt, fragPos);
                 vec4 color = fragColor;
 
                 if (brushType > 0)
-                    color = mix(brushColor1, brushColor2, calculateBrushFactor());
+                    color = mix(brushColor1, brushColor2,
+                        Paper_BrushFactor(brushType, Paper_Affine(brushTransform, brushTranslation, fragPos), brushParams, brushParams2));
 
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
@@ -139,7 +101,7 @@ Shader "Hidden/Paper/Canvas"
 
                 // Edge coverage baked into the fringe vertices, 1 for the solid core and 0 at the outer edge
                 float edgeAlpha = clamp(fragTexCoord.x, 0.0, 1.0);
-                vec4 fill = color * texture(texture0, applyTransform(textureTransform, textureTranslation, fragPos));
+                vec4 fill = color * texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
 
                 if (backdropBlurAmount > 0.0)
                 {
