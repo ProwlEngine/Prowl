@@ -400,15 +400,15 @@ public sealed class WheelCollider : Component
 
         hit.Point = contactPoint;
         hit.Normal = contactNormal;
-        hit.ForwardDir = ToF(_planeFwd);
-        hit.SidewaysDir = ToF(_planeRight);
+        hit.ForwardDir = _planeFwd.ToProwl();
+        hit.SidewaysDir = _planeRight.ToProwl();
         hit.Force = _load;
         hit.ForwardSlip = _forwardSlip;
         hit.SidewaysSlip = _sidewaysSlip;
         if (groundBody != null && groundBody.MotionType != MotionType.Static)
         {
             JVector arm = contactPoint.ToJitter() - groundBody.Position;
-            hit.GroundVelocity = ToF(groundBody.Velocity + JVector.Cross(groundBody.AngularVelocity, arm));
+            hit.GroundVelocity = (groundBody.Velocity + JVector.Cross(groundBody.AngularVelocity, arm)).ToProwl();
         }
         if (_world != null && _groundProxy != null)
         {
@@ -441,7 +441,7 @@ public sealed class WheelCollider : Component
     private void Bind()
     {
         Rigidbody3D? found = FindBody();
-        PhysicsWorld? world = GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
+        PhysicsWorld? world = ScenePhysics;
         if (_bound && ReferenceEquals(found, rb) && ReferenceEquals(world, _boundWorld)) return;
 
         Unbind();
@@ -788,7 +788,6 @@ public sealed class WheelCollider : Component
         return tilted;
     }
 
-    private static Float3 ToF(JVector v) => new(v.X, v.Y, v.Z);
     private static Double3 D(JVector v) => new(v.X, v.Y, v.Z);
 
     /// <summary>Contact-point velocity (chassis minus moving ground) in double precision. It's a
@@ -811,8 +810,8 @@ public sealed class WheelCollider : Component
         out float compression, out Float3 normal, out Float3 point, out IDynamicTreeProxy? groundProxy, out RigidBody? ground)
     {
         compression = 0.0f;
-        normal = ToF(up);
-        point = ToF(mount);
+        normal = up.ToProwl();
+        point = mount.ToProwl();
         groundProxy = null;
         ground = null;
 
@@ -829,7 +828,7 @@ public sealed class WheelCollider : Component
         float weightSum = 0.0f;
         Float3 normalSum = Float3.Zero;
         Float3 pointSum = Float3.Zero;
-        Float3 bestNormal = ToF(up);
+        Float3 bestNormal = up.ToProwl();
 
         for (int xi = 0; xi < lat; xi++)
         {
@@ -877,13 +876,13 @@ public sealed class WheelCollider : Component
                 float w2 = depth * depth;
                 float w = w2 * w2 * depth;
                 weightSum += w;
-                normalSum += ToF(n) * w;
-                pointSum += ToF(touch) * w;
+                normalSum += n.ToProwl() * w;
+                pointSum += touch.ToProwl() * w;
 
                 if (c > best)
                 {
                     best = c;
-                    bestNormal = ToF(n);
+                    bestNormal = n.ToProwl();
                     groundProxy = proxy;
                     ground = (proxy as RigidBodyShape)?.RigidBody;
                 }
@@ -945,8 +944,8 @@ public sealed class WheelCollider : Component
         JVector.NormalizeInPlace(ref axleJ);
         axleJ = ApplyCamber(axleJ, fwdJ);
 
-        Float3 axle = ToF(axleJ);
-        Float3 r1 = Float3.Normalize(ToF(fwdJ));
+        Float3 axle = axleJ.ToProwl();
+        Float3 r1 = Float3.Normalize(fwdJ.ToProwl());
         Float3 r2 = Float3.Normalize(Float3.Cross(axle, r1));
 
         float halfW = width * 0.5f;
@@ -975,10 +974,10 @@ public sealed class WheelCollider : Component
         {
             DrawCross(contactPoint, 0.06f, new Color(1f, 1f, 1f, 1f));               // contact point (white)
             Debug.DrawLine(contactPoint, contactPoint + contactNormal * 0.3f, new Color(0f, 0.8f, 1f, 1f));   // normal (cyan)
-            Debug.DrawLine(contactPoint, contactPoint + ToF(_planeFwd) * 0.4f, new Color(0.2f, 0.4f, 1f, 1f)); // roll dir (blue)
-            Debug.DrawLine(contactPoint, contactPoint + ToF(_planeRight) * 0.3f, new Color(1f, 0f, 1f, 1f));   // lateral (magenta)
-            Debug.DrawLine(contactPoint, contactPoint + ToF(_planeFwd) * (_fLong * 0.002f), new Color(1f, 1f, 0f, 1f));   // long force (yellow)
-            Debug.DrawLine(contactPoint, contactPoint + ToF(_planeRight) * (_fLat * 0.002f), new Color(1f, 0.5f, 0f, 1f)); // lat force (orange)
+            Debug.DrawLine(contactPoint, contactPoint + _planeFwd.ToProwl() * 0.4f, new Color(0.2f, 0.4f, 1f, 1f)); // roll dir (blue)
+            Debug.DrawLine(contactPoint, contactPoint + _planeRight.ToProwl() * 0.3f, new Color(1f, 0f, 1f, 1f));   // lateral (magenta)
+            Debug.DrawLine(contactPoint, contactPoint + _planeFwd.ToProwl() * (_fLong * 0.002f), new Color(1f, 1f, 0f, 1f));   // long force (yellow)
+            Debug.DrawLine(contactPoint, contactPoint + _planeRight.ToProwl() * (_fLat * 0.002f), new Color(1f, 0.5f, 0f, 1f)); // lat force (orange)
         }
     }
 

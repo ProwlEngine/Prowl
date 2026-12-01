@@ -306,10 +306,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         set
         {
             AssertOwner();
-            if (value < 0.0 || value > 1.0)
-                throw new ArgumentOutOfRangeException(nameof(value), "Restitution must be between 0 and 1.");
-
-            restitution = value;
+            restitution = RequireUnit(value, "Restitution");
             if (IsSimulated) _body.Restitution = value;
         }
     }
@@ -324,10 +321,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         set
         {
             AssertOwner();
-            if (value < 0.0 || value > 1.0)
-                throw new ArgumentOutOfRangeException(nameof(value), "Linear damping must be between 0 and 1.");
-
-            linearDamping = value;
+            linearDamping = RequireUnit(value, "Linear damping");
             if (IsSimulated) ApplyDamping(_body);
         }
     }
@@ -342,13 +336,13 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         set
         {
             AssertOwner();
-            if (value < 0.0 || value > 1.0)
-                throw new ArgumentOutOfRangeException(nameof(value), "Angular damping must be between 0 and 1.");
-
-            angularDamping = value;
+            angularDamping = RequireUnit(value, "Angular damping");
             if (IsSimulated) ApplyDamping(_body);
         }
     }
+
+    private static float RequireUnit(float value, string name)
+        => value < 0.0 || value > 1.0 ? throw new ArgumentOutOfRangeException(nameof(value), $"{name} must be between 0 and 1.") : value;
 
     /// <summary>
     /// Gets or sets whether gyroscopic forces are enabled for this Rigidbody3D.
@@ -472,8 +466,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     private void EnsureBody()
     {
         if (IsSimulated) return;
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        World? world = scene.IsValid() ? scene.Physics?.World : null;
+        World? world = ScenePhysics?.World;
         if (world != null) CreateBody(world);
     }
 
@@ -485,8 +478,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         UpdateShapes(_body);
         UpdateTransform(_body);
         _lastSyncedTransformVersion = Transform.Version; // initial pose is already in the body
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        PhysicsWorld physics = scene.IsValid() ? scene.Physics : null;
+        PhysicsWorld physics = ScenePhysics;
         physics?.RegisterBody(this);
         physics?.RebindConstraints(this);
 
@@ -768,7 +760,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     {
         // Drop the owner entries first: the colliders below re-register their own shapes, but a shape
         // left over from a collider that has since gone would otherwise linger in the world's map.
-        PhysicsWorld physics = GameObject.IsValid() && GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
+        PhysicsWorld physics = ScenePhysics;
         if (physics != null)
             foreach (RigidBodyShape shape in rb.Shapes)
                 physics.UnregisterShapeOwner(shape);
@@ -800,11 +792,6 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         ResetPose();
     }
 
-    /// <summary>
-    /// Pushes the Transform into the physics body, but only if the Transform changed since the last
-    /// sync (a genuine user edit) - so it never clobbers the simulated pose. Called by the physics
-    /// world before each step when AutoSyncTransforms is on, and by SyncTransforms.
-    /// </summary>
     /// <summary>
     /// The pose a joint made now should be built against. That is the simulated pose, since the Transform is
     /// interpolated between steps and can trail it by a whole step, unless the Transform was moved since the last
@@ -1047,11 +1034,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         AssertOwner();
         if (!TryGetMovingBody(out RigidBody body)) return;
 
-        JVector jImpulse = impulse.ToJitter();
-        JVector jPosition = worldPosition.ToJitter();
-
-        body.ApplyImpulse(jImpulse, jPosition);
-
+        body.ApplyImpulse(impulse.ToJitter(), worldPosition.ToJitter());
         SetActive(true);
     }
 
@@ -1063,9 +1046,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         AssertOwner();
         if (!TryGetMovingBody(out RigidBody body)) return;
 
-        JVector jImpulse = impulse.ToJitter();
-        body.ApplyImpulse(jImpulse);
-
+        body.ApplyImpulse(impulse.ToJitter());
         SetActive(true);
     }
 
@@ -1077,9 +1058,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         AssertOwner();
         if (!TryGetMovingBody(out RigidBody body)) return;
 
-        JVector jImpulse = angularImpulse.ToJitter();
-        body.AngularVelocity += JVector.Transform(jImpulse, body.Data.InverseInertiaWorld);
-
+        body.AngularVelocity += JVector.Transform(angularImpulse.ToJitter(), body.Data.InverseInertiaWorld);
         SetActive(true);
     }
 

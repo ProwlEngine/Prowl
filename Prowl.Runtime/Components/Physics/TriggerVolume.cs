@@ -72,9 +72,6 @@ public sealed class TriggerVolume : Component
     /// <summary>The character controllers currently inside the volume.</summary>
     public IReadOnlyCollection<CharacterController> OverlappingCharacters => _currentCharacters;
 
-    private PhysicsWorld ResolvePhysics() =>
-        GameObject.IsValid() && GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
-
     private Rigidbody3D _selfBody;
 
     public override void OnEnable()
@@ -83,13 +80,13 @@ public sealed class TriggerVolume : Component
 
         // Sample once the step has returned: FixedUpdate runs before the step, so it would report
         // overlaps against poses the solver is about to change, and handlers may then move bodies.
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics != null) physics.StepFinished += OnStepFinished;
     }
 
     private void OnStepFinished(float deltaTime)
     {
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics == null) return;
 
         // Swap buffers: last step's occupants become the baseline we diff against.
@@ -135,7 +132,7 @@ public sealed class TriggerVolume : Component
 
     public override void OnDisable()
     {
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics != null) physics.StepFinished -= OnStepFinished;
 
         // Everything that was inside counts as having left when the volume turns off.

@@ -226,7 +226,7 @@ public class CharacterController : Component
         ResolveSelfBody();
 
         // Registered so trigger volumes can find the controller, which has no body for their overlap query.
-        _registeredWorld = GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
+        _registeredWorld = ScenePhysics;
         _registeredWorld?.Characters.Add(this);
     }
 

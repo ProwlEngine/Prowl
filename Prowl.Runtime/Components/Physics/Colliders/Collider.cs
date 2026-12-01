@@ -121,12 +121,11 @@ public abstract class Collider : Component
     /// </summary>
     private void AttachToStatic()
     {
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (scene.IsNotValid() || scene.Physics == null)
-            return;
+        PhysicsWorld physics = ScenePhysics;
+        if (physics == null) return;
 
         // Get or create the static rigidbody for this GameObject's layer
-        _attachedBody = scene.Physics.GetOrCreateStaticRigidBody(GameObject.LayerIndex);
+        _attachedBody = physics.GetOrCreateStaticRigidBody(GameObject.LayerIndex);
         RegisterShapes();
     }
 
@@ -139,10 +138,10 @@ public abstract class Collider : Component
     /// rewrites the body's own Transform every step, so including it would rebuild the shapes of every
     /// moving body every frame, while the offset between collider and body has not changed at all.
     /// </summary>
-    private uint ComputeTransformVersion(Transform stopAt)
+    internal static uint ComputeTransformVersion(Transform from, Transform stopAt)
     {
         uint v = 17;
-        for (Transform t = Transform; t != null && t != stopAt; t = t.Parent)
+        for (Transform t = from; t != null && t != stopAt; t = t.Parent)
             v = v * 31 + t.Version;
 
         return v;
@@ -150,7 +149,7 @@ public abstract class Collider : Component
 
     /// <summary>The version this collider's placement is currently built against.</summary>
     private uint CurrentTransformVersion() =>
-        ComputeTransformVersion(_attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform : null);
+        ComputeTransformVersion(Transform, _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform : null);
 
     /// <summary>
     /// Rebuilds this collider's shapes in place, after its size, offset, orientation or the mesh behind
@@ -207,8 +206,7 @@ public abstract class Collider : Component
 
         if (_attachedShapes != null)
         {
-            Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-            _registeredWorld = scene.IsValid() ? scene.Physics : null;
+            _registeredWorld = ScenePhysics;
 
             foreach (RigidBodyShape shape in _attachedShapes)
             {
@@ -224,10 +222,10 @@ public abstract class Collider : Component
         // refreshes it on a rescale. Every other collider is checked by the physics world when a transform
         // moves it, and once now, as a transform already woken this sync won't wake it again.
         bool onOwnBody = _attachedRigidbody3D.IsValid() && _attachedRigidbody3D.GameObject == GameObject;
-        Scene? owner = GameObject.IsValid() ? GameObject.Scene : null;
-        if (!onOwnBody && owner.IsValid() && owner.Physics != null)
+        PhysicsWorld world = ScenePhysics;
+        if (!onOwnBody && world != null)
         {
-            _watchingWorld = owner.Physics;
+            _watchingWorld = world;
             QueueCheck();
         }
 
