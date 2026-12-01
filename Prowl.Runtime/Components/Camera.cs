@@ -375,24 +375,11 @@ public class Camera : Component
         Frustum frustum = Frustum.FromMatrix(viewProjectionMatrix);
         Float3[] corners = frustum.GetCorners();
 
-        // Corner indices from GetCorners():
-        // 0: Near-Left-Bottom,  1: Near-Right-Bottom,  2: Near-Left-Top,  3: Near-Right-Top
-        // 4: Far-Left-Bottom,   5: Far-Right-Bottom,   6: Far-Left-Top,   7: Far-Right-Top
-
-        Debug.DrawLine(corners[0], corners[1], Color.White);
-        Debug.DrawLine(corners[1], corners[3], Color.White);
-        Debug.DrawLine(corners[3], corners[2], Color.White);
-        Debug.DrawLine(corners[2], corners[0], Color.White);
-
-        Debug.DrawLine(corners[4], corners[5], Color.White);
-        Debug.DrawLine(corners[5], corners[7], Color.White);
-        Debug.DrawLine(corners[7], corners[6], Color.White);
-        Debug.DrawLine(corners[6], corners[4], Color.White);
-
-        Debug.DrawLine(corners[0], corners[4], Color.White);
-        Debug.DrawLine(corners[1], corners[5], Color.White);
-        Debug.DrawLine(corners[2], corners[6], Color.White);
-        Debug.DrawLine(corners[3], corners[7], Color.White);
+        // GetCorners indexes by bit: 1 right, 2 top, 4 far. Each edge joins corners one bit apart.
+        for (int i = 0; i < 8; i++)
+            for (int bit = 1; bit < 8; bit <<= 1)
+                if ((i & bit) == 0)
+                    Debug.DrawLine(corners[i], corners[i | bit], Color.White);
     }
 
     /// <summary>
@@ -777,21 +764,15 @@ public class Camera : Component
             1.0f - (screenPoint.Y / screenSize.Y) * 2.0f
         );
 
-        Float4 nearPointNDC = new(ndc.X, ndc.Y, 0.0f, 1.0f);
-        Float4 farPointNDC = new(ndc.X, ndc.Y, 1.0f, 1.0f);
+        Float4x4 inverse = ScreenViewProjection(screenSize).Invert();
+        Float3 origin = Unproject(inverse, ndc, 0f);
+        return new Ray(origin, Float3.Normalize(Unproject(inverse, ndc, 1f) - origin));
+    }
 
-        Float4x4 inverseViewProjectionMatrix = ScreenViewProjection(screenSize).Invert();
-
-        Float4 nearPointWorld = Float4x4.TransformPoint(nearPointNDC, inverseViewProjectionMatrix);
-        Float4 farPointWorld = Float4x4.TransformPoint(farPointNDC, inverseViewProjectionMatrix);
-
-        nearPointWorld /= nearPointWorld.W;
-        farPointWorld /= farPointWorld.W;
-
-        Float3 rayOrigin = new(nearPointWorld.X, nearPointWorld.Y, nearPointWorld.Z);
-        Float3 rayDirection = Float3.Normalize(new Float3(farPointWorld.X, farPointWorld.Y, farPointWorld.Z) - rayOrigin);
-
-        return new Ray(rayOrigin, rayDirection);
+    private static Float3 Unproject(in Float4x4 inverse, Float2 ndc, float depth)
+    {
+        Float4 p = Float4x4.TransformPoint(new Float4(ndc.X, ndc.Y, depth, 1f), inverse);
+        return p.XYZ / p.W;
     }
 
     // The projection from the field of view, or orthographic size, and clip planes, depth 0 near to 1 far
