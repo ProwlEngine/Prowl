@@ -831,6 +831,9 @@ public partial class Paper
         GetOrCreateStyle(elementID).SetTransitionConfig(property, scaled, easing);
     }
 
+    // Reused each frame by EndOfFrameCleanupStyles so it doesn't allocate a list every frame.
+    private readonly List<int> _styleCleanupScratch = [];
+
     /// <summary>
     /// Clean up styles at the end of a frame.
     /// </summary>
@@ -838,7 +841,8 @@ public partial class Paper
     {
         // Drop styles for elements that weren't present this frame. Per-frame reset now happens
         // when the element is (re)created (ElementStyle.BeginFrame), not here.
-        List<int> elementsToRemove = [];
+        List<int> elementsToRemove = _styleCleanupScratch;
+        elementsToRemove.Clear();
         foreach (KeyValuePair<int, ElementStyle> kvp in _activeStyles)
         {
             if (!createdElements.Contains(kvp.Key))
@@ -914,26 +918,20 @@ public partial class Paper
             baseStyle.ApplyTo(element);
         }
 
-        // Apply pseudo-states in order
-        (string, bool)[] pseudoStates = new[]
+        // Applies the named style template to an element if one is registered under that name.
+        void ApplyStyleIfDefined(ElementHandle element, string styleName)
         {
-            ("hovered", IsElementHovered(element.Data.ID)),
-            ("focused", IsElementFocused(element.Data.ID)),
-            ("focus-visible", IsElementFocusVisible(element.Data.ID)),
-            ("active", IsElementActive(element.Data.ID))
-        };
-
-        foreach ((string? state, bool isActive) in pseudoStates)
-        {
-            if (isActive)
-            {
-                string pseudoStyleName = $"{baseName}:{state}";
-                if (TryGetStyle(pseudoStyleName, out StyleTemplate? pseudoStyle))
-                {
-                    pseudoStyle.ApplyTo(element);
-                }
-            }
+            if (TryGetStyle(styleName, out StyleTemplate? style))
+                style.ApplyTo(element);
         }
+
+        // Apply pseudo-states in order: hovered, focused, focus-visible, active
+        // The names are only built for states the element is actually in.
+        int id = element.Data.ID;
+        if (IsElementHovered(id)) ApplyStyleIfDefined(element, $"{baseName}:hovered");
+        if (IsElementFocused(id)) ApplyStyleIfDefined(element, $"{baseName}:focused");
+        if (IsElementFocusVisible(id)) ApplyStyleIfDefined(element, $"{baseName}:focus-visible");
+        if (IsElementActive(id)) ApplyStyleIfDefined(element, $"{baseName}:active");
     }
 
     /// <summary>

@@ -168,7 +168,13 @@ public partial class Paper
         int top = int.MinValue;
         foreach (NavCandidate c in _navCandidates)
             top = Math.Max(top, c.Layer);
-        _navCandidates.RemoveAll(c => c.Layer != top);
+
+        // Compact the list to remove candidates whose Layer != top.
+        int kept = 0;
+        for (int i = 0; i < _navCandidates.Count; i++)
+            if (_navCandidates[i].Layer == top)
+                _navCandidates[kept++] = _navCandidates[i];
+        _navCandidates.RemoveRange(kept, _navCandidates.Count - kept);
 
         _navOrder.Clear();
         foreach (NavCandidate c in _navCandidates)
@@ -384,10 +390,10 @@ public partial class Paper
         Float2 center = (rect.Min + rect.Max) * 0.5f;
         var click = new ClickEvent(target, data.LayoutRect, center, PaperMouseBtn.Left, ClickPhase.Click) { IsSubmit = true };
         data.OnClick?.Invoke(click);
-        PropagateEventToHookedChildren(target, child =>
+        PropagateEventToHookedChildren(target, center, static (child, pos) =>
         {
             ref ElementData childData = ref child.Data;
-            childData.OnClick?.Invoke(new ClickEvent(child, childData.LayoutRect, center, PaperMouseBtn.Left, ClickPhase.Click) { IsSubmit = true });
+            childData.OnClick?.Invoke(new ClickEvent(child, childData.LayoutRect, pos, PaperMouseBtn.Left, ClickPhase.Click) { IsSubmit = true });
         });
         BubbleEventToParents(target, click);
     }
