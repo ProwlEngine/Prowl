@@ -1033,23 +1033,6 @@ public class PhysicsWorld
     }
 
     /// <summary>
-    /// Casts a ray into the physics world and reports whether it hit anything.
-    /// </summary>
-    /// <param name="origin">The starting point of the ray.</param>
-    /// <param name="direction">The direction of the ray.</param>
-    /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
-    public bool Raycast(Float3 origin, Float3 direction) => Raycast(origin, direction, float.MaxValue, QueryFilter.Default);
-
-    /// <summary>
-    /// Casts a ray into the physics world and reports whether it hit anything.
-    /// </summary>
-    /// <param name="origin">The starting point of the ray.</param>
-    /// <param name="direction">The direction of the ray.</param>
-    /// <param name="maxDistance">The maximum distance to cast.</param>
-    /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
-    public bool Raycast(Float3 origin, Float3 direction, float maxDistance) => Raycast(origin, direction, maxDistance, QueryFilter.Default);
-
-    /// <summary>
     /// Casts a ray into the physics world, filters the results, then reports whether it hit anything.
     /// </summary>
     /// <param name="origin">The starting point of the ray.</param>
@@ -1057,12 +1040,12 @@ public class PhysicsWorld
     /// <param name="maxDistance">The maximum distance to cast.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
-    public bool Raycast(Float3 origin, Float3 direction, float maxDistance, QueryFilter filter)
+    public bool Raycast(Float3 origin, Float3 direction, float maxDistance = float.MaxValue, QueryFilter filter = default)
     {
         if (!BeginRayQuery(ref origin, ref direction, maxDistance, filter, nameof(Raycast))) return false;
 
         return World.DynamicTree.RayCast(origin.ToJitter(), direction.ToJitter(), maxDistance,
-            _acceptProxyDelegate, PostFilter, out _, out _, out _);
+            _acceptProxyDelegate, null, out _, out _, out _);
     }
 
     /// <summary>
@@ -1073,21 +1056,10 @@ public class PhysicsWorld
     /// <param name="hitInfo">The information about the hit.</param>
     /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
     public bool Raycast(Float3 origin, Float3 direction, out RaycastHit hitInfo) =>
-        Raycast(origin, direction, float.MaxValue, out hitInfo, QueryFilter.Default);
+        Raycast(origin, direction, float.MaxValue, out hitInfo);
 
     /// <summary>
-    /// Casts a ray into the physics world and returns the closest hit.
-    /// </summary>
-    /// <param name="origin">The starting point of the ray.</param>
-    /// <param name="direction">The direction of the ray.</param>
-    /// <param name="maxDistance">The maximum distance to cast.</param>
-    /// <param name="hitInfo">The information about the hit.</param>
-    /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
-    public bool Raycast(Float3 origin, Float3 direction, float maxDistance, out RaycastHit hitInfo) =>
-        Raycast(origin, direction, maxDistance, out hitInfo, QueryFilter.Default);
-
-    /// <summary>
-    /// Casts a ray into the physics world, filters the results, then reports whether it hit anything.
+    /// Casts a ray into the physics world, filters the results, then returns the closest hit.
     /// </summary>
     /// <param name="origin">The starting point of the ray.</param>
     /// <param name="direction">The direction of the ray.</param>
@@ -1095,13 +1067,13 @@ public class PhysicsWorld
     /// <param name="hitInfo">The information about the hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the ray hit something, <see langword="false"/> otherwise.</returns>
-    public bool Raycast(Float3 origin, Float3 direction, float maxDistance, out RaycastHit hitInfo, QueryFilter filter)
+    public bool Raycast(Float3 origin, Float3 direction, float maxDistance, out RaycastHit hitInfo, QueryFilter filter = default)
     {
         hitInfo = new RaycastHit();
         if (!BeginRayQuery(ref origin, ref direction, maxDistance, filter, nameof(Raycast))) return false;
 
         bool hit = World.DynamicTree.RayCast(origin.ToJitter(), direction.ToJitter(), maxDistance,
-            _acceptProxyDelegate, PostFilter,
+            _acceptProxyDelegate, null,
             out IDynamicTreeProxy shape, out JVector normal, out float lambda);
 
         if (hit)
@@ -1120,20 +1092,9 @@ public class PhysicsWorld
     /// <param name="direction">The direction of the ray.</param>
     /// <param name="maxDistance">The maximum distance to cast.</param>
     /// <param name="hits">The list that will be populated with hit information.</param>
-    /// <returns>The number of hits added to <paramref name="hits"/>.</returns>
-    public int RaycastAll(Float3 origin, Float3 direction, float maxDistance, List<RaycastHit> hits) =>
-        RaycastAll(origin, direction, maxDistance, hits, QueryFilter.Default);
-
-    /// <summary>
-    /// Casts a ray and collects every hit along it, nearest first.
-    /// </summary>
-    /// <param name="origin">The starting point of the ray.</param>
-    /// <param name="direction">The direction of the ray.</param>
-    /// <param name="maxDistance">The maximum distance to cast.</param>
-    /// <param name="hits">The list that will be populated with hit information.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>The number of hits added to <paramref name="hits"/>.</returns>
-    public int RaycastAll(Float3 origin, Float3 direction, float maxDistance, List<RaycastHit> hits, QueryFilter filter)
+    public int RaycastAll(Float3 origin, Float3 direction, float maxDistance, List<RaycastHit> hits, QueryFilter filter = default)
     {
         hits.Clear();
         if (!BeginRayQuery(ref origin, ref direction, maxDistance, filter, nameof(RaycastAll))) return 0;
@@ -1158,17 +1119,6 @@ public class PhysicsWorld
     }
 
     /// <summary>
-    /// Casts a ray between two points and indicates whether a hit was found. The usual way to ask
-    /// "is there anything between these two things".
-    /// </summary>
-    /// <param name="from">The starting point of the line cast.</param>
-    /// <param name="to">The ending point of the line cast.</param>
-    /// <param name="hitInfo">Information about the closest hit.</param>
-    /// <returns><see langword="true"/> if a hit was found.</returns>
-    public bool Linecast(Float3 from, Float3 to, out RaycastHit hitInfo) =>
-        Linecast(from, to, out hitInfo, QueryFilter.Default);
-
-    /// <summary>
     /// Casts a ray between two points and returns the closest hit. The usual way to ask
     /// "is there anything between these two things".
     /// </summary>
@@ -1177,7 +1127,7 @@ public class PhysicsWorld
     /// <param name="hitInfo">Information about the closest hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if a hit was found.</returns>
-    public bool Linecast(Float3 from, Float3 to, out RaycastHit hitInfo, QueryFilter filter)
+    public bool Linecast(Float3 from, Float3 to, out RaycastHit hitInfo, QueryFilter filter = default)
     {
         hitInfo = new RaycastHit();
         Float3 delta = to - from;
@@ -1193,18 +1143,9 @@ public class PhysicsWorld
     /// </summary>
     /// <param name="from">The starting point of the line cast.</param>
     /// <param name="to">The ending point of the line cast.</param>
-    /// <returns><see langword="true"/> if a hit was found.</returns>
-    public bool Linecast(Float3 from, Float3 to) => Linecast(from, to, out _, QueryFilter.Default);
-
-    /// <summary>
-    /// Casts a ray between two points and indicates whether a hit was found. The usual way to ask
-    /// "is there anything between these two things".
-    /// </summary>
-    /// <param name="from">The starting point of the line cast.</param>
-    /// <param name="to">The ending point of the line cast.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if a hit was found.</returns>
-    public bool Linecast(Float3 from, Float3 to, QueryFilter filter) => Linecast(from, to, out _, filter);
+    public bool Linecast(Float3 from, Float3 to, QueryFilter filter = default) => Linecast(from, to, out _, filter);
 
     /// <summary>
     /// Shared prologue for the ray queries: validates the inputs, normalizes the direction, publishes
@@ -1222,8 +1163,6 @@ public class PhysicsWorld
         _activeFilter = filter;
         return true;
     }
-
-
 
     // The tree's filter callbacks are delegates, so binding a filter per call would allocate a closure
     // every query. Queries are main-thread and non-reentrant, so the in-flight filter and ray-hit sink
@@ -1303,30 +1242,10 @@ public class PhysicsWorld
         return true;
     }
 
-    private static bool PostFilter(DynamicTree.RayCastResult result)
-    {
-        return true;
-    }
-
     #region Shape Casting
 
     /// <summary>
-    /// Generic shape cast that returns all hits with default layer mask.
-    /// </summary>
-    /// <param name="shape">The shape to cast.</param>
-    /// <param name="orientation">The orientation of the casting shape.</param>
-    /// <param name="origin">Starting position of the shape.</param>
-    /// <param name="direction">Direction to cast the shape.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int ShapeCastAll(RigidBodyShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return ShapeCastAll(shape, orientation, origin, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Generic shape cast that returns all hits along the sweep path.
+    /// Generic shape cast that returns all hits along the sweep path, nearest first.
     /// </summary>
     /// <param name="shape">The shape to cast.</param>
     /// <param name="orientation">The orientation of the casting shape.</param>
@@ -1336,14 +1255,7 @@ public class PhysicsWorld
     /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int ShapeCastAll(RigidBodyShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        EnterQuery(nameof(ShapeCastAll));
-        try { return ShapeCastAllCore(shape, orientation, origin, direction, maxDistance, hits, filter); }
-        finally { ExitQuery(); }
-    }
-
-    private int ShapeCastAll<TShape>(TShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
+    public int ShapeCastAll<TShape>(TShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
         where TShape : ISupportMappable
     {
         EnterQuery(nameof(ShapeCastAll));
@@ -1545,35 +1457,12 @@ public class PhysicsWorld
     /// <param name="hitInfo">Information about the closest hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the shape hit something.</returns>
-    public bool ShapeCast(RigidBodyShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        int hitCount = ShapeCastAll(shape, orientation, origin, direction, maxDistance, hits, filter);
-
-        if (hitCount > 0)
-        {
-            hitInfo = hits[0]; // ShapeCastAll returns them nearest first
-            return true;
-        }
-
-        hitInfo = new ShapeCastHit();
-        return false;
-    }
-
-    private bool ShapeCast<TShape>(TShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
+    public bool ShapeCast<TShape>(TShape shape, Quaternion orientation, Float3 origin, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
         where TShape : ISupportMappable
     {
-        List<ShapeCastHit> hits = _queryHits;
-        int hitCount = ShapeCastAll(shape, orientation, origin, direction, maxDistance, hits, filter);
-
-        if (hitCount > 0)
-        {
-            hitInfo = hits[0];
-            return true;
-        }
-
-        hitInfo = new ShapeCastHit();
-        return false;
+        bool hit = ShapeCastAll(shape, orientation, origin, direction, maxDistance, _queryHits, filter) > 0;
+        hitInfo = hit ? _queryHits[0] : new ShapeCastHit();
+        return hit;
     }
 
     /// <summary>
@@ -1586,9 +1475,7 @@ public class PhysicsWorld
     /// <param name="hitInfo">Information about what was hit.</param>
     /// <returns><see langword="true"/> if the shape hit something.</returns>
     public bool ShapeCast(RigidBodyShape shape, Float3 origin, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return ShapeCast(shape, Quaternion.Identity, origin, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
+        => ShapeCast(shape, Quaternion.Identity, origin, direction, maxDistance, out hitInfo);
 
     /// <summary>
     /// Casts a sphere along a direction and returns the closest hit.
@@ -1598,26 +1485,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the sphere.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hitInfo">Information about what was hit.</param>
-    /// <returns><see langword="true"/> if the sphere hit something.</returns>
-    public bool SphereCast(Float3 origin, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return SphereCast(origin, radius, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a sphere along a direction with layer filtering and returns the closest hit.
-    /// </summary>
-    /// <param name="origin">Starting position of the sphere center.</param>
-    /// <param name="radius">Radius of the sphere.</param>
-    /// <param name="direction">Direction to cast the sphere.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hitInfo">Information about what was hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the sphere hit something.</returns>
-    public bool SphereCast(Float3 origin, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
-    {
-        return ShapeCast(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, origin, direction, maxDistance, out hitInfo, filter);
-    }
+    public bool SphereCast(Float3 origin, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
+        => ShapeCast(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, origin, direction, maxDistance, out hitInfo, filter);
 
     /// <summary>
     /// Casts a sphere along a direction and returns all hits.
@@ -1627,26 +1498,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the sphere.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int SphereCastAll(Float3 origin, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return SphereCastAll(origin, radius, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a sphere along a direction with layer filtering and returns all hits.
-    /// </summary>
-    /// <param name="origin">Starting position of the sphere center.</param>
-    /// <param name="radius">Radius of the sphere.</param>
-    /// <param name="direction">Direction to cast the sphere.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int SphereCastAll(Float3 origin, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return ShapeCastAll(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, origin, direction, maxDistance, hits, filter);
-    }
+    public int SphereCastAll(Float3 origin, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => ShapeCastAll(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, origin, direction, maxDistance, hits, filter);
 
     /// <summary>
     /// Casts a capsule along a direction and returns the closest hit.
@@ -1657,36 +1512,12 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the capsule.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hitInfo">Information about what was hit.</param>
-    /// <returns><see langword="true"/> if the capsule hit something.</returns>
-    public bool CapsuleCast(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return CapsuleCast(point1, point2, radius, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a capsule along a direction with layer filtering and returns the closest hit.
-    /// </summary>
-    /// <param name="point1">Start point of the capsule's line segment.</param>
-    /// <param name="point2">End point of the capsule's line segment.</param>
-    /// <param name="radius">Radius of the capsule.</param>
-    /// <param name="direction">Direction to cast the capsule.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hitInfo">Information about what was hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the capsule hit something.</returns>
-    public bool CapsuleCast(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
+    public bool CapsuleCast(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
     {
-        // Calculate capsule properties
-        Float3 capsuleCenter = (point1 + point2) * 0.5f;
-        Float3 capsuleAxis = point2 - point1;
-        float capsuleLength = Float3.Length(capsuleAxis);
-
-        SupportPrimitives.Capsule capsule = SupportPrimitives.CreateCapsule(radius, capsuleLength * 0.5f);
-
-        // Calculate orientation to align capsule with the segment
-        Quaternion capsuleOrientation = Quaternion.FromToRotation(Float3.UnitY, capsuleAxis);
-
-        return ShapeCast(capsule, capsuleOrientation, capsuleCenter, direction, maxDistance, out hitInfo, filter);
+        SupportPrimitives.Capsule capsule = CapsuleBetween(point1, point2, radius, out Float3 center, out Quaternion orientation);
+        return ShapeCast(capsule, orientation, center, direction, maxDistance, out hitInfo, filter);
     }
 
     /// <summary>
@@ -1698,36 +1529,21 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the capsule.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int CapsuleCastAll(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return CapsuleCastAll(point1, point2, radius, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a capsule along a direction with layer filtering and returns all hits.
-    /// </summary>
-    /// <param name="point1">Start point of the capsule's line segment.</param>
-    /// <param name="point2">End point of the capsule's line segment.</param>
-    /// <param name="radius">Radius of the capsule.</param>
-    /// <param name="direction">Direction to cast the capsule.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int CapsuleCastAll(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
+    public int CapsuleCastAll(Float3 point1, Float3 point2, float radius, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
     {
-        // Calculate capsule properties
-        Float3 capsuleCenter = (point1 + point2) * 0.5f;
-        Float3 capsuleAxis = point2 - point1;
-        float capsuleLength = Float3.Length(capsuleAxis);
+        SupportPrimitives.Capsule capsule = CapsuleBetween(point1, point2, radius, out Float3 center, out Quaternion orientation);
+        return ShapeCastAll(capsule, orientation, center, direction, maxDistance, hits, filter);
+    }
 
-        SupportPrimitives.Capsule capsule = SupportPrimitives.CreateCapsule(radius, capsuleLength * 0.5f);
-
-        // Calculate orientation to align capsule with the segment
-        Quaternion capsuleOrientation = Quaternion.FromToRotation(Float3.UnitY, capsuleAxis);
-
-        return ShapeCastAll(capsule, capsuleOrientation, capsuleCenter, direction, maxDistance, hits, filter);
+    // A capsule spanning the segment, centred between its points and aligned along it.
+    private static SupportPrimitives.Capsule CapsuleBetween(Float3 point1, Float3 point2, float radius, out Float3 center, out Quaternion orientation)
+    {
+        Float3 axis = point2 - point1;
+        center = (point1 + point2) * 0.5f;
+        orientation = Quaternion.FromToRotation(Float3.UnitY, axis);
+        return SupportPrimitives.CreateCapsule(radius, Float3.Length(axis) * 0.5f);
     }
 
     /// <summary>
@@ -1739,28 +1555,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the box.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hitInfo">Information about what was hit.</param>
-    /// <returns><see langword="true"/> if the box hit something.</returns>
-    public bool BoxCast(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return BoxCast(origin, size, orientation, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a box along a direction with layer filtering and returns the closest hit.
-    /// </summary>
-    /// <param name="origin">Starting position of the box center.</param>
-    /// <param name="size">Size of the box (width, height, depth).</param>
-    /// <param name="orientation">Orientation of the box.</param>
-    /// <param name="direction">Direction to cast the box.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hitInfo">Information about what was hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the box hit something.</returns>
-    public bool BoxCast(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
-    {
-        JVector halfExtents = size.ToJitter() * 0.5f;
-        return ShapeCast(SupportPrimitives.CreateBox(halfExtents), orientation, origin, direction, maxDistance, out hitInfo, filter);
-    }
+    public bool BoxCast(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
+        => ShapeCast(SupportPrimitives.CreateBox(size.ToJitter() * 0.5f), orientation, origin, direction, maxDistance, out hitInfo, filter);
 
     /// <summary>
     /// Casts a box along a direction and returns all hits.
@@ -1771,28 +1569,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the box.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int BoxCastAll(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return BoxCastAll(origin, size, orientation, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a box along a direction with layer filtering and returns all hits.
-    /// </summary>
-    /// <param name="origin">Starting position of the box center.</param>
-    /// <param name="size">Size of the box (width, height, depth).</param>
-    /// <param name="orientation">Orientation of the box.</param>
-    /// <param name="direction">Direction to cast the box.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int BoxCastAll(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        JVector halfExtents = size.ToJitter() * 0.5f;
-        return ShapeCastAll(SupportPrimitives.CreateBox(halfExtents), orientation, origin, direction, maxDistance, hits, filter);
-    }
+    public int BoxCastAll(Float3 origin, Float3 size, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => ShapeCastAll(SupportPrimitives.CreateBox(size.ToJitter() * 0.5f), orientation, origin, direction, maxDistance, hits, filter);
 
     /// <summary>
     /// Casts a cylinder along a direction and returns the closest hit.
@@ -1804,28 +1584,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the cylinder.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hitInfo">Information about what was hit.</param>
-    /// <returns><see langword="true"/> if the cylinder hit something.</returns>
-    public bool CylinderCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return CylinderCast(origin, radius, height, orientation, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a cylinder along a direction with layer filtering and returns the closest hit.
-    /// </summary>
-    /// <param name="origin">Starting position of the cylinder center.</param>
-    /// <param name="radius">Radius of the cylinder.</param>
-    /// <param name="height">Height of the cylinder.</param>
-    /// <param name="orientation">Orientation of the cylinder.</param>
-    /// <param name="direction">Direction to cast the cylinder.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hitInfo">Information about what was hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the cylinder hit something.</returns>
-    public bool CylinderCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
-    {
-        return ShapeCast(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, origin, direction, maxDistance, out hitInfo, filter);
-    }
+    public bool CylinderCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
+        => ShapeCast(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, origin, direction, maxDistance, out hitInfo, filter);
 
     /// <summary>
     /// Casts a cylinder along a direction and returns all hits.
@@ -1837,28 +1599,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the cylinder.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int CylinderCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return CylinderCastAll(origin, radius, height, orientation, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a cylinder along a direction with layer filtering and returns all hits.
-    /// </summary>
-    /// <param name="origin">Starting position of the cylinder center.</param>
-    /// <param name="radius">Radius of the cylinder.</param>
-    /// <param name="height">Height of the cylinder.</param>
-    /// <param name="orientation">Orientation of the cylinder.</param>
-    /// <param name="direction">Direction to cast the cylinder.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int CylinderCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return ShapeCastAll(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, origin, direction, maxDistance, hits, filter);
-    }
+    public int CylinderCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => ShapeCastAll(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, origin, direction, maxDistance, hits, filter);
 
     /// <summary>
     /// Casts a cone along a direction and returns the closest hit.
@@ -1870,28 +1614,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the cone.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hitInfo">Information about what was hit.</param>
-    /// <returns><see langword="true"/> if the cone hit something.</returns>
-    public bool ConeCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo)
-    {
-        return ConeCast(origin, radius, height, orientation, direction, maxDistance, out hitInfo, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a cone along a direction with layer filtering and returns the closest hit.
-    /// </summary>
-    /// <param name="origin">Starting position of the cone center.</param>
-    /// <param name="radius">Base radius of the cone.</param>
-    /// <param name="height">Height of the cone.</param>
-    /// <param name="orientation">Orientation of the cone.</param>
-    /// <param name="direction">Direction to cast the cone.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hitInfo">Information about what was hit.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the cone hit something.</returns>
-    public bool ConeCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter)
-    {
-        return ShapeCast(SupportPrimitives.CreateCone(radius, height), orientation, origin, direction, maxDistance, out hitInfo, filter);
-    }
+    public bool ConeCast(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, out ShapeCastHit hitInfo, QueryFilter filter = default)
+        => ShapeCast(SupportPrimitives.CreateCone(radius, height), orientation, origin, direction, maxDistance, out hitInfo, filter);
 
     /// <summary>
     /// Casts a cone along a direction and returns all hits.
@@ -1903,28 +1629,10 @@ public class PhysicsWorld
     /// <param name="direction">Direction to cast the cone.</param>
     /// <param name="maxDistance">Maximum distance to cast.</param>
     /// <param name="hits">List to populate with all hits found.</param>
-    /// <returns>Number of hits found.</returns>
-    public int ConeCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits)
-    {
-        return ConeCastAll(origin, radius, height, orientation, direction, maxDistance, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Casts a cone along a direction with layer filtering and returns all hits.
-    /// </summary>
-    /// <param name="origin">Starting position of the cone center.</param>
-    /// <param name="radius">Base radius of the cone.</param>
-    /// <param name="height">Height of the cone.</param>
-    /// <param name="orientation">Orientation of the cone.</param>
-    /// <param name="direction">Direction to cast the cone.</param>
-    /// <param name="maxDistance">Maximum distance to cast.</param>
-    /// <param name="hits">List to populate with all hits found.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of hits found.</returns>
-    public int ConeCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return ShapeCastAll(SupportPrimitives.CreateCone(radius, height), orientation, origin, direction, maxDistance, hits, filter);
-    }
+    public int ConeCastAll(Float3 origin, float radius, float height, Quaternion orientation, Float3 direction, float maxDistance, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => ShapeCastAll(SupportPrimitives.CreateCone(radius, height), orientation, origin, direction, maxDistance, hits, filter);
 
     #endregion
 
@@ -1939,14 +1647,7 @@ public class PhysicsWorld
     /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int Overlap(RigidBodyShape shape, Quaternion orientation, Float3 position, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        EnterQuery(nameof(Overlap));
-        try { return OverlapCore(shape, orientation, position, hits, filter); }
-        finally { ExitQuery(); }
-    }
-
-    private int Overlap<TShape>(TShape shape, Quaternion orientation, Float3 position, List<ShapeCastHit> hits, QueryFilter filter)
+    public int Overlap<TShape>(TShape shape, Quaternion orientation, Float3 position, List<ShapeCastHit> hits, QueryFilter filter = default)
         where TShape : ISupportMappable
     {
         EnterQuery(nameof(Overlap));
@@ -1972,42 +1673,15 @@ public class PhysicsWorld
     }
 
     /// <summary>
-    /// Generic overlap query with default layer mask.
-    /// </summary>
-    /// <param name="shape">The shape to test for overlaps.</param>
-    /// <param name="orientation">The orientation of the shape.</param>
-    /// <param name="position">Position of the shape.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int Overlap(RigidBodyShape shape, Quaternion orientation, Float3 position, List<ShapeCastHit> hits)
-    {
-        return Overlap(shape, orientation, position, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
     /// Tests if a sphere overlaps with any colliders.
-    /// </summary>
-    /// <param name="position">Center position of the sphere.</param>
-    /// <param name="radius">Radius of the sphere.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapSphere(Float3 position, float radius, List<ShapeCastHit> hits)
-    {
-        return OverlapSphere(position, radius, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Tests if a sphere overlaps with any colliders with layer filtering.
     /// </summary>
     /// <param name="position">Center position of the sphere.</param>
     /// <param name="radius">Radius of the sphere.</param>
     /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapSphere(Float3 position, float radius, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return Overlap(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, position, hits, filter);
-    }
+    public int OverlapSphere(Float3 position, float radius, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => Overlap(SupportPrimitives.CreateSphere(radius), Quaternion.Identity, position, hits, filter);
 
     /// <summary>
     /// Tests if a capsule overlaps with any colliders.
@@ -2016,34 +1690,12 @@ public class PhysicsWorld
     /// <param name="point2">End point of the capsule's line segment.</param>
     /// <param name="radius">Radius of the capsule.</param>
     /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCapsule(Float3 point1, Float3 point2, float radius, List<ShapeCastHit> hits)
-    {
-        return OverlapCapsule(point1, point2, radius, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Tests if a capsule overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="point1">Start point of the capsule's line segment.</param>
-    /// <param name="point2">End point of the capsule's line segment.</param>
-    /// <param name="radius">Radius of the capsule.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCapsule(Float3 point1, Float3 point2, float radius, List<ShapeCastHit> hits, QueryFilter filter)
+    public int OverlapCapsule(Float3 point1, Float3 point2, float radius, List<ShapeCastHit> hits, QueryFilter filter = default)
     {
-        // Calculate capsule properties
-        Float3 capsuleCenter = (point1 + point2) * 0.5f;
-        Float3 capsuleAxis = point2 - point1;
-        float capsuleLength = Float3.Length(capsuleAxis);
-
-        SupportPrimitives.Capsule capsule = SupportPrimitives.CreateCapsule(radius, capsuleLength * 0.5f);
-
-        // Calculate orientation to align capsule with the segment
-        Quaternion capsuleOrientation = Quaternion.FromToRotation(Float3.UnitY, capsuleAxis);
-
-        return Overlap(capsule, capsuleOrientation, capsuleCenter, hits, filter);
+        SupportPrimitives.Capsule capsule = CapsuleBetween(point1, point2, radius, out Float3 center, out Quaternion orientation);
+        return Overlap(capsule, orientation, center, hits, filter);
     }
 
     /// <summary>
@@ -2053,26 +1705,10 @@ public class PhysicsWorld
     /// <param name="size">Size of the box (width, height, depth).</param>
     /// <param name="orientation">Orientation of the box.</param>
     /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapBox(Float3 position, Float3 size, Quaternion orientation, List<ShapeCastHit> hits)
-    {
-        return OverlapBox(position, size, orientation, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Tests if a box overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the box.</param>
-    /// <param name="size">Size of the box (width, height, depth).</param>
-    /// <param name="orientation">Orientation of the box.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapBox(Float3 position, Float3 size, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        JVector halfExtents = size.ToJitter() * 0.5f;
-        return Overlap(SupportPrimitives.CreateBox(halfExtents), orientation, position, hits, filter);
-    }
+    public int OverlapBox(Float3 position, Float3 size, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => Overlap(SupportPrimitives.CreateBox(size.ToJitter() * 0.5f), orientation, position, hits, filter);
 
     /// <summary>
     /// Tests if a cylinder overlaps with any colliders.
@@ -2082,26 +1718,10 @@ public class PhysicsWorld
     /// <param name="height">Height of the cylinder.</param>
     /// <param name="orientation">Orientation of the cylinder.</param>
     /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCylinder(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits)
-    {
-        return OverlapCylinder(position, radius, height, orientation, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Tests if a cylinder overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the cylinder.</param>
-    /// <param name="radius">Radius of the cylinder.</param>
-    /// <param name="height">Height of the cylinder.</param>
-    /// <param name="orientation">Orientation of the cylinder.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCylinder(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return Overlap(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, position, hits, filter);
-    }
+    public int OverlapCylinder(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => Overlap(SupportPrimitives.CreateCylinder(radius, height * 0.5f), orientation, position, hits, filter);
 
     /// <summary>
     /// Tests if a cone overlaps with any colliders.
@@ -2111,26 +1731,10 @@ public class PhysicsWorld
     /// <param name="height">Height of the cone.</param>
     /// <param name="orientation">Orientation of the cone.</param>
     /// <param name="hits">List to populate with all overlapping colliders.</param>
-    /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCone(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits)
-    {
-        return OverlapCone(position, radius, height, orientation, hits, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Tests if a cone overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the cone.</param>
-    /// <param name="radius">Base radius of the cone.</param>
-    /// <param name="height">Height of the cone.</param>
-    /// <param name="orientation">Orientation of the cone.</param>
-    /// <param name="hits">List to populate with all overlapping colliders.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns>Number of overlapping colliders found.</returns>
-    public int OverlapCone(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter)
-    {
-        return Overlap(SupportPrimitives.CreateCone(radius, height), orientation, position, hits, filter);
-    }
+    public int OverlapCone(Float3 position, float radius, float height, Quaternion orientation, List<ShapeCastHit> hits, QueryFilter filter = default)
+        => Overlap(SupportPrimitives.CreateCone(radius, height), orientation, position, hits, filter);
 
     #endregion
 
@@ -2141,24 +1745,10 @@ public class PhysicsWorld
     /// </summary>
     /// <param name="position">Center position of the sphere.</param>
     /// <param name="radius">Radius of the sphere.</param>
-    /// <returns><see langword="true"/> if the sphere overlaps with any collider.</returns>
-    public bool CheckSphere(Float3 position, float radius)
-    {
-        return CheckSphere(position, radius, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Checks if a sphere overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the sphere.</param>
-    /// <param name="radius">Radius of the sphere.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the sphere overlaps with any collider.</returns>
-    public bool CheckSphere(Float3 position, float radius, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        return OverlapSphere(position, radius, hits, filter) > 0;
-    }
+    public bool CheckSphere(Float3 position, float radius, QueryFilter filter = default)
+        => OverlapSphere(position, radius, _queryHits, filter) > 0;
 
     /// <summary>
     /// Checks if a capsule overlaps with any colliders.
@@ -2166,25 +1756,10 @@ public class PhysicsWorld
     /// <param name="point1">Start point of the capsule's line segment.</param>
     /// <param name="point2">End point of the capsule's line segment.</param>
     /// <param name="radius">Radius of the capsule.</param>
-    /// <returns><see langword="true"/> if the capsule overlaps with any collider.</returns>
-    public bool CheckCapsule(Float3 point1, Float3 point2, float radius)
-    {
-        return CheckCapsule(point1, point2, radius, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Checks if a capsule overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="point1">Start point of the capsule's line segment.</param>
-    /// <param name="point2">End point of the capsule's line segment.</param>
-    /// <param name="radius">Radius of the capsule.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the capsule overlaps with any collider.</returns>
-    public bool CheckCapsule(Float3 point1, Float3 point2, float radius, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        return OverlapCapsule(point1, point2, radius, hits, filter) > 0;
-    }
+    public bool CheckCapsule(Float3 point1, Float3 point2, float radius, QueryFilter filter = default)
+        => OverlapCapsule(point1, point2, radius, _queryHits, filter) > 0;
 
     /// <summary>
     /// Checks if a box overlaps with any colliders.
@@ -2192,25 +1767,10 @@ public class PhysicsWorld
     /// <param name="position">Center position of the box.</param>
     /// <param name="size">Size of the box (width, height, depth).</param>
     /// <param name="orientation">Orientation of the box.</param>
-    /// <returns><see langword="true"/> if the box overlaps with any collider.</returns>
-    public bool CheckBox(Float3 position, Float3 size, Quaternion orientation)
-    {
-        return CheckBox(position, size, orientation, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Checks if a box overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the box.</param>
-    /// <param name="size">Size of the box (width, height, depth).</param>
-    /// <param name="orientation">Orientation of the box.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the box overlaps with any collider.</returns>
-    public bool CheckBox(Float3 position, Float3 size, Quaternion orientation, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        return OverlapBox(position, size, orientation, hits, filter) > 0;
-    }
+    public bool CheckBox(Float3 position, Float3 size, Quaternion orientation, QueryFilter filter = default)
+        => OverlapBox(position, size, orientation, _queryHits, filter) > 0;
 
     /// <summary>
     /// Checks if a cylinder overlaps with any colliders.
@@ -2219,26 +1779,10 @@ public class PhysicsWorld
     /// <param name="radius">Radius of the cylinder.</param>
     /// <param name="height">Height of the cylinder.</param>
     /// <param name="orientation">Orientation of the cylinder.</param>
-    /// <returns><see langword="true"/> if the cylinder overlaps with any collider.</returns>
-    public bool CheckCylinder(Float3 position, float radius, float height, Quaternion orientation)
-    {
-        return CheckCylinder(position, radius, height, orientation, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Checks if a cylinder overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the cylinder.</param>
-    /// <param name="radius">Radius of the cylinder.</param>
-    /// <param name="height">Height of the cylinder.</param>
-    /// <param name="orientation">Orientation of the cylinder.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the cylinder overlaps with any collider.</returns>
-    public bool CheckCylinder(Float3 position, float radius, float height, Quaternion orientation, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        return OverlapCylinder(position, radius, height, orientation, hits, filter) > 0;
-    }
+    public bool CheckCylinder(Float3 position, float radius, float height, Quaternion orientation, QueryFilter filter = default)
+        => OverlapCylinder(position, radius, height, orientation, _queryHits, filter) > 0;
 
     /// <summary>
     /// Checks if a cone overlaps with any colliders.
@@ -2247,26 +1791,10 @@ public class PhysicsWorld
     /// <param name="radius">Base radius of the cone.</param>
     /// <param name="height">Height of the cone.</param>
     /// <param name="orientation">Orientation of the cone.</param>
-    /// <returns><see langword="true"/> if the cone overlaps with any collider.</returns>
-    public bool CheckCone(Float3 position, float radius, float height, Quaternion orientation)
-    {
-        return CheckCone(position, radius, height, orientation, QueryFilter.Default);
-    }
-
-    /// <summary>
-    /// Checks if a cone overlaps with any colliders with layer filtering.
-    /// </summary>
-    /// <param name="position">Center position of the cone.</param>
-    /// <param name="radius">Base radius of the cone.</param>
-    /// <param name="height">Height of the cone.</param>
-    /// <param name="orientation">Orientation of the cone.</param>
     /// <param name="filter">Filter results by layer mask, or one or more rigid bodies.</param>
     /// <returns><see langword="true"/> if the cone overlaps with any collider.</returns>
-    public bool CheckCone(Float3 position, float radius, float height, Quaternion orientation, QueryFilter filter)
-    {
-        List<ShapeCastHit> hits = _queryHits;
-        return OverlapCone(position, radius, height, orientation, hits, filter) > 0;
-    }
+    public bool CheckCone(Float3 position, float radius, float height, Quaternion orientation, QueryFilter filter = default)
+        => OverlapCone(position, radius, height, orientation, _queryHits, filter) > 0;
 
     #endregion
 
