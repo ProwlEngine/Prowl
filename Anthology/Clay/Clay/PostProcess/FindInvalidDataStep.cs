@@ -29,8 +29,7 @@ internal sealed class FindInvalidDataStep : IPostProcess
         int fixedFloats = 0;
         int droppedKeys = 0;
 
-        foreach (IntermediateMesh mesh in scene.Meshes)
-            fixedFloats += SanitizeMesh(mesh, context);
+        Parallel.ForEach(scene.Meshes, mesh => Interlocked.Add(ref fixedFloats, SanitizeMesh(mesh, context)));
 
         foreach (IntermediateAnimation anim in scene.Animations)
         {

@@ -26,8 +26,7 @@ internal sealed class JoinIdenticalVerticesStep : IPostProcess
 
     public void Execute(IntermediateScene scene, ImportContext context)
     {
-        foreach (IntermediateMesh mesh in scene.Meshes)
-            JoinOne(mesh);
+        Parallel.ForEach(scene.Meshes, JoinOne);
         _ = context;
     }
 

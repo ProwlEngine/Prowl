@@ -25,9 +25,8 @@ internal static class SceneBaker
 
         // Bake meshes (need to know skin assignment per mesh to populate BindPoses + BoneWeights).
         int[] meshSkinIndex = BuildMeshToSkinMap(scene, bakedSkins, context);
-        var bakedMeshes = new List<Mesh>(scene.Meshes.Count);
-        for (int i = 0; i < scene.Meshes.Count; i++)
-            bakedMeshes.Add(BakeMesh(scene.Meshes[i], meshSkinIndex[i], bakedSkins, context));
+        var bakedMeshes = new Mesh[scene.Meshes.Count];
+        Parallel.For(0, bakedMeshes.Length, i => bakedMeshes[i] = BakeMesh(scene.Meshes[i], meshSkinIndex[i], bakedSkins, context));
 
         var bakedMaterials = new List<Material>(scene.Materials.Count);
         foreach (IntermediateMaterial im in scene.Materials)
