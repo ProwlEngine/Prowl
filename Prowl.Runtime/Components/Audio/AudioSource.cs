@@ -1308,16 +1308,13 @@ public sealed class AudioSource : Component
         AssertOwner();
         if (effect == null) return;
 
-        if (!effect.TryClaim(this))
+        if (!_chain.Add(_effects, effect, this))
         {
             Debug.LogError($"[{Name}] That audio effect is already in another chain. An effect carries " +
                            "its own filter and delay state, so it can only be in one.");
             return;
         }
 
-        _effects.Add(effect);
-        effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-        _chain.Publish(_effects);
         EnsureEffectNode();
     }
 
@@ -1327,20 +1324,8 @@ public sealed class AudioSource : Component
     public void RemoveEffect(AudioEffect effect)
     {
         AssertOwner();
-        if (effect == null) return;
-
-        if (!_effects.Remove(effect)) return;
-
-        _chain.Publish(_effects);
-        _chain.WaitForIdle();
-        Retire(effect);
-    }
-
-    /// <summary>Destroys an effect this chain is finished with and gives it up.</summary>
-    private static void Retire(AudioEffect effect)
-    {
-        effect.Release();
-        effect.OnDestroy();
+        if (effect != null)
+            _chain.Remove(_effects, effect);
     }
 
     /// <summary>
@@ -1360,16 +1345,7 @@ public sealed class AudioSource : Component
     public void ClearEffects()
     {
         AssertOwner();
-        AudioEffect[] removed = [.. _effects];
-        _effects.Clear();
-        _chain.Publish(_effects);
-        _chain.WaitForIdle();
-
-        foreach (AudioEffect effect in removed)
-        {
-            if (effect != null)
-                Retire(effect);
-        }
+        _chain.Clear(_effects);
     }
 
     /// <summary>
@@ -1379,72 +1355,10 @@ public sealed class AudioSource : Component
     public void RefreshEffects()
     {
         AssertOwner();
-
-        // Publish always swaps in a new array, so this one stays exactly what the chain used to hold.
-        AudioEffect[] previous = _chain.Current;
-
-        for (int i = _effects.Count - 1; i >= 0; i--)
-        {
-            AudioEffect effect = _effects[i];
-
-            if (effect == null) continue;
-
-            // An effect that belongs to another chain is taken back out rather than left in a list
-            // that claims to own it. Assigning one in two places is the inspector's easiest mistake.
-            if (!effect.TryClaim(this))
-            {
-                Debug.LogError($"[{Name}] An audio effect in this chain already belongs to another one, " +
-                               "so it has been removed. An effect carries its own state and can only be in one chain.");
-                _effects.RemoveAt(i);
-                continue;
-            }
-
-            // Re-bound rather than just re-validated when the format has moved, which reopening the
-            // device on a different rate or channel count does. The DSP state is sized to a format.
-            if (!effect.IsInitialized || effect.SampleRate != AudioContext.SampleRate || effect.Channels != AudioContext.Channels)
-                effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-            else
-                effect.OnValidate();
-        }
-
-        _chain.Publish(_effects);
-        RetireEffectsNoLongerListed(previous);
+        _chain.Refresh(_effects, this, $"[{Name}] An audio effect in this chain already belongs to another one, " +
+                                       "so it has been removed. An effect carries its own state and can only be in one chain.");
         EnsureEffectNode();
     }
-
-    /// <summary>
-    /// Destroys effects that were in <paramref name="previous"/> and are not in the list any more,
-    /// once the audio thread has let go of the chain that still held them.
-    /// </summary>
-    /// <remarks>
-    /// The inspector replaces the whole list rather than editing it in place, so an effect deleted
-    /// there never passes through <see cref="RemoveEffect(AudioEffect)"/> and would be dropped without ever being
-    /// told it was finished. What was published last is the record of what the chain used to hold.
-    /// </remarks>
-    private void RetireEffectsNoLongerListed(AudioEffect[] previous)
-    {
-        bool waited = false;
-
-        foreach (AudioEffect effect in previous)
-        {
-            if (effect == null || _effects.Contains(effect))
-                continue;
-
-            // Only paid for when something was actually dropped.
-            if (!waited)
-            {
-                _chain.WaitForIdle();
-                waited = true;
-            }
-
-            Retire(effect);
-        }
-    }
-
-    /// <summary>
-    /// Gets the number of active effects.
-    /// </summary>
-    public int EffectCount => _effects.Count;
 
     #endregion
 

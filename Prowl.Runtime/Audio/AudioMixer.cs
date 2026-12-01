@@ -369,34 +369,16 @@ public sealed class AudioMixerGroup : Asset
     /// <summary>Adds an effect to this bus. The group owns it and destroys it when it is removed.</summary>
     public void AddEffect(AudioEffect effect)
     {
-        if (effect == null) return;
-
-        if (!effect.TryClaim(this))
-        {
+        if (effect != null && !_chain.Add(_effects, effect, this))
             Debug.LogError($"Audio mixer group '{_groupName}' was given an effect that is already in another " +
                            "chain. An effect carries its own filter and delay state, so it can only be in one.");
-            return;
-        }
-
-        _effects.Add(effect);
-        effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-        _chain.Publish(_effects);
     }
 
     /// <summary>Removes an effect from this bus and destroys it.</summary>
     public void RemoveEffect(AudioEffect effect)
     {
-        if (effect == null || !_effects.Remove(effect)) return;
-
-        _chain.Publish(_effects);
-        _chain.WaitForIdle();
-        Retire(effect);
-    }
-
-    private static void Retire(AudioEffect effect)
-    {
-        effect.Release();
-        effect.OnDestroy();
+        if (effect != null)
+            _chain.Remove(_effects, effect);
     }
 
     /// <summary>
@@ -404,54 +386,8 @@ public sealed class AudioMixerGroup : Asset
     /// Call after editing <see cref="Effects"/> in place.
     /// </summary>
     public void RefreshEffects()
-    {
-        // The inspector replaces the list rather than editing it, so an effect deleted there never
-        // passes through RemoveEffect. What was published last is what the bus used to hold, and
-        // Publish always swaps in a new array, so this one stays exactly that.
-        AudioEffect[] previous = _chain.Current;
-
-        for (int i = _effects.Count - 1; i >= 0; i--)
-        {
-            AudioEffect effect = _effects[i];
-
-            if (effect == null) continue;
-
-            if (!effect.TryClaim(this))
-            {
-                Debug.LogError($"Audio mixer group '{_groupName}' holds an effect that belongs to another chain, " +
-                               "so it has been removed. An effect carries its own state and can only be in one.");
-                _effects.RemoveAt(i);
-                continue;
-            }
-
-            // Re-bound rather than just re-validated when the device has reopened on a different
-            // format, since the DSP state is sized to one.
-            if (!effect.IsInitialized || effect.SampleRate != AudioContext.SampleRate || effect.Channels != AudioContext.Channels)
-                effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-            else
-                effect.OnValidate();
-        }
-
-        _chain.Publish(_effects);
-
-        // Only once the audio thread has let go of the chain that still held them, and only waited
-        // for when something was actually dropped.
-        bool waited = false;
-
-        foreach (AudioEffect effect in previous)
-        {
-            if (effect == null || _effects.Contains(effect))
-                continue;
-
-            if (!waited)
-            {
-                _chain.WaitForIdle();
-                waited = true;
-            }
-
-            Retire(effect);
-        }
-    }
+        => _chain.Refresh(_effects, this, $"Audio mixer group '{_groupName}' holds an effect that belongs to another chain, " +
+                                          "so it has been removed. An effect carries its own state and can only be in one.");
 
     // Native calls this on the audio thread. An exception leaving it is undefined behaviour, so a
     // failing effect costs this bus its audio and one log line.

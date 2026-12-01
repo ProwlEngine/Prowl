@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 
 namespace Prowl.Runtime.Audio.Effects;
@@ -44,17 +45,104 @@ internal sealed class AudioEffectChain
     /// Republishes the chain from <paramref name="effects"/>, dropping empty entries. Bypassed effects
     /// stay in, because bypassing is tested per block so that toggling it needs no republish.
     /// </summary>
-    public void Publish(List<AudioEffect> effects)
-    {
-        var chain = new List<AudioEffect>(effects.Count);
+    public void Publish(List<AudioEffect> effects) => _chain = [.. effects.Where(e => e != null)];
 
-        foreach (AudioEffect effect in effects)
-        {
+    /// <summary>
+    /// Claims <paramref name="effect"/> for <paramref name="owner"/>, binds it to the current format and adds it.
+    /// False when it already belongs to another chain, since an effect carries its own state.
+    /// </summary>
+    public bool Add(List<AudioEffect> effects, AudioEffect effect, object owner)
+    {
+        if (!effect.TryClaim(owner))
+            return false;
+
+        effects.Add(effect);
+        effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
+        Publish(effects);
+        return true;
+    }
+
+    /// <summary>Takes <paramref name="effect"/> out and destroys it once the audio thread has let go of it.</summary>
+    public void Remove(List<AudioEffect> effects, AudioEffect effect)
+    {
+        if (!effects.Remove(effect))
+            return;
+
+        Publish(effects);
+        WaitForIdle();
+        Retire(effect);
+    }
+
+    /// <summary>Takes every effect out and destroys them once the audio thread has let go of them.</summary>
+    public void Clear(List<AudioEffect> effects)
+    {
+        AudioEffect[] removed = [.. effects];
+        effects.Clear();
+        Publish(effects);
+        WaitForIdle();
+
+        foreach (AudioEffect effect in removed)
             if (effect != null)
-                chain.Add(effect);
+                Retire(effect);
+    }
+
+    /// <summary>
+    /// Binds every effect to the current audio format, drops any that belong to another chain (logging
+    /// <paramref name="foreignError"/>), republishes, and destroys effects that were published before and
+    /// are no longer listed.
+    /// </summary>
+    /// <remarks>
+    /// The inspector replaces the whole list rather than editing it, so an effect deleted there never passes
+    /// through <see cref="Remove"/>. What was published last is the record of what the chain used to hold,
+    /// and Publish always swaps in a new array, so it stays exactly that.
+    /// </remarks>
+    public void Refresh(List<AudioEffect> effects, object owner, string foreignError)
+    {
+        AudioEffect[] previous = _chain;
+
+        for (int i = effects.Count - 1; i >= 0; i--)
+        {
+            AudioEffect effect = effects[i];
+            if (effect == null) continue;
+
+            if (!effect.TryClaim(owner))
+            {
+                Debug.LogError(foreignError);
+                effects.RemoveAt(i);
+                continue;
+            }
+
+            // Re-bound rather than just re-validated when the format has moved, which reopening the
+            // device on a different rate or channel count does. The DSP state is sized to a format.
+            if (!effect.IsInitialized || effect.SampleRate != AudioContext.SampleRate || effect.Channels != AudioContext.Channels)
+                effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
+            else
+                effect.OnValidate();
         }
 
-        _chain = [.. chain];
+        Publish(effects);
+
+        // Only waited for when something was actually dropped.
+        bool waited = false;
+        foreach (AudioEffect effect in previous)
+        {
+            if (effect == null || effects.Contains(effect))
+                continue;
+
+            if (!waited)
+            {
+                WaitForIdle();
+                waited = true;
+            }
+
+            Retire(effect);
+        }
+    }
+
+    private static void Retire(AudioEffect effect)
+    {
+        effect.Release();
+        effect.OnDestroy();
     }
 
     /// <summary>
