@@ -152,7 +152,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         GMaterial? gpu = _material.Of(material.IsLoaded ? material.GpuMaterial : null);
         if (gpu == null)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             _renderable.Detach(world);
             return false;
         }
@@ -355,7 +355,7 @@ internal sealed class OwnedMaterial
     {
         if (_child == null) return;
         GTexture? gpu = texture.IsValid() ? texture.GpuIfLoaded : null;
-        if (texture.IsValid() && gpu == null && texture.State == AssetState.Unloaded) _ = texture.LoadAsync();
+        if (texture.IsValid() && gpu == null) texture.RequestLoad();
         Prowl.Graphite.SamplerDescription sampler = texture.IsValid() ? texture.SamplerUnchecked : Prowl.Graphite.SamplerDescription.Linear;
         if (_textures.TryGetValue(name, out (GTexture? Texture, SamplerDescription Sampler) bound) && bound.Texture == gpu && bound.Sampler.Equals(sampler)) return;
         _textures[name] = (gpu, sampler);

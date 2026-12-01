@@ -313,7 +313,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         Mesh? mesh = SharedMesh;
         if (mesh.IsNotValid() || !mesh.IsLoaded || Materials.Count == 0)
         {
-            if (mesh.IsValid() && mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            if (mesh.IsValid()) mesh.RequestLoad();
             Detach(world);
             return false;
         }

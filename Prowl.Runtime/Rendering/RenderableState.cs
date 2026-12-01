@@ -172,7 +172,7 @@ public sealed class RenderableState
             GMaterial? gpu = material.IsValid() && material.IsLoaded ? material.GpuMaterial : null;
             if (gpu == null)
             {
-                if (material.IsValid() && material.State == AssetState.Unloaded) _ = material.LoadAsync();
+                if (material.IsValid()) material.RequestLoad();
                 gpu = DefaultGpuMaterial;
             }
             if (gpu == null) return [];

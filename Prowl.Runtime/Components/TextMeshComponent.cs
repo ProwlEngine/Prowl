@@ -187,7 +187,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
         GMaterial? gpu = _hasGeometry && mesh.IsValid() && material.IsLoaded ? _ownMaterial.Of(material.GpuMaterial) : null;
         if (gpu == null)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             Detach(world);
             return false;
         }

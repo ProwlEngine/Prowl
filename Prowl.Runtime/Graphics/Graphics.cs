@@ -533,8 +533,8 @@ public static class Graphics
         if (Renderer == null || transforms.IsEmpty || mesh.IsNotValid() || material.IsNotValid()) return;
         if (!mesh.IsLoaded || !material.IsLoaded)
         {
-            if (mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            mesh.RequestLoad();
+            material.RequestLoad();
             return;
         }
         mesh.Upload();

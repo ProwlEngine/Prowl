@@ -71,6 +71,12 @@ public abstract class Asset : EngineObject
 
     public Task LoadAsync(CancellationToken cancel = default) => AssetLoader.LoadAsync(this, cancel);
 
+    /// <summary>Starts a background load when the asset is unloaded.</summary>
+    public void RequestLoad()
+    {
+        if (State == AssetState.Unloaded) _ = LoadAsync();
+    }
+
     /// <summary>True once each time <see cref="ContentVersion"/> moves past what the caller last saw.</summary>
     public bool HasChanged(ref int seenVersion)
     {

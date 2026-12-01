@@ -141,7 +141,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         IReadOnlyList<Material> materials = _drawOverride.IsValid() && _drawOverrideMaterials != null ? _drawOverrideMaterials : Materials;
         if (mesh.IsNotValid() || !mesh.IsLoaded)
         {
-            if (mesh.IsValid() && mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            if (mesh.IsValid()) mesh.RequestLoad();
             _renderable.Detach(world);
             return false;
         }

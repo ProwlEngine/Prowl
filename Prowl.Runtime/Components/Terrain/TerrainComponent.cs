@@ -321,8 +321,7 @@ public class TerrainComponent : Component, IRenderSync
         }
         if (!texture.IsLoaded)
         {
-            if (texture.State == AssetState.Unloaded)
-                _ = texture.LoadAsync();
+            texture.RequestLoad();
             return false;
         }
         hash.Add(RuntimeHelpers.GetHashCode(texture));
@@ -382,7 +381,7 @@ public class TerrainComponent : Component, IRenderSync
         if (material.IsNotValid()) return null;
         if (!material.IsLoaded)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             return null;
         }
         return material.GpuMaterial;
@@ -394,7 +393,7 @@ public class TerrainComponent : Component, IRenderSync
         if (mesh.IsNotValid()) return null;
         if (!mesh.IsLoaded)
         {
-            if (mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            mesh.RequestLoad();
             return null;
         }
         mesh.Upload();
