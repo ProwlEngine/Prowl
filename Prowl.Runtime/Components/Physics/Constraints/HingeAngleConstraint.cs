@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// A hinge joint that can optionally enforce angle limits.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Hinge Angle")]
-public class HingeAngleConstraint : PhysicsConstraint
+public class HingeAngleConstraint : PhysicsConstraint<HingeAngle>
 {
     [SerializeField] private Float3 hingeAxis = Float3.UnitY;
     [SerializeField] private float minAngle = -180.0f;
@@ -24,8 +24,6 @@ public class HingeAngleConstraint : PhysicsConstraint
     [SerializeField] private float limitSoftness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
     [SerializeField] private float limitBias = 0.1f;
-
-    private HingeAngle constraint;
 
     /// <summary>
     /// The hinge axis in local space of this rigidbody.
@@ -143,8 +141,6 @@ public class HingeAngleConstraint : PhysicsConstraint
         }
     }
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         // Jitter drives and measures the connected side relative to this body, so the axis is reversed to
@@ -160,12 +156,6 @@ public class HingeAngleConstraint : PhysicsConstraint
         constraint.LimitSoftness = limitSoftness;
         constraint.Bias = biasFactor;
         constraint.LimitBias = limitBias;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     private void UpdateLimits()

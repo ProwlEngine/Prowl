@@ -15,12 +15,10 @@ namespace Prowl.Runtime;
 /// Also known as a weld joint (when combined with position constraints).
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Fixed Angle")]
-public class FixedAngleConstraint : PhysicsConstraint
+public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
 {
     [SerializeField] private float softness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private FixedAngle constraint;
 
     /// <summary>
     /// Softness of the constraint. Higher values make the constraint softer.
@@ -61,20 +59,12 @@ public class FixedAngleConstraint : PhysicsConstraint
         }
     }
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         constraint = world.CreateConstraint<FixedAngle>(body1, body2);
         constraint.Initialize();
         constraint.Softness = softness;
         constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

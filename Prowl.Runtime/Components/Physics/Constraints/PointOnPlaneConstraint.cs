@@ -17,7 +17,7 @@ namespace Prowl.Runtime;
 /// Useful for creating sliding surfaces or limiting movement to a plane.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Point On Plane")]
-public class PointOnPlaneConstraint : PhysicsConstraint
+public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
 {
     [SerializeField] private Float3 planeNormal = Float3.UnitY;
     [SerializeField] private Float3 anchor1 = Float3.Zero;
@@ -26,8 +26,6 @@ public class PointOnPlaneConstraint : PhysicsConstraint
     [SerializeField] private float maxDistance = 0.0f;
     [SerializeField] private float softness = 0.00001f;
     [SerializeField] private float biasFactor = 0.01f;
-
-    private PointOnPlane constraint;
 
     /// <summary>
     /// The plane normal in local space of the first rigidbody.
@@ -126,8 +124,6 @@ public class PointOnPlaneConstraint : PhysicsConstraint
     /// </summary>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldNormal = LocalDirToWorld(planeNormal, Body1.Transform);
@@ -143,12 +139,6 @@ public class PointOnPlaneConstraint : PhysicsConstraint
 
         constraint.Softness = softness;
         constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor1));

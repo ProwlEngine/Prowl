@@ -350,3 +350,19 @@ public abstract class PhysicsConstraint : Component
         return false;
     }
 }
+
+/// <summary>
+/// Base class for constraints built from a single Jitter2 constraint.
+/// </summary>
+public abstract class PhysicsConstraint<T> : PhysicsConstraint where T : Constraint
+{
+    protected T constraint;
+
+    protected override Constraint GetConstraint() => constraint;
+
+    protected override void DestroyConstraint()
+    {
+        RemoveConstraint(constraint);
+        constraint = null;
+    }
+}

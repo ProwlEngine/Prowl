@@ -19,7 +19,7 @@ namespace Prowl.Runtime;
 /// within that range. Otherwise the anchors are held at exactly <see cref="TargetDistance"/>.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Distance Limit")]
-public class DistanceLimitConstraint : PhysicsConstraint
+public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private Float3 connectedAnchor = Float3.Zero;
@@ -28,8 +28,6 @@ public class DistanceLimitConstraint : PhysicsConstraint
     [SerializeField] private float maxDistance = 1.0f;
     [SerializeField] private float softness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private DistanceLimit constraint;
 
     /// <summary>
     /// The anchor point in local space of this rigidbody.
@@ -132,8 +130,6 @@ public class DistanceLimitConstraint : PhysicsConstraint
     /// </summary>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAnchor1 = LocalToWorld(anchor, Body1.Transform);
@@ -151,12 +147,6 @@ public class DistanceLimitConstraint : PhysicsConstraint
         constraint.TargetDistance = targetDistance;
         constraint.Softness = softness;
         constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     private void UpdateAnchors()

@@ -17,7 +17,7 @@ namespace Prowl.Runtime;
 /// Useful for creating slider joints with rails.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Point On Line")]
-public class PointOnLineConstraint : PhysicsConstraint
+public class PointOnLineConstraint : PhysicsConstraint<PointOnLine>
 {
     [SerializeField] private Float3 lineAxis = Float3.UnitX;
     [SerializeField] private Float3 anchor1 = Float3.Zero;
@@ -28,8 +28,6 @@ public class PointOnLineConstraint : PhysicsConstraint
     [SerializeField] private float limitSoftness = 0.0001f;
     [SerializeField] private float biasFactor = 0.01f;
     [SerializeField] private float limitBias = 0.2f;
-
-    private PointOnLine constraint;
 
     /// <summary>
     /// The line axis in local space of the first rigidbody.
@@ -166,8 +164,6 @@ public class PointOnLineConstraint : PhysicsConstraint
         }
     }
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis = LocalDirToWorld(lineAxis, Body1.Transform);
@@ -185,12 +181,6 @@ public class PointOnLineConstraint : PhysicsConstraint
         constraint.LimitSoftness = limitSoftness;
         constraint.Bias = biasFactor;
         constraint.LimitBias = limitBias;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor1));

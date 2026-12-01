@@ -25,7 +25,7 @@ namespace Prowl.Runtime;
 /// and turned by the push as a real joint would be. Directions a body cannot move or turn in are left out of the drive.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Drive")]
-public class DriveConstraint : PhysicsConstraint
+public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
 {
     [SerializeField] private Float3 targetPosition;
     [SerializeField] private Quaternion targetRotation = Quaternion.Identity;
@@ -37,8 +37,6 @@ public class DriveConstraint : PhysicsConstraint
     [SerializeField] private float rotationSpring = 100f;
     [SerializeField] private float rotationDamper = 10f;
     [SerializeField] private float maximumTorque = 100f;
-
-    private SpringDrive? constraint;
 
     /// <summary>Where this body's origin is driven to, from the connected body's origin in its space, or in the world without one.</summary>
     public Float3 TargetPosition { get => targetPosition; set { targetPosition = value; Push(); } }
@@ -73,8 +71,6 @@ public class DriveConstraint : PhysicsConstraint
     /// <summary>The push the position drive gave on the last substep, in newton seconds.</summary>
     public Float3 Impulse => IsLive(constraint) ? constraint!.Data.Impulse.ToProwl() : Float3.Zero;
 
-    protected override Constraint GetConstraint() => constraint!;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         constraint = world.CreateConstraint<SpringDrive>(body1, body2);
@@ -82,12 +78,6 @@ public class DriveConstraint : PhysicsConstraint
     }
 
     internal override void Refresh() => Push();
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint!);
-        constraint = null;
-    }
 
     /// <summary>Copies the settings into the live constraint, which is cheap enough to do every step.</summary>
     private void Push()

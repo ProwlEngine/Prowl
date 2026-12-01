@@ -16,13 +16,11 @@ namespace Prowl.Runtime;
 /// Also known as a point-to-point constraint or spherical joint.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Ball Socket")]
-public class BallSocketConstraint : PhysicsConstraint
+public class BallSocketConstraint : PhysicsConstraint<BallSocket>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private float softness = 0.0f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private BallSocket constraint;
 
     /// <summary>
     /// The anchor point in local space of this rigidbody.
@@ -76,8 +74,6 @@ public class BallSocketConstraint : PhysicsConstraint
         }
     }
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         Jitter2.LinearMath.JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
@@ -86,12 +82,6 @@ public class BallSocketConstraint : PhysicsConstraint
         constraint.Initialize(worldAnchor);
         constraint.Softness = softness;
         constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     private void UpdateAnchor()

@@ -16,14 +16,12 @@ namespace Prowl.Runtime;
 /// Useful for creating powered hinges, rotating platforms, and wheels.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Angular Motor")]
-public class AngularMotorConstraint : PhysicsConstraint
+public class AngularMotorConstraint : PhysicsConstraint<AngularMotor>
 {
     [SerializeField] private Float3 axis1 = Float3.UnitY;
     [SerializeField] private Float3 axis2 = Float3.UnitY;
     [SerializeField] private float targetVelocity = 0.0f;
     [SerializeField] private float maximumForce = 0.0f;
-
-    private AngularMotor constraint;
 
     /// <summary>
     /// The motor axis in local space of the first rigidbody.
@@ -113,8 +111,6 @@ public class AngularMotorConstraint : PhysicsConstraint
         }
     }
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
@@ -130,12 +126,6 @@ public class AngularMotorConstraint : PhysicsConstraint
         constraint.MaximumTorque = maximumForce;
     }
 
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 

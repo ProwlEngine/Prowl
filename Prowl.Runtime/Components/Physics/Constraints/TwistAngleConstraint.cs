@@ -16,7 +16,7 @@ namespace Prowl.Runtime;
 /// This constraint removes one angular degree of freedom when the limit is enforced.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Twist Angle")]
-public class TwistAngleConstraint : PhysicsConstraint
+public class TwistAngleConstraint : PhysicsConstraint<TwistAngle>
 {
     [SerializeField] private Float3 axis1 = Float3.UnitX;
     [SerializeField] private Float3 axis2 = Float3.UnitX;
@@ -24,8 +24,6 @@ public class TwistAngleConstraint : PhysicsConstraint
     [SerializeField] private float maxAngle = 45.0f;
     [SerializeField] private float softness = 0.0001f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private TwistAngle constraint;
 
     /// <summary>
     /// The first twist axis in local space of this rigidbody.
@@ -123,8 +121,6 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
@@ -139,12 +135,6 @@ public class TwistAngleConstraint : PhysicsConstraint
 
         constraint.Softness = softness;
         constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
     }
 
     private void UpdateLimits()

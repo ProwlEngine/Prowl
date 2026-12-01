@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// Useful for creating ball-and-socket joints with angular limits (ragdoll joints).
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Cone Limit")]
-public class ConeLimitConstraint : PhysicsConstraint
+public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
 {
     [SerializeField] private Float3 axis = Float3.UnitY;
     [SerializeField] private bool hasConnectedAxis;
@@ -24,8 +24,6 @@ public class ConeLimitConstraint : PhysicsConstraint
     [SerializeField] private float maxAngle = 45.0f;
     [SerializeField] private float softness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private ConeLimit constraint;
 
     /// <summary>
     /// The cone axis in local space of this rigidbody.
@@ -129,8 +127,6 @@ public class ConeLimitConstraint : PhysicsConstraint
     private float ClampedMinAngle => Maths.Clamp(minAngle, 0.0f, 180.0f);
     private float ClampedMaxAngle => Maths.Clamp(maxAngle, ClampedMinAngle, 180.0f);
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         Jitter2.LinearMath.JVector worldAxis = LocalDirToWorld(axis, Body1.Transform);
@@ -146,12 +142,6 @@ public class ConeLimitConstraint : PhysicsConstraint
     }
 
     private Float3 WorldCentre() => hasConnectedAxis ? WorldConnectedAxis(connectedAxis) : WorldAxis(axis);
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 

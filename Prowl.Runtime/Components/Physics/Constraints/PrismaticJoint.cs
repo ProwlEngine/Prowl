@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// Like a piston or drawer slide. Composed of PointOnLine with optional angle constraints and motor.
 /// </summary>
 [AddComponentMenu("Physics/Joints/Prismatic Joint")]
-public class PrismaticJoint : PhysicsJoint
+public class PrismaticJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.PrismaticJoint>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private Float3 axis = Float3.UnitX;
@@ -25,8 +25,6 @@ public class PrismaticJoint : PhysicsJoint
     [SerializeField] private bool hasMotor = false;
     [SerializeField] private float motorTargetVelocity = 0.0f;
     [SerializeField] private float motorMaxForce = 100.0f;
-
-    private Jitter2.Dynamics.Constraints.PrismaticJoint prismaticJoint;
 
     /// <summary>
     /// The anchor point in local space where the joint connects.
@@ -122,8 +120,8 @@ public class PrismaticJoint : PhysicsJoint
         {
             if (motorTargetVelocity == value) return;
             motorTargetVelocity = value;
-            if (IsLive(prismaticJoint?.Motor))
-                prismaticJoint.Motor.TargetVelocity = value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.TargetVelocity = value;
             WakeBodies();
         }
     }
@@ -138,8 +136,8 @@ public class PrismaticJoint : PhysicsJoint
         {
             if (motorMaxForce == value) return;
             motorMaxForce = value;
-            if (IsLive(prismaticJoint?.Motor))
-                prismaticJoint.Motor.MaximumForce = value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.MaximumForce = value;
             WakeBodies();
         }
     }
@@ -151,8 +149,8 @@ public class PrismaticJoint : PhysicsJoint
     {
         get
         {
-            if (!IsLive(prismaticJoint?.Slider)) return 0.0f;
-            return prismaticJoint.Slider.Distance;
+            if (!IsLive(joint?.Slider)) return 0.0f;
+            return joint.Slider.Distance;
         }
     }
 
@@ -165,23 +163,14 @@ public class PrismaticJoint : PhysicsJoint
 
         var limit = new LinearLimit(minDistance, maxDistance);
 
-        prismaticJoint = new Jitter2.Dynamics.Constraints.PrismaticJoint(
+        joint = new Jitter2.Dynamics.Constraints.PrismaticJoint(
             world, body1, body2, worldAnchor, worldAxis, limit, hasMotor ? JointDrive.Motor : JointDrive.None, pinned);
 
-        joint = prismaticJoint;
-
-        if (hasMotor && IsLive(prismaticJoint.Motor))
+        if (hasMotor && IsLive(joint.Motor))
         {
-            prismaticJoint.Motor.TargetVelocity = motorTargetVelocity;
-            prismaticJoint.Motor.MaximumForce = motorMaxForce;
+            joint.Motor.TargetVelocity = motorTargetVelocity;
+            joint.Motor.MaximumForce = motorMaxForce;
         }
-    }
-
-
-    protected override void DestroyConstraint()
-    {
-        prismaticJoint = null;
-        base.DestroyConstraint();
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
