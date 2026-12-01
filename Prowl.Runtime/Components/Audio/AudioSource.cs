@@ -119,6 +119,7 @@ public sealed class AudioSource : Component
 
     // Native handles
     private SourceInfo _mainSource;
+    private bool HasMainVoice => _mainSource != null && _mainSource.handle != IntPtr.Zero;
     private readonly List<SourceInfo> _oneShots = [];
     private long _oneShotCounter;
     private bool _isPaused;
@@ -242,7 +243,7 @@ public sealed class AudioSource : Component
         set
         {
             _loop = value;
-            if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+            if (HasMainVoice)
                 MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, value ? (uint)1 : 0);
         }
     }
@@ -423,7 +424,7 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return false;
             return MiniAudioExNative.ma_ex_audio_source_get_is_playing(_mainSource.handle) > 0;
         }
@@ -445,13 +446,13 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return 0;
             return MiniAudioExNative.ma_ex_audio_source_get_pcm_position(_mainSource.handle);
         }
         set
         {
-            if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+            if (HasMainVoice)
                 MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, value);
         }
     }
@@ -468,7 +469,7 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return 0;
             return MiniAudioExNative.ma_ex_audio_source_get_pcm_length(_mainSource.handle);
         }
@@ -785,16 +786,10 @@ public sealed class AudioSource : Component
         }
 
         // Check for end of playback
-        if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+        if (HasMainVoice && !_mainSource.atEnd && MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.handle) > 0)
         {
-            if (MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.handle) > 0)
-            {
-                if (!_mainSource.atEnd)
-                {
-                    _mainSource.atEnd = true;
-                    End?.Invoke();
-                }
-            }
+            _mainSource.atEnd = true;
+            End?.Invoke();
         }
     }
 
@@ -836,7 +831,7 @@ public sealed class AudioSource : Component
         _resumePausedCursor = 0;
 
         // Nothing to restart without a voice to restart it on.
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         // Put back as it was, so Resume still continues from where Pause stopped.
         if (paused)
@@ -892,15 +887,7 @@ public sealed class AudioSource : Component
 
         if (_mainSource != null)
         {
-            if (live && _mainSource.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(_mainSource.handle);
-            }
-
-            // Whether or not the voice could be uninitialized, the reference it held on its clip's
-            // buffer is this component's to give back.
-            ReleaseVoiceClip(_mainSource);
+            DisposeVoice(_mainSource, live);
             _mainSource = null;
         }
 
@@ -953,7 +940,7 @@ public sealed class AudioSource : Component
     {
         AssertOwner();
         if (_soundGroup.pointer == IntPtr.Zero || _clip.IsNotValid()) return;
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         _mainSource.atEnd = false;
         _isPaused = false;
@@ -1021,7 +1008,7 @@ public sealed class AudioSource : Component
     {
         AssertOwner();
         if (_soundGroup.pointer == IntPtr.Zero) return;
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         _mainSource.atEnd = false;
         _isPaused = false;
@@ -1039,7 +1026,7 @@ public sealed class AudioSource : Component
     public void Stop()
     {
         AssertOwner();
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
         MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, 0);
@@ -1055,7 +1042,7 @@ public sealed class AudioSource : Component
     public void Pause()
     {
         AssertOwner();
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
         if (_isPaused || !IsPlaying) return;
 
         _pausedCursor = Cursor;
@@ -1219,13 +1206,7 @@ public sealed class AudioSource : Component
 
             if (victim == null) break;
 
-            if (victim.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(victim.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(victim.handle);
-            }
-
-            ReleaseVoiceClip(victim);
+            DisposeVoice(victim, true);
             _oneShots.Remove(victim);
         }
     }
@@ -1233,17 +1214,24 @@ public sealed class AudioSource : Component
     private void DestroyOneShotVoices(bool live)
     {
         foreach (SourceInfo voice in _oneShots)
-        {
-            if (live && voice.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(voice.handle);
-            }
-
-            ReleaseVoiceClip(voice);
-        }
+            DisposeVoice(voice, live);
 
         _oneShots.Clear();
+    }
+
+    /// <summary>
+    /// Stops and uninitializes a voice while its device is live, then gives back the reference it held on
+    /// its clip's buffer, which is this component's to return whether or not the voice could be uninitialized.
+    /// </summary>
+    private static void DisposeVoice(SourceInfo voice, bool live)
+    {
+        if (live && voice.handle != IntPtr.Zero)
+        {
+            MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
+            MiniAudioExNative.ma_ex_audio_source_uninit(voice.handle);
+        }
+
+        ReleaseVoiceClip(voice);
     }
 
     /// <summary>
@@ -1405,17 +1393,17 @@ public sealed class AudioSource : Component
 
     #region Private Methods
 
-    /// <summary>
-    /// Points this source's output at its mixer group, or at the engine endpoint when it has none.
-    /// The group builds its own native node on demand, so this works whether the group has been used
-    /// before or not.
-    /// </summary>
     /// <summary>Whatever runs last in this source is what feeds the bus: the effect node when it came
     /// up, the sound group itself otherwise. A failed effect node costs the effects, not the routing.</summary>
     private IntPtr OutputTail => _effectNodeReady && _effectNode.pointer != IntPtr.Zero
         ? _effectNode.pointer
         : _soundGroup.pointer;
 
+    /// <summary>
+    /// Points this source's output at its mixer group, or at the engine endpoint when it has none.
+    /// The group builds its own native node on demand, so this works whether the group has been used
+    /// before or not.
+    /// </summary>
     private void RouteToOutputGroup()
     {
         if (!AudioContext.IsInitialized || _soundGroup.pointer == IntPtr.Zero)
@@ -1535,7 +1523,7 @@ public sealed class AudioSource : Component
         MiniAudioNative.ma_sound_group_set_doppler_factor(_soundGroup, _dopplerFactor);
         MiniAudioNative.ma_sound_group_set_attenuation_model(_soundGroup, (ma_attenuation_model)_attenuationModel);
 
-        if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+        if (HasMainVoice)
             MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, _loop ? (uint)1 : 0);
     }
 

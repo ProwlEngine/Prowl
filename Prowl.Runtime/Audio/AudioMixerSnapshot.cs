@@ -63,13 +63,7 @@ public sealed class AudioMixerSnapshot
     }
 
     /// <summary>The value recorded for <paramref name="path"/>, or null when this snapshot has none.</summary>
-    public float? Find(string path)
-    {
-        foreach (AudioMixerSnapshotValue value in _values)
-            if (value.Path == path) return value.Value;
-
-        return null;
-    }
+    public float? Find(string path) => _values.Find(v => v.Path == path)?.Value;
 }
 
 /// <summary>

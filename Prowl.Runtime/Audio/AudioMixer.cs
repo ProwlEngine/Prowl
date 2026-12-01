@@ -537,27 +537,14 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
     /// <summary>Every group in the mixer. The first is the root that all others eventually feed into.</summary>
     public IReadOnlyList<AudioMixerGroup> Groups
     {
-        get
-        {
-            EnsureBound();
-            return _groups;
-        }
+        get { EnsureBound(); return _groups; }
     }
 
     /// <summary>The root group everything in this mixer feeds into.</summary>
     public AudioMixerGroup Master => Groups.Count > 0 ? _groups[0] : null;
 
     /// <summary>True while any bus in this mixer is soloed, which is what silences the rest.</summary>
-    public bool AnySolo
-    {
-        get
-        {
-            foreach (AudioMixerGroup group in _groups)
-                if (group.IsValid() && group.Solo) return true;
-
-            return false;
-        }
-    }
+    public bool AnySolo => _groups.Exists(g => g.IsValid() && g.Solo);
 
     /// <summary>Clears every solo in the mixer.</summary>
     public void ClearSolo()
@@ -621,14 +608,7 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
     public AudioMixerGroup FindGroup(string groupName)
     {
         EnsureBound();
-
-        foreach (AudioMixerGroup group in _groups)
-        {
-            if (group.IsValid() && group.GroupName == groupName)
-                return group;
-        }
-
-        return null;
+        return _groups.Find(g => g.IsValid() && g.GroupName == groupName);
     }
 
     /// <summary>
@@ -726,13 +706,7 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
     public bool IsTransitioning => _transition != null;
 
     /// <summary>Finds a snapshot by name, or null. Names are compared exactly.</summary>
-    public AudioMixerSnapshot FindSnapshot(string name)
-    {
-        foreach (AudioMixerSnapshot snapshot in _snapshots)
-            if (snapshot != null && snapshot.Name == name) return snapshot;
-
-        return null;
-    }
+    public AudioMixerSnapshot FindSnapshot(string name) => _snapshots.Find(s => s != null && s.Name == name);
 
     /// <summary>Records the mixer as it is now under a new name, and returns the snapshot.</summary>
     public AudioMixerSnapshot CaptureSnapshot(string name)
