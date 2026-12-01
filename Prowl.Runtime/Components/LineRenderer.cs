@@ -220,16 +220,6 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         _isDirty = true;
     }
 
-    public Material? GetMaterial() => Material;
-    public int GetLayer() => GameObject.LayerIndex;
-
-    private int _visualVersion;
-
-    /// <summary>Kept for callers from before the renderer pushed its own changes.</summary>
-    public void MarkVisuallyDirty() => _visualVersion++;
-
-    public int VisualVersion => _visualVersion;
-
     public override void OnDisable()
     {
         if (_mesh.IsValid()) _mesh.Dispose();
