@@ -328,7 +328,7 @@ internal sealed class DrawPrograms
         int passIndex = draw.Shader.PassIndex(pass);
         DrawProgram program;
         if (passIndex >= 0)
-            program = new(draw.Shader, passIndex, draw.Shader.PassVariant(passIndex, draw.Keywords), draw.StateOverride, draw.Keywords);
+            program = new(draw.Shader, passIndex, draw.Shader.PassVariant(passIndex, draw.Keywords), draw.StateFor(passIndex), draw.Keywords);
         else if (pass == PassType.ShadowCaster && DepthCasterCulling(draw, out PassState? culling))
             program = new(DepthCaster!, 0, 0, culling, []);
         else
@@ -478,7 +478,7 @@ internal sealed class DrawPrograms
         ShaderPass pass = draw.Shader.Definition.Passes![forward];
         if (ShaderDefinition.PassHasTag(pass, "Shadows", "Off") || ShaderDefinition.PassHasTag(pass, Shader.DiscardsTag, "On"))
             return false;
-        PassState state = draw.StateOverride is { } over ? over.Apply(pass.State) : pass.State;
+        PassState state = draw.StateFor(forward) is { } over ? over.Apply(pass.State) : pass.State;
         BlendAttachmentDescription blend = state.ToBlendState(BlendStateDescription.SingleOverrideBlend).AttachmentStates[0];
         bool blended = blend.BlendEnabled && !(blend.SourceColorFactor == BlendFactor.One && blend.DestinationColorFactor == BlendFactor.Zero);
         if (blended || !state.ToDepthStencilState(DepthStencilStateDescription.DepthOnlyGreaterEqual).DepthWriteEnabled)

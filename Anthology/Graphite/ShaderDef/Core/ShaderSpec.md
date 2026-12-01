@@ -335,6 +335,36 @@ render pipeline; the shader system stores them but does not interpret them. Grap
 All render state commands are optional. Unspecified fields fall back to the library defaults listed
 below.
 
+### Property Operands
+
+Any operand of a render state or stencil command can be a Float or Integer property in brackets in place of a value,
+so each material picks it:
+
+```
+Properties
+{
+    _ZTest("Depth Test", Float) = 7
+    _Cull("Cull", Float) = 0
+}
+
+Pass
+{
+    ZTest [_ZTest]
+    Cull [_Cull]
+    Blend One [_DstBlend]
+    Stencil { Ref [_StencilRef] Comp Always Pass Replace }
+    ...
+}
+```
+
+The value is the enum value of the operand. Comparisons, `BlendOp`, stencil operations and `Cull` (0 is `Back`)
+count in the order the sections below list them. Blend factors are `Zero`, `One`, `SourceAlpha`,
+`InverseSourceAlpha`, `DestinationAlpha`, `InverseDestinationAlpha`, `SourceColor`, `InverseSourceColor`,
+`DestinationColor`, `InverseDestinationColor`, `BlendFactor`, `InverseBlendFactor` from 0. `ColorMask` is the mask
+bits with R as 1 and A as 8, and switches like `ZWrite` are on when not zero. `ZTest` is the exception, 0 is `Disabled` and 1 to 8 are `Never` to `Always`. `Offset`, `Ref`,
+`ReadMask` and `WriteMask` take the number itself. A bracket naming no Float or Integer property of the shader is an
+error when the shader loads.
+
 ### Culling
 
 ```

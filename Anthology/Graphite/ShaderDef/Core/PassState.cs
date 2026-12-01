@@ -53,6 +53,12 @@ public enum PassStateFields : uint
 
 
 /// <summary>
+/// A pass state operand written as [Property], so the fields take the material's value of the property, see <see cref="PassState.FromValue"/>.
+/// </summary>
+public readonly record struct PassStateBinding(PassStateFields Fields, string Property);
+
+
+/// <summary>
 /// Pipeline overrides held as Core descriptions plus a mask of the fields that were set.
 /// </summary>
 public sealed class PassState : IEquatable<PassState>
@@ -163,6 +169,59 @@ public sealed class PassState : IEquatable<PassState>
 
 
     internal PassState Clone() => Apply(new PassState());
+
+
+    /// <summary>
+    /// The state a bound property value sets on fields. Switches are on when not zero, modes and factors are their enum
+    /// value, and ZTest is 0 for disabled, else one more than its <see cref="ComparisonKind"/>.
+    /// </summary>
+    public static PassState FromValue(PassStateFields fields, float value)
+    {
+        int index = (int)MathF.Round(value);
+        bool on = value != 0f;
+        ComparisonKind comparison = (ComparisonKind)Math.Clamp(Has(fields, PassStateFields.DepthTest) ? index - 1 : index, 0, (int)ComparisonKind.Always);
+        StencilOperation operation = (StencilOperation)Math.Clamp(index, 0, byte.MaxValue);
+        BlendFactor factor = (BlendFactor)Math.Clamp(index, 0, byte.MaxValue);
+        BlendFunction function = (BlendFunction)Math.Clamp(index, 0, byte.MaxValue);
+        byte mask = (byte)Math.Clamp(index, 0, byte.MaxValue);
+        StencilBehaviorDescription stencil = new() { Fail = operation, Pass = operation, DepthFail = operation, Comparison = comparison };
+
+        return new()
+        {
+            Set = fields,
+            Raster = new()
+            {
+                CullMode = (FaceCullMode)Math.Clamp(index, 0, (int)FaceCullMode.None),
+                DepthClipEnabled = on,
+                DepthBiasEnabled = true,
+                DepthBiasSlopeFactor = value,
+                DepthBiasConstantFactor = value,
+            },
+            DepthStencil = new()
+            {
+                DepthTestEnabled = index > 0,
+                DepthWriteEnabled = on,
+                DepthComparison = comparison,
+                StencilReference = (uint)Math.Max(index, 0),
+                StencilReadMask = mask,
+                StencilWriteMask = mask,
+                StencilFront = stencil,
+                StencilBack = stencil,
+            },
+            Blend = new()
+            {
+                BlendEnabled = true,
+                ColorWriteMask = (ColorWriteMask)Math.Clamp(index, 0, (int)ColorWriteMask.All),
+                SourceColorFactor = factor,
+                DestinationColorFactor = factor,
+                SourceAlphaFactor = factor,
+                DestinationAlphaFactor = factor,
+                ColorFunction = function,
+                AlphaFunction = function,
+            },
+            AlphaToCoverage = on,
+        };
+    }
 
 
     private void CopyFrom(PassState source, PassStateFields set)

@@ -80,9 +80,28 @@ public sealed class Material : IDisposable
                 Transmissive = true,
                 Volume = !twoSided,
             };
+        PassState?[]? bound = BoundStates();
         if (!draw.Transparent || draw.StateOverride is not { } state || !CullsNone(state))
-            return draw;
-        return draw with { Sides = (draw with { StateOverride = Culling(FaceCullMode.Front).Apply(state) }, draw with { StateOverride = Culling(FaceCullMode.Back).Apply(state) }) };
+            return draw.Bind(bound);
+        return draw.Bind(bound) with { Sides = ((draw with { StateOverride = Culling(FaceCullMode.Front).Apply(state) }).Bind(bound), (draw with { StateOverride = Culling(FaceCullMode.Back).Apply(state) }).Bind(bound)) };
+    }
+
+    // Each pass's state from its [Property] operands and this material's values of them, null for a pass with none
+    private PassState?[]? BoundStates()
+    {
+        if (!_shader.HasStateBindings)
+            return null;
+        PassState?[] states = new PassState?[_shader.Definition.Passes!.Length];
+        for (int p = 0; p < states.Length; p++)
+        {
+            foreach ((PassStateFields fields, int property) in _shader.StateBindings(p))
+            {
+                TryGet(_shader.Properties[property].Name, out MaterialValue value);
+                PassState state = PassState.FromValue(fields, value.Type == MaterialPropertyType.Int ? value.Int : value.Float);
+                states[p] = states[p] is { } earlier ? earlier.Apply(state) : state;
+            }
+        }
+        return states;
     }
 
     // Whether a state draws both sides without writing depth, so a closed mesh's faces would blend in index order
@@ -310,7 +329,7 @@ public sealed class Material : IDisposable
         if (index >= 0)
             _locals[index] = default;
         if (removed)
-            Changed(index >= 0 && DrivesKeyword(index) ? Dirt.Record | Dirt.Draw : Dirt.Record);
+            Changed(index >= 0 && DrivesDraw(index) ? Dirt.Record | Dirt.Draw : Dirt.Record);
     }
 
     /// <summary>The value this material draws with: local, then the parent chain, then the shader default.</summary>
@@ -464,7 +483,7 @@ public sealed class Material : IDisposable
             _system.Report(new RendererError("material.property.type", $"The property {name.Text()} of {_shader.Name} is a {_shader.Properties[index].Type}, not a {value.Type}.", RendererErrorSeverity.Warning, this) { Key = $"{_shader.Name}.{name.Text()}.type" });
 
         Store(name, value);
-        Changed(DrivesKeyword(index) ? Dirt.Record | Dirt.Draw : Dirt.Record);
+        Changed(DrivesDraw(index) ? Dirt.Record | Dirt.Draw : Dirt.Record);
     }
 
     private static bool HasValue(IReadOnlyList<string> values, string value)
@@ -476,6 +495,8 @@ public sealed class Material : IDisposable
         }
         return false;
     }
+
+    private bool DrivesDraw(int property) => property >= 0 && (DrivesKeyword(property) || _shader.DrivesState(property));
 
     private bool DrivesKeyword(int property)
     {
@@ -767,6 +788,22 @@ internal sealed record MaterialDraw(Shader Shader, int RenderQueue, PassState? S
     /// faces, which sorted draws take in that order so a closed mesh's far side stays behind its near side.
     /// </summary>
     public (MaterialDraw Back, MaterialDraw Front)? Sides { get; init; }
+
+    /// <summary>Per pass, the state its [Property] operands set under <see cref="StateOverride"/>, null for a pass with none.</summary>
+    public PassState?[]? PassStates { get; init; }
+
+    /// <summary>The state a pass draws with over its own.</summary>
+    public PassState? StateFor(int pass) => PassStates?[pass] ?? StateOverride;
+
+    internal MaterialDraw Bind(PassState?[]? bound)
+    {
+        if (bound == null)
+            return this;
+        PassState?[] states = new PassState?[bound.Length];
+        for (int p = 0; p < bound.Length; p++)
+            states[p] = bound[p] is { } state ? StateOverride is { } over ? over.Apply(state) : state : null;
+        return this with { PassStates = states };
+    }
 
     /// <summary>The surface decides when there is one, else queues from 2500 up are transparent.</summary>
     public bool Transparent => Surface is { } surface ? surface == SurfaceType.Transparent : RenderQueue >= Shader.TransparentQueue;

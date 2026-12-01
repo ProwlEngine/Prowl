@@ -618,6 +618,7 @@ public sealed partial class Shader
             _materialAxes[axis.Name] = new MaterialAxis(this, axis);
         RenderQueue = queue;
         KeywordBindings = BindKeywords();
+        _stateBindings = BindStates(passes);
         TwoSidedAxis = FindAttributeAxis("TwoSided");
         TransmissiveAxis = FindAttributeAxis("Transmissive");
     }
@@ -792,6 +793,46 @@ public sealed partial class Shader
     /// A toggle several properties drive is on while any of them is.
     /// </summary>
     public IReadOnlyList<KeywordBinding> KeywordBindings { get; }
+
+    private readonly (PassStateFields Fields, int Property)[][] _stateBindings;
+
+    /// <summary>The pass state operands of a pass written as [Property], with the index of the number property each reads.</summary>
+    internal IReadOnlyList<(PassStateFields Fields, int Property)> StateBindings(int pass) => _stateBindings[pass];
+
+    internal bool HasStateBindings { get; private set; }
+
+    /// <summary>Whether a property decides pass state through a [Property] operand.</summary>
+    internal bool DrivesState(int property)
+    {
+        foreach ((PassStateFields, int Property)[] pass in _stateBindings)
+        {
+            foreach ((PassStateFields _, int bound) in pass)
+            {
+                if (bound == property)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private (PassStateFields, int)[][] BindStates(ShaderPass[] passes)
+    {
+        (PassStateFields, int)[][] bound = new (PassStateFields, int)[passes.Length][];
+        for (int p = 0; p < passes.Length; p++)
+        {
+            bound[p] = new (PassStateFields, int)[passes[p].Bindings.Length];
+            for (int i = 0; i < bound[p].Length; i++)
+            {
+                PassStateBinding binding = passes[p].Bindings[i];
+                int property = FindProperty(binding.Property);
+                if (property < 0 || Properties[property].Type is not (MaterialPropertyType.Float or MaterialPropertyType.Int))
+                    throw new InvalidOperationException($"The pass {passes[p].Name} of {Name} reads its state from [{binding.Property}], which is not a Float or Integer property of the shader.");
+                bound[p][i] = (binding.Fields, property);
+                HasStateBindings = true;
+            }
+        }
+        return bound;
+    }
 
     private KeywordBinding[] BindKeywords()
     {

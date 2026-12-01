@@ -280,7 +280,7 @@ public static class ShaderParser
         if (ParserUtility.PeekKeyword(ref t, "Tags"))
             tags = ParsePassTags(ref t);
 
-        PassState state = ParsePassState(ref t);
+        PassState state = ParsePassState(ref t, out PassStateBinding[] bindings);
 
         // State parsing stops at the first identifier it doesn't recognize. A program block is a
         // block token, not an identifier, so a leftover identifier here is a misspelled command.
@@ -297,6 +297,7 @@ public static class ShaderParser
             Name = name,
             Tags = tags,
             State = state,
+            Bindings = bindings,
             Source = source,
             SourceLine = sourceLine
         };
@@ -342,79 +343,79 @@ public static class ShaderParser
 
     // Consumes and parses a single stencil command if the identifier names one.
     // Returns false (without consuming) for any unrecognized identifier, e.g. the closing brace.
-    static bool TryParseStencilCommand(ref Tokenizer<ShaderToken> t, string name, out PassState state)
+    static bool TryParseStencilCommand(ref Tokenizer<ShaderToken> t, string name, List<PassStateBinding> bindings, out PassState state)
     {
         switch (name)
         {
             case "Ref":
                 t.Next();
-                state = new() { Set = PassStateFields.StencilReference, DepthStencil = new() { StencilReference = (uint)ParserUtility.Integer(ref t) } };
+                state = new() { Set = PassStateFields.StencilReference, DepthStencil = new() { StencilReference = (uint)Integer(ref t, bindings, PassStateFields.StencilReference) } };
                 return true;
 
             case "ReadMask":
                 t.Next();
-                state = new() { Set = PassStateFields.StencilReadMask, DepthStencil = new() { StencilReadMask = (byte)(uint)ParserUtility.Integer(ref t) } };
+                state = new() { Set = PassStateFields.StencilReadMask, DepthStencil = new() { StencilReadMask = (byte)(uint)Integer(ref t, bindings, PassStateFields.StencilReadMask) } };
                 return true;
 
             case "WriteMask":
                 t.Next();
-                state = new() { Set = PassStateFields.StencilWriteMask, DepthStencil = new() { StencilWriteMask = (byte)(uint)ParserUtility.Integer(ref t) } };
+                state = new() { Set = PassStateFields.StencilWriteMask, DepthStencil = new() { StencilWriteMask = (byte)(uint)Integer(ref t, bindings, PassStateFields.StencilWriteMask) } };
                 return true;
 
             case "Comp":
                 t.Next();
-                ComparisonKind comp = ParserUtility.Keywords<ComparisonKind>(ref t);
+                ComparisonKind comp = Keyword<ComparisonKind>(ref t, bindings, PassStateFields.StencilFrontComparison | PassStateFields.StencilBackComparison);
                 state = StencilFaces(PassStateFields.StencilFrontComparison | PassStateFields.StencilBackComparison, new() { Comparison = comp }, new() { Comparison = comp });
                 return true;
             case "CompBack":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilBackComparison, back: new() { Comparison = ParserUtility.Keywords<ComparisonKind>(ref t) });
+                state = StencilFaces(PassStateFields.StencilBackComparison, back: new() { Comparison = Keyword<ComparisonKind>(ref t, bindings, PassStateFields.StencilBackComparison) });
                 return true;
             case "CompFront":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilFrontComparison, front: new() { Comparison = ParserUtility.Keywords<ComparisonKind>(ref t) });
+                state = StencilFaces(PassStateFields.StencilFrontComparison, front: new() { Comparison = Keyword<ComparisonKind>(ref t, bindings, PassStateFields.StencilFrontComparison) });
                 return true;
 
             case "Pass":
                 t.Next();
-                StencilOperation pass = ParserUtility.Keywords<StencilOperation>(ref t);
+                StencilOperation pass = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontPass | PassStateFields.StencilBackPass);
                 state = StencilFaces(PassStateFields.StencilFrontPass | PassStateFields.StencilBackPass, new() { Pass = pass }, new() { Pass = pass });
                 return true;
             case "PassBack":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilBackPass, back: new() { Pass = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilBackPass, back: new() { Pass = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilBackPass) });
                 return true;
             case "PassFront":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilFrontPass, front: new() { Pass = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilFrontPass, front: new() { Pass = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontPass) });
                 return true;
 
             case "Fail":
                 t.Next();
-                StencilOperation fail = ParserUtility.Keywords<StencilOperation>(ref t);
+                StencilOperation fail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontFail | PassStateFields.StencilBackFail);
                 state = StencilFaces(PassStateFields.StencilFrontFail | PassStateFields.StencilBackFail, new() { Fail = fail }, new() { Fail = fail });
                 return true;
             case "FailBack":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilBackFail, back: new() { Fail = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilBackFail, back: new() { Fail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilBackFail) });
                 return true;
             case "FailFront":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilFrontFail, front: new() { Fail = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilFrontFail, front: new() { Fail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontFail) });
                 return true;
 
             case "ZFail":
                 t.Next();
-                StencilOperation zfail = ParserUtility.Keywords<StencilOperation>(ref t);
+                StencilOperation zfail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontDepthFail | PassStateFields.StencilBackDepthFail);
                 state = StencilFaces(PassStateFields.StencilFrontDepthFail | PassStateFields.StencilBackDepthFail, new() { DepthFail = zfail }, new() { DepthFail = zfail });
                 return true;
             case "ZFailBack":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilBackDepthFail, back: new() { DepthFail = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilBackDepthFail, back: new() { DepthFail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilBackDepthFail) });
                 return true;
             case "ZFailFront":
                 t.Next();
-                state = StencilFaces(PassStateFields.StencilFrontDepthFail, front: new() { DepthFail = ParserUtility.Keywords<StencilOperation>(ref t) });
+                state = StencilFaces(PassStateFields.StencilFrontDepthFail, front: new() { DepthFail = Keyword<StencilOperation>(ref t, bindings, PassStateFields.StencilFrontDepthFail) });
                 return true;
 
             default:
@@ -428,7 +429,7 @@ public static class ShaderParser
         => new() { Set = set, DepthStencil = new() { StencilFront = front, StencilBack = back } };
 
 
-    static PassState ParseStencil(ref Tokenizer<ShaderToken> t)
+    static PassState ParseStencil(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings)
     {
         ParserUtility.Expect(ref t, ShaderToken.OpenBrace);
 
@@ -437,7 +438,7 @@ public static class ShaderParser
         while (t.Peek().Kind == ShaderToken.Identifier)
         {
             string name = t.Slice(t.Peek()).ToString();
-            if (!TryParseStencilCommand(ref t, name, out PassState state))
+            if (!TryParseStencilCommand(ref t, name, bindings, out PassState state))
                 break;
             states.Add(state);
         }
@@ -459,34 +460,36 @@ public static class ShaderParser
     // Consumes and parses a single render-state command if the identifier names one.
     // Returns false (without consuming) for any unrecognized identifier, which terminates the
     // command loop, e.g. on reaching the GLSLPROGRAM block.
-    static bool TryParseRenderCommand(ref Tokenizer<ShaderToken> t, string name, out PassState state)
+    static bool TryParseRenderCommand(ref Tokenizer<ShaderToken> t, string name, List<PassStateBinding> bindings, out PassState state)
     {
         switch (name)
         {
             case "AlphaToMask":
                 t.Next();
-                state = new() { Set = PassStateFields.AlphaToCoverage, AlphaToCoverage = ParserUtility.Keywords(ref t, OnStateMap) };
+                state = new() { Set = PassStateFields.AlphaToCoverage, AlphaToCoverage = Keyword(ref t, bindings, PassStateFields.AlphaToCoverage, OnStateMap) };
                 return true;
 
             case "BlendOp":
                 t.Next();
-                BlendFunction blendop = ParserUtility.Keywords<BlendFunction>(ref t);
+                BlendFunction blendop = Keyword<BlendFunction>(ref t, bindings, PassStateFields.ColorFunction | PassStateFields.AlphaFunction);
                 state = new() { Set = PassStateFields.ColorFunction | PassStateFields.AlphaFunction, Blend = new() { ColorFunction = blendop, AlphaFunction = blendop } };
                 return true;
 
             case "Cull":
                 t.Next();
-                state = new() { Set = PassStateFields.CullMode, Raster = new() { CullMode = ParserUtility.Keywords(ref t, FaceCullModeMap) } };
+                state = new() { Set = PassStateFields.CullMode, Raster = new() { CullMode = Keyword(ref t, bindings, PassStateFields.CullMode, FaceCullModeMap) } };
                 return true;
 
             case "ZClip":
                 t.Next();
-                state = new() { Set = PassStateFields.DepthClip, Raster = new() { DepthClipEnabled = ParserUtility.Keywords(ref t, OnStateMap) } };
+                state = new() { Set = PassStateFields.DepthClip, Raster = new() { DepthClipEnabled = Keyword(ref t, bindings, PassStateFields.DepthClip, OnStateMap) } };
                 return true;
 
             case "ZTest":
                 t.Next();
-                if (ParserUtility.PeekKeyword(ref t, "Disabled"))
+                if (Bind(ref t, bindings, PassStateFields.DepthTest | PassStateFields.DepthComparison))
+                    state = new();
+                else if (ParserUtility.PeekKeyword(ref t, "Disabled"))
                 {
                     t.Next();
                     state = new() { Set = PassStateFields.DepthTest, DepthStencil = new() { DepthTestEnabled = false } };
@@ -503,19 +506,24 @@ public static class ShaderParser
 
             case "ZWrite":
                 t.Next();
-                state = new() { Set = PassStateFields.DepthWrite, DepthStencil = new() { DepthWriteEnabled = ParserUtility.Keywords(ref t, OnStateMap) } };
+                state = new() { Set = PassStateFields.DepthWrite, DepthStencil = new() { DepthWriteEnabled = Keyword(ref t, bindings, PassStateFields.DepthWrite, OnStateMap) } };
                 return true;
 
             case "ColorMask":
                 t.Next();
+                if (Bind(ref t, bindings, PassStateFields.ColorWriteMask))
+                {
+                    state = new();
+                    return true;
+                }
                 Token<ShaderToken> mask = ParserUtility.Expect(ref t, ShaderToken.Identifier);
                 state = new() { Set = PassStateFields.ColorWriteMask, Blend = new() { ColorWriteMask = ParseMask(ref t, mask) } };
                 return true;
 
             case "Offset":
                 t.Next();
-                float factor = ParserUtility.Float(ref t);
-                float units = ParserUtility.Float(ref t);
+                float factor = Number(ref t, bindings, PassStateFields.DepthBiasSlope);
+                float units = Number(ref t, bindings, PassStateFields.DepthBiasConstant);
                 state = new()
                 {
                     Set = PassStateFields.DepthBias | PassStateFields.DepthBiasSlope | PassStateFields.DepthBiasConstant,
@@ -525,8 +533,8 @@ public static class ShaderParser
 
             case "Blend":
                 t.Next();
-                BlendFactor src = ParserUtility.Keywords<BlendFactor>(ref t);
-                BlendFactor dst = ParserUtility.Keywords<BlendFactor>(ref t);
+                BlendFactor src = Keyword<BlendFactor>(ref t, bindings, PassStateFields.SourceColorFactor | PassStateFields.SourceAlphaFactor);
+                BlendFactor dst = Keyword<BlendFactor>(ref t, bindings, PassStateFields.DestinationColorFactor | PassStateFields.DestinationAlphaFactor);
                 state = new()
                 {
                     Set = PassStateFields.BlendEnabled | PassStateFields.SourceColorFactor | PassStateFields.SourceAlphaFactor
@@ -544,8 +552,8 @@ public static class ShaderParser
 
             case "BlendRGB":
                 t.Next();
-                BlendFactor srcRgb = ParserUtility.Keywords<BlendFactor>(ref t);
-                BlendFactor dstRgb = ParserUtility.Keywords<BlendFactor>(ref t);
+                BlendFactor srcRgb = Keyword<BlendFactor>(ref t, bindings, PassStateFields.SourceColorFactor);
+                BlendFactor dstRgb = Keyword<BlendFactor>(ref t, bindings, PassStateFields.DestinationColorFactor);
                 state = new()
                 {
                     Set = PassStateFields.BlendEnabled | PassStateFields.SourceColorFactor | PassStateFields.DestinationColorFactor,
@@ -555,8 +563,8 @@ public static class ShaderParser
 
             case "BlendAlpha":
                 t.Next();
-                BlendFactor srcA = ParserUtility.Keywords<BlendFactor>(ref t);
-                BlendFactor dstA = ParserUtility.Keywords<BlendFactor>(ref t);
+                BlendFactor srcA = Keyword<BlendFactor>(ref t, bindings, PassStateFields.SourceAlphaFactor);
+                BlendFactor dstA = Keyword<BlendFactor>(ref t, bindings, PassStateFields.DestinationAlphaFactor);
                 state = new()
                 {
                     Set = PassStateFields.BlendEnabled | PassStateFields.SourceAlphaFactor | PassStateFields.DestinationAlphaFactor,
@@ -566,7 +574,7 @@ public static class ShaderParser
 
             case "Stencil":
                 t.Next();
-                state = ParseStencil(ref t);
+                state = ParseStencil(ref t, bindings);
                 return true;
 
             default:
@@ -591,29 +599,68 @@ public static class ShaderParser
 
 
     /// <summary>
-    /// Parses pass state: unordered blend, depth, stencil, raster commands.
+    /// Parses pass state: unordered blend, depth, stencil, raster commands. Operands written as [Property] are left unset.
     /// </summary>
-    public static PassState ParsePassState(string source)
+    public static PassState ParsePassState(string source) => ParsePassState(source, out _);
+
+
+    /// <summary>
+    /// Parses pass state, with the operands written as [Property] as bindings in place of values.
+    /// </summary>
+    public static PassState ParsePassState(string source, out PassStateBinding[] bindings)
     {
         Tokenizer<ShaderToken> t = ShaderTokenizer.Create(source);
-        return ParsePassState(ref t);
+        return ParsePassState(ref t, out bindings);
     }
 
 
-    internal static PassState ParsePassState(ref Tokenizer<ShaderToken> t)
+    internal static PassState ParsePassState(ref Tokenizer<ShaderToken> t, out PassStateBinding[] bindings)
     {
         List<PassState> states = [];
+        List<PassStateBinding> bound = [];
 
         while (t.Peek().Kind == ShaderToken.Identifier)
         {
             string name = t.Slice(t.Peek()).ToString();
-            if (!TryParseRenderCommand(ref t, name, out PassState state))
+            if (!TryParseRenderCommand(ref t, name, bound, out PassState state))
                 break;
             states.Add(state);
         }
 
-        return FromSeveral(states);
+        PassState result = FromSeveral(states);
+        foreach (PassStateBinding binding in bound)
+            result.Set &= ~binding.Fields;
+        bindings = [.. bound];
+        return result;
     }
+
+
+    // An operand written as [Property] binds fields to the material's value of the property and reads as default
+    static bool Bind(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings, PassStateFields fields)
+    {
+        if (!t.TryConsume(ShaderToken.OpenBracket))
+            return false;
+        Token<ShaderToken> property = ParserUtility.Expect(ref t, ShaderToken.Identifier);
+        ParserUtility.Expect(ref t, ShaderToken.CloseBracket);
+        bindings.Add(new PassStateBinding(fields, t.Slice(property).ToString()));
+        return true;
+    }
+
+
+    static T Keyword<T>(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings, PassStateFields fields) where T : struct, Enum
+        => Bind(ref t, bindings, fields) ? default : ParserUtility.Keywords<T>(ref t);
+
+
+    static T Keyword<T>(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings, PassStateFields fields, Dictionary<string, T> values) where T : struct
+        => Bind(ref t, bindings, fields) ? default : ParserUtility.Keywords(ref t, values);
+
+
+    static int Integer(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings, PassStateFields fields)
+        => Bind(ref t, bindings, fields) ? 0 : ParserUtility.Integer(ref t);
+
+
+    static float Number(ref Tokenizer<ShaderToken> t, List<PassStateBinding> bindings, PassStateFields fields)
+        => Bind(ref t, bindings, fields) ? 0f : ParserUtility.Float(ref t);
 
 
     // ==================== ShaderProperty ====================
