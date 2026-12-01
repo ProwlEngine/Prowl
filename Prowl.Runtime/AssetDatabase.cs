@@ -185,10 +185,17 @@ public static class AssetDatabase
         Asset asset = CreateShell(type);
         string path = GetAssetPath(assetId) ?? string.Empty;
         asset.SetIdentity(assetId, path);
-        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : AssetNames.FromPath(path);
+        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : NameFromPath(path);
         asset.SetState(state);
         asset.Registered = true;
         return asset;
+    }
+
+    // The part after '#' for a sub asset, else the file name without its extension.
+    private static string NameFromPath(string path)
+    {
+        int hash = path.LastIndexOf('#');
+        return hash >= 0 ? path[(hash + 1)..] : System.IO.Path.GetFileNameWithoutExtension(path);
     }
 
     /// <summary>An empty object of an asset type, made with its parameterless constructor, which must touch nothing.</summary>

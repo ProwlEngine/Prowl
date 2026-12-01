@@ -812,10 +812,7 @@ public class GizmoBuilder
     {
         if (_feature != feature)
         {
-            _feature?.Remove(_building);
-            _feature?.Remove(_shown);
-            _feature?.Remove(_surfaceBuilding);
-            _feature?.Remove(_surfaceShown);
+            Release();
             _feature = feature;
             feature.Add(_building);
             feature.Add(_shown);
