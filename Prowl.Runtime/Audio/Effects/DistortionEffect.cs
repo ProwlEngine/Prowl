@@ -5,7 +5,6 @@ using System;
 using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;

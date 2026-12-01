@@ -12,7 +12,6 @@
 using System;
 using System.Runtime.CompilerServices;
 
-using Prowl.Runtime.Audio.Native;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
@@ -41,30 +40,8 @@ public class Reverb
     private const float FREEZE_MODE = 0.5f;
     private const int STEREO_SPREAD = 23;
 
-    private const int COMBTUNING_L1 = 1116;
-    private const int COMBTUNING_R1 = (1116 + STEREO_SPREAD);
-    private const int COMBTUNING_L2 = 1188;
-    private const int COMBTUNING_R2 = (1188 + STEREO_SPREAD);
-    private const int COMBTUNING_L3 = 1277;
-    private const int COMBTUNING_R3 = (1277 + STEREO_SPREAD);
-    private const int COMBTUNING_L4 = 1356;
-    private const int COMBTUNING_R4 = (1356 + STEREO_SPREAD);
-    private const int COMBTUNING_L5 = 1422;
-    private const int COMBTUNING_R5 = (1422 + STEREO_SPREAD);
-    private const int COMBTUNING_L6 = 1491;
-    private const int COMBTUNING_R6 = (1491 + STEREO_SPREAD);
-    private const int COMBTUNING_L7 = 1557;
-    private const int COMBTUNING_R7 = (1557 + STEREO_SPREAD);
-    private const int COMBTUNING_L8 = 1617;
-    private const int COMBTUNING_R8 = (1617 + STEREO_SPREAD);
-    private const int ALLPASSTUNING_L1 = 556;
-    private const int ALLPASSTUNING_R1 = (556 + STEREO_SPREAD);
-    private const int ALLPASSTUNING_L2 = 441;
-    private const int ALLPASSTUNING_R2 = (441 + STEREO_SPREAD);
-    private const int ALLPASSTUNING_L3 = 341;
-    private const int ALLPASSTUNING_R3 = (341 + STEREO_SPREAD);
-    private const int ALLPASSTUNING_L4 = 225;
-    private const int ALLPASSTUNING_R4 = (225 + STEREO_SPREAD);
+    private static readonly int[] s_combTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+    private static readonly int[] s_allPassTuning = [556, 441, 341, 225];
 
     private uint channels;
     private float gain;
@@ -88,10 +65,7 @@ public class Reverb
     /// </summary>
     public float RoomSize
     {
-        get
-        {
-            return (roomsize - OFFSET_ROOM) / SCALE_ROOM;
-        }
+        get => (roomsize - OFFSET_ROOM) / SCALE_ROOM;
         set
         {
             roomsize = (Maths.Clamp(value, 0.0f, 1.0f) * SCALE_ROOM) + OFFSET_ROOM;
@@ -102,10 +76,7 @@ public class Reverb
     /// <summary>How quickly high frequencies are absorbed, from 0 to 1.</summary>
     public float Damping
     {
-        get
-        {
-            return damp / SCALE_DAMP;
-        }
+        get => damp / SCALE_DAMP;
         set
         {
             damp = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DAMP;
@@ -116,10 +87,7 @@ public class Reverb
     /// <summary>Level of the reverberated signal, from 0 to 1.</summary>
     public float Wet
     {
-        get
-        {
-            return wet / SCALE_WET;
-        }
+        get => wet / SCALE_WET;
         set
         {
             wet = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_WET;
@@ -130,23 +98,14 @@ public class Reverb
     /// <summary>Level of the untouched signal, from 0 to 1.</summary>
     public float Dry
     {
-        get
-        {
-            return dry / SCALE_DRY;
-        }
-        set
-        {
-            dry = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DRY;
-        }
+        get => dry / SCALE_DRY;
+        set => dry = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DRY;
     }
 
     /// <summary>Stereo spread of the reverb tail, from 0 to 1.</summary>
     public float Width
     {
-        get
-        {
-            return width;
-        }
+        get => width;
         set
         {
             width = Maths.Clamp(value, 0.0f, 1.0f);
@@ -157,27 +116,14 @@ public class Reverb
     /// <summary>Widens or narrows the stereo image going in. 0 sums it to mono.</summary>
     public float InputWidth
     {
-        get
-        {
-            return input_width;
-        }
-        set
-        {
-            input_width = Maths.Max(0.0f, value);
-        }
+        get => input_width;
+        set => input_width = Maths.Max(0.0f, value);
     }
 
     /// <summary>1 holds the tail forever instead of letting it decay; 0 is normal operation.</summary>
     public float Mode
     {
-        get
-        {
-            if (mode >= FREEZE_MODE)
-            {
-                return 1.0f;
-            }
-            return 0.0f;
-        }
+        get => mode >= FREEZE_MODE ? 1.0f : 0.0f;
         set
         {
             mode = value;
@@ -243,32 +189,18 @@ public class Reverb
         allpassL = new AllPassFilter[NUM_ALLPASSES];
         allpassR = new AllPassFilter[NUM_ALLPASSES];
 
-        /* Tie the components to their buffers. */
-        combL[0].Initialize(COMBTUNING_L1 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L1));
-        combR[0].Initialize(COMBTUNING_R1 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R1));
-        combL[1].Initialize(COMBTUNING_L2 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L2));
-        combR[1].Initialize(COMBTUNING_R2 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R2));
-        combL[2].Initialize(COMBTUNING_L3 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L3));
-        combR[2].Initialize(COMBTUNING_R3 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R3));
-        combL[3].Initialize(COMBTUNING_L4 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L4));
-        combR[3].Initialize(COMBTUNING_R4 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R4));
-        combL[4].Initialize(COMBTUNING_L5 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L5));
-        combR[4].Initialize(COMBTUNING_R5 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R5));
-        combL[5].Initialize(COMBTUNING_L6 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L6));
-        combR[5].Initialize(COMBTUNING_R6 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R6));
-        combL[6].Initialize(COMBTUNING_L7 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L7));
-        combR[6].Initialize(COMBTUNING_R7 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R7));
-        combL[7].Initialize(COMBTUNING_L8 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_L8));
-        combR[7].Initialize(COMBTUNING_R8 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, COMBTUNING_R8));
-
-        allpassL[0].Initialize(ALLPASSTUNING_L1 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_L1));
-        allpassR[0].Initialize(ALLPASSTUNING_R1 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_R1));
-        allpassL[1].Initialize(ALLPASSTUNING_L2 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_L2));
-        allpassR[1].Initialize(ALLPASSTUNING_R2 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_R2));
-        allpassL[2].Initialize(ALLPASSTUNING_L3 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_L3));
-        allpassR[2].Initialize(ALLPASSTUNING_R3 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_R3));
-        allpassL[3].Initialize(ALLPASSTUNING_L4 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_L4));
-        allpassR[3].Initialize(ALLPASSTUNING_R4 * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, ALLPASSTUNING_R4));
+        for (int i = 0; i < NUM_COMBS; i++)
+        {
+            int tuning = s_combTuning[i];
+            combL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
+            combR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
+        }
+        for (int i = 0; i < NUM_ALLPASSES; i++)
+        {
+            int tuning = s_allPassTuning[i];
+            allpassL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
+            allpassR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
+        }
 
         /* Set default values. */
         for (int i = 0; i < NUM_ALLPASSES; i++)
@@ -466,16 +398,14 @@ public class Reverb
         }
     }
 
-    private static int GetScaledBufferSize(uint sampleRate, uint value)
+    private static int GetScaledBufferSize(uint sampleRate, int value) => (int)MathF.Max(1.0f, value * (sampleRate / 44100.0f));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Undenormalize(float sample)
     {
-        float result = (float)sampleRate;
-        result /= 44100.0f;
-        result = (float)value * result;
-        if (result < 1.0)
-        {
-            result = 1.0f;
-        }
-        return (int)result;
+        sample += 1.0f;
+        sample -= 1.0f;
+        return sample;
     }
 
     private struct AllPassFilter
@@ -512,22 +442,7 @@ public class Reverb
             return output;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static float Undenormalize(float sample)
-        {
-            sample += 1.0f;
-            sample -= 1.0f;
-            return sample;
-        }
-
-        public void Mute()
-        {
-            int i;
-            for (i = 0; i < bufsize; i++)
-            {
-                buffer[i] = 0.0f;
-            }
-        }
+        public void Mute() => Array.Clear(buffer, 0, bufsize);
     }
 
     private struct CombFilter
@@ -548,14 +463,7 @@ public class Reverb
             bufidx = 0;
         }
 
-        public void Mute()
-        {
-            int i;
-            for (i = 0; i < bufsize; i++)
-            {
-                buffer[i] = 0.0f;
-            }
-        }
+        public void Mute() => Array.Clear(buffer, 0, bufsize);
 
         public void SetDamp(float val)
         {
@@ -582,14 +490,6 @@ public class Reverb
             }
 
             return output;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static float Undenormalize(float sample)
-        {
-            sample += 1.0f;
-            sample -= 1.0f;
-            return sample;
         }
     }
 }

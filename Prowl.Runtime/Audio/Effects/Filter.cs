@@ -3,7 +3,6 @@
 
 using System;
 
-using Prowl.Runtime.Audio.Native;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
@@ -51,10 +50,7 @@ public sealed class Filter
     /// </summary>
     public FilterType Type
     {
-        get
-        {
-            return type;
-        }
+        get => type;
         set
         {
             if (type == value)
@@ -68,10 +64,7 @@ public sealed class Filter
     /// <summary>Cutoff or centre frequency, clamped to the range the coefficients stay stable over.</summary>
     public float Frequency
     {
-        get
-        {
-            return frequency;
-        }
+        get => frequency;
         set
         {
             frequency = ClampFrequency(value);
@@ -82,10 +75,7 @@ public sealed class Filter
     /// <summary>Resonance. Clamped away from zero, which the coefficients divide by.</summary>
     public float Q
     {
-        get
-        {
-            return q;
-        }
+        get => q;
         set
         {
             q = ClampQ(value);
@@ -97,10 +87,7 @@ public sealed class Filter
     /// Highshelf and Peak types use it.</summary>
     public float GainDB
     {
-        get
-        {
-            return gainDB;
-        }
+        get => gainDB;
         set
         {
             gainDB = value;
@@ -191,135 +178,94 @@ public sealed class Filter
     /// </remarks>
     private void Recalculate()
     {
+        float k = (float)Maths.Tan(Maths.PI * frequency / sampleRate);
         switch (type)
         {
-            case FilterType.Lowpass: CalculateLowpassCoefficients(this); break;
-            case FilterType.Highpass: CalculateHighpassCoefficients(this); break;
-            case FilterType.Bandpass: CalculateBandpassCoefficients(this); break;
-            case FilterType.Lowshelf: CalculateLowshelfCoefficients(this); break;
-            case FilterType.Highshelf: CalculateHighshelfCoefficients(this); break;
-            case FilterType.Peak: CalculatePeakCoefficients(this); break;
-            case FilterType.Notch: CalculateNotchCoefficients(this); break;
+            case FilterType.Lowshelf: CalculateLowshelf(k); return;
+            case FilterType.Highshelf: CalculateHighshelf(k); return;
+            case FilterType.Peak: CalculatePeak(k); return;
+        }
+
+        float norm = 1.0f / (1.0f + k / q + k * k);
+        b1 = 2.0f * (k * k - 1.0f) * norm;
+        b2 = (1.0f - k / q + k * k) * norm;
+        switch (type)
+        {
+            case FilterType.Lowpass: a0 = k * k * norm; a1 = 2.0f * a0; a2 = a0; break;
+            case FilterType.Highpass: a0 = norm; a1 = -2.0f * a0; a2 = a0; break;
+            case FilterType.Bandpass: a0 = k / q * norm; a1 = 0.0f; a2 = -a0; break;
+            case FilterType.Notch: a0 = (1.0f + k * k) * norm; a1 = b1; a2 = a0; break;
         }
     }
 
-    private static void CalculateLowpassCoefficients(Filter filter) 
-    {
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float norm = 1.0f / (1.0f + k / filter.q + k * k);
-        filter.a0 = k * k * norm;
-        filter.a1 = 2.0f * filter.a0;
-        filter.a2 = filter.a0;
-        filter.b1 = 2.0f * (k * k - 1.0f) * norm;
-        filter.b2 = (1.0f - k / filter.q + k * k) * norm;
-    }
-
-    private static void CalculateHighpassCoefficients(Filter filter) 
-    {
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float norm = 1.0f / (1.0f + k / filter.q + k * k);
-        filter.a0 = 1.0f * norm;
-        filter.a1 = -2.0f * filter.a0;
-        filter.a2 = filter.a0;
-        filter.b1 = 2.0f * (k * k - 1.0f) * norm;
-        filter.b2 = (1.0f - k / filter.q + k * k) * norm;
-    }
-
-    private static void CalculateBandpassCoefficients(Filter filter) 
-    {
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float norm = 1.0f / (1.0f + k / filter.q + k * k);
-        filter.a0 = k / filter.q * norm;
-        filter.a1 = 0.0f;
-        filter.a2 = -filter.a0;
-        filter.b1 = 2.0f * (k * k - 1.0f) * norm;
-        filter.b2 = (1.0f - k / filter.q + k * k) * norm;
-    }
-
-    private static void CalculateLowshelfCoefficients(Filter filter) 
+    private void CalculateLowshelf(float k)
     {
         const float sqrt2 = 1.4142135623730951f;
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float v = (float)Maths.Pow(10.0f, Maths.Abs(filter.gainDB) / 20.0f);
+        float v = (float)Maths.Pow(10.0f, Maths.Abs(gainDB) / 20.0f);
         float norm;
-        if (filter.gainDB >= 0.0f) {
+        if (gainDB >= 0.0f) {
             // boost
             norm = 1.0f / (1.0f + sqrt2 * k + k * k);
-            filter.a0 = (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
-            filter.a1 = 2.0f * (v * k * k - 1.0f) * norm;
-            filter.a2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
-            filter.b1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.b2 = (1.0f - sqrt2 * k + k * k) * norm;
+            a0 = (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            a1 = 2.0f * (v * k * k - 1.0f) * norm;
+            a2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            b1 = 2.0f * (k * k - 1.0f) * norm;
+            b2 = (1.0f - sqrt2 * k + k * k) * norm;
         } else {
             // cut
             norm = 1.0f / (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k);
-            filter.a0 = (1.0f + sqrt2 * k + k * k) * norm;
-            filter.a1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.a2 = (1.0f - sqrt2 * k + k * k) * norm;
-            filter.b1 = 2.0f * (v * k * k - 1.0f) * norm;
-            filter.b2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            a0 = (1.0f + sqrt2 * k + k * k) * norm;
+            a1 = 2.0f * (k * k - 1.0f) * norm;
+            a2 = (1.0f - sqrt2 * k + k * k) * norm;
+            b1 = 2.0f * (v * k * k - 1.0f) * norm;
+            b2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
         }
     }
 
-    private static void CalculateHighshelfCoefficients(Filter filter) 
+    private void CalculateHighshelf(float k)
     {
         const float sqrt2 = 1.4142135623730951f;
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float v = (float)Maths.Pow(10.0f, Maths.Abs(filter.gainDB) / 20.0f);
-        float norm = 0.0f;
-        if (filter.gainDB >= 0) {
+        float v = (float)Maths.Pow(10.0f, Maths.Abs(gainDB) / 20.0f);
+        float norm;
+        if (gainDB >= 0) {
             // boost
             norm = 1.0f / (1.0f + sqrt2 * k + k * k);
-            filter.a0 = (v + (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
-            filter.a1 = 2.0f * (k * k - v) * norm;
-            filter.a2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
-            filter.b1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.b2 = (1.0f - sqrt2 * k + k * k) * norm;
+            a0 = (v + (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            a1 = 2.0f * (k * k - v) * norm;
+            a2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            b1 = 2.0f * (k * k - 1.0f) * norm;
+            b2 = (1.0f - sqrt2 * k + k * k) * norm;
         } else {
             // cut
             norm = 1.0f / (v + (float)Maths.Sqrt(2.0f * v) * k + k * k);
-            filter.a0 = (1.0f + sqrt2 * k + k * k) * norm;
-            filter.a1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.a2 = (1.0f - sqrt2 * k + k * k) * norm;
-            filter.b1 = 2.0f * (k * k - v) * norm;
-            filter.b2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            a0 = (1.0f + sqrt2 * k + k * k) * norm;
+            a1 = 2.0f * (k * k - 1.0f) * norm;
+            a2 = (1.0f - sqrt2 * k + k * k) * norm;
+            b1 = 2.0f * (k * k - v) * norm;
+            b2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
         }
     }
 
-    private static void CalculatePeakCoefficients(Filter filter) 
+    private void CalculatePeak(float k)
     {
-        float v = (float)Maths.Pow(10, Maths.Abs(filter.gainDB) / 20.0f);
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float q = filter.q;
-        float norm = 0;
-
-        if (filter.gainDB >= 0.0f) {
-            //boost 
+        float v = (float)Maths.Pow(10, Maths.Abs(gainDB) / 20.0f);
+        float norm;
+        if (gainDB >= 0.0f) {
+            //boost
             norm = 1.0f / (1.0f + 1.0f / q * k + k * k);
-            filter.a0 = (1.0f + v / q * k + k * k) * norm;
-            filter.a1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.a2 = (1.0f - v / q * k + k * k) * norm;
-            filter.b1 = filter.a1;
-            filter.b2 = (1.0f - 1.0f / q * k + k * k) * norm;
-        }  else {
+            a0 = (1.0f + v / q * k + k * k) * norm;
+            a1 = 2.0f * (k * k - 1.0f) * norm;
+            a2 = (1.0f - v / q * k + k * k) * norm;
+            b1 = a1;
+            b2 = (1.0f - 1.0f / q * k + k * k) * norm;
+        } else {
             //cut
             norm = 1.0f / (1.0f + v / q * k + k * k);
-            filter.a0 = (1.0f + 1.0f / q * k + k * k) * norm;
-            filter.a1 = 2.0f * (k * k - 1.0f) * norm;
-            filter.a2 = (1.0f - 1.0f / q * k + k * k) * norm;
-            filter.b1 = filter.a1;
-            filter.b2 = (1.0f - v / q * k + k * k) * norm;
+            a0 = (1.0f + 1.0f / q * k + k * k) * norm;
+            a1 = 2.0f * (k * k - 1.0f) * norm;
+            a2 = (1.0f - 1.0f / q * k + k * k) * norm;
+            b1 = a1;
+            b2 = (1.0f - v / q * k + k * k) * norm;
         }
-    }
-
-    private static void CalculateNotchCoefficients(Filter filter) 
-    {
-        float k = (float)Maths.Tan(Maths.PI * filter.frequency / filter.sampleRate);
-        float norm = 1.0f / (1.0f + k / filter.q + k * k);
-        filter.a0 = (1.0f + k * k) * norm;
-        filter.a1 = 2.0f * (k * k - 1.0f) * norm;
-        filter.a2 = filter.a0;
-        filter.b1 = filter.a1;
-        filter.b2 = (1.0f - k / filter.q + k * k) * norm;
     }
 }

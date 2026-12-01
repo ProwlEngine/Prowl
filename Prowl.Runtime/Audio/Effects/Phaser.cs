@@ -47,9 +47,7 @@ public sealed class Phaser
     {
         sampleRate = 44100f;
         feedback = 0.7f;
-        lfoPhase = 0;
         depth = 1;
-        zm1 = 0;
         Minimum = 440f;
         Maximum = 1600f;
         Rate = 5f;
@@ -70,7 +68,7 @@ public sealed class Phaser
 
         // Update filter coeffs
         for (int i = 0; i < _allpassDelay.Length; i++)
-            _allpassDelay[i].Delay = d;
+            _allpassDelay[i].SetDelay(d);
 
         // Calculate output
         float result = _allpassDelay[0].Process(
@@ -175,7 +173,7 @@ public sealed class Phaser
     /// Throws if <paramref name="value"/> is NaN or infinite. Either would reach the allpass state and
     /// stay there, so the effect would be silence or noise until it was rebuilt.
     /// </summary>
-    private static float RequireFinite(float value, string name)
+    internal static float RequireFinite(float value, string name)
     {
         if (!float.IsFinite(value))
             throw new ArgumentOutOfRangeException(name, value, "The value must be a finite number.");
@@ -184,17 +182,7 @@ public sealed class Phaser
 
     private class AllPass
     {
-        private float _delay;
         private float _a1, _zm1;
-        private float _sampleRate;
-
-        public AllPass()
-        {
-            _a1 = 0;
-            _zm1 = 0;
-            _delay = 0;
-            _sampleRate = 44100f;
-        }
 
         public float Process(float x)
         {
@@ -203,20 +191,6 @@ public sealed class Phaser
             return result;
         }
 
-        public float SampleRate
-        {
-            get => _sampleRate;
-            set => _sampleRate = value;
-        }
-
-        public float Delay
-        {
-            get => _delay;
-            set
-            {
-                _delay = value;
-                _a1 = (1 - value) / (1 + value);
-            }
-        }
+        public void SetDelay(float delay) => _a1 = (1 - delay) / (1 + delay);
     }
 }

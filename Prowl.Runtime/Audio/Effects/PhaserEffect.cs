@@ -29,35 +29,35 @@ public sealed class PhaserEffect : AudioEffect
     public float Depth
     {
         get => _depth;
-        set { _depth = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Depth = value; }
+        set { _depth = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Depth = value; }
     }
 
     /// <summary>How much output is fed back into the input.</summary>
     public float Feedback
     {
         get => _feedback;
-        set { _feedback = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
+        set { _feedback = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
     }
 
     /// <summary>Lowest frequency the sweep reaches, in hertz.</summary>
     public float Minimum
     {
         get => _minimum;
-        set { _minimum = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
+        set { _minimum = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
     }
 
     /// <summary>Highest frequency the sweep reaches, in hertz.</summary>
     public float Maximum
     {
         get => _maximum;
-        set { _maximum = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
+        set { _maximum = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
     }
 
     /// <summary>Sweep speed in hertz.</summary>
     public float Rate
     {
         get => _rate;
-        set { _rate = RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Rate = value; }
+        set { _rate = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Rate = value; }
     }
 
     /// <inheritdoc/>
@@ -124,16 +124,5 @@ public sealed class PhaserEffect : AudioEffect
         phaser.Rate = _rate;
         // Last: its setter recomputes the sweep increment and the normalised sweep range.
         phaser.SampleRate = SampleRate > 0 ? SampleRate : AudioContext.SampleRate;
-    }
-
-    /// <summary>
-    /// Throws if <paramref name="value"/> is NaN or infinite. Either would reach the allpass state and
-    /// stay there, so the effect would be silence or noise until it was rebuilt.
-    /// </summary>
-    private static float RequireFinite(float value, string name)
-    {
-        if (!float.IsFinite(value))
-            throw new ArgumentOutOfRangeException(name, value, "The value must be a finite number.");
-        return value;
     }
 }
