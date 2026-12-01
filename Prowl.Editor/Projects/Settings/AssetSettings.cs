@@ -5,7 +5,8 @@ using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.Runtime;
-using Prowl.Runtime.MeshFeatures.Generation;
+using Prowl.Editor.Importers;
+using Prowl.Graphite.Rendering;
 
 namespace Prowl.Editor.Projects.Settings;
 
@@ -23,33 +24,33 @@ public class AssetSettings : ProjectSettingsBase
     public int MemoryBudgetMB = 0;
 
     /// <summary>Whether every imported mesh gets a signed distance field.</summary>
-    public bool GenerateMeshSDFs = false;
+    public bool GenerateMeshSDFs = true;
 
     /// <summary>Edge length of an SDF voxel in mesh units.</summary>
-    public float SDFVoxelSize = SDFGenerator.Options.Default.VoxelSize;
+    public float SDFVoxelSize = SdfOptions.Default.VoxelSize;
 
     /// <summary>Most SDF voxels along any axis of a mesh.</summary>
-    public int SDFMaxResolution = SDFGenerator.Options.Default.MaxResolution;
+    public int SDFMaxResolution = SdfOptions.Default.MaxResolution;
 
     public override void Apply()
     {
         AssetDatabase.GracePeriod = TimeSpan.FromSeconds(GracePeriodSeconds);
-        SDFFeatureSpec.Enabled = GenerateMeshSDFs;
-        SDFFeatureSpec.Options = SDFOptions;
+        MeshSDFImport.Enabled = GenerateMeshSDFs;
+        MeshSDFImport.Options = SDFOptions;
     }
 
-    private SDFGenerator.Options SDFOptions => new() { VoxelSize = SDFVoxelSize, MaxResolution = SDFMaxResolution };
+    private SdfOptions SDFOptions => new() { VoxelSize = SDFVoxelSize, MaxResolution = SDFMaxResolution };
 
-    private bool SDFChanged => GenerateMeshSDFs != SDFFeatureSpec.Enabled
-        || SDFVoxelSize != SDFFeatureSpec.Options.VoxelSize || SDFMaxResolution != SDFFeatureSpec.Options.MaxResolution;
+    private bool SDFChanged => GenerateMeshSDFs != MeshSDFImport.Enabled
+        || SDFVoxelSize != MeshSDFImport.Options.VoxelSize || SDFMaxResolution != MeshSDFImport.Options.MaxResolution;
 
     public override void ResetToDefaults()
     {
         GracePeriodSeconds = 10f;
         MemoryBudgetMB = 0;
-        GenerateMeshSDFs = false;
-        SDFVoxelSize = SDFGenerator.Options.Default.VoxelSize;
-        SDFMaxResolution = SDFGenerator.Options.Default.MaxResolution;
+        GenerateMeshSDFs = true;
+        SDFVoxelSize = SdfOptions.Default.VoxelSize;
+        SDFMaxResolution = SdfOptions.Default.MaxResolution;
     }
 
     public override void OnGUI(Paper paper, float width)
@@ -77,8 +78,8 @@ public class AssetSettings : ProjectSettingsBase
 
             EditorGUI.Row(paper, "assets_sdf_max", "Max Resolution", () =>
                 Origami.NumericField<int>(paper, "assets_sdf_max_v", SDFMaxResolution,
-                    v => SDFMaxResolution = Math.Clamp(v, SDFGenerator.MinResolution, 256))
-                    .Min(SDFGenerator.MinResolution).Max(256).Show());
+                    v => SDFMaxResolution = Math.Clamp(v, SdfOptions.MinResolution, 256))
+                    .Min(SdfOptions.MinResolution).Max(256).Show());
         }
 
         // Every mesh reimports when these change, so they only take effect on request
