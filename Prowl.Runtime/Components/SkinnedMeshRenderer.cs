@@ -128,8 +128,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     {
         int count = BlendShapeCount;
         if (index < 0 || index >= count) return;
-        EnsureWeightsArray(count);
-        _blendShapeWeights![index] = weight;
+        EnsureWeightsArray(count)[index] = weight;
     }
 
     /// <summary>Set a blend-shape weight by name.</summary>
@@ -139,13 +138,13 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         if (index >= 0) SetBlendShapeWeight(index, weight);
     }
 
-    private void EnsureWeightsArray(int count)
+    private float[] EnsureWeightsArray(int count)
     {
-        if (_blendShapeWeights != null && _blendShapeWeights.Length == count) return;
+        if (_blendShapeWeights != null && _blendShapeWeights.Length == count) return _blendShapeWeights;
         float[] resized = new float[count];
         if (_blendShapeWeights != null)
             Array.Copy(_blendShapeWeights, resized, Math.Min(_blendShapeWeights.Length, count));
-        _blendShapeWeights = resized;
+        return _blendShapeWeights = resized;
     }
 
     /// <summary>Get the resolved root bone Transform.</summary>
@@ -373,15 +372,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         }
 
         int shapeCount = mesh.BlendShapeCount;
-        if (shapeCount > 0)
-        {
-            EnsureWeightsArray(shapeCount);
-            world.SetBlendShapeWeights(handle, _blendShapeWeights);
-        }
-        else
-        {
-            world.SetBlendShapeWeights(handle, ReadOnlySpan<float>.Empty);
-        }
+        world.SetBlendShapeWeights(handle, shapeCount > 0 ? EnsureWeightsArray(shapeCount) : ReadOnlySpan<float>.Empty);
         return false;
     }
 
