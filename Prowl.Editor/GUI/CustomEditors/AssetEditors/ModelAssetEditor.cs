@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI;
+using Prowl.Editor.Importers;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -10,6 +11,8 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
+
+using SdfOptions = Prowl.Graphite.Rendering.SdfOptions;
 
 namespace Prowl.Editor.Inspector;
 
@@ -273,6 +276,45 @@ public class ModelAssetEditor : ImportSettingsEditor
 
         EditorGUI.SettingsToggle(paper, $"{id}_strict", "Fail On Validation Errors", Bool(settings, "strictValidation", false),
             v => settings["strictValidation"] = new EchoObject(v), separator: false);
+
+        DrawSDFSection(paper, id, settings);
+    }
+
+    private static void DrawSDFSection(Paper paper, string id, EchoObject settings)
+    {
+        EditorGUI.SectionHeader(paper, $"{id}_h_sdf", "Signed Distance Field");
+
+        settings.TryGet(MeshSDFImport.Key, out EchoObject? sdf);
+
+        // Older settings have no SDF block, so it is added on the first change
+        void Set(string key, EchoObject value)
+        {
+            if (!settings.TryGet(MeshSDFImport.Key, out EchoObject? block))
+            {
+                MeshSDFImport.PopulateDefaults(settings);
+                block = settings[MeshSDFImport.Key];
+            }
+            block[key] = value;
+        }
+
+        bool custom = Bool(sdf, MeshSDFImport.OverrideKey, false);
+        EditorGUI.SettingsToggle(paper, $"{id}_sdfOverride", "Override Project Settings", custom,
+            v => Set(MeshSDFImport.OverrideKey, new EchoObject(v)), separator: false);
+        if (!custom) return;
+
+        bool generate = Bool(sdf, MeshSDFImport.GenerateKey, true);
+        EditorGUI.SettingsToggle(paper, $"{id}_sdfGenerate", "Generate SDFs", generate,
+            v => Set(MeshSDFImport.GenerateKey, new EchoObject(v)), separator: false);
+        if (!generate) return;
+
+        EditorGUI.Row(paper, $"{id}_sdfVoxel", "Voxel Size", () =>
+            Origami.NumericField<float>(paper, $"{id}_sdfVoxel_v", Float(sdf, MeshSDFImport.VoxelSizeKey, MeshSDFImport.Options.VoxelSize),
+                v => Set(MeshSDFImport.VoxelSizeKey, new EchoObject(MathF.Max(0.001f, v)))).Min(0.001f).Show());
+
+        EditorGUI.Row(paper, $"{id}_sdfMax", "Max Resolution", () =>
+            Origami.NumericField<int>(paper, $"{id}_sdfMax_v", Int(sdf, MeshSDFImport.MaxResolutionKey, MeshSDFImport.Options.MaxResolution),
+                v => Set(MeshSDFImport.MaxResolutionKey, new EchoObject(Math.Clamp(v, SdfOptions.MinResolution, 256))))
+                .Min(SdfOptions.MinResolution).Max(256).Show());
     }
 
     // ---- rig ----------------------------------------------------------------------------------
