@@ -69,7 +69,7 @@ public sealed class WindZone : Component
         if (horizontal >= radius || height >= radius) return Float3.Zero;
 
         // Height falls off on its own, so a zone parked high overhead barely stirs the ground
-        float vertical = 1f - Smoothstep(0f, radius, height);
+        float vertical = 1f - Maths.Smoothstep(0f, radius, height);
         float r = horizontal / radius;
 
         Float2 outward = horizontal > 1e-4f
@@ -77,9 +77,9 @@ public sealed class WindZone : Component
             : Float2.Zero;
 
         // Calm eye, peaking where the column spreads, then a long decay to the rim
-        float outflow = Smoothstep(0f, 0.22f, r) * (1f - Smoothstep(0.35f, 1f, r));
+        float outflow = Maths.Smoothstep(0f, 0.22f, r) * (1f - Maths.Smoothstep(0.35f, 1f, r));
         // The column itself, which is what the middle gets instead of outflow
-        float downdraft = 1f - Smoothstep(0f, 0.5f, r);
+        float downdraft = 1f - Maths.Smoothstep(0f, 0.5f, r);
 
         // Gust fronts travelling outward. Time is a phase on a wave running out from the middle,
         // never a multiplier on anything that moves with the zone, so nudging the zone shifts the
@@ -100,12 +100,6 @@ public sealed class WindZone : Component
         Float2 flow = new(outward.X * cs - outward.Y * sn, outward.X * sn + outward.Y * cs);
 
         return new Float3(flow.X * speed * outflow, -speed * downdraft, flow.Y * speed * outflow);
-    }
-
-    private static float Smoothstep(float edge0, float edge1, float x)
-    {
-        float t = Maths.Clamp((x - edge0) / MathF.Max(edge1 - edge0, 1e-6f), 0f, 1f);
-        return t * t * (3f - 2f * t);
     }
 
     /// <summary>The zone in <paramref name="world"/> reaching <paramref name="worldPosition"/> from closest range, or null if there are none.</summary>
