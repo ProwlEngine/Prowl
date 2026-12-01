@@ -12,17 +12,11 @@ using MotionSkeleton = Prowl.Motion.Skeleton;
 namespace Prowl.Runtime;
 
 /// <summary>Plays clips with cross fades, for an animator with no graph.</summary>
-internal sealed class ProwlClipAnimator : SimpleAnimator
+internal sealed class ProwlClipAnimator(Animator owner, AnimatorBinding binding, MotionSkeleton skeleton, MotionAvatar? avatar)
+    : SimpleAnimator(skeleton, avatar)
 {
-    private readonly Animator _owner;
-    private readonly AnimatorBinding _binding;
-
-    public ProwlClipAnimator(Animator owner, AnimatorBinding binding, MotionSkeleton skeleton, MotionAvatar? avatar)
-        : base(skeleton, avatar)
-    {
-        _owner = owner;
-        _binding = binding;
-    }
+    private readonly Animator _owner = owner;
+    private readonly AnimatorBinding _binding = binding;
 
     protected override void ApplyBoneTransform(int boneIndex, in Transform3D localTransform) => _binding.ApplyBone(boneIndex, localTransform);
 

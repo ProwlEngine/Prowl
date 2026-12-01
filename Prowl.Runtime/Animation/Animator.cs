@@ -253,20 +253,7 @@ public class Animator : Component
         public int Version;
         public int SeenEdits = -1;
 
-        public bool OutOfDate
-        {
-            get
-            {
-                if (SeenEdits == AnimationGraph.Edits) return false;
-
-                if (Graph.DeepVersion == Version)
-                {
-                    SeenEdits = AnimationGraph.Edits;
-                    return false;
-                }
-                return Graph.SinceChanged >= SettleMilliseconds;
-            }
-        }
+        public bool OutOfDate => EditSettled(Graph, Version, ref SeenEdits);
     }
 
     private void Plug(string slot, PluggedGraph? plugged)
@@ -351,7 +338,7 @@ public class Animator : Component
     /// <summary>Advances the animation and pushes the pose onto the hierarchy.</summary>
     internal void Tick(float deltaTime)
     {
-        if (_animator != null && (GraphOutOfDate(out AnimationGraph? edited) || AvatarChanged()))
+        if (_animator != null && (GraphOutOfDate() || AvatarChanged()))
         {
             KeepParameters();
             Rebind();
@@ -486,19 +473,24 @@ public class Animator : Component
 
     private MotionClip? Resolve(AnimationClip clip) => clip.GetClip(_boundAvatar);
 
-    // An edit is picked up once it stops changing, since rebinding restarts every state machine.
-    private bool GraphOutOfDate(out AnimationGraph? asset)
+    private bool GraphOutOfDate()
     {
-        asset = Graph;
+        AnimationGraph? asset = Graph;
         if (ReferenceEquals(asset, null) || !ReferenceEquals(asset, _boundGraph)) return !ReferenceEquals(asset, _boundGraph);
-        if (_seenEdits == AnimationGraph.Edits) return false;
+        return EditSettled(asset, _boundVersion, ref _seenEdits);
+    }
 
-        if (asset!.DeepVersion == _boundVersion)
+    // An edit is picked up once it stops changing, since rebinding restarts every state machine.
+    private static bool EditSettled(AnimationGraph graph, int version, ref int seenEdits)
+    {
+        if (seenEdits == AnimationGraph.Edits) return false;
+
+        if (graph.DeepVersion == version)
         {
-            _seenEdits = AnimationGraph.Edits;
+            seenEdits = AnimationGraph.Edits;
             return false;
         }
-        return asset.SinceChanged >= SettleMilliseconds;
+        return graph.SinceChanged >= SettleMilliseconds;
     }
 
     private bool AvatarChanged()

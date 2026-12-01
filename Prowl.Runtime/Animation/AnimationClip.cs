@@ -170,12 +170,7 @@ public sealed class AnimationClip : Asset, ISerializable
         return asset;
     }
 
-    protected override void OnUnload()
-    {
-        _skeletal = null;
-        _humanoid = null;
-        _bound = null;
-    }
+    protected override void OnUnload() => EventsChanged();
 
     protected internal override long EstimateBytes() => (_payload?.Length ?? 0) * 3L;
 
@@ -207,9 +202,7 @@ public sealed class AnimationClip : Asset, ISerializable
 
         byte[]? payload = value.Get("Clip")?.ByteArrayValue;
         _payload = payload is { Length: > 0 } ? payload : null;
-        _skeletal = null;
-        _humanoid = null;
-        _bound = null;
+        EventsChanged();
         _decodeFailed = false;
     }
 }

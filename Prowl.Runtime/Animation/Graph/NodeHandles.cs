@@ -10,21 +10,16 @@ using Prowl.Vector;
 namespace Prowl.Runtime;
 
 /// <summary>An input pin, declared once and used both to describe a node type and to read what is wired to it.</summary>
-public sealed class InputPin
+public sealed class InputPin(string name, NodePinKind kind = NodePinKind.Pose, bool optional = true, bool variadic = false)
 {
-    public InputPin(string name, NodePinKind kind = NodePinKind.Pose, bool optional = true, bool variadic = false)
-    {
-        Name = name; Kind = kind; Optional = optional; Variadic = variadic;
-    }
-
-    public string Name { get; }
-    public NodePinKind Kind { get; }
+    public string Name { get; } = name;
+    public NodePinKind Kind { get; } = kind;
 
     /// <summary>True when the node works without this pin wired. A required pin compiles to a neutral constant.</summary>
-    public bool Optional { get; }
+    public bool Optional { get; } = optional;
 
     /// <summary>Part of the repeating group of pins at the end of the node.</summary>
-    public bool Variadic { get; }
+    public bool Variadic { get; } = variadic;
 
     /// <summary>Where the pin sits on its node, set when the node type is defined.</summary>
     public int Index { get; internal set; } = -1;
@@ -34,19 +29,13 @@ public sealed class InputPin
 }
 
 /// <summary>A setting on a node type: the key it is saved under, the label shown for it, and what it starts as.</summary>
-public abstract class NodeSetting
+public abstract class NodeSetting(string key, string? label)
 {
-    protected NodeSetting(string key, string? label)
-    {
-        Key = key;
-        Label = label ?? key;
-    }
-
     /// <summary>What the value is saved under. Never changes once graphs use it.</summary>
-    public string Key { get; }
+    public string Key { get; } = key;
 
     /// <summary>What the editor shows, which may change freely.</summary>
-    public string Label { get; }
+    public string Label { get; } = label ?? key;
 
     public abstract NodeValueKind Kind { get; }
 
@@ -63,10 +52,8 @@ public abstract class NodeSetting
 }
 
 /// <summary>A setting read as one kind of value.</summary>
-public abstract class NodeSetting<T> : NodeSetting
+public abstract class NodeSetting<T>(string key, string? label) : NodeSetting(key, label)
 {
-    protected NodeSetting(string key, string? label) : base(key, label) { }
-
     public abstract T Read(GraphNodeRecord record);
 }
 
@@ -153,16 +140,10 @@ public sealed class AssetSetting(string key, NodeValueKind kind, string? label =
 }
 
 /// <summary>A number read from a pin when something is wired to it, and from a setting on the node when not.</summary>
-public sealed class WiredNumber : NodeSetting
+public sealed class WiredNumber(string pin, float value, string fallbackKey = "Default", string? fallbackLabel = null) : NodeSetting(fallbackKey, fallbackLabel)
 {
-    public WiredNumber(string pin, float value, string fallbackKey = "Default", string? fallbackLabel = null) : base(fallbackKey, fallbackLabel)
-    {
-        Pin = new InputPin(pin, NodePinKind.Number);
-        Fallback = new NumberSetting(fallbackKey, value, label: fallbackLabel);
-    }
-
-    public InputPin Pin { get; }
-    public NumberSetting Fallback { get; }
+    public InputPin Pin { get; } = new InputPin(pin, NodePinKind.Number);
+    public NumberSetting Fallback { get; } = new NumberSetting(fallbackKey, value, label: fallbackLabel);
     public override NodeValueKind Kind => NodeValueKind.Number;
 }
 
