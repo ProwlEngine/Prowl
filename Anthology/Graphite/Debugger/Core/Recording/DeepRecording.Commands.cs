@@ -258,6 +258,12 @@ public sealed partial class DeepRecording
             pass.Commands.Add(new BlitTextureCommand(owner.Trace(source), owner.Trace(destinationAfter), regions.ToArray().ToEquatableArray()));
         }
 
+        public void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region)
+        {
+            pass.Written.Add(destinationAfter.Resource);
+            pass.Commands.Add(new CopyBufferToTextureCommand(owner.Trace(source), sourceOffset, owner.Trace(destinationAfter), region));
+        }
+
         public void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset)
         {
             pass.Written.Add(destinationAfter.Resource);

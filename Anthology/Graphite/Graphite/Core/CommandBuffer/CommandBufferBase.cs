@@ -333,6 +333,25 @@ public abstract class CommandBufferBase : GraphicsResource
         uint destinationOffset,
         in TextureRegion region);
 
+    /// <summary>Copies tightly packed rows from a buffer into a texture region.</summary>
+    public void CopyBufferToTexture(DeviceBuffer source, uint sourceOffset, Texture destination, in TextureRegion region)
+    {
+        ValidationHelpers.RequireNotNull(Device, source, nameof(source), nameof(CopyBufferToTexture));
+        ValidationHelpers.RequireNotNull(Device, destination, nameof(destination), nameof(CopyBufferToTexture));
+        BoundsChecks.CopyBufferToTexture(source, sourceOffset, destination, region);
+        TrackBuffer(source);
+        TrackTexture(destination);
+        destination.MarkContentChanged();
+        CopyBufferToTextureCore(source, sourceOffset, destination, region);
+        PassSink?.CopyBufferToTexture(source.CurrentVersion, sourceOffset, destination.CurrentVersion, in region);
+    }
+
+    private protected abstract void CopyBufferToTextureCore(
+        DeviceBuffer source,
+        uint sourceOffset,
+        Texture destination,
+        in TextureRegion region);
+
     /// <summary>Generates lower mip levels from the largest mip. Needs a texture with MipLevels above 1.</summary>
     /// <param name="texture">Texture to mipmap.</param>
     public void GenerateMipmaps(Texture texture)

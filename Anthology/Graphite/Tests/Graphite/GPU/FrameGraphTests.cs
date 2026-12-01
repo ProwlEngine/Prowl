@@ -113,6 +113,9 @@ internal sealed class SinkRecorder : ICommandStreamProfiler, IPassCommandSink
     public void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset)
         => Log.Add("CopyTextureToBuffer");
 
+    public void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region)
+        => Log.Add("CopyBufferToTexture");
+
     public void ResolveTexture(in ResourceVersion source, in ResourceVersion destinationAfter) => Log.Add("ResolveTexture");
     public void GenerateMips(in ResourceVersion textureAfter) => Log.Add("GenerateMips");
     public void PushMarker(string name, object? meta) => Log.Add(meta == null ? "PushMarker:" + name : "PushMarker:" + name + ":" + meta);

@@ -92,6 +92,8 @@ public interface IPassCommandSink
 
     void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset);
 
+    void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region);
+
     void ResolveTexture(in ResourceVersion source, in ResourceVersion destinationAfter);
 
     void GenerateMips(in ResourceVersion textureAfter);

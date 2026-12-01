@@ -219,6 +219,9 @@ internal sealed unsafe class ReplayPass(string name, ReplayScope scope, DeepPass
             case BlitTextureCommand blit:
                 cmd.BlitTexture(scope.Texture(blit.Source.Resource), scope.Texture(blit.DestinationAfter.Resource), blit.Regions.AsSpan());
                 break;
+            case CopyBufferToTextureCommand upload:
+                cmd.CopyBufferToTexture(scope.Buffer(upload.Source.Resource), upload.SourceOffset, scope.Texture(upload.DestinationAfter.Resource), upload.Region);
+                break;
             case CopyTextureToBufferCommand copy:
                 cmd.CopyTextureToBuffer(scope.Texture(copy.Source.Resource), scope.Buffer(copy.DestinationAfter.Resource), copy.DestinationOffset, copy.Region);
                 break;
@@ -369,6 +372,6 @@ public static class ReplayEvents
             or DispatchCommand or DispatchIndirectCommand
             or ClearColorTargetCommand or ClearDepthStencilCommand
             or UpdateBufferCommand or UpdateTextureCommand
-            or CopyBufferCommand or CopyTextureCommand or BlitTextureCommand or CopyTextureToBufferCommand
+            or CopyBufferCommand or CopyTextureCommand or BlitTextureCommand or CopyTextureToBufferCommand or CopyBufferToTextureCommand
             or ResolveTextureCommand or GenerateMipsCommand;
 }

@@ -158,6 +158,11 @@ internal sealed class TimedPassCommandSink(IPassCommandSink sink, CommandBufferB
         using (Time()) sink.BlitTexture(in source, in destinationAfter, regions);
     }
 
+    public void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region)
+    {
+        using (Time()) sink.CopyBufferToTexture(in source, sourceOffset, in destinationAfter, in region);
+    }
+
     public void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset)
     {
         using (Time()) sink.CopyTextureToBuffer(in source, in region, in destinationAfter, destinationOffset);

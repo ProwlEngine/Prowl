@@ -48,6 +48,8 @@ internal sealed class PayloadSink : ICommandStreamProfiler, IPassCommandSink
     public void CopyTexture(in ResourceVersion source, in TextureRegion sourceRegion, in ResourceVersion destinationAfter, in TextureRegion destinationRegion, uint layerCount) { }
     public void BlitTexture(in ResourceVersion source, in ResourceVersion destinationAfter, ReadOnlySpan<TextureBlit> regions) { }
     public void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset) { }
+
+    public void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region) { }
     public void ResolveTexture(in ResourceVersion source, in ResourceVersion destinationAfter) { }
     public void GenerateMips(in ResourceVersion textureAfter) { }
     public void PopMarker() { }

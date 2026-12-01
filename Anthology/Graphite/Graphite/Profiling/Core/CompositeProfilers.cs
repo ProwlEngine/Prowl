@@ -269,6 +269,12 @@ internal sealed class CompositePassCommandSink(IPassCommandSink[] sinks) : IPass
             sink.BlitTexture(in source, in destinationAfter, regions);
     }
 
+    public void CopyBufferToTexture(in ResourceVersion source, uint sourceOffset, in ResourceVersion destinationAfter, in TextureRegion region)
+    {
+        foreach (IPassCommandSink sink in sinks)
+            sink.CopyBufferToTexture(in source, sourceOffset, in destinationAfter, in region);
+    }
+
     public void CopyTextureToBuffer(in ResourceVersion source, in TextureRegion region, in ResourceVersion destinationAfter, uint destinationOffset)
     {
         foreach (IPassCommandSink sink in sinks)
