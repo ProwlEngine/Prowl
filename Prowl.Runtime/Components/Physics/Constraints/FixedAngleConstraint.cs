@@ -49,15 +49,7 @@ public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {

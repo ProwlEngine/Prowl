@@ -145,14 +145,7 @@ public class PrismaticJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Prismati
     /// <summary>
     /// Gets the current distance along the slider axis.
     /// </summary>
-    public float CurrentDistance
-    {
-        get
-        {
-            if (!IsLive(joint?.Slider)) return 0.0f;
-            return joint.Slider.Distance;
-        }
-    }
+    public float CurrentDistance => IsLive(joint?.Slider) ? joint.Slider.Distance : 0.0f;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -189,10 +182,7 @@ public class PrismaticJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Prismati
 
         if (pinned) Debug.DrawAxes(pivot, BodyFrame.Rotation, scale * 0.5f, LinkColor);
 
-        if (hasMotor)
-        {
-            float sign = motorTargetVelocity < 0.0f ? -1.0f : 1.0f;
-            Debug.DrawArrow(pivot, Float3.Normalize(rail) * (sign * scale * 1.6f), motorMaxForce > 0.0f ? MotorColor : InactiveColor);
-        }
+        float sign = motorTargetVelocity < 0.0f ? -1.0f : 1.0f;
+        if (hasMotor) Debug.DrawArrow(pivot, Float3.Normalize(rail) * (sign * scale * 1.6f), DriveColor(motorMaxForce));
     }
 }

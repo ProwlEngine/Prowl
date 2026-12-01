@@ -154,23 +154,13 @@ public class PointOnLineConstraint : PhysicsConstraint<PointOnLine>
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis = LocalDirToWorld(lineAxis, Body1.Transform);
         JVector worldAnchor1 = LocalToWorld(anchor1, Body1.Transform);
-        JVector worldAnchor2 = connectedBody.IsValid()
-            ? LocalToWorld(anchor2, connectedBody.Transform)
-            : anchor2.ToJitter();
+        JVector worldAnchor2 = ConnectedPointToWorld(anchor2);
 
         constraint = world.CreateConstraint<PointOnLine>(body1, body2);
 

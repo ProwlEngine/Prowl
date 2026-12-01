@@ -107,14 +107,7 @@ public class TwistAngleConstraint : PhysicsConstraint<TwistAngle>
     /// <summary>
     /// Gets the current twist angle in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
@@ -124,9 +117,7 @@ public class TwistAngleConstraint : PhysicsConstraint<TwistAngle>
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
         constraint = world.CreateConstraint<TwistAngle>(body1, body2);
 
@@ -139,11 +130,7 @@ public class TwistAngleConstraint : PhysicsConstraint<TwistAngle>
 
     private void UpdateLimits()
     {
-        if (IsLive(constraint))
-        {
-            var limit = AngularLimit.FromDegree(minAngle, maxAngle);
-            constraint.Limit = limit;
-        }
+        if (IsLive(constraint)) constraint.Limit = AngularLimit.FromDegree(minAngle, maxAngle);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

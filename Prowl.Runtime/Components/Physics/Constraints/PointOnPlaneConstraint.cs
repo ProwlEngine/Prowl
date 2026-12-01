@@ -128,9 +128,7 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     {
         JVector worldNormal = LocalDirToWorld(planeNormal, Body1.Transform);
         JVector worldAnchor1 = LocalToWorld(anchor1, Body1.Transform);
-        JVector worldAnchor2 = connectedBody.IsValid()
-            ? LocalToWorld(anchor2, connectedBody.Transform)
-            : anchor2.ToJitter();
+        JVector worldAnchor2 = ConnectedPointToWorld(anchor2);
 
         constraint = world.CreateConstraint<PointOnPlane>(body1, body2);
 

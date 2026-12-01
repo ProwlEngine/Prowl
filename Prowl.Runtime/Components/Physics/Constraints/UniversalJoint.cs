@@ -115,22 +115,13 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// <summary>
     /// Gets the current twist angle in degrees.
     /// </summary>
-    public float CurrentAngleDegrees
-    {
-        get
-        {
-            if (!IsLive(joint?.TwistAngle)) return 0.0f;
-            return (float)joint.TwistAngle.Angle * (180.0f / Maths.PI);
-        }
-    }
+    public float CurrentAngleDegrees => IsLive(joint?.TwistAngle) ? (float)joint.TwistAngle.Angle * (180.0f / Maths.PI) : 0.0f;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
         joint = new Jitter2.Dynamics.Constraints.UniversalJoint(
             world, body1, body2, worldAnchor, worldAxis1, worldAxis2, hasMotor ? JointDrive.Motor : JointDrive.None);
@@ -165,7 +156,6 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
         if (!hasMotor) return;
 
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
-        float sweep = (motorTargetVelocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(motorTargetVelocity) * 0.3f, Maths.PI * 1.4f);
-        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, sweep, motorMaxForce > 0.0f ? MotorColor : InactiveColor);
+        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, DriveSweep(motorTargetVelocity), DriveColor(motorMaxForce));
     }
 }

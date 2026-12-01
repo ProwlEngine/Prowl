@@ -119,27 +119,12 @@ public class HingeAngleConstraint : PhysicsConstraint<HingeAngle>
     /// <summary>
     /// Gets the current hinge angle in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -160,11 +145,7 @@ public class HingeAngleConstraint : PhysicsConstraint<HingeAngle>
 
     private void UpdateLimits()
     {
-        if (IsLive(constraint))
-        {
-            var limit = AngularLimit.FromDegree(minAngle, maxAngle);
-            constraint.Limit = limit;
-        }
+        if (IsLive(constraint)) constraint.Limit = AngularLimit.FromDegree(minAngle, maxAngle);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

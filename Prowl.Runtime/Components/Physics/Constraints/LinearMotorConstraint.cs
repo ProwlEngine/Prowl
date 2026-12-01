@@ -92,9 +92,7 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
         constraint = world.CreateConstraint<LinearMotor>(body1, body2);
         constraint.Initialize(worldAxis1, worldAxis2);
@@ -121,7 +119,6 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
         Debug.DrawAxisLine(pivot, b, scale * 1.0f, ConnectedColor);
 
         float sign = targetVelocity < 0.0f ? -1.0f : 1.0f;
-        Color color = maximumForce > 0.0f ? MotorColor : InactiveColor;
-        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), color);
+        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), DriveColor(maximumForce));
     }
 }

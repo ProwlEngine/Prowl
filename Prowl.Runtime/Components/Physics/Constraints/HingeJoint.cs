@@ -128,14 +128,7 @@ public class HingeJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.HingeJoint>
     /// <summary>
     /// Gets the current angle of the hinge in degrees.
     /// </summary>
-    public float CurrentAngleDegrees
-    {
-        get
-        {
-            if (!IsLive(joint?.HingeAngle)) return 0.0f;
-            return (float)joint.HingeAngle.Angle * (180.0f / Maths.PI);
-        }
-    }
+    public float CurrentAngleDegrees => IsLive(joint?.HingeAngle) ? (float)joint.HingeAngle.Angle * (180.0f / Maths.PI) : 0.0f;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -158,11 +151,7 @@ public class HingeJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.HingeJoint>
 
     private void UpdateAngleLimits()
     {
-        if (IsLive(joint?.HingeAngle))
-        {
-            var angleLimit = AngularLimit.FromDegree(minAngleDegrees, maxAngleDegrees);
-            joint.HingeAngle.Limit = angleLimit;
-        }
+        if (IsLive(joint?.HingeAngle)) joint.HingeAngle.Limit = AngularLimit.FromDegree(minAngleDegrees, maxAngleDegrees);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
@@ -183,7 +172,6 @@ public class HingeJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.HingeJoint>
 
         if (!hasMotor) return;
 
-        float sweep = (motorTargetVelocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(motorTargetVelocity) * 0.3f, Maths.PI * 1.4f);
-        Debug.DrawSpinArrow(pivot, hinge, zero, scale * 0.6f, sweep, motorMaxForce > 0.0f ? MotorColor : InactiveColor);
+        Debug.DrawSpinArrow(pivot, hinge, zero, scale * 0.6f, DriveSweep(motorTargetVelocity), DriveColor(motorMaxForce));
     }
 }

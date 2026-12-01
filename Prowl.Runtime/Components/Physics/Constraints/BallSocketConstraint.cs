@@ -64,15 +64,7 @@ public class BallSocketConstraint : PhysicsConstraint<BallSocket>
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -86,11 +78,7 @@ public class BallSocketConstraint : PhysicsConstraint<BallSocket>
 
     private void UpdateAnchor()
     {
-        if (IsLive(constraint))
-        {
-            Jitter2.LinearMath.JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
-            constraint.Anchor1 = worldAnchor;
-        }
+        if (IsLive(constraint)) constraint.Anchor1 = LocalToWorld(anchor, Body1.Transform);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));

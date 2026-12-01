@@ -133,9 +133,7 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAnchor1 = LocalToWorld(anchor, Body1.Transform);
-        JVector worldAnchor2 = connectedBody.IsValid()
-            ? LocalToWorld(connectedAnchor, connectedBody.Transform)
-            : connectedAnchor.ToJitter();
+        JVector worldAnchor2 = ConnectedPointToWorld(connectedAnchor);
 
         constraint = world.CreateConstraint<DistanceLimit>(body1, body2);
 
@@ -151,16 +149,9 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
 
     private void UpdateAnchors()
     {
-        if (IsLive(constraint))
-        {
-            JVector worldAnchor1 = LocalToWorld(anchor, Body1.Transform);
-            JVector worldAnchor2 = connectedBody.IsValid()
-                ? LocalToWorld(connectedAnchor, connectedBody.Transform)
-                : connectedAnchor.ToJitter();
-
-            constraint.Anchor1 = worldAnchor1;
-            constraint.Anchor2 = worldAnchor2;
-        }
+        if (!IsLive(constraint)) return;
+        constraint.Anchor1 = LocalToWorld(anchor, Body1.Transform);
+        constraint.Anchor2 = ConnectedPointToWorld(connectedAnchor);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));

@@ -109,14 +109,7 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// <summary>
     /// Gets the current angle between the axes in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.

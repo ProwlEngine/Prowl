@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Jitter2;
 using Jitter2.Dynamics;
 using Jitter2.Dynamics.Constraints;
+using Jitter2.LinearMath;
 
 using Prowl.Echo;
 using Prowl.Vector;
@@ -317,6 +318,13 @@ public abstract class PhysicsConstraint : Component
         Debug.DrawDashedLine(worldAnchor, worldConnectedAnchor, LinkColor);
     }
 
+    // Enough sweep to read as a direction even at rest, growing with speed but capped so a fast motor
+    // does not wrap into an unreadable spiral.
+    protected static float DriveSweep(float velocity)
+        => (velocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(velocity) * 0.3f, Maths.PI * 1.4f);
+
+    protected static Color DriveColor(float force) => force > 0.0f ? MotorColor : InactiveColor;
+
     #endregion
 
     /// <summary>
@@ -340,6 +348,14 @@ public abstract class PhysicsConstraint : Component
             return (rotation * localDir).ToJitter();
         return transform.TransformDirection(localDir).ToJitter();
     }
+
+    /// <summary>A point on the connected body in world space, or the point itself when anchored to the world.</summary>
+    protected JVector ConnectedPointToWorld(Float3 localPos)
+        => connectedBody.IsValid() ? LocalToWorld(localPos, connectedBody.Transform) : localPos.ToJitter();
+
+    /// <summary>A direction on the connected body in world space, or the direction itself when anchored to the world.</summary>
+    protected JVector ConnectedDirToWorld(Float3 localDir)
+        => connectedBody.IsValid() ? LocalDirToWorld(localDir, connectedBody.Transform) : localDir.ToJitter();
 
     private static bool TryGetJointPose(Transform transform, out Float3 position, out Quaternion rotation)
     {
