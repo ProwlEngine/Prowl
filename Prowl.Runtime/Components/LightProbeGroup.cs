@@ -59,10 +59,7 @@ public class LightProbeGroup : Component
                     float fx = countX == 1 ? 0.5f : x / (float)(countX - 1);
                     float fy = countY == 1 ? 0.5f : y / (float)(countY - 1);
                     float fz = countZ == 1 ? 0.5f : z / (float)(countZ - 1);
-                    ProbePositions.Add(new Float3(
-                        min.X + (max.X - min.X) * fx,
-                        min.Y + (max.Y - min.Y) * fy,
-                        min.Z + (max.Z - min.Z) * fz));
+                    ProbePositions.Add(min + (max - min) * new Float3(fx, fy, fz));
                 }
     }
 }

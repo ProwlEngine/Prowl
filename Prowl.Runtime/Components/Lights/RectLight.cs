@@ -35,8 +35,6 @@ public sealed class RectLight : AreaLight
 
     public override float SurfaceArea => Maths.Max(Width, 0f) * Maths.Max(Height, 0f);
 
-    protected override float ProjectedArea => SurfaceArea;
-
     protected override void ApplyShape(LightPreset preset)
     {
         if (preset.Width is float presetWidth) width = presetWidth;
