@@ -66,14 +66,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     public FontAsset? Font { get => _font; set => SetField(ref _font, value); }
 
     /// <summary>The assigned font, or the engine's embedded default font when none is set.</summary>
-    public FontAsset? ResolvedFont
-    {
-        get
-        {
-            FontAsset? res = _font;
-            return res.IsValid() ? res : FontAsset.LoadDefault();
-        }
-    }
+    public FontAsset? ResolvedFont => _font.IsValid() ? _font : FontAsset.LoadDefault();
 
     [SerializeField] private string _text = string.Empty;
     public string Text { get => _text; set => SetField(ref _text, value ?? string.Empty); }
@@ -126,15 +119,9 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     // Shared world-space text material (Default/DefaultTextMesh - SDF, tagged Transparent so the scene
     // pipeline draws it). Lazy-allocated and reused across every TextMeshComponent that doesn't override it.
     private static Material? s_sharedMaterial;
-    private static Material SharedMaterial
-    {
-        get
-        {
-            if (s_sharedMaterial.IsNotValid())
-                s_sharedMaterial = new Material(Shader.LoadDefault(DefaultShader.DefaultTextMesh));
-            return s_sharedMaterial;
-        }
-    }
+    private static Material SharedMaterial => s_sharedMaterial.IsValid()
+        ? s_sharedMaterial
+        : s_sharedMaterial = new Material(Shader.LoadDefault(DefaultShader.DefaultTextMesh));
 
     private Material ResolveMaterial()
     {
