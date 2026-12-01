@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Prowl.Clay;
 using Prowl.Clay.Importer;
@@ -66,21 +67,15 @@ internal static class ClayBackedImporter
         // Tangents come from Clay too. Its step runs before JoinIdenticalVertices, which is the
         // order tangent generation wants, and it keeps tangents the source authored rather than
         // overwriting them the way the old mesh-layer pass did.
-        if (s.CalculateTangentSpace) flags |= PostProcessFlags.CalcTangentSpace;
-        else flags &= ~PostProcessFlags.CalcTangentSpace;
+        flags = Toggle(flags, PostProcessFlags.CalcTangentSpace, s.CalculateTangentSpace);
 
         // Clay hands glTF and FBX UVs over with V=0 at the top of the texture, and OBJ with V=0 at
         // the bottom, which is what Prowl's shaders expect post-import because Texture2D uploads
         // bottom-up. So the flip is a property of the source format, not a preference: glTF and FBX
         // always need it and OBJ never does.
-        if (fileExt is ".gltf" or ".glb" or ".vrm" or ".fbx") flags |= PostProcessFlags.FlipUVs;
-        else flags &= ~PostProcessFlags.FlipUVs;
-
-        if (s.OptimizeMeshes) flags |= PostProcessFlags.OptimizeMeshes;
-        else flags &= ~PostProcessFlags.OptimizeMeshes;
-
-        if (s.OptimizeHierarchy) flags |= PostProcessFlags.OptimizeGraph;
-        else flags &= ~PostProcessFlags.OptimizeGraph;
+        flags = Toggle(flags, PostProcessFlags.FlipUVs, fileExt is ".gltf" or ".glb" or ".vrm" or ".fbx");
+        flags = Toggle(flags, PostProcessFlags.OptimizeMeshes, s.OptimizeMeshes);
+        flags = Toggle(flags, PostProcessFlags.OptimizeGraph, s.OptimizeHierarchy);
 
         // No mesh splitting: a mesh that outgrows a 16-bit index buffer gets a 32-bit one, which
         // the bake already picks per mesh from its vertex count. Cutting a model into pieces to fit
@@ -199,6 +194,18 @@ internal static class ClayBackedImporter
             PMesh mesh = meshes[n.MeshIndex];
             List<PMaterial> matRefs = BuildMatRefs(meshSubmeshMaterials[n.MeshIndex], materialRefs);
 
+            if (n.SkinIndex < 0 && !mesh.HasBlendShapes)
+            {
+                MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                mr.Mesh = mesh;
+                mr.Materials = matRefs;
+                continue;
+            }
+
+            // A morph-only mesh (no skin) still gets a SkinnedMeshRenderer, which owns the blend-shape
+            // weights. No bones to wire skinning stays disabled in-shader.
+            Transform[]? boneTransforms = null;
+            Transform? rootBoneTransform = null;
             if (n.SkinIndex >= 0)
             {
                 if (meshSkin[n.MeshIndex] == UnclaimedMesh)
@@ -216,38 +223,23 @@ internal static class ClayBackedImporter
                 // Mirror Clay.Skin -> Prowl Mesh.BindPoses + Mesh.BoneNames (relative paths).
                 mesh.BindPoses = [.. clayskin.InverseBindPoses];
                 mesh.BoneNames = new string[clayskin.BoneNodeIndices.Length];
-                var boneTransforms = new Transform[clayskin.BoneNodeIndices.Length];
+                boneTransforms = new Transform[clayskin.BoneNodeIndices.Length];
                 for (int b = 0; b < clayskin.BoneNodeIndices.Length; b++)
                 {
                     int boneNodeIdx = clayskin.BoneNodeIndices[b];
                     boneTransforms[b] = nodeGOs[boneNodeIdx].Transform;
                     mesh.BoneNames[b] = Transform.GetRelativePath(boneTransforms[b], rootGO.Transform);
                 }
-
-                SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
-                smr.SharedMesh = mesh;
-                smr.Materials = matRefs;
-                Transform? rootBoneTransform = clayskin.RootNodeIndex >= 0
+                rootBoneTransform = clayskin.RootNodeIndex >= 0
                     ? nodeGOs[clayskin.RootNodeIndex].Transform
                     : (boneTransforms.Length > 0 ? boneTransforms[0] : null);
-                smr.SetBones(boneTransforms, rootBoneTransform);
-                DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
             }
-            else if (mesh.HasBlendShapes)
-            {
-                // Morph-only mesh (no skin): a SkinnedMeshRenderer still owns the blend-shape
-                // weights. No bones to wire skinning stays disabled in-shader.
-                SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
-                smr.SharedMesh = mesh;
-                smr.Materials = matRefs;
-                DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
-            }
-            else
-            {
-                MeshRenderer mr = go.AddComponent<MeshRenderer>();
-                mr.Mesh = mesh;
-                mr.Materials = matRefs;
-            }
+
+            SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
+            smr.SharedMesh = mesh;
+            smr.Materials = matRefs;
+            if (boneTransforms != null) smr.SetBones(boneTransforms, rootBoneTransform);
+            DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
         }
 
         // 5b. Cameras, spot and directional lights aim down their node's -Z, so each goes on a child turned to face +Z.
@@ -303,16 +295,10 @@ internal static class ClayBackedImporter
         return string.IsNullOrEmpty(name) ? $"Material_{index}" : name;
     }
 
+    private static PostProcessFlags Toggle(PostProcessFlags flags, PostProcessFlags flag, bool on) => on ? flags | flag : flags & ~flag;
+
     private static List<PMaterial> BuildMatRefs(int[] submeshMatIndices, List<PMaterial?> materialRefs)
-    {
-        var matRefs = new List<PMaterial>(submeshMatIndices.Length);
-        for (int s = 0; s < submeshMatIndices.Length; s++)
-        {
-            int idx = submeshMatIndices[s];
-            matRefs.Add(idx >= 0 && idx < materialRefs.Count ? materialRefs[idx]! : null!);
-        }
-        return matRefs;
-    }
+        => [.. submeshMatIndices.Select(idx => idx >= 0 && idx < materialRefs.Count ? materialRefs[idx]! : null!)];
 
     // ----------------------------------------------------------------------------------------
     // Mesh bake
@@ -612,12 +598,7 @@ internal static class ClayBackedImporter
     }
 
     private static Texture2D? ResolveTexture(MaterialTextureSlot? slot, Texture2D?[] cache)
-    {
-        if (slot is null) return null;
-        int idx = slot.TextureIndex;
-        if ((uint)idx >= (uint)cache.Length) return null;
-        return cache[idx];
-    }
+        => slot is not null && (uint)slot.TextureIndex < (uint)cache.Length ? cache[slot.TextureIndex] : null;
 
     // Textures some material samples as colour (base colour, emission); the rest are only read as data
     private static bool[] ColourTextures(Model model)
