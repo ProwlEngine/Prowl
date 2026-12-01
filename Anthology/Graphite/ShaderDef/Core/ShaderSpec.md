@@ -112,7 +112,9 @@ inspectors built on it read.
 | `TwoSided`             | `Float`, `Integer` | With `Toggle(AXIS)`: while that toggle is on the material draws both sides whatever its culling, back faces with the normal flipped |
 | `Transmissive`         | `Float`, `Integer` | With `Toggle(AXIS)`: while that toggle is on the material draws as transparent whatever its surface, through its `Transmission` pass in place of `Forward`, and unless it also draws two sided, through its `BackDepth` pass before the transparent surfaces |
 | `KeywordEnum(AXIS)`    | `Integer`          | The material axis `AXIS` takes the value at the integer's index        |
-| `Enum(A, B, C)`        | `Integer`          | Shown as a dropdown of the names, stored as their index                |
+| `Enum(A, B, C)`        | `Float`, `Integer` | Shown as a dropdown of the names, stored as their index                |
+| `Enum(A, 0, B, 1)`     | `Float`, `Integer` | Shown as a dropdown of the names, stored as the value after each       |
+| `Enum(TYPE)`           | `Float`, `Integer` | A dropdown of a [property operand](#property-operands)'s values: `ZTest`, `ComparisonKind`, `Cull`, `BlendFactor`, `BlendOp` or `StencilOp` |
 | `Header("Text")`       | any                | A heading drawn above the property                                     |
 | `Space`                | any                | A gap drawn above the property                                         |
 | `ShowIf(AXIS)`         | any                | Shown only while the toggle `AXIS` is on; `ShowIf(AXIS, VALUE)` for an enum axis |

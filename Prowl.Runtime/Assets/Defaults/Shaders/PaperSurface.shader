@@ -21,7 +21,7 @@ Shader "Hidden/Paper/Surface"
         _TextShadowColor("Text Shadow Color", Vector) = (0, 0, 0, 0)
         _TextEffect("Text Effect", Vector) = (0, 0, 0, 0)
         _TextEffectReach("Text Effect Reach", Float) = 0
-        _ZTest("Depth Test", Float) = 7
+        _ZTest("Depth Test", Float) = 7 [Enum(ZTest)]
     }
 
     Pass
