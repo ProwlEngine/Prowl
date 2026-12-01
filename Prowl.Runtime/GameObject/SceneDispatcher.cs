@@ -77,27 +77,24 @@ internal sealed class SceneDispatcher
     // Which callbacks a concrete component type overrides. One entry per type, cleared on hot reload.
     private static readonly ReloadCache<Type, SceneCallbacks> s_byType = new(Compute);
 
+    private static readonly (string Method, SceneCallbacks Bit)[] s_overridable =
+    [
+        (nameof(Component.Start), SceneCallbacks.Start), (nameof(Component.Update), SceneCallbacks.Update),
+        (nameof(Component.LateUpdate), SceneCallbacks.LateUpdate), (nameof(Component.FixedUpdate), SceneCallbacks.FixedUpdate),
+        (nameof(Component.DrawGizmos), SceneCallbacks.DrawGizmos), (nameof(Component.OnGui), SceneCallbacks.OnGui),
+
+        (nameof(Component.OnCollisionBegin), SceneCallbacks.CollisionBegin), (nameof(Component.OnCollisionStay), SceneCallbacks.CollisionStay),
+        (nameof(Component.OnCollisionEnd), SceneCallbacks.CollisionEnd), (nameof(Component.OnTriggerEnter), SceneCallbacks.TriggerEnter),
+        (nameof(Component.OnTriggerStay), SceneCallbacks.TriggerStay), (nameof(Component.OnTriggerExit), SceneCallbacks.TriggerExit),
+        (nameof(Component.OnCharacterEnter), SceneCallbacks.CharacterEnter), (nameof(Component.OnCharacterStay), SceneCallbacks.CharacterStay),
+        (nameof(Component.OnCharacterExit), SceneCallbacks.CharacterExit),
+    ];
+
     private static SceneCallbacks Compute(Type type)
     {
         SceneCallbacks callbacks = SceneCallbacks.None;
-
-        if (Overrides(type, nameof(Component.Start))) callbacks |= SceneCallbacks.Start;
-        if (Overrides(type, nameof(Component.Update))) callbacks |= SceneCallbacks.Update;
-        if (Overrides(type, nameof(Component.LateUpdate))) callbacks |= SceneCallbacks.LateUpdate;
-        if (Overrides(type, nameof(Component.FixedUpdate))) callbacks |= SceneCallbacks.FixedUpdate;
-        if (Overrides(type, nameof(Component.DrawGizmos))) callbacks |= SceneCallbacks.DrawGizmos;
-        if (Overrides(type, nameof(Component.OnGui))) callbacks |= SceneCallbacks.OnGui;
-
-        if (Overrides(type, nameof(Component.OnCollisionBegin))) callbacks |= SceneCallbacks.CollisionBegin;
-        if (Overrides(type, nameof(Component.OnCollisionStay))) callbacks |= SceneCallbacks.CollisionStay;
-        if (Overrides(type, nameof(Component.OnCollisionEnd))) callbacks |= SceneCallbacks.CollisionEnd;
-        if (Overrides(type, nameof(Component.OnTriggerEnter))) callbacks |= SceneCallbacks.TriggerEnter;
-        if (Overrides(type, nameof(Component.OnTriggerStay))) callbacks |= SceneCallbacks.TriggerStay;
-        if (Overrides(type, nameof(Component.OnTriggerExit))) callbacks |= SceneCallbacks.TriggerExit;
-        if (Overrides(type, nameof(Component.OnCharacterEnter))) callbacks |= SceneCallbacks.CharacterEnter;
-        if (Overrides(type, nameof(Component.OnCharacterStay))) callbacks |= SceneCallbacks.CharacterStay;
-        if (Overrides(type, nameof(Component.OnCharacterExit))) callbacks |= SceneCallbacks.CharacterExit;
-
+        foreach ((string method, SceneCallbacks bit) in s_overridable)
+            if (Overrides(type, method)) callbacks |= bit;
         return callbacks;
     }
 
@@ -137,6 +134,9 @@ internal sealed class SceneDispatcher
     private readonly Channel _fixedUpdate = new(SceneCallbacks.FixedUpdate);
     private readonly Channel _drawGizmos = new(SceneCallbacks.DrawGizmos);
     private readonly Channel _onGui = new(SceneCallbacks.OnGui);
+    private readonly Channel[] _channels;
+
+    public SceneDispatcher() => _channels = [_start, _update, _lateUpdate, _fixedUpdate, _drawGizmos, _onGui];
 
     /// <summary>
     /// Starts dispatching a component's per-frame callbacks. Called whenever it becomes enabled in an active
@@ -215,18 +215,13 @@ internal sealed class SceneDispatcher
         _sequence = 0;
         CollisionListeners = 0;
 
-        _start.Clear(); _update.Clear(); _lateUpdate.Clear(); _fixedUpdate.Clear();
-        _drawGizmos.Clear(); _onGui.Clear();
+        foreach (Channel channel in _channels) channel.Clear();
     }
 
     private void MarkDirty(SceneCallbacks callbacks)
     {
-        if ((callbacks & SceneCallbacks.Start) != 0) _start.Dirty = true;
-        if ((callbacks & SceneCallbacks.Update) != 0) _update.Dirty = true;
-        if ((callbacks & SceneCallbacks.LateUpdate) != 0) _lateUpdate.Dirty = true;
-        if ((callbacks & SceneCallbacks.FixedUpdate) != 0) _fixedUpdate.Dirty = true;
-        if ((callbacks & SceneCallbacks.DrawGizmos) != 0) _drawGizmos.Dirty = true;
-        if ((callbacks & SceneCallbacks.OnGui) != 0) _onGui.Dirty = true;
+        foreach (Channel channel in _channels)
+            if ((callbacks & channel.Bit) != 0) channel.Dirty = true;
     }
 
     // ---- one callback's execution-ordered membership -------------------------------------------------
@@ -238,11 +233,11 @@ internal sealed class SceneDispatcher
     /// </summary>
     private sealed class Channel
     {
-        private readonly SceneCallbacks _bit;
+        public readonly SceneCallbacks Bit;
         private Component[] _items = Array.Empty<Component>();
         private int _count;
 
-        public Channel(SceneCallbacks bit) => _bit = bit;
+        public Channel(SceneCallbacks bit) => Bit = bit;
 
         public bool Dirty = true;
 
@@ -269,12 +264,12 @@ internal sealed class SceneDispatcher
                 _items = new Component[Math.Max(sourceCount, 8)];
 
             int n = 0;
-            bool skipStarted = _bit == SceneCallbacks.Start;
+            bool skipStarted = Bit == SceneCallbacks.Start;
 
             for (int i = 0; i < sourceCount; i++)
             {
                 Component c = source[i];
-                if ((c._callbacks & _bit) == 0) continue;
+                if ((c._callbacks & Bit) == 0) continue;
 
                 // A component only ever starts once, so it leaves this channel for good afterwards.
                 if (skipStarted && c.HasStarted) continue;
