@@ -13,16 +13,11 @@ public sealed class Blend1DNode : AnimationGraphNode
     private readonly InputPin _parameter = NumberInput("Parameter", optional: false), _children = PoseInput("Poses", variadic: true);
     private readonly FlagSetting _loop = Toggle("Loop", true);
 
-    public Blend1DNode()
+    public Blend1DNode() : base(AnimationNodeIds.Blend1D, "Blend 1D", "Blending", "Blends a line of poses by one number. Each input carries its threshold. The clips under it follow its timeline rather than their own looping.")
     {
         Pins(_parameter, _children);
         Settings(_loop);
     }
-
-    public override string Id => AnimationNodeIds.Blend1D;
-    public override string DisplayName => "Blend 1D";
-    public override string Category => "Blending";
-    public override string Description => "Blends a line of poses by one number. Each input carries its threshold. The clips under it follow its timeline rather than their own looping.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -40,16 +35,11 @@ public sealed class Blend2DNode : AnimationGraphNode
     private readonly InputPin _x = NumberInput("X", optional: false), _y = NumberInput("Y", optional: false), _children = PoseInput("Poses", variadic: true);
     private readonly FlagSetting _loop = Toggle("Loop", true);
 
-    public Blend2DNode()
+    public Blend2DNode() : base(AnimationNodeIds.Blend2D, "Blend 2D", "Blending", "Blends a field of poses by two numbers. Each input carries its position. The clips under it follow its timeline rather than their own looping.")
     {
         Pins(_x, _y, _children);
         Settings(_loop);
     }
-
-    public override string Id => AnimationNodeIds.Blend2D;
-    public override string DisplayName => "Blend 2D";
-    public override string Category => "Blending";
-    public override string Description => "Blends a field of poses by two numbers. Each input carries its position. The clips under it follow its timeline rather than their own looping.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -68,16 +58,11 @@ public sealed class CrossfadeNode : AnimationGraphNode
     private readonly NumberSetting _seconds = Number("Seconds", 0.2f);
     private readonly ChoiceSetting<EasingOp> _easing = Choice("Easing", EasingOp.EaseInOut);
 
-    public CrossfadeNode()
+    public CrossfadeNode() : base(AnimationNodeIds.Crossfade, "Crossfade", "Blending", "Fades from one pose to the other as a flag turns on, and back as it turns off.")
     {
         Pins(_off, _on, _active);
         Settings(_seconds, _easing);
     }
-
-    public override string Id => AnimationNodeIds.Crossfade;
-    public override string DisplayName => "Crossfade";
-    public override string Category => "Blending";
-    public override string Description => "Fades from one pose to the other as a flag turns on, and back as it turns off.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -92,16 +77,11 @@ public sealed class LayerBlendNode : AnimationGraphNode
     private readonly InputPin _basePose = PoseInput("Base"), _layer = PoseInput("Layer", variadic: true), _weight = NumberInput("Weight", variadic: true), _mask = MaskInput("Mask", variadic: true);
     private readonly FlagSetting _baseRootMotionOnly = Toggle("BaseRootMotionOnly", true, "Base Root Motion Only");
 
-    public LayerBlendNode()
+    public LayerBlendNode() : base(AnimationNodeIds.LayerBlend, "Layer Stack", "Blending", "A stack of layers over a base pose, each with its own weight, mask and additive flag.")
     {
         Pins(_basePose, _layer, _weight, _mask);
         Settings(_baseRootMotionOnly);
     }
-
-    public override string Id => AnimationNodeIds.LayerBlend;
-    public override string DisplayName => "Layer Stack";
-    public override string Category => "Blending";
-    public override string Description => "A stack of layers over a base pose, each with its own weight, mask and additive flag.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -121,16 +101,11 @@ public sealed class LayerNode : AnimationGraphNode
     private readonly WiredNumber _weight = new("Weight", 1f);
     private readonly FlagSetting _additive = Toggle("Additive");
 
-    public LayerNode()
+    public LayerNode() : base(AnimationNodeIds.Layer, "Layer", "Blending", "Blends a layer over a base pose through an optional mask, or adds it on top.")
     {
         Pins(_basePose, _layerPose, _weight.Pin, _mask);
         Settings(_weight, _additive);
     }
-
-    public override string Id => AnimationNodeIds.Layer;
-    public override string DisplayName => "Layer";
-    public override string Category => "Blending";
-    public override string Description => "Blends a layer over a base pose through an optional mask, or adds it on top.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -145,15 +120,10 @@ public sealed class MakeAdditiveNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _reference = PoseInput("Reference");
 
-    public MakeAdditiveNode()
+    public MakeAdditiveNode() : base(AnimationNodeIds.MakeAdditive, "Make Additive", "Blending", "Turns a pose into the difference from a reference.")
     {
         Pins(_pose, _reference);
     }
-
-    public override string Id => AnimationNodeIds.MakeAdditive;
-    public override string DisplayName => "Make Additive";
-    public override string Category => "Blending";
-    public override string Description => "Turns a pose into the difference from a reference.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddMakeAdditive(ctx.Input(r, _pose), ctx.Input(r, _reference));
@@ -165,16 +135,11 @@ public sealed class MuscleLayerNode : AnimationGraphNode
     private readonly FlagSetting _additive = Toggle("Additive");
     private readonly AssetSetting _mask = Asset("Mask", NodeValueKind.Mask);
 
-    public MuscleLayerNode()
+    public MuscleLayerNode() : base(AnimationNodeIds.MuscleLayer, "Muscle Layer", "Blending", "Layers in muscle space, so the body keeps its meaning where a bone blend would not.")
     {
         Pins(_basePose, _layerPose, _weight, _reference);
         Settings(_additive, _mask);
     }
-
-    public override string Id => AnimationNodeIds.MuscleLayer;
-    public override string DisplayName => "Muscle Layer";
-    public override string Category => "Blending";
-    public override string Description => "Layers in muscle space, so the body keeps its meaning where a bone blend would not.";
 
     public override bool RequiresHumanoid => true;
 
@@ -192,16 +157,11 @@ public sealed class VelocityBlendNode : AnimationGraphNode
     private readonly InputPin _speed = NumberInput("Speed", optional: false), _children = PoseInput("Poses", variadic: true);
     private readonly FlagSetting _loop = Toggle("Loop", true);
 
-    public VelocityBlendNode()
+    public VelocityBlendNode() : base(AnimationNodeIds.VelocityBlend, "Velocity Blend", "Blending", "Blends travelling clips by the speed each one actually covers. The clips under it follow its timeline rather than their own looping.")
     {
         Pins(_speed, _children);
         Settings(_loop);
     }
-
-    public override string Id => AnimationNodeIds.VelocityBlend;
-    public override string DisplayName => "Velocity Blend";
-    public override string Category => "Blending";
-    public override string Description => "Blends travelling clips by the speed each one actually covers. The clips under it follow its timeline rather than their own looping.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -214,15 +174,10 @@ public sealed class WeightedBlendNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(variadic: true), _weight = NumberInput("Weight", variadic: true);
 
-    public WeightedBlendNode()
+    public WeightedBlendNode() : base(AnimationNodeIds.WeightedBlend, "Weighted Blend", "Blending", "Mixes any number of poses by weight, normalized across them.")
     {
         Pins(_pose, _weight);
     }
-
-    public override string Id => AnimationNodeIds.WeightedBlend;
-    public override string DisplayName => "Weighted Blend";
-    public override string Category => "Blending";
-    public override string Description => "Mixes any number of poses by weight, normalized across them.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {

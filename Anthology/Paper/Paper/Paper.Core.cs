@@ -9,7 +9,6 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Scribe;
 using Prowl.Vector;
-using Prowl.Vector.Geometry;
 using Prowl.Vector.Spatial;
 
 namespace Prowl.PaperUI;
@@ -29,7 +28,7 @@ public partial class Paper
 
     // Reused across frames so the deferred-layer render doesn't allocate a dictionary + buckets
     // every frame. Buckets are pooled and returned as each layer drains.
-    private readonly SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> _deferredRender = [];
+    private readonly Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> _deferredRender = [];
     private readonly Stack<List<(ElementHandle handle, Transform2D transform, float alpha)>> _deferredBucketPool = new();
     // Scratch list reused by EndOfFrameCleanupStorage (avoids _storage.Keys.ToArray() each frame).
     private readonly List<int> _storageCleanupScratch = [];
@@ -257,7 +256,7 @@ public partial class Paper
         // at the correct position even though they draw later. We bucket by layer value so
         // any int Layer works, not just the three named tiers; a child at layer 250 inside
         // a parent at layer 150 ends up in its own bucket and gets drained after layer 150.
-        SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> deferred = _deferredRender;
+        Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> deferred = _deferredRender;
         deferred.Clear();
         RenderElement(_rootElementHandle, Layer.Base, deferred);
         DrainDeferred(deferred);
@@ -288,15 +287,17 @@ public partial class Paper
     /// Renders deferred elements lowest layer first. Each captured the transform and alpha it was
     /// reached with, so it draws where it would have inline, only later.
     /// </summary>
-    private void DrainDeferred(SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> deferred)
+    private void DrainDeferred(Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> deferred)
     {
         float enclosingAlpha = _canvas.GlobalAlpha;
         while (deferred.Count > 0)
         {
-            // SortedDictionary keeps keys ascending, so the first is the lowest layer. foreach uses the
-            // struct enumerator (no allocation), unlike LINQ .Keys.First().
-            int nextLayer = 0;
-            foreach (int k in deferred.Keys) { nextLayer = k; break; }
+            // Find the lowest pending layer. There are only ever a handful of layers, so a scan is
+            // cheap, and unlike a SortedDictionary (tree nodes per insert, a Stack per enumeration)
+            // a Dictionary reuses its entry slots and its enumerator is a struct, so nothing allocates.
+            int nextLayer = int.MaxValue;
+            foreach (int k in deferred.Keys)
+                if (k < nextLayer) nextLayer = k;
             List<(ElementHandle handle, Transform2D transform, float alpha)> list = deferred[nextLayer];
             deferred.Remove(nextLayer);
 
@@ -315,7 +316,7 @@ public partial class Paper
         }
     }
 
-    private readonly Stack<SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>> _isolatedDeferredPool = new();
+    private readonly Stack<Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>> _isolatedDeferredPool = new();
 
     /// <summary>
     /// Calls post-layout callbacks for an element and its children.
@@ -350,7 +351,7 @@ public partial class Paper
     /// deferred into <paramref name="deferred"/> instead of rendering inline; the caller
     /// drains the dictionary in ascending key order so higher layers always render on top.
     /// </summary>
-    private void RenderElement(in ElementHandle handle, int currentLayer, SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
+    private void RenderElement(in ElementHandle handle, int currentLayer, Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
     {
         // Fast path when DevTools deep-profiling is off (the common case).
         if (!_devTools.DeepProfiling)
@@ -369,7 +370,7 @@ public partial class Paper
         _devTools.RecordRender(id, parentId, Stopwatch.GetTimestamp() - start);
     }
 
-    private void RenderElementInner(in ElementHandle handle, int currentLayer, SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
+    private void RenderElementInner(in ElementHandle handle, int currentLayer, Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
     {
         ref ElementData data = ref handle.Data;
 
@@ -402,7 +403,7 @@ public partial class Paper
         _canvas.SetGlobalAlpha(inheritedAlpha);
     }
 
-    private void RenderElementBody(in ElementHandle handle, int currentLayer, SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
+    private void RenderElementBody(in ElementHandle handle, int currentLayer, Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>>? deferred)
     {
         ref ElementData data = ref handle.Data;
         var rect = new Rect(data.X, data.Y, data.X + data.LayoutWidth, data.Y + data.LayoutHeight);
@@ -598,7 +599,7 @@ public partial class Paper
         // Draw children. An isolating element drains its own raised layers here, inside its clip.
         if (data._isolateLayers)
         {
-            SortedDictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> local = _isolatedDeferredPool.Count > 0 ? _isolatedDeferredPool.Pop() : [];
+            Dictionary<int, List<(ElementHandle handle, Transform2D transform, float alpha)>> local = _isolatedDeferredPool.Count > 0 ? _isolatedDeferredPool.Pop() : [];
             foreach (int childIndex in data.ChildIndices)
                 RenderElement(new ElementHandle(this, childIndex), Layer.Base, local);
             DrainDeferred(local);

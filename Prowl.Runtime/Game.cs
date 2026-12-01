@@ -99,11 +99,7 @@ public abstract class Game
 
             _paper.DevTools.Enabled = true;
 
-            BuiltInAssets.Initialize();
-            AssetLoader.SetMainThread();
-
-            Scene.Main = CreateMainWorld();
-            Initialize();
+            StartWorlds();
         }
 
         Window.Update += (delta) =>
@@ -118,16 +114,7 @@ public abstract class Game
 
                 AudioContext.Update();
 
-                Time.AdvanceFrame();
-                Scene.FrameRunning = true;
-
-                UpdateInputActions();
-
-                BeginUpdate();
-
-                SimulationStep();
-
-                EndUpdate();
+                UpdateFrame();
 
                 if (Debug.LogToConsole && (frameCounter++ % 60 == 0))
                 {
@@ -178,17 +165,7 @@ public abstract class Game
 
                 Debug.ClearGizmos();
 
-                // Last thing in the frame: everything Destroy()ed stayed usable right through
-                // update, render and GUI, and is torn down here where nothing is mid-callback.
-                EngineObject.ProcessDestroyed();
-
-                // Then queued loads and unloads, so one requested this frame tears its sections down here rather
-                // than under whatever was still running.
-                Scene.ProcessPendingLoad();
-                Scene.FrameRunning = false;
-
-                // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
-                AssetDatabase.EndFrame();
+                EndFrame();
             }
             catch (Exception e)
             {
@@ -208,42 +185,71 @@ public abstract class Game
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw();
         }
 
-        Window.Resize += (size) =>
-        {
-            // Paper's resolution is resynced from PreparePaperFrame each render frame.
-            Resize(size.X, size.Y);
-        };
-
-        Window.FramebufferResize += (size) =>
-        {
-            _paperRenderer?.UpdateProjection(size.X, size.Y);
-        };
-
-        Window.Closing += () =>
-        {
-            Closing();
-
-            XR.Stop();
-
-            // Before anything shuts down, so work blocked on the main thread runs while it still can and
-            // worker loops watching the session token stop. Workers asking for the main thread from here
-            // on are refused rather than run alongside the shutdown.
-            Tasks.MainThreadContext.Stop();
-
-            // Dispose every world so everything in them runs its teardown callbacks.
-            Scene.Shutdown(everyWorld: true);
-
-            // Asset payloads go while the audio and graphics they belong to are still up.
-            AssetDatabase.Shutdown();
-
-            AudioContext.Deinitialize();
-
-            Tasks.MainThreadContext.Uninstall();
-        };
+        // Paper's resolution is resynced from PreparePaperFrame each render frame.
+        Window.Resize += (size) => Resize(size.X, size.Y);
+        Window.FramebufferResize += (size) => _paperRenderer?.UpdateProjection(size.X, size.Y);
+        Window.Closing += () => Shutdown(windowed: true);
 
         Debug.LogSuccess("Initialization complete");
         Window.Start();
+    }
 
+    private void StartWorlds()
+    {
+        // Registers built-in asset loaders (no GPU work happens until something resolves them).
+        BuiltInAssets.Initialize();
+        AssetLoader.SetMainThread();
+        Scene.Main = CreateMainWorld();
+        Initialize();
+    }
+
+    private void UpdateFrame()
+    {
+        Time.AdvanceFrame();
+        Scene.FrameRunning = true;
+
+        UpdateInputActions();
+
+        BeginUpdate();
+        SimulationStep();
+        EndUpdate();
+    }
+
+    private static void EndFrame()
+    {
+        // Last thing in the frame: everything Destroy()ed stayed usable right through
+        // update, render and GUI, and is torn down here where nothing is mid-callback.
+        EngineObject.ProcessDestroyed();
+
+        // Then queued loads and unloads, so one requested this frame tears its sections down here rather
+        // than under whatever was still running.
+        Scene.ProcessPendingLoad();
+        Scene.FrameRunning = false;
+
+        // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
+        AssetDatabase.EndFrame();
+    }
+
+    private void Shutdown(bool windowed)
+    {
+        Closing();
+
+        if (windowed) XR.Stop();
+
+        // Before anything shuts down, so work blocked on the main thread runs while it still can and
+        // worker loops watching the session token stop. Workers asking for the main thread from here
+        // on are refused rather than run alongside the shutdown.
+        Tasks.MainThreadContext.Stop();
+
+        // Dispose every world so everything in them runs its teardown callbacks.
+        Scene.Shutdown(everyWorld: true);
+
+        // Asset payloads go while the audio and graphics they belong to are still up.
+        AssetDatabase.Shutdown();
+
+        if (windowed) AudioContext.Deinitialize();
+
+        Tasks.MainThreadContext.Uninstall();
     }
 
     private volatile bool _headlessQuitRequested;
@@ -265,11 +271,7 @@ public abstract class Game
         Application.HeadlessQuit = RequestHeadlessQuit;
 
         Tasks.MainThreadContext.Install();
-        // Registers built-in asset loaders (no GPU work happens until something resolves them).
-        BuiltInAssets.Initialize();
-        AssetLoader.SetMainThread();
-        Scene.Main = CreateMainWorld();
-        Initialize();
+        StartWorlds();
 
         Debug.LogSuccess("Headless initialization complete");
 
@@ -287,24 +289,10 @@ public abstract class Game
         {
             while (!_headlessQuitRequested)
             {
-                Time.AdvanceFrame();
-                Scene.FrameRunning = true;
-
-                UpdateInputActions();
-
-                BeginUpdate();
-                SimulationStep();
-                EndUpdate();
+                UpdateFrame();
 
                 // No render phase here, so the end of the simulation step is the end of the frame.
-                EngineObject.ProcessDestroyed();
-
-                // Then queued loads and unloads, applied where nothing is mid callback.
-                Scene.ProcessPendingLoad();
-                Scene.FrameRunning = false;
-
-                // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
-                AssetDatabase.EndFrame();
+                EndFrame();
 
                 frame++;
                 bool lastFrame = (options.MaxFrames > 0 && frame >= options.MaxFrames)
@@ -323,11 +311,7 @@ public abstract class Game
         finally
         {
             try { Console.CancelKeyPress -= cancelHandler; } catch { }
-            Closing();
-            Tasks.MainThreadContext.Stop();
-            Scene.Shutdown(everyWorld: true);
-            AssetDatabase.Shutdown();
-            Tasks.MainThreadContext.Uninstall();
+            Shutdown(windowed: false);
             Application.TargetFrameRate = 0; // and with it the finer system timer a limit holds
             Application.IsHeadless = false;
             Application.HeadlessQuit = null;

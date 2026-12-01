@@ -61,16 +61,9 @@ public static class Graphics
     /// </summary>
     public static bool OcclusionCulling
     {
-        get => s_occlusionCulling;
-        set
-        {
-            s_occlusionCulling = value;
-            if (Renderer != null)
-                Renderer.OcclusionCulling = value;
-        }
-    }
-
-    private static bool s_occlusionCulling = true;
+        get;
+        set { field = value; Renderer?.OcclusionCulling = value; }
+    } = true;
 
     /// <summary>
     /// The precision of HDR colour on cameras that keep no alpha, and of the GBuffer's baked and emission targets. Set
@@ -78,38 +71,23 @@ public static class Graphics
     /// </summary>
     public static ColorPrecision ColorPrecision
     {
-        get => s_colorPrecision;
-        set
-        {
-            s_colorPrecision = value;
-            if (Renderer != null)
-                Renderer.ColorPrecision = value;
-        }
-    }
+        get;
+        set { field = value; Renderer?.ColorPrecision = value; }
+    } = ColorPrecision.Compact;
 
     /// <summary>The depth precision of shadow maps. Set from the project's Graphics settings, taking effect next frame.</summary>
     public static DepthPrecision ShadowPrecision
     {
-        get => s_shadowPrecision;
-        set
-        {
-            s_shadowPrecision = value;
-            if (Renderer != null)
-                Renderer.ShadowPrecision = value;
-        }
-    }
+        get;
+        set { field = value; Renderer?.ShadowPrecision = value; }
+    } = DepthPrecision.Depth16;
 
     /// <summary>The precision of reflection probe and sky probe cubes, which capture again when it changes.</summary>
     public static ColorPrecision ReflectionPrecision
     {
-        get => s_reflectionPrecision;
-        set
-        {
-            s_reflectionPrecision = value;
-            if (Renderer != null)
-                Renderer.ReflectionPrecision = value;
-        }
-    }
+        get;
+        set { field = value; Renderer?.ReflectionPrecision = value; }
+    } = ColorPrecision.Full;
 
     /// <summary>
     /// The illuminance in lux where a local light's automatic range ends. Higher cuts lights shorter and cheaper. Set
@@ -117,22 +95,17 @@ public static class Graphics
     /// </summary>
     public static float LightCutoff
     {
-        get => s_lightCutoff;
+        get;
         set
         {
-            if (s_lightCutoff == value) return;
-            s_lightCutoff = value;
+            if (field == value) return;
+            field = value;
             SettingsVersion++;
         }
-    }
-
-    private static float s_lightCutoff = 0.25f;
+    } = 0.25f;
 
     /// <summary>Moves every time a setting that renderers sync from changes, so scenes sync them again.</summary>
     public static int SettingsVersion { get; private set; }
-
-    private static ColorPrecision s_colorPrecision = ColorPrecision.Compact, s_reflectionPrecision = ColorPrecision.Full;
-    private static DepthPrecision s_shadowPrecision = DepthPrecision.Depth16;
 
     /// <summary>How cameras light opaque surfaces unless they override it. Set from the project's Graphics settings.</summary>
     public static RenderPath RenderingPath { get; set; } = RenderPath.Deferred;
@@ -193,12 +166,8 @@ public static class Graphics
     /// </summary>
     public static string? ShaderCacheDirectory { get; set; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prowl", "ShaderCache");
 
-    // Graphite's library is registered here too, so shaders parse and list their axes headless
     private static GlslShaderCompiler CreateCompiler()
-    {
-        ShaderLibrary.Register(typeof(Renderer).Assembly);
-        return new GlslShaderCompiler(new GlslCompilerOptions { ResolveInclude = Resolve, CacheDirectory = ShaderCacheDirectory });
-    }
+        => new(new GlslCompilerOptions { ResolveInclude = Resolve, CacheDirectory = ShaderCacheDirectory });
 
     private static readonly Dictionary<string, GShader> s_libraryShaders = [with(StringComparer.Ordinal)];
 
@@ -221,6 +190,7 @@ public static class Graphics
     private static string? Resolve(string name, string from)
         => BuiltInShaders.Resolve(name) ?? ResolveInclude?.Invoke(name, from);
 
+    // Graphite's library is registered up front, so shaders parse and list their axes headless
     static Graphics() => ShaderLibrary.Register(typeof(Renderer).Assembly);
 
     /// <summary>The file next to a player holding its compiled shader variants, written by the build.</summary>
@@ -290,10 +260,10 @@ public static class Graphics
     {
         Renderer = new Renderer(Device!, ShaderCompiler)
         {
-            OcclusionCulling = s_occlusionCulling,
-            ColorPrecision = s_colorPrecision,
-            ShadowPrecision = s_shadowPrecision,
-            ReflectionPrecision = s_reflectionPrecision,
+            OcclusionCulling = OcclusionCulling,
+            ColorPrecision = ColorPrecision,
+            ShadowPrecision = ShadowPrecision,
+            ReflectionPrecision = ReflectionPrecision,
         };
         Renderer.Error += error =>
         {
@@ -502,10 +472,7 @@ public static class Graphics
         TextureRegion r = region ?? new TextureRegion(0, 0, 0, Math.Max(texture.Width >> (int)mip, 1), Math.Max(texture.Height >> (int)mip, 1), Math.Max(texture.Depth >> (int)mip, 1), mip, layer);
         uint bytes = texture.Format.GetRegionSizeInBytes(r.Width, r.Height, r.Depth);
         using DeviceBuffer staging = Device.ResourceFactory.CreateBuffer(new BufferDescription(bytes, BufferUsage.Staging));
-        Device.Record(cmd => cmd.CopyTextureToBuffer(texture, staging, 0, r), "Readback").Wait();
-        byte[] data = Device.Map<byte>(staging).ToArray();
-        Device.Unmap(staging);
-        return data;
+        return Readback(staging, cmd => cmd.CopyTextureToBuffer(texture, staging, 0, r));
     }
 
     /// <summary>Reads a buffer range back to the CPU, waiting for the copy. Empty when headless.</summary>
@@ -514,7 +481,12 @@ public static class Graphics
         if (Device == null) return [];
         if (size == 0) size = buffer.SizeInBytes - offset;
         using DeviceBuffer staging = Device.ResourceFactory.CreateBuffer(new BufferDescription(size, BufferUsage.Staging));
-        Device.Record(cmd => cmd.CopyBuffer(buffer, offset, staging, 0, size), "Readback").Wait();
+        return Readback(staging, cmd => cmd.CopyBuffer(buffer, offset, staging, 0, size));
+    }
+
+    private static byte[] Readback(DeviceBuffer staging, Action<CommandBuffer> copy)
+    {
+        Device!.Record(copy, "Readback").Wait();
         byte[] data = Device.Map<byte>(staging).ToArray();
         Device.Unmap(staging);
         return data;

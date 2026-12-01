@@ -434,34 +434,20 @@ public sealed class GraphCompileContext
 
     /// <summary>A comma separated list of names, for the nodes that match against a set of ids.</summary>
     public Motion.StringID[] Ids(GraphNodeRecord record, TextSetting setting)
-    {
-        string[] parts = Split(record.Get(setting));
-        var ids = new Motion.StringID[parts.Length];
-        for (int i = 0; i < parts.Length; i++) ids[i] = new Motion.StringID(parts[i]);
-        return ids;
-    }
+        => Array.ConvertAll(Split(record.Get(setting)), part => new Motion.StringID(part));
 
-    public float[] Numbers(GraphNodeRecord record, TextSetting setting)
+    public float[] Numbers(GraphNodeRecord record, TextSetting setting) => Array.ConvertAll(Split(record.Get(setting)), part =>
     {
-        string[] parts = Split(record.Get(setting));
-        float[] values = new float[parts.Length];
-        for (int i = 0; i < parts.Length; i++)
-            float.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out values[i]);
-        return values;
-    }
+        float.TryParse(part, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value);
+        return value;
+    });
 
     /// <summary>A list of "bone:weight" pairs. A pair with no weight counts as one.</summary>
-    public (Motion.StringID Bone, float Weight)[] Bones(GraphNodeRecord record, TextSetting setting)
+    public (Motion.StringID Bone, float Weight)[] Bones(GraphNodeRecord record, TextSetting setting) => Array.ConvertAll(Split(record.Get(setting)), part =>
     {
-        string[] parts = Split(record.Get(setting));
-        var pairs = new (Motion.StringID, float)[parts.Length];
-        for (int i = 0; i < parts.Length; i++)
-        {
-            (string bone, float weight) = SplitWeight(parts[i]);
-            pairs[i] = (BoneName(bone), weight);
-        }
-        return pairs;
-    }
+        (string bone, float weight) = SplitWeight(part);
+        return (BoneName(bone), weight);
+    });
 
     /// <summary>Bone indices for a comma separated chain of bone names, skipping any the rig lacks.</summary>
     public int[] BoneChain(string names)
@@ -573,13 +559,7 @@ internal readonly struct Gate
 }
 
 /// <summary>What a state gives its machine: its pose, and whether it can be entered and left.</summary>
-internal readonly struct StateEnds
+internal readonly record struct StateEnds(int Pose, Gate Enter, Gate Exit)
 {
     public static readonly StateEnds Empty = new(-1, Gate.Closed, Gate.Open);
-
-    public readonly int Pose;
-    public readonly Gate Enter;
-    public readonly Gate Exit;
-
-    public StateEnds(int pose, Gate enter, Gate exit) { Pose = pose; Enter = enter; Exit = exit; }
 }

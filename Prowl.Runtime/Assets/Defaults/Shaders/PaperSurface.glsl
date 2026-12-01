@@ -30,6 +30,10 @@ uniform float _SdfRange;
 uniform float _Luminance;
 uniform float _DoubleSided;
 uniform float _BackdropBlur;
+uniform vec4 _TextOutlineColor;
+uniform vec4 _TextShadowColor;
+uniform vec4 _TextEffect;
+uniform float _TextEffectReach;
 
 #ifdef GRAPHITE_VERTEX
 out vec2 vTexCoord;
@@ -63,59 +67,14 @@ flat in vec4 vScissorTransform;
 flat in vec4 vScissorRest;
 layout(location = 0) out vec4 finalColor;
 
-vec2 Prowl_ApplyAffine(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
-
-vec3 Prowl_DecodeSrgb(vec3 c)
-{
-    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-}
+#define PAPER_TEXT_ATLAS _FontTex
+#include "Prowl/Paper.glsl"
 
 // A premultiplied display value as a premultiplied linear one
 vec4 Prowl_PremultipliedToLinear(vec4 c)
 {
     if (c.a <= 0.0) return vec4(0.0);
-    return vec4(Prowl_DecodeSrgb(c.rgb / c.a) * c.a, c.a);
-}
-
-float Prowl_BrushFactor(vec2 p)
-{
-    vec2 q = Prowl_ApplyAffine(_BrushTransform, _BrushTranslation.xy, p);
-    int type = int(_BrushType + 0.5);
-    if (type == 1)
-    {
-        vec2 line = _BrushParams.zw - _BrushParams.xy;
-        float lengthSq = dot(line, line);
-        if (lengthSq < 1e-6) return 0.0;
-        return clamp(dot(q - _BrushParams.xy, line) / lengthSq, 0.0, 1.0);
-    }
-    if (type == 2)
-        return clamp(smoothstep(_BrushParams.z, _BrushParams.w, length(q - _BrushParams.xy)), 0.0, 1.0);
-    if (type == 3)
-    {
-        vec2 halfSize = _BrushParams.zw;
-        float radius = _BrushParams2.x;
-        float feather = _BrushParams2.y;
-        if (halfSize.x < 0.001 || halfSize.y < 0.001) return 0.0;
-        vec2 d = abs(q - _BrushParams.xy) - (halfSize - vec2(radius));
-        float dist = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - radius;
-        return smoothstep(-feather * 0.5, feather * 0.5, dist);
-    }
-    return 0.0;
-}
-
-float Prowl_ScissorMask(vec2 p)
-{
-    vec2 extent = vScissorRest.zw;
-    if (extent.x < 0.0 || extent.y < 0.0) return 1.0;
-    vec2 edges = extent - abs(Prowl_ApplyAffine(vScissorTransform, vScissorRest.xy, p));
-    return clamp(edges.x, 0.0, 1.0) * clamp(edges.y, 0.0, 1.0);
-}
-
-// The screen span of one distance unit of the glyph atlas, the smaller axis so oblique text keeps a soft edge
-float Prowl_SdfScreenRange(vec2 uv)
-{
-    vec2 range = vec2(_SdfRange) / vec2(textureSize(_FontTex, 0)) / max(fwidth(uv), vec2(1e-8));
-    return max(min(range.x, range.y), 1.0);
+    return vec4(Paper_DecodeSrgb(c.rgb / c.a) * c.a, c.a);
 }
 
 // A premultiplied canvas colour as emitted light, through the scene's fog, which works on straight colour
@@ -138,26 +97,23 @@ vec3 Prowl_Backdrop()
 
 void main()
 {
-    float mask = Prowl_ScissorMask(vCanvasPos);
+    float mask = Paper_ScissorMask(vScissorTransform, vScissorRest.xy, vScissorRest.zw, vCanvasPos);
     vec4 color = Prowl_PremultipliedToLinear(vColor);
 
     if (_BrushType > 0.5)
     {
-        vec4 a = vec4(Prowl_DecodeSrgb(_BrushColor1.rgb) * _BrushColor1.a, _BrushColor1.a);
-        vec4 b = vec4(Prowl_DecodeSrgb(_BrushColor2.rgb) * _BrushColor2.a, _BrushColor2.a);
-        color = mix(a, b, Prowl_BrushFactor(vCanvasPos));
+        vec2 q = Paper_Affine(_BrushTransform, _BrushTranslation.xy, vCanvasPos);
+        color = mix(_BrushColor1, _BrushColor2, Paper_BrushFactor(int(_BrushType + 0.5), q, _BrushParams, _BrushParams2.xy));
     }
 
     if (vTexCoord.x >= 2.0)
     {
-        vec2 uv = vTexCoord - vec2(2.0);
-        float coverage = clamp(Prowl_SdfScreenRange(uv) * (texture(_FontTex, uv).r - 0.5) + 0.5, 0.0, 1.0);
-        color *= coverage;
+        color = Paper_Text(vTexCoord, vCanvasPos, color, vColor.a, _SdfRange, _TextOutlineColor, _TextShadowColor, _TextEffect, _TextEffectReach);
     }
     else
     {
         float edge = clamp(vTexCoord.x, 0.0, 1.0);
-        color *= texture(_MainTex, Prowl_ApplyAffine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
+        color *= texture(_MainTex, Paper_Affine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
 #ifdef PAPER_SURFACE_BLUR
         finalColor = vec4(Prowl_Backdrop() * (1.0 - color.a) + Prowl_Lit(color), 1.0) * (edge * mask);
         return;

@@ -185,10 +185,17 @@ public static class AssetDatabase
         Asset asset = CreateShell(type);
         string path = GetAssetPath(assetId) ?? string.Empty;
         asset.SetIdentity(assetId, path);
-        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : AssetNames.FromPath(path);
+        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : NameFromPath(path);
         asset.SetState(state);
         asset.Registered = true;
         return asset;
+    }
+
+    // The part after '#' for a sub asset, else the file name without its extension.
+    private static string NameFromPath(string path)
+    {
+        int hash = path.LastIndexOf('#');
+        return hash >= 0 ? path[(hash + 1)..] : System.IO.Path.GetFileNameWithoutExtension(path);
     }
 
     /// <summary>An empty object of an asset type, made with its parameterless constructor, which must touch nothing.</summary>
@@ -470,7 +477,7 @@ public static class AssetDatabase
         string? key = ToLoadPath(folder);
         var found = new List<T>();
         foreach (ResourceEntry entry in Resources)
-            if ((key == null || IsAtOrBelow(entry.LoadPath, key)) && IsOfType<T>(entry) && Get(entry.Guid) is T asset)
+            if ((key == null || IsAtOrBelow(entry.LoadPath, key)) && IsOfType(entry, typeof(T)) && Get(entry.Guid) is T asset)
                 found.Add(asset);
 
         using AssetGroup group = LoadGroup(found, withDependencies: false);
@@ -481,14 +488,14 @@ public static class AssetDatabase
     /// <summary>The GUID at a load path, or empty. Nothing is loaded.</summary>
     public static Guid FindResourceGuid<T>(string loadPath) where T : Asset
     {
-        foreach (ResourceEntry entry in Candidates<T>(loadPath))
+        foreach (ResourceEntry entry in Candidates(loadPath, typeof(T)))
             return entry.Guid;
         return Guid.Empty;
     }
 
     private static T? FindUnloaded<T>(string loadPath) where T : Asset
     {
-        foreach (ResourceEntry entry in Candidates<T>(loadPath))
+        foreach (ResourceEntry entry in Candidates(loadPath, typeof(T)))
             if (Get(entry.Guid) is T asset)
                 return asset;
         return null;
@@ -530,21 +537,13 @@ public static class AssetDatabase
         return Guid.Empty;
     }
 
-    private static IEnumerable<ResourceEntry> Candidates<T>(string loadPath) => Candidates(loadPath, typeof(T));
-
     private static IEnumerable<ResourceEntry> Candidates(string loadPath, Type type)
     {
         IReadOnlyList<ResourceEntry> resources = Resources;
         if (!ReferenceEquals(resources, s_indexedResources))
         {
-            var byPath = new Dictionary<string, List<ResourceEntry>>(StringComparer.OrdinalIgnoreCase);
-            foreach (ResourceEntry entry in resources)
-            {
-                if (!byPath.TryGetValue(entry.LoadPath, out List<ResourceEntry>? list))
-                    byPath[entry.LoadPath] = list = [];
-                list.Add(entry);
-            }
-            s_resourcesByPath = byPath;
+            s_resourcesByPath = resources.GroupBy(entry => entry.LoadPath, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
             s_indexedResources = resources;
         }
 
@@ -554,8 +553,6 @@ public static class AssetDatabase
     }
 
     // An entry whose type can't be resolved is still a candidate, and is checked once loaded.
-    private static bool IsOfType<T>(ResourceEntry entry) => IsOfType(entry, typeof(T));
-
     [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
         Justification = "Serialized and user types are resolved by name, and the application's trim configuration must preserve them.")]
     private static bool IsOfType(ResourceEntry entry, Type wanted)
@@ -582,12 +579,8 @@ public static class AssetDatabase
 
         // The nearest Resources folder, so nested Resources folders load relative to the innermost one.
         // The last segment is the file itself and never counts as the folder.
-        int resources = -1;
-        for (int i = segments.Length - 2; i >= 0 && resources < 0; i--)
-        {
-            if (segments[i].Equals(ResourcesFolder, StringComparison.OrdinalIgnoreCase))
-                resources = i;
-        }
+        int resources = segments.Length < 2 ? -1
+            : Array.FindLastIndex(segments, segments.Length - 2, segment => segment.Equals(ResourcesFolder, StringComparison.OrdinalIgnoreCase));
         if (resources < 0) return null;
 
         string loadPath = string.Join("/", segments, resources + 1, segments.Length - resources - 1);
@@ -1227,10 +1220,7 @@ public sealed class AssetWalker
 
     // Only a collection is enumerated, since enumerating anything else runs code that may be lazy or never end.
     // A base library collection is walked through its elements alone, any other through its fields as well.
-    private sealed class StaticRoot(string name)
-    {
-        public string Name { get; } = name;
-    }
+    private sealed record StaticRoot(string Name);
 
     private static readonly ConditionalWeakTable<Assembly, FieldInfo[]> s_heldStatics = [];
 
@@ -1291,10 +1281,6 @@ public sealed class AssetWalker
         catch (PlatformNotSupportedException) { return true; }
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
     private static Plan BuildPlan(Type type)
     {
         if (!CanHold(type)) return new Plan { Kind = Kind.Skip };
@@ -1303,14 +1289,22 @@ public sealed class AssetWalker
         bool collection = type != typeof(string) && !typeof(EngineObject).IsAssignableFrom(type) && IsCollection(type);
         if (collection && Skipped(type)) return new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
 
-        var fields = new List<Func<object, object?>>();
+        Func<object, object?>[] fields = [.. HeldFields(type).Select(Getter)];
+        Kind kind = collection && ElementCanHold(type) ? Kind.Enumerable : typeof(Asset).IsAssignableFrom(type) ? Kind.Asset : Kind.Object;
+        return new Plan { Kind = kind, Fields = fields };
+    }
+
+    // The instance fields of a type and its bases that can lead to an asset.
+    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
+        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
+        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
+    private static IEnumerable<FieldInfo> HeldFields(Type type)
+    {
         for (Type? current = type; current != null && current != typeof(object); current = current.BaseType)
             foreach (FieldInfo field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 if (!field.IsDefined(typeof(NotHeldAttribute)) && CanHold(field.FieldType))
-                    fields.Add(Getter(field));
-
-        Kind kind = collection && ElementCanHold(type) ? Kind.Enumerable : typeof(Asset).IsAssignableFrom(type) ? Kind.Asset : Kind.Object;
-        return new Plan { Kind = kind, Fields = [.. fields] };
+                    yield return field;
     }
 
     // A compiled read is many times faster than reflection. Types a hot reload can unload keep the reflection read,
@@ -1328,14 +1322,8 @@ public sealed class AssetWalker
 
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    private static bool IsCollection(Type type)
-    {
-        if (typeof(ICollection).IsAssignableFrom(type)) return true;
-        foreach (Type iface in type.GetInterfaces())
-            if (iface.IsGenericType && (iface.GetGenericTypeDefinition() == typeof(ICollection<>) || iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)))
-                return true;
-        return false;
-    }
+    private static bool IsCollection(Type type) => typeof(ICollection).IsAssignableFrom(type) || type.GetInterfaces().Any(iface => iface.IsGenericType
+        && (iface.GetGenericTypeDefinition() == typeof(ICollection<>) || iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)));
 
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
@@ -1358,10 +1346,6 @@ public sealed class AssetWalker
         return result;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
     private static bool Decide(Type type)
     {
         if (type.IsPrimitive || type.IsEnum || type.IsPointer || type == typeof(string) || type == typeof(Type) || typeof(Delegate).IsAssignableFrom(type)) return false;
@@ -1372,21 +1356,13 @@ public sealed class AssetWalker
         if (Skipped(type)) return type.IsGenericType && type.GetGenericArguments().Any(CanHold);
         if (type.IsInterface) return true;
         if (!type.IsValueType && !type.IsSealed) return true;
-
-        for (Type? current = type; current != null && current != typeof(object); current = current.BaseType)
-            foreach (FieldInfo field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                if (!field.IsDefined(typeof(NotHeldAttribute)) && CanHold(field.FieldType))
-                    return true;
-        return false;
+        return HeldFields(type).Any();
     }
 
     private static bool Skipped(Type type)
     {
         string name = type.Assembly.GetName().Name ?? "";
-        foreach (string skipped in s_skippedAssemblies)
-            if (name == skipped || name.StartsWith(skipped + ".", StringComparison.Ordinal))
-                return true;
-        return false;
+        return s_skippedAssemblies.Any(skipped => name == skipped || name.StartsWith(skipped + ".", StringComparison.Ordinal));
     }
 }
 

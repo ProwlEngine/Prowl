@@ -19,20 +19,11 @@ public class Transform : ISerializationCallbackReceiver
     #region Position
     public Float3 Position
     {
-        get
-        {
-            if (Parent != null)
-                return MakeSafe(Float4x4.TransformPoint(_localPosition, Parent.LocalToWorldMatrix));
-            else
-                return MakeSafe(_localPosition);
-        }
+        get => MakeSafe(Parent is { } parent ? Float4x4.TransformPoint(_localPosition, parent.LocalToWorldMatrix) : _localPosition);
         set
         {
             AssertOwner();
-            Float3 newPosition = value;
-            if (Parent != null)
-                newPosition = Parent.InverseTransformPoint(newPosition);
-
+            Float3 newPosition = ToLocalPosition(value);
             if (!_localPosition.Equals(newPosition))
             {
                 _localPosition = MakeSafe(newPosition);
@@ -62,27 +53,16 @@ public class Transform : ISerializationCallbackReceiver
         get
         {
             Quaternion worldRot = _localRotation;
-            Transform p = Parent;
-            while (p != null)
-            {
+            for (Transform p = Parent; p != null; p = p.Parent)
                 worldRot = p._localRotation * worldRot;
-                p = p.Parent;
-            }
             return MakeSafe(worldRot);
         }
         set
         {
             AssertOwner();
-            Quaternion newVale;
-            if (Parent != null)
-                newVale = MakeSafe(Quaternion.NormalizeSafe(Quaternion.Inverse(Parent.Rotation) * value));
-            else
-                newVale = MakeSafe(Quaternion.NormalizeSafe(value));
-
-            if (LocalRotation != newVale)
-            {
-                LocalRotation = newVale;
-            }
+            Quaternion newValue = ToLocalRotation(value);
+            if (LocalRotation != newValue)
+                LocalRotation = newValue;
         }
     }
 
@@ -142,12 +122,8 @@ public class Transform : ISerializationCallbackReceiver
         get
         {
             Float3 scale = LocalScale;
-            Transform p = Parent;
-            while (p != null)
-            {
+            for (Transform p = Parent; p != null; p = p.Parent)
                 scale = p.LocalScale * scale;
-                p = p.Parent;
-            }
             return MakeSafe(scale);
         }
     }
@@ -242,7 +218,7 @@ public class Transform : ISerializationCallbackReceiver
         set { AssertOwner(); _version = value; ChangeListener?.TransformChanged(); WakeDependents(); }
     }
 
-    public Transform Root => Parent == null ? this : Parent.Root;
+    public Transform Root => Parent?.Root ?? this;
 
 
     #endregion
@@ -336,33 +312,27 @@ public class Transform : ISerializationCallbackReceiver
     private static Float3 MakeSafe(Float3 v) => new(MakeSafe(v.X), MakeSafe(v.Y), MakeSafe(v.Z));
     private static Quaternion MakeSafe(Quaternion v) => new(MakeSafe(v.X), MakeSafe(v.Y), MakeSafe(v.Z), MakeSafe(v.W));
 
+    private Float3 ToLocalPosition(Float3 position) => Parent is { } parent ? parent.InverseTransformPoint(position) : position;
+
+    private Quaternion ToLocalRotation(Quaternion rotation)
+        => MakeSafe(Quaternion.NormalizeSafe(Parent is { } parent ? Quaternion.Inverse(parent.Rotation) * rotation : rotation));
+
     public Transform? Find(string path)
     {
         if (string.IsNullOrEmpty(path)) return null;
 
-        string[] names = path.Split('/');
-        Transform currentTransform = this;
-
-        foreach (string name in names)
+        Transform current = this;
+        foreach (string name in path.Split('/'))
         {
             if (string.IsNullOrEmpty(name)) return null;
 
-            Transform? childTransform = FindImmediateChild(currentTransform, name);
-            if (childTransform == null)
-                return null;
-
-            currentTransform = childTransform;
+            Transform? next = null;
+            foreach (GameObject child in current.GameObject.Children)
+                if (child.Name == name) { next = child.Transform; break; }
+            if (next == null) return null;
+            current = next;
         }
-
-        return currentTransform;
-    }
-
-    private static Transform? FindImmediateChild(Transform parent, string name)
-    {
-        foreach (GameObject child in parent.GameObject.Children)
-            if (child.Name == name)
-                return child.Transform;
-        return null;
+        return current;
     }
 
     public Transform? DeepFind(string name)
@@ -415,10 +385,7 @@ public class Transform : ISerializationCallbackReceiver
 
     public void Translate(Float3 translation, Transform? relativeTo = null)
     {
-        if (relativeTo != null)
-            Position += relativeTo.TransformDirection(translation);
-        else
-            Position += translation;
+        Position += relativeTo != null ? relativeTo.TransformDirection(translation) : translation;
     }
 
     public void Rotate(Float3 eulerAngles, bool relativeToSelf = true)
@@ -472,26 +439,15 @@ public class Transform : ISerializationCallbackReceiver
     public Float3 TransformVector(Float3 inVector)
     {
         Float3 worldVector = inVector;
-
-        Transform cur = this;
-        while (cur != null)
-        {
-            worldVector *= cur._localScale;
-            worldVector = cur._localRotation * worldVector;
-
-            cur = cur.Parent;
-        }
+        for (Transform cur = this; cur != null; cur = cur.Parent)
+            worldVector = cur._localRotation * (worldVector * cur._localScale);
         return worldVector;
     }
+
     public Float3 InverseTransformVector(Float3 inVector)
     {
-        Float3 newVector, localVector;
-        if (Parent != null)
-            localVector = Parent.InverseTransformVector(inVector);
-        else
-            localVector = inVector;
-
-        newVector = Quaternion.Inverse(_localRotation) * localVector;
+        Float3 localVector = Parent is { } parent ? parent.InverseTransformVector(inVector) : inVector;
+        Float3 newVector = Quaternion.Inverse(_localRotation) * localVector;
         if (!_localScale.Equals(Float3.One))
             newVector *= InverseSafe(_localScale);
 
@@ -501,13 +457,8 @@ public class Transform : ISerializationCallbackReceiver
     public Quaternion TransformRotation(Quaternion inRotation)
     {
         Quaternion worldRotation = inRotation;
-
-        Transform cur = this;
-        while (cur != null)
-        {
+        for (Transform cur = this; cur != null; cur = cur.Parent)
             worldRotation = cur._localRotation * worldRotation;
-            cur = cur.Parent;
-        }
         return worldRotation;
     }
 
@@ -516,12 +467,7 @@ public class Transform : ISerializationCallbackReceiver
     public Float4x4 GetWorldRotationAndScale()
     {
         Float4x4 ret = Float4x4.CreateTRS(new Float3(0, 0, 0), _localRotation, _localScale);
-        if (Parent != null)
-        {
-            Float4x4 parentTransform = Parent.GetWorldRotationAndScale();
-            ret = (parentTransform * ret);
-        }
-        return ret;
+        return Parent is { } parent ? parent.GetWorldRotationAndScale() * ret : ret;
     }
 
     static float InverseSafe(float f) => Maths.Abs(f) > float.Epsilon ? 1.0f / f : 0.0f;
@@ -559,16 +505,8 @@ public class Transform : ISerializationCallbackReceiver
     public void SetPositionAndRotation(Float3 position, Quaternion rotation)
     {
         AssertOwner();
-        if (Parent != null)
-        {
-            _localPosition = MakeSafe(Parent.InverseTransformPoint(position));
-            _localRotation = MakeSafe(Quaternion.NormalizeSafe(Quaternion.Inverse(Parent.Rotation) * rotation));
-        }
-        else
-        {
-            _localPosition = MakeSafe(position);
-            _localRotation = MakeSafe(Quaternion.NormalizeSafe(rotation));
-        }
+        _localPosition = MakeSafe(ToLocalPosition(position));
+        _localRotation = ToLocalRotation(rotation);
         Changed();
     }
 
@@ -588,22 +526,9 @@ public class Transform : ISerializationCallbackReceiver
     public void SetWorldTransform(Float3 position, Quaternion rotation, Float3 scale)
     {
         AssertOwner();
-        if (Parent != null)
-        {
-            _localPosition = MakeSafe(Parent.InverseTransformPoint(position));
-            _localRotation = MakeSafe(Quaternion.NormalizeSafe(Quaternion.Inverse(Parent.Rotation) * rotation));
-            Float3 parentLossy = Parent.LossyScale;
-            _localScale = MakeSafe(new Float3(
-                scale.X * InverseSafe(parentLossy.X),
-                scale.Y * InverseSafe(parentLossy.Y),
-                scale.Z * InverseSafe(parentLossy.Z)));
-        }
-        else
-        {
-            _localPosition = MakeSafe(position);
-            _localRotation = MakeSafe(Quaternion.NormalizeSafe(rotation));
-            _localScale = MakeSafe(scale);
-        }
+        _localPosition = MakeSafe(ToLocalPosition(position));
+        _localRotation = ToLocalRotation(rotation);
+        _localScale = MakeSafe(Parent is { } parent ? scale * InverseSafe(parent.LossyScale) : scale);
         Changed();
     }
 

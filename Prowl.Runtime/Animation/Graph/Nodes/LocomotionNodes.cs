@@ -10,15 +10,10 @@ public sealed class CharacterMotionNode : AnimationGraphNode
     private readonly ChoiceSetting<CharacterMotionValue> _read = Choice("Read", CharacterMotionValue.Speed);
     private readonly NumberSetting _smoothing = Number("Smoothing", 0.1f);
 
-    public CharacterMotionNode()
+    public CharacterMotionNode() : base(AnimationNodeIds.CharacterMotion, "Character Motion", "Locomotion", "How the character is moving and turning, read from where it goes each frame.")
     {
         Settings(_read, _smoothing);
     }
-
-    public override string Id => AnimationNodeIds.CharacterMotion;
-    public override string DisplayName => "Character Motion";
-    public override string Category => "Locomotion";
-    public override string Description => "How the character is moving and turning, read from where it goes each frame.";
 
     public override NodePinKind Output => NodePinKind.Number;
 
@@ -38,16 +33,11 @@ public sealed class FootGroundingNode : AnimationGraphNode
     private readonly NumberSetting _footSmoothing = Number("Foot Smoothing", 0.04f), _hipsSmoothing = Number("Hips Smoothing", 0.08f);
     private readonly NumberSetting _footAngle = Number("Max Foot Angle", 45f), _liftHeight = Number("Foot Lift Height", 0.1f);
 
-    public FootGroundingNode()
+    public FootGroundingNode() : base(AnimationNodeIds.FootGrounding, "Foot Grounding", "Locomotion", "Moves the feet by the height of the ground under them, drops the hips so both legs reach, and tilts planted feet onto slopes. The ground is found by the node, or wired in as world heights.")
     {
         Pins(_pose, _leftY, _rightY, _weight, _leftNormal, _rightNormal);
         Settings(_findGround, _stepUp, _stepDown, _adjustHips, _footSmoothing, _hipsSmoothing, _footAngle, _liftHeight);
     }
-
-    public override string Id => AnimationNodeIds.FootGrounding;
-    public override string DisplayName => "Foot Grounding";
-    public override string Category => "Locomotion";
-    public override string Description => "Moves the feet by the height of the ground under them, drops the hips so both legs reach, and tilts planted feet onto slopes. The ground is found by the node, or wired in as world heights.";
 
     public override bool RequiresHumanoid => true;
 
@@ -74,16 +64,11 @@ public sealed class FootLockNode : AnimationGraphNode
     private readonly InputPin _pose = PoseInput(), _locked = FlagInput("Locked", optional: false);
     private readonly TextSetting _upper = BoneName("Upper"), _mid = BoneName("Mid"), _end = BoneName("End");
 
-    public FootLockNode()
+    public FootLockNode() : base(AnimationNodeIds.FootLock, "Foot Lock", "Locomotion", "Pins a planted foot in world space so it stops sliding.")
     {
         Pins(_pose, _locked);
         Settings(_upper, _mid, _end);
     }
-
-    public override string Id => AnimationNodeIds.FootLock;
-    public override string DisplayName => "Foot Lock";
-    public override string Category => "Locomotion";
-    public override string Description => "Pins a planted foot in world space so it stops sliding.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddFootLock(ctx.Input(r, _pose), ctx.BoneId(r, _upper), ctx.BoneId(r, _mid), ctx.BoneId(r, _end), ctx.Input(r, _locked));
@@ -94,16 +79,11 @@ public sealed class OrientationWarpNode : AnimationGraphNode
     private readonly InputPin _pose = PoseInput(), _direction = VectorInput("Direction"), _degrees = NumberInput("Degrees", optional: false);
     private readonly ChoiceSetting<WarpSteering> _steerBy = Choice("Steer By", WarpSteering.Direction);
 
-    public OrientationWarpNode()
+    public OrientationWarpNode() : base(AnimationNodeIds.OrientationWarp, "Orientation Warp", "Locomotion", "Bends a travelling clip so it heads where it is steered: toward a direction, or by an angle in degrees.")
     {
         Pins(_pose, _direction, _degrees);
         Settings(_steerBy);
     }
-
-    public override string Id => AnimationNodeIds.OrientationWarp;
-    public override string DisplayName => "Orientation Warp";
-    public override string Category => "Locomotion";
-    public override string Description => "Bends a travelling clip so it heads where it is steered: toward a direction, or by an angle in degrees.";
 
     protected override bool PinShown(GraphNodeRecord r, InputPin pin)
         => pin == _direction ? r.Get(_steerBy) == WarpSteering.Direction
@@ -133,16 +113,11 @@ public sealed class RootMotionFilterNode : AnimationGraphNode
     private readonly ChoiceSetting<RootMotionChannels> _keep = Choice("Keep", RootMotionChannels.All);
     private readonly NumberSetting _travel = Driven("Travel Scale", 1f), _turn = Driven("Turn Scale", 1f), _maxSpeed = Driven("Max Speed"), _maxTurn = Driven("Max Turn");
 
-    public RootMotionFilterNode()
+    public RootMotionFilterNode() : base(AnimationNodeIds.RootMotionFilter, "Root Motion", "Locomotion", "Keeps, scales and caps the root motion: which channels survive, how much travel and turn, and how fast either may go.")
     {
         Pins(_pose);
         Settings(_keep, _travel, _turn, _maxSpeed, _maxTurn);
     }
-
-    public override string Id => AnimationNodeIds.RootMotionFilter;
-    public override string DisplayName => "Root Motion";
-    public override string Category => "Locomotion";
-    public override string Description => "Keeps, scales and caps the root motion: which channels survive, how much travel and turn, and how fast either may go.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -165,16 +140,11 @@ public sealed class StrideWarpNode : AnimationGraphNode
     // A natural speed of zero is measured from the clip's root motion.
     private readonly NumberSetting _natural = Driven("NaturalSpeed", label: "Natural Speed"), _min = Driven("MinScale", 0.5f, "Min Scale"), _max = Driven("MaxScale", 2f, "Max Scale");
 
-    public StrideWarpNode()
+    public StrideWarpNode() : base(AnimationNodeIds.StrideWarp, "Stride Warp", "Locomotion", "Bends playback rate so the clip covers ground at the speed asked for.")
     {
         Pins(_pose, _speed);
         Settings(_natural, _min, _max);
     }
-
-    public override string Id => AnimationNodeIds.StrideWarp;
-    public override string DisplayName => "Stride Warp";
-    public override string Category => "Locomotion";
-    public override string Description => "Bends playback rate so the clip covers ground at the speed asked for.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddNode(new StrideWarpDefinition(ctx.Input(r, _pose), ctx.Input(r, _speed))
@@ -189,15 +159,10 @@ public sealed class TargetWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _displacement = VectorInput("Displacement");
 
-    public TargetWarpNode()
+    public TargetWarpNode() : base(AnimationNodeIds.TargetWarp, "Target Warp", "Locomotion", "Stretches a clip's travel so it lands on a displacement.")
     {
         Pins(_pose, _displacement);
     }
-
-    public override string Id => AnimationNodeIds.TargetWarp;
-    public override string DisplayName => "Target Warp";
-    public override string Category => "Locomotion";
-    public override string Description => "Stretches a clip's travel so it lands on a displacement.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -211,15 +176,10 @@ public sealed class TurnWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _degrees = NumberInput("Degrees", optional: false);
 
-    public TurnWarpNode()
+    public TurnWarpNode() : base(AnimationNodeIds.TurnWarp, "Turn Warp", "Locomotion", "Makes a clip that turns on the spot turn by the angle asked, in degrees, read when it starts.")
     {
         Pins(_pose, _degrees);
     }
-
-    public override string Id => AnimationNodeIds.TurnWarp;
-    public override string DisplayName => "Turn Warp";
-    public override string Category => "Locomotion";
-    public override string Description => "Makes a clip that turns on the spot turn by the angle asked, in degrees, read when it starts.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {

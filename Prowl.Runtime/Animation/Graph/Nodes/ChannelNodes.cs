@@ -12,16 +12,11 @@ public sealed class ChannelLayerNode : AnimationGraphNode
     private readonly InputPin _pose = PoseInput(), _value = NumberInput("Value", variadic: true);
     private readonly ChoiceSetting<ChannelBlendMode> _mode = Choice("Mode", ChannelBlendMode.Override);
 
-    public ChannelLayerNode()
+    public ChannelLayerNode() : base(AnimationNodeIds.ChannelLayer, "Drive Channels", "Channels", "Writes scalar channels onto a pose. Each input names the channel it drives.")
     {
         Pins(_pose, _value);
         Settings(_mode);
     }
-
-    public override string Id => AnimationNodeIds.ChannelLayer;
-    public override string DisplayName => "Drive Channels";
-    public override string Category => "Channels";
-    public override string Description => "Writes scalar channels onto a pose. Each input names the channel it drives.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
@@ -39,16 +34,11 @@ public sealed class DrivenChannelNode : AnimationGraphNode
     private readonly TextSetting _bone = BoneName("Bone"), _channel = Name("Channel");
     private readonly NumberSetting _from = Number("From"), _to = Number("To", 90f);
 
-    public DrivenChannelNode()
+    public DrivenChannelNode() : base(AnimationNodeIds.DrivenChannel, "Driven Channel", "Channels", "Drives a channel from how far a bone has turned, for a corrective shape.")
     {
         Pins(_pose);
         Settings(_bone, _channel, _from, _to);
     }
-
-    public override string Id => AnimationNodeIds.DrivenChannel;
-    public override string DisplayName => "Driven Channel";
-    public override string Category => "Channels";
-    public override string Description => "Drives a channel from how far a bone has turned, for a corrective shape.";
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
         => ctx.Graph.AddDrivenChannel(ctx.Input(r, _pose), ctx.BoneId(r, _bone), ctx.Id(r, _channel), r.Get(_from), r.Get(_to));
@@ -60,16 +50,11 @@ public sealed class PoseChannelNode : AnimationGraphNode
     private readonly TextSetting _channel = Name("Channel");
     private readonly NumberSetting _fallback = Number("Default");
 
-    public PoseChannelNode()
+    public PoseChannelNode() : base(AnimationNodeIds.PoseChannel, "Read Channel", "Channels", "Reads a scalar channel out of a pose.")
     {
         Pins(_pose);
         Settings(_channel, _fallback);
     }
-
-    public override string Id => AnimationNodeIds.PoseChannel;
-    public override string DisplayName => "Read Channel";
-    public override string Category => "Channels";
-    public override string Description => "Reads a scalar channel out of a pose.";
 
     public override NodePinKind Output => NodePinKind.Number;
 

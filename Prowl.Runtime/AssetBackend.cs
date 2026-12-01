@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
 
 using Prowl.Echo;
 
@@ -109,14 +108,4 @@ internal sealed class DependencySerializationContext : SerializationContext
 
     /// <summary>The runtime assets linked by this write. A link is weak, so whatever keeps the copy keeps these too.</summary>
     public readonly List<Asset> LinkedAssets = [];
-}
-
-/// <summary>Names an asset by its path: the part after '#' for a sub asset, else the file name without its extension.</summary>
-internal static class AssetNames
-{
-    public static string FromPath(string path)
-    {
-        int hash = path.LastIndexOf('#');
-        return hash >= 0 ? path[(hash + 1)..] : Path.GetFileNameWithoutExtension(path);
-    }
 }

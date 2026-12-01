@@ -72,6 +72,9 @@ public sealed class ShaderPass : IDisposable
     /// </summary>
     public required PassState State;
 
+    /// <summary>Operands of the state written as [Property], which the material's values decide.</summary>
+    public PassStateBinding[] Bindings = [];
+
     /// <summary>
     /// Raw program source between GLSLPROGRAM and ENDGLSL, interpreted only by the compiler.
     /// </summary>
@@ -103,6 +106,7 @@ public sealed class ShaderPass : IDisposable
         Name = Name,
         Tags = Tags is null ? null : [with(Tags)],
         State = State.Clone(),
+        Bindings = Bindings,
         Source = Source,
         SourceName = SourceName,
         SourceLine = SourceLine,

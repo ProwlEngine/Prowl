@@ -483,13 +483,8 @@ public sealed class SourceAssetBackend : AssetBackend
     public Guid GuidFor(string path, string? subAsset = null)
         => BuiltInAssets.DeterministicGuid(subAsset == null ? $"{Files.Name}:{path}" : $"{Files.Name}:{path}#{subAsset}");
 
-    private Guid FindInSource(string loadPath, Type type)
-    {
-        foreach (ResourceEntry resource in _resources)
-            if (string.Equals(resource.LoadPath, loadPath, StringComparison.OrdinalIgnoreCase) && _entries.TryGetValue(resource.Guid, out Entry? entry) && type.IsAssignableFrom(entry.Type))
-                return resource.Guid;
-        return Guid.Empty;
-    }
+    private Guid FindInSource(string loadPath, Type type) => _resources.FirstOrDefault(resource => string.Equals(resource.LoadPath, loadPath, StringComparison.OrdinalIgnoreCase)
+        && _entries.TryGetValue(resource.Guid, out Entry? entry) && type.IsAssignableFrom(entry.Type)).Guid;
 
     private static string LoadPathOf(string path)
     {

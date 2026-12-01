@@ -101,7 +101,7 @@ public abstract class Asset : EngineObject
     private void LoadOnAccess(string? member)
     {
         if (IsDisposed)
-            throw new ObjectDisposedException(Name, $"'{Name}' ({GetType().Name}) was already disposed when '{member}' was accessed.");
+            ThrowDisposed(member);
 
         switch (State)
         {
@@ -155,9 +155,6 @@ public abstract class Asset : EngineObject
     internal void SetPath(string assetPath) => _assetPath = assetPath ?? string.Empty;
 
     internal void SetState(AssetState state) => Volatile.Write(ref _state, (int)state);
-
-    internal bool TrySetState(AssetState from, AssetState to)
-        => Interlocked.CompareExchange(ref _state, (int)to, (int)from) == (int)from;
 
     internal void Fill(Asset staging)
     {

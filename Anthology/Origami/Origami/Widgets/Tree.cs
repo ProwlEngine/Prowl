@@ -796,10 +796,13 @@ public sealed class TreeBuilder
                 });
 
             // Drag
-            if (_onDragStart != null && (_canDrag == null || _canDrag(node)))
-                row.OnDragStart(_ => _onDragStart(capturedNode)).CursorDragging(PaperCursor.Grabbing);
-            if (_onDragEnd != null)
-                row.OnDragStart(_ => _onDragEnd(capturedNode));
+            if (_canDrag == null || _canDrag(node))
+            {
+                if (_onDragStart != null)
+                    row.OnDragStart(_ => _onDragStart(capturedNode)).CursorDragging(PaperCursor.Grabbing);
+                if (_onDragEnd != null)
+                    row.OnDragEnd(_ => _onDragEnd(capturedNode));
+            }
 
             // Hover (for drag-drop position tracking)
             if (_onHover != null)

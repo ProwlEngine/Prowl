@@ -131,10 +131,7 @@ public abstract class EngineObject : IDisposable
     }
 
 
-    public static bool operator ==(EngineObject left, EngineObject right)
-    {
-        return ReferenceEquals(left, right);
-    }
+    public static bool operator ==(EngineObject left, EngineObject right) => ReferenceEquals(left, right);
     public static bool operator !=(EngineObject left, EngineObject right) => !(left == right);
     public override bool Equals(object? obj) => this == (obj as EngineObject);
     public override int GetHashCode() => _instanceID;
@@ -150,7 +147,7 @@ public abstract class EngineObject : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowDisposed(string? member)
+    private protected void ThrowDisposed(string? member)
         => throw new ObjectDisposedException(Name, $"'{Name}' ({GetType().Name}) was already disposed when '{member}' was accessed.");
 
     public override string ToString() => Name;

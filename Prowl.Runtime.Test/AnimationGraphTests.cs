@@ -62,11 +62,7 @@ public class AnimationGraphTests : RuntimeTestBase
     {
         private readonly InputPin _pose = PoseInput();
 
-        public ProjectNode() => Pins(_pose);
-
-        public override string Id => "test.projectNode";
-        public override string DisplayName => "Project Node";
-        public override string Category => "Tests";
+        public ProjectNode() : base("test.projectNode", "Project Node", "Tests") => Pins(_pose);
 
         public override int Build(GraphCompileContext ctx, GraphNodeRecord r) => ctx.Graph.AddPassthrough(ctx.Input(r, _pose));
     }

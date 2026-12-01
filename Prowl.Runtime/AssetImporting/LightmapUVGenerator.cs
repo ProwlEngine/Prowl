@@ -32,13 +32,8 @@ public static class LightmapUVGenerator
         uint[] indices = mesh.Indices;
         if (verts.Length == 0 || indices.Length < 3 || indices.Length % 3 != 0) return;
 
-        var positions = new Double3[verts.Length];
-        for (int i = 0; i < verts.Length; i++)
-            positions[i] = new Double3(verts[i].X, verts[i].Y, verts[i].Z);
-
-        int[] tris = new int[indices.Length];
-        for (int i = 0; i < indices.Length; i++)
-            tris[i] = (int)indices[i];
+        Double3[] positions = Array.ConvertAll(verts, v => new Double3(v.X, v.Y, v.Z));
+        int[] tris = Array.ConvertAll(indices, i => (int)i);
 
         UnwrapResult result;
         try
@@ -50,12 +45,7 @@ public static class LightmapUVGenerator
             {
                 Float3[] ns = mesh.Normals;
                 if (ns.Length == positions.Length)
-                {
-                    var dn = new Double3[ns.Length];
-                    for (int i = 0; i < ns.Length; i++)
-                        dn[i] = new Double3(ns[i].X, ns[i].Y, ns[i].Z);
-                    builder.WithNormals(dn);
-                }
+                    builder.WithNormals(Array.ConvertAll(ns, n => new Double3(n.X, n.Y, n.Z)));
             }
 
             result = builder.Unwrap(new UnwrapOptions());
@@ -78,27 +68,11 @@ public static class LightmapUVGenerator
 
     private static void BakePerCornerUVs(Mesh mesh, Float3[] verts, uint[] indices, Double2[] perCorner)
     {
-        // Snapshot the source per-vertex attributes so we can copy them onto the split vertices.
-        Float3[]? normals = mesh.HasNormals ? mesh.Normals : null;
-        Float2[]? uv = mesh.HasUV ? mesh.UV : null;
-        Float4[]? tangents = mesh.HasTangents ? mesh.Tangents : null;
-        Color[]? colors = mesh.HasColors ? mesh.Colors : null;
-        Color32[]? colors32 = mesh.HasColors32 ? mesh.Colors32 : null;
-        Float4[]? boneIdx = mesh.HasBoneIndices ? mesh.BoneIndices : null;
-        Float4[]? boneW = mesh.HasBoneWeights ? mesh.BoneWeights : null;
-
         // A new vertex is unique per (original vertex, lightmap UV). UVs are quantized so corners
         // that are continuous within a chart weld, while corners across a seam stay split.
         var map = new Dictionary<(int orig, int qu, int qv), uint>(verts.Length * 2);
-        var newVerts = new List<Float3>(verts.Length);
-        List<Float3>? newNormals = normals != null ? [with(verts.Length)] : null;
-        List<Float2>? newUV = uv != null ? [with(verts.Length)] : null;
+        var sources = new List<int>(verts.Length);
         var newUV2 = new List<Float2>(verts.Length);
-        List<Float4>? newTangents = tangents != null ? [with(verts.Length)] : null;
-        List<Color>? newColors = colors != null ? [with(verts.Length)] : null;
-        List<Color32>? newColors32 = colors32 != null ? [with(verts.Length)] : null;
-        List<Float4>? newBoneIdx = boneIdx != null ? [with(verts.Length)] : null;
-        List<Float4>? newBoneW = boneW != null ? [with(verts.Length)] : null;
         uint[] newIndices = new uint[indices.Length];
 
         const double Q = 65536.0;
@@ -111,36 +85,47 @@ public static class LightmapUVGenerator
 
             if (!map.TryGetValue(key, out uint ni))
             {
-                ni = (uint)newVerts.Count;
+                ni = (uint)sources.Count;
                 map[key] = ni;
-
-                newVerts.Add(verts[orig]);
-                newNormals?.Add(normals![orig]);
-                newUV?.Add(uv![orig]);
+                sources.Add(orig);
                 newUV2.Add(new Float2((float)uvd.X, (float)uvd.Y));
-                newTangents?.Add(tangents![orig]);
-                newColors?.Add(colors![orig]);
-                newColors32?.Add(colors32![orig]);
-                newBoneIdx?.Add(boneIdx![orig]);
-                newBoneW?.Add(boneW![orig]);
             }
             newIndices[corner] = ni;
         }
 
+        // Copy every source per-vertex attribute onto the split vertices before the mesh changes.
+        Float3[] newVerts = Remap(verts, sources);
+        Float3[]? normals = mesh.HasNormals ? Remap(mesh.Normals, sources) : null;
+        Float2[]? uv = mesh.HasUV ? Remap(mesh.UV, sources) : null;
+        Float4[]? tangents = mesh.HasTangents ? Remap(mesh.Tangents, sources) : null;
+        Color[]? colors = mesh.HasColors ? Remap(mesh.Colors, sources) : null;
+        Color32[]? colors32 = mesh.HasColors32 ? Remap(mesh.Colors32, sources) : null;
+        Float4[]? boneIdx = mesh.HasBoneIndices ? Remap(mesh.BoneIndices, sources) : null;
+        Float4[]? boneW = mesh.HasBoneWeights ? Remap(mesh.BoneWeights, sources) : null;
+
         // Vertices first: when the count changes the setter resets the dependent channels, so the
         // assignments below must follow. Index/topology length is unchanged so submeshes stay valid.
-        mesh.Vertices = [.. newVerts];
-        if (newNormals != null) mesh.Normals = [.. newNormals];
-        if (newUV != null) mesh.UV = [.. newUV];
+        mesh.Vertices = newVerts;
+        if (normals != null) mesh.Normals = normals;
+        if (uv != null) mesh.UV = uv;
         mesh.UV2 = [.. newUV2];
-        if (newTangents != null) mesh.Tangents = [.. newTangents];
-        if (newColors != null) mesh.Colors = [.. newColors];
-        else if (newColors32 != null) mesh.Colors32 = [.. newColors32];
-        if (newBoneIdx != null) mesh.BoneIndices = [.. newBoneIdx];
-        if (newBoneW != null) mesh.BoneWeights = [.. newBoneW];
+        if (tangents != null) mesh.Tangents = tangents;
+        if (colors != null) mesh.Colors = colors;
+        else if (colors32 != null) mesh.Colors32 = colors32;
+        if (boneIdx != null) mesh.BoneIndices = boneIdx;
+        if (boneW != null) mesh.BoneWeights = boneW;
 
-        if (newVerts.Count > ushort.MaxValue)
+        if (sources.Count > ushort.MaxValue)
             mesh.IndexFormat = IndexFormat.UInt32;
         mesh.Indices = newIndices;
+    }
+
+    // The source attribute of every new vertex, in new vertex order.
+    private static T[] Remap<T>(T[] source, List<int> sources)
+    {
+        var result = new T[sources.Count];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = source[sources[i]];
+        return result;
     }
 }

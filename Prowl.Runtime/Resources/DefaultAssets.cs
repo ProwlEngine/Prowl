@@ -28,15 +28,11 @@ public enum DefaultShader
     Refraction,
     DefaultTextMesh,
 
-    /// <summary>Paper canvases placed in the scene, depth tested.</summary>
+    /// <summary>Paper canvases placed in the scene, depth tested unless _ZTest is 0.</summary>
     PaperSurface,
-
-    /// <summary>Paper canvases placed in the scene, drawn over whatever is in front.</summary>
-    PaperSurfaceOnTop,
 
     /// <summary>The frosted glass fills of a Paper canvas placed in the scene, the scene behind blurred under them.</summary>
     PaperSurfaceBlur,
-    PaperSurfaceBlurOnTop,
 }
 
 /// <summary>

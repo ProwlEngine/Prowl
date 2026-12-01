@@ -229,12 +229,7 @@ public sealed class AnimationGraph : Asset
         return null;
     }
 
-    public GraphNodeRecord? Find(string id)
-    {
-        foreach (GraphNodeRecord node in Nodes)
-            if (node.Id == id) return node;
-        return null;
-    }
+    public GraphNodeRecord? Find(string id) => Nodes.Find(node => node.Id == id);
 
     protected override void OnUnload() => _compiles = null;
 

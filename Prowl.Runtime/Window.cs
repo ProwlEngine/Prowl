@@ -18,32 +18,11 @@ public enum WindowMode { Windowed, Fullscreen, Borderless }
 
 public static class Window
 {
-
     public static IWindow InternalWindow { get; internal set; }
     public static IInputContext InternalInput { get; internal set; }
 
     /// <summary>Desktop app identifier (Wayland app_id, X11 class). Set before the window is created.</summary>
     public static string? AppId { get; set; }
-
-    // --- Per-monitor DPI awareness on Windows ----------------------------------------------
-    // [DllImport("user32.dll")]
-    // private static extern bool SetProcessDpiAwarenessContext(nint dpiContext);
-
-    // [DllImport("shcore.dll")]
-    // private static extern int SetProcessDpiAwareness(int level);
-
-    // [DllImport("user32.dll")]
-    // private static extern bool SetProcessDPIAware();
-
-    // private static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
-
-    // private static void EnsureDpiAwareOnWindows()
-    // {
-    //     if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
-    //     try { if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return; } catch { }
-    //     try { if (SetProcessDpiAwareness(2) == 0) return; } catch { }
-    //     try { SetProcessDPIAware(); } catch { }
-    // }
 
     public static event Action? Load;
     public static event Action<float>? Update;
@@ -125,14 +104,14 @@ public static class Window
 
     public static Vector2D<int> Position
     {
-        get { return InternalWindow.Position; }
-        set { InternalWindow.Position = value; }
+        get => InternalWindow.Position;
+        set => InternalWindow.Position = value;
     }
 
     public static Vector2D<int> Size
     {
-        get { return InternalWindow.Size; }
-        set { InternalWindow.Size = value; }
+        get => InternalWindow.Size;
+        set => InternalWindow.Size = value;
     }
 
     private static WindowMode s_mode = WindowMode.Windowed;
@@ -204,7 +183,7 @@ public static class Window
 
     public static bool IsVisible
     {
-        get { return InternalWindow.IsVisible; }
+        get => InternalWindow.IsVisible;
         set
         {
             s_showOnStart = false;
@@ -212,19 +191,12 @@ public static class Window
         }
     }
 
-    public static nint Handle
-    {
-        get { return InternalWindow.Handle; }
-    }
+    public static nint Handle => InternalWindow.Handle;
 
-    private static bool isFocused = true;
     private static bool s_showOnStart;
     private static DefaultInputHandler WindowInputHandler;
 
-    public static bool IsFocused
-    {
-        get { return isFocused; }
-    }
+    public static bool IsFocused { get; private set; } = true;
 
     public static void InitWindow(string title, int width, int height, WindowState startState = WindowState.Normal)
     {
@@ -278,17 +250,15 @@ public static class Window
         InternalWindow.Load += OnLoad;
         InternalWindow.Resize += OnResize;
         InternalWindow.FramebufferResize += OnFramebufferResize;
-        InternalWindow.Move += OnMove;
+        InternalWindow.Move += (position) => Move?.Invoke(position);
         InternalWindow.StateChanged += (state) => StateChanged?.Invoke(state);
         InternalWindow.FileDrop += (files) => FileDrop?.Invoke(files);
         InternalWindow.FocusChanged += (focused) =>
         {
-            isFocused = focused;
+            IsFocused = focused;
             FocusChanged?.Invoke(focused);
         };
     }
-
-    private static void OnMove(Vector2D<int> d) => Move?.Invoke(d);
 
     public static void Start()
     {

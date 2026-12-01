@@ -30,7 +30,7 @@ public partial class Paper
     /// Checks if an element is currently being dragged.
     /// </summary>
     public bool IsElementDragging(int id) =>
-        (_isDragging.TryGetValue(id, out bool isDragging) && isDragging) || IsHookedToDraggingParent(id);
+        (_activeIsDragging && _activeElementId == id) || IsHookedToDraggingParent(id);
 
     /// <summary>
     /// Checks if the current parent element is hovered.
@@ -180,7 +180,7 @@ public partial class Paper
         ElementHandle parent = childElement.GetParentHandle();
         if (!parent.IsValid) return false;
 
-        return _isDragging.TryGetValue(parent.Data.ID, out bool isDragging) && isDragging;
+        return _activeIsDragging && _activeElementId == parent.Data.ID;
     }
 
     #endregion
@@ -192,11 +192,13 @@ public partial class Paper
     private int _activeElementId = 0;      // Currently active (pressed) element
     private int _focusedElementId = 0;     // Element with input focus
 
-    // State tracking collections
-    private Dictionary<int, bool> _wasHoveredState = [];
-    private Dictionary<int, Float2> _dragStartPos = [];
+    // Drag tracking for the active element; only meaningful while _activeElementId != 0.
+    private Float2 _dragStartPos;          // Pointer position when the active element was pressed
+    private bool _activeIsDragging;        // Whether the active element has moved past the drag threshold
+
+    // Hover tracking
+    private HashSet<int> _wasHovered = [];  // Elements that were in the bubble path last frame
     private HashSet<int> _elementsInBubblePath = [];
-    private Dictionary<int, bool> _isDragging = [];
     // Reused each frame by HandleHoverEvents so it doesn't allocate a HashSet every frame.
     private readonly HashSet<int> _leftElementsScratch = [];
 
@@ -269,7 +271,8 @@ public partial class Paper
     private static void NotifyFocus(ElementHandle element, bool focused, FocusOrigin origin)
     {
         element.Data.OnFocusChange?.Invoke(new FocusEvent(element, focused, origin));
-        PropagateEventToHookedChildren(element, child => child.Data.OnFocusChange?.Invoke(new FocusEvent(child, focused, origin)));
+        PropagateEventToHookedChildren(element, (focused, origin),
+            static (child, s) => child.Data.OnFocusChange?.Invoke(new FocusEvent(child, s.focused, s.origin)));
     }
 
     /// <summary> Indicates whether the UI currently has a hovered or active (pressed) element, and therefore wants to capture the pointer. The host can check this to decide whether to forward pointer events to the UI or handle them elsewhere. </summary>
@@ -737,9 +740,11 @@ public partial class Paper
     }
 
     /// <summary>
-    /// Propagates an event to immediate hooked children of an element.
+    /// Propagates an event to immediate hooked children of an element. The handler receives
+    /// <paramref name="state"/> rather than capturing it, so callers can pass a static lambda
+    /// and avoid allocating a closure and delegate on every call.
     /// </summary>
-    private static void PropagateEventToHookedChildren(in ElementHandle element, Action<ElementHandle> eventHandler)
+    private static void PropagateEventToHookedChildren<TState>(in ElementHandle element, TState state, Action<ElementHandle, TState> eventHandler)
     {
         ref ElementData data = ref element.Data;
 
@@ -756,7 +761,7 @@ public partial class Paper
                 ref ElementData childData = ref childElement.Data;
                 if (childData.IsHookedToParent)
                 {
-                    eventHandler(childElement);
+                    eventHandler(childElement, state);
                 }
             }
         }
@@ -774,7 +779,7 @@ public partial class Paper
         // Find elements that were previously hovered but are no longer in bubble path
         HashSet<int> leftElements = _leftElementsScratch;
         leftElements.Clear();
-        foreach (int k in _wasHoveredState.Keys) leftElements.Add(k);
+        leftElements.UnionWith(_wasHovered);
         leftElements.ExceptWith(_elementsInBubblePath);
 
         // Trigger leave events
@@ -789,14 +794,14 @@ public partial class Paper
                     data.OnLeave(new ElementEvent(leftElement, data.LayoutRect, PointerPos));
 
                     // Propagate leave event to hooked children
-                    PropagateEventToHookedChildren(leftElement, child =>
+                    PropagateEventToHookedChildren(leftElement, PointerPos, static (child, pointerPos) =>
                     {
                         ref ElementData childData = ref child.Data;
-                        childData.OnLeave?.Invoke(new ElementEvent(child, childData.LayoutRect, PointerPos));
+                        childData.OnLeave?.Invoke(new ElementEvent(child, childData.LayoutRect, pointerPos));
                     });
                 }
             }
-            _wasHoveredState.Remove(leftElementId);
+            _wasHovered.Remove(leftElementId);
         }
 
         // Trigger enter and hover events
@@ -806,18 +811,16 @@ public partial class Paper
             if (hoveredElement.IsValid)
             {
                 ref ElementData data = ref hoveredElement.Data;
-                bool wasHovered = _wasHoveredState.TryGetValue(hoveredId, out bool hoveredState) && hoveredState;
-
                 // Only trigger enter event if element wasn't hovered before
-                if (!wasHovered && data.OnEnter != null)
+                if (!_wasHovered.Contains(hoveredId) && data.OnEnter != null)
                 {
                     data.OnEnter(new ElementEvent(hoveredElement, data.LayoutRect, PointerPos));
 
                     // Propagate enter event to hooked children
-                    PropagateEventToHookedChildren(hoveredElement, child =>
+                    PropagateEventToHookedChildren(hoveredElement, PointerPos, static (child, pointerPos) =>
                     {
                         ref ElementData childData = ref child.Data;
-                        childData.OnEnter?.Invoke(new ElementEvent(child, childData.LayoutRect, PointerPos));
+                        childData.OnEnter?.Invoke(new ElementEvent(child, childData.LayoutRect, pointerPos));
                     });
                 }
 
@@ -825,13 +828,13 @@ public partial class Paper
                 data.OnHover?.Invoke(new ElementEvent(hoveredElement, data.LayoutRect, PointerPos));
 
                 // Propagate hover event to hooked children
-                PropagateEventToHookedChildren(hoveredElement, child =>
+                PropagateEventToHookedChildren(hoveredElement, PointerPos, static (child, pointerPos) =>
                 {
                     ref ElementData childData = ref child.Data;
-                    childData.OnHover?.Invoke(new ElementEvent(child, childData.LayoutRect, PointerPos));
+                    childData.OnHover?.Invoke(new ElementEvent(child, childData.LayoutRect, pointerPos));
                 });
 
-                _wasHoveredState[hoveredId] = true;
+                _wasHovered.Add(hoveredId);
             }
         }
     }
@@ -853,8 +856,8 @@ public partial class Paper
             if (_theHoveredElementId != 0)
             {
                 _activeElementId = _theHoveredElementId;
-                _dragStartPos[_activeElementId] = PointerPos;
-                _isDragging[_activeElementId] = false;
+                _dragStartPos = PointerPos;
+                _activeIsDragging = false;
 
                 ElementHandle activeElement = FindElementByID(_activeElementId);
                 if (activeElement.IsValid)
@@ -882,12 +885,10 @@ public partial class Paper
                 {
                     ref ElementData data = ref activeElement.Data;
 
-                    bool wasDragging = _isDragging.TryGetValue(_activeElementId, out bool isDragging) && isDragging;
-
                     // Handle drag end if element was being dragged
-                    if (wasDragging)
+                    if (_activeIsDragging)
                     {
-                        Float2 startPos = _dragStartPos[_activeElementId];
+                        Float2 startPos = _dragStartPos;
                         Float2 endPos = PointerPos;
                         Float2 delta = endPos - startPos;
 
@@ -895,12 +896,10 @@ public partial class Paper
                         data.OnDragEnd?.Invoke(dragEndEvt);
                         PropagateDragToHookedChildren(activeElement, startPos, PointerDelta, delta, DragPhase.End);
                         BubbleEventToParents(activeElement, dragEndEvt);
-
-                        _isDragging[_activeElementId] = false;
                     }
 
                     // If released over the same element that was pressed AND not dragging, it's a click
-                    if (leftMouseReleased && _theHoveredElementId == _activeElementId && !wasDragging)
+                    if (leftMouseReleased && _theHoveredElementId == _activeElementId && !_activeIsDragging)
                     {
                         var clickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.Click);
                         data.OnClick?.Invoke(clickEvt);
@@ -915,7 +914,7 @@ public partial class Paper
                     BubbleEventToParents(activeElement, releaseEvt);
 
                     // If released over the same element that was pressed AND not dragging, it's a right click
-                    if (rightMouseReleased && _theHoveredElementId == _activeElementId && !wasDragging)
+                    if (rightMouseReleased && _theHoveredElementId == _activeElementId && !_activeIsDragging)
                     {
                         var rightClickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Right, ClickPhase.RightClick);
                         data.OnRightClick?.Invoke(rightClickEvt);
@@ -925,6 +924,7 @@ public partial class Paper
                 }
 
                 _activeElementId = 0;
+                _activeIsDragging = false;
             }
         }
 
@@ -961,8 +961,8 @@ public partial class Paper
 
                 if (IsPointerMoving)
                 {
-                    bool wasDragging = _isDragging.TryGetValue(_activeElementId, out bool isDragging) && isDragging;
-                    Float2 startPos = _dragStartPos[_activeElementId];
+                    bool wasDragging = _activeIsDragging;
+                    Float2 startPos = _dragStartPos;
                     Float2 currentPos = PointerPos;
 
                     // Total movement since the initial click; TotalDelta always measures from there.
@@ -981,7 +981,7 @@ public partial class Paper
                         PropagateDragToHookedChildren(activeElement, startPos, totalDelta, totalDelta, DragPhase.Start);
                         BubbleEventToParents(activeElement, dragStartEvt);
 
-                        _isDragging[_activeElementId] = true;
+                        _activeIsDragging = true;
                     }
 
                     // Don't fire the Dragging event until after the DragStart event has been fired.
@@ -1006,10 +1006,10 @@ public partial class Paper
     /// </summary>
     private void PropagateClickToHookedChildren(in ElementHandle element, ClickPhase phase, PaperMouseBtn button = PaperMouseBtn.Left)
     {
-        PropagateEventToHookedChildren(element, child =>
+        PropagateEventToHookedChildren(element, (PointerPos, button, phase), static (child, s) =>
         {
             ref ElementData childData = ref child.Data;
-            var evt = new ClickEvent(child, childData.LayoutRect, PointerPos, button, phase);
+            var evt = new ClickEvent(child, childData.LayoutRect, s.PointerPos, s.button, s.phase);
             InvokeHandler(childData, evt);
         });
     }
@@ -1019,10 +1019,10 @@ public partial class Paper
     /// </summary>
     private void PropagateDragToHookedChildren(in ElementHandle element, Float2 startPos, Float2 delta, Float2 totalDelta, DragPhase phase)
     {
-        PropagateEventToHookedChildren(element, child =>
+        PropagateEventToHookedChildren(element, (PointerPos, startPos, delta, totalDelta, phase), static (child, s) =>
         {
             ref ElementData childData = ref child.Data;
-            var evt = new DragEvent(child, childData.LayoutRect, PointerPos, startPos, delta, totalDelta, phase);
+            var evt = new DragEvent(child, childData.LayoutRect, s.PointerPos, s.startPos, s.delta, s.totalDelta, s.phase);
             InvokeHandler(childData, evt);
         });
     }
@@ -1050,13 +1050,14 @@ public partial class Paper
         {
             if (IsKeyPressed(key) && !_navConsumedKeys[(int)key])
             {
-                data.OnKeyPressed?.Invoke(new KeyEvent(focusedElement, key, IsKeyRepeating(key)));
+                bool repeating = IsKeyRepeating(key);
+                data.OnKeyPressed?.Invoke(new KeyEvent(focusedElement, key, repeating));
 
                 // Propagate Key Pressed to hooked children
-                PropagateEventToHookedChildren(focusedElement, child =>
+                PropagateEventToHookedChildren(focusedElement, (key, repeating), static (child, s) =>
                 {
                     ref ElementData childData = ref child.Data;
-                    childData.OnKeyPressed?.Invoke(new KeyEvent(child, key, IsKeyRepeating(key)));
+                    childData.OnKeyPressed?.Invoke(new KeyEvent(child, s.key, s.repeating));
                 });
             }
         }
@@ -1068,10 +1069,10 @@ public partial class Paper
             data.OnTextInput?.Invoke(new TextInputEvent(focusedElement, c));
 
             // Propagate Text Input to hooked children
-            PropagateEventToHookedChildren(focusedElement, child =>
+            PropagateEventToHookedChildren(focusedElement, c, static (child, ch) =>
             {
                 ref ElementData childData = ref child.Data;
-                childData.OnTextInput?.Invoke(new TextInputEvent(child, c));
+                childData.OnTextInput?.Invoke(new TextInputEvent(child, ch));
             });
         }
     }

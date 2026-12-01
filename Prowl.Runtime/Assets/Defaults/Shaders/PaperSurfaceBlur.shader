@@ -17,6 +17,11 @@ Shader "Hidden/Paper/Surface Blur"
         _Luminance("Luminance", Float) = 20000
         _DoubleSided("Double Sided", Float) = 0
         _BackdropBlur("Backdrop Blur", Float) = 0
+        _TextOutlineColor("Text Outline Color", Vector) = (0, 0, 0, 0)
+        _TextShadowColor("Text Shadow Color", Vector) = (0, 0, 0, 0)
+        _TextEffect("Text Effect", Vector) = (0, 0, 0, 0)
+        _TextEffectReach("Text Effect Reach", Float) = 0
+        _ZTest("Depth Test", Float) = 7 [Enum(ZTest)]
     }
 
     Pass
@@ -24,6 +29,7 @@ Shader "Hidden/Paper/Surface Blur"
         Name "Forward"
         Tags { "LightMode" = "Forward" "RenderQueue" = "3000" "SceneColor" = "Read" }
         Cull Off
+        ZTest [_ZTest]
         ZWrite Off
         Blend One InverseSourceAlpha
         GLSLPROGRAM
