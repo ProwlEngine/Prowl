@@ -233,7 +233,7 @@ public static partial class ScriptCompiler
         foreach (CompilationUnit? unit in units.Where(u => u.Source == null))
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring packages for {unit.Name}...");
-            (int exitCode, string stdout, string stderr) result = RunDotnetCommand($"restore \"{unit.CsprojPath}\"", project.RootPath);
+            (int exitCode, string stdout, string stderr) result = RunDotnetCommand(["restore", unit.CsprojPath], project.RootPath);
             output.AppendLine(result.stdout);
             if (!string.IsNullOrEmpty(result.stderr))
                 errors.AppendLine(result.stderr);
@@ -679,12 +679,12 @@ public static partial class ScriptCompiler
         return text.Contains("<PackageReference", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static (int exitCode, string stdout, string stderr) RunDotnetCommand(string args, string workingDir)
+    /// <summary>Runs the dotnet CLI with the given arguments (quoted automatically) and captures its exit code and output, killing it after a timeout.</summary>
+    internal static (int exitCode, string stdout, string stderr) RunDotnetCommand(IReadOnlyList<string> args, string workingDir)
     {
-        var psi = new ProcessStartInfo
+        string command = args.Count > 0 ? $"dotnet {args[0]}" : "dotnet";
+        var psi = new ProcessStartInfo("dotnet", args)
         {
-            FileName = "dotnet",
-            Arguments = args,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -695,27 +695,36 @@ public static partial class ScriptCompiler
         try
         {
             using var process = System.Diagnostics.Process.Start(psi);
-            if (process == null) return (-1, "", "Failed to start dotnet process");
+            if (process == null) return (-1, "", $"Failed to start {command}.");
 
-            // Read both streams concurrently: draining stdout then stderr sequentially deadlocks
-            // if the child fills the other stream's pipe buffer first and blocks waiting on us.
+            // Read both streams concurrently so neither pipe fills up and deadlocks the child. Reading
+            // asynchronously (rather than with ReadAllText) keeps whatever was written before a timeout,
+            // and the tree kill (which RunAndCaptureText can't do) also ends MSBuild's child processes.
             Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
             Task<string> stderrTask = process.StandardError.ReadToEndAsync();
 
-            bool exited = process.WaitForExit(120_000); // 120s timeout (multiple assemblies may build)
-            if (!exited)
-            {
-                try { process.Kill(entireProcessTree: true); } catch { }
-                process.WaitForExit();
-            }
+            // 120s timeout: multiple assemblies may need restoring or building.
+            string? failure = null;
+            if (!process.WaitForExit(TimeSpan.FromSeconds(120)))
+                failure = $"{command} timed out after 120 seconds.";
+            else if (!Task.WaitAll([stdoutTask, stderrTask], TimeSpan.FromSeconds(30)))
+                failure = $"{command} exited but its output streams did not close.";
 
-            Task.WaitAll(stdoutTask, stderrTask);
+            if (failure == null)
+                return (process.ExitCode, stdoutTask.Result, stderrTask.Result);
 
-            return (process.ExitCode, stdoutTask.Result, stderrTask.Result);
+            // Killing the tree closes the pipes, which lets the reads finish with the partial output.
+            try { process.Kill(entireProcessTree: true); } catch { }
+            Task.WaitAll([stdoutTask, stderrTask], TimeSpan.FromSeconds(5));
+            string stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : "";
+            string stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : "";
+            if (stderr.Length > 0 && !stderr.EndsWith('\n'))
+                stderr += Environment.NewLine;
+            return (-1, stdout, stderr + failure);
         }
         catch (Exception ex)
         {
-            return (-1, "", $"Failed to run dotnet build: {ex.Message}. Is the .NET SDK installed?");
+            return (-1, "", $"Failed to run {command}: {ex.Message}. Is the .NET SDK installed?");
         }
     }
 

@@ -53,6 +53,14 @@ internal enum SceneCallbacks
     Resolved = 1 << 30,
 }
 
+/// <summary>A component callback and its argument. A struct, so each dispatch compiles to a direct call.</summary>
+internal interface IComponentEvent
+{
+    static abstract SceneCallbacks Bit { get; }
+    static abstract string Name { get; }
+    void Invoke(Component component);
+}
+
 /// <summary>
 /// The scene's single dispatch point for component callbacks: the per-frame loops (Start, Update, LateUpdate,
 /// FixedUpdate, DrawGizmos, OnGui) and the sparse physics events (collision and trigger).
@@ -77,27 +85,24 @@ internal sealed class SceneDispatcher
     // Which callbacks a concrete component type overrides. One entry per type, cleared on hot reload.
     private static readonly ReloadCache<Type, SceneCallbacks> s_byType = new(Compute);
 
+    private static readonly (string Method, SceneCallbacks Bit)[] s_overridable =
+    [
+        (nameof(Component.Start), SceneCallbacks.Start), (nameof(Component.Update), SceneCallbacks.Update),
+        (nameof(Component.LateUpdate), SceneCallbacks.LateUpdate), (nameof(Component.FixedUpdate), SceneCallbacks.FixedUpdate),
+        (nameof(Component.DrawGizmos), SceneCallbacks.DrawGizmos), (nameof(Component.OnGui), SceneCallbacks.OnGui),
+
+        (nameof(Component.OnCollisionBegin), SceneCallbacks.CollisionBegin), (nameof(Component.OnCollisionStay), SceneCallbacks.CollisionStay),
+        (nameof(Component.OnCollisionEnd), SceneCallbacks.CollisionEnd), (nameof(Component.OnTriggerEnter), SceneCallbacks.TriggerEnter),
+        (nameof(Component.OnTriggerStay), SceneCallbacks.TriggerStay), (nameof(Component.OnTriggerExit), SceneCallbacks.TriggerExit),
+        (nameof(Component.OnCharacterEnter), SceneCallbacks.CharacterEnter), (nameof(Component.OnCharacterStay), SceneCallbacks.CharacterStay),
+        (nameof(Component.OnCharacterExit), SceneCallbacks.CharacterExit),
+    ];
+
     private static SceneCallbacks Compute(Type type)
     {
         SceneCallbacks callbacks = SceneCallbacks.None;
-
-        if (Overrides(type, nameof(Component.Start))) callbacks |= SceneCallbacks.Start;
-        if (Overrides(type, nameof(Component.Update))) callbacks |= SceneCallbacks.Update;
-        if (Overrides(type, nameof(Component.LateUpdate))) callbacks |= SceneCallbacks.LateUpdate;
-        if (Overrides(type, nameof(Component.FixedUpdate))) callbacks |= SceneCallbacks.FixedUpdate;
-        if (Overrides(type, nameof(Component.DrawGizmos))) callbacks |= SceneCallbacks.DrawGizmos;
-        if (Overrides(type, nameof(Component.OnGui))) callbacks |= SceneCallbacks.OnGui;
-
-        if (Overrides(type, nameof(Component.OnCollisionBegin))) callbacks |= SceneCallbacks.CollisionBegin;
-        if (Overrides(type, nameof(Component.OnCollisionStay))) callbacks |= SceneCallbacks.CollisionStay;
-        if (Overrides(type, nameof(Component.OnCollisionEnd))) callbacks |= SceneCallbacks.CollisionEnd;
-        if (Overrides(type, nameof(Component.OnTriggerEnter))) callbacks |= SceneCallbacks.TriggerEnter;
-        if (Overrides(type, nameof(Component.OnTriggerStay))) callbacks |= SceneCallbacks.TriggerStay;
-        if (Overrides(type, nameof(Component.OnTriggerExit))) callbacks |= SceneCallbacks.TriggerExit;
-        if (Overrides(type, nameof(Component.OnCharacterEnter))) callbacks |= SceneCallbacks.CharacterEnter;
-        if (Overrides(type, nameof(Component.OnCharacterStay))) callbacks |= SceneCallbacks.CharacterStay;
-        if (Overrides(type, nameof(Component.OnCharacterExit))) callbacks |= SceneCallbacks.CharacterExit;
-
+        foreach ((string method, SceneCallbacks bit) in s_overridable)
+            if (Overrides(type, method)) callbacks |= bit;
         return callbacks;
     }
 
@@ -137,6 +142,9 @@ internal sealed class SceneDispatcher
     private readonly Channel _fixedUpdate = new(SceneCallbacks.FixedUpdate);
     private readonly Channel _drawGizmos = new(SceneCallbacks.DrawGizmos);
     private readonly Channel _onGui = new(SceneCallbacks.OnGui);
+    private readonly Channel[] _channels;
+
+    public SceneDispatcher() => _channels = [_start, _update, _lateUpdate, _fixedUpdate, _drawGizmos, _onGui];
 
     /// <summary>
     /// Starts dispatching a component's per-frame callbacks. Called whenever it becomes enabled in an active
@@ -215,18 +223,13 @@ internal sealed class SceneDispatcher
         _sequence = 0;
         CollisionListeners = 0;
 
-        _start.Clear(); _update.Clear(); _lateUpdate.Clear(); _fixedUpdate.Clear();
-        _drawGizmos.Clear(); _onGui.Clear();
+        foreach (Channel channel in _channels) channel.Clear();
     }
 
     private void MarkDirty(SceneCallbacks callbacks)
     {
-        if ((callbacks & SceneCallbacks.Start) != 0) _start.Dirty = true;
-        if ((callbacks & SceneCallbacks.Update) != 0) _update.Dirty = true;
-        if ((callbacks & SceneCallbacks.LateUpdate) != 0) _lateUpdate.Dirty = true;
-        if ((callbacks & SceneCallbacks.FixedUpdate) != 0) _fixedUpdate.Dirty = true;
-        if ((callbacks & SceneCallbacks.DrawGizmos) != 0) _drawGizmos.Dirty = true;
-        if ((callbacks & SceneCallbacks.OnGui) != 0) _onGui.Dirty = true;
+        foreach (Channel channel in _channels)
+            if ((callbacks & channel.Bit) != 0) channel.Dirty = true;
     }
 
     // ---- one callback's execution-ordered membership -------------------------------------------------
@@ -238,11 +241,11 @@ internal sealed class SceneDispatcher
     /// </summary>
     private sealed class Channel
     {
-        private readonly SceneCallbacks _bit;
+        public readonly SceneCallbacks Bit;
         private Component[] _items = Array.Empty<Component>();
         private int _count;
 
-        public Channel(SceneCallbacks bit) => _bit = bit;
+        public Channel(SceneCallbacks bit) => Bit = bit;
 
         public bool Dirty = true;
 
@@ -269,12 +272,12 @@ internal sealed class SceneDispatcher
                 _items = new Component[Math.Max(sourceCount, 8)];
 
             int n = 0;
-            bool skipStarted = _bit == SceneCallbacks.Start;
+            bool skipStarted = Bit == SceneCallbacks.Start;
 
             for (int i = 0; i < sourceCount; i++)
             {
                 Component c = source[i];
-                if ((c._callbacks & _bit) == 0) continue;
+                if ((c._callbacks & Bit) == 0) continue;
 
                 // A component only ever starts once, so it leaves this channel for good afterwards.
                 if (skipStarted && c.HasStarted) continue;
@@ -329,43 +332,42 @@ internal sealed class SceneDispatcher
         if (anyStarted) _start.Dirty = true;
     }
 
-    public void RunUpdate()
+    public void RunUpdate() => RunChannel<UpdateEvent>(_update);
+    public void RunLateUpdate() => RunChannel<LateUpdateEvent>(_lateUpdate);
+    public void RunFixedUpdate() => RunChannel<FixedUpdateEvent>(_fixedUpdate);
+
+    private void RunChannel<TEvent>(Channel channel) where TEvent : struct, IComponentEvent
     {
-        int count = _update.Snapshot(this, out Component[] items);
+        int count = channel.Snapshot(this, out Component[] items);
         for (int i = 0; i < count; i++)
         {
             Component c = items[i];
             if (c.IsDisposed || !c.EnabledInHierarchy) continue;
 
-            try { c.InternalUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.Update), ex); }
+            try { c.InternalOnEvent(default(TEvent)); }
+            catch (Exception ex) { Report(c, TEvent.Name, ex); }
         }
     }
 
-    public void RunLateUpdate()
+    private readonly struct UpdateEvent : IComponentEvent
     {
-        int count = _lateUpdate.Snapshot(this, out Component[] items);
-        for (int i = 0; i < count; i++)
-        {
-            Component c = items[i];
-            if (c.IsDisposed || !c.EnabledInHierarchy) continue;
-
-            try { c.InternalLateUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.LateUpdate), ex); }
-        }
+        public static SceneCallbacks Bit => SceneCallbacks.Update;
+        public static string Name => nameof(Component.Update);
+        public void Invoke(Component component) => component.Update();
     }
 
-    public void RunFixedUpdate()
+    private readonly struct LateUpdateEvent : IComponentEvent
     {
-        int count = _fixedUpdate.Snapshot(this, out Component[] items);
-        for (int i = 0; i < count; i++)
-        {
-            Component c = items[i];
-            if (c.IsDisposed || !c.EnabledInHierarchy) continue;
+        public static SceneCallbacks Bit => SceneCallbacks.LateUpdate;
+        public static string Name => nameof(Component.LateUpdate);
+        public void Invoke(Component component) => component.LateUpdate();
+    }
 
-            try { c.InternalFixedUpdate(); }
-            catch (Exception ex) { Report(c, nameof(Component.FixedUpdate), ex); }
-        }
+    private readonly struct FixedUpdateEvent : IComponentEvent
+    {
+        public static SceneCallbacks Bit => SceneCallbacks.FixedUpdate;
+        public static string Name => nameof(Component.FixedUpdate);
+        public void Invoke(Component component) => component.FixedUpdate();
     }
 
     // ---- rendering and gizmo callbacks (run in edit mode too, so not gameplay gated) -----------------
@@ -410,29 +412,15 @@ internal sealed class SceneDispatcher
     // GameObject's live component list rather than stored as delegates, which is also what lets them survive
     // a hot reload for free: the list is repointed to the migrated instances and the masks are re-resolved.
 
-    public static void CollisionBegin(GameObject go, in Collision collision)
-    {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.CollisionBegin, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnCollisionBegin(collision); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCollisionBegin(collision); }
-        finally { Release(many!, count); }
-    }
-
-    public static void CollisionStay(GameObject go, in Collision collision)
-    {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.CollisionStay, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnCollisionStay(collision); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCollisionStay(collision); }
-        finally { Release(many!, count); }
-    }
+    public static void CollisionBegin(GameObject go, in Collision collision) => Dispatch(go, new CollisionBeginEvent(in collision));
+    public static void CollisionStay(GameObject go, in Collision collision) => Dispatch(go, new CollisionStayEvent(in collision));
+    public static void CollisionEnd(GameObject go, in Collision collision) => Dispatch(go, new CollisionEndEvent(in collision));
+    public static void TriggerEnter(GameObject go, Rigidbody3D other) => Dispatch(go, new TriggerEnterEvent(other));
+    public static void TriggerStay(GameObject go, Rigidbody3D other) => Dispatch(go, new TriggerStayEvent(other));
+    public static void TriggerExit(GameObject go, Rigidbody3D other) => Dispatch(go, new TriggerExitEvent(other));
+    public static void CharacterEnter(GameObject go, CharacterController character) => Dispatch(go, new CharacterEnterEvent(character));
+    public static void CharacterStay(GameObject go, CharacterController character) => Dispatch(go, new CharacterStayEvent(character));
+    public static void CharacterExit(GameObject go, CharacterController character) => Dispatch(go, new CharacterExitEvent(character));
 
     /// <summary>Whether any live component on the GameObject listens for the callback.</summary>
     public static bool HasRecipient(GameObject go, SceneCallbacks which)
@@ -449,88 +437,82 @@ internal sealed class SceneDispatcher
         return false;
     }
 
-    public static void CollisionEnd(GameObject go, in Collision collision)
+    private static void Dispatch<TEvent>(GameObject go, in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
         if (go.IsNotValid()) return;
 
-        int count = Collect(go, SceneCallbacks.CollisionEnd, out Component single, out Component[]? many);
+        int count = Collect(go, TEvent.Bit, out Component single, out Component[]? many);
         if (count == 0) return;
-        if (count == 1) { single.InternalOnCollisionEnd(collision); return; }
+        if (count == 1) { single.InternalOnEvent(evt); return; }
 
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCollisionEnd(collision); }
+        try { for (int i = 0; i < count; i++) many![i].InternalOnEvent(evt); }
         finally { Release(many!, count); }
     }
 
-    public static void TriggerEnter(GameObject go, Rigidbody3D other)
+    private readonly ref struct CollisionBeginEvent(ref readonly Collision collision) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.TriggerEnter, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnTriggerEnter(other); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnTriggerEnter(other); }
-        finally { Release(many!, count); }
+        private readonly ref readonly Collision _collision = ref collision;
+        public static SceneCallbacks Bit => SceneCallbacks.CollisionBegin;
+        public static string Name => nameof(Component.OnCollisionBegin);
+        public void Invoke(Component component) => component.OnCollisionBegin(_collision);
     }
 
-    public static void TriggerStay(GameObject go, Rigidbody3D other)
+    private readonly ref struct CollisionStayEvent(ref readonly Collision collision) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.TriggerStay, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnTriggerStay(other); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnTriggerStay(other); }
-        finally { Release(many!, count); }
+        private readonly ref readonly Collision _collision = ref collision;
+        public static SceneCallbacks Bit => SceneCallbacks.CollisionStay;
+        public static string Name => nameof(Component.OnCollisionStay);
+        public void Invoke(Component component) => component.OnCollisionStay(_collision);
     }
 
-    public static void TriggerExit(GameObject go, Rigidbody3D other)
+    private readonly ref struct CollisionEndEvent(ref readonly Collision collision) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.TriggerExit, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnTriggerExit(other); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnTriggerExit(other); }
-        finally { Release(many!, count); }
+        private readonly ref readonly Collision _collision = ref collision;
+        public static SceneCallbacks Bit => SceneCallbacks.CollisionEnd;
+        public static string Name => nameof(Component.OnCollisionEnd);
+        public void Invoke(Component component) => component.OnCollisionEnd(_collision);
     }
 
-    public static void CharacterEnter(GameObject go, CharacterController character)
+    private readonly struct TriggerEnterEvent(Rigidbody3D other) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.CharacterEnter, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnCharacterEnter(character); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCharacterEnter(character); }
-        finally { Release(many!, count); }
+        public static SceneCallbacks Bit => SceneCallbacks.TriggerEnter;
+        public static string Name => nameof(Component.OnTriggerEnter);
+        public void Invoke(Component component) => component.OnTriggerEnter(other);
     }
 
-    public static void CharacterStay(GameObject go, CharacterController character)
+    private readonly struct TriggerStayEvent(Rigidbody3D other) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
-
-        int count = Collect(go, SceneCallbacks.CharacterStay, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnCharacterStay(character); return; }
-
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCharacterStay(character); }
-        finally { Release(many!, count); }
+        public static SceneCallbacks Bit => SceneCallbacks.TriggerStay;
+        public static string Name => nameof(Component.OnTriggerStay);
+        public void Invoke(Component component) => component.OnTriggerStay(other);
     }
 
-    public static void CharacterExit(GameObject go, CharacterController character)
+    private readonly struct TriggerExitEvent(Rigidbody3D other) : IComponentEvent
     {
-        if (go.IsNotValid()) return;
+        public static SceneCallbacks Bit => SceneCallbacks.TriggerExit;
+        public static string Name => nameof(Component.OnTriggerExit);
+        public void Invoke(Component component) => component.OnTriggerExit(other);
+    }
 
-        int count = Collect(go, SceneCallbacks.CharacterExit, out Component single, out Component[]? many);
-        if (count == 0) return;
-        if (count == 1) { single.InternalOnCharacterExit(character); return; }
+    private readonly struct CharacterEnterEvent(CharacterController character) : IComponentEvent
+    {
+        public static SceneCallbacks Bit => SceneCallbacks.CharacterEnter;
+        public static string Name => nameof(Component.OnCharacterEnter);
+        public void Invoke(Component component) => component.OnCharacterEnter(character);
+    }
 
-        try { for (int i = 0; i < count; i++) many![i].InternalOnCharacterExit(character); }
-        finally { Release(many!, count); }
+    private readonly struct CharacterStayEvent(CharacterController character) : IComponentEvent
+    {
+        public static SceneCallbacks Bit => SceneCallbacks.CharacterStay;
+        public static string Name => nameof(Component.OnCharacterStay);
+        public void Invoke(Component component) => component.OnCharacterStay(character);
+    }
+
+    private readonly struct CharacterExitEvent(CharacterController character) : IComponentEvent
+    {
+        public static SceneCallbacks Bit => SceneCallbacks.CharacterExit;
+        public static string Name => nameof(Component.OnCharacterExit);
+        public void Invoke(Component component) => component.OnCharacterExit(character);
     }
 
     // A handler may add or remove components, or trigger a nested event, so more than one recipient has to be

@@ -101,6 +101,16 @@ public partial class Paper
 
     /// <summary> Initializes a new Paper with a renderer, viewport dimensions, and font atlas settings for text rendering. </summary>
     public Paper(ICanvasRenderer renderer, float width, float height, FontAtlasSettings fontAtlas)
+        : this(renderer, width, height, new Canvas(renderer, fontAtlas)) { }
+
+    /// <summary>
+    /// Initializes a Paper that shares another canvas's text renderer and glyph atlas, for many Papers
+    /// drawing at once. The Paper that created the atlas has to outlive this one.
+    /// </summary>
+    public Paper(ICanvasRenderer renderer, float width, float height, TextRenderer sharedText)
+        : this(renderer, width, height, new Canvas(renderer, sharedText)) { }
+
+    private Paper(ICanvasRenderer renderer, float width, float height, Canvas canvas)
     {
         _width = width;
         _height = height;
@@ -119,8 +129,7 @@ public partial class Paper
         // Push the root element onto the stack
         _elementStack.Push(_rootElementHandle);
 
-        // Create canvas
-        _canvas = new Canvas(renderer, fontAtlas);
+        _canvas = canvas;
 
         _devTools = new PaperDevTools(this);
     }
@@ -137,6 +146,7 @@ public partial class Paper
     /// <summary> Registers a font that Paper will use as a fallback when a glyph is missing from the primary font. </summary>
     public void AddFallbackFont(FontFile font)
     {
+        if (_canvas.Text.FontEngine.FallbackFonts.Contains(font)) return;
         _canvas.AddFallbackFont(font);
         // The fallback chain is not part of an element's text fingerprint, so glyphs that
         // previously resolved elsewhere would keep their stale measurement without this.
@@ -695,6 +705,19 @@ public partial class Paper
             maxY = Maths.Max(maxY, rect.Max.Y + shadow.OffsetY + reach);
         }
 
+        if (data.Paragraph != null || data._renderCommands != null)
+        {
+            TextOutline outline = data._elementStyle.GetTextOutline();
+            TextShadow textShadow = data._elementStyle.GetTextShadow();
+            float reach = outline.IsVisible ? outline.Width : 0f;
+            if (textShadow.IsVisible)
+                reach += textShadow.Blur + MathF.Max(MathF.Abs(textShadow.OffsetX), MathF.Abs(textShadow.OffsetY));
+            minX = Maths.Min(minX, rect.Min.X - reach);
+            minY = Maths.Min(minY, rect.Min.Y - reach);
+            maxX = Maths.Max(maxX, rect.Max.X + reach);
+            maxY = Maths.Max(maxY, rect.Max.Y + reach);
+        }
+
         bool breakout = false;
 
         for (int i = 0; i < data.ChildIndices.Count; i++)
@@ -768,6 +791,7 @@ public partial class Paper
         handle.Data.ProcessText(this, availableWidth);
 
         Canvas canvas = handle.Owner?.Canvas ?? throw new InvalidOperationException("Owner paper or canvas is not set.");
+        ApplyTextEffect(canvas, handle.Data._elementStyle);
 
         var color = (Color32)handle.Data._elementStyle.GetTextColor();
         Float2 textSize;
@@ -809,6 +833,21 @@ public partial class Paper
         {
             canvas.DrawLayout(handle.Data._textLayout, x, finalY, color);
         }
+    }
+
+    /// <summary>Sets the canvas text effect from an element's outline and shadow, or clears it when it has neither.</summary>
+    internal static void ApplyTextEffect(Canvas canvas, ElementStyle style)
+    {
+        TextOutline outline = style.GetTextOutline();
+        TextShadow shadow = style.GetTextShadow();
+        if (!outline.IsVisible && !shadow.IsVisible)
+        {
+            canvas.ClearTextEffect();
+            return;
+        }
+        canvas.SetTextEffect(new TextEffect(
+            (Color32)outline.Color, outline.IsVisible ? outline.Width : 0f,
+            (Color32)shadow.Color, new Float2(shadow.OffsetX, shadow.OffsetY), shadow.Blur));
     }
 
     #endregion

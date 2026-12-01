@@ -13,9 +13,20 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
+/// <summary>Handler for a source finishing playback.</summary>
 public delegate void AudioEndEvent();
-public delegate void AudioProcessEvent(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels);
-public delegate void AudioReadEvent(NativeArray<float> framesOut, UInt64 frameCount, Int32 channels);
+/// <summary>Handler for a block a source has produced, called on the audio thread.</summary>
+/// <param name="framesIn">The interleaved samples the source produced before its effects ran.</param>
+/// <param name="frameCountIn">How many frames <paramref name="framesIn"/> holds.</param>
+/// <param name="framesOut">The interleaved samples after effects. Handlers may modify them in place.</param>
+/// <param name="frameCountOut">The number of frames in <paramref name="framesOut"/>. May be lowered, never raised.</param>
+/// <param name="channels">The number of interleaved channels.</param>
+public delegate void AudioProcessEvent(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels);
+/// <summary>Handler that fills a block of procedurally generated audio, called on the audio thread.</summary>
+/// <param name="framesOut">The interleaved buffer to fill.</param>
+/// <param name="frameCount">How many frames the buffer holds.</param>
+/// <param name="channels">The number of interleaved channels.</param>
+public delegate void AudioReadEvent(Span<float> framesOut, ulong frameCount, int channels);
 
 /// <summary>
 /// AudioSource component for playing audio in the scene.
@@ -41,8 +52,10 @@ public sealed class AudioSource : Component
     private AudioClip? _clip;
     [SerializeField, Tooltip("Start playing as soon as the component is enabled.")]
     private bool _playOnStart = false;
-    // Set when OnEnable wanted to auto-play but the clip was still loading, as one assigned at runtime can be.
-    // Update performs the play once the clip arrives.
+    // Set by OnEnable when play-on-start is on, and cleared once that play has happened. It waits for
+    // a clip that is still loading, as one assigned at runtime can be, and for a device that is not
+    // open yet. Update performs the play once both are there. Never set again by a device change, so
+    // a one shot that has already finished does not start over when the output is swapped.
     private bool _pendingAutoPlay = false;
     [SerializeField]
     private bool _loop = false;
@@ -106,16 +119,23 @@ public sealed class AudioSource : Component
 
     // Native handles
     private SourceInfo _mainSource;
+    private bool HasMainVoice => _mainSource != null && _mainSource.handle != IntPtr.Zero;
     private readonly List<SourceInfo> _oneShots = [];
     private long _oneShotCounter;
     private bool _isPaused;
     private ulong _pausedCursor;
     private int _deviceGeneration = -1;
 
+    // Whether the main voice was last started by PlayProcedural rather than Play. Restarting it after
+    // a pause or a device change has to go back to the callback, not to whatever clip is assigned.
+    private bool _playingProcedural;
+
     // Captured while the outgoing device could still answer, so a restart picks playback up where it
     // left off rather than reading a handle that has already gone.
     private bool _resumePlaying;
     private ulong _resumeCursor;
+    private bool _resumePaused;
+    private ulong _resumePausedCursor;
     private ma_sound_group_ptr _soundGroup;
     private ma_effect_node_ptr _effectNode;
     private bool _effectNodeReady;
@@ -155,8 +175,13 @@ public sealed class AudioSource : Component
     private bool _proceduralProcessFailed;
 
     // Events
+    /// <summary>Raised when playback finishes.</summary>
     public event AudioEndEvent End;
+    /// <summary>Raised to fill each block of audio when the source is generating sound procedurally rather than playing a clip. Runs on the audio thread.</summary>
     public event AudioReadEvent Read;
+
+    /// <summary>The size of destination passed to <see cref="GetOutputBuffer"/> that always holds a whole block.</summary>
+    public const int OutputBufferCapacity = 8192;
 
     private AudioProcessEvent _process;
 
@@ -218,7 +243,7 @@ public sealed class AudioSource : Component
         set
         {
             _loop = value;
-            if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+            if (HasMainVoice)
                 MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, value ? (uint)1 : 0);
         }
     }
@@ -399,7 +424,7 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return false;
             return MiniAudioExNative.ma_ex_audio_source_get_is_playing(_mainSource.handle) > 0;
         }
@@ -421,13 +446,13 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return 0;
             return MiniAudioExNative.ma_ex_audio_source_get_pcm_position(_mainSource.handle);
         }
         set
         {
-            if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+            if (HasMainVoice)
                 MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, value);
         }
     }
@@ -444,7 +469,7 @@ public sealed class AudioSource : Component
     {
         get
         {
-            if (_mainSource == null || _mainSource.handle == IntPtr.Zero)
+            if (!HasMainVoice)
                 return 0;
             return MiniAudioExNative.ma_ex_audio_source_get_pcm_length(_mainSource.handle);
         }
@@ -522,10 +547,18 @@ public sealed class AudioSource : Component
 
     #region Component Lifecycle
 
+    /// <inheritdoc/>
     public override void OnEnable()
     {
         AudioContext.DeviceClosing += OnDeviceClosing;
         CreateNativeResources();
+
+        // Only enabling asks for play-on-start. If the clip or the device is not there yet, Update
+        // keeps trying until both are.
+        _pendingAutoPlay = _playOnStart;
+
+        if (_pendingAutoPlay && TryAutoPlay())
+            _pendingAutoPlay = false;
     }
 
     /// <summary>
@@ -542,6 +575,10 @@ public sealed class AudioSource : Component
     {
         _resumePlaying = IsPlaying;
         _resumeCursor = _resumePlaying ? Cursor : 0;
+
+        // Tearing down clears the pause, so it is carried across here and put back afterwards.
+        _resumePaused = _isPaused;
+        _resumePausedCursor = _pausedCursor;
 
         DestroyNativeResources();
     }
@@ -588,11 +625,6 @@ public sealed class AudioSource : Component
 
             // Publishes the chain, and builds the node to run it on if anything wants one.
             RefreshEffects();
-
-            // Handle playback. If the clip is still streaming in (async loading), defer the
-            // auto-play until it arrives (see Update) instead of silently never playing.
-            if (!TryAutoPlay() && _playOnStart)
-                _pendingAutoPlay = true;
         }
     }
 
@@ -647,8 +679,8 @@ public sealed class AudioSource : Component
         _onEffectNodeProcess = OnEffectProcess;
 
         ma_effect_node_config effectNodeConfig = MiniAudioNative.ma_effect_node_config_init(
-            (UInt32)AudioContext.Channels,
-            (UInt32)AudioContext.SampleRate,
+            (uint)AudioContext.Channels,
+            (uint)AudioContext.SampleRate,
             _onEffectNodeProcess,
             IntPtr.Zero
         );
@@ -673,11 +705,11 @@ public sealed class AudioSource : Component
         RouteToOutputGroup();
     }
 
-    /// <summary>Perform the OnEnable play-on-start if the clip is loaded.
-    /// Returns false if the clip hasn't streamed in yet so the caller can defer.</summary>
+    /// <summary>Performs the OnEnable play-on-start if the clip is loaded and the device is open.
+    /// Returns false if either is missing, so the caller can try again later.</summary>
     private bool TryAutoPlay()
     {
-        if (_clip.IsNotValid()) return false;
+        if (_soundGroup.pointer == IntPtr.Zero || _clip.IsNotValid()) return false;
 
         if (_playOnStart)
             Play();
@@ -685,6 +717,7 @@ public sealed class AudioSource : Component
         return true;
     }
 
+    /// <inheritdoc/>
     public override void Update()
     {
         // The device was reopened, so everything built against the old one is gone. Rebuild and pick
@@ -753,16 +786,10 @@ public sealed class AudioSource : Component
         }
 
         // Check for end of playback
-        if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+        if (HasMainVoice && !_mainSource.atEnd && MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.handle) > 0)
         {
-            if (MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.handle) > 0)
-            {
-                if (!_mainSource.atEnd)
-                {
-                    _mainSource.atEnd = true;
-                    End?.Invoke();
-                }
-            }
+            _mainSource.atEnd = true;
+            End?.Invoke();
         }
     }
 
@@ -796,13 +823,42 @@ public sealed class AudioSource : Component
 
         bool resume = _resumePlaying;
         ulong resumeFrom = _resumeCursor;
+        bool paused = _resumePaused;
+        ulong pausedFrom = _resumePausedCursor;
         _resumePlaying = false;
         _resumeCursor = 0;
+        _resumePaused = false;
+        _resumePausedCursor = 0;
 
-        if (!resume || _clip.IsNotValid()) return;
+        // Nothing to restart without a voice to restart it on.
+        if (!HasMainVoice) return;
+
+        // Put back as it was, so Resume still continues from where Pause stopped.
+        if (paused)
+        {
+            _isPaused = true;
+            _pausedCursor = pausedFrom;
+            return;
+        }
+
+        if (resume)
+            RestartMainVoice(resumeFrom);
+    }
+
+    /// <summary>Starts the main voice the way it was last started, at <paramref name="cursor"/> if it was playing a clip.</summary>
+    private void RestartMainVoice(ulong cursor)
+    {
+        // A callback has no position to seek to. It just carries on generating.
+        if (_playingProcedural)
+        {
+            PlayProcedural();
+            return;
+        }
+
+        if (_clip.IsNotValid()) return;
 
         Play();
-        Cursor = resumeFrom;
+        Cursor = cursor;
     }
 
     /// <summary>The inspector writes the backing fields directly, so the native side has to be
@@ -814,6 +870,7 @@ public sealed class AudioSource : Component
         RouteToOutputGroup();
     }
 
+    /// <inheritdoc/>
     public override void OnDisable()
     {
         AudioContext.DeviceClosing -= OnDeviceClosing;
@@ -830,15 +887,7 @@ public sealed class AudioSource : Component
 
         if (_mainSource != null)
         {
-            if (live && _mainSource.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(_mainSource.handle);
-            }
-
-            // Whether or not the voice could be uninitialized, the reference it held on its clip's
-            // buffer is this component's to give back.
-            ReleaseVoiceClip(_mainSource);
+            DisposeVoice(_mainSource, live);
             _mainSource = null;
         }
 
@@ -873,6 +922,7 @@ public sealed class AudioSource : Component
         // the chain the user built.
     }
 
+    /// <inheritdoc/>
     protected override void OnDispose()
     {
         ClearEffects();
@@ -890,10 +940,11 @@ public sealed class AudioSource : Component
     {
         AssertOwner();
         if (_soundGroup.pointer == IntPtr.Zero || _clip.IsNotValid()) return;
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         _mainSource.atEnd = false;
         _isPaused = false;
+        _playingProcedural = false;
         MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, _loop ? (uint)1 : 0);
 
         StartVoice(_mainSource, _clip);
@@ -957,9 +1008,11 @@ public sealed class AudioSource : Component
     {
         AssertOwner();
         if (_soundGroup.pointer == IntPtr.Zero) return;
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         _mainSource.atEnd = false;
+        _isPaused = false;
+        _playingProcedural = true;
         MiniAudioExNative.ma_ex_audio_source_play_from_callback(_mainSource.handle, _proceduralProcessCallback, IntPtr.Zero);
 
         // The callback has replaced whatever clip was feeding this voice.
@@ -973,7 +1026,7 @@ public sealed class AudioSource : Component
     public void Stop()
     {
         AssertOwner();
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
 
         MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
         MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, 0);
@@ -989,7 +1042,7 @@ public sealed class AudioSource : Component
     public void Pause()
     {
         AssertOwner();
-        if (_mainSource == null || _mainSource.handle == IntPtr.Zero) return;
+        if (!HasMainVoice) return;
         if (_isPaused || !IsPlaying) return;
 
         _pausedCursor = Cursor;
@@ -1003,6 +1056,8 @@ public sealed class AudioSource : Component
     /// <remarks>
     /// The position is restored explicitly after starting rather than relying on the stopped source
     /// having kept it, so this behaves the same whether the native layer rewinds on stop or not.
+    /// A source started with <see cref="PlayProcedural"/> goes back to its callback, which has no
+    /// position to restore.
     /// </remarks>
     public void Resume()
     {
@@ -1013,8 +1068,7 @@ public sealed class AudioSource : Component
         _isPaused = false;
         _pausedCursor = 0;
 
-        Play();
-        Cursor = resumeFrom;
+        RestartMainVoice(resumeFrom);
     }
 
     /// <summary>True while <see cref="Pause"/> is holding the position for a later <see cref="Resume"/>.</summary>
@@ -1152,13 +1206,7 @@ public sealed class AudioSource : Component
 
             if (victim == null) break;
 
-            if (victim.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(victim.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(victim.handle);
-            }
-
-            ReleaseVoiceClip(victim);
+            DisposeVoice(victim, true);
             _oneShots.Remove(victim);
         }
     }
@@ -1166,17 +1214,24 @@ public sealed class AudioSource : Component
     private void DestroyOneShotVoices(bool live)
     {
         foreach (SourceInfo voice in _oneShots)
-        {
-            if (live && voice.handle != IntPtr.Zero)
-            {
-                MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
-                MiniAudioExNative.ma_ex_audio_source_uninit(voice.handle);
-            }
-
-            ReleaseVoiceClip(voice);
-        }
+            DisposeVoice(voice, live);
 
         _oneShots.Clear();
+    }
+
+    /// <summary>
+    /// Stops and uninitializes a voice while its device is live, then gives back the reference it held on
+    /// its clip's buffer, which is this component's to return whether or not the voice could be uninitialized.
+    /// </summary>
+    private static void DisposeVoice(SourceInfo voice, bool live)
+    {
+        if (live && voice.handle != IntPtr.Zero)
+        {
+            MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
+            MiniAudioExNative.ma_ex_audio_source_uninit(voice.handle);
+        }
+
+        ReleaseVoiceClip(voice);
     }
 
     /// <summary>
@@ -1241,16 +1296,13 @@ public sealed class AudioSource : Component
         AssertOwner();
         if (effect == null) return;
 
-        if (!effect.TryClaim(this))
+        if (!_chain.Add(_effects, effect, this))
         {
             Debug.LogError($"[{Name}] That audio effect is already in another chain. An effect carries " +
                            "its own filter and delay state, so it can only be in one.");
             return;
         }
 
-        _effects.Add(effect);
-        effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-        _chain.Publish(_effects);
         EnsureEffectNode();
     }
 
@@ -1260,19 +1312,8 @@ public sealed class AudioSource : Component
     public void RemoveEffect(AudioEffect effect)
     {
         AssertOwner();
-        if (effect == null) return;
-
-        if (!_effects.Remove(effect)) return;
-
-        _chain.Publish(_effects);
-        Retire(effect);
-    }
-
-    /// <summary>Destroys an effect this chain is finished with and gives it up.</summary>
-    private static void Retire(AudioEffect effect)
-    {
-        effect.Release();
-        effect.OnDestroy();
+        if (effect != null)
+            _chain.Remove(_effects, effect);
     }
 
     /// <summary>
@@ -1292,15 +1333,7 @@ public sealed class AudioSource : Component
     public void ClearEffects()
     {
         AssertOwner();
-        AudioEffect[] removed = [.. _effects];
-        _effects.Clear();
-        _chain.Publish(_effects);
-
-        foreach (AudioEffect effect in removed)
-        {
-            if (effect != null)
-                Retire(effect);
-        }
+        _chain.Clear(_effects);
     }
 
     /// <summary>
@@ -1310,57 +1343,10 @@ public sealed class AudioSource : Component
     public void RefreshEffects()
     {
         AssertOwner();
-        DropEffectsNoLongerListed();
-
-        for (int i = _effects.Count - 1; i >= 0; i--)
-        {
-            AudioEffect effect = _effects[i];
-
-            if (effect == null) continue;
-
-            // An effect that belongs to another chain is taken back out rather than left in a list
-            // that claims to own it. Assigning one in two places is the inspector's easiest mistake.
-            if (!effect.TryClaim(this))
-            {
-                Debug.LogError($"[{Name}] An audio effect in this chain already belongs to another one, " +
-                               "so it has been removed. An effect carries its own state and can only be in one chain.");
-                _effects.RemoveAt(i);
-                continue;
-            }
-
-            // Re-bound rather than just re-validated when the format has moved, which reopening the
-            // device on a different rate or channel count does. The DSP state is sized to a format.
-            if (!effect.IsInitialized || effect.SampleRate != AudioContext.SampleRate || effect.Channels != AudioContext.Channels)
-                effect.Initialize(AudioContext.SampleRate, AudioContext.Channels);
-            else
-                effect.OnValidate();
-        }
-
-        _chain.Publish(_effects);
+        _chain.Refresh(_effects, this, $"[{Name}] An audio effect in this chain already belongs to another one, " +
+                                       "so it has been removed. An effect carries its own state and can only be in one chain.");
         EnsureEffectNode();
     }
-
-    /// <summary>
-    /// Destroys effects that were in the chain and are not in the list any more.
-    /// </summary>
-    /// <remarks>
-    /// The inspector replaces the whole list rather than editing it in place, so an effect deleted
-    /// there never passes through <see cref="RemoveEffect(AudioEffect)"/> and would be dropped without ever being
-    /// told it was finished. What was published last is the record of what the chain used to hold.
-    /// </remarks>
-    private void DropEffectsNoLongerListed()
-    {
-        foreach (AudioEffect previous in _chain.Current)
-        {
-            if (previous != null && !_effects.Contains(previous))
-                Retire(previous);
-        }
-    }
-
-    /// <summary>
-    /// Gets the number of active effects.
-    /// </summary>
-    public int EffectCount => _effects.Count;
 
     #endregion
 
@@ -1380,9 +1366,15 @@ public sealed class AudioSource : Component
     }
 
     /// <summary>
-    /// Gets the output buffer after effect processing (useful for FFT analysis).
+    /// Copies the most recent block of output after effect processing into <paramref name="buffer"/>
+    /// (useful for FFT analysis).
     /// </summary>
-    public bool GetOutputBuffer(ref float[] buffer, out int length)
+    /// <param name="buffer">
+    /// The span that receives the samples. <see cref="OutputBufferCapacity"/> samples always hold a
+    /// whole block; a smaller one receives the start of it.
+    /// </param>
+    /// <returns>How many samples were written, or 0 when there is nothing new to show.</returns>
+    public int GetOutputBuffer(Span<float> buffer)
     {
         // Asking is what turns the capture on, so a source nobody asks does not spend the audio
         // thread's time filling a buffer for no one. Nothing has been captured yet at that point, so
@@ -1390,29 +1382,28 @@ public sealed class AudioSource : Component
         if (!_captureOutput)
         {
             _captureOutput = true;
-            _outputBuffer ??= new AudioBuffer(8192);
+            _outputBuffer ??= new AudioBuffer(OutputBufferCapacity);
             EnsureEffectNode();
         }
 
-        length = _outputBuffer.Read(ref buffer);
-        return length > 0;
+        return _outputBuffer.Read(buffer);
     }
 
     #endregion
 
     #region Private Methods
 
-    /// <summary>
-    /// Points this source's output at its mixer group, or at the engine endpoint when it has none.
-    /// The group builds its own native node on demand, so this works whether the group has been used
-    /// before or not.
-    /// </summary>
     /// <summary>Whatever runs last in this source is what feeds the bus: the effect node when it came
     /// up, the sound group itself otherwise. A failed effect node costs the effects, not the routing.</summary>
     private IntPtr OutputTail => _effectNodeReady && _effectNode.pointer != IntPtr.Zero
         ? _effectNode.pointer
         : _soundGroup.pointer;
 
+    /// <summary>
+    /// Points this source's output at its mixer group, or at the engine endpoint when it has none.
+    /// The group builds its own native node on demand, so this works whether the group has been used
+    /// before or not.
+    /// </summary>
     private void RouteToOutputGroup()
     {
         if (!AudioContext.IsInitialized || _soundGroup.pointer == IntPtr.Zero)
@@ -1532,7 +1523,7 @@ public sealed class AudioSource : Component
         MiniAudioNative.ma_sound_group_set_doppler_factor(_soundGroup, _dopplerFactor);
         MiniAudioNative.ma_sound_group_set_attenuation_model(_soundGroup, (ma_attenuation_model)_attenuationModel);
 
-        if (_mainSource != null && _mainSource.handle != IntPtr.Zero)
+        if (HasMainVoice)
             MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, _loop ? (uint)1 : 0);
     }
 
@@ -1546,21 +1537,23 @@ public sealed class AudioSource : Component
 
         ma_effect_node* pEffectNode = (ma_effect_node*)pNode.pointer;
 
-        UInt32* frameCountIn = (UInt32*)pFrameCountIn;
-        UInt32* frameCountOut = (UInt32*)pFrameCountOut;
-        UInt32 channels = pEffectNode->config.channels;
+        uint* frameCountIn = (uint*)pFrameCountIn;
+        uint* frameCountOut = (uint*)pFrameCountOut;
+        uint channels = pEffectNode->config.channels;
 
         float** framesIn = (float**)ppFramesIn;
         float** framesOut = (float**)ppFramesOut;
 
         try
         {
-            UInt32 countOut = _chain.Process(framesIn[0], *frameCountIn, framesOut[0], *frameCountOut, channels);
+            uint countOut = _chain.Process(
+                new ReadOnlySpan<float>(framesIn[0], (int)(*frameCountIn * channels)), *frameCountIn,
+                new Span<float>(framesOut[0], (int)(*frameCountOut * channels)), *frameCountOut, channels);
 
             if (_process != null)
             {
-                var bufferIn = new NativeArray<float>(framesIn[0], (int)(*frameCountIn * channels));
-                var bufferOut = new NativeArray<float>(framesOut[0], (int)(countOut * channels));
+                var bufferIn = new ReadOnlySpan<float>(framesIn[0], (int)(*frameCountIn * channels));
+                var bufferOut = new Span<float>(framesOut[0], (int)(countOut * channels));
 
                 _process.Invoke(bufferIn, *frameCountIn, bufferOut, ref countOut, channels);
 
@@ -1574,7 +1567,7 @@ public sealed class AudioSource : Component
             AudioBuffer capture = _outputBuffer;
 
             if (capture != null)
-                capture.Write(new NativeArray<float>(framesOut[0], (int)(countOut * channels)));
+                capture.Write(new ReadOnlySpan<float>(framesOut[0], (int)(countOut * channels)));
         }
         catch (Exception ex)
         {
@@ -1591,13 +1584,13 @@ public sealed class AudioSource : Component
         }
     }
 
-    private unsafe void OnProceduralProcess(IntPtr pUserData, IntPtr pFramesOut, UInt64 frameCount, UInt32 channels)
+    private unsafe void OnProceduralProcess(IntPtr pUserData, IntPtr pFramesOut, ulong frameCount, uint channels)
     {
         int length = (int)(frameCount * channels);
 
         try
         {
-            NativeArray<float> framesOut = new NativeArray<float>(pFramesOut, length);
+            Span<float> framesOut = new Span<float>((void*)pFramesOut, length);
             Read?.Invoke(framesOut, frameCount, (int)channels);
         }
         catch (Exception ex)
@@ -1617,6 +1610,7 @@ public sealed class AudioSource : Component
 
     #region Serialization Callbacks
 
+    /// <inheritdoc/>
     public override void OnAfterDeserialize()
     {
         base.OnAfterDeserialize();

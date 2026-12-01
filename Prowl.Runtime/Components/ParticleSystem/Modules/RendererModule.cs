@@ -8,6 +8,7 @@ using System.Threading;
 
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
 using BufferAccess = Prowl.Graphite.BufferAccess;
@@ -181,17 +182,6 @@ public class RendererModule : ParticleSystemModule
         return s_defaultMaterial;
     }
 
-    private static GMaterial? GpuMaterial(Material? material)
-    {
-        if (material.IsNotValid()) return null;
-        if (!material.IsLoaded)
-        {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
-            return null;
-        }
-        return material.GpuMaterial;
-    }
-
     /// <summary>
     /// Builds this frame's draws: the particle records while this module is enabled, the trail segments whenever they
     /// exist. Main thread, before the frame is submitted.
@@ -216,10 +206,10 @@ public class RendererModule : ParticleSystemModule
         if (Enabled && system.ParticleCount > 0 && system.HasBounds)
         {
             Mesh mesh = IsMesh && Mesh.IsValid() && Mesh.IsLoaded ? Mesh : Quad;
-            if (IsMesh && Mesh.IsValid() && Mesh.State == AssetState.Unloaded) _ = Mesh.LoadAsync();
+            if (IsMesh && Mesh.IsValid()) Mesh.RequestLoad();
             mesh.Upload();
             GpuMesh? gpuMesh = mesh.GpuMesh;
-            GMaterial? material = GpuMaterial(ResolveMaterial(null));
+            GMaterial? material = TerrainComponent.GpuMaterialOf(ResolveMaterial(null));
             if (gpuMesh != null && material != null)
             {
                 AABB bounds = system.WorldBounds;
@@ -253,7 +243,7 @@ public class RendererModule : ParticleSystemModule
         _hasTrailBounds = false;
         if (trails.Enabled || trails.HasOrphans)
         {
-            GMaterial? material = GpuMaterial(ResolveMaterial(TrailMaterial));
+            GMaterial? material = TerrainComponent.GpuMaterialOf(ResolveMaterial(TrailMaterial));
             Mesh quad = Quad;
             quad.Upload();
             GpuMesh? gpuMesh = quad.GpuMesh;

@@ -82,7 +82,7 @@ public sealed class Decal : Component, IRenderSync
     private static Graphite.Texture? Gpu(Texture2D? texture)
     {
         if (texture.IsNotValid()) return null;
-        if (texture.State == AssetState.Unloaded) _ = texture.LoadAsync();
+        texture.RequestLoad();
         return texture.IsLoaded ? texture.GpuIfLoaded : null;
     }
 

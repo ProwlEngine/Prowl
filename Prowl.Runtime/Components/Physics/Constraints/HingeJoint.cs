@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// Similar to a door hinge. Composed of HingeAngle and BallSocket constraints.
 /// </summary>
 [AddComponentMenu("Physics/Joints/Hinge Joint")]
-public class HingeJoint : PhysicsJoint
+public class HingeJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.HingeJoint>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private Float3 axis = Float3.UnitY;
@@ -24,8 +24,6 @@ public class HingeJoint : PhysicsJoint
     [SerializeField] private bool hasMotor = false;
     [SerializeField] private float motorTargetVelocity = 0.0f;
     [SerializeField] private float motorMaxForce = 100.0f;
-
-    private Jitter2.Dynamics.Constraints.HingeJoint hingeJoint;
 
     /// <summary>
     /// The anchor point in local space where the joint connects.
@@ -105,8 +103,8 @@ public class HingeJoint : PhysicsJoint
         {
             if (motorTargetVelocity == value) return;
             motorTargetVelocity = value;
-            if (IsLive(hingeJoint?.Motor))
-                hingeJoint.Motor.TargetVelocity = value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.TargetVelocity = value;
             WakeBodies();
         }
     }
@@ -121,8 +119,8 @@ public class HingeJoint : PhysicsJoint
         {
             if (motorMaxForce == value) return;
             motorMaxForce = value;
-            if (IsLive(hingeJoint?.Motor))
-                hingeJoint.Motor.MaximumTorque = value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.MaximumTorque = value;
             WakeBodies();
         }
     }
@@ -130,14 +128,7 @@ public class HingeJoint : PhysicsJoint
     /// <summary>
     /// Gets the current angle of the hinge in degrees.
     /// </summary>
-    public float CurrentAngleDegrees
-    {
-        get
-        {
-            if (!IsLive(hingeJoint?.HingeAngle)) return 0.0f;
-            return (float)hingeJoint.HingeAngle.Angle * (180.0f / Maths.PI);
-        }
-    }
+    public float CurrentAngleDegrees => IsLive(joint?.HingeAngle) ? (float)joint.HingeAngle.Angle * (180.0f / Maths.PI) : 0.0f;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -148,32 +139,19 @@ public class HingeJoint : PhysicsJoint
 
         var angleLimit = AngularLimit.FromDegree(minAngleDegrees, maxAngleDegrees);
 
-        hingeJoint = new Jitter2.Dynamics.Constraints.HingeJoint(
+        joint = new Jitter2.Dynamics.Constraints.HingeJoint(
             world, body1, body2, worldAnchor, worldAxis, angleLimit, hasMotor ? JointDrive.Motor : JointDrive.None);
 
-        joint = hingeJoint;
-
-        if (hasMotor && IsLive(hingeJoint.Motor))
+        if (hasMotor && IsLive(joint.Motor))
         {
-            hingeJoint.Motor.TargetVelocity = motorTargetVelocity;
-            hingeJoint.Motor.MaximumTorque = motorMaxForce;
+            joint.Motor.TargetVelocity = motorTargetVelocity;
+            joint.Motor.MaximumTorque = motorMaxForce;
         }
-    }
-
-
-    protected override void DestroyConstraint()
-    {
-        hingeJoint = null;
-        base.DestroyConstraint();
     }
 
     private void UpdateAngleLimits()
     {
-        if (IsLive(hingeJoint?.HingeAngle))
-        {
-            var angleLimit = AngularLimit.FromDegree(minAngleDegrees, maxAngleDegrees);
-            hingeJoint.HingeAngle.Limit = angleLimit;
-        }
+        if (IsLive(joint?.HingeAngle)) joint.HingeAngle.Limit = AngularLimit.FromDegree(minAngleDegrees, maxAngleDegrees);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
@@ -194,7 +172,6 @@ public class HingeJoint : PhysicsJoint
 
         if (!hasMotor) return;
 
-        float sweep = (motorTargetVelocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(motorTargetVelocity) * 0.3f, Maths.PI * 1.4f);
-        Debug.DrawSpinArrow(pivot, hinge, zero, scale * 0.6f, sweep, motorMaxForce > 0.0f ? MotorColor : InactiveColor);
+        Debug.DrawSpinArrow(pivot, hinge, zero, scale * 0.6f, DriveSweep(motorTargetVelocity), DriveColor(motorMaxForce));
     }
 }

@@ -39,6 +39,12 @@ public interface ICanvasRenderer : IDisposable
     public void SetTextureData(object texture, IntRect bounds, byte[] data);
 
     /// <summary>
+    /// Frees a texture the canvas created and no longer uses, called after every draw that sampled it
+    /// has been handed to <see cref="RenderCalls"/>.
+    /// </summary>
+    public void DestroyTexture(object texture) { }
+
+    /// <summary>
     /// Renders the accumulated draw calls to the screen or render target.
     /// </summary>
     /// <param name="canvas">The canvas containing vertices and indices.</param>

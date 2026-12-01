@@ -535,7 +535,7 @@ internal static class NuGetReferenceResolver
         foreach (CompilationUnit unit in missing)
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
-            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand($"restore \"{unit.CsprojPath}\"", project.RootPath);
+            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 // Compiled without its packages this time, and never cached so: the next compile tries again, as

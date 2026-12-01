@@ -87,23 +87,19 @@ public static class GitInfo
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                UseShellExecute = false,
                 CreateNoWindow = true,
             };
             if (workingDir != null)
                 psi.WorkingDirectory = workingDir;
 
-            using Process? p = Process.Start(psi);
-            if (p == null)
+            // Reads both streams without deadlocking. On timeout git is killed and either a
+            // TimeoutException is thrown (caught below) or ExitStatus.Canceled is set.
+            ProcessTextOutput result = Process.RunAndCaptureText(psi, TimeSpan.FromSeconds(3));
+            if (result.ExitStatus.Canceled)
                 return false;
 
-            output = p.StandardOutput.ReadToEnd();
-            if (!p.WaitForExit(3000))
-            {
-                try { p.Kill(); } catch { }
-                return false;
-            }
-            return p.ExitCode == 0;
+            output = result.StandardOutput;
+            return result.ExitStatus.ExitCode == 0;
         }
         catch
         {

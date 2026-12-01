@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// A hinge joint that can optionally enforce angle limits.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Hinge Angle")]
-public class HingeAngleConstraint : PhysicsConstraint
+public class HingeAngleConstraint : PhysicsConstraint<HingeAngle>
 {
     [SerializeField] private Float3 hingeAxis = Float3.UnitY;
     [SerializeField] private float minAngle = -180.0f;
@@ -24,8 +24,6 @@ public class HingeAngleConstraint : PhysicsConstraint
     [SerializeField] private float limitSoftness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
     [SerializeField] private float limitBias = 0.1f;
-
-    private HingeAngle constraint;
 
     /// <summary>
     /// The hinge axis in local space of this rigidbody.
@@ -121,29 +119,12 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the current hinge angle in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -162,19 +143,9 @@ public class HingeAngleConstraint : PhysicsConstraint
         constraint.LimitBias = limitBias;
     }
 
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
-
     private void UpdateLimits()
     {
-        if (IsLive(constraint))
-        {
-            var limit = AngularLimit.FromDegree(minAngle, maxAngle);
-            constraint.Limit = limit;
-        }
+        if (IsLive(constraint)) constraint.Limit = AngularLimit.FromDegree(minAngle, maxAngle);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

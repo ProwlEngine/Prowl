@@ -59,6 +59,12 @@ public static class PaperInputBridge
         if (wheelDeltaX != 0)
             paper.SetPointerWheelX(wheelDeltaX);
 
+        PumpKeys(paper);
+    }
+
+    /// <summary>Feeds this frame's key presses, releases and typed characters into a Paper.</summary>
+    public static void PumpKeys(Paper paper)
+    {
         // InputString is read non-destructively, so every Paper and any user UI sees the same characters.
         foreach (char ch in Input.InputString)
             paper.AddInputCharacter(ch.ToString());
@@ -70,6 +76,14 @@ public static class PaperInputBridge
             else if (Input.GetKeyUp(key))
                 paper.SetKeyState(mapped, false);
         }
+    }
+
+    /// <summary>Releases every key a Paper still holds, for one losing the keyboard mid press so it stops repeating.</summary>
+    public static void ReleaseKeys(Paper paper)
+    {
+        foreach ((KeyCode _, PaperKey mapped) in s_keyMap)
+            if (paper.IsKeyDown(mapped))
+                paper.SetKeyState(mapped, false);
     }
 
     /// <summary>

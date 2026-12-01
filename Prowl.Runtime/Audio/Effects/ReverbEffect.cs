@@ -4,7 +4,6 @@
 using System;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
@@ -34,36 +33,42 @@ public sealed class ReverbEffect : AudioEffect
 
     private Reverb _reverb;
 
+    /// <summary>Apparent size of the space, from 0 to 1.</summary>
     public float RoomSize
     {
         get => _roomSize;
         set { _roomSize = Maths.Clamp(value, 0.0f, 1.0f); if (_reverb != null) _reverb.RoomSize = _roomSize; }
     }
 
+    /// <summary>How quickly high frequencies are absorbed, from 0 to 1.</summary>
     public float Damping
     {
         get => _damping;
         set { _damping = Maths.Clamp(value, 0.0f, 1.0f); if (_reverb != null) _reverb.Damping = _damping; }
     }
 
+    /// <summary>Level of the reverberated signal, from 0 to 1.</summary>
     public float Wet
     {
         get => _wet;
         set { _wet = Maths.Clamp(value, 0.0f, 1.0f); if (_reverb != null) _reverb.Wet = _wet; }
     }
 
+    /// <summary>Level of the untouched signal, from 0 to 1.</summary>
     public float Dry
     {
         get => _dry;
         set { _dry = Maths.Clamp(value, 0.0f, 1.0f); if (_reverb != null) _reverb.Dry = _dry; }
     }
 
+    /// <summary>Stereo spread of the reverb tail, from 0 to 1.</summary>
     public float Width
     {
         get => _width;
         set { _width = Maths.Clamp(value, 0.0f, 1.0f); if (_reverb != null) _reverb.Width = _width; }
     }
 
+    /// <summary>Widens or narrows the stereo image going in. 0 sums it to mono.</summary>
     public float InputWidth
     {
         get => _inputWidth;
@@ -78,8 +83,9 @@ public sealed class ReverbEffect : AudioEffect
     }
 
     /// <summary>How long the tail takes to fall below audibility. Zero while frozen.</summary>
-    public UInt64 DecayTimeInFrames => _reverb?.DecayTimeInFrames ?? 0;
+    public ulong DecayTimeInFrames => _reverb?.DecayTimeInFrames ?? 0;
 
+    /// <inheritdoc/>
     protected override void OnInitialize()
     {
         _reverb = null;
@@ -93,10 +99,11 @@ public sealed class ReverbEffect : AudioEffect
             return;
         }
 
-        _reverb = new Reverb((UInt32)SampleRate, (UInt32)Channels);
+        _reverb = new Reverb((uint)SampleRate, (uint)Channels);
         OnValidate();
     }
 
+    /// <inheritdoc/>
     public override void OnValidate()
     {
         if (_reverb == null)
@@ -111,12 +118,22 @@ public sealed class ReverbEffect : AudioEffect
         _reverb.Mode = _freeze ? 1.0f : 0.0f;
     }
 
-    protected override void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         if (_reverb == null)
             return;
 
-        UInt32 available = (UInt32)(Math.Min(framesIn.Length, framesOut.Length) / (int)Math.Max(1, channels));
+        // The reverb's comb and allpass state is laid out for the channel count it was built with, so
+        // a chain that disagrees would run it over a block it was never sized for.
+        if (channels != (uint)Channels)
+        {
+            Debug.LogWarningOnce("Audio.ReverbChannels",
+                $"A ReverbEffect built for {Channels} channels was handed {channels}, so it passes audio through untouched.");
+            return;
+        }
+
+        uint available = (uint)(Math.Min(framesIn.Length, framesOut.Length) / (int)Math.Max(1, channels));
         _reverb.Process(framesIn, framesOut, Math.Min(frameCountIn, available));
     }
 }

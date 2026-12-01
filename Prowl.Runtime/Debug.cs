@@ -505,7 +505,9 @@ public static class Debug
 
     public static void DrawLine(Float3 start, Float3 end, Color color) => Gizmos?.Line(start, end, color);
     public static void DrawTriangle(Float3 a, Float3 b, Float3 c, Color color) => Gizmos?.Triangle(a, b, c, color);
+    public static void DrawWireQuad(Float3 a, Float3 b, Float3 c, Float3 d, Color color) => Gizmos?.Polyline([a, b, c, d], color, closed: true);
     public static void DrawWireCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.Box(center, halfExtents, Quaternion.Identity, color);
+    public static void DrawWireCube(Float3 center, Float3 halfExtents, Quaternion rotation, Color color) => Gizmos?.Box(center, halfExtents, rotation, color);
     public static void DrawCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.SolidBox(center, halfExtents, Quaternion.Identity, color);
     public static void DrawWireCircle(Float3 center, Float3 normal, float radius, Color color, int segments = 32) => Gizmos?.Circle(center, normal, radius, color, segments: segments);
 
@@ -647,7 +649,7 @@ public static class Debug
 
     /// <summary>
     /// A cone described by the half-angle it opens to from its axis, for swing limits, spotlights and
-    /// vision cones. <paramref name="length"/> is the slant length, so every drawn edge is that far from
+    /// vision cones. <paramref name="length"/> is the slant length, so the bottom edges are that far from
     /// the apex.
     /// </summary>
     public static void DrawWireConeAngle(Float3 apex, Float3 axis, float angleDegrees, float length, Color color, int segments = 32)

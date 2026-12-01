@@ -66,7 +66,7 @@ public class DebugStackTraceTests
         Assert.StartsWith($"""
             System.InvalidOperationException: Test message
                at Prowl.Editor.Test.DebugStackTraceTests.{nameof(FromException_HasExpectedProperties)}()
-            """, st.ToString());
+            """.ReplaceLineEndings(), st.ToString());
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class DebugStackTraceTests
         Assert.Equal("""
             System.NotImplementedException: Wrapping
              ---> System.InvalidOperationException: Test message
-            """, message);
+            """.ReplaceLineEndings(), message);
         Assert.NotNull(st);
         Assert.Equal(nameof(DebugStackTraceTests), st.TypeName);
         Assert.True(st.LineCount >= 1);
@@ -102,7 +102,7 @@ public class DebugStackTraceTests
             System.NotImplementedException: Wrapping
              ---> System.InvalidOperationException: Test message
                at Prowl.Editor.Test.DebugStackTraceTests.{nameof(FromException_HandlesNestedExceptions)}()
-            """, st.ToString());
+            """.ReplaceLineEndings(), st.ToString());
     }
 
     private static string GetSourcePath([CallerFilePath] string? filePath = null) => filePath!;

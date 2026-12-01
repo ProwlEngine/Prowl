@@ -30,6 +30,9 @@ public class ClickEvent : ElementEvent
     /// </summary>
     public ClickPhase Phase { get; }
 
+    /// <summary> True when <see cref="Paper.Submit"/> raised this click rather than a pointer. </summary>
+    public bool IsSubmit { get; init; }
+
     /// <summary> Initializes a new click event with the given source element, element rectangle, pointer position, mouse button, and click phase. </summary>
     public ClickEvent(ElementHandle source, Rect elementRect, Float2 pointerPos, PaperMouseBtn button, ClickPhase phase = ClickPhase.Click)
         : base(source, elementRect, pointerPos)

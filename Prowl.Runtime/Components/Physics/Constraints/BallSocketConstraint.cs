@@ -16,13 +16,11 @@ namespace Prowl.Runtime;
 /// Also known as a point-to-point constraint or spherical joint.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Ball Socket")]
-public class BallSocketConstraint : PhysicsConstraint
+public class BallSocketConstraint : PhysicsConstraint<BallSocket>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private float softness = 0.0f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private BallSocket constraint;
 
     /// <summary>
     /// The anchor point in local space of this rigidbody.
@@ -66,17 +64,7 @@ public class BallSocketConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -88,19 +76,9 @@ public class BallSocketConstraint : PhysicsConstraint
         constraint.Bias = biasFactor;
     }
 
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
-
     private void UpdateAnchor()
     {
-        if (IsLive(constraint))
-        {
-            Jitter2.LinearMath.JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
-            constraint.Anchor1 = worldAnchor;
-        }
+        if (IsLive(constraint)) constraint.Anchor1 = LocalToWorld(anchor, Body1.Transform);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));

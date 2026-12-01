@@ -274,19 +274,19 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/jhm-ciberman">
-                    <img src="https://avatars.githubusercontent.com/u/7988351?v=4" width="100;" alt="jhm-ciberman"/>
+                <a href="https://github.com/paulbartrum">
+                    <img src="https://avatars.githubusercontent.com/u/1572571?v=4" width="100;" alt="paulbartrum"/>
                     <br />
-                    <sub><b>Javier "Ciberman" Mora</b></sub>
+                    <sub><b>paulbartrum</b></sub>
                 </a>
             </td>
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/paulbartrum">
-                    <img src="https://avatars.githubusercontent.com/u/1572571?v=4" width="100;" alt="paulbartrum"/>
+                <a href="https://github.com/jhm-ciberman">
+                    <img src="https://avatars.githubusercontent.com/u/7988351?v=4" width="100;" alt="jhm-ciberman"/>
                     <br />
-                    <sub><b>paulbartrum</b></sub>
+                    <sub><b>Javier "Ciberman" Mora</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -392,12 +392,28 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/BayouBushBaby">
+                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
+                    <br />
+                    <sub><b>BayouBushBaby</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/keithwill">
                     <img src="https://avatars.githubusercontent.com/u/33398353?v=4" width="100;" alt="keithwill"/>
                     <br />
                     <sub><b>Keith Williams</b></sub>
                 </a>
             </td>
+            <td align="center">
+                <a href="https://github.com/jaydenbgn">
+                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
+                    <br />
+                    <sub><b>jaydenbgn</b></sub>
+                </a>
+            </td>
+		</tr>
+		<tr>
             <td align="center">
                 <a href="https://github.com/mrunion">
                     <img src="https://avatars.githubusercontent.com/u/5022458?v=4" width="100;" alt="mrunion"/>
@@ -412,8 +428,6 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <sub><b>tianwen</b></sub>
                 </a>
             </td>
-		</tr>
-		<tr>
             <td align="center">
                 <a href="https://github.com/peremunoz">
                     <img src="https://avatars.githubusercontent.com/u/73690199?v=4" width="100;" alt="peremunoz"/>
@@ -442,13 +456,8 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <sub><b>Erdoğan Başer</b></sub>
                 </a>
             </td>
-            <td align="center">
-                <a href="https://github.com/BayouBushBaby">
-                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
-                    <br />
-                    <sub><b>BayouBushBaby</b></sub>
-                </a>
-            </td>
+		</tr>
+		<tr>
             <td align="center">
                 <a href="https://github.com/CodyDream">
                     <img src="https://avatars.githubusercontent.com/u/153939536?v=4" width="100;" alt="CodyDream"/>
@@ -456,8 +465,6 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <sub><b>Cody Dream</b></sub>
                 </a>
             </td>
-		</tr>
-		<tr>
             <td align="center">
                 <a href="https://github.com/Fauxgott">
                     <img src="https://avatars.githubusercontent.com/u/258977954?v=4" width="100;" alt="Fauxgott"/>
@@ -493,6 +500,8 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <sub><b>draxxris</b></sub>
                 </a>
             </td>
+		</tr>
+		<tr>
             <td align="center">
                 <a href="https://github.com/Ywingpilot2">
                     <img src="https://avatars.githubusercontent.com/u/136618828?v=4" width="100;" alt="Ywingpilot2"/>
@@ -500,8 +509,6 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <sub><b>Y wingpilot2</b></sub>
                 </a>
             </td>
-		</tr>
-		<tr>
             <td align="center">
                 <a href="https://github.com/notgiven688">
                     <img src="https://avatars.githubusercontent.com/u/37874600?v=4" width="100;" alt="notgiven688"/>

@@ -338,8 +338,7 @@ public sealed class Ocean : Component, IRenderSync
     {
         if (!texture.IsValid())
             return (null, Graphite.SamplerDescription.Linear);
-        if (texture.GpuIfLoaded == null && texture.State == AssetState.Unloaded)
-            _ = texture.LoadAsync();
+        if (texture.GpuIfLoaded == null) texture.RequestLoad();
         return (texture.GpuIfLoaded, texture.SamplerUnchecked);
     }
 

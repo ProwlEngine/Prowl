@@ -841,6 +841,8 @@
   "pref.rendering": "Rendering",
   "pref.override_stops": "Override All Stops",
   "pref.shortcuts": "Shortcuts",
+  "pref.shortcuts_changed": "{count} changed",
+  "pref.shortcuts_none": "No shortcuts match",
   "pref.reset_all": "Reset All to Defaults",
   "pref.reset_section": "Reset Section",
   "pref.search_all": "Search all preferences...",

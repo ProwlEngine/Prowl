@@ -56,6 +56,10 @@ public struct ElementData
     public Action<KeyEvent> OnKeyPressed;
     public Action<TextInputEvent> OnTextInput;
     public Action<FocusEvent> OnFocusChange;
+    /// <summary> Raised by <see cref="Paper.Cancel"/>, bubbling up from the focused element. </summary>
+    public Action<ElementEvent> OnCancel;
+    /// <summary> Raised on ancestors when navigation focuses an element inside them, so a scroll container can bring it into view. </summary>
+    public Action<ScrollIntoViewEvent> OnScrollIntoView;
 
     /// <summary> Called after this element's layout is computed, with the element handle and its final layout rectangle. </summary>
     public Action<ElementHandle, Rect> OnPostLayout;
@@ -75,6 +79,12 @@ public struct ElementData
 
     /// <summary>  Tab navigation - element's position in tab order (-1 means not focusable via tab) </summary>
     public int TabIndex;
+
+    /// <summary> Whether keyboard and gamepad navigation can move focus to this element. </summary>
+    public bool Navigable;
+
+    /// <summary> Whether navigation picks this element first when nothing in its scope holds focus. </summary>
+    public bool DefaultFocus;
 
     /// <summary> Whether the element is rendered and participates in layout. Defaults to true. </summary>
     public bool Visible;

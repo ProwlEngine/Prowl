@@ -23,15 +23,7 @@ public sealed class MeshCollider : Collider
     [SerializeField] private Mesh? mesh;
     [SerializeField] private bool convex = false;
 
-    public Mesh? Mesh
-    {
-        get => mesh;
-        set
-        {
-            mesh = value;
-            Rebuild();
-        }
-    }
+    public Mesh? Mesh { get => mesh; set { mesh = value; Rebuild(); } }
 
     /// <summary>
     /// Toggling this will rebuild the collider shapes.
@@ -212,25 +204,14 @@ public sealed class MeshCollider : Collider
 
     public override void DrawGizmosSelected()
     {
-        Mesh? m = mesh;
-        if (m.IsNotValid())
-        {
-            MeshRenderer? mr = GetComponent<MeshRenderer>();
-            if (mr.IsValid()) m = mr.Mesh;
-        }
+        Mesh? m = SourceMesh();
         if (m.IsNotValid()) return;
 
         Float4x4 matrix = Float4x4.CreateTRS(Transform.Position, Transform.Rotation * Quaternion.FromEuler(Rotation), Transform.LossyScale);
         Debug.PushMatrix(matrix);
 
-        if (convex)
-        {
-            DrawConvexHullGizmo(m);
-        }
-        else
-        {
-            DrawMeshWireframeGizmo(m);
-        }
+        if (convex) DrawConvexHullGizmo(m);
+        else DrawMeshWireframeGizmo(m);
 
         Debug.PopMatrix();
     }
@@ -281,5 +262,4 @@ public sealed class MeshCollider : Collider
             Debug.DrawLine(c, a, Color.Green);
         }
     }
-
 }

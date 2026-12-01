@@ -207,6 +207,11 @@ public class Camera : Component
 
     [SerializeField] private RenderTexture? target;
 
+    /// <summary>Where its last render drew, its own target or the host's fallback, null for the window. Previews leave it be.</summary>
+    public RenderTexture? LastTarget => _lastTarget;
+
+    [SerializeIgnore, NonSerialized, NotHeld] private RenderTexture? _lastTarget;
+
     // Moves whenever which camera is main could have changed, so each world finds it again only then.
     internal static int MainVersion => s_mainVersion;
 
@@ -248,6 +253,8 @@ public class Camera : Component
     [SerializeIgnore, NonSerialized, NotHeld] internal bool SkipsOcclusionCulling;
 
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _views = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _drawnViews = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private ulong _drawnFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private RenderView? _stereoView;
     [SerializeIgnore, NonSerialized, NotHeld] private ulong _viewsFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private int _viewsUsed;
@@ -368,24 +375,11 @@ public class Camera : Component
         Frustum frustum = Frustum.FromMatrix(viewProjectionMatrix);
         Float3[] corners = frustum.GetCorners();
 
-        // Corner indices from GetCorners():
-        // 0: Near-Left-Bottom,  1: Near-Right-Bottom,  2: Near-Left-Top,  3: Near-Right-Top
-        // 4: Far-Left-Bottom,   5: Far-Right-Bottom,   6: Far-Left-Top,   7: Far-Right-Top
-
-        Debug.DrawLine(corners[0], corners[1], Color.White);
-        Debug.DrawLine(corners[1], corners[3], Color.White);
-        Debug.DrawLine(corners[3], corners[2], Color.White);
-        Debug.DrawLine(corners[2], corners[0], Color.White);
-
-        Debug.DrawLine(corners[4], corners[5], Color.White);
-        Debug.DrawLine(corners[5], corners[7], Color.White);
-        Debug.DrawLine(corners[7], corners[6], Color.White);
-        Debug.DrawLine(corners[6], corners[4], Color.White);
-
-        Debug.DrawLine(corners[0], corners[4], Color.White);
-        Debug.DrawLine(corners[1], corners[5], Color.White);
-        Debug.DrawLine(corners[2], corners[6], Color.White);
-        Debug.DrawLine(corners[3], corners[7], Color.White);
+        // GetCorners indexes by bit: 1 right, 2 top, 4 far. Each edge joins corners one bit apart.
+        for (int i = 0; i < 8; i++)
+            for (int bit = 1; bit < 8; bit <<= 1)
+                if ((i & bit) == 0)
+                    Debug.DrawLine(corners[i], corners[i | bit], Color.White);
     }
 
     /// <summary>
@@ -400,6 +394,19 @@ public class Camera : Component
         // would overwrite the camera's screen size and history with the preview's.
         if (options.View != null) RenderForward(options);
         else Graphics.CameraPipeline.Render(this, options);
+    }
+
+    /// <summary>Whether a view of this frame, a preview's included, shows what this camera sees.</summary>
+    public bool DrewView(RenderView view) => _drawnFrame == Graphics.FrameIndex && _drawnViews.Contains(view);
+
+    private void NoteDrawn(RenderView view)
+    {
+        if (_drawnFrame != Graphics.FrameIndex)
+        {
+            _drawnFrame = Graphics.FrameIndex;
+            _drawnViews.Clear();
+        }
+        _drawnViews.Add(view);
     }
 
     /// <summary>
@@ -444,10 +451,12 @@ public class Camera : Component
             preview.Features = BuildFeatures(options.Features, _previewFeatures);
             preview.Keywords = options.Keywords;
             Graphics.AddView(preview);
+            NoteDrawn(preview);
             return;
         }
 
         RenderTexture? target = UpdateRenderData(options.FallbackTarget);
+        _lastTarget = target;
         RenderTexture? window = Graphics.WindowTarget;
         Graphite.Framebuffer? framebuffer = target.IsValid() ? target.Framebuffer : window.IsValid() ? window.Framebuffer : null;
 
@@ -459,6 +468,7 @@ public class Camera : Component
                 stereo.Features = BuildFeatures(options.Features);
                 stereo.Keywords = options.Keywords;
                 Graphics.AddView(stereo);
+                NoteDrawn(stereo);
             }
             if (framebuffer != null) XR.MirrorEyes(this, framebuffer);
             return;
@@ -475,6 +485,7 @@ public class Camera : Component
         if (gizmos)
             Debug.SubmitGizmos(GameObject.Scene, world);
         Graphics.AddView(view);
+        NoteDrawn(view);
     }
 
     /// <summary>
@@ -753,21 +764,15 @@ public class Camera : Component
             1.0f - (screenPoint.Y / screenSize.Y) * 2.0f
         );
 
-        Float4 nearPointNDC = new(ndc.X, ndc.Y, 0.0f, 1.0f);
-        Float4 farPointNDC = new(ndc.X, ndc.Y, 1.0f, 1.0f);
+        Float4x4 inverse = ScreenViewProjection(screenSize).Invert();
+        Float3 origin = Unproject(inverse, ndc, 0f);
+        return new Ray(origin, Float3.Normalize(Unproject(inverse, ndc, 1f) - origin));
+    }
 
-        Float4x4 inverseViewProjectionMatrix = ScreenViewProjection(screenSize).Invert();
-
-        Float4 nearPointWorld = Float4x4.TransformPoint(nearPointNDC, inverseViewProjectionMatrix);
-        Float4 farPointWorld = Float4x4.TransformPoint(farPointNDC, inverseViewProjectionMatrix);
-
-        nearPointWorld /= nearPointWorld.W;
-        farPointWorld /= farPointWorld.W;
-
-        Float3 rayOrigin = new(nearPointWorld.X, nearPointWorld.Y, nearPointWorld.Z);
-        Float3 rayDirection = Float3.Normalize(new Float3(farPointWorld.X, farPointWorld.Y, farPointWorld.Z) - rayOrigin);
-
-        return new Ray(rayOrigin, rayDirection);
+    private static Float3 Unproject(in Float4x4 inverse, Float2 ndc, float depth)
+    {
+        Float4 p = Float4x4.TransformPoint(new Float4(ndc.X, ndc.Y, depth, 1f), inverse);
+        return p.XYZ / p.W;
     }
 
     // The projection from the field of view, or orthographic size, and clip planes, depth 0 near to 1 far

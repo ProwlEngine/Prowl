@@ -7,10 +7,9 @@ namespace Prowl.Graphite.Rendering;
 /// <summary>
 /// World space global illumination as the view's screen lighting: probes over the view trace the world's voxels, lit by
 /// their hit light, the radiance cache and the sky, resampled over frames and between probes as ReSTIR reservoirs, and
-/// every pixel takes the probe around it that suits it best, smoothed over frames. Past the voxel box rays march the
-/// screen further and take the sky where they find nothing, and what the box does not hold keeps its baked light, the
-/// GI fading into it over the box's last metres. Needs a voxel box, see <see cref="RenderWorld.SetVoxelVolume"/>,
-/// and leaves the baked light without one. See Graphite/Internal/WorldGI.glsl.
+/// every pixel takes the probe around it that suits it best, smoothed over frames. Rays the screen and the voxels miss
+/// bring back the pixel's baked light, so past the voxel box, or while the world has none, it is screen space GI over
+/// the baked light. See <see cref="RenderWorld.SetVoxelVolume"/> and Graphite/Internal/WorldGI.glsl.
 /// </summary>
 public sealed class WorldGI : ScreenLightingFeature
 {
@@ -22,7 +21,7 @@ public sealed class WorldGI : ScreenLightingFeature
 
     private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_Normals", s_motion = "_Motion", s_probes = "_Probes",
         s_atlas = "_Atlas", s_current = "_Current", s_history = "_History", s_historyMeta = "_HistoryMeta", s_historyValid = "_HistoryValid",
-        s_probeHistoryValid = "_ProbeHistoryValid", s_maxHistory = "_MaxHistory", s_hasVoxels = "_HasVoxels", s_screenSize = "_ScreenSize", s_probeJitter = "_ProbeJitter", s_probeSize = "_ProbeSize", s_frame = "_Frame",
+        s_probeHistoryValid = "_ProbeHistoryValid", s_maxHistory = "_MaxHistory", s_hasHistory = "_HasHistory", s_screenSize = "_ScreenSize", s_probeJitter = "_ProbeJitter", s_probeSize = "_ProbeSize", s_frame = "_Frame",
         s_boxMin = "_BoxMin", s_voxels = "Graphite_Voxels", s_cache = "Graphite_VoxelCache", s_lighting = "Graphite_VoxelLighting",
         s_sunShadow = "Graphite_VoxelSunShadow", s_sky = "Graphite_VoxelSky", s_previousColor = "_PreviousColor", s_hasPreviousColor = "_HasPreviousColor",
         s_boxSize = "_BoxSize", s_previousProbes = "_PreviousProbes", s_previousProbeJitter = "_PreviousProbeJitter",
@@ -32,10 +31,10 @@ public sealed class WorldGI : ScreenLightingFeature
         s_reference = "_Reference", s_referenceFrames = "_ReferenceFrames", s_occlusion = "_Occlusion",
         s_occlusionRadius = "_OcclusionRadius", s_occlusionThickness = "_OcclusionThickness";
 
-    private static readonly PropertyID s_hiZ = "_HiZ";
+    private static readonly PropertyID s_hiZ = "_HiZ", s_baked = "_Baked";
 
     private readonly SharedResources _shared;
-    private readonly FullscreenProgram _probes, _trace, _probeAO, _temporalReuse, _spatialReuse, _sh, _occlusion, _gather, _gatherOccluded, _splitRows, _splitColumns, _temporal, _filter, _reference, _output, _visibility;
+    private readonly FullscreenProgram _probes, _trace, _traceScreen, _probeAO, _temporalReuse, _spatialReuse, _sh, _occlusion, _gather, _gatherOccluded, _splitRows, _splitColumns, _temporal, _filter, _reference, _output, _visibility;
     private readonly PropertySet _properties = new();
     private int _spatialPasses;
     private bool _showReference, _directionalOcclusion, _screenTrace = true;
@@ -53,6 +52,7 @@ public sealed class WorldGI : ScreenLightingFeature
         /// <summary>Last frame's probe jitter.</summary>
         public Float2 PreviousJitter;
         public VoxelInputs? Inputs;
+        public GBufferRead GBuffer;
         public int Frame;
 
         /// <summary>Whether a frame went by without the GI, so its histories are stale.</summary>
@@ -71,6 +71,7 @@ public sealed class WorldGI : ScreenLightingFeature
         SharedPrograms effects = renderer.SharedPrograms;
         _probes = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_PROBES 1\n", source: false);
         _trace = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_TRACE 1\n", source: false, lit: true);
+        _traceScreen = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_TRACE 1\n#define GI_NO_VOXELS 1\n", source: false);
         _probeAO = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_PROBE_AO 1\n", source: false);
         _temporalReuse = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_RESTIR_TEMPORAL 1\n", source: false);
         _spatialReuse = effects.Fullscreen(this, "Graphite/Internal/WorldGI.glsl", "#define GI_RESTIR_SPATIAL 1\n", source: false);
@@ -150,6 +151,7 @@ public sealed class WorldGI : ScreenLightingFeature
         builder.ReadScene();
         ViewState state = builder.GetViewState<ViewState>();
         state.Inputs = builder.ReadVoxels();
+        state.GBuffer = GBufferRead.Declare(builder, decals: false);
         (state.Visibility, TextureHandle? irradiance) = builder.WriteScreenLighting(true);
         state.Irradiance = irradiance!.Value;
         int probe = ProbeSize(view.Height);
@@ -181,39 +183,41 @@ public sealed class WorldGI : ScreenLightingFeature
     {
         ViewState state = context.GetViewState<ViewState>();
         RenderTexture irradiance = context.Get(state.Irradiance);
-        if (state.Inputs is not { } inputs)
-        {
-            state.Skipped = true;
-            Present(context, state, irradiance, null);
-            return;
-        }
-
         int frame = state.Frame++;
-        Float3 extent = inputs.Extent;
-        Double3 min = inputs.Center - new Double3(extent.X, extent.Y, extent.Z) * 0.5 - context.View.Position;
         _properties.SetFloat2(s_screenSize, new Float2(context.View.Width, context.View.Height));
         _properties.SetInt(s_probeSize, ProbeSize(context.View.Height));
         Float2 jitter = new(Halton.Of(frame % 4 + 1, 2), Halton.Of(frame % 4 + 1, 3));
         _properties.SetFloat2(s_probeJitter, jitter);
         _properties.SetFloat2(s_previousProbeJitter, state.PreviousJitter);
         _properties.SetInt(s_frame, frame);
-        _properties.SetFloat4(s_boxMin, new Float4((float)min.X, (float)min.Y, (float)min.Z, inputs.VoxelSize));
-        _properties.SetFloat3(s_boxSize, extent);
         _properties.SetTexture(s_depth, context.Depth!, _shared.PointClamp);
         _properties.SetTexture(s_normals, context.Normals!, _shared.PointClamp);
         _properties.SetTexture(s_motion, context.Motion!, _shared.PointClamp);
-        _properties.SetBuffer(s_voxels, inputs.Voxels);
-        _properties.SetBuffer(s_cache, inputs.Cache);
-        _properties.SetBuffer(s_lighting, inputs.Lighting);
-        _properties.SetTexture(s_sunShadow, inputs.SunShadow, inputs.ShadowSampler);
-        _properties.SetTexture(s_sky, inputs.Sky, _shared.LinearClamp);
+        _properties.SetTexture(s_baked, state.GBuffer.Own(context)[GBufferRead.OwnBaked], _shared.PointClamp);
+        if (state.Inputs is { } inputs)
+        {
+            Float3 extent = inputs.Extent;
+            Double3 min = inputs.Center - new Double3(extent.X, extent.Y, extent.Z) * 0.5 - context.View.Position;
+            _properties.SetFloat4(s_boxMin, new Float4((float)min.X, (float)min.Y, (float)min.Z, inputs.VoxelSize));
+            _properties.SetFloat3(s_boxSize, extent);
+            _properties.SetBuffer(s_voxels, inputs.Voxels);
+            _properties.SetBuffer(s_cache, inputs.Cache);
+            _properties.SetBuffer(s_lighting, inputs.Lighting);
+            _properties.SetTexture(s_sunShadow, inputs.SunShadow, inputs.ShadowSampler);
+            _properties.SetTexture(s_sky, inputs.Sky, _shared.LinearClamp);
+        }
+        else
+        {
+            _properties.SetFloat4(s_boxMin, new Float4(0, 0, 0, 1));
+            _properties.SetFloat3(s_boxSize, Float3.Zero);
+        }
         Texture? copy = context.SceneColorCopy;
         bool hasPrevious = _screenTrace && copy != null && copy == state.Copied && context.HasPreviousFrame;
         state.Copied = copy;
         _properties.SetTexture(s_previousColor, copy ?? _shared.NoSceneColor, _shared.LinearClamp);
         _properties.SetFloat(s_hasPreviousColor, hasPrevious ? 1 : 0);
 
-        if (_showReference)
+        if (_showReference && state.Inputs != null)
         {
             state.Skipped = true;
             RenderReference(context, state, irradiance);
@@ -227,7 +231,7 @@ public sealed class WorldGI : ScreenLightingFeature
         _properties.SetTexture(s_probes, probes.ColorTextures[0], _shared.PointClamp);
         _properties.SetTexture(s_probePositions, probes.ColorTextures[1], _shared.PointClamp);
         _properties.SetTexture(s_hiZ, context.Get(state.HiZ).ColorTextures[0], _shared.PointClamp);
-        context.Fullscreen(_trace, atlas, _properties);
+        context.Fullscreen(state.Inputs != null ? _trace : _traceScreen, atlas, _properties);
         _properties.SetTexture(s_atlas, atlas.ColorTextures[0], _shared.PointClamp);
         _properties.SetTexture(s_atlasHit, atlas.ColorTextures[1], _shared.PointClamp);
         if (_directionalOcclusion)
@@ -317,7 +321,7 @@ public sealed class WorldGI : ScreenLightingFeature
         _properties.SetTexture(s_normals, context.Normals!, _shared.PointClamp);
         _properties.SetFloat2(s_screenSize, new Float2(context.View.Width, context.View.Height));
         _properties.SetInt(s_probeSize, ProbeSize(context.View.Height));
-        _properties.SetFloat(s_hasVoxels, history != null ? 1 : 0);
+        _properties.SetFloat(s_hasHistory, history != null ? 1 : 0);
         context.Fullscreen(_output, irradiance, _properties);
         context.Fullscreen(_visibility, context.Get(state.Visibility), _properties);
     }

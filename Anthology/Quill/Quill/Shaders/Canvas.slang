@@ -48,6 +48,13 @@ uniform float2 atlasTexelSize;
 // Width of the signed-distance range in atlas texels, supplied by Scribe rather than hardcoded.
 uniform float sdfPxRange;
 
+// Text outline and drop shadow: premultiplied colours, (outline width, shadow blur, shadow offset) in
+// framebuffer pixels, and how many texels past a glyph the atlas leaves empty for them to sample.
+uniform float4 textOutlineColor;
+uniform float4 textShadowColor;
+uniform float4 textEffect;
+uniform float textEffectReach;
+
 // Backdrop blur
 uniform float2 viewportSize;      // framebuffer size in pixels, for screen->uv mapping
 uniform float backdropBlurAmount; // > 0 when the current fill is frosted glass
@@ -140,6 +147,72 @@ float sdfScreenPxRange(float2 uv)
 }
 
 
+// Distance to the glyph edge in pixels, positive outside. A sample past the field's range does not know it.
+float edgeDistance(float2 uv, float pixelsPerUnit)
+{
+    float sd = fontTexture.SampleLevel(uv, 0.0).r;
+    return sd > 0.004 ? (0.5 - sd) * pixelsPerUnit : 1e5;
+}
+
+// Distance from uv to the glyph in pixels, measured out to radius from rings of samples around it. Each
+// sample that sees the edge bounds the distance by its own plus how far it was taken from, so the field
+// only has to be accurate close to the edge. uvX and uvY are the uv change per pixel.
+float glyphDistance(float2 uv, float2 uvX, float2 uvY, float pixelsPerTexel, float radius)
+{
+    float pixelsPerUnit = sdfPxRange * pixelsPerTexel;
+    float best = edgeDistance(uv, pixelsPerUnit);
+    if (best <= 0.0 || radius <= 0.0) return best;
+
+    float spacing = 0.6 * sdfPxRange * pixelsPerTexel;
+    int rings = int(clamp(ceil(radius / spacing), 1.0, 6.0));
+    for (int i = 1; i <= rings; i++)
+    {
+        float r = radius * float(i) / float(rings);
+        if (best <= r - 0.5 * pixelsPerUnit) break;
+        int count = int(clamp(ceil(6.2831853 * r / spacing), 6.0, 24.0));
+        float step = 6.2831853 / float(count);
+        for (int j = 0; j < count; j++)
+        {
+            float a = (float(j) + 0.5 * float(i & 1)) * step;
+            float2 offset = float2(cos(a), sin(a)) * r;
+            best = min(best, edgeDistance(uv + uvX * offset.x + uvY * offset.y, pixelsPerUnit) + r);
+        }
+    }
+    return best;
+}
+
+// The outline (layer 1) or drop shadow (layer 2) of a glyph, premultiplied.
+float4 textEffectLayer(float2 uv, float2 pos, float layer, float alpha)
+{
+    float2 jx = ddx(uv), jy = ddy(uv);
+    float2 px = ddx(pos), py = ddy(pos);
+    float det = px.x * py.y - py.x * px.y;
+    if (abs(det) < 1e-12) return float4(0.0);
+    float2 uvX = (jx * py.y - jy * px.y) / det;
+    float2 uvY = (jy * px.x - jx * py.x) / det;
+    float texelsPerPixel = max(length(uvX / atlasTexelSize), length(uvY / atlasTexelSize));
+    float pixelsPerTexel = 1.0 / max(texelsPerPixel, 1e-6);
+    float aa = max(max(length(px), length(py)), 1e-4);
+    float maxReach = textEffectReach * pixelsPerTexel;
+    float outline = min(textEffect.x, maxReach);
+
+    if (layer < 1.5)
+    {
+        float d = glyphDistance(uv, uvX, uvY, pixelsPerTexel, min(outline + aa, maxReach));
+        return textOutlineColor * (alpha * clamp((outline - d) / aa + 0.5, 0.0, 1.0));
+    }
+
+    float soft = max(textEffect.y, aa * 0.5);
+    float radius = min(outline + soft, maxReach);
+    float2 offset = textEffect.zw;
+    float offsetLength = length(offset);
+    if (offsetLength > 0.0)
+        offset *= min(1.0, max(maxReach - radius, 0.0) / offsetLength);
+    float d = glyphDistance(uv - uvX * offset.x - uvY * offset.y, uvX, uvY, pixelsPerTexel, radius);
+    return textShadowColor * (alpha * (1.0 - smoothstep(outline - soft, outline + soft, d)));
+}
+
+
 [shader("fragment")]
 float4 Fragment(VertexOutput input) : SV_Target
 {
@@ -154,10 +227,14 @@ float4 Fragment(VertexOutput input) : SV_Target
     }
 
     // Text mode: UV >= 2.0. The glyph atlas holds a single-channel signed distance field (replicated
-    // across RGB); reconstruct sharp coverage from it.
+    // across RGB); reconstruct sharp coverage from it. From 6 up the UV flags the outline layer and from
+    // 10 up the shadow layer, padded copies of the glyph quads.
     if (input.fragTexCoord.x >= 2.0)
     {
-        float2 uv = input.fragTexCoord - float2(2.0);
+        float layer = floor((input.fragTexCoord.x - 1.0) / 4.0);
+        float2 uv = input.fragTexCoord - float2(2.0 + 4.0 * layer);
+        if (layer > 0.5)
+            return textEffectLayer(uv, input.fragPos, layer, input.fragColor.a) * mask;
         float sd = fontTexture.Sample(uv).r;
         float screenPxDistance = sdfScreenPxRange(uv) * (sd - 0.5);
         float coverage = clamp(screenPxDistance + 0.5, 0.0, 1.0);

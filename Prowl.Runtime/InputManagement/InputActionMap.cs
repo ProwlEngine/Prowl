@@ -259,15 +259,7 @@ public class InputActionMap : Asset, ISerializable
         if (binding.XRAxis.HasValue) tag["xrAxis"] = new EchoObject((int)binding.XRAxis.Value);
         if (binding.XRTouch.HasValue) tag["xrTouch"] = new EchoObject((int)binding.XRTouch.Value);
 
-        // Processors
-        if (binding.Processors.Count > 0)
-        {
-            var procList = EchoObject.NewList();
-            foreach (IInputProcessor proc in binding.Processors)
-                procList.ListAdd(SerializeProcessor(proc));
-            tag["processors"] = procList;
-        }
-
+        WriteProcessors(tag, binding);
         return tag;
     }
 
@@ -286,18 +278,11 @@ public class InputActionMap : Asset, ISerializable
         if (tag.TryGet("xrAxis", out EchoObject? xa)) binding.XRAxis = (XRAxis)xa.IntValue;
         if (tag.TryGet("xrTouch", out EchoObject? xt)) binding.XRTouch = (XRTouch)xt.IntValue;
 
-        // Processors
-        if (tag.TryGet("processors", out EchoObject? procList) && procList.TagType == EchoType.List)
-            foreach (EchoObject pt in procList.List)
-            {
-                IInputProcessor? proc = DeserializeProcessor(pt);
-                if (proc != null) binding.Processors.Add(proc);
-            }
-
+        ReadProcessors(tag, binding);
         return binding;
     }
 
-    private static void SerializeInteraction(EchoObject tag, IInputInteractionSettings settings)
+    private static void SerializeInteraction(EchoObject tag, InputInteractionSettings settings)
     {
         tag["interaction"] = new EchoObject((int)settings.Interaction);
         tag["holdDuration"] = new EchoObject(settings.HoldDuration);
@@ -307,7 +292,7 @@ public class InputActionMap : Asset, ISerializable
         tag["pressPoint"] = new EchoObject(settings.PressPoint);
     }
 
-    private static void DeserializeInteraction(EchoObject tag, IInputInteractionSettings settings)
+    private static void DeserializeInteraction(EchoObject tag, InputInteractionSettings settings)
     {
         if (tag.TryGet("interaction", out EchoObject? it)) settings.Interaction = (InputInteractionType)it.IntValue;
         if (tag.TryGet("holdDuration", out EchoObject? hd)) settings.HoldDuration = hd.FloatValue;
@@ -338,15 +323,7 @@ public class InputActionMap : Asset, ISerializable
             partsTag[partName] = SerializeBinding(partBinding);
         tag["parts"] = partsTag;
 
-        // Composite processors
-        if (composite.Processors.Count > 0)
-        {
-            var procList = EchoObject.NewList();
-            foreach (IInputProcessor proc in composite.Processors)
-                procList.ListAdd(SerializeProcessor(proc));
-            tag["processors"] = procList;
-        }
-
+        WriteProcessors(tag, composite);
         return tag;
     }
 
@@ -380,17 +357,28 @@ public class InputActionMap : Asset, ISerializable
         };
 
         if (composite != null)
+        {
             DeserializeInteraction(tag, composite);
-
-        // Composite processors
-        if (composite != null && tag.TryGet("processors", out EchoObject? cprocList) && cprocList.TagType == EchoType.List)
-            foreach (EchoObject pt in cprocList.List)
-            {
-                IInputProcessor? proc = DeserializeProcessor(pt);
-                if (proc != null) composite.Processors.Add(proc);
-            }
-
+            ReadProcessors(tag, composite);
+        }
         return composite;
+    }
+
+    private static void WriteProcessors(EchoObject tag, InputInteractionSettings settings)
+    {
+        if (settings.Processors.Count == 0) return;
+        var procList = EchoObject.NewList();
+        foreach (IInputProcessor proc in settings.Processors)
+            procList.ListAdd(SerializeProcessor(proc));
+        tag["processors"] = procList;
+    }
+
+    private static void ReadProcessors(EchoObject tag, InputInteractionSettings settings)
+    {
+        if (!tag.TryGet("processors", out EchoObject? procList) || procList.TagType != EchoType.List) return;
+        foreach (EchoObject pt in procList.List)
+            if (DeserializeProcessor(pt) is { } proc)
+                settings.Processors.Add(proc);
     }
 
     // ================================================================

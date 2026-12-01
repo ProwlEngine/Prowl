@@ -134,12 +134,7 @@ public class NavMeshAgent : Component
     public bool UpdatePosition { get => updatePosition; set => updatePosition = value; }
     public bool UpdateRotation { get => updateRotation; set => updateRotation = value; }
 
-    private void SetParam<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        RefreshParams();
-    }
+    private void SetParam<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) RefreshParams(); }
 
     private NavMeshWorld? _world;
     // Set together while registered. The entry is captured rather than looked up because the world's
@@ -630,35 +625,31 @@ public class NavMeshAgent : Component
     /// <summary>Navmesh raycast from the agent's position with the agent's filter.</summary>
     public bool Raycast(Float3 targetPosition, out NavMeshHit hit)
     {
-        if (_world != null) return _world.Raycast(NextPosition, targetPosition, out hit, Filter);
         hit = default;
-        return false;
+        return _world != null && _world.Raycast(NextPosition, targetPosition, out hit, Filter);
     }
 
     /// <summary>Closest navmesh edge from the agent's position with the agent's filter.</summary>
     public bool FindClosestEdge(out NavMeshHit hit)
     {
-        if (_world != null) return _world.FindClosestEdge(NextPosition, out hit, Filter);
         hit = default;
-        return false;
+        return _world != null && _world.FindClosestEdge(NextPosition, out hit, Filter);
     }
 
     /// <summary>Find the closest navmesh point within <paramref name="maxDistance"/> of a
     /// position, using the agent's filter.</summary>
     public bool SamplePosition(Float3 sourcePosition, float maxDistance, out NavMeshHit hit)
     {
-        if (_world != null) return _world.SamplePosition(sourcePosition, out hit, maxDistance, Filter);
         hit = default;
-        return false;
+        return _world != null && _world.SamplePosition(sourcePosition, out hit, maxDistance, Filter);
     }
 
     /// <summary>Pick a random point within <paramref name="radius"/> of the agent that it can walk to,
     /// using the agent's filter.</summary>
     public bool FindRandomPointAround(float radius, out NavMeshHit hit)
     {
-        if (_world != null) return _world.FindRandomPointAround(NextPosition, radius, out hit, Filter);
         hit = default;
-        return false;
+        return _world != null && _world.FindRandomPointAround(NextPosition, radius, out hit, Filter);
     }
 
     /// <summary>Walk to a random reachable point within <paramref name="radius"/> of the agent.

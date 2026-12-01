@@ -7,33 +7,30 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
-/// <summary>
-/// Base class for composite bindings that combine multiple inputs into a single value.
-/// </summary>
-public abstract class InputCompositeBinding : IInputInteractionSettings
+/// <summary>Base class for composite bindings that combine multiple inputs into a single value.</summary>
+public abstract class InputCompositeBinding : InputInteractionSettings
 {
-    public InputInteractionType Interaction { get; set; } = InputInteractionType.Default;
-    public float HoldDuration { get; set; } = 0.4f;
-    public int TapCount { get; set; } = 2;
-    public float TapWindow { get; set; } = 0.3f;
-    public float MaxTapDuration { get; set; } = 0.2f;
-    public float PressPoint { get; set; } = 0.5f;
-
-    /// <summary>
-    /// The component bindings that make up this composite.
-    /// </summary>
+    /// <summary>The component bindings that make up this composite.</summary>
     public Dictionary<string, InputBinding> Parts { get; set; } = [];
 
-    /// <summary>
-    /// Optional processors to apply to the final composite value.
-    /// These are applied after combining the individual parts.
-    /// </summary>
-    public List<IInputProcessor> Processors { get; set; } = [];
-
-    /// <summary>
-    /// Reads the composite value based on the current state of its component parts.
-    /// </summary>
+    /// <summary>Reads the composite value based on the current state of its component parts.</summary>
     public abstract object ReadValue(IInputHandler inputHandler);
+
+    /// <summary>Runs the combined value through <see cref="InputInteractionSettings.Processors"/>.</summary>
+    protected float Process(float value)
+    {
+        foreach (IInputProcessor processor in Processors)
+            value = processor.Process(value);
+        return value;
+    }
+
+    /// <inheritdoc cref="Process(float)"/>
+    protected Float2 Process(Float2 value)
+    {
+        foreach (IInputProcessor processor in Processors)
+            value = processor.Process(value);
+        return value;
+    }
 }
 
 /// <summary>
@@ -60,46 +57,17 @@ public class Vector2CompositeBinding : InputCompositeBinding
         Parts[LEFT] = left;
         Parts[RIGHT] = right;
         Normalize = normalize;
-
-        // Mark these as composite parts
-        up.CompositePartName = UP;
-        down.CompositePartName = DOWN;
-        left.CompositePartName = LEFT;
-        right.CompositePartName = RIGHT;
     }
 
     public override object ReadValue(IInputHandler inputHandler)
     {
-        Float2 value = Float2.Zero;
-
-        // Check each direction
-        if (IsPressed(inputHandler, Parts[UP]))
-            value.Y += 1.0f;
-        if (IsPressed(inputHandler, Parts[DOWN]))
-            value.Y -= 1.0f;
-        if (IsPressed(inputHandler, Parts[LEFT]))
-            value.X -= 1.0f;
-        if (IsPressed(inputHandler, Parts[RIGHT]))
-            value.X += 1.0f;
-
-        // Normalize if requested
-        if (Normalize && !value.Equals(Float2.Zero))
-        {
-            float magnitude = Maths.Sqrt(value.X * value.X + value.Y * value.Y);
-            if (magnitude > 1.0)
-                value /= magnitude;
-        }
-
-        // Apply processors to the final composite value
-        foreach (IInputProcessor processor in Processors)
-        {
-            value = processor.Process(value);
-        }
-
-        return value;
+        var value = new Float2(
+            (Parts[RIGHT].IsPressed(inputHandler) ? 1f : 0f) - (Parts[LEFT].IsPressed(inputHandler) ? 1f : 0f),
+            (Parts[UP].IsPressed(inputHandler) ? 1f : 0f) - (Parts[DOWN].IsPressed(inputHandler) ? 1f : 0f));
+        if (Normalize)
+            value = NormalizeProcessor.ClampLength(value);
+        return Process(value);
     }
-
-    private static bool IsPressed(IInputHandler inputHandler, InputBinding binding) => binding.IsPressed(inputHandler);
 }
 
 /// <summary>
@@ -115,46 +83,18 @@ public class DualAxisCompositeBinding : InputCompositeBinding
     {
         Parts[X_AXIS] = xAxis;
         Parts[Y_AXIS] = yAxis;
-
-        xAxis.CompositePartName = X_AXIS;
-        yAxis.CompositePartName = Y_AXIS;
     }
 
     public override object ReadValue(IInputHandler inputHandler)
+        => Process(new Float2(ReadAxis(inputHandler, Parts[X_AXIS]), ReadAxis(inputHandler, Parts[Y_AXIS])));
+
+    private static float ReadAxis(IInputHandler inputHandler, InputBinding binding) => binding.BindingType switch
     {
-        float x = ReadSingleAxisValue(inputHandler, Parts[X_AXIS]);
-        float y = ReadSingleAxisValue(inputHandler, Parts[Y_AXIS]);
-        Float2 value = new(x, y);
-
-        // Apply processors to the final composite value
-        foreach (IInputProcessor processor in Processors)
-        {
-            value = processor.Process(value);
-        }
-
-        return value;
-    }
-
-    private static float ReadSingleAxisValue(IInputHandler inputHandler, InputBinding binding)
-    {
-        return binding.BindingType switch
-        {
-            // For triggers, read the trigger value directly
-            InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
-            InputBindingType.XRAxis => binding.ReadXRAxis(),
-
-            // For mouse axis, read the specified axis
-            InputBindingType.MouseAxis => binding.AxisIndex switch
-            {
-                0 => inputHandler.MouseDelta.X,
-                1 => inputHandler.MouseDelta.Y,
-                2 => inputHandler.MouseWheelDelta,
-                _ => 0.0f
-            },
-
-            _ => 0.0f
-        };
-    }
+        InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
+        InputBindingType.XRAxis => binding.ReadXRAxis(),
+        InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
+        _ => 0.0f
+    };
 }
 
 /// <summary>
@@ -170,28 +110,8 @@ public class AxisCompositeBinding : InputCompositeBinding
     {
         Parts[POSITIVE] = positive;
         Parts[NEGATIVE] = negative;
-
-        positive.CompositePartName = POSITIVE;
-        negative.CompositePartName = NEGATIVE;
     }
 
     public override object ReadValue(IInputHandler inputHandler)
-    {
-        float value = 0.0f;
-
-        if (IsPressed(inputHandler, Parts[POSITIVE]))
-            value += 1.0f;
-        if (IsPressed(inputHandler, Parts[NEGATIVE]))
-            value -= 1.0f;
-
-        // Apply processors to the final composite value
-        foreach (IInputProcessor processor in Processors)
-        {
-            value = processor.Process(value);
-        }
-
-        return value;
-    }
-
-    private static bool IsPressed(IInputHandler inputHandler, InputBinding binding) => binding.IsPressed(inputHandler);
+        => Process((Parts[POSITIVE].IsPressed(inputHandler) ? 1f : 0f) - (Parts[NEGATIVE].IsPressed(inputHandler) ? 1f : 0f));
 }

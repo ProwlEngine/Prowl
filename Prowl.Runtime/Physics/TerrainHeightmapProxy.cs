@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Jitter2.Collision;
 using Jitter2.LinearMath;
 
@@ -129,14 +131,7 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
     /// the walk.
     /// </summary>
     private static bool HasLeftGrid(int x, int z, int stepX, int stepZ, int width, int height)
-    {
-        if (x < 0 && stepX <= 0) return true;
-        if (z < 0 && stepZ <= 0) return true;
-        if (x >= width - 1 && stepX >= 0) return true;
-        if (z >= height - 1 && stepZ >= 0) return true;
-
-        return false;
-    }
+        => (x < 0 && stepX <= 0) || (z < 0 && stepZ <= 0) || (x >= width - 1 && stepX >= 0) || (z >= height - 1 && stepZ >= 0);
 
     /// <summary>
     /// Intersects a terrain-local ray with one cell's two triangles, nearest hit winning. The normal
@@ -302,9 +297,20 @@ public interface ITerrainHeightProvider
         return true;
     }
 
-    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld)
+    /// <summary>The two world-space triangles of a solid cell, wound so their normals face out of the surface.</summary>
+    /// <returns>False for a missing cell, a hole, or a corner with no height.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool TryGetCellTriangles(ITerrainHeightProvider terrain, int x, int z, out CollisionTriangle first, out CollisionTriangle second)
     {
-        Float3 world = Float4x4.TransformPoint(local, localToWorld);
-        return world.ToJitter();
+        first = second = default;
+        if (!terrain.IsValidCell(x, z) || terrain.IsCellHole(x, z) ||
+            !terrain.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+            return false;
+
+        first.A = a; first.B = c; first.C = b;
+        second.A = a; second.B = d; second.C = c;
+        return true;
     }
+
+    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld) => Float4x4.TransformPoint(local, localToWorld).ToJitter();
 }

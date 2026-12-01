@@ -240,24 +240,11 @@ public class ReflectionProbe : Component, IRenderSync
 
     public override void DrawGizmosSelected()
     {
-        DrawBox(BoxSize * 0.5f, new Color(1f, 0.85f, 0.3f, 1f));
+        Debug.DrawWireCube(CapturePosition, BoxSize * 0.5f, Transform.Rotation, new Color(1f, 0.85f, 0.3f, 1f));
         float blend = MathF.Max(BlendDistance, 0f);
         if (blend > 0f)
-            DrawBox(Maths.Max(BoxSize * 0.5f - new Float3(blend), Float3.Zero), new Color(0.4f, 0.7f, 1f, 1f));
+            Debug.DrawWireCube(CapturePosition, Maths.Max(BoxSize * 0.5f - new Float3(blend), Float3.Zero), Transform.Rotation, new Color(0.4f, 0.7f, 1f, 1f));
         Debug.DrawWireSphere(CapturePosition, 0.25f, new Color(0.6f, 0.8f, 1f, 1f));
-    }
-
-    private void DrawBox(Float3 half, Color color)
-    {
-        Quaternion rotation = Transform.Rotation;
-        Float3 center = CapturePosition;
-        Span<Float3> c = stackalloc Float3[8];
-        for (int i = 0; i < 8; i++)
-            c[i] = center + rotation * new Float3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
-        for (int i = 0; i < 8; i++)
-            for (int axis = 1; axis < 8; axis <<= 1)
-                if ((i & axis) == 0)
-                    Debug.DrawLine(c[i], c[i | axis], color);
     }
 
     /// <summary>A prefiltered capture held as raw half float faces, every mip of every face in order.</summary>

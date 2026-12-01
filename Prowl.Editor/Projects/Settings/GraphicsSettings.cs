@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 using Prowl.Editor.GUI;
 using Prowl.Editor.Theming;
@@ -186,10 +185,8 @@ public class GraphicsSettings : ProjectSettingsBase
 
         Origami.Header(paper, "gfx_sort_hdr", $"{EditorIcons.LayerGroup}  Transparency Sort").Underline().Show();
 
-        List<TransparencySortMode> modes = [.. Enum.GetValues<TransparencySortMode>()];
-        EditorGUI.Row(paper, "gfx_sort_mode", "Mode", () =>
-            Origami.Dropdown(paper, "gfx_sort_mode_dd", TransparencySortMode, v => { TransparencySortMode = v; Changed(); }, modes).Show(),
-            tooltip: "What cameras sort transparent renderers back to front by unless they override it.\n\n" +
+        EditorGUI.SettingsEnumDropdown(paper, "gfx_sort_mode", "Mode", TransparencySortMode, v => { TransparencySortMode = v; Changed(); },
+            "What cameras sort transparent renderers back to front by unless they override it.\n\n" +
             "Default: distance from the camera, or depth along the view for orthographic cameras.\n\n" +
             "Orthographic: depth along the view for every camera.\n\n" +
             "Custom Axis: position along the axis below, furthest first. Suits 2D and isometric games.");

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -28,7 +29,7 @@ public partial class GameObject : EngineObject, ISerializable
     // in OnHotReload.
     internal List<Component> _components = [];
     // Type-keyed lookup - skipped by the walk (its keys reference old types) and rebuilt in OnHotReload.
-    [ReloadIgnore, NotHeld] private MultiValueDictionary<Type, Component> _componentCache = [];
+    [ReloadIgnore, NotHeld] private Dictionary<Type, List<Component>> _componentCache = [];
 
     private Guid _identifier = Guid.NewGuid();
 
@@ -404,30 +405,12 @@ public partial class GameObject : EngineObject, ISerializable
     }
 
     /// <summary>
-    /// The <see cref="RectTransform"/> component on this GameObject, or null if it has none.
-    /// </summary>
-    public RectTransform? RectTransform
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => GetComponent<RectTransform>();
-    }
-
-    /// <summary>
-    /// Ensures this GameObject has a <see cref="RectTransform"/> component, adding one if missing.
-    /// </summary>
-    public RectTransform EnsureRectTransform()
-    {
-        RectTransform? rect = GetComponent<RectTransform>();
-        return rect.IsValid() ? rect : AddComponent<RectTransform>();
-    }
-
-    /// <summary>
     /// Checks if this GameObject is a child or the same as the given parent transform.
     /// </summary>
     /// <param name="transform">The GameObject to check.</param>
     /// <param name="inParent">The potential parent GameObject.</param>
     /// <returns>True if this GameObject is a child or the same as the given parent, false otherwise.</returns>
-    public static bool IsChildOrSameTransform(GameObject transform, GameObject inParent)
+    public static bool IsChildOrSameTransform(GameObject? transform, GameObject? inParent)
     {
         if (inParent.IsNotValid()) return false;
         GameObject child = transform;
@@ -446,54 +429,38 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     /// <param name="parent">The potential parent GameObject.</param>
     /// <returns>True if this GameObject is a child of the given parent, false otherwise.</returns>
-    public bool IsChildOf(GameObject parent)
-    {
-        if (parent.IsNotValid()) return false;
-
-        GameObject child = _parent;
-        while (child.IsValid())
-        {
-            if (child == parent)
-                return true;
-            child = child._parent;
-        }
-        return false;
-    }
+    public bool IsChildOf(GameObject? parent) => IsChildOrSameTransform(_parent, parent);
 
     /// <summary>
     /// Sets the parent of this GameObject.
     /// </summary>
-    /// <param name="NewParent">The new parent GameObject.</param>
+    /// <param name="newParent">The new parent GameObject, or <c>null</c> to make this a root.</param>
     /// <param name="worldPositionStays">If true, the world position of the GameObject is maintained.</param>
     /// <returns>True if the parent was successfully set, false otherwise.</returns>
-    public bool SetParent(GameObject NewParent, bool worldPositionStays = true)
+    public bool SetParent(GameObject? newParent, bool worldPositionStays = true)
     {
         MainThreadContext.AssertOwner(this);
-        MainThreadContext.AssertOwner(NewParent);
-        if (NewParent == _parent)
+        MainThreadContext.AssertOwner(newParent);
+        if (newParent == _parent)
             return true;
 
         // Make sure that the new father is not a child of this transform.
-        if (IsChildOrSameTransform(NewParent, this))
+        if (IsChildOrSameTransform(newParent, this))
             return false;
 
-        // A UI subtree moving between canvases must rebuild both: the old canvas (this element left
-        // it) and the new one (it joined). Capture the old canvas before the parent pointer changes.
-        GameCanvas? uiOldCanvas = GetComponentInParent<GameCanvas>();
-
         Scene? world = Scene;
-        if (world.IsValid() && NewParent.IsValid() && !ReferenceEquals(NewParent.Scene, world))
-            throw new InvalidOperationException(NewParent.Scene.IsValid()
-                ? $"'{NewParent.Name}' is in another world. Use MoveTo to move '{Name}' between worlds."
-                : $"'{NewParent.Name}' is in no world, so '{Name}' cannot be parented under it while it is in one.");
+        if (world.IsValid() && newParent.IsValid() && !ReferenceEquals(newParent.Scene, world))
+            throw new InvalidOperationException(newParent.Scene.IsValid()
+                ? $"'{newParent.Name}' is in another world. Use MoveTo to move '{Name}' between worlds."
+                : $"'{newParent.Name}' is in no world, so '{Name}' cannot be parented under it while it is in one.");
 
-        Scene? newScene = NewParent.IsValid() ? NewParent.Scene : world;
+        Scene? newScene = newParent.IsValid() ? newParent.Scene : world;
         bool joinsScene = newScene.IsValid() && !ReferenceEquals(newScene, world);
-        if (joinsScene && NewParent!.Section is { } joining) GiveFreshIdentifiersAgainst(joining);
+        if (joinsScene && newParent!.Section is { } joining) GiveFreshIdentifiersAgainst(joining);
 
         // Section follows the root: becoming a child leaves the section's roots, becoming a root keeps the section it was in.
         SceneSection? oldSection = world.IsValid() ? Section : null;
-        SceneSection? newSection = NewParent.IsValid() ? NewParent.Section : oldSection;
+        SceneSection? newSection = newParent.IsValid() ? newParent.Section : oldSection;
         List<GameObject>? owned = null;
         if (world.IsValid() && newSection != null && !ReferenceEquals(oldSection, newSection))
         {
@@ -502,7 +469,7 @@ public partial class GameObject : EngineObject, ISerializable
                 Debug.LogWarning($"[Scene] '{Name}' moved between '{oldSection?.Name}' and '{newSection.Name}' by being parented. A tree crossing into or out of the persistent section is almost always a mistake.");
             GiveFreshIdentifiersAgainst(newSection);
         }
-        if (world.IsValid() && Parent.IsNotValid() && NewParent.IsValid()) Resources.Scene.LeaveSection(this);
+        if (world.IsValid() && Parent.IsNotValid() && newParent.IsValid()) Resources.Scene.LeaveSection(this);
 
         // Save world-space transform before reparenting
         Float3 worldPosition = new();
@@ -516,19 +483,19 @@ public partial class GameObject : EngineObject, ISerializable
             worldLossyScale = Transform.LossyScale;
         }
 
-        if (NewParent != _parent)
+        if (newParent != _parent)
         {
             // If it already has an father, remove this from fathers children
             if (_parent.IsValid())
                 _parent.Children.Remove(this);
 
-            if (NewParent.IsValid())
-                NewParent.Children.Add(this);
+            if (newParent.IsValid())
+                newParent.Children.Add(this);
 
-            _parent = NewParent;
+            _parent = newParent;
         }
 
-        if (world.IsValid() && NewParent.IsNotValid() && oldSection != null && !IsDisposed)
+        if (world.IsValid() && newParent.IsNotValid() && oldSection != null && !IsDisposed)
             world!.JoinSection(this, oldSection);
 
         if (worldPositionStays)
@@ -566,13 +533,6 @@ public partial class GameObject : EngineObject, ISerializable
             foreach (GameObject root in owned)
                 if (root.Parent.IsNotValid() && root.Section is { } section && !ReferenceEquals(section, newSection)) root.MoveTo(newSection!);
 
-        // Draw order and layout are derived from the child tree at canvas build time, and a same-scene
-        // reparent fires no OnAdded/Removed - so mark the affected canvas(es) dirty explicitly.
-        GameCanvas? uiNewCanvas = GetComponentInParent<GameCanvas>();
-        if (uiOldCanvas.IsValid()) uiOldCanvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
-        if (!ReferenceEquals(uiNewCanvas, uiOldCanvas) && uiNewCanvas.IsValid())
-            uiNewCanvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
-
         return true;
     }
 
@@ -589,7 +549,7 @@ public partial class GameObject : EngineObject, ISerializable
     #endregion
 
     /// <summary> Recursive function to check if this GameObject is a parent of another GameObject </summary>
-    public bool IsParentOf(GameObject go)
+    public bool IsParentOf(GameObject? go)
     {
         if (go.IsNotValid()) return false;
         if (go.Parent.IsValid() && go.Parent.InstanceID == InstanceID)
@@ -617,14 +577,14 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="otherName">The name of the GameObject to find.</param>
     /// <param name="ignoreCase">If true, the search is case-insensitive.</param>
     /// <returns>The first GameObject with the given name, or null if not found.</returns>
-    public GameObject Find(string otherName, bool ignoreCase = false) => Scene.IsValid() ? Scene.Objects.FirstOrDefault(gameObject => gameObject.Name.Equals(otherName, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) : null;
+    public GameObject? Find(string otherName, bool ignoreCase = false) => Scene.IsValid() ? Scene.Objects.FirstOrDefault(gameObject => gameObject.Name.Equals(otherName, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) : null;
 
     /// <summary>
     /// Finds a GameObject with the specified tag in the same scene.
     /// </summary>
     /// <param name="otherTag">The tag to search for.</param>
     /// <returns>The first GameObject with the given tag, or null if not found.</returns>
-    public GameObject FindGameObjectWithTag(string otherTag) => Scene.IsValid() ? Scene.Objects.FirstOrDefault(gameObject => gameObject.CompareTag(otherTag)) : null;
+    public GameObject? FindGameObjectWithTag(string otherTag) => Scene.IsValid() ? Scene.Objects.FirstOrDefault(gameObject => gameObject.CompareTag(otherTag)) : null;
 
     /// <summary>
     /// Finds all GameObjects with the specified tag in the same scene.
@@ -660,7 +620,7 @@ public partial class GameObject : EngineObject, ISerializable
             Children[i].GetChildrenDeep(resultList);
     }
 
-    public GameObject GetChildAtIndexPath(IEnumerable<int> indexPath)
+    public GameObject? GetChildAtIndexPath(IEnumerable<int> indexPath)
     {
         GameObject curObj = this;
         foreach (int i in indexPath)
@@ -696,7 +656,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     /// <param name="identifier"></param>
     /// <param name="deep"></param>
-    public GameObject FindChildByIdentifier(Guid identifier, bool deep = true)
+    public GameObject? FindChildByIdentifier(Guid identifier, bool deep = true)
     {
         if (_identifier == identifier)
             return this;
@@ -707,7 +667,7 @@ public partial class GameObject : EngineObject, ISerializable
                 return child;
             if (deep)
             {
-                GameObject found = child.FindChildByIdentifier(identifier);
+                GameObject? found = child.FindChildByIdentifier(identifier);
                 if (found.IsValid())
                     return found;
             }
@@ -760,25 +720,20 @@ public partial class GameObject : EngineObject, ISerializable
 
         // Insert at new position
         Parent.Children.Insert(index, this);
-
-        // Sibling order feeds the canvas draw-order (depth-first index); force a rebuild so the
-        // reorder is reflected instead of drawing in the stale order.
-        GameCanvas? canvas = GetComponentInParent<GameCanvas>();
-        if (canvas.IsValid()) canvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
     }
 
     /// <summary>
     /// Adds a component of type T to the GameObject.
     /// </summary>
     /// <typeparam name="T">The type of component to add.</typeparam>
-    /// <returns>The newly added component of type T.</returns>
+    /// <returns>The newly added component of type T, or null if it could not be added (see <see cref="AddComponent(Type)"/>).</returns>
     public T AddComponent<T>() where T : Component, new() => AddComponent(typeof(T)) as T;
 
     /// <summary>
     /// Adds a component of the specified type to the GameObject.
     /// </summary>
     /// <param name="type">The type of component to add.</param>
-    /// <returns>The newly added component.</returns>
+    /// <returns>The newly added component, or null if the type cannot be constructed, a <see cref="DisallowMultipleComponentAttribute"/> refuses another, or it is already being added by one of its own requirements.</returns>
     public Component AddComponent([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
         => AddComponent(type, null);
 
@@ -807,8 +762,7 @@ public partial class GameObject : EngineObject, ISerializable
                 return null;
 
             newComponent.AttachToGameObject(this);
-            _components.Add(newComponent);
-            _componentCache.Add(type, newComponent);
+            AddLoadedComponent(newComponent);
 
             NotifyComponentAddedToScene(newComponent);
 
@@ -904,8 +858,7 @@ public partial class GameObject : EngineObject, ISerializable
         AddRequirements(type, [type]);
 
         comp.AttachToGameObject(this);
-        _components.Add(comp);
-        _componentCache.Add(comp.GetType(), comp);
+        AddLoadedComponent(comp);
 
         NotifyComponentAddedToScene(comp);
         return true;
@@ -936,7 +889,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         _componentCache = [];
         foreach (Component comp in _components)
-            _componentCache.Add(comp.GetType(), comp);
+            CacheComponent(comp);
     }
 
     /// <summary>
@@ -964,7 +917,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <typeparam name="T">The type of components to remove.</typeparam>
     public void RemoveAll<T>() where T : Component
     {
-        if (_componentCache.TryGetValue(typeof(T), out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(typeof(T), out List<Component>? components))
         {
             // Create a copy to avoid potential collection modification issues
             var componentList = components.ToList();
@@ -1037,7 +990,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         if (_components.Remove(component))
         {
-            _componentCache.Remove(component.GetType(), component);
+            UncacheComponent(component);
 
             // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
             // ownership of something from its constructor, long before it is ever enabled.
@@ -1056,7 +1009,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         if (!_components.Remove(component)) return;
 
-        _componentCache.Remove(component.GetType(), component);
+        UncacheComponent(component);
 
         if (component.HasBeenEnabled && component.EnabledInHierarchy)
             component.InternalOnDisable();
@@ -1090,7 +1043,7 @@ public partial class GameObject : EngineObject, ISerializable
     public Component? GetComponent(Type type)
     {
         if (type == null) return null;
-        if (_componentCache.TryGetValue(type, out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(type, out List<Component>? components))
             return components.FirstOrDefault();
         else
             foreach (Component comp in _components)
@@ -1147,7 +1100,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (type == typeof(Component))
             return [.. _components];
 
-        if (_componentCache.TryGetValue(type, out IReadOnlyCollection<Component>? components))
+        if (_componentCache.TryGetValue(type, out List<Component>? components))
             return [.. components];
 
         return [.. _components.Where(comp => comp.GetType().IsAssignableTo(type))];
@@ -1160,7 +1113,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>The component of type T, or null if not found.</returns>
-    public T? GetComponentInParent<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => (T)GetComponentInParent(typeof(T), includeSelf, includeInactive);
+    public T? GetComponentInParent<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => (T?)GetComponentInParent(typeof(T), includeSelf, includeInactive);
 
     /// <summary>
     /// Gets the first component of the specified type in the GameObject or its parents.
@@ -1173,7 +1126,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         if (componentType == null) return null;
         // First check the current Object
-        Component component;
+        Component? component;
         if (includeSelf && (EnabledInHierarchy || includeInactive))
         {
             component = GetComponent(componentType);
@@ -1233,7 +1186,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>The component of type T, or null if not found.</returns>
-    public T? GetComponentInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => (T)GetComponentInChildren(typeof(T), includeSelf, includeInactive);
+    public T? GetComponentInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => (T?)GetComponentInChildren(typeof(T), includeSelf, includeInactive);
 
     /// <summary>
     /// Gets the first component of the specified type in the GameObject or its children.
@@ -1242,11 +1195,11 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>The component of the specified type, or null if not found.</returns>
-    public Component GetComponentInChildren(Type componentType, bool includeSelf = true, bool includeInactive = false)
+    public Component? GetComponentInChildren(Type componentType, bool includeSelf = true, bool includeInactive = false)
     {
         if (componentType == null) return null;
         // First check the current Object
-        Component component;
+        Component? component;
         if (includeSelf && (EnabledInHierarchy || includeInactive))
         {
             component = GetComponent(componentType);
@@ -1267,11 +1220,11 @@ public partial class GameObject : EngineObject, ISerializable
         return null;
     }
 
-    public Component GetComponentInChildrenByIdentifier(Guid identifier, bool includeSelf = true, bool includeInactive = false)
+    public Component? GetComponentInChildrenByIdentifier(Guid identifier, bool includeSelf = true, bool includeInactive = false)
     {
         if (includeSelf && (EnabledInHierarchy || includeInactive))
         {
-            Component component = GetComponentByIdentifier(identifier);
+            Component? component = GetComponentByIdentifier(identifier);
             if (component.IsValid())
                 return component;
         }
@@ -1282,7 +1235,7 @@ public partial class GameObject : EngineObject, ISerializable
             if (!child.EnabledInHierarchy && !includeInactive)
                 continue;
 
-            Component component = child.GetComponentInChildrenByIdentifier(identifier, true, includeInactive);
+            Component? component = child.GetComponentInChildrenByIdentifier(identifier, true, includeInactive);
             if (component.IsValid())
                 return component;
         }
@@ -1329,7 +1282,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="requiredComponent">The component to check.</param>
     /// <param name="dependentType">The output parameter to store the type of the dependent component.</param>
     /// <returns>True if the component is required, false otherwise.</returns>
-    internal bool IsComponentRequired(Component requiredComponent, out Type dependentType)
+    internal bool IsComponentRequired(Component requiredComponent, [NotNullWhen(true)] out Type? dependentType)
     {
         Type componentType = requiredComponent.GetType();
 
@@ -1406,26 +1359,63 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="state">The new enabled state.</param>
     private void SetEnabled(bool state)
     {
-        MainThreadContext.AssertOwner(this, nameof(Enabled));
-        _enabled = state;
+        SetEnabledWithoutRecompute(state);
         HierarchyStateChanged();
     }
 
     /// <summary>
-    /// Updates the hierarchy state of the GameObject and its children.
+    /// Updates the hierarchy state of the GameObject, its components and its children.
     /// </summary>
     private void HierarchyStateChanged()
     {
+        if (IsDisposed) return;
+
         bool newState = _enabled && IsParentEnabled();
-        if (_enabledInHierarchy != newState)
+        // A component can be stale on an unchanged object too, as when a copy toggles it
+        if (_enabledInHierarchy != newState || HasStaleComponent(newState))
         {
             _enabledInHierarchy = newState;
             foreach (Component component in GetComponents<Component>())
-                component.HierarchyStateChanged();
+            {
+                if (IsDisposed) return;
+                if (component.IsValid() && _components.Contains(component)) component.HierarchyStateChanged();
+            }
         }
 
-        foreach (GameObject child in Children)
-            child.HierarchyStateChanged();
+        // Over a pooled snapshot, since an OnEnable this fires can change the child list; a child taken away is
+        // skipped and one added already took its state from SetParent
+        int count = Children.Count;
+        if (count == 0) return;
+        GameObject[] children = ArrayPool<GameObject>.Shared.Rent(count);
+        try
+        {
+            Children.CopyTo(children);
+            for (int i = 0; i < count; i++)
+            {
+                if (IsDisposed) break;
+                if (children[i].IsValid() && ReferenceEquals(children[i]._parent, this))
+                    children[i].HierarchyStateChanged();
+            }
+        }
+        finally
+        {
+            ArrayPool<GameObject>.Shared.Return(children, clearArray: true);
+        }
+    }
+
+    /// <summary>Writes Enabled without recomputing the hierarchy state, so the caller must recompute afterward.</summary>
+    internal void SetEnabledWithoutRecompute(bool enabled)
+    {
+        MainThreadContext.AssertOwner(this, nameof(Enabled));
+        _enabled = enabled;
+    }
+
+    // Checked over the live list first, so an unchanged object skips the snapshot GetComponents allocates
+    private bool HasStaleComponent(bool enabledInHierarchy)
+    {
+        foreach (Component component in _components)
+            if (component._enabledInHierarchy != (component._enabled && enabledInHierarchy)) return true;
+        return false;
     }
 
     /// <summary>
@@ -1502,11 +1492,8 @@ public partial class GameObject : EngineObject, ISerializable
     public override void OnValidate()
     {
         base.OnValidate();
-        IEnumerable<Component> targets = GetComponentsInChildren<Component>();
-        foreach (Component target in targets)
-        {
+        foreach (Component target in GetComponentsInChildren<Component>())
             target.OnValidate();
-        }
     }
 
     private static string FormatVector(Float3 v)
@@ -1572,7 +1559,9 @@ public partial class GameObject : EngineObject, ISerializable
         _identifier = PreservingIdentifiers && LoadedIdentifier != Guid.Empty ? storedId : Guid.NewGuid();
         _static = value["Static"]?.ByteValue == 1;
         _enabled = value["Enabled"]?.ByteValue == 1;
-        _enabledInHierarchy = value["EnabledInHierarchy"]?.ByteValue == 1;
+        // A live object keeps the state its world has registered, so whoever fills it in place recomputes from that
+        bool inScene = Scene.IsValid();
+        if (!inScene) _enabledInHierarchy = value["EnabledInHierarchy"]?.ByteValue == 1;
         TagIndex = value["TagIndex"]?.IntValue ?? 0;
         LayerIndex = value["LayerIndex"]?.IntValue ?? 0;
         HideFlags = (HideFlags)(value["HideFlags"]?.IntValue ?? 0);
@@ -1654,11 +1643,13 @@ public partial class GameObject : EngineObject, ISerializable
             if (component.IsValid() && existing.Add(component!)) AddLoadedComponent(component!);
         }
 
-        bool inScene = Scene.IsValid();
         for (int i = firstNewComponent; i < _components.Count; i++)
         {
             _components[i].AttachToGameObject(this);
-            if (inScene) NotifyComponentAddedToScene(_components[i]);
+            if (!inScene) continue;
+            // Joins disabled, since this object's own state is not settled yet, and the recompute enables it
+            _components[i]._enabledInHierarchy = false;
+            NotifyComponentAddedToScene(_components[i]);
         }
 
         // Children are deserialized AFTER components so the visit order matches serialization
@@ -1687,10 +1678,25 @@ public partial class GameObject : EngineObject, ISerializable
 
     private protected override Scene? OwningScene => Scene;
 
+    private void CacheComponent(Component component)
+    {
+        Type type = component.GetType();
+        if (!_componentCache.TryGetValue(type, out List<Component>? list))
+            _componentCache[type] = list = [];
+        list.Add(component);
+    }
+
+    private void UncacheComponent(Component component)
+    {
+        Type type = component.GetType();
+        if (_componentCache.TryGetValue(type, out List<Component>? list) && list.Remove(component) && list.Count == 0)
+            _componentCache.Remove(type);
+    }
+
     private void AddLoadedComponent(Component component)
     {
         _components.Add(component);
-        _componentCache.Add(component.GetType(), component);
+        CacheComponent(component);
     }
 
     /// <summary>
@@ -1702,7 +1708,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(this, nameof(AttachComponent));
         index = Math.Clamp(index, 0, _components.Count);
         _components.Insert(index, component);
-        _componentCache.Add(component.GetType(), component);
+        CacheComponent(component);
         component.AttachToGameObject(this);
         NotifyComponentAddedToScene(component);
     }
@@ -1723,7 +1729,8 @@ public partial class GameObject : EngineObject, ISerializable
     /// <summary>
     /// Attaches a bare component of the given type, for a copy to fill. Unlike <see cref="AddComponent(Type)"/> this
     /// does not pull in required components, since the object being copied already has whatever it needs. Null when
-    /// the type's constructor throws, so one bad component is skipped rather than abandoning the whole copy.
+    /// the type's constructor throws, so one bad component is skipped rather than abandoning the whole copy. It joins
+    /// the scene disabled, and the next recompute enables it once it holds its values.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers",
         Justification = "Component types keep their parameterless constructor by contract.")]
@@ -1733,6 +1740,7 @@ public partial class GameObject : EngineObject, ISerializable
             return null;
 
         component.AttachToGameObject(this);
+        component._enabledInHierarchy = false;
         AddLoadedComponent(component);
         NotifyComponentAddedToScene(component);
         return component;
@@ -1740,10 +1748,12 @@ public partial class GameObject : EngineObject, ISerializable
 
     // A bare reference means the definition was written inside a field that could not load it.
     private static EchoObject DefinitionOf(EchoObject data, SerializationContext ctx)
-        => data.TryGet("$id", out EchoObject? id) && !data.GetNames().Any(n => n != "$id" && n != "$type")
+        => data.TryGet("$id", out EchoObject? id) && !HasBody(data)
            && ctx.unresolvedDefinitions.TryGetValue(id!.IntValue, out EchoObject? definition)
             ? definition
             : data;
+
+    private static bool HasBody(EchoObject node) => node.GetNames().Any(n => n != "$id" && n != "$type");
 
     /// <summary>
     /// Phase-2 recovery for objects whose definition was serialized inline inside a missing component. Runs
@@ -1768,12 +1778,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         if (node.TagType != EchoType.Compound) return;
 
-        bool hasId = node.TryGet("$id", out EchoObject? idTag);
-        bool hasBody = false;
-        foreach (string n in node.GetNames())
-            if (n != "$id" && n != "$type") { hasBody = true; break; }
-
-        if (hasId && hasBody)
+        if (node.TryGet("$id", out EchoObject? idTag) && HasBody(node))
         {
             int refId = idTag!.IntValue;
             // A placeholder for this id already exists (created by a typed reference elsewhere - the flat

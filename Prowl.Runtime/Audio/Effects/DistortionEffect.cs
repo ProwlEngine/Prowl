@@ -5,7 +5,6 @@ using System;
 using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio.Effects;
@@ -22,31 +21,36 @@ public sealed class DistortionEffect : AudioEffect
     [SerializeField, Tooltip("Output level applied after the blend.")]
     private float _volume = 1.0f;
 
+    /// <summary>How hard the signal is pushed into the shaper.</summary>
     public float Drive
     {
         get => _drive;
         set => _drive = value;
     }
 
+    /// <summary>Scales <see cref="Drive"/>. The two multiply.</summary>
     public float Range
     {
         get => _range;
         set => _range = value;
     }
 
+    /// <summary>Crossfade between the untouched signal at 0 and the shaped one at 1.</summary>
     public float Blend
     {
         get => _blend;
         set => _blend = value;
     }
 
+    /// <summary>Output level applied after the blend.</summary>
     public float Volume
     {
         get => _volume;
         set => _volume = value;
     }
 
-    protected override void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         int count = (int)(frameCountIn * channels);
 

@@ -1,13 +1,13 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Generic;
 
 using Prowl.Echo;
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
 using Prowl.Scribe;
 using Prowl.Vector;
 
@@ -15,13 +15,37 @@ using GMaterial = Prowl.Graphite.Rendering.Material;
 using Material = Prowl.Runtime.Resources.Material;
 using ScribeAlign = Prowl.Scribe.TextAlignment;
 using Shader = Prowl.Runtime.Resources.Shader;
-using TAlignment = Prowl.Runtime.UI.TextAlignment;
 
 namespace Prowl.Runtime;
 
+/// <summary>Where a <see cref="TextMeshComponent"/> block sits relative to its transform origin.</summary>
+[Flags]
+public enum TextMeshAnchor
+{
+    Top    = 1 << 0,
+    Bottom = 1 << 1,
+    Left   = 1 << 2,
+    Right  = 1 << 3,
+    Center = 1 << 4,  // vertical center
+    Middle = 1 << 5,  // horizontal center
+
+    HorizontalMask = Left | Middle | Right,
+    VerticalMask   = Top | Center | Bottom,
+
+    TopLeft      = Top | Left,
+    TopCenter    = Top | Middle,
+    TopRight     = Top | Right,
+    CenterLeft   = Center | Left,
+    CenterMiddle = Center | Middle,
+    CenterRight  = Center | Right,
+    BottomLeft   = Bottom | Left,
+    BottomCenter = Bottom | Middle,
+    BottomRight  = Bottom | Right,
+}
+
 /// <summary>
-/// Draws text as a mesh in arbitrary 3D world space, independent of any <see cref="GameCanvas"/>.
-/// The glyph geometry is generated once by Scribe (shared atlas via <see cref="UIFontSystem"/>),
+/// Draws text as a mesh in arbitrary 3D world space.
+/// The glyph geometry is generated once by Scribe (one shared glyph atlas for every text mesh),
 /// baked into a cached <see cref="Mesh"/>, and drawn through the <c>Default/DefaultTextMesh</c> SDF
 /// shader - so it stays crisp at any distance without the per-frame cost of a canvas.
 ///
@@ -42,14 +66,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     public FontAsset? Font { get => _font; set => SetField(ref _font, value); }
 
     /// <summary>The assigned font, or the engine's embedded default font when none is set.</summary>
-    public FontAsset? ResolvedFont
-    {
-        get
-        {
-            FontAsset? res = _font;
-            return res.IsValid() ? res : FontAsset.LoadDefault();
-        }
-    }
+    public FontAsset? ResolvedFont => _font.IsValid() ? _font : FontAsset.LoadDefault();
 
     [SerializeField] private string _text = string.Empty;
     public string Text { get => _text; set => SetField(ref _text, value ?? string.Empty); }
@@ -77,10 +94,10 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     public float MaxWidth { get => _maxWidth; set => SetField(ref _maxWidth, Maths.Max(0f, value)); }
 
     /// <summary>Where the text block sits relative to the transform origin. The horizontal component
-    /// also drives multi-line justification. <see cref="TAlignment.CenterMiddle"/> centers the block
+    /// also drives multi-line justification. <see cref="TextMeshAnchor.CenterMiddle"/> centers the block
     /// on the object's position.</summary>
-    [SerializeField] private TAlignment _anchor = TAlignment.CenterMiddle;
-    public TAlignment Anchor { get => _anchor; set => SetField(ref _anchor, value); }
+    [SerializeField] private TextMeshAnchor _anchor = TextMeshAnchor.CenterMiddle;
+    public TextMeshAnchor Anchor { get => _anchor; set => SetField(ref _anchor, value); }
 
     [SerializeField] private Material? _material;
     public Material? Material { get => _material; set => SetField(ref _material, value); }
@@ -100,18 +117,11 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     public int SortingOrder { get => _sortingOrder; set => SetField(ref _sortingOrder, value); }
 
     // Shared world-space text material (Default/DefaultTextMesh - SDF, tagged Transparent so the scene
-    // pipeline draws it). Distinct from the canvas text material, which is UI-tagged and only drawn by
-    // the canvas path. Lazy-allocated and reused across every TextMeshComponent that doesn't override it.
+    // pipeline draws it). Lazy-allocated and reused across every TextMeshComponent that doesn't override it.
     private static Material? s_sharedMaterial;
-    private static Material SharedMaterial
-    {
-        get
-        {
-            if (s_sharedMaterial.IsNotValid())
-                s_sharedMaterial = new Material(Shader.LoadDefault(DefaultShader.DefaultTextMesh));
-            return s_sharedMaterial;
-        }
-    }
+    private static Material SharedMaterial => s_sharedMaterial.IsValid()
+        ? s_sharedMaterial
+        : s_sharedMaterial = new Material(Shader.LoadDefault(DefaultShader.DefaultTextMesh));
 
     private Material ResolveMaterial()
     {
@@ -130,12 +140,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     /// <summary>The renderable in the scene's world, invalid while nothing draws.</summary>
     public RenderableHandle Renderable => _renderable.Handle;
 
-    private void SetField<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        _dirty = true;
-    }
+    private void SetField<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) _dirty = true; }
 
     /// <summary>Force the cached mesh to rebuild on the next sync (e.g. after editing the font asset).</summary>
     public void MarkDirty() => _dirty = true;
@@ -151,7 +156,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     bool IRenderSync.Sync(RenderWorld world)
     {
         // The shared atlas can grow (new glyph or pixel size), which shifts every glyph's UVs, so that rebuilds too
-        int atlasVersion = unchecked(UIFontSystem.Default.System.AtlasVersion * 31 + (_font is FontAsset f ? f.ContentVersion : 0));
+        int atlasVersion = unchecked(Glyphs.Default.System.AtlasVersion * 31 + (_font is FontAsset f ? f.ContentVersion : 0));
         if (_dirty || _mesh.IsNotValid() || atlasVersion != _lastAtlasVersion)
         {
             RebuildMesh();
@@ -164,12 +169,12 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
         GMaterial? gpu = _hasGeometry && mesh.IsValid() && material.IsLoaded ? _ownMaterial.Of(material.GpuMaterial) : null;
         if (gpu == null)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             Detach(world);
             return false;
         }
 
-        Texture2D atlasTex = UIFontSystem.Default.Atlas;
+        Texture2D atlasTex = Glyphs.Default.Atlas;
         _ownMaterial.SetTexture("_MainTex", atlasTex.IsValid() ? atlasTex : Texture2D.LoadDefault(DefaultTexture.White));
         _ownMaterial.SetColor("_MainColor", Color.White);
         _ownMaterial.SetVector("_Tiling", new Float2(1, 1));
@@ -210,7 +215,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
         FontAsset? font = ResolvedFont;
         if (font.IsNotValid() || font.FontFile is null || string.IsNullOrEmpty(_text)) return;
 
-        UIFontSystem fs = UIFontSystem.Default;
+        Glyphs fs = Glyphs.Default;
         FontFile fontFile = font.FontFile;
         float pixelSize = Maths.Max(1, _size);
         float scale = 1f / Maths.Max(0.0001f, _pixelsPerUnit);
@@ -218,7 +223,6 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
         ScribeAlign align = ToScribeAlignment(_anchor);
         bool wrap = _maxWidth > 0f;
 
-        UIMeshBuilder builder = UIMeshBuilder.Rent();
         try
         {
             TextLayoutSettings settings = new TextLayoutSettings
@@ -239,19 +243,22 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
             float layoutHeight = layout.Size.Y;
 
             (float ox, float oy) = AnchorOrigin(_anchor, wrap ? _maxWidth : layoutWidth, layoutHeight);
-            fs.BeginCapture(builder, ox, oy, scale);
-            try { fs.System.DrawLayout(layout, Float2.Zero, color); }
-            finally { fs.EndCapture(); }
-
-            if (builder.IsEmpty) return;
+            fs.BeginCapture(ox, oy, scale);
+            fs.System.DrawLayout(layout, Float2.Zero, color);
+            if (fs.Indices.Count == 0) return;
 
             if (_mesh.IsNotValid()) _mesh = new Mesh();
-            builder.Bake(_mesh);
+            _mesh.Vertices = [.. fs.Vertices];
+            _mesh.UV = [.. fs.UVs];
+            _mesh.Colors32 = [.. fs.Colors];
+            _mesh.Indices = [.. fs.Indices];
+            _mesh.RecalculateBounds();
+            _mesh.Upload();
             _hasGeometry = true;
         }
         finally
         {
-            UIMeshBuilder.Return(builder);
+            fs.EndCapture();
         }
     }
 
@@ -259,21 +266,93 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
     // Anchor / alignment helpers
     // ============================================================
 
-    private static ScribeAlign ToScribeAlignment(TAlignment a)
+    private static ScribeAlign ToScribeAlignment(TextMeshAnchor a)
     {
-        if ((a & TAlignment.Right)  != 0) return ScribeAlign.Right;
-        if ((a & TAlignment.Middle) != 0) return ScribeAlign.Center;
+        if ((a & TextMeshAnchor.Right)  != 0) return ScribeAlign.Right;
+        if ((a & TextMeshAnchor.Middle) != 0) return ScribeAlign.Center;
         return ScribeAlign.Left;
     }
 
     // Returns the capture (originX, baseY) that maps the anchor point of a (boxWidth x boxHeight)
     // block - laid out from its top-left in +Y-down space - onto the transform origin (0,0). The
     // capture applies x -> (originX + x), y -> (baseY - y), so originX cancels the anchor column and
-    // baseY the anchor row (see UIFontSystem.BeginCapture).
-    private static (float originX, float baseY) AnchorOrigin(TAlignment a, float boxWidth, float boxHeight)
+    // baseY the anchor row (see Glyphs.BeginCapture).
+    private static (float originX, float baseY) AnchorOrigin(TextMeshAnchor a, float boxWidth, float boxHeight)
     {
-        float anchorX = (a & TAlignment.Right)  != 0 ? boxWidth  : (a & TAlignment.Middle) != 0 ? boxWidth  * 0.5f : 0f;
-        float anchorY = (a & TAlignment.Bottom) != 0 ? boxHeight : (a & TAlignment.Center) != 0 ? boxHeight * 0.5f : 0f;
+        float anchorX = (a & TextMeshAnchor.Right)  != 0 ? boxWidth  : (a & TextMeshAnchor.Middle) != 0 ? boxWidth  * 0.5f : 0f;
+        float anchorY = (a & TextMeshAnchor.Bottom) != 0 ? boxHeight : (a & TextMeshAnchor.Center) != 0 ? boxHeight * 0.5f : 0f;
         return (-anchorX, anchorY);
+    }
+
+    /// <summary>
+    /// The Scribe font system and glyph atlas every text mesh shares, and the capture that turns Scribe's
+    /// glyph quads into mesh buffers. The atlas can be replaced when it grows, so read <see cref="Atlas"/> fresh.
+    /// </summary>
+    private sealed class Glyphs : IFontRenderer
+    {
+        private static Glyphs? s_default;
+        public static Glyphs Default => s_default ??= new Glyphs();
+
+        public FontSystem System { get; }
+        public Texture2D Atlas => (Texture2D)System.Texture;
+
+        public readonly List<Float3> Vertices = [];
+        public readonly List<Float2> UVs = [];
+        public readonly List<Color32> Colors = [];
+        public readonly List<uint> Indices = [];
+
+        private float _originX;
+        private float _baseY;
+        private float _scale = 1f;
+
+        // Constructing the font system calls CreateTexture, since the white rect forces an atlas allocation
+        private Glyphs() => System = new FontSystem(this, 1024, 1024, includeWhiteRect: true);
+
+        public object CreateTexture(int width, int height)
+        {
+            var tex = new Texture2D((uint)width, (uint)height);
+            tex.SetWrap(WrapMode.Clamp);
+            return tex;
+        }
+
+        // Scribe hands over RGBA data, the single channel SDF replicated across the channels
+        public void UpdateTextureRegion(object texture, AtlasRect bounds, byte[] data)
+        {
+            if (texture is Texture2D tex)
+                tex.SetData(new Memory<byte>(data), bounds.X, bounds.Y, (uint)bounds.Width, (uint)bounds.Height);
+        }
+
+        /// <summary>
+        /// Captures the next <see cref="FontSystem.DrawLayout"/>, mapping Scribe's +Y down layout space into +Y up
+        /// mesh space: <c>x -> (originX + x) * scale</c>, <c>y -> (baseY - y) * scale</c>.
+        /// </summary>
+        public void BeginCapture(float originX, float baseY, float scale)
+        {
+            EndCapture();
+            _originX = originX;
+            _baseY = baseY;
+            _scale = scale;
+        }
+
+        public void EndCapture()
+        {
+            Vertices.Clear();
+            UVs.Clear();
+            Colors.Clear();
+            Indices.Clear();
+        }
+
+        public void DrawQuads(object texture, ReadOnlySpan<IFontRenderer.Vertex> vertices, ReadOnlySpan<int> indices)
+        {
+            uint baseIndex = (uint)Vertices.Count;
+            foreach (IFontRenderer.Vertex v in vertices)
+            {
+                Vertices.Add(new Float3((_originX + v.Position.X) * _scale, (_baseY - v.Position.Y) * _scale, 0f));
+                UVs.Add(v.TextureCoordinate);
+                Colors.Add(Color32.FromArgb(v.Color.A, v.Color.R, v.Color.G, v.Color.B));
+            }
+            foreach (int index in indices)
+                Indices.Add(baseIndex + (uint)index);
+        }
     }
 }

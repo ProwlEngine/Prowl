@@ -81,7 +81,7 @@ public class CharacterController : Component
         get => _up;
         set
         {
-            if (!IsFinite(value) || Float3.LengthSquared(value) <= 1e-8f) return;
+            if (!PhysicsWorld.IsFinite(value) || Float3.LengthSquared(value) <= 1e-8f) return;
             Float3 next = Float3.Normalize(value);
 
             float angle = Float3.AngleBetween(_up, next);
@@ -226,7 +226,7 @@ public class CharacterController : Component
         ResolveSelfBody();
 
         // Registered so trigger volumes can find the controller, which has no body for their overlap query.
-        _registeredWorld = GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
+        _registeredWorld = ScenePhysics;
         _registeredWorld?.Characters.Add(this);
     }
 
@@ -281,7 +281,7 @@ public class CharacterController : Component
         _hits.Clear();
         _flags = CollisionFlags.None;
         _filter = BuildFilter();
-        if (!IsFinite(motion)) motion = Float3.Zero;
+        if (!PhysicsWorld.IsFinite(motion)) motion = Float3.Zero;
 
         Float3 position = RidePlatforms(GameObject.Transform.Position);
         position = Depenetrate(position);
@@ -351,7 +351,7 @@ public class CharacterController : Component
     /// <summary>Sweeps the controller's own shape from where it stands, without moving it.</summary>
     public bool Cast(Float3 direction, float distance, out ShapeCastHit hit)
     {
-        if (Float3.LengthSquared(direction) <= 0.0f || !IsFinite(direction))
+        if (Float3.LengthSquared(direction) <= 0.0f || !PhysicsWorld.IsFinite(direction))
         {
             hit = default;
             return false;
@@ -725,7 +725,7 @@ public class CharacterController : Component
     {
         normal = _up;
         if (!GameObject.Scene.Physics.Raycast(point + _up * LedgeProbeHeight, Down, LedgeProbeHeight + reach, out RaycastHit ray, _filter)) return false;
-        if (!IsFinite(ray.Normal) || ray.Distance <= 0f || Rise(ray.Normal) < MinWalkableNormalY) return false;
+        if (!PhysicsWorld.IsFinite(ray.Normal) || ray.Distance <= 0f || Rise(ray.Normal) < MinWalkableNormalY) return false;
 
         normal = ray.Normal;
         return true;
@@ -755,7 +755,7 @@ public class CharacterController : Component
             if (platform.Owner.IsNotValid()) continue;
 
             Float3 delta = platform.Owner.Transform.TransformPoint(platform.LocalPoint) - position;
-            if (!IsFinite(delta) || Float3.LengthSquared(delta) < Epsilon * Epsilon) continue;
+            if (!PhysicsWorld.IsFinite(delta) || Float3.LengthSquared(delta) < Epsilon * Epsilon) continue;
             sum += delta;
             moving++;
         }
@@ -878,7 +878,7 @@ public class CharacterController : Component
             int deepest = -1;
             for (int i = 0; i < _overlaps.Count; i++)
             {
-                if (_overlaps[i].Penetration <= 0.0f || !IsFinite(_overlaps[i].Normal)) continue;
+                if (_overlaps[i].Penetration <= 0.0f || !PhysicsWorld.IsFinite(_overlaps[i].Normal)) continue;
                 if (Float3.LengthSquared(_overlaps[i].Normal) <= 0.0f) continue;
                 if (deepest < 0 || _overlaps[i].Penetration > _overlaps[deepest].Penetration) deepest = i;
             }
@@ -1005,8 +1005,6 @@ public class CharacterController : Component
     }
 
     private float SlopeAngle(Float3 normal) => Maths.Acos(Maths.Clamp(Rise(normal), -1.0f, 1.0f)) * Maths.Rad2Deg;
-
-    private static bool IsFinite(Float3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     public override void DrawGizmos()
     {

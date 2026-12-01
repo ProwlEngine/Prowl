@@ -84,6 +84,8 @@ public class MultiSceneTests : EditorTestHarness
         OpenScene b = Additive(bAsset);
 
         Assert.Equal([a, b], EditorSceneManager.OpenScenes);
+        Assert.NotNull(a.Section);
+        Assert.NotNull(b.Section);
         Assert.Equal([EditorSceneManager.EditWorld.Persistent, a.Section, b.Section], EditorSceneManager.EditWorld.Sections);
         Assert.True(a.IsActive);
         Assert.Same(b, Additive(bAsset));
@@ -104,6 +106,9 @@ public class MultiSceneTests : EditorTestHarness
 
         EditorSceneManager.Load(b);
         Scene.ProcessPendingLoad();
+        Assert.NotNull(a.Section);
+        Assert.NotNull(b.Section);
+        Assert.NotNull(c.Section);
         Assert.Equal([EditorSceneManager.EditWorld.Persistent, a.Section, b.Section, c.Section], EditorSceneManager.EditWorld.Sections);
     }
 
@@ -345,6 +350,8 @@ public class MultiSceneTests : EditorTestHarness
         EditorSceneManager.Move(b, 0);
 
         Assert.Equal([b, a], EditorSceneManager.OpenScenes);
+        Assert.NotNull(a.Section);
+        Assert.NotNull(b.Section);
         Assert.Equal([EditorSceneManager.EditWorld.Persistent, b.Section, a.Section], EditorSceneManager.EditWorld.Sections);
     }
 

@@ -200,7 +200,7 @@ public class TerrainComponent : Component, IRenderSync
         foreach (TerrainLayer layer in data.Layers)
         {
             byte rough = (byte)Math.Clamp(MathF.Round(layer.Roughness * 255f), 0, 255);
-            byte[] albedo = layer.Albedo.IsValid() ? TerrainTextures.Read(layer.Albedo, size) ?? TerrainTextures.Solid(size, 128, 128, 128, 128) : TerrainTextures.Solid(size, 128, 128, 128, 128);
+            byte[] albedo = (layer.Albedo.IsValid() ? TerrainTextures.Read(layer.Albedo, size) : null) ?? TerrainTextures.Solid(size, 128, 128, 128, 128);
             byte[] surface = TerrainTextures.Solid(size, 128, 128, rough, 255);
             if (layer.NormalMap.IsValid() && TerrainTextures.Read(layer.NormalMap, size) is { } normal)
                 for (int i = 0; i < size * size; i++)
@@ -256,7 +256,7 @@ public class TerrainComponent : Component, IRenderSync
             bool grass = p.RenderMode == DetailRenderMode.Grass;
             kinds[i] = grass ? null : KindOf(p, p.Mesh, p.Materials);
             if (grass)
-                cards.Add(p.Texture.IsValid() ? TerrainTextures.Read(p.Texture, cardSize) ?? TerrainTextures.Solid(cardSize, 255, 255, 255, 255) : TerrainTextures.Solid(cardSize, 255, 255, 255, 255));
+                cards.Add((p.Texture.IsValid() ? TerrainTextures.Read(p.Texture, cardSize) : null) ?? TerrainTextures.Solid(cardSize, 255, 255, 255, 255));
             prototypes[i] = new TerrainDetailPrototype
             {
                 Mesh = kinds[i],
@@ -321,8 +321,7 @@ public class TerrainComponent : Component, IRenderSync
         }
         if (!texture.IsLoaded)
         {
-            if (texture.State == AssetState.Unloaded)
-                _ = texture.LoadAsync();
+            texture.RequestLoad();
             return false;
         }
         hash.Add(RuntimeHelpers.GetHashCode(texture));
@@ -382,7 +381,7 @@ public class TerrainComponent : Component, IRenderSync
         if (material.IsNotValid()) return null;
         if (!material.IsLoaded)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             return null;
         }
         return material.GpuMaterial;
@@ -394,7 +393,7 @@ public class TerrainComponent : Component, IRenderSync
         if (mesh.IsNotValid()) return null;
         if (!mesh.IsLoaded)
         {
-            if (mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            mesh.RequestLoad();
             return null;
         }
         mesh.Upload();

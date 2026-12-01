@@ -544,12 +544,6 @@ public class SceneViewPanel : DockPanel
         }
 
 
-        // The scene view always presents and edits UI in world space (each canvas's ReferenceResolution
-        // + GameObject transform) regardless of its RenderMode, so screen-space UI can be manipulated
-        // like any other GameObject. This wraps input, gizmos AND the render so the canvas wireframe,
-        // the element handles and the drawn mesh all agree on the same rect.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
         try
         {
             // Everything interactive in the viewport registers a control with the same context, so
@@ -598,10 +592,6 @@ public class SceneViewPanel : DockPanel
         {
             // A broken scene view render or scene editor must not crash the editor. Keep the panel alive.
             Runtime.Debug.LogException($"[SceneView] Scene render/input threw and was skipped", ex);
-        }
-        finally
-        {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
         }
 
         // The selected camera, for the corner preview.
@@ -853,22 +843,6 @@ public class SceneViewPanel : DockPanel
         {
             bestHit = gizmo.Owner;
             bestDist = gizmo.Distance;
-        }
-
-        // UI elements aren't visible to renderer raycasts but should still be selectable from the
-        // scene view. The scene view lays UI out in world space (ReferenceResolution + transform), so
-        // pick with the same world-space override or the design-space hit test would disagree with
-        // what's drawn.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
-        try
-        {
-            GameObject? uiHit = UIPicker.Pick(scene, ray);
-            if (uiHit.IsValid()) return uiHit;
-        }
-        finally
-        {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
         }
 
         return bestHit;

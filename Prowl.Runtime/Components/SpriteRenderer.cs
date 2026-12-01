@@ -20,8 +20,7 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Draws a <see cref="Sprite"/> in world space on the XY plane at its native size (pixels-per-unit). It uses
-/// the sprite's own geometry, so a tight-mesh sprite renders tight. (Nine-slice / tiled / filled are UI
-/// concerns handled by <c>UIImage</c>, not by world sprites.)
+/// the sprite's own geometry, so a tight-mesh sprite renders tight.
 /// </summary>
 [AddComponentMenu("Rendering/Sprite Renderer")]
 [ComponentIcon("")] // Image
@@ -59,18 +58,14 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
     public ShadowCasting ShadowCasting { get => shadowCasting; set { shadowCasting = value; Wake(); } }
     [SerializeField] private ShadowCasting shadowCasting = ShadowCasting.Off;
 
-    [System.NonSerialized] private Mesh? _mesh;
     [System.NonSerialized, NotHeld] private readonly RenderableState _renderable = new();
     [System.NonSerialized, NotHeld] private readonly OwnedMaterial _material = new();
     [System.NonSerialized, NotHeld] private readonly GMaterial[] _gpuMaterials = new GMaterial[1];
     [System.NonSerialized, NotHeld] private readonly HashSet<string> _secondaryBound = [];
     [System.NonSerialized, NotHeld] private readonly List<string> _secondaryStale = [];
     [System.NonSerialized] private uint _worldVersion, _transformVersion;
-
-    // Snapshot of the inputs the baked mesh was built from, so we only rebuild when something changes.
-    [System.NonSerialized] private Sprite? _bakedSprite;
-    [System.NonSerialized] private int _bakedContent;
-    [System.NonSerialized] private bool _bakedFlipX, _bakedFlipY;
+    [System.NonSerialized] private bool _drawnFlipX, _drawnFlipY;
+    [System.NonSerialized] private Mesh? _drawnMesh;
 
     private static Material? s_defaultMaterial;
 
@@ -120,6 +115,18 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
     }
 
+    /// <summary>The mesh it draws, its sprite's, shared with every renderer drawing that sprite.</summary>
+    internal Mesh? DrawnMesh() => Sprite is { } sprite && sprite.IsValid() ? sprite.Mesh : null;
+
+    Mesh? IRenderSync.SyncedMesh => _drawnMesh;
+
+    /// <summary>The object matrix it draws with, mirrored about the pivot along each flipped axis.</summary>
+    internal Float4x4 DrawMatrix()
+    {
+        Float4x4 world = Transform.LocalToWorldMatrix;
+        return FlipX || FlipY ? world * Float4x4.CreateScale(new Float3(FlipX ? -1 : 1, FlipY ? -1 : 1, 1)) : world;
+    }
+
     internal TransparentOrder SortOrder() => SortingGroup.OrderOf(GameObject, SortingLayer, SortingOrder);
 
     bool IRenderSync.Sync(RenderWorld world)
@@ -132,8 +139,8 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
             return false;
         }
 
-        EnsureMesh(sprite);
-        Mesh? mesh = _mesh;
+        Mesh? mesh = DrawnMesh();
+        _drawnMesh = mesh;
         if (mesh.IsNotValid())
         {
             Detach(world);
@@ -145,7 +152,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         GMaterial? gpu = _material.Of(material.IsLoaded ? material.GpuMaterial : null);
         if (gpu == null)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             _renderable.Detach(world);
             return false;
         }
@@ -153,9 +160,10 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         BindSecondaryTextures(sprite);
         _gpuMaterials[0] = gpu;
 
-        if (_worldVersion != Transform.WorldVersion)
+        if (_worldVersion != Transform.WorldVersion || _drawnFlipX != FlipX || _drawnFlipY != FlipY)
         {
             _worldVersion = Transform.WorldVersion;
+            (_drawnFlipX, _drawnFlipY) = (FlipX, FlipY);
             _transformVersion++;
         }
 
@@ -164,7 +172,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         {
             Mesh = mesh.GpuIfLoaded,
             Materials = _gpuMaterials,
-            Transform = (Double4x4)Transform.LocalToWorldMatrix,
+            Transform = (Double4x4)DrawMatrix(),
             TransformVersion = _transformVersion,
             Flags = RenderableState.FlagsFor(GameObject, false, false) | ShadowCasting.ToFlags(),
             LayerMask = RenderableState.LayerBit(GameObject.LayerIndex),
@@ -179,6 +187,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
     private void Detach(RenderWorld world)
     {
+        _drawnMesh = null;
         _renderable.Detach(world);
         _material.Release();
         _secondaryBound.Clear();
@@ -204,64 +213,6 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         }
     }
 
-    private void EnsureMesh(Sprite sprite)
-    {
-        if (!NeedsRebuild(sprite)) return;
-
-        Float2[] srcVerts = sprite.Vertices;
-        Float2[] srcUV = sprite.UV;
-        ushort[] srcIdx = sprite.Indices;
-        int n = srcVerts.Length;
-        if (n < 3 || srcIdx.Length < 3 || srcUV.Length != n)
-            return; // nothing valid to draw; keep the previous mesh (if any)
-
-        if (_mesh.IsNotValid()) _mesh = new Mesh();
-
-        // Flip mirrors the geometry about the pivot - vertices are already pivot-relative, so negating
-        // an axis is the whole operation. Mirroring the UVs instead would slide the artwork across a
-        // silhouette that stayed put: invisible on a quad, but a tight mesh would then clip its own
-        // image against the wrong edges.
-        float flipX = FlipX ? -1f : 1f;
-        float flipY = FlipY ? -1f : 1f;
-
-        var verts = new Float3[n];
-        var uvs = new Float2[n];
-        for (int i = 0; i < n; i++)
-        {
-            verts[i] = new Float3(srcVerts[i].X * flipX, srcVerts[i].Y * flipY, 0f);
-            uvs[i] = srcUV[i];
-        }
-
-        uint[] idx = new uint[srcIdx.Length];
-        for (int i = 0; i < srcIdx.Length; i++) idx[i] = srcIdx[i];
-
-        // Mirroring exactly one axis reverses the winding. The built-in sprite shader is Cull Off, but
-        // an assigned material need not be, so put the orientation back.
-        if (FlipX ^ FlipY)
-            for (int i = 0; i + 2 < idx.Length; i += 3)
-                (idx[i + 1], idx[i + 2]) = (idx[i + 2], idx[i + 1]);
-
-        _mesh.Vertices = verts; // sets first so length-matched arrays below validate
-        _mesh.UV = uvs;
-        _mesh.Indices = idx;
-        _mesh.RecalculateBounds();
-        _mesh.Upload();
-
-        Snapshot(sprite);
-    }
-
-    private bool NeedsRebuild(Sprite sprite) =>
-        _mesh.IsNotValid() ||
-        !ReferenceEquals(_bakedSprite, sprite) || _bakedContent != sprite.ContentVersion ||
-        _bakedFlipX != FlipX || _bakedFlipY != FlipY;
-
-    private void Snapshot(Sprite sprite)
-    {
-        _bakedSprite = sprite;
-        _bakedContent = sprite.ContentVersion;
-        _bakedFlipX = FlipX; _bakedFlipY = FlipY;
-    }
-
     public override void DrawGizmosSelected()
     {
         Sprite? sprite = Sprite;
@@ -278,16 +229,12 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
         // Rect outline, following the GameObject's transform (so rotation/scale are respected).
         Float4x4 world = Transform.LocalToWorldMatrix;
-        Float3 a = Float4x4.TransformPoint(new Float3(x0, y0, 0f), world);
-        Float3 b = Float4x4.TransformPoint(new Float3(x1, y0, 0f), world);
-        Float3 c = Float4x4.TransformPoint(new Float3(x1, y1, 0f), world);
-        Float3 d = Float4x4.TransformPoint(new Float3(x0, y1, 0f), world);
-
-        var outline = new Color(0.4f, 1f, 0.55f, 1f);
-        Debug.DrawLine(a, b, outline);
-        Debug.DrawLine(b, c, outline);
-        Debug.DrawLine(c, d, outline);
-        Debug.DrawLine(d, a, outline);
+        Debug.DrawWireQuad(
+            Float4x4.TransformPoint(new Float3(x0, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y1, 0f), world),
+            Float4x4.TransformPoint(new Float3(x0, y1, 0f), world),
+            new Color(0.4f, 1f, 0.55f, 1f));
 
         // Pivot cross at the sprite's origin (the GameObject position).
         Float3 p = Transform.Position;
@@ -296,13 +243,6 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         var pivotColor = new Color(1f, 0.85f, 0.2f, 1f);
         Debug.DrawLine(p - right, p + right, pivotColor);
         Debug.DrawLine(p - up, p + up, pivotColor);
-    }
-
-    protected override void OnDispose()
-    {
-        if (_mesh.IsValid()) _mesh.Dispose();
-        _mesh = null;
-        base.OnDispose();
     }
 }
 
@@ -411,7 +351,7 @@ internal sealed class OwnedMaterial
     {
         if (_child == null) return;
         GTexture? gpu = texture.IsValid() ? texture.GpuIfLoaded : null;
-        if (texture.IsValid() && gpu == null && texture.State == AssetState.Unloaded) _ = texture.LoadAsync();
+        if (texture.IsValid() && gpu == null) texture.RequestLoad();
         Prowl.Graphite.SamplerDescription sampler = texture.IsValid() ? texture.SamplerUnchecked : Prowl.Graphite.SamplerDescription.Linear;
         if (_textures.TryGetValue(name, out (GTexture? Texture, SamplerDescription Sampler) bound) && bound.Texture == gpu && bound.Sampler.Equals(sampler)) return;
         _textures[name] = (gpu, sampler);

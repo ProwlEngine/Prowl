@@ -16,14 +16,12 @@ namespace Prowl.Runtime;
 /// Useful for creating powered sliders and linear actuators.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Linear Motor")]
-public class LinearMotorConstraint : PhysicsConstraint
+public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
 {
     [SerializeField] private Float3 axis1 = Float3.UnitX;
     [SerializeField] private Float3 axis2 = Float3.UnitX;
     [SerializeField] private float targetVelocity = 0.0f;
     [SerializeField] private float maximumForce = 0.0f;
-
-    private LinearMotor constraint;
 
     /// <summary>
     /// The motor axis in local space of the first rigidbody.
@@ -91,14 +89,10 @@ public class LinearMotorConstraint : PhysicsConstraint
     /// </summary>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
         constraint = world.CreateConstraint<LinearMotor>(body1, body2);
         constraint.Initialize(worldAxis1, worldAxis2);
@@ -108,12 +102,6 @@ public class LinearMotorConstraint : PhysicsConstraint
         constraint.MaximumForce = maximumForce;
     }
 
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 
@@ -131,7 +119,6 @@ public class LinearMotorConstraint : PhysicsConstraint
         Debug.DrawAxisLine(pivot, b, scale * 1.0f, ConnectedColor);
 
         float sign = targetVelocity < 0.0f ? -1.0f : 1.0f;
-        Color color = maximumForce > 0.0f ? MotorColor : InactiveColor;
-        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), color);
+        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), DriveColor(maximumForce));
     }
 }

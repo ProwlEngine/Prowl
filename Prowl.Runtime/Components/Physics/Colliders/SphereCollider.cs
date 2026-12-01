@@ -14,15 +14,7 @@ public sealed class SphereCollider : Collider
 {
     [SerializeField] private float radius = 0.5f;
 
-    public float Radius
-    {
-        get => radius;
-        set
-        {
-            radius = value;
-            Rebuild();
-        }
-    }
+    public float Radius { get => radius; set { radius = value; Rebuild(); } }
 
     public override RigidBodyShape[] CreateShapes() => [new SphereShape(Maths.Max(radius, 0.01f))];
 

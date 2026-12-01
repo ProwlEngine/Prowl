@@ -174,4 +174,44 @@ public sealed class VoxelTests : IDisposable
         for (int frame = 0; frame < 10; frame++)
             RendererHarness.AssertAll(new Float3(0, 0, 0), _harness.Frame(_harness.View()));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WorldGI_WhereTheScreenFindsNothing_IsTheBakedLight_PastTheBoxAndWithoutOne(bool box)
+    {
+        World.Environment = new EnvironmentDesc { AmbientColor = new Float4(1, 1, 1, 1), Fog = default };
+        Material white = Lit(new Float3(1, 1, 1));
+        white.SetFloat("specular_weight", 0);
+        AddQuad(10, white);
+        if (box)
+            Box(new Double3(0, 0, -100));
+        RenderView view = _harness.View();
+        view.Path = RenderPath.Deferred;
+        Float4 baked = Centre(_harness.Frame(view));
+        Assert.True(baked.X > 0.05f, $"the baked light is {baked}");
+
+        World.Features.Add(new WorldGI(Renderer));
+        Float4 lit = default;
+        for (int frame = 0; frame < 8; frame++)
+            lit = Centre(_harness.Frame(view));
+        Float4 gi = Centre(ReadHalfLayer(Renderer.Frame.Camera(view)!.ScreenIrradiance!.ColorTextures[0]));
+
+        Assert.True(MathF.Abs(gi.W - 1) < 1e-3f, $"the GI's trust is {gi.W}");
+        Assert.True(MathF.Abs(gi.X - baked.X) < 0.1f * baked.X, $"the GI is {gi.X}, against the baked {baked.X}");
+        Assert.True(MathF.Abs(lit.X - baked.X) < 0.1f * baked.X, $"the lit pixel is {lit.X}, against the baked {baked.X}");
+    }
+
+    private Float4[] ReadHalfLayer(Texture texture)
+    {
+        int count = RendererHarness.Size * RendererHarness.Size;
+        using DeviceBuffer staging = _harness.Device.ResourceFactory.CreateBuffer(new BufferDescription((uint)count * 8, BufferUsage.Staging));
+        _harness.Device.Record(cmd => cmd.CopyTextureToBuffer(texture, staging, 0, TextureRegion.Whole(texture, 0, 0))).Wait();
+        Half[] halves = _harness.Device.Map<Half>(staging).ToArray();
+        _harness.Device.Unmap(staging);
+        Float4[] pixels = new Float4[count];
+        for (int i = 0; i < count; i++)
+            pixels[i] = new Float4((float)halves[i * 4], (float)halves[i * 4 + 1], (float)halves[i * 4 + 2], (float)halves[i * 4 + 3]);
+        return pixels;
+    }
 }

@@ -3,7 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 using Prowl.Runtime.Audio.Native;
 using Prowl.Runtime.Diagnostics;
@@ -12,7 +15,10 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio;
 
-public delegate void DeviceDataEvent(NativeArray<float> data, UInt32 frameCount);
+/// <summary>Handler for a block of mixed device output, called on the audio thread before it is played.</summary>
+/// <param name="data">The interleaved output samples. Handlers may modify them in place.</param>
+/// <param name="frameCount">How many frames the block holds.</param>
+public delegate void DeviceDataEvent(Span<float> data, uint frameCount);
 
 /// <summary>
 /// This class is responsible for managing the audio context.
@@ -21,30 +27,31 @@ public static class AudioContext
 {
     private static IntPtr audioContext;
     private static unsafe delegate* unmanaged[Cdecl]<ma_device_ptr, IntPtr, IntPtr, uint, void> deviceDataProc;
-    private static Dictionary<UInt64, IntPtr> audioClipHandles = [];
-    // Ref-count per shared handle: clips with identical data share one native allocation, so it must
-    // only be freed once the last clip using it is disposed (otherwise: double-free / use-after-free).
-    private static Dictionary<UInt64, int> audioClipRefCounts = [];
-    // Guards the two dictionaries above. Add/AddRef/Remove are called from the main thread during
+    // Clips with identical data share one native allocation, counted so it is only freed once the last
+    // clip using it is disposed (otherwise: double-free / use-after-free).
+    private static readonly Dictionary<ulong, (IntPtr Handle, int RefCount)> clipBuffers = [];
+    // Guards the dictionary above. Add/AddRef/Remove are called from the main thread during
     // normal loading, but AudioClip getting a GC finalizer means Remove can now also run on the
     // dedicated finalizer thread concurrently - a plain Dictionary would corrupt under that race.
     private static readonly object clipTableLock = new();
     private static AudioBuffer outputBuffer = new AudioBuffer(8192);
 
-    private static UInt32 sampleRate = 44100;
-    private static UInt32 channels = 2;
+    private static uint sampleRate = 44100;
+    private static uint channels = 2;
     private static long lastUpdateTime;
     private static float deltaTime;
     private static float masterVolume = 1.0f;
-    private static UInt32 periodSizeInFrames = 2048;
-    private static Int32 deviceIndex = -1;
+    private static uint periodSizeInFrames = 2048;
+    private static int deviceIndex = -1;
     private static string deviceName = string.Empty;
     private static bool deviceProcessFailed;
     private static bool suspendedByGame;
     private static bool suspendedByPause;
     private static bool suspensionApplied;
     private static bool deviceLossReported;
+    private static bool initializeFailed;
 
+    /// <summary>Raised on the audio thread for every block the device is about to play. Handlers must not allocate, block or touch the scene.</summary>
     public static event DeviceDataEvent DataProcess;
 
     /// <summary>
@@ -54,13 +61,7 @@ public static class AudioContext
     /// </summary>
     public static event Action DeviceClosing;
 
-    internal static IntPtr NativeContext
-    {
-        get
-        {
-            return audioContext;
-        }
-    }
+    internal static IntPtr NativeContext => audioContext;
 
     /// <summary>
     /// Converts a world position, direction or velocity into the space the audio engine works in.
@@ -88,38 +89,16 @@ public static class AudioContext
     /// </summary>
     public static int DeviceGeneration { get; private set; }
 
-    /// <summary>
-    /// Gets the chosen sample rate.
-    /// </summary>
-    /// <value></value>
-    public static Int32 SampleRate
-    {
-        get
-        {
-            return (int)sampleRate;
-        }
-    }
+    /// <summary>The chosen sample rate.</summary>
+    public static int SampleRate => (int)sampleRate;
 
-    public static Int32 Channels
-    {
-        get
-        {
-            return (int)channels;
-        }
-    }
+    /// <summary>The channel count of the output device.</summary>
+    public static int Channels => (int)channels;
 
-    /// <summary>
-    /// Controls the master volume.
-    /// </summary>
-    /// <value></value>
+    /// <summary>Controls the master volume.</summary>
     public static float MasterVolume
     {
-        get
-        {
-            if (!IsInitialized)
-                return masterVolume;
-            return MiniAudioExNative.ma_ex_context_get_master_volume(audioContext);
-        }
+        get => IsInitialized ? MiniAudioExNative.ma_ex_context_get_master_volume(audioContext) : masterVolume;
         set
         {
             // Remembered either way, so a volume set before the device opens (settings load) is not
@@ -203,17 +182,8 @@ public static class AudioContext
         suspensionApplied = suspend;
     }
 
-    /// <summary>
-    /// The elapsed time since last call to 'Update'.
-    /// </summary>
-    /// <value></value>
-    public static float DeltaTime
-    {
-        get
-        {
-            return deltaTime;
-        }
-    }
+    /// <summary>The elapsed time since last call to 'Update'.</summary>
+    public static float DeltaTime => deltaTime;
 
     /// <summary>
     /// Initializes MiniAudioEx. Call this once at the start of your application.
@@ -222,7 +192,7 @@ public static class AudioContext
     /// <param name="channels">The number of channels to use. For most purposes 2 is the best choice (stereo audio).</param>
     /// <param name="periodSizeInFrames">Buffer size for audio processing. This value is a 'hint' so in practice it may be different than what you passed.</param>
     /// <param name="deviceInfo">If left null, a default device is used.</param>
-    public static void Initialize(UInt32 sampleRate, UInt32 channels, UInt32 periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
+    public static void Initialize(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
     {
         if (audioContext != IntPtr.Zero)
             return;
@@ -256,10 +226,16 @@ public static class AudioContext
 
         if (audioContext == IntPtr.Zero)
         {
+            // Remembered so Restart knows this was a device that would not open, rather than a run
+            // that never asked for audio.
+            initializeFailed = true;
+
             Debug.LogError($"Failed to open an audio device at {sampleRate} Hz, {channels} channels. " +
                            "Audio is disabled for this session.");
             return;
         }
+
+        initializeFailed = false;
 
         DeviceGeneration++;
         MiniAudioExNative.ma_ex_context_set_master_volume(audioContext, masterVolume);
@@ -274,8 +250,13 @@ public static class AudioContext
     /// <summary>
     /// Reopens a running device with a different format or on a different output. Does nothing if the
     /// settings already match, and nothing at all if no device is open. Opening the first one is
-    /// <see cref="Initialize"/>'s job.
+    /// <see cref="Initialize"/>'s job, except that an open which was attempted and failed is tried
+    /// again here with the new settings, since changing them is the natural way to fix it.
     /// </summary>
+    /// <param name="sampleRate">The sample rate to use, in hertz.</param>
+    /// <param name="channels">The number of output channels.</param>
+    /// <param name="periodSizeInFrames">Buffer size hint for audio processing.</param>
+    /// <param name="deviceInfo">The device to open, or <c>null</c> for the system default.</param>
     /// <remarks>
     /// Everything the old device owned is invalid afterwards, which is what
     /// <see cref="DeviceGeneration"/> exists to tell the rest of the engine. Decoded clip data is not
@@ -285,10 +266,15 @@ public static class AudioContext
     /// wanted audio, headless builds and dedicated servers among them, and reopening had no way to
     /// tell those apart from a real format change.
     /// </remarks>
-    public static void Restart(UInt32 sampleRate, UInt32 channels, UInt32 periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
+    public static void Restart(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
     {
         if (!IsInitialized)
+        {
+            if (initializeFailed)
+                Initialize(sampleRate, channels, periodSizeInFrames, deviceInfo);
+
             return;
+        }
 
         int requestedDevice = deviceInfo == null ? -1 : deviceInfo.Index;
         string requestedName = deviceInfo == null ? string.Empty : deviceInfo.Name;
@@ -316,9 +302,9 @@ public static class AudioContext
         if (!IsInitialized)
             return;
 
-        UInt32 rate = sampleRate;
-        UInt32 channelCount = channels;
-        UInt32 period = periodSizeInFrames;
+        uint rate = sampleRate;
+        uint channelCount = channels;
+        uint period = periodSizeInFrames;
         DeviceInfo device = deviceIndex >= 0 ? FindDevice(deviceName, deviceIndex) : null;
 
         Deinitialize();
@@ -337,23 +323,8 @@ public static class AudioContext
     public static DeviceInfo FindDevice(string name, int index = -1)
     {
         DeviceInfo[] devices = GetDevices();
-
-        if (!string.IsNullOrEmpty(name))
-        {
-            foreach (DeviceInfo device in devices)
-            {
-                if (device.Name == name)
-                    return device;
-            }
-        }
-
-        foreach (DeviceInfo device in devices)
-        {
-            if (index >= 0 && device.Index == index)
-                return device;
-        }
-
-        return null;
+        return (string.IsNullOrEmpty(name) ? null : Array.Find(devices, d => d.Name == name))
+            ?? (index >= 0 ? Array.Find(devices, d => d.Index == index) : null);
     }
 
     /// <summary>
@@ -400,10 +371,10 @@ public static class AudioContext
     }
 
     /// <summary>The buffer size the device was opened with, in frames.</summary>
-    public static Int32 PeriodSizeInFrames => (int)periodSizeInFrames;
+    public static int PeriodSizeInFrames => (int)periodSizeInFrames;
 
     /// <summary>Index of the device in use, or -1 for the system default.</summary>
-    public static Int32 DeviceIndex => deviceIndex;
+    public static int DeviceIndex => deviceIndex;
 
     /// <summary>
     /// Name of the device in use, empty when the system default was taken. This is what to persist
@@ -473,7 +444,7 @@ public static class AudioContext
     /// </summary>
     public static DeviceInfo[] GetDevices()
     {
-        IntPtr pDevices = MiniAudioExNative.ma_ex_playback_devices_get(out UInt32 count);
+        IntPtr pDevices = MiniAudioExNative.ma_ex_playback_devices_get(out uint count);
 
         // Empty rather than null. There is nothing a caller does differently for "the backend would
         // not answer" than for "there are none", and every one of them had to guard against null.
@@ -488,11 +459,11 @@ public static class AudioContext
 
         DeviceInfo[] devices = new DeviceInfo[count];
 
-        for (UInt32 i = 0; i < count; i++)
+        for (uint i = 0; i < count; i++)
         {
             IntPtr elementPtr = IntPtr.Add(pDevices, (int)i * Marshal.SizeOf<ma_ex_device_info>());
             ma_ex_device_info deviceInfo = Marshal.PtrToStructure<ma_ex_device_info>(elementPtr);
-            devices[i] = new DeviceInfo(deviceInfo.pName, deviceInfo.index, deviceInfo.isDefault > 0 ? true : false, deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount);
+            devices[i] = new DeviceInfo(deviceInfo.pName, deviceInfo.index, deviceInfo.isDefault > 0, deviceInfo.nativeDataFormats, deviceInfo.nativeDataFormatCount);
         }
 
         MiniAudioExNative.ma_ex_playback_devices_free(pDevices, count);
@@ -505,38 +476,36 @@ public static class AudioContext
     /// give the bit up so the two spaces cannot meet, and a clip that asked not to share cannot be
     /// handed someone else's buffer because a hash happened to equal a counter.
     /// </summary>
-    internal const UInt64 UniqueKeyFlag = 1UL << 63;
+    internal const ulong UniqueKeyFlag = 1UL << 63;
 
     /// <summary>Masks a content hash down to the space shared buffers are keyed in.</summary>
-    internal const UInt64 ContentKeyMask = ~UniqueKeyFlag;
+    internal const ulong ContentKeyMask = ~UniqueKeyFlag;
 
-    private static UInt64 uniqueKeyCounter;
+    private static ulong uniqueKeyCounter;
 
     /// <summary>
-    /// Allocates a buffer that is never shared and returns the key it is held under, or IntPtr.Zero
-    /// if the allocation failed. Released the same way a shared one is.
+    /// Allocates a buffer holding a copy of <paramref name="data"/> that is never shared, and returns
+    /// it along with the key it is held under. Released the same way a shared one is.
     /// </summary>
-    internal static IntPtr AcquireUniqueClipHandle(byte[] data, int length, out UInt64 key)
+    /// <exception cref="ArgumentException"><paramref name="data"/> is empty.</exception>
+    /// <exception cref="OutOfMemoryException">The buffer could not be allocated.</exception>
+    internal static unsafe IntPtr AcquireUniqueClipHandle(ReadOnlySpan<byte> data, out ulong key)
     {
         key = 0;
+        int length = data.Length;
 
-        if (data == null || length <= 0)
-            return IntPtr.Zero;
+        if (length == 0)
+            throw new ArgumentException("A clip buffer cannot be empty.", nameof(data));
 
         lock (clipTableLock)
         {
-            IntPtr handle = Marshal.AllocHGlobal(length);
-
-            if (handle == IntPtr.Zero)
-                return IntPtr.Zero;
-
-            Marshal.Copy(data, 0, handle, length);
+            IntPtr handle = (IntPtr)NativeMemory.Alloc((nuint)length);
+            data.CopyTo(new Span<byte>((void*)handle, length));
 
             // A counter rather than a hash of the data, which is the whole point: two clips holding
             // the same bytes have to come out with different keys here.
             key = UniqueKeyFlag | ++uniqueKeyCounter;
-            audioClipHandles[key] = handle;
-            audioClipRefCounts[key] = 1;
+            clipBuffers[key] = (handle, 1);
             return handle;
         }
     }
@@ -544,34 +513,39 @@ public static class AudioContext
     /// <summary>
     /// Takes a reference on the shared native buffer for <paramref name="hash"/>, allocating and
     /// filling it from <paramref name="data"/> if this is the first caller to ask for it. Release it
-    /// with <see cref="ReleaseClipHandle"/>. Returns IntPtr.Zero if the allocation failed.
+    /// with <see cref="ReleaseClipHandle"/>.
     /// </summary>
     /// <remarks>
     /// Lookup and insert are one operation on purpose. Splitting them let two clips with identical
     /// data both miss the lookup and both allocate, and it let a caller adopt an existing buffer while
     /// forgetting to count the reference, which freed the buffer out from under the other holder.
+    ///
+    /// <paramref name="hash"/> should not be zero. Nothing stops it, but zero is the key a clip or a
+    /// voice holds when it has no buffer, so <see cref="RetainClipHandle"/> and
+    /// <see cref="ReleaseClipHandle"/> both ignore it and a buffer stored under it would never be
+    /// freed. <see cref="AudioClip"/>'s content hash never produces it.
     /// </remarks>
-    internal static IntPtr AcquireClipHandle(UInt64 hash, byte[] data, int length)
+    /// <exception cref="ArgumentException"><paramref name="data"/> is empty.</exception>
+    /// <exception cref="OutOfMemoryException">The buffer could not be allocated.</exception>
+    internal static unsafe IntPtr AcquireClipHandle(ulong hash, ReadOnlySpan<byte> data)
     {
-        if (hash == 0 || data == null || length <= 0)
-            return IntPtr.Zero;
+        int length = data.Length;
+
+        if (length == 0)
+            throw new ArgumentException("A clip buffer cannot be empty.", nameof(data));
 
         lock (clipTableLock)
         {
-            if (audioClipHandles.TryGetValue(hash, out IntPtr existing) && existing != IntPtr.Zero)
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrAddDefault(clipBuffers, hash, out bool exists);
+            if (exists)
             {
-                audioClipRefCounts[hash] = audioClipRefCounts.TryGetValue(hash, out int count) ? count + 1 : 1;
-                return existing;
+                entry.RefCount++;
+                return entry.Handle;
             }
 
-            IntPtr handle = Marshal.AllocHGlobal(length);
-
-            if (handle == IntPtr.Zero)
-                return IntPtr.Zero;
-
-            Marshal.Copy(data, 0, handle, length);
-            audioClipHandles[hash] = handle;
-            audioClipRefCounts[hash] = 1;
+            IntPtr handle = (IntPtr)NativeMemory.Alloc((nuint)length);
+            data.CopyTo(new Span<byte>((void*)handle, length));
+            entry = (handle, 1);
             return handle;
         }
     }
@@ -587,66 +561,60 @@ public static class AudioContext
     /// exactly that, and so does a clip nothing kept a reference to being collected. Freeing the
     /// buffer while a voice is reading it is a use after free with no useful stack.
     /// </remarks>
-    internal static bool RetainClipHandle(UInt64 hash)
+    internal static bool RetainClipHandle(ulong hash)
     {
         if (hash == 0)
             return false;
 
         lock (clipTableLock)
         {
-            if (!audioClipHandles.TryGetValue(hash, out IntPtr handle) || handle == IntPtr.Zero)
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrNullRef(clipBuffers, hash);
+            if (Unsafe.IsNullRef(ref entry))
                 return false;
 
-            audioClipRefCounts[hash] = audioClipRefCounts.TryGetValue(hash, out int count) ? count + 1 : 1;
+            entry.RefCount++;
             return true;
         }
     }
 
     /// <summary>How many clips currently hold the shared buffer for this hash, 0 if it is not cached.</summary>
-    internal static int GetClipRefCount(UInt64 hash)
+    internal static int GetClipRefCount(ulong hash)
     {
         lock (clipTableLock)
-        {
-            return audioClipRefCounts.TryGetValue(hash, out int count) ? count : 0;
-        }
+            return clipBuffers.TryGetValue(hash, out (IntPtr Handle, int RefCount) entry) ? entry.RefCount : 0;
     }
 
     /// <summary>Drops one reference on a shared buffer, freeing it once the last holder lets go.</summary>
-    internal static void ReleaseClipHandle(UInt64 hash)
+    internal static unsafe void ReleaseClipHandle(ulong hash)
     {
         if (hash == 0)
             return;
 
         lock (clipTableLock)
         {
-            if (!audioClipRefCounts.TryGetValue(hash, out int count))
+            ref (IntPtr Handle, int RefCount) entry = ref CollectionsMarshal.GetValueRefOrNullRef(clipBuffers, hash);
+            if (Unsafe.IsNullRef(ref entry))
                 return;
 
-            if (count > 1)
-            {
-                audioClipRefCounts[hash] = count - 1;
+            if (--entry.RefCount > 0)
                 return;
-            }
 
-            if (audioClipHandles.TryGetValue(hash, out IntPtr handle) && handle != IntPtr.Zero)
-                Marshal.FreeHGlobal(handle);
-
-            audioClipHandles.Remove(hash);
-            audioClipRefCounts.Remove(hash);
+            NativeMemory.Free((void*)entry.Handle);
+            clipBuffers.Remove(hash);
         }
     }
 
     // The device thread calls this directly, so an exception leaving it is undefined behaviour rather
     // than a stack trace. A subscriber that throws must not be able to take the process with it.
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void OnDeviceDataProc(ma_device_ptr pDevice, IntPtr pOutput, IntPtr pInput, UInt32 frameCount)
+    private static unsafe void OnDeviceDataProc(ma_device_ptr pDevice, IntPtr pOutput, IntPtr pInput, uint frameCount)
     {
         IntPtr pEngine = MiniAudioExNative.ma_ex_device_get_user_data(pDevice.pointer);
         MiniAudioExNative.ma_engine_read_pcm_frames(pEngine, pOutput, frameCount, out _);
 
         try
         {
-            NativeArray<float> buffer = new NativeArray<float>(pOutput, (Int32)(frameCount * channels));
+            Span<float> buffer = new Span<float>((void*)pOutput, (int)(frameCount * channels));
 
             DataProcess?.Invoke(buffer, frameCount);
 
@@ -663,24 +631,37 @@ public static class AudioContext
         }
     }
 
-    public static bool GetOutputBuffer(ref float[] buffer, out int length)
-    {
-        length = outputBuffer.Read(ref buffer);
-        return length > 0;
-    }
+    /// <summary>
+    /// Copies the most recent block of mixed output into <paramref name="buffer"/>, for meters and
+    /// spectrum displays.
+    /// </summary>
+    /// <param name="buffer">
+    /// The span that receives the samples. One of <see cref="AudioBuffer.Capacity"/> samples always
+    /// holds a whole block; a smaller one receives the start of it.
+    /// </param>
+    /// <returns>How many samples were written, or 0 when there is nothing new to show.</returns>
+    public static int GetOutputBuffer(Span<float> buffer) => outputBuffer.Read(buffer);
 }
 
+/// <summary>How a source's volume falls off with distance from the listener.</summary>
 public enum AttenuationModel
 {
+    /// <summary>No attenuation; volume is the same at any distance.</summary>
     None,
+    /// <summary>Inverse distance falloff.</summary>
     Inverse,
+    /// <summary>Linear falloff between the minimum and maximum distance.</summary>
     Linear,
+    /// <summary>Exponential falloff.</summary>
     Exponential
 }
 
+/// <summary>How a source's stereo signal is placed when it is positioned in space.</summary>
 public enum PanMode
 {
+    /// <summary>Balances the left and right channels against each other.</summary>
     Balance,
+    /// <summary>Pans the whole signal between the speakers.</summary>
     Pan
 }
 
@@ -689,11 +670,15 @@ public enum AudioSampleFormat
 {
     /// <summary>The device did not report a format, meaning it accepts any of them.</summary>
     Unknown = 0,
+    /// <summary>Unsigned 8 bit samples.</summary>
     UInt8 = 1,
+    /// <summary>Signed 16 bit samples.</summary>
     Int16 = 2,
     /// <summary>Tightly packed, three bytes per sample.</summary>
     Int24 = 3,
+    /// <summary>Signed 32 bit integer samples.</summary>
     Int32 = 4,
+    /// <summary>32 bit floating point samples.</summary>
     Float32 = 5,
 }
 
@@ -703,54 +688,44 @@ public struct DeviceDataFormat
     /// <summary>Sample format, or Unknown when every format is supported.</summary>
     public AudioSampleFormat format;
     /// <summary>Channel count, or 0 when every count is supported.</summary>
-    public UInt32 channels;
+    public uint channels;
     /// <summary>Sample rate, or 0 when every rate is supported.</summary>
-    public UInt32 sampleRate;
+    public uint sampleRate;
     /// <summary>Device specific flags reported alongside the format.</summary>
-    public UInt32 flags;
+    public uint flags;
 }
 
+/// <summary>Describes an audio output device, as reported by the audio backend.</summary>
 public sealed class DeviceInfo
 {
-    private string name;
-    private Int32 index;
-    private bool isDefault;
-    private DeviceDataFormat[] formats;
+    /// <summary>The device's display name.</summary>
+    public string Name { get; }
 
-    public string Name
+    /// <summary>The device's index within the list returned by <see cref="AudioContext.GetDevices"/>.</summary>
+    public int Index { get; }
+
+    /// <summary>Whether this is the system's default output device.</summary>
+    public bool IsDefault { get; }
+
+    /// <summary>The native formats the device reports, or <c>null</c> if it reported none.</summary>
+    public DeviceDataFormat[] Formats { get; }
+
+    /// <summary>Reads a device description from the native backend's structures.</summary>
+    /// <param name="pName">Pointer to the device name as a null terminated UTF-8 string, or zero for no name.</param>
+    /// <param name="index">The device's index in the device list.</param>
+    /// <param name="isDefault">Whether this is the system default device.</param>
+    /// <param name="pFormats">Pointer to an array of native data format structures, or zero for none.</param>
+    /// <param name="formatCount">How many entries <paramref name="pFormats"/> holds.</param>
+    public DeviceInfo(IntPtr pName, int index, bool isDefault, IntPtr pFormats, uint formatCount)
     {
-        get => name;
-    }
+        // Miniaudio reports names in UTF-8.
+        Name = pName != IntPtr.Zero ? Marshal.PtrToStringUTF8(pName) : string.Empty;
+        Index = index;
+        IsDefault = isDefault;
 
-    public Int32 Index
-    {
-        get => index;
-    }
-
-    public bool IsDefault
-    {
-        get => isDefault;
-    }
-
-    public DeviceDataFormat[] Formats
-    {
-        get => formats;
-    }
-
-    public DeviceInfo(IntPtr pName, Int32 index, bool isDefault, IntPtr pFormats, UInt32 formatCount)
-    {
-        if (pName != IntPtr.Zero)
-            name = Marshal.PtrToStringAnsi(pName);
-        else
-            name = string.Empty;
-
-        this.index = index;
-        this.isDefault = isDefault;
-
-        formats = (formatCount > 0 && pFormats != IntPtr.Zero) ? new DeviceDataFormat[formatCount] : null;
-
-        if (formats != null)
+        if (formatCount > 0 && pFormats != IntPtr.Zero)
         {
+            DeviceDataFormat[] formats = Formats = new DeviceDataFormat[formatCount];
             for (int i = 0; i < formats.Length; i++)
             {
                 IntPtr elementPtr = IntPtr.Add(pFormats, i * Marshal.SizeOf<ma_ex_native_data_format>());
@@ -766,7 +741,6 @@ public sealed class DeviceInfo
         }
     }
 }
-
 
 /// <summary>
 /// Hands the most recent block of audio from the audio thread to the game thread, for meters, scopes
@@ -791,12 +765,17 @@ public sealed class AudioBuffer
     private volatile int currentLength;
     private bool truncationReported;
 
+    /// <summary>The most samples one written block can hold, and so the size of destination that always fits a whole one.</summary>
+    public int Capacity => buffer.Length;
+
+    /// <summary>Creates a buffer that holds up to a fixed number of samples.</summary>
+    /// <param name="capacityPowerOfTwo">The capacity in samples. Must be a positive power of two.</param>
+    /// <exception cref="ArgumentException"><paramref name="capacityPowerOfTwo"/> is not a positive power of two.</exception>
     public AudioBuffer(int capacityPowerOfTwo)
     {
-        if (capacityPowerOfTwo <= 0 || (capacityPowerOfTwo & (capacityPowerOfTwo - 1)) != 0)
+        if (!BitOperations.IsPow2(capacityPowerOfTwo))
             throw new ArgumentException("capacityPowerOfTwo must be power of two");
-        int capacity = capacityPowerOfTwo;
-        buffer = new float[capacity];
+        buffer = new float[capacityPowerOfTwo];
     }
 
     /// <summary>
@@ -804,7 +783,7 @@ public sealed class AudioBuffer
     /// the capacity is dropped rather than written past the end of the array, which is what happened
     /// when the destination was sized from the source and so bounds-checked itself.
     /// </summary>
-    public int Write(NativeArray<float> src)
+    public int Write(ReadOnlySpan<float> src)
     {
         int count = Math.Min(src.Length, buffer.Length);
 
@@ -819,15 +798,12 @@ public sealed class AudioBuffer
         // Odd for the duration of the copy, so a reader can tell it caught a half written block.
         sequence++;
 
-        unsafe
-        {
-            fixed (float* pBuffer = &buffer[0])
-            {
-                NativeArray<float> source = new NativeArray<float>(src.Pointer, count);
-                NativeArray<float> destination = new NativeArray<float>(pBuffer, buffer.Length);
-                source.CopyTo(destination);
-            }
-        }
+        // A volatile write only keeps earlier stores ahead of it, not later ones behind it. Without a
+        // full fence the copy below can become visible before the odd count does on a weakly ordered
+        // CPU such as ARM64, and a reader would accept a half written block as a whole one.
+        Interlocked.MemoryBarrier();
+
+        src.Slice(0, count).CopyTo(buffer);
 
         currentLength = count;
         sequence++;
@@ -835,11 +811,15 @@ public sealed class AudioBuffer
     }
 
     /// <summary>
-    /// Copies the samples written by the last <see cref="Write"/> into <paramref name="output"/>,
-    /// growing it to hold them if it is too small, and returns how many are valid. Returns 0 when the
-    /// writer kept overtaking the read, meaning there is nothing consistent to show.
+    /// Copies the samples written by the last <see cref="Write"/> into <paramref name="output"/>.
+    /// A destination shorter than the block receives the start of it.
     /// </summary>
-    public int Read(ref float[] output)
+    /// <param name="output">The span that receives the samples. <see cref="Capacity"/> samples always fit a whole block.</param>
+    /// <returns>
+    /// How many samples were copied. 0 when nothing has been written, or when the writer kept
+    /// overtaking the read, meaning there is nothing consistent to show.
+    /// </returns>
+    public int Read(Span<float> output)
     {
         for (int attempt = 0; attempt < ReadAttempts; attempt++)
         {
@@ -849,25 +829,18 @@ public sealed class AudioBuffer
             if ((before & 1) != 0)
                 continue;
 
-            int length = currentLength;
+            int length = Math.Min(currentLength, output.Length);
 
             if (length > 0)
             {
-                if (output == null || output.Length < length)
-                    output = new float[length];
-
-                unsafe
-                {
-                    // Only the written span, not the whole capacity. Everything past it is stale and
-                    // the caller is told not to read it by the return value.
-                    fixed (float* pSrc = &buffer[0], pDst = &output[0])
-                    {
-                        NativeArray<float> src = new NativeArray<float>(pSrc, length);
-                        NativeArray<float> dst = new NativeArray<float>(pDst, output.Length);
-                        src.CopyTo(dst);
-                    }
-                }
+                // Only the written span, not the whole capacity. Everything past it is stale and
+                // the caller is told not to read it by the return value.
+                buffer.AsSpan(0, length).CopyTo(output);
             }
+
+            // The mirror of the fence in Write. A volatile read only keeps later loads behind it, so
+            // without this the copy could still be reading after the check that is meant to vouch for it.
+            Interlocked.MemoryBarrier();
 
             // Unchanged means no write started or finished while the copy was happening, so what was
             // copied is one whole block rather than two halves of different ones.

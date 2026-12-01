@@ -386,7 +386,7 @@ public class ShapeModule : ParticleSystemModule
                 {
                     float a = i * MathF.PI * 0.5f;
                     Float3 dir = new(MathF.Cos(a), 0f, MathF.Sin(a));
-                    Debug.DrawLine(Point(m, dir * r), Point(m, dir * top + new Float3(0f, height, 0f)), color);
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, dir * r), ParticleSystemComponent.Point(m, dir * top + new Float3(0f, height, 0f)), color);
                 }
                 break;
             }
@@ -394,7 +394,7 @@ public class ShapeModule : ParticleSystemModule
                 DrawBox(m, BoxSize * 0.5f, color);
                 break;
             case ParticleShapeType.Edge:
-                Debug.DrawLine(Point(m, new Float3(-r, 0f, 0f)), Point(m, new Float3(r, 0f, 0f)), color);
+                Debug.DrawLine(ParticleSystemComponent.Point(m, new Float3(-r, 0f, 0f)), ParticleSystemComponent.Point(m, new Float3(r, 0f, 0f)), color);
                 break;
             case ParticleShapeType.Rectangle:
                 DrawBox(m, new Float3(0.5f, 0f, 0.5f), color);
@@ -407,8 +407,6 @@ public class ShapeModule : ParticleSystemModule
     }
 
     private enum Axis { XZ, XY, YZ }
-
-    private static Float3 Point(in Float4x4 m, Float3 p) => (m * new Float4(p, 1f)).XYZ;
 
     private static void DrawRing(in Float4x4 m, Float3 center, float radius, Axis axis, float arcDegrees, Color color)
     {
@@ -425,7 +423,7 @@ public class ShapeModule : ParticleSystemModule
                 Axis.XY => new Float3(c, s, 0f),
                 _ => new Float3(0f, s, c)
             };
-            Float3 world = Point(m, center + local);
+            Float3 world = ParticleSystemComponent.Point(m, center + local);
             if (i > 0) Debug.DrawLine(prev, world, color);
             prev = world;
         }
@@ -433,14 +431,8 @@ public class ShapeModule : ParticleSystemModule
 
     private static void DrawBox(in Float4x4 m, Float3 h, Color color)
     {
-        Span<Float3> c = stackalloc Float3[8];
-        for (int i = 0; i < 8; i++)
-            c[i] = Point(m, new Float3((i & 1) == 0 ? -h.X : h.X, (i & 2) == 0 ? -h.Y : h.Y, (i & 4) == 0 ? -h.Z : h.Z));
-        for (int i = 0; i < 8; i++)
-        {
-            if ((i & 1) == 0) Debug.DrawLine(c[i], c[i | 1], color);
-            if ((i & 2) == 0) Debug.DrawLine(c[i], c[i | 2], color);
-            if ((i & 4) == 0) Debug.DrawLine(c[i], c[i | 4], color);
-        }
+        Debug.PushMatrix(m);
+        Debug.DrawWireCube(Float3.Zero, h, color);
+        Debug.PopMatrix();
     }
 }

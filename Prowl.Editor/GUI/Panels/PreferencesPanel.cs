@@ -998,6 +998,10 @@ public class PreferencesPanel : DockPanel
     //  Shortcuts
     // ================================================================
 
+    // The group whose tab is open on the Shortcuts page, and what its search box holds
+    private string? _shortcutGroup;
+    private string _shortcutSearch = string.Empty;
+
     private void DrawShortcuts(Paper paper, Scribe.FontFile font, float w)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
@@ -1005,14 +1009,69 @@ public class PreferencesPanel : DockPanel
 
         EditorGUI.SectionHeader(paper, "pref_sc_hdr", Loc.Get("pref.shortcuts"), first: true);
 
-        using (paper.Row("pref_sc_actions").Height(EditorTheme.RowHeight).PaddingLeft(m.PaddingLarge).Enter())
+        using (paper.Row("pref_sc_actions").Height(EditorTheme.RowHeight + 4).PaddingLeft(m.PaddingLarge).PaddingRight(m.PaddingLarge)
+            .Gap(EditorTheme.Spacing * 2).AlignItems(LayoutAlignment.Center).Enter())
         {
+            Origami.SearchField(paper, "pref_sc_search", _shortcutSearch, v => _shortcutSearch = v, Loc.Get("project.search"))
+                .Width(UnitValue.Stretch()).Height(EditorTheme.RowHeight).Show();
             Origami.Button(paper, "pref_sc_reset_all", $"{EditorIcons.RotateLeft}  {Loc.Get("pref.reset_all")}", () => ShortcutManager.ClearAllOverrides()).Width(200).Show();
         }
 
         paper.Box("pref_sc_sp2").Height(EditorTheme.Padding * 2);
 
-        DrawShortcutRows(paper, font, w, null);
+        string? search = string.IsNullOrWhiteSpace(_shortcutSearch) ? null : _shortcutSearch.Trim();
+        if (search != null)
+        {
+            if (DrawShortcutRows(paper, font, w, search, headers: true) == 0)
+                paper.Box("pref_sc_none").Height(EditorTheme.RowHeight).PaddingLeft(m.PaddingLarge)
+                    .Text(Loc.Get("pref.shortcuts_none"), font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
+                    .Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
+            return;
+        }
+
+        List<ShortcutGroup> groups = ShortcutManager.GetGroups();
+        if (groups.Count == 0) return;
+        ShortcutGroup selected = groups.FirstOrDefault(g => g.Category == _shortcutGroup) ?? groups[0];
+        GroupTabs(paper, font, groups, selected);
+        paper.Box("pref_sc_sp3").Height(EditorTheme.Padding * 2);
+        DrawGroupRows(paper, font, w, selected, null);
+    }
+
+    // One tab per group, wrapping onto more lines when they do not fit, with how many shortcuts were rebound in each
+    private void GroupTabs(Paper paper, Scribe.FontFile font, List<ShortcutGroup> groups, ShortcutGroup selected)
+    {
+        OrigamiMetrics m = Origami.Current.Metrics;
+        using (paper.Row("pref_sc_tabs").Width(UnitValue.Stretch()).Height(UnitValue.Auto).PaddingLeft(m.PaddingLarge).PaddingRight(m.PaddingLarge)
+            .WrapContent().Gap(4).LineGap(4).Enter())
+        {
+            for (int i = 0; i < groups.Count; i++)
+            {
+                ShortcutGroup group = groups[i];
+                bool active = group == selected;
+                int changed = ShortcutManager.ShortcutsIn(group.Category).Count(s => s.Override != null);
+                string label = changed > 0 ? $"{group.DisplayName}  {changed}" : group.DisplayName;
+                string category = group.Category;
+                paper.Box("pref_sc_tab", i).Width(UnitValue.Auto).Height(EditorTheme.RowHeight + 2).Padding(12, 12, 0, 0)
+                    .Rounded(EditorTheme.Roundness)
+                    .BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Glass)
+                    .BorderColor(active ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1)
+                    .Hovered.BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Hover).End()
+                    .Text(label, font).TextColor(active ? EditorTheme.Ink600 : EditorTheme.Ink400)
+                    .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter)
+                    .OnClick(category, (c, _) => _shortcutGroup = c);
+            }
+        }
+
+        if (ShortcutManager.ShortcutsIn(selected.Category).Any(s => s.Override != null))
+        {
+            string category = selected.Category;
+            using (paper.Row("pref_sc_grp_actions").Height(EditorTheme.RowHeight + 4).PaddingLeft(m.PaddingLarge).Margin(0, 0, 6, 0).Enter())
+                Origami.Button(paper, "pref_sc_grp_rst", $"{EditorIcons.RotateLeft}  {Loc.Get("inspector.reset")} {selected.DisplayName}", () =>
+                {
+                    foreach (ShortcutDefinition s in ShortcutManager.ShortcutsIn(category).ToList())
+                        if (s.Override != null) ShortcutManager.ClearOverride(s.Id);
+                }).Show();
+        }
     }
 
     private void HandleRebinding()
@@ -1052,85 +1111,106 @@ public class PreferencesPanel : DockPanel
         }
     }
 
-    // Draws the shortcuts matching filter by name, category or key, grouped by category, and returns how many matched.
-    private int DrawShortcutRows(Paper paper, Scribe.FontFile font, float w, string? filter)
+    // Draws the shortcuts matching filter by name, group or key, group by group, and returns how many matched.
+    private int DrawShortcutRows(Paper paper, Scribe.FontFile font, float w, string? filter, bool headers = false)
+    {
+        int count = 0;
+        foreach (ShortcutGroup group in ShortcutManager.GetGroups())
+            count += DrawGroupRows(paper, font, w, group, filter, headers);
+        return count;
+    }
+
+    // Draws one group's shortcuts and gestures that match filter, under its name when asked, and returns how many matched.
+    private int DrawGroupRows(Paper paper, Scribe.FontFile font, float w, ShortcutGroup group, string? filter, bool header = false)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        int count = 0;
-        // Group by category
-        string? lastCategory = null;
-        foreach (ShortcutDefinition shortcut in ShortcutManager.GetAllShortcuts())
-        {
-            if (!EditorUtils.MatchesSearch(shortcut.DisplayName, filter) &&
-                !EditorUtils.MatchesSearch(shortcut.Category, filter) &&
-                !EditorUtils.MatchesSearch(ShortcutManager.GetDisplayString(shortcut.Binding), filter))
-                continue;
-            count++;
+        bool groupMatches = EditorUtils.MatchesSearch(group.DisplayName, filter);
+        var shortcuts = ShortcutManager.ShortcutsIn(group.Category)
+            .Where(s => groupMatches || EditorUtils.MatchesSearch(s.DisplayName, filter) || EditorUtils.MatchesSearch(ShortcutManager.GetDisplayString(s.Binding), filter))
+            .ToList();
+        var gestures = group.Gestures
+            .Where(g => groupMatches || EditorUtils.MatchesSearch(g.Action, filter) || EditorUtils.MatchesSearch(g.Keys, filter))
+            .ToList();
+        if (shortcuts.Count == 0 && gestures.Count == 0) return 0;
 
-            // Category header
-            if (shortcut.Category != lastCategory)
+        if (header) EditorGUI.SectionHeader(paper, $"pref_sc_grp_{group.Category}", group.DisplayName);
+        foreach (ShortcutDefinition shortcut in shortcuts)
+            ShortcutRow(paper, font, w, m, shortcut);
+        for (int i = 0; i < gestures.Count; i++)
+            GestureRow(paper, font, w, m, group.Category, i, gestures[i].Keys, gestures[i].Action);
+        return shortcuts.Count + gestures.Count;
+    }
+
+    // A fixed key or mouse gesture, shown for reference beside the rebindable shortcuts
+    private static void GestureRow(Paper paper, Scribe.FontFile font, float w, OrigamiMetrics m, string category, int index, string keys, string action)
+    {
+        using (paper.Row($"pref_sc_gst_{category}_{index}").Height(EditorTheme.RowHeight).PaddingLeft(m.PaddingLarge).Gap(EditorTheme.Spacing * 2).Enter())
+        {
+            paper.Box($"pref_sc_gst_name_{category}_{index}").Width(w * 0.4f).Height(EditorTheme.RowHeight).IsNotInteractable()
+                .Text(action, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
+            paper.Box($"pref_sc_gst_keys_{category}_{index}").Width(160).Height(EditorTheme.RowHeight - 4).Rounded(EditorTheme.Roundness)
+                .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).IsNotInteractable()
+                .Text(keys, font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
+        }
+    }
+
+    private void ShortcutRow(Paper paper, Scribe.FontFile font, float w, OrigamiMetrics m, ShortcutDefinition shortcut)
+    {
+        bool isRebinding = _rebindingId == shortcut.Id;
+        bool isOverridden = shortcut.Override != null;
+        string bindDisplay = isRebinding
+            ? Loc.Get("pref.press_key")
+            : ShortcutManager.GetDisplayString(shortcut.Binding);
+
+        using (paper.Row($"pref_sc_{shortcut.Id}")
+            .Height(EditorTheme.RowHeight)
+            .PaddingLeft(m.PaddingLarge).Gap(EditorTheme.Spacing * 2)
+            .Enter())
+        {
+            // Display name
+            paper.Box($"pref_sc_name_{shortcut.Id}")
+                .Width(w * 0.4f).Height(EditorTheme.RowHeight)
+                .Text(shortcut.DisplayName, font)
+                .TextColor(EditorTheme.Ink400)
+                .FontSize(EditorTheme.FontSizeSmall)
+                .Alignment(TextAlignment.MiddleLeft);
+
+            // Binding button
+            paper.Box($"pref_sc_bind_{shortcut.Id}")
+                .Width(160).Height(EditorTheme.RowHeight - 4).Rounded(EditorTheme.Roundness)
+                .BackgroundColor(isRebinding ? EditorTheme.Accent : EditorTheme.Glass)
+                .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
+                .Hovered.BackgroundColor(isRebinding ? EditorTheme.Accent : EditorTheme.Hover).BorderColor(EditorTheme.BorderStrong).End()
+                .Text(bindDisplay, font)
+                .TextColor(isRebinding ? Color.White : (isOverridden ? EditorTheme.Accent : EditorTheme.Ink400))
+                .FontSize(EditorTheme.FontSizeSmall)
+                .Alignment(TextAlignment.MiddleCenter)
+                .OnClick(shortcut.Id, (id, _) =>
+                {
+                    _rebindingId = _rebindingId == id ? null : id;
+                    ShortcutManager.IsRebinding = _rebindingId != null;
+                });
+
+            // Reset button (only if overridden)
+            if (isOverridden)
             {
-                lastCategory = shortcut.Category;
-                EditorGUI.SectionHeader(paper, $"pref_sc_cat_{lastCategory}", lastCategory);
+                string shortcutId = shortcut.Id;
+                Origami.Button(paper, $"pref_sc_rst_{shortcutId}", Loc.Get("inspector.reset"), () => ShortcutManager.ClearOverride(shortcutId))
+                    .Small().Height(EditorTheme.RowHeight - 4).Show();
             }
 
-            bool isRebinding = _rebindingId == shortcut.Id;
-            bool isOverridden = shortcut.Override != null;
-            string bindDisplay = isRebinding
-                ? Loc.Get("pref.press_key")
-                : ShortcutManager.GetDisplayString(shortcut.Binding);
-
-            using (paper.Row($"pref_sc_{shortcut.Id}")
-                .Height(EditorTheme.RowHeight)
-                .PaddingLeft(m.PaddingLarge).Gap(EditorTheme.Spacing * 2)
-                .Enter())
+            List<ShortcutDefinition> conflicts = ShortcutManager.FindConflicts(shortcut, shortcut.Binding);
+            if (conflicts.Count > 0)
             {
-                // Display name
-                paper.Box($"pref_sc_name_{shortcut.Id}")
-                    .Width(w * 0.4f).Height(EditorTheme.RowHeight)
-                    .Text(shortcut.DisplayName, font)
-                    .TextColor(EditorTheme.Ink400)
+                string names = string.Join(", ", conflicts.Select(c => $"{ShortcutManager.GroupName(c.Category)}: {c.DisplayName}"));
+                paper.Box($"pref_sc_conflict_{shortcut.Id}")
+                    .Width(UnitValue.Stretch()).Height(EditorTheme.RowHeight)
+                    .Text($"{EditorIcons.TriangleExclamation}  {Loc.Get("pref.shortcut_conflict", new { names })}", font)
+                    .TextColor(EditorTheme.Amber400)
                     .FontSize(EditorTheme.FontSizeSmall)
-                    .Alignment(TextAlignment.MiddleLeft);
-
-                // Binding button
-                paper.Box($"pref_sc_bind_{shortcut.Id}")
-                    .Width(160).Height(EditorTheme.RowHeight - 4).Rounded(EditorTheme.Roundness)
-                    .BackgroundColor(isRebinding ? EditorTheme.Accent : EditorTheme.Glass)
-                    .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-                    .Hovered.BackgroundColor(isRebinding ? EditorTheme.Accent : EditorTheme.Hover).BorderColor(EditorTheme.BorderStrong).End()
-                    .Text(bindDisplay, font)
-                    .TextColor(isRebinding ? Color.White : (isOverridden ? EditorTheme.Accent : EditorTheme.Ink400))
-                    .FontSize(EditorTheme.FontSizeSmall)
-                    .Alignment(TextAlignment.MiddleCenter)
-                    .OnClick(shortcut.Id, (id, _) =>
-                    {
-                        _rebindingId = _rebindingId == id ? null : id;
-                        ShortcutManager.IsRebinding = _rebindingId != null;
-                    });
-
-                // Reset button (only if overridden)
-                if (isOverridden)
-                {
-                    string shortcutId = shortcut.Id;
-                    Origami.Button(paper, $"pref_sc_rst_{shortcutId}", Loc.Get("inspector.reset"), () => ShortcutManager.ClearOverride(shortcutId))
-                        .Small().Height(EditorTheme.RowHeight - 4).Show();
-                }
-
-                List<ShortcutDefinition> conflicts = ShortcutManager.FindConflicts(shortcut, shortcut.Binding);
-                if (conflicts.Count > 0)
-                {
-                    string names = string.Join(", ", conflicts.Select(c => $"{c.Category}: {c.DisplayName}"));
-                    paper.Box($"pref_sc_conflict_{shortcut.Id}")
-                        .Width(UnitValue.Stretch()).Height(EditorTheme.RowHeight)
-                        .Text($"{EditorIcons.TriangleExclamation}  {Loc.Get("pref.shortcut_conflict", new { names })}", font)
-                        .TextColor(EditorTheme.Amber400)
-                        .FontSize(EditorTheme.FontSizeSmall)
-                        .Alignment(TextAlignment.MiddleLeft).TextTruncate()
-                        .Tooltip(names);
-                }
+                    .Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .Tooltip(names);
             }
         }
-        return count;
     }
 }

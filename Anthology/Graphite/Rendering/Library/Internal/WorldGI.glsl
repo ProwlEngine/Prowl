@@ -1,6 +1,7 @@
 #pragma variant GI PROBES TRACE PROBE_AO RESTIR_TEMPORAL RESTIR_SPATIAL SH OCCLUSION GATHER SPLIT TEMPORAL FILTER REFERENCE OUTPUT VISIBILITY
 #pragma variant GI_GATHER_OCCLUSION
 #pragma variant GI_SPLIT_VERTICAL
+#pragma variant GI_NO_VOXELS
 // World space GI from screen probes, one pass a define. A probe sits at a jittered pixel of each GI_PROBE square of the
 // view, a side that grows with the view's height so taller views trace about as many rays, its sixteen rays spread over the hemisphere of its normal, a 4 x 4 cell each, traced through last frame's image
 // and then the world's voxels, lit by their hit light, the radiance cache and the sky. Each cell keeps a ReSTIR
@@ -8,13 +9,13 @@
 // probes around it, each sample moved to the probe reusing it with the change in solid angle that brings. Samples live
 // GI_MAX_AGE frames, so changed light shows within them. Each probe projects its cells onto L2 harmonics, every pixel
 // takes one of the 5 x 5 probes around it, and a temporal denoiser smooths what that leaves.
-// Light is at the view's exposure. Past the voxel box rays take the sky where the screen finds nothing, above the
-// horizon and as far as the sun's shadow where the screen lost them says it reaches.
+// Light is at the view's exposure. Rays the screen and the voxels miss bring back the baked light of the probe's pixel,
+// so past the box, or with GI_NO_VOXELS and no box at all, the GI is screen space GI over the baked light.
 //   GI_PROBES          the probe's normal, octahedral, its reversed Z depth and camera distance, 0 where it found no
 //                      surface, at probe resolution, and a second target its camera relative position
 //   GI_TRACE           a ray's light and hit distance in metres, GI_FAR where it reached the sky, at 4x probe
-//                      resolution: through the depth pyramid against last frame's colour, then through the voxels, and
-//                      a second target the hit's normal
+//                      resolution: through the depth pyramid against last frame's colour, then through the voxels
+//                      unless GI_NO_VOXELS, and a second target the hit's normal
 //   GI_PROBE_AO        how open each probe is, its rays' cosine weighted hit distance over GI_AO_RANGE, then how much
 //                      of its cosine weighted hemisphere reaches the sky, each 0 to 1
 //   GI_RESTIR_TEMPORAL the ray merged into the reservoir of the same cell of last frame's probe nearest where this one
@@ -40,11 +41,9 @@
 //                      alone, averaged over the frames the camera holds still
 //   GI_FILTER          the history blurred over the 5 x 5 around each pixel on its surface, the blur's step wider the
 //                      fewer frames the pixel's history holds, so new pixels lose their noise and settled ones keep detail
-//   GI_OUTPUT          the filtered history as the view's screen irradiance, trusted less over the box's last
-//                      GI_FADE metres and not at all past it, where the baked light stands, or none while the world
-//                      has no box
+//   GI_OUTPUT          the filtered history as the view's screen irradiance, trusted wherever the view shows a surface
 //   GI_VISIBILITY      the history's sky visibility as the view's screen visibility, which occludes the sky's
-//                      reflection, fading to full visibility the same way, or full visibility while the world has no box
+//                      reflection
 #include "Graphite/Internal/PostView.glsl"
 
 #define GI_PROBE _ProbeSize
@@ -294,7 +293,7 @@ bool GI_Reaches(GI_Reservoir r, vec3 from, vec3 to, vec3 normal, int cell)
     return GI_Shift(from, to, r.direction, r.distance, r.hitNormal) > 0.0 && GI_CellOf(r.direction, normal) == cell;
 }
 
-#if defined(GI_TRACE) || defined(GI_REFERENCE)
+#if defined(GI_REFERENCE) || (defined(GI_TRACE) && !defined(GI_NO_VOXELS))
 #include "Graphite/Lights.glsl"
 #include "Graphite/VoxelCache.glsl"
 
@@ -400,6 +399,7 @@ layout(location = 1) out vec4 outHit;
 
 uniform GRAPHITE_SCREEN_TEXTURE _Probes;
 uniform GRAPHITE_SCREEN_TEXTURE _PreviousColor;
+uniform GRAPHITE_SCREEN_TEXTURE _Baked;
 uniform float _HasPreviousColor;
 
 #define GI_RAY_LIFT 0.02            // metres a ray starts off its surface, growing by GI_RAY_LIFT_FAR a metre away
@@ -422,12 +422,11 @@ void main()
     vec3 normal = Graphite_OctDecode(p.xy);
     vec3 direction = GI_RayDirection(probe, c.x + c.y * GI_CELLS, normal);
 
-    // The screen first, then the voxels for what it misses, and past the box the sky for what neither finds
+    // The screen first, then the voxels for what it misses, then the baked light for what neither finds
     vec3 light;
     float travelled;
     vec3 surface;
     vec3 hitNormal = -direction;
-    bool inBox = GI_InBox(view, relative);
     float jitter = float(Graphite_Hash(uint(texel.x) * 9781u ^ uint(texel.y) * 6271u ^ uint(_Frame) * 26699u) & 0xFFFFu) / 65536.0;
     vec3 start = relative + normal * (GI_RAY_LIFT + GI_RAY_LIFT_FAR * length(relative));
     vec3 stop = start;
@@ -438,6 +437,9 @@ void main()
     }
     else
     {
+        light = Graphite_Fetch(_Baked, GI_ProbePixel(probe), 0).rgb;
+        travelled = GI_FAR;
+#if !defined(GI_NO_VOXELS)
         // Rays from past the box still find what it holds where they pass through it, picking up a little before where
         // the screen lost them since everything the ray passed in front of is clear
         vec3 origin = GI_VoxelPosition(view, relative) + normal * GI_VOXEL_LIFT;
@@ -447,22 +449,16 @@ void main()
         float reach = 0.0;
         if (hit.hit || hit.lost)
         {
-            light = hit.hit ? Graphite_VoxelHitLight(hit, resume, direction, true) : vec3(0.0);
+            light = Graphite_VoxelToView(hit.hit ? Graphite_VoxelHitLight(hit, resume, direction, true) : vec3(0.0), view.exposure.x);
             travelled = (hit.t + skip + GI_VOXEL_LIFT) * _BoxMin.w;
             hitNormal = hit.hit && hit.normal != vec3(0.0) ? hit.normal : hitNormal;
         }
-        else if (inBox)
+        else if (GI_InBox(view, relative))
         {
-            light = Graphite_VoxelSkyLeaving(origin, direction, reach);
-            travelled = (Graphite_VoxelBoxExit(origin, direction) + GI_VOXEL_LIFT) * _BoxMin.w;
+            light = Graphite_VoxelToView(Graphite_VoxelSkyLeaving(origin, direction, reach), view.exposure.x);
+            travelled = reach > 0.5 ? GI_FAR : (Graphite_VoxelBoxExit(origin, direction) + GI_VOXEL_LIFT) * _BoxMin.w;
         }
-        else
-        {
-            light = GI_SkyPastTheBox(start, stop, direction, reach);
-            travelled = length(stop - start);
-        }
-        travelled = reach > 0.5 ? GI_FAR : travelled;
-        light = Graphite_VoxelToView(light, view.exposure.x);
+#endif
     }
 
     // No ray brings back more than GI_MAX_LIGHT at the view's exposure, so the few that find a small bright light do
@@ -1371,9 +1367,8 @@ uniform GRAPHITE_SCREEN_TEXTURE _History;
 uniform GRAPHITE_SCREEN_TEXTURE _HistoryMeta;
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
 uniform GRAPHITE_SCREEN_TEXTURE _Normals;
-uniform float _HasVoxels;
+uniform float _HasHistory;
 
-#define GI_FADE 4.0                 // metres in from the box's faces over which the GI gives way to the baked light
 #define GI_UPSAMPLE_DISTANCE 0.05   // a difference in camera distance, relative, that halves a texel's weight
 #define GI_UPSAMPLE_NORMAL 8.0      // how sharply a texel facing away from the pixel loses weight
 
@@ -1419,23 +1414,16 @@ vec4 GI_Upsample()
     return weights > 1e-4 ? sum / weights : Graphite_Fetch(_History, best, 0);
 }
 
-// How far the GI is trusted at the pixel: wholly inside the box, falling to nothing at its faces, as past them rays
-// have only the screen and the sky to find
-float GI_Trust()
+// Whether the view shows a surface at the pixel, which the GI lights
+float GI_Surface()
 {
     ivec2 pixel = min(ivec2(vUV * _ScreenSize), ivec2(_ScreenSize) - 1);
-    float depth = Graphite_Fetch(_CameraDepthTexture, pixel, 0).r;
-    if (depth == 0.0)
-        return 0.0;
-    Graphite_ViewData view = Graphite_PostView();
-    vec3 v = GI_VoxelPosition(view, Graphite_RelativeFromDepth(view, GI_PixelUV(pixel), depth));
-    vec3 inside = min(v, _BoxSize / _BoxMin.w - v);
-    return clamp(min(min(inside.x, inside.y), inside.z) * _BoxMin.w / GI_FADE, 0.0, 1.0);
+    return Graphite_Fetch(_CameraDepthTexture, pixel, 0).r != 0.0 ? 1.0 : 0.0;
 }
 
 #if defined(GI_OUTPUT)
-void main() { outColor = _HasVoxels != 0.0 ? vec4(GI_Upsample().rgb, GI_Trust()) : vec4(0.0); }
+void main() { outColor = _HasHistory != 0.0 ? vec4(GI_Upsample().rgb, GI_Surface()) : vec4(0.0); }
 #else
-void main() { outColor = vec4(_HasVoxels != 0.0 ? mix(1.0, clamp(GI_Upsample().a, 0.0, 1.0), GI_Trust()) : 1.0); }
+void main() { outColor = vec4(_HasHistory != 0.0 ? mix(1.0, clamp(GI_Upsample().a, 0.0, 1.0), GI_Surface()) : 1.0); }
 #endif
 #endif

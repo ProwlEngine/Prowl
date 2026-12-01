@@ -66,20 +66,6 @@ public sealed class SceneReferenceResolver : IExternalReferenceResolver
         => new() { ExternalReferences = ForTree(root) };
 
     /// <summary>
-    /// As <see cref="ContextForTree"/>, for a copy that never leaves memory: runtime assets are linked for the
-    /// session too, so pasting or undoing shares a runtime material instead of making a second one.
-    /// </summary>
-    internal static DependencySerializationContext ContextForMemoryCopy(GameObject root)
-        => new() { ExternalReferences = ForTree(root), LinkRuntimeAssets = true };
-
-    /// <summary>Writes a tree for an in-memory copy, holding the runtime assets it links so they live as long as the copy.</summary>
-    public static MemoryCopy WriteMemoryCopy(GameObject root)
-    {
-        DependencySerializationContext context = ContextForMemoryCopy(root);
-        return new MemoryCopy(Serializer.Serialize(typeof(object), root, context), context.LinkedAssets);
-    }
-
-    /// <summary>
     /// Context for reading data back, binding every link to the live object it names.
     /// </summary>
     /// <param name="scene">The scene to resolve in, or null for the open one.</param>
@@ -104,21 +90,22 @@ public sealed class SceneReferenceResolver : IExternalReferenceResolver
     /// </summary>
     public static SceneReferenceResolver ForTrees(IEnumerable<GameObject> roots)
     {
-        var objects = new List<object>();
+        var resolver = new SceneReferenceResolver();
         foreach (GameObject root in roots)
             if (root.IsValid())
-                Collect(root);
-        return new SceneReferenceResolver([.. objects]);
+                AddTree(root, resolver._copied);
+        return resolver;
+    }
 
-        void Collect(GameObject go)
-        {
-            objects.Add(go);
-            objects.Add(go.Transform);
-            foreach (Component component in go.GetComponents<Component>())
-                objects.Add(component);
-            foreach (GameObject child in go.Children)
-                Collect(child);
-        }
+    /// <summary>Adds a GameObject, its Transform, its components and all of its children.</summary>
+    private static void AddTree(GameObject go, HashSet<object> into)
+    {
+        if (!into.Add(go)) return;
+        into.Add(go.Transform);
+        foreach (Component component in go.GetComponents<Component>())
+            into.Add(component);
+        foreach (GameObject child in go.Children)
+            AddTree(child, into);
     }
 
     private sealed class NoReferences : IExternalReferenceResolver
@@ -138,21 +125,11 @@ public sealed class SceneReferenceResolver : IExternalReferenceResolver
     {
         private readonly HashSet<object> _captured = [with(ReferenceEqualityComparer.Instance)];
 
+        // Children are written inside their parent, so every one of them is part of the content.
         public CaptureReferences(IEnumerable<GameObject> objects)
         {
             foreach (GameObject go in objects)
-                Collect(go);
-        }
-
-        // Children are written inside their parent, so every one of them is part of the content.
-        private void Collect(GameObject go)
-        {
-            if (!_captured.Add(go)) return;
-            _captured.Add(go.Transform);
-            foreach (Component component in go.GetComponents<Component>())
-                _captured.Add(component);
-            foreach (GameObject child in go.Children)
-                Collect(child);
+                AddTree(go, _captured);
         }
 
         public object? GetReferenceKey(object value)

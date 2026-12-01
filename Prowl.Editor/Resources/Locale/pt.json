@@ -559,6 +559,8 @@
   "pref.rendering": "Renderizacao",
   "pref.override_stops": "Substituir todas as paradas",
   "pref.shortcuts": "Atalhos",
+  "pref.shortcuts_changed": "{count} alterados",
+  "pref.shortcuts_none": "Nenhum atalho corresponde",
   "pref.reset_all": "Restaurar tudo",
   "pref.reset_section": "Restaurar secao",
   "pref.search_all": "Pesquisar em todas as preferencias...",

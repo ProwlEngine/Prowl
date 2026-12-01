@@ -55,7 +55,6 @@ public sealed class SpotLight : PunctualLight
 
     public override void DrawGizmosSelected()
     {
-        Debug.DrawArrow(Transform.Position, Transform.Forward, Color.Yellow);
         Debug.DrawWireConeAngle(Transform.Position, Transform.Forward, Maths.Clamp(SpotAngle, 1f, 179f) * 0.5f, Range, Color.Yellow);
     }
 }

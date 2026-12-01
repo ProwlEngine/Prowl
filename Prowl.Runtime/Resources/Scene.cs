@@ -13,7 +13,6 @@ using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Tasks;
-using Prowl.Runtime.UI;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Resources;
@@ -781,10 +780,6 @@ public class Scene : EngineObject, ISerializable
     /// <summary>The scene's dispatch point for per-frame component callbacks and physics events.</summary>
     internal SceneDispatcher Dispatcher => _dispatcher;
 
-    /// <summary>The enabled canvases in this scene, each added by its own OnEnable and removed by its OnDisable.</summary>
-    [SerializeIgnore, NotHeld]
-    internal readonly List<GameCanvas> Canvases = [];
-
     /// <summary>The enabled cameras in this world, so finding them each frame doesn't walk every object.</summary>
     [SerializeIgnore, NotHeld]
     internal readonly List<Camera> Cameras = [];
@@ -807,22 +802,16 @@ public class Scene : EngineObject, ISerializable
     /// <summary>The first enabled audio listener in this world, or null. Only Main's listeners are heard.</summary>
     public AudioListener? AudioListener => AudioListeners.Count > 0 ? AudioListeners[0] : null;
 
-    /// <summary>This world's UI input: its event system, its host viewport and pointer arbitration.</summary>
+    /// <summary>Where a host draws this world, which decides where its Paper surfaces read input from.</summary>
     public SceneInput Input { get; } = new();
-
-    [SerializeIgnore, NotHeld]
-    internal readonly LayoutUtility.Cache LayoutCache = new();
 
     private void ClearRegistries()
     {
-        Canvases.Clear();
         Cameras.Clear();
         _mainCamera = null;
         WindZoneList.Clear();
         VolumeList.Clear();
         AudioListeners.Clear();
-        Input.Clear();
-        LayoutCache.Sizes.Clear();
     }
 
     [SerializeIgnore, NotHeld]
@@ -2112,4 +2101,21 @@ public sealed class SceneSection
     }
 
     public override string ToString() => Name;
+}
+
+/// <summary>Where a host draws a world, so input comes from a region of a render target instead of the window.</summary>
+public sealed class SceneInput
+{
+    public struct HostViewport
+    {
+        public Float2 ReferenceSize;
+        public Float2 PointerPosition;
+        public bool ReceivesInput;
+    }
+
+    /// <summary>
+    /// Where the host draws this world, or null to read the OS window. Hosts like the editor game view write it every
+    /// frame. A host that stops being active sets <see cref="HostViewport.ReceivesInput"/> to false.
+    /// </summary>
+    public HostViewport? Viewport { get; set; }
 }

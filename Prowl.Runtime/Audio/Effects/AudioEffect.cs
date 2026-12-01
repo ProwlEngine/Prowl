@@ -4,7 +4,6 @@
 using System;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 
 namespace Prowl.Runtime.Audio.Effects;
 
@@ -103,7 +102,13 @@ public abstract class AudioEffect
     /// Runs the effect over one block unless it is bypassed, and reports whether it did. Chains call
     /// this rather than <see cref="OnProcess"/>, so bypassing is honoured the same way everywhere.
     /// </summary>
-    public bool Process(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <param name="framesIn">The interleaved samples produced by the previous stage.</param>
+    /// <param name="frameCountIn">How many frames of <paramref name="framesIn"/> are valid.</param>
+    /// <param name="framesOut">The interleaved buffer that receives this stage's output.</param>
+    /// <param name="frameCountOut">The number of frames written; set it only when the effect changes the count.</param>
+    /// <param name="channels">The number of interleaved channels.</param>
+    /// <returns><c>true</c> if the effect ran; <c>false</c> if it was bypassed.</returns>
+    public bool Process(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         if (_bypass)
             return false;
@@ -116,7 +121,12 @@ public abstract class AudioEffect
     /// Processes one block on the audio thread. Leaving <paramref name="framesOut"/> untouched passes
     /// the previous stage's output through unchanged.
     /// </summary>
-    protected abstract void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels);
+    /// <param name="framesIn">The interleaved samples produced by the previous stage.</param>
+    /// <param name="frameCountIn">How many frames of <paramref name="framesIn"/> are valid.</param>
+    /// <param name="framesOut">The interleaved buffer that receives this stage's output.</param>
+    /// <param name="frameCountOut">The number of frames written; set it only when the effect changes the count.</param>
+    /// <param name="channels">The number of interleaved channels.</param>
+    protected abstract void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels);
 
     /// <summary>Called when the effect is removed from its source, or the source is destroyed.</summary>
     public virtual void OnDestroy() { }

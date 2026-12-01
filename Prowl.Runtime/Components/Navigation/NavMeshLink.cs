@@ -73,12 +73,7 @@ public class NavMeshLink : Component
         }
     }
 
-    private void SetDefinition<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        ApplyChange(edited: true);
-    }
+    private void SetDefinition<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) ApplyChange(edited: true); }
 
     /// <summary>Which surfaces the link resolves against is part of its definition: narrowing the
     /// scope has to rebuild the surfaces it is coming off, which is why this applies like an edit.

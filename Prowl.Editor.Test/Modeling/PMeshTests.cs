@@ -98,7 +98,8 @@ public class PMeshTests : EditorTestHarness
 
         Guid guid = Assets.GetEntry("Crate.pmesh")!.Guid;
         PrefabAsset prefab = Load<PrefabAsset>(guid)!;
-        GameObject root = GameObject.InstantiateDetached(prefab);
+        GameObject? root = GameObject.InstantiateDetached(prefab);
+        Assert.NotNull(root);
 
         GameObject body = root.Transform.Find("Body")!.GameObject;
         GameObject lid = body.Transform.Find("Lid")!.GameObject;
@@ -118,7 +119,9 @@ public class PMeshTests : EditorTestHarness
         File.WriteAllBytes(path, document.Write());
         Assets.Refresh();
         Guid guid = Assets.GetEntry("Crate.pmesh")!.Guid;
-        GameObject before = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!).Transform.Find("Body")!.GameObject;
+        GameObject? beforeRoot = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!);
+        Assert.NotNull(beforeRoot);
+        GameObject before = beforeRoot.Transform.Find("Body")!.GameObject;
         Guid meshBefore = before.GetComponent<MeshRenderer>()!.Mesh!.AssetID;
         Guid objectBefore = before.SourceIdentifier;
 
@@ -126,7 +129,9 @@ public class PMeshTests : EditorTestHarness
         File.WriteAllBytes(path, document.Write());
         Assets.Reimport(guid);
 
-        GameObject after = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!).Transform.Find("Hull")!.GameObject;
+        GameObject? afterRoot = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!);
+        Assert.NotNull(afterRoot);
+        GameObject after = afterRoot.Transform.Find("Hull")!.GameObject;
         Assert.Equal(meshBefore, after.GetComponent<MeshRenderer>()!.Mesh!.AssetID);
         Assert.NotEqual(Guid.Empty, objectBefore);
         Assert.Equal(objectBefore, after.SourceIdentifier);
@@ -146,7 +151,9 @@ public class PMeshTests : EditorTestHarness
         MetaFile.Write(metaPath, meta);
         Assets.Reimport(guid);
 
-        GameObject body = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!).Transform.Find("Body")!.GameObject;
+        GameObject? root = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!);
+        Assert.NotNull(root);
+        GameObject body = root.Transform.Find("Body")!.GameObject;
 
         MeshCollider collider = body.GetComponent<MeshCollider>()!;
         Assert.True(collider.Convex);

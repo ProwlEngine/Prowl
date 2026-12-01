@@ -72,12 +72,7 @@ public class NavMeshObstacle : Component
     public float Radius { get => radius; set => SetGeometry(ref radius, value); }
     public float Height { get => height; set => SetGeometry(ref height, value); }
 
-    private void SetGeometry<T>(ref T field, T value)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        ReapplyCarve();
-    }
+    private void SetGeometry<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) ReapplyCarve(); }
 
     // LateUpdate reads these every frame, so there is nothing for a setter to apply.
     public bool Carve { get => carve; set => carve = value; }
@@ -275,7 +270,7 @@ public class NavMeshObstacle : Component
         }
 
         // A crowd the world no longer owns died with its navmesh; its agents went with it.
-        foreach (DtCrowd crowd in new List<DtCrowd>(_blockers.Keys))
+        foreach (DtCrowd crowd in _blockers.Keys)
             if (!live.Contains(crowd))
                 _blockers.Remove(crowd);
 
@@ -441,14 +436,8 @@ public class NavMeshObstacle : Component
     private void PruneDeadInstances()
     {
         if (_refs.Count == 0 || _world == null) return;
-        List<NavMeshInstance>? dead = null;
         foreach (NavMeshInstance instance in _refs.Keys)
-        {
             if (_world.GetInstance(instance.AgentTypeId) != instance)
-                (dead ??= []).Add(instance);
-        }
-        if (dead != null)
-            foreach (NavMeshInstance instance in dead)
                 _refs.Remove(instance);
     }
 

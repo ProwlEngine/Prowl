@@ -10,16 +10,13 @@ namespace Prowl.Runtime;
 /// <summary>
 /// Base class for composite joints that are made up of multiple constraints.
 /// </summary>
-public abstract class PhysicsJoint : PhysicsConstraint
+public abstract class PhysicsJoint<T> : PhysicsConstraint where T : Joint
 {
-    protected Joint joint;
+    protected T joint;
 
-    protected override Constraint GetConstraint()
-    {
-        // A joint is several constraints, so no single one represents it. GetConstraints below is what
-        // Active and enabledOnStart actually use.
-        return null;
-    }
+    // A joint is several constraints, so no single one represents it. GetConstraints below is what
+    // Active and enabledOnStart actually use.
+    protected override Constraint GetConstraint() => null;
 
     /// <summary>The constraints the underlying Jitter joint is composed of.</summary>
     protected override IEnumerable<Constraint> GetConstraints()
@@ -33,14 +30,11 @@ public abstract class PhysicsJoint : PhysicsConstraint
     /// <summary>
     /// Gets the underlying Jitter2 joint.
     /// </summary>
-    public Joint GetJoint() => joint;
+    public T GetJoint() => joint;
 
     protected override void DestroyConstraint()
     {
-        if (joint != null)
-        {
-            joint.Remove();
-            joint = null;
-        }
+        joint?.Remove();
+        joint = null;
     }
 }

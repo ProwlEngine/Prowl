@@ -18,7 +18,9 @@ namespace Prowl.Runtime.Audio;
 /// </remarks>
 public sealed class AudioMixerSnapshotValue
 {
+    /// <summary>Identifies the parameter, by the identity of the bus or effect that owns it.</summary>
     public string Path = string.Empty;
+    /// <summary>The value the parameter had when the snapshot was recorded.</summary>
     public float Value;
 }
 
@@ -39,6 +41,7 @@ public sealed class AudioMixerSnapshot
     [SerializeField]
     private List<AudioMixerSnapshotValue> _values = [];
 
+    /// <summary>The snapshot's display name. Blank names are replaced with the default.</summary>
     public string Name
     {
         get => _name;
@@ -60,13 +63,7 @@ public sealed class AudioMixerSnapshot
     }
 
     /// <summary>The value recorded for <paramref name="path"/>, or null when this snapshot has none.</summary>
-    public float? Find(string path)
-    {
-        foreach (AudioMixerSnapshotValue value in _values)
-            if (value.Path == path) return value.Value;
-
-        return null;
-    }
+    public float? Find(string path) => _values.Find(v => v.Path == path)?.Value;
 }
 
 /// <summary>

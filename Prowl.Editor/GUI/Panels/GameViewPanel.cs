@@ -20,7 +20,6 @@ using Prowl.Vector.Spatial;
 
 using Color = System.Drawing.Color;
 // Aliased to avoid clashing with Prowl.PaperUI types used elsewhere in this file.
-using RuntimeEventSystem = Prowl.Runtime.UI.EventSystem;
 
 namespace Prowl.Editor.GUI.Panels;
 
@@ -393,7 +392,7 @@ public class GameViewPanel : DockPanel
                 GameViewInputHandler.Viewport = new GameViewInputHandler.GameViewport(origin, size, new Int2(rtW, rtH));
 
                 foreach (Scene world in hosted)
-                    world.Input.Viewport = new RuntimeEventSystem.HostViewport
+                    world.Input.Viewport = new SceneInput.HostViewport
                     {
                         ReferenceSize = new Float2(rtW, rtH),
                         PointerPosition = pointerInRT,

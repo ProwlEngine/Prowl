@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// Useful for creating ball-and-socket joints with angular limits (ragdoll joints).
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Cone Limit")]
-public class ConeLimitConstraint : PhysicsConstraint
+public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
 {
     [SerializeField] private Float3 axis = Float3.UnitY;
     [SerializeField] private bool hasConnectedAxis;
@@ -24,8 +24,6 @@ public class ConeLimitConstraint : PhysicsConstraint
     [SerializeField] private float maxAngle = 45.0f;
     [SerializeField] private float softness = 0.001f;
     [SerializeField] private float biasFactor = 0.2f;
-
-    private ConeLimit constraint;
 
     /// <summary>
     /// The cone axis in local space of this rigidbody.
@@ -111,14 +109,7 @@ public class ConeLimitConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the current angle between the axes in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
@@ -128,8 +119,6 @@ public class ConeLimitConstraint : PhysicsConstraint
     // Jitter only takes a range within 0 to 180 degrees, so a stray inspector value is clamped into it.
     private float ClampedMinAngle => Maths.Clamp(minAngle, 0.0f, 180.0f);
     private float ClampedMaxAngle => Maths.Clamp(maxAngle, ClampedMinAngle, 180.0f);
-
-    protected override Constraint GetConstraint() => constraint;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
@@ -147,12 +136,6 @@ public class ConeLimitConstraint : PhysicsConstraint
 
     private Float3 WorldCentre() => hasConnectedAxis ? WorldConnectedAxis(connectedAxis) : WorldAxis(axis);
 
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
-
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 
     // A swing limit: the axis the tilt is measured from, and the cone it may lean out to. Both ends of
@@ -163,9 +146,6 @@ public class ConeLimitConstraint : PhysicsConstraint
         float length = scale * 1.3f;
         Float3 apex = WorldPivot;
         Float3 dir = WorldCentre();
-
-        DrawJointMarker(apex);
-        Debug.DrawAxisLine(apex, dir, scale * 1.5f, AxisColor);
 
         float min = ClampedMinAngle;
         float max = ClampedMaxAngle;

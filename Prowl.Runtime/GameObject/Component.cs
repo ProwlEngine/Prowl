@@ -40,7 +40,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
 
     [SerializeField, HideInInspector]
     protected internal bool _enabled = true;
-    [SerializeField, HideInInspector]
+    [SerializeIgnore]
     protected internal bool _enabledInHierarchy = true;
 
     private GameObject _go;
@@ -158,6 +158,9 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// Gets the Transform component of the GameObject this Component is attached to.
     /// </summary>
     public Transform Transform => _go.Transform;
+
+    /// <summary>The physics world of this component's scene, or null when it is in no live scene.</summary>
+    internal PhysicsWorld ScenePhysics => _go.IsValid() && _go.Scene.IsValid() ? _go.Scene.Physics : null;
 
     /// <summary>
     /// Gets whether the Start method has been called.
@@ -474,6 +477,14 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
 
     private protected override Scene? OwningScene => ReferenceEquals(_go, null) ? null : _go.Scene;
 
+    // Writes the value and returns true when it differs from the field
+    private protected static bool SetIfChanged<T>(ref T field, T value)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        return true;
+    }
+
     /// <summary>Gated Start only runs in play mode or with [ExecuteAlways].</summary>
     internal void InternalStart()
     {
@@ -483,33 +494,6 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         HasStarted = true;
         try { Start(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Start() threw", ex); }
-    }
-
-    /// <summary>Gated Update only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { Update(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Update() threw", ex); }
-    }
-
-    /// <summary>Gated LateUpdate only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalLateUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { LateUpdate(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] LateUpdate() threw", ex); }
-    }
-
-    /// <summary>Gated FixedUpdate only runs in play mode or with [ExecuteAlways].</summary>
-    internal void InternalFixedUpdate()
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { FixedUpdate(); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] FixedUpdate() threw", ex); }
     }
 
     /// <summary>Gated OnEnable only runs in play mode or with [ExecuteAlways].</summary>
@@ -557,78 +541,13 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnDisable() threw", ex); }
     }
 
-    // ---- Physics callbacks: gameplay-gated + exception-guarded, dispatched by SceneDispatcher ----
-
-    internal void InternalOnCollisionBegin(in Collision collision)
+    /// <summary>Gated updates and physics callbacks only run in play mode or with [ExecuteAlways].</summary>
+    internal void InternalOnEvent<TEvent>(in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
         using Scene.SceneScope active = EnterOwnWorld();
         if (!RunsGameplay) return;
-        try { OnCollisionBegin(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionBegin() threw", ex); }
-    }
-
-    internal void InternalOnCollisionStay(in Collision collision)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCollisionStay(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionStay() threw", ex); }
-    }
-
-    internal void InternalOnCollisionEnd(in Collision collision)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCollisionEnd(collision); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCollisionEnd() threw", ex); }
-    }
-
-    internal void InternalOnTriggerEnter(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerEnter(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerEnter() threw", ex); }
-    }
-
-    internal void InternalOnTriggerStay(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerStay(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerStay() threw", ex); }
-    }
-
-    internal void InternalOnTriggerExit(Rigidbody3D other)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnTriggerExit(other); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnTriggerExit() threw", ex); }
-    }
-
-    internal void InternalOnCharacterEnter(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterEnter(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterEnter() threw", ex); }
-    }
-
-    internal void InternalOnCharacterStay(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterStay(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterStay() threw", ex); }
-    }
-
-    internal void InternalOnCharacterExit(CharacterController character)
-    {
-        using Scene.SceneScope active = EnterOwnWorld();
-        if (!RunsGameplay) return;
-        try { OnCharacterExit(character); }
-        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnCharacterExit() threw", ex); }
+        try { evt.Invoke(this); }
+        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] {TEvent.Name}() threw", ex); }
     }
 
     // Implemented explicitly so the identity rules below always run. They used to live in the virtual
@@ -645,6 +564,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         _loadedIdentifier = _identifier;
         if (!GameObject.PreservingIdentifiers)
             _identifier = Guid.NewGuid();
+        if (_go.IsNotValid())
+            _enabledInHierarchy = _enabled;
 
         OnAfterDeserialize();
     }
@@ -687,4 +608,18 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     }
 
     #endregion
+}
+
+/// <summary>
+/// Flags that control object destruction, saving, and visibility in the editor.
+/// </summary>
+[Flags]
+public enum HideFlags
+{
+    None = 0,
+    Hide = 1 << 0,
+    NotEditable = 1 << 1,
+    DontSave = 1 << 2,
+    HideAndDontSave = 1 << 3,
+    NoGizmos = 1 << 4
 }

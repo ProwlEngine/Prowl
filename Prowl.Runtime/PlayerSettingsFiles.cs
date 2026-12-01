@@ -26,10 +26,11 @@ public static class PlayerSettingsFiles
     public const string XR = "XRSettings";
     public const string Quality = "QualitySettings";
     public const string Graphics = "GraphicsSettings";
+    public const string UI = "UISettings";
 
     /// <summary>
     /// Every file the player looks for. What the build validates against. General settings are absent
     /// on purpose: product name, company and version reach the player through its manifest.
     /// </summary>
-    public static IReadOnlyList<string> All => [Physics, Audio, Time, Assets, TagsAndLayers, Navigation, XR, Quality, Graphics];
+    public static IReadOnlyList<string> All => [Physics, Audio, Time, Assets, TagsAndLayers, Navigation, XR, Quality, Graphics, UI];
 }

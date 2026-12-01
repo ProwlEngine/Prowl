@@ -16,14 +16,12 @@ namespace Prowl.Runtime;
 /// Useful for creating powered hinges, rotating platforms, and wheels.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Angular Motor")]
-public class AngularMotorConstraint : PhysicsConstraint
+public class AngularMotorConstraint : PhysicsConstraint<AngularMotor>
 {
     [SerializeField] private Float3 axis1 = Float3.UnitY;
     [SerializeField] private Float3 axis2 = Float3.UnitY;
     [SerializeField] private float targetVelocity = 0.0f;
     [SerializeField] private float maximumForce = 0.0f;
-
-    private AngularMotor constraint;
 
     /// <summary>
     /// The motor axis in local space of the first rigidbody.
@@ -90,37 +88,17 @@ public class AngularMotorConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the local axis on the first body.
     /// </summary>
-    public Float3 LocalAxis1
-    {
-        get
-        {
-            if (!IsLive(constraint)) return axis1;
-            JVector jaxis = constraint.LocalAxis1;
-            return jaxis.ToProwl();
-        }
-    }
+    public Float3 LocalAxis1 => IsLive(constraint) ? constraint.LocalAxis1.ToProwl() : axis1;
 
     /// <summary>
     /// Gets the local axis on the second body.
     /// </summary>
-    public Float3 LocalAxis2
-    {
-        get
-        {
-            if (!IsLive(constraint)) return axis2;
-            JVector jaxis = constraint.LocalAxis2;
-            return jaxis.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 LocalAxis2 => IsLive(constraint) ? constraint.LocalAxis2.ToProwl() : axis2;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
         constraint = world.CreateConstraint<AngularMotor>(body1, body2);
         constraint.Initialize(worldAxis1, worldAxis2);
@@ -130,12 +108,6 @@ public class AngularMotorConstraint : PhysicsConstraint
         constraint.MaximumTorque = maximumForce;
     }
 
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 
@@ -155,11 +127,4 @@ public class AngularMotorConstraint : PhysicsConstraint
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
         Debug.DrawSpinArrow(pivot, a, zero, scale * 0.8f, DriveSweep(targetVelocity), DriveColor(maximumForce));
     }
-
-    // Enough sweep to read as a direction even at rest, growing with speed but capped so a fast motor
-    // does not wrap into an unreadable spiral.
-    private static float DriveSweep(float velocity)
-        => (velocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(velocity) * 0.3f, Maths.PI * 1.4f);
-
-    private static Color DriveColor(float force) => force > 0.0f ? MotorColor : InactiveColor;
 }

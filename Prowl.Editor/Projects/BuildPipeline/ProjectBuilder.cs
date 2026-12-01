@@ -341,7 +341,7 @@ public static class ProjectBuilder
                 return;
             }
 
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); }
+            try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true })?.Dispose(); }
             catch (Exception ex) { Runtime.Debug.LogError($"[Build] Failed to launch: {ex.Message}"); }
         }
         else if (result.Cancelled)

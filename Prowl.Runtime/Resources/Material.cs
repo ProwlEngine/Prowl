@@ -463,7 +463,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         Shader? shader = Shader;
         if (shader.IsValid() && shader.GpuIfLoaded is { } gpu) return gpu;
-        if (shader.IsValid() && shader.State == AssetState.Unloaded) _ = shader.LoadAsync();
+        if (shader.IsValid()) shader.RequestLoad();
         Shader invalid = Shader.GetDefault(DefaultShader.Invalid);
         return invalid.IsValid() ? invalid.GpuShader : null;
     }
@@ -572,8 +572,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
             if (texture.IsNotValid()) texture = _properties.GetTexture3D(bound.Key);
             if (texture.IsNotValid()) texture = _properties.GetTextureCube(bound.Key);
             if (texture.IsNotValid()) continue;
-            if (texture.State == AssetState.Unloaded && bound.Value.Texture == null)
-                _ = texture.LoadAsync();
+            if (bound.Value.Texture == null) texture.RequestLoad();
             GTexture? gpu = texture.GpuIfLoaded;
             if (gpu != bound.Value.Texture || (gpu != null && !texture.SamplerUnchecked.Equals(bound.Value.Sampler)))
                 s_stale.Add((bound.Key, texture));

@@ -380,7 +380,7 @@ public class HierarchyPanel : DockPanel
                             paper.Box("hier_name")
                                 .Height(EditorTheme.RowHeight).PaddingLeft(4)
                                 .Text(go.Name, font)
-                                .TextColor(GetPrefabTextColor(go))
+                                .TextColor(GetNameColor(go, isSel))
                                 .FontSize(EditorTheme.FontSizeSmall)
                                 .Alignment(TextAlignment.MiddleLeft);
                         }
@@ -1088,11 +1088,6 @@ public class HierarchyPanel : DockPanel
                 StartRenameGO(clickedItem, selectedGOs);
             }, icon: EditorIcons.PenToSquare);
 
-            builder.Item($"{Loc.Get("hierarchy.delete")} ({selectedGOs.Count})", () =>
-            {
-                DeleteGameObjects([.. ExcludeNestedSelections(selectedGOs)]);
-            }, icon: EditorIcons.Trash);
-
             builder.Separator();
 
             bool anyEnabled = selectedGOs.Any(g => g.Enabled);
@@ -1114,7 +1109,6 @@ public class HierarchyPanel : DockPanel
             {
                 StartRenameGO(clickedItem, [clickedItem]);
             }, icon: EditorIcons.PenToSquare);
-            builder.Item(Loc.Get("hierarchy.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash);
             builder.Separator();
             builder.Item(clickedItem.Enabled ? Loc.Get("hierarchy.disable") : Loc.Get("hierarchy.enable"), () =>
             {
@@ -1459,10 +1453,11 @@ public class HierarchyPanel : DockPanel
     //  Helpers
     // ================================================================
 
-    private static Color GetPrefabTextColor(GameObject go)
+    private static Color GetNameColor(GameObject go, bool selected)
     {
+        Color plain = go.EnabledInHierarchy ? EditorTheme.Ink500 : EditorTheme.Ink300;
         if (!go.IsPrefabInstance)
-            return go.EnabledInHierarchy ? EditorTheme.Ink500 : EditorTheme.Ink300;
+            return plain;
 
         // Check if the prefab asset still exists
         AssetEntry? entry = EditorAssetBackend.Instance?.GetEntry(go.PrefabAssetId);
@@ -1472,7 +1467,9 @@ public class HierarchyPanel : DockPanel
             return go.EnabledInHierarchy ? EditorTheme.Red400 : EditorTheme.Red300;
         }
 
-        // Valid prefab purple text
+        // The prefab tint is the selection fill's own hue, so a selected row uses the plain text colour.
+        if (selected) return plain;
+
         return go.EnabledInHierarchy ? EditorTheme.Purple400 : EditorTheme.Purple300;
     }
 

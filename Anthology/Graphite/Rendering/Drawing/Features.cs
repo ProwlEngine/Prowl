@@ -1152,6 +1152,9 @@ public sealed class FeatureContext
     /// <summary>The scene the feature reads, null when it reads none.</summary>
     public RenderTexture? SceneRead => Scene;
 
+    /// <summary>The framebuffer of the colour the feature draws onto or writes, null when it declared none.</summary>
+    public Framebuffer? OutputFramebuffer => _pass.Output is { } output ? Graph.Get(output).Framebuffer : null;
+
     /// <summary>
     /// Copies a colour written since the scene was last drawn into the scene, for a feature that draws onto the
     /// scene's targets through <see cref="FeatureBuilder.WriteSceneTargets"/>.

@@ -35,8 +35,19 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     #region ITerrainHeightProvider samples directly from TerrainData
 
-    public int Width => _terrain.IsValid() && _terrain.Data.IsValid() ? _terrain.Data.HeightmapResolution : 0;
-    public int Height => _terrain.IsValid() && _terrain.Data.IsValid() ? _terrain.Data.HeightmapResolution : 0;
+    public int Width => Resolution;
+    public int Height => Resolution;
+
+    private TerrainData? Data => _terrain.IsValid() ? _terrain.Data : null;
+
+    private int Resolution
+    {
+        get
+        {
+            TerrainData? data = Data;
+            return data.IsValid() ? data.HeightmapResolution : 0;
+        }
+    }
 
     /// <summary>
     /// The grid placement, refreshed from the transform once per frame rather than read per query. The
@@ -65,7 +76,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         _localToWorld = Float4x4.CreateTranslation(position);
         _worldToLocal = Float4x4.CreateTranslation(-position);
 
-        TerrainData? data = _terrain.IsValid() ? _terrain.Data : null;
+        TerrainData? data = Data;
         if (data.IsNotValid() || data.HeightmapResolution < 2)
         {
             _cellSize = 0.0f;
@@ -75,34 +86,18 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
         _cellSize = data.Size / (data.HeightmapResolution - 1);
 
-        // Local bounds spanning the full possible height range (sculpting can never leave them), then
-        // every corner through the matrix, so a rotated terrain still gets bounds that enclose it.
-        var localMin = new Float3(0, -data.Height * 0.1f, 0);
-        var localMax = new Float3(data.Size, data.Height, data.Size);
-
-        Float3 worldMin = new(float.MaxValue), worldMax = new(float.MinValue);
-        for (int i = 0; i < 8; i++)
-        {
-            var corner = new Float3(
-                (i & 1) == 0 ? localMin.X : localMax.X,
-                (i & 2) == 0 ? localMin.Y : localMax.Y,
-                (i & 4) == 0 ? localMin.Z : localMax.Z);
-
-            Float3 world = Float4x4.TransformPoint(corner, _localToWorld);
-            worldMin = Maths.Min(worldMin, world);
-            worldMax = Maths.Max(worldMax, world);
-        }
-
+        // Local bounds spanning the full possible height range (sculpting can never leave them), moved to
+        // where the terrain sits.
         _worldBounds = new JBoundingBox(
-            worldMin.ToJitter(),
-            worldMax.ToJitter());
+            (new Float3(0, -data.Height * 0.1f, 0) + position).ToJitter(),
+            (new Float3(data.Size, data.Height, data.Size) + position).ToJitter());
     }
 
     /// <summary>Height in terrain-local units. Placement and scale come from <see cref="LocalToWorld"/>.</summary>
     public bool TryGetHeight(int x, int z, out float height)
     {
         height = 0;
-        TerrainData? data = _terrain.IsValid() ? _terrain.Data : null;
+        TerrainData? data = Data;
         if (data.IsNotValid()) return false;
 
         int res = data.HeightmapResolution;
@@ -114,13 +109,13 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     public bool IsValidCell(int x, int z)
     {
-        int res = _terrain.IsValid() && _terrain.Data.IsValid() ? _terrain.Data.HeightmapResolution : 0;
+        int res = Resolution;
         return x >= 0 && x < res - 1 && z >= 0 && z < res - 1;
     }
 
     public bool IsCellHole(int x, int z)
     {
-        TerrainData? data = _terrain.IsValid() ? _terrain.Data : null;
+        TerrainData? data = Data;
         return data.IsValid() && data.IsCellHole(x, z);
     }
 
@@ -159,8 +154,8 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     private void RegisterWithPhysics()
     {
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (_isRegistered || scene.IsNotValid() || scene.Physics == null || _terrain.IsNotValid())
+        PhysicsWorld physics = ScenePhysics;
+        if (_isRegistered || physics == null || _terrain.IsNotValid())
             return;
 
         // Collider registration happens once: block-load the terrain data (prioritized) so a
@@ -169,15 +164,13 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         TerrainData? terrainData = _terrain.Data;
         if (terrainData.IsNotValid()) return;
 
-        PhysicsWorld physics = GameObject.Scene.Physics;
-
         RefreshPlacement();
 
         _heightmapProxy = new TerrainHeightmapProxy(this);
         _collisionFilter = new TerrainCollisionFilter(physics.World, _heightmapProxy, this);
 
         physics.RegisterTerrain(_heightmapProxy, _collisionFilter, this);
-        _lastTransformVersion = ComputeWorldTransformVersion();
+        _lastTransformVersion = Collider.ComputeTransformVersion(Transform, null);
         _registeredData = terrainData;
         _registeredResolution = terrainData.HeightmapResolution;
         _registeredSize = terrainData.Size;
@@ -194,7 +187,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
             return;
         }
 
-        TerrainData? data = _terrain.IsValid() ? _terrain.Data : null;
+        TerrainData? data = Data;
         if (data != _registeredData || data.IsNotValid() || data.HeightmapResolution != _registeredResolution)
         {
             UnregisterFromPhysics();
@@ -205,7 +198,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         // Re-read the placement and re-fit the broad-phase bounds when the terrain (or an ancestor)
         // moves or the data is resized. Doing it here, on the main thread, is what lets the filter
         // sample it from workers.
-        uint version = ComputeWorldTransformVersion();
+        uint version = Collider.ComputeTransformVersion(Transform, null);
         if (version == _lastTransformVersion && data.Size == _registeredSize && data.Height == _registeredHeight) return;
 
         _lastTransformVersion = version;
@@ -213,25 +206,15 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         _registeredHeight = data.Height;
         RefreshPlacement();
 
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (scene.IsValid()) scene.Physics?.RefreshTerrain(_heightmapProxy);
-    }
-
-    private uint ComputeWorldTransformVersion()
-    {
-        uint v = 17;
-        for (Transform t = Transform; t != null; t = t.Parent)
-            v = v * 31 + t.Version;
-        return v;
+        ScenePhysics?.RefreshTerrain(_heightmapProxy);
     }
 
     private void UnregisterFromPhysics()
     {
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (!_isRegistered || scene.IsNotValid() || scene.Physics == null)
+        PhysicsWorld physics = ScenePhysics;
+        if (!_isRegistered || physics == null)
             return;
 
-        PhysicsWorld physics = GameObject.Scene.Physics;
         physics.UnregisterTerrain(_heightmapProxy, _collisionFilter);
 
         _heightmapProxy = null;
@@ -245,7 +228,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
     /// </summary>
     public float GetWorldHeight(float worldX, float worldZ)
     {
-        TerrainData? data = _terrain.IsValid() ? _terrain.Data : null;
+        TerrainData? data = Data;
         if (data.IsNotValid()) return 0;
 
         Float3 position = Transform.Position;

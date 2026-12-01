@@ -21,8 +21,8 @@ public sealed class AudioClip : Asset, ISerializable
     private string filePath;
     private string clipName;
     private IntPtr handle;
-    private UInt64 dataSize;
-    private UInt64 hashCode;
+    private ulong dataSize;
+    private ulong hashCode;
     private bool streamFromDisk;
     private bool unique;
 
@@ -31,7 +31,7 @@ public sealed class AudioClip : Asset, ISerializable
     private bool infoLoaded;
     private int channels;
     private int sampleRate;
-    private UInt64 frameCount;
+    private ulong frameCount;
 
     /// <summary>
     /// If the constructor with 'string filePath' overloaded is used this will contain the file path, or string.Empty otherwise.
@@ -74,7 +74,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// Gets the hash code used to identify the data of this AudioClip. Only applicable if the 'byte[] data' overload is used.
     /// </summary>
     /// <value></value>
-    public UInt64 Hash
+    public ulong Hash
     {
         get { EnsureLoaded(); return hashCode; }
     }
@@ -83,7 +83,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// If the constructor with 'byte[] data' overload is used this will contain the size of the data in number of bytes.
     /// </summary>
     /// <value></value>
-    public UInt64 DataSize
+    public ulong DataSize
     {
         get
         {
@@ -127,21 +127,25 @@ public sealed class AudioClip : Asset, ISerializable
     /// <summary>
     /// Creates a new AudioClip instance which gets its data from memory. The data must be in an encoded format.
     /// </summary>
-    /// <param name="data">Must be encoded audio data (either WAV/MP3/FLAC/OGG)</param>
+    /// <param name="data">Must be encoded audio data (either WAV/MP3/FLAC/OGG). It is copied, so the caller keeps ownership of it.</param>
     /// <param name="isUnique">
     /// Give this clip a buffer of its own instead of sharing one with every other clip holding the
     /// same bytes. Sharing is the default because it is what stops ten prefabs referencing one sound
     /// from holding ten copies of it, and nothing writes to the buffer once it is loaded.
     /// </param>
-    public AudioClip(byte[] data, bool isUnique = false)
+    /// <exception cref="ArgumentException"><paramref name="data"/> is empty.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough native memory to hold a copy of <paramref name="data"/>.</exception>
+    public AudioClip(ReadOnlySpan<byte> data, bool isUnique = false)
     {
-        if(data == null)
-            throw new System.ArgumentException("Can't create AudioClip because the data is null");
+        // Refused here rather than made into a clip that reports nothing and plays nothing, which
+        // is silence with no failure anywhere near what caused it.
+        if (data.IsEmpty)
+            throw new ArgumentException("An audio clip needs at least one byte of encoded audio data.", nameof(data));
 
         this.filePath = string.Empty;
         this.clipName = string.Empty;
         this.streamFromDisk = false;
-        this.dataSize = (UInt64)data.Length;
+        this.dataSize = (ulong)data.Length;
 
         AcquireHandle(data, isUnique);
     }
@@ -151,30 +155,26 @@ public sealed class AudioClip : Asset, ISerializable
     /// letting go of whatever it held before. The byte array is the authority on the size, so a stored
     /// length that disagrees with the stored bytes can't make playback read past the allocation.
     /// </summary>
+    /// <param name="data">The audio data. Must not be empty.</param>
+    /// <param name="isUnique">Whether or not the audio data can be shared with other assets.</param>
     /// <remarks>
     /// A shared buffer is keyed on a hash of the bytes, so two clips holding the same audio hold one
     /// allocation. A unique one is keyed on a counter from a space content hashes cannot reach, which
     /// is what makes it actually unique: keyed on the identity hash of the array, as it was, two
     /// clips could be handed the same key and share a buffer neither of them expected to share.
     /// </remarks>
-    private void AcquireHandle(byte[] data, bool isUnique)
+    private void AcquireHandle(ReadOnlySpan<byte> data, bool isUnique)
     {
         ReleaseHandle();
 
         unique = isUnique;
 
         if (isUnique)
-            handle = AudioContext.AcquireUniqueClipHandle(data, data.Length, out hashCode);
+            handle = AudioContext.AcquireUniqueClipHandle(data, out hashCode);
         else
-            handle = AudioContext.AcquireClipHandle(hashCode = ContentHash(data), data, data.Length);
+            handle = AudioContext.AcquireClipHandle(hashCode = ContentHash(data), data);
 
-        if (handle == IntPtr.Zero)
-        {
-            hashCode = 0;
-            return;
-        }
-
-        dataSize = (UInt64)data.Length;
+        dataSize = (ulong)data.Length;
     }
 
     private void ReleaseHandle()
@@ -210,7 +210,7 @@ public sealed class AudioClip : Asset, ISerializable
     }
 
     /// <summary>Length in sample frames. One frame holds one sample for each channel.</summary>
-    public UInt64 SampleCount
+    public ulong SampleCount
     {
         get { EnsureLoaded(); EnsureInfo(); return frameCount; }
     }
@@ -238,7 +238,7 @@ public sealed class AudioClip : Asset, ISerializable
     {
         EnsureLoaded();
 
-        IntPtr decoded = Decode(out UInt64 sampleCount, out uint decodedChannels, out uint decodedRate);
+        IntPtr decoded = Decode(out ulong sampleCount, out uint decodedChannels, out uint decodedRate);
 
         if (decoded == IntPtr.Zero)
             return [];
@@ -268,17 +268,16 @@ public sealed class AudioClip : Asset, ISerializable
     /// Builds a playable clip from raw interleaved samples, for procedurally generated audio.
     /// </summary>
     /// <param name="name">Name for the clip.</param>
-    /// <param name="samples">Interleaved 32 bit float samples, one frame at a time across the channels.</param>
+    /// <param name="samples">Interleaved 32 bit float samples, one frame at a time across the channels. They are copied into the clip.</param>
     /// <param name="channels">How many channels the samples are interleaved across.</param>
     /// <param name="sampleRate">Sample rate of the samples in hertz.</param>
+    /// <returns>The new clip.</returns>
     /// <remarks>
     /// The samples are wrapped in a WAVE container, because playback decodes an encoded stream and
     /// bare PCM is not one. That keeps a procedural clip identical to an imported one everywhere else.
     /// </remarks>
-    public static AudioClip Create(string name, float[] samples, int channels, int sampleRate)
+    public static AudioClip Create(string name, ReadOnlySpan<float> samples, int channels, int sampleRate)
     {
-        ArgumentNullException.ThrowIfNull(samples);
-
         if (channels <= 0) throw new ArgumentOutOfRangeException(nameof(channels), "A clip needs at least one channel.");
         if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate), "A clip needs a positive sample rate.");
 
@@ -365,10 +364,10 @@ public sealed class AudioClip : Asset, ISerializable
     }
 
     /// <summary>Decodes to interleaved floats. The caller frees the result with ma_ex_free.</summary>
-    private IntPtr Decode(out UInt64 sampleCount, out uint decodedChannels, out uint decodedRate)
+    private IntPtr Decode(out ulong sampleCount, out uint decodedChannels, out uint decodedRate)
         => Decode(0, 0, out sampleCount, out decodedChannels, out decodedRate);
 
-    private IntPtr Decode(uint desiredChannels, uint desiredRate, out UInt64 sampleCount, out uint decodedChannels, out uint decodedRate)
+    private IntPtr Decode(uint desiredChannels, uint desiredRate, out ulong sampleCount, out uint decodedChannels, out uint decodedRate)
     {
         // 0 for either desired value means "whatever the source already is".
         if (handle != IntPtr.Zero && dataSize > 0)
@@ -410,7 +409,7 @@ public sealed class AudioClip : Asset, ISerializable
     {
         EnsureLoaded();
 
-        IntPtr decoded = Decode(targetChannels, targetSampleRate, out UInt64 sampleCount, out uint decodedChannels, out uint decodedRate);
+        IntPtr decoded = Decode(targetChannels, targetSampleRate, out ulong sampleCount, out uint decodedChannels, out uint decodedRate);
 
         if (decoded == IntPtr.Zero || decodedChannels == 0 || sampleCount == 0)
             return [];
@@ -459,7 +458,7 @@ public sealed class AudioClip : Asset, ISerializable
 
         // Nothing else describes itself without being decoded, so this is the fallback for a
         // compressed clip that arrived without its format recorded alongside it.
-        IntPtr decoded = Decode(out UInt64 sampleCount, out uint decodedChannels, out uint decodedRate);
+        IntPtr decoded = Decode(out ulong sampleCount, out uint decodedChannels, out uint decodedRate);
 
         if (decoded == IntPtr.Zero)
             return;
@@ -522,13 +521,18 @@ public sealed class AudioClip : Asset, ISerializable
             }
 
             // Chunks are padded to an even length, and the padding is not counted in the size.
-            at = body + (int)size + ((int)size & 1);
+            long next = (long)body + size + (size & 1);
+
+            if (next + 8 > available)
+                break;
+
+            at = (int)next;
         }
 
         return false;
     }
 
-    private void CaptureInfo(UInt64 sampleCount, uint decodedChannels, uint decodedRate)
+    private void CaptureInfo(ulong sampleCount, uint decodedChannels, uint decodedRate)
     {
         infoLoaded = true;
         channels = (int)decodedChannels;
@@ -538,13 +542,16 @@ public sealed class AudioClip : Asset, ISerializable
 
     #endregion
 
+    /// <inheritdoc/>
     protected override void OnUnload()
     {
         ReleaseHandle();
     }
 
+    /// <inheritdoc/>
     protected internal override long EstimateBytes() => (long)DataSize;
 
+    /// <summary>Releases the clip's native buffer if it was not disposed.</summary>
     ~AudioClip()
     {
         if (!Registered) Dispose();
@@ -561,15 +568,19 @@ public sealed class AudioClip : Asset, ISerializable
     /// byte at a time loop could.
     ///
     /// The top bit is dropped because <see cref="AudioContext"/> keys clips that asked not to share
-    /// above it.
+    /// above it. Zero is moved to one, because a key of zero is what a clip or a voice holds when it
+    /// has no buffer, and retaining or releasing it does nothing. That costs one extra collision, as
+    /// unlikely as any other.
     /// </remarks>
-    private static UInt64 ContentHash(byte[] data)
+    private static ulong ContentHash(ReadOnlySpan<byte> data)
     {
         Span<byte> digest = stackalloc byte[32];
         SHA256.HashData(data, digest);
-        return BinaryPrimitives.ReadUInt64LittleEndian(digest) & AudioContext.ContentKeyMask;
+        ulong hash = BinaryPrimitives.ReadUInt64LittleEndian(digest) & AudioContext.ContentKeyMask;
+        return hash == 0 ? 1 : hash;
     }
 
+    /// <inheritdoc/>
     public void Serialize(ref EchoObject compound, SerializationContext ctx)
     {
         // Save the name
@@ -636,6 +647,7 @@ public sealed class AudioClip : Asset, ISerializable
 
     // Every read defaults instead of indexing. A missing key used to throw out of the middle of a
     // load, which takes the rest of the scene down with it rather than costing one clip.
+    /// <inheritdoc/>
     public void Deserialize(EchoObject value, SerializationContext ctx)
     {
         // Restore the name

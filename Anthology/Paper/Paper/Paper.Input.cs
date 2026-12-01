@@ -106,8 +106,32 @@ public partial class Paper
         get => _pointerPos;
         set {
             _pointerPos = value;
+            _pointerPresent = true;
             OnPointerPosSet?.Invoke(_pointerPos);
         }
+    }
+
+    private bool _pointerPresent = true;
+    /// <summary> False after <see cref="SetPointerAbsent"/> until the pointer is given a position again. An absent pointer hovers nothing. </summary>
+    public bool IsPointerPresent => _pointerPresent;
+
+    /// <summary> What is driving the pointer. Set by the host, kept until changed. </summary>
+    public PaperPointerKind PointerKind { get; set; } = PaperPointerKind.Mouse;
+
+    private Float2? _dragThreshold;
+    /// <summary>
+    /// How far, in canvas units per axis, a press has to move before it becomes a drag. Defaults to the
+    /// system value. Hosts raise it for pointers that jitter, so a press stays a click.
+    /// </summary>
+    public Float2 DragThreshold
+    {
+        get
+        {
+            if (_dragThreshold is { } set) return set;
+            Int2 system = SystemInformation.DragThreshold;
+            return new Float2(system.X, system.Y);
+        }
+        set => _dragThreshold = value;
     }
 
     /// <summary>
@@ -473,6 +497,16 @@ public partial class Paper
     public void SetPointerPosition(float x, float y)
     {
         _pointerPos = new Float2(x, y);
+        _pointerPresent = true;
+    }
+
+    /// <summary>
+    /// Marks the pointer as off the canvas, for a ray or finger that is aiming somewhere else. Nothing is
+    /// hovered until the next position arrives. The last position is kept, so no motion is reported.
+    /// </summary>
+    public void SetPointerAbsent()
+    {
+        _pointerPresent = false;
     }
 
     /// <summary>
@@ -497,6 +531,7 @@ public partial class Paper
         else
         {
             _pointerPos = new Float2(x, y);
+            _pointerPresent = true;
         }
     }
 
@@ -733,4 +768,14 @@ public enum PaperMouseBtn
     Button6,
     Button7,
     Button8
+}
+
+/// <summary>What is driving the pointer, so widgets can adapt, for example scrolling by dragging content under touch.</summary>
+public enum PaperPointerKind
+{
+    Mouse,
+    /// <summary>A ray cast into the canvas, a laser or a mouse aimed at a canvas placed in a 3D scene.</summary>
+    Ray,
+    /// <summary>A finger or stylus pressing the canvas directly.</summary>
+    Touch,
 }

@@ -4,7 +4,6 @@
 using System;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio.Native;
 
 namespace Prowl.Runtime.Audio.Effects;
 
@@ -26,45 +25,53 @@ public sealed class PhaserEffect : AudioEffect
     // together and advances the sweep once per sample per channel.
     private Phaser[] _phasers = [];
 
+    /// <summary>How much of the shifted signal is mixed back in.</summary>
     public float Depth
     {
         get => _depth;
-        set { _depth = value; foreach (Phaser phaser in _phasers) phaser.Depth = value; }
+        set { _depth = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Depth = value; }
     }
 
+    /// <summary>How much output is fed back into the input.</summary>
     public float Feedback
     {
         get => _feedback;
-        set { _feedback = value; foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
+        set { _feedback = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
     }
 
+    /// <summary>Lowest frequency the sweep reaches, in hertz.</summary>
     public float Minimum
     {
         get => _minimum;
-        set { _minimum = value; foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
+        set { _minimum = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
     }
 
+    /// <summary>Highest frequency the sweep reaches, in hertz.</summary>
     public float Maximum
     {
         get => _maximum;
-        set { _maximum = value; foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
+        set { _maximum = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Maximum = value; }
     }
 
+    /// <summary>Sweep speed in hertz.</summary>
     public float Rate
     {
         get => _rate;
-        set { _rate = value; foreach (Phaser phaser in _phasers) phaser.Rate = value; }
+        set { _rate = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Rate = value; }
     }
 
+    /// <inheritdoc/>
     protected override void OnInitialize() => Allocate(Channels);
 
+    /// <inheritdoc/>
     public override void OnValidate()
     {
         foreach (Phaser phaser in _phasers)
             Configure(phaser);
     }
 
-    protected override void OnProcess(NativeArray<float> framesIn, UInt32 frameCountIn, NativeArray<float> framesOut, ref UInt32 frameCountOut, UInt32 channels)
+    /// <inheritdoc/>
+    protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
     {
         if (channels == 0)
             return;

@@ -29,8 +29,6 @@ public sealed class DiskLight : AreaLight
 
     public override float SurfaceArea => Maths.PI * 0.25f * Maths.Max(Diameter, 0f) * Maths.Max(Diameter, 0f);
 
-    protected override float ProjectedArea => SurfaceArea;
-
     protected override void ApplyShape(LightPreset preset)
     {
         if (preset.Width is float presetWidth) diameter = presetWidth;

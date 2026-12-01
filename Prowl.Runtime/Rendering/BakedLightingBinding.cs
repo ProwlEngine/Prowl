@@ -46,7 +46,7 @@ internal static class BakedLightingBinding
 
         Texture2D? lightmap = lighting.Lightmaps[p.Index];
         if (lightmap.IsNotValid()) return GLightmapBinding.None;
-        if (lightmap.State == AssetState.Unloaded) _ = lightmap.LoadAsync();
+        lightmap.RequestLoad();
         return new GLightmapBinding(lightmap.IsLoaded ? lightmap.GpuIfLoaded : null, p.ScaleOffset, scale: lighting.LightmapScale);
     }
 }

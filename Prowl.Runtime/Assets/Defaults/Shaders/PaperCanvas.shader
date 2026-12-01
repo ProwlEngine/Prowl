@@ -32,6 +32,8 @@ Shader "Hidden/Paper/Canvas"
 
         Fragment
         {
+            #include "Prowl/PaperText.glsl"
+
             in vec2 fragTexCoord;
             in vec4 fragColor;
             in vec2 fragPos;
@@ -57,14 +59,28 @@ Shader "Hidden/Paper/Canvas"
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
 
-            uniform vec2 atlasTexelSize;
             uniform float sdfPxRange;
+            uniform vec4 textOutlineColor;
+            uniform vec4 textShadowColor;
+            uniform vec4 textEffect;
+            uniform float textEffectReach;
 
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
             uniform vec2 viewportSize;
+            uniform vec2 viewportOrigin;
             uniform float backdropBlurAmount;
             uniform float backdropMix;
+            uniform int linearOutput;
+            uniform int topRowFirst;
+
+            vec4 toOutput(vec4 premultiplied)
+            {
+                if (linearOutput == 0 || premultiplied.a <= 0.0) return premultiplied;
+                vec3 c = premultiplied.rgb / premultiplied.a;
+                c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+                return vec4(c * premultiplied.a, premultiplied.a);
+            }
 
             vec2 applyTransform(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
 
@@ -103,21 +119,6 @@ Shader "Hidden/Paper/Canvas"
                 return clamp(smoothEdges.x, 0.0, 1.0) * clamp(smoothEdges.y, 0.0, 1.0);
             }
 
-            // The screen space span of one distance unit of the single channel SDF font atlas
-            float sdfScreenPxRange(vec2 uv)
-            {
-                vec2 unitRange = vec2(sdfPxRange) * atlasTexelSize;
-                vec2 screenTexSize = vec2(1.0) / fwidth(uv);
-                return max(0.5 * dot(unitRange, screenTexSize), 1.0);
-            }
-
-            float sampleCoverage(vec2 uv)
-            {
-                float d = texture(fontTexture, uv).r;
-                float sd = (d - 0.5) * sdfScreenPxRange(uv);
-                return clamp(sd + 0.5, 0.0, 1.0);
-            }
-
             void main()
             {
                 float mask = scissorMask(fragPos);
@@ -129,7 +130,9 @@ Shader "Hidden/Paper/Canvas"
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
                 {
-                    finalColor = color * sampleCoverage(fragTexCoord - vec2(2.0)) * mask;
+                    vec4 text = Paper_Text(fontTexture, fragTexCoord, fragPos, color, fragColor.a, sdfPxRange,
+                        textOutlineColor, textShadowColor, textEffect, textEffectReach);
+                    finalColor = toOutput(text * mask);
                     return;
                 }
 
@@ -139,13 +142,16 @@ Shader "Hidden/Paper/Canvas"
 
                 if (backdropBlurAmount > 0.0)
                 {
-                    vec2 uv = vec2(fragPos.x / viewportSize.x, 1.0 - fragPos.y / viewportSize.y);
+                    vec2 local = (fragPos - viewportOrigin) / viewportSize;
+                    vec2 uv = vec2(local.x, topRowFirst != 0 ? local.y : 1.0 - local.y);
                     vec3 blurred = mix(texture(backdropSharpTexture, uv).rgb, texture(backdropTexture, uv).rgb, backdropMix);
-                    finalColor = vec4(blurred * (1.0 - fill.a) + fill.rgb, 1.0) * edgeAlpha * mask;
+                    // The backdrop already holds the target's own colour, so only the fill is converted
+                    vec4 over = toOutput(fill);
+                    finalColor = vec4(blurred * (1.0 - over.a) + over.rgb, 1.0) * edgeAlpha * mask;
                     return;
                 }
 
-                finalColor = fill * edgeAlpha * mask;
+                finalColor = toOutput(fill * edgeAlpha * mask);
             }
         }
         ENDGLSL

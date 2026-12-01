@@ -312,18 +312,18 @@ public enum TextureImportFormat
 {
     Automatic = 0,
     RGBA8 = 1,
+    R8 = 12,
     BC1 = 2,
     BC3 = 3,
     BC4 = 4,
     BC5 = 5,
     BC7 = 13,
-    ASTC4x4 = 6,
-    ASTC5x5 = 7,
-    ASTC6x6 = 8,
-    ASTC8x8 = 9,
-    ASTC10x10 = 10,
-    ASTC12x12 = 11,
-    R8 = 12,
+    [InspectorName("ASTC 4x4")] ASTC4x4 = 6,
+    [InspectorName("ASTC 5x5")] ASTC5x5 = 7,
+    [InspectorName("ASTC 6x6")] ASTC6x6 = 8,
+    [InspectorName("ASTC 8x8")] ASTC8x8 = 9,
+    [InspectorName("ASTC 10x10")] ASTC10x10 = 10,
+    [InspectorName("ASTC 12x12")] ASTC12x12 = 11,
 }
 
 /// <summary>What a texture holds, which decides how it is processed, stored and sampled.</summary>

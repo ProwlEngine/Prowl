@@ -1356,8 +1356,8 @@ public static class Undo
 
     private enum CaptureMode { GameObject, Members, Whole }
 
-    // Keys that are derived or identity, never diffed or restored.
-    private static readonly HashSet<string> s_skippedKeys = ["_identifier", "_enabledInHierarchy", "_prefabTemplateIdentity"];
+    // Identity keys, never diffed or restored.
+    private static readonly HashSet<string> s_skippedKeys = ["_identifier", "_prefabTemplateIdentity"];
 
     private sealed class Capture
     {
@@ -1444,7 +1444,6 @@ public static class Undo
                 case "LocalRotation": go.Transform.LocalRotation = Serializer.Deserialize<Quaternion>(value); break;
                 case "LocalScale": go.Transform.LocalScale = Serializer.Deserialize<Float3>(value); break;
             }
-        if (go.RectTransform is RectTransform rect) rect.MarkLayoutDirty();
     }
 
     // ================================================================
@@ -1754,12 +1753,8 @@ public static class Undo
             SerializationContext ctx = restore.LinkContext();
             if (target is Component c)
             {
-                bool enabled = c._enabled, inHierarchy = c._enabledInHierarchy;
                 GameObject.PreservingIdentifiersWhile(() => { Fill(); return 0; });
-                bool wanted = c._enabled;
-                c._enabled = enabled;
-                c._enabledInHierarchy = inHierarchy;
-                c.Enabled = wanted;
+                c.HierarchyStateChanged();
                 return;
             }
             Fill();
@@ -2223,7 +2218,6 @@ public static class Undo
                 return;
             }
 
-            c._enabledInHierarchy = false;
             go.AttachComponent(c, index);
             _attached.Add(c);
             _recreated.Add(c.Identifier);

@@ -3,9 +3,7 @@
 
 namespace Prowl.Runtime;
 
-/// <summary>
-/// The type of input action determines how the action processes input.
-/// </summary>
+/// <summary>The type of input action determines how the action processes input.</summary>
 public enum InputActionType
 {
     /// <summary>
@@ -27,40 +25,26 @@ public enum InputActionType
     PassThrough
 }
 
-/// <summary>
-/// The phase of an input action indicates its current state.
-/// </summary>
+/// <summary>The phase of an input action indicates its current state.</summary>
 public enum InputActionPhase
 {
-    /// <summary>
-    /// The action is disabled and not listening to input.
-    /// </summary>
+    /// <summary>The action is disabled and not listening to input.</summary>
     Disabled,
 
-    /// <summary>
-    /// The action is enabled and waiting for input.
-    /// </summary>
+    /// <summary>The action is enabled and waiting for input.</summary>
     Waiting,
 
-    /// <summary>
-    /// The action has been activated and is starting.
-    /// </summary>
+    /// <summary>The action has been activated and is starting.</summary>
     Started,
 
-    /// <summary>
-    /// The action is performing (processing input).
-    /// </summary>
+    /// <summary>The action is performing (processing input).</summary>
     Performed,
 
-    /// <summary>
-    /// The action was canceled before completing.
-    /// </summary>
+    /// <summary>The action was canceled before completing.</summary>
     Canceled
 }
 
-/// <summary>
-/// Defines how a control must be actuated to trigger an action.
-/// </summary>
+/// <summary>Defines how a control must be actuated to trigger an action.</summary>
 public enum InputInteractionType
 {
     /// <summary>
@@ -75,9 +59,7 @@ public enum InputInteractionType
     /// </summary>
     Press,
 
-    /// <summary>
-    /// Triggers only when the control is released (up).
-    /// </summary>
+    /// <summary>Triggers only when the control is released (up).</summary>
     Release,
 
     /// <summary>

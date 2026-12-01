@@ -559,6 +559,8 @@
   "pref.rendering": "렌더링",
   "pref.override_stops": "모든 스톱 재정의",
   "pref.shortcuts": "단축키",
+  "pref.shortcuts_changed": "{count}개 변경됨",
+  "pref.shortcuts_none": "일치하는 단축키가 없습니다",
   "pref.reset_all": "모두 기본값으로 재설정",
   "pref.reset_section": "섹션 초기화",
   "pref.search_all": "모든 환경설정 검색...",

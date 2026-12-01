@@ -235,58 +235,41 @@ public partial class Paper
     {
         ElementHandle target = element ?? CurrentParent;
         if (!target.IsValid) return;
-        if (_focusedElementId == target.Data.ID) return;
-
-        // Notify the previously focused element that it is losing focus.
-        if (_focusedElementId != 0)
-        {
-            ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-            if (oldFocusedElement.IsValid)
-            {
-                ref ElementData oldData = ref oldFocusedElement.Data;
-                oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-                PropagateEventToHookedChildren(oldFocusedElement, child =>
-                {
-                    ref ElementData childData = ref child.Data;
-                    childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                });
-            }
-        }
-
-        _focusedElementId = target.Data.ID;
-
-        // Notify the new element that it gained focus.
-        ref ElementData data = ref target.Data;
-        data.OnFocusChange?.Invoke(new FocusEvent(target, true));
-        PropagateEventToHookedChildren(target, child =>
-        {
-            ref ElementData childData = ref child.Data;
-            childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
-        });
+        ChangeFocus(target, FocusOrigin.Code);
     }
 
     /// <summary>
     /// Clear focus from any currently focused element, firing <c>OnFocusChange(false)</c> on it
     /// (and its hooked children) so it can react to losing focus.
     /// </summary>
-    public void ClearFocus()
+    public void ClearFocus() => ChangeFocus(default, FocusOrigin.Code);
+
+    /// <summary> Moves focus to <paramref name="target"/>, or clears it for an invalid handle, notifying the old element first. </summary>
+    private void ChangeFocus(ElementHandle target, FocusOrigin origin)
     {
-        if (_focusedElementId == 0) return;
+        int targetId = target.IsValid ? target.Data.ID : 0;
+        if (_focusedElementId == targetId) return;
 
-        // Clear first so a handler that re-enters ClearFocus sees no focus and stops.
-        ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-        _focusedElementId = 0;
+        // Switched before notifying so a handler that re-enters sees the new focus and stops.
+        ElementHandle old = ElementOrNone(_focusedElementId);
+        _focusedElementId = targetId;
+        _focusOrigin = origin;
+        if (target.IsValid && IsNavigationCandidate(target.Data))
+            _navAnchorId = targetId;
 
-        if (oldFocusedElement.IsValid)
-        {
-            ref ElementData oldData = ref oldFocusedElement.Data;
-            oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-            PropagateEventToHookedChildren(oldFocusedElement, child =>
-            {
-                ref ElementData childData = ref child.Data;
-                childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-            });
-        }
+        if (old.IsValid)
+            NotifyFocus(old, false, origin);
+        if (target.IsValid)
+            NotifyFocus(target, true, origin);
+    }
+
+    // Id 0 is the root, so a cleared id must not resolve to it.
+    private ElementHandle ElementOrNone(int id) => id == 0 ? default : FindElementByID(id);
+
+    private static void NotifyFocus(ElementHandle element, bool focused, FocusOrigin origin)
+    {
+        element.Data.OnFocusChange?.Invoke(new FocusEvent(element, focused, origin));
+        PropagateEventToHookedChildren(element, child => child.Data.OnFocusChange?.Invoke(new FocusEvent(child, focused, origin)));
     }
 
     /// <summary> Indicates whether the UI currently has a hovered or active (pressed) element, and therefore wants to capture the pointer. The host can check this to decide whether to forward pointer events to the UI or handle them elsewhere. </summary>
@@ -310,7 +293,7 @@ public partial class Paper
         _theHoveredElementId = 0;
 
         // Find the topmost element under the pointer
-        ElementHandle topmostInteractable = FindTopmostInteractableElement(ref _rootElementHandle);
+        ElementHandle topmostInteractable = _pointerPresent ? FindTopmostInteractableElement(ref _rootElementHandle, PointerPos) : default;
 
         if (topmostInteractable.IsValid)
         {
@@ -342,7 +325,8 @@ public partial class Paper
         // Process mouse button events
         HandleMouseEvents();
 
-        // Process keyboard events for focused element
+        // Navigation requests and built-in navigation keys, then key events for the focused element
+        HandleNavigation();
         HandleKeyboardEvents();
 
         // Cache the focus ancestor chain for next frame's IsElementFocusWithin checks
@@ -387,7 +371,7 @@ public partial class Paper
     /// from highest layer to lowest (last-added wins ties so DFS-front of the same layer
     /// hits first), then falls back to the Base tree.
     /// </summary>
-    private ElementHandle FindTopmostInteractableElement(ref ElementHandle handle)
+    private ElementHandle FindTopmostInteractableElement(ref ElementHandle handle, Float2 point)
     {
         // Find the highest layer present, hit-test that tier, then step down. O(N*L)
         // in the worst case where N = layered count and L = distinct layers, but both
@@ -407,7 +391,7 @@ public partial class Paper
                 ElementHandle layered = _layeredElements[i];
                 if (layered.Data.Layer != currentLayer) continue;
 
-                ElementHandle found = HitTestElementTree(ref layered);
+                ElementHandle found = HitTestElementTree(ref layered, point);
                 if (found.IsValid) return found;
             }
 
@@ -423,14 +407,53 @@ public partial class Paper
         }
 
         // Finally, Base layer tree walk (skipping anything that landed in _layeredElements).
-        return HitTestBaseLayer(ref handle);
+        return HitTestBaseLayer(ref handle, point);
+    }
+
+    /// <summary>
+    /// Whether a canvas point lands on something drawn or interactive in the last laid out frame. A bare
+    /// layout container over nothing does not count, so a host can let a ray pass through the empty parts
+    /// of a canvas placed in a 3D scene. Valid between <see cref="EndFrame"/> and the next <see cref="BeginFrame"/>.
+    /// Does not touch the pointer or hover.
+    /// </summary>
+    public bool HitsElement(Float2 point)
+    {
+        ElementHandle current = FindTopmostInteractableElement(ref _rootElementHandle, point);
+        while (current.IsValid && current.Index != _rootElementHandle.Index)
+        {
+            ref ElementData data = ref current.Data;
+            Float2 local = data._isIdentityWorldTransform ? point : data._worldInverse.TransformPoint(point);
+            if (IsSolid(data) && IsPointOverElementData(data, local.X, local.Y))
+                return true;
+            current = current.GetParentHandle();
+        }
+        return false;
+    }
+
+    // Draws something of its own or reacts to the pointer
+    private static bool IsSolid(in ElementData data)
+    {
+        if (data.OnClick != null || data.OnPress != null || data.OnRelease != null || data.OnDoubleClick != null ||
+            data.OnRightClick != null || data.OnHeld != null || data.OnDragStart != null || data.OnDragging != null ||
+            data.OnDragEnd != null || data.OnScroll != null || data.OnHover != null || data.OnEnter != null ||
+            data.OnLeave != null)
+            return true;
+
+        if (!string.IsNullOrEmpty(data.Paragraph) || data._renderCommands is { Count: > 0 } || data._foregroundRenderCommands is { Count: > 0 })
+            return true;
+
+        ElementStyle style = data._elementStyle;
+        return style.GetBackgroundColor().A > 0
+            || style.GetBackgroundGradient().Type != GradientType.None
+            || style.GetBackdropBlur() > 0f
+            || (style.GetBorderWidth() > 0f && style.GetBorderColor().A > 0);
     }
 
     /// <summary>
     /// Hit tests an element and its children as an independent tree (no parent clipping).
     /// Used for Topmost/Overlay elements.
     /// </summary>
-    private ElementHandle HitTestElementTree(ref ElementHandle handle, bool isRoot = true)
+    private ElementHandle HitTestElementTree(ref ElementHandle handle, Float2 point, bool isRoot = true)
     {
         if (!handle.IsValid) return default;
         ref ElementData data = ref handle.Data;
@@ -443,8 +466,8 @@ public partial class Paper
         // Resolved once for the frame. Where nothing in the ancestry transforms anything, which
         // is the usual case, the pointer is already in the element's own space.
         Float2 local = data._isIdentityWorldTransform
-            ? PointerPos
-            : data._worldInverse.TransformPoint(PointerPos);
+            ? point
+            : data._worldInverse.TransformPoint(point);
         bool isPointerOver = IsPointOverElementData(data, local.X, local.Y);
 
         // The layered root itself is not clipped by its original parent,
@@ -455,7 +478,7 @@ public partial class Paper
         {
             if (data._isolateLayers)
             {
-                ElementHandle found = HitTestIsolatedChildren(handle);
+                ElementHandle found = HitTestIsolatedChildren(handle, point);
                 if (found.IsValid) return found;
             }
             else
@@ -464,7 +487,7 @@ public partial class Paper
                 for (int i = childIndices.Count - 1; i >= 0; i--)
                 {
                     var childHandle = new ElementHandle(handle.Owner, childIndices[i]);
-                    ElementHandle found = HitTestElementTree(ref childHandle, false);
+                    ElementHandle found = HitTestElementTree(ref childHandle, point, false);
                     if (found.IsValid) return found;
                 }
             }
@@ -482,7 +505,7 @@ public partial class Paper
     /// Hit tests the children of an element that isolates its layers: its own raised layers first,
     /// highest down, then its base tree. The same rules as the whole screen, scoped to one element.
     /// </summary>
-    private ElementHandle HitTestIsolatedChildren(ElementHandle isolating)
+    private ElementHandle HitTestIsolatedChildren(ElementHandle isolating, Float2 point)
     {
         List<ElementHandle> layered = _isolatedLayerPool.Count > 0 ? _isolatedLayerPool.Pop() : [];
         layered.Clear();
@@ -502,7 +525,7 @@ public partial class Paper
             {
                 ElementHandle candidate = layered[i];
                 if (candidate.Data.Layer == currentLayer)
-                    result = HitTestElementTree(ref candidate);
+                    result = HitTestElementTree(ref candidate, point);
             }
         }
 
@@ -512,7 +535,7 @@ public partial class Paper
             for (int i = childIndices.Count - 1; i >= 0 && !result.IsValid; i--)
             {
                 var childHandle = new ElementHandle(this, childIndices[i]);
-                result = HitTestBaseLayer(ref childHandle);
+                result = HitTestBaseLayer(ref childHandle, point);
             }
         }
 
@@ -537,7 +560,7 @@ public partial class Paper
     /// <summary>
     /// Hit tests the Base layer tree, skipping elements on other layers.
     /// </summary>
-    private ElementHandle HitTestBaseLayer(ref ElementHandle handle)
+    private ElementHandle HitTestBaseLayer(ref ElementHandle handle, Float2 point)
     {
         if (!handle.IsValid) return default;
         ref ElementData data = ref handle.Data;
@@ -551,8 +574,8 @@ public partial class Paper
         // Resolved once for the frame. Where nothing in the ancestry transforms anything, which
         // is the usual case, the pointer is already in the element's own space.
         Float2 local = data._isIdentityWorldTransform
-            ? PointerPos
-            : data._worldInverse.TransformPoint(PointerPos);
+            ? point
+            : data._worldInverse.TransformPoint(point);
         bool isPointerOver = IsPointOverElementData(data, local.X, local.Y);
 
         bool shouldCheckChildren = data._scissorEnabled == false || isPointerOver;
@@ -560,7 +583,7 @@ public partial class Paper
         List<int> childIndices = data.ChildIndices;
         if (shouldCheckChildren && data._isolateLayers)
         {
-            ElementHandle found = HitTestIsolatedChildren(handle);
+            ElementHandle found = HitTestIsolatedChildren(handle, point);
             if (found.IsValid) return found;
         }
         else if (shouldCheckChildren && childIndices.Count > 0)
@@ -568,7 +591,7 @@ public partial class Paper
             for (int i = childIndices.Count - 1; i >= 0; i--)
             {
                 var childHandle = new ElementHandle(handle.Owner, childIndices[i]);
-                ElementHandle found = HitTestBaseLayer(ref childHandle);
+                ElementHandle found = HitTestBaseLayer(ref childHandle, point);
                 if (found.IsValid) return found;
             }
         }
@@ -826,6 +849,7 @@ public partial class Paper
         // Handle press
         if (leftMousePressed || rightMousePressed)
         {
+            _navigationActive = false;
             if (_theHoveredElementId != 0)
             {
                 _activeElementId = _theHoveredElementId;
@@ -842,36 +866,8 @@ public partial class Paper
                     PropagateClickToHookedChildren(activeElement, ClickPhase.Press);
                     BubbleEventToParents(activeElement, pressEvt);
 
-                    // Update focus state
                     if (data.IsFocusable)
-                    {
-                        if (_focusedElementId != _activeElementId)
-                        {
-                            data.OnFocusChange?.Invoke(new FocusEvent(activeElement, true));
-                            PropagateEventToHookedChildren(activeElement, child =>
-                            {
-                                ref ElementData childData = ref child.Data;
-                                childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
-                            });
-
-                            if (_focusedElementId != 0)
-                            {
-                                ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-                                if (oldFocusedElement.IsValid)
-                                {
-                                    ref ElementData oldData = ref oldFocusedElement.Data;
-                                    oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-                                    PropagateEventToHookedChildren(oldFocusedElement, child =>
-                                    {
-                                        ref ElementData childData = ref child.Data;
-                                        childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                                    });
-                                }
-                            }
-
-                            _focusedElementId = _activeElementId;
-                        }
-                    }
+                        ChangeFocus(activeElement, FocusOrigin.Pointer);
                 }
             }
         }
@@ -971,8 +967,8 @@ public partial class Paper
 
                     // Total movement since the initial click; TotalDelta always measures from there.
                     Float2 totalDelta = currentPos - startPos;
-                    bool dragExceedsThreshold = Math.Abs(totalDelta.X) > SystemInformation.DragThreshold.X ||
-                        Math.Abs(totalDelta.Y) > SystemInformation.DragThreshold.X;
+                    Float2 threshold = DragThreshold;
+                    bool dragExceedsThreshold = Math.Abs(totalDelta.X) > threshold.X || Math.Abs(totalDelta.Y) > threshold.Y;
 
                     // Only start dragging if we've moved beyond the threshold
                     if (!wasDragging && dragExceedsThreshold)
@@ -1032,16 +1028,12 @@ public partial class Paper
     }
 
     /// <summary>
-    /// Process keyboard events for the focused element and global navigation
+    /// Process keyboard events for the focused element
     /// </summary>
     private void HandleKeyboardEvents()
     {
-        // Process global navigation keys first (Tab)
-        if (!SkipKeyboardNavigation && IsKeyPressed(PaperKey.Tab))
-        {
-            HandleTabNavigation();
-            return; // Don't process other keys when Tab is pressed
-        }
+        if (_tabConsumedFrame)
+            return;
 
         // If no element has focus, there's nothing to do for other keys
         if (_focusedElementId == 0)
@@ -1056,7 +1048,7 @@ public partial class Paper
         // Process key presses
         foreach (PaperKey key in KeyValues)
         {
-            if (IsKeyPressed(key))
+            if (IsKeyPressed(key) && !_navConsumedKeys[(int)key])
             {
                 data.OnKeyPressed?.Invoke(new KeyEvent(focusedElement, key, IsKeyRepeating(key)));
 
@@ -1080,118 +1072,6 @@ public partial class Paper
             {
                 ref ElementData childData = ref child.Data;
                 childData.OnTextInput?.Invoke(new TextInputEvent(child, c));
-            });
-        }
-    }
-
-    /// <summary>
-    /// Handles Tab key navigation between elements with TabIndex
-    /// </summary>
-    private void HandleTabNavigation()
-    {
-        // Get all elements with valid tab indices
-        var tabbableElements = new List<(int tabIndex, int elementId)>();
-        var unindexedTabbableElements = new List<(int tabInex, int elementId)>();
-
-        // Brute force search through all elements
-        for (int i = 0; i < _elementCount; i++)
-        {
-            ref ElementData data = ref _elements[i];
-            if (data.TabIndex >= 0 && data.IsFocusable && data.Visible)
-            {
-                if (data.TabIndex == 0)
-                {
-                    unindexedTabbableElements.Add((0, data.ID)); //unindexed - keep in order seen (do not Sort)
-                }
-                else
-                {
-                    tabbableElements.Add((data.TabIndex, data.ID));
-                }
-            }
-        }
-
-        // If no tabbable elements, do nothing
-        if (unindexedTabbableElements.Count == 0 && tabbableElements.Count == 0)
-            return;
-
-        // Sort by tab index
-        tabbableElements.Sort((a, b) => a.tabIndex.CompareTo(b.tabIndex));
-        tabbableElements.AddRange(unindexedTabbableElements);  // add unindexed to back of list
-
-        int nextElementId;
-
-        if (_focusedElementId == 0)
-        {
-            // No element focused, focus the first one (lowest TabIndex)
-            nextElementId = tabbableElements[0].elementId;
-        }
-        else
-        {
-            // Find current element in the list
-            int currentIndex = -1;
-            for (int i = 0; i < tabbableElements.Count; i++)
-            {
-                if (tabbableElements[i].elementId == _focusedElementId)
-                {
-                    currentIndex = i;
-                    break;
-                }
-            }
-
-            if (currentIndex == -1)
-            {
-                // Current focused element doesn't have a TabIndex, focus first tabbable element
-                nextElementId = tabbableElements[0].elementId;
-            }
-            else
-            {
-                if (IsKeyDown(PaperKey.LeftShift) || IsKeyDown(PaperKey.RightShift))
-                {
-                    // Shift-Tab to Tab backwards
-                    // Move to previous element, wrapping around to last if at start
-                    int prevIndex = (currentIndex - 1 + tabbableElements.Count) % tabbableElements.Count;
-                    nextElementId = tabbableElements[prevIndex].elementId;
-                }
-                else
-                {
-                    // Move to next element, wrapping around to first if at end
-                    int nextIndex = (currentIndex + 1) % tabbableElements.Count;
-                    nextElementId = tabbableElements[nextIndex].elementId;
-                }
-            }
-        }
-
-        // Focus the next element
-        ElementHandle nextElement = FindElementByID(nextElementId);
-        if (nextElement.IsValid)
-        {
-            // Update focused element
-            if (_focusedElementId != 0)
-            {
-                ElementHandle oldFocusedElement = FindElementByID(_focusedElementId);
-                if (oldFocusedElement.IsValid)
-                {
-                    ref ElementData oldData = ref oldFocusedElement.Data;
-                    oldData.OnFocusChange?.Invoke(new FocusEvent(oldFocusedElement, false));
-
-                    // Propagate focus loss to hooked children
-                    PropagateEventToHookedChildren(oldFocusedElement, child =>
-                    {
-                        ref ElementData childData = ref child.Data;
-                        childData.OnFocusChange?.Invoke(new FocusEvent(child, false));
-                    });
-                }
-            }
-
-            _focusedElementId = nextElementId;
-            ref ElementData nextData = ref nextElement.Data;
-            nextData.OnFocusChange?.Invoke(new FocusEvent(nextElement, true));
-
-            // Propagate focus gain to hooked children
-            PropagateEventToHookedChildren(nextElement, child =>
-            {
-                ref ElementData childData = ref child.Data;
-                childData.OnFocusChange?.Invoke(new FocusEvent(child, true));
             });
         }
     }

@@ -121,18 +121,12 @@ public abstract class Collider : Component
     /// </summary>
     private void AttachToStatic()
     {
-        Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (scene.IsNotValid() || scene.Physics == null)
-            return;
+        PhysicsWorld physics = ScenePhysics;
+        if (physics == null) return;
 
-        _attachedRigidbody3D = null;
         // Get or create the static rigidbody for this GameObject's layer
-        int layer = GameObject.LayerIndex;
-        _attachedBody = GameObject.Scene.Physics.GetOrCreateStaticRigidBody(layer);
+        _attachedBody = physics.GetOrCreateStaticRigidBody(GameObject.LayerIndex);
         RegisterShapes();
-        _lastTransformVersion = CurrentTransformVersion();
-        _lastBodyScale = Float3.One; // static colliders have no body; the version walk covers their scale
-        _lastLayer = layer;
     }
 
     /// <summary>
@@ -144,10 +138,10 @@ public abstract class Collider : Component
     /// rewrites the body's own Transform every step, so including it would rebuild the shapes of every
     /// moving body every frame, while the offset between collider and body has not changed at all.
     /// </summary>
-    private uint ComputeTransformVersion(Transform stopAt)
+    internal static uint ComputeTransformVersion(Transform from, Transform stopAt)
     {
         uint v = 17;
-        for (Transform t = Transform; t != null && t != stopAt; t = t.Parent)
+        for (Transform t = from; t != null && t != stopAt; t = t.Parent)
             v = v * 31 + t.Version;
 
         return v;
@@ -155,7 +149,7 @@ public abstract class Collider : Component
 
     /// <summary>The version this collider's placement is currently built against.</summary>
     private uint CurrentTransformVersion() =>
-        ComputeTransformVersion(_attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform : null);
+        ComputeTransformVersion(Transform, _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform : null);
 
     /// <summary>
     /// Rebuilds this collider's shapes in place, after its size, offset, orientation or the mesh behind
@@ -208,22 +202,11 @@ public abstract class Collider : Component
         if (_attachedBody?.IsValid != true)
             return;
 
-        // Create shapes based on whether we're attached to a Rigidbody3D or static
-        if (_attachedRigidbody3D.IsValid())
-        {
-            // Use transformed shapes for Rigidbody3D (existing behavior)
-            _attachedShapes = CreateTransformedShapes();
-        }
-        else
-        {
-            // For static rigidbody, we need world-space transformed shapes
-            _attachedShapes = CreateWorldTransformedShapes();
-        }
+        _attachedShapes = PlaceShapes(_attachedRigidbody3D);
 
         if (_attachedShapes != null)
         {
-            Scene? scene = GameObject.IsValid() ? GameObject.Scene : null;
-            _registeredWorld = scene.IsValid() ? scene.Physics : null;
+            _registeredWorld = ScenePhysics;
 
             foreach (RigidBodyShape shape in _attachedShapes)
             {
@@ -239,10 +222,10 @@ public abstract class Collider : Component
         // refreshes it on a rescale. Every other collider is checked by the physics world when a transform
         // moves it, and once now, as a transform already woken this sync won't wake it again.
         bool onOwnBody = _attachedRigidbody3D.IsValid() && _attachedRigidbody3D.GameObject == GameObject;
-        Scene? owner = GameObject.IsValid() ? GameObject.Scene : null;
-        if (!onOwnBody && owner.IsValid() && owner.Physics != null)
+        PhysicsWorld world = ScenePhysics;
+        if (!onOwnBody && world != null)
         {
-            _watchingWorld = owner.Physics;
+            _watchingWorld = world;
             QueueCheck();
         }
 
@@ -292,32 +275,26 @@ public abstract class Collider : Component
     {
         // Prefer the body we are actually attached to over another walk up the component tree.
         Rigidbody3D rb = _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D : RigidBody;
-        if (rb.IsNotValid()) return CreateShapes();
+        return rb.IsValid() ? PlaceShapes(rb) : CreateShapes();
+    }
 
+    /// <summary>
+    /// The collider's shapes in the space of <paramref name="rb"/>, or in world space for the static
+    /// rigidbody when there is none.
+    /// </summary>
+    private RigidBodyShape[] PlaceShapes(Rigidbody3D rb)
+    {
         Float3 cumulativeScale = CumulativeScale();
         Float3 worldCenter = Transform.TransformPoint(center);
         Quaternion worldRotation = Transform.Rotation * Quaternion.FromEuler(rotation);
+        if (rb.IsNotValid()) return BuildShapes(worldCenter, worldRotation, cumulativeScale);
 
         // A Jitter body carries no scale, so its shape offsets are plain world-space distances rotated
         // into body space. InverseTransformPoint would also divide out the body's scale and pull the
         // shape toward the origin.
         Quaternion inverseBodyRotation = Quaternion.Inverse(rb.Transform.Rotation);
         Float3 rbLocalCenter = inverseBodyRotation * (worldCenter - rb.Transform.Position) - rb.AppliedCenterOfMass;
-        Quaternion rbLocalRotation = inverseBodyRotation * worldRotation;
-
-        return BuildShapes(rbLocalCenter, rbLocalRotation, cumulativeScale);
-    }
-
-    /// <summary>
-    /// Create shapes transformed into world space for the static rigidbody.
-    /// </summary>
-    private RigidBodyShape[] CreateWorldTransformedShapes()
-    {
-        Float3 cumulativeScale = CumulativeScale();
-        Float3 worldCenter = Transform.TransformPoint(center);
-        Quaternion worldRotation = Transform.Rotation * Quaternion.FromEuler(rotation);
-
-        return BuildShapes(worldCenter, worldRotation, cumulativeScale);
+        return BuildShapes(rbLocalCenter, inverseBodyRotation * worldRotation, cumulativeScale);
     }
 
     /// <summary>
@@ -383,11 +360,7 @@ public abstract class Collider : Component
 
     public override void OnEnable() => Reattach();
 
-    public override void OnDisable()
-    {
-        // Detach from whatever rigidbody we're attached to
-        Detach();
-    }
+    public override void OnDisable() => Detach();
 
     /// <summary>Asks the physics world to check this collider's placement before the next step.</summary>
     internal void QueueCheck() => _watchingWorld?.QueueCheck(this);

@@ -76,6 +76,7 @@ public class SceneLoadTests : RuntimeTestBase
         Assert.Same(load.Section, main.ActiveSection);
         Assert.Equal("Door", Only(load.Section!).Name);
         Assert.Equal(1, Only(load.Section!).GetComponent<Counted>()!.Enables);
+        Assert.NotNull(load.Section);
         Assert.Equal([main.Persistent, load.Section], main.Sections);
         Assert.True(load.GetAwaiter().IsCompleted);
     }
@@ -134,6 +135,7 @@ public class SceneLoadTests : RuntimeTestBase
         load.Wait();
 
         Assert.Same(before, main.ActiveSection);
+        Assert.NotNull(load.Section);
         Assert.Equal([main.Persistent, before, load.Section], main.Sections);
     }
 
@@ -243,6 +245,8 @@ public class SceneLoadTests : RuntimeTestBase
         Assert.Equal(SceneLoadPhase.Cancelled, additiveBefore.Phase);
         Assert.Equal(SceneLoadPhase.Done, second.Phase);
         Assert.Equal(SceneLoadPhase.Done, additiveAfter.Phase);
+        Assert.NotNull(second.Section);
+        Assert.NotNull(additiveAfter.Section);
         Assert.Equal([Scene.Main.Persistent, second.Section, additiveAfter.Section], Scene.Main.Sections);
     }
 
@@ -336,7 +340,7 @@ public class SceneLoadTests : RuntimeTestBase
     }
 
     [Fact]
-    public void CancellingTheLoadBeingActivated_LeavesItDone()
+    public async Task CancellingTheLoadBeingActivated_LeavesItDone()
     {
         SceneLoad? first = null;
         void Handler(SceneLoadedArgs args) => first!.Cancel();
@@ -349,7 +353,7 @@ public class SceneLoadTests : RuntimeTestBase
         finally { Scene.Loaded -= Handler; }
 
         Assert.Equal(SceneLoadPhase.Done, first.Phase);
-        Assert.Same(first.Section, first.GetAwaiter().GetResult());
+        Assert.Same(first.Section, await first);
         Assert.Equal("f", Assert.Single(Scene.Main.ActiveSection.Roots).Name);
     }
 
@@ -397,7 +401,7 @@ public class SceneLoadTests : RuntimeTestBase
     }
 
     [Fact]
-    public void ProbesInTwoSections_MergeIntoOneSet_AndUnloadingOneGoesBackToItsStoredSet()
+    public async Task ProbesInTwoSections_MergeIntoOneSet_AndUnloadingOneGoesBackToItsStoredSet()
     {
         SceneLoad first = StoredWithProbes("A", Float3.Zero).Load();
         first.Wait();
@@ -405,7 +409,7 @@ public class SceneLoadTests : RuntimeTestBase
         second.Wait();
         Scene main = Scene.Main;
 
-        main.ProbeRebuild!.Wait();
+        await main.ProbeRebuild!;
         Scene.ProbeSet merged = main.Probes!;
         Assert.Equal(10, merged.Positions.Length);
         Assert.Equal(new Float3(10f, 0f, 0f), merged.Positions[5]);
@@ -419,14 +423,14 @@ public class SceneLoadTests : RuntimeTestBase
     }
 
     [Fact]
-    public void UnloadingASectionWithoutProbes_KeepsTheMergedSet()
+    public async Task UnloadingASectionWithoutProbes_KeepsTheMergedSet()
     {
         StoredWithProbes("A", Float3.Zero).Load().Wait();
         StoredWithProbes("B", new Float3(10f, 0f, 0f)).LoadAdditive().Wait();
         SceneLoad empty = Stored("Empty", "e").LoadAdditive();
         empty.Wait();
         Scene main = Scene.Main;
-        main.ProbeRebuild!.Wait();
+        await main.ProbeRebuild!;
         Scene.ProbeSet merged = main.Probes!;
         int version = main.BakedLightingVersion;
 

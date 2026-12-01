@@ -39,6 +39,7 @@ public sealed class AudioListener : Component
 
     internal override void LeaveWorld(Scene world) => world.AudioListeners.Remove(this);
 
+    /// <inheritdoc/>
     public override void OnEnable()
     {
         AudioContext.DeviceClosing += OnDeviceClosing;
@@ -89,6 +90,7 @@ public sealed class AudioListener : Component
         }
     }
 
+    /// <inheritdoc/>
     public override void Update()
     {
         // The device was reopened, so the old listener is gone with it. Rebuilt directly rather than by
@@ -130,6 +132,7 @@ public sealed class AudioListener : Component
         MiniAudioExNative.ma_ex_audio_listener_set_position(handle, position.X, position.Y, position.Z);
     }
 
+    /// <inheritdoc/>
     public override void OnDisable()
     {
         AudioContext.DeviceClosing -= OnDeviceClosing;

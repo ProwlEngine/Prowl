@@ -16,7 +16,7 @@ namespace Prowl.Runtime;
 /// Like the joint in a drive shaft. Composed of TwistAngle and BallSocket constraints.
 /// </summary>
 [AddComponentMenu("Physics/Joints/Universal Joint")]
-public class UniversalJoint : PhysicsJoint
+public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.UniversalJoint>
 {
     [SerializeField] private Float3 anchor = Float3.Zero;
     [SerializeField] private Float3 axis1 = Float3.UnitX;
@@ -24,8 +24,6 @@ public class UniversalJoint : PhysicsJoint
     [SerializeField] private bool hasMotor = false;
     [SerializeField] private float motorTargetVelocity = 0.0f;
     [SerializeField] private float motorMaxForce = 100.0f;
-
-    private Jitter2.Dynamics.Constraints.UniversalJoint universalJoint;
 
     /// <summary>
     /// The anchor point in local space where the joint connects.
@@ -92,8 +90,8 @@ public class UniversalJoint : PhysicsJoint
         {
             if (motorTargetVelocity == value) return;
             motorTargetVelocity = value;
-            if (IsLive(universalJoint?.Motor))
-                universalJoint.Motor.TargetVelocity = -value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.TargetVelocity = -value;
             WakeBodies();
         }
     }
@@ -108,8 +106,8 @@ public class UniversalJoint : PhysicsJoint
         {
             if (motorMaxForce == value) return;
             motorMaxForce = value;
-            if (IsLive(universalJoint?.Motor))
-                universalJoint.Motor.MaximumTorque = value;
+            if (IsLive(joint?.Motor))
+                joint.Motor.MaximumTorque = value;
             WakeBodies();
         }
     }
@@ -117,41 +115,23 @@ public class UniversalJoint : PhysicsJoint
     /// <summary>
     /// Gets the current twist angle in degrees.
     /// </summary>
-    public float CurrentAngleDegrees
-    {
-        get
-        {
-            if (!IsLive(universalJoint?.TwistAngle)) return 0.0f;
-            return (float)universalJoint.TwistAngle.Angle * (180.0f / Maths.PI);
-        }
-    }
+    public float CurrentAngleDegrees => IsLive(joint?.TwistAngle) ? (float)joint.TwistAngle.Angle * (180.0f / Maths.PI) : 0.0f;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
         JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis2 = ConnectedDirToWorld(axis2);
 
-        universalJoint = new Jitter2.Dynamics.Constraints.UniversalJoint(
+        joint = new Jitter2.Dynamics.Constraints.UniversalJoint(
             world, body1, body2, worldAnchor, worldAxis1, worldAxis2, hasMotor ? JointDrive.Motor : JointDrive.None);
 
-        joint = universalJoint;
-
-        if (hasMotor && IsLive(universalJoint.Motor))
+        if (hasMotor && IsLive(joint.Motor))
         {
             // Jitter's motor drives the connected side relative to this body, so positive is negated to turn this body along +axis.
-            universalJoint.Motor.TargetVelocity = -motorTargetVelocity;
-            universalJoint.Motor.MaximumTorque = motorMaxForce;
+            joint.Motor.TargetVelocity = -motorTargetVelocity;
+            joint.Motor.MaximumTorque = motorMaxForce;
         }
-    }
-
-
-    protected override void DestroyConstraint()
-    {
-        universalJoint = null;
-        base.DestroyConstraint();
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
@@ -176,7 +156,6 @@ public class UniversalJoint : PhysicsJoint
         if (!hasMotor) return;
 
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
-        float sweep = (motorTargetVelocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(motorTargetVelocity) * 0.3f, Maths.PI * 1.4f);
-        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, sweep, motorMaxForce > 0.0f ? MotorColor : InactiveColor);
+        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, DriveSweep(motorTargetVelocity), DriveColor(motorMaxForce));
     }
 }
