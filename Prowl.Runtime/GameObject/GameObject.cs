@@ -429,19 +429,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     /// <param name="parent">The potential parent GameObject.</param>
     /// <returns>True if this GameObject is a child of the given parent, false otherwise.</returns>
-    public bool IsChildOf(GameObject? parent)
-    {
-        if (parent.IsNotValid()) return false;
-
-        GameObject child = _parent;
-        while (child.IsValid())
-        {
-            if (child == parent)
-                return true;
-            child = child._parent;
-        }
-        return false;
-    }
+    public bool IsChildOf(GameObject? parent) => IsChildOrSameTransform(_parent, parent);
 
     /// <summary>
     /// Sets the parent of this GameObject.
@@ -774,8 +762,7 @@ public partial class GameObject : EngineObject, ISerializable
                 return null;
 
             newComponent.AttachToGameObject(this);
-            _components.Add(newComponent);
-            CacheComponent(newComponent);
+            AddLoadedComponent(newComponent);
 
             NotifyComponentAddedToScene(newComponent);
 
@@ -871,8 +858,7 @@ public partial class GameObject : EngineObject, ISerializable
         AddRequirements(type, [type]);
 
         comp.AttachToGameObject(this);
-        _components.Add(comp);
-        CacheComponent(comp);
+        AddLoadedComponent(comp);
 
         NotifyComponentAddedToScene(comp);
         return true;
@@ -1506,11 +1492,8 @@ public partial class GameObject : EngineObject, ISerializable
     public override void OnValidate()
     {
         base.OnValidate();
-        IEnumerable<Component> targets = GetComponentsInChildren<Component>();
-        foreach (Component target in targets)
-        {
+        foreach (Component target in GetComponentsInChildren<Component>())
             target.OnValidate();
-        }
     }
 
     private static string FormatVector(Float3 v)
@@ -1765,10 +1748,12 @@ public partial class GameObject : EngineObject, ISerializable
 
     // A bare reference means the definition was written inside a field that could not load it.
     private static EchoObject DefinitionOf(EchoObject data, SerializationContext ctx)
-        => data.TryGet("$id", out EchoObject? id) && !data.GetNames().Any(n => n != "$id" && n != "$type")
+        => data.TryGet("$id", out EchoObject? id) && !HasBody(data)
            && ctx.unresolvedDefinitions.TryGetValue(id!.IntValue, out EchoObject? definition)
             ? definition
             : data;
+
+    private static bool HasBody(EchoObject node) => node.GetNames().Any(n => n != "$id" && n != "$type");
 
     /// <summary>
     /// Phase-2 recovery for objects whose definition was serialized inline inside a missing component. Runs
@@ -1793,12 +1778,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         if (node.TagType != EchoType.Compound) return;
 
-        bool hasId = node.TryGet("$id", out EchoObject? idTag);
-        bool hasBody = false;
-        foreach (string n in node.GetNames())
-            if (n != "$id" && n != "$type") { hasBody = true; break; }
-
-        if (hasId && hasBody)
+        if (node.TryGet("$id", out EchoObject? idTag) && HasBody(node))
         {
             int refId = idTag!.IntValue;
             // A placeholder for this id already exists (created by a typed reference elsewhere - the flat

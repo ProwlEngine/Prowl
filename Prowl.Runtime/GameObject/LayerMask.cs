@@ -38,12 +38,7 @@ public struct LayerMask : ISerializable
     public static LayerMask operator |(LayerMask mask1, LayerMask mask2) => FromMask(mask1.Mask | mask2.Mask);
     public static LayerMask operator &(LayerMask mask1, LayerMask mask2) => FromMask(mask1.Mask & mask2.Mask);
 
-    public override bool Equals(object? obj)
-    {
-        if (obj is null || !(obj is LayerMask other))
-            return false;
-        return excluded == other.excluded;
-    }
+    public override bool Equals(object? obj) => obj is LayerMask other && excluded == other.excluded;
     public override int GetHashCode() => excluded.GetHashCode();
 
     public static bool operator ==(LayerMask left, LayerMask right) => left.Equals(right);
