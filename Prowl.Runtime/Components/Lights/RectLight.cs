@@ -57,10 +57,7 @@ public sealed class RectLight : AreaLight
     {
         base.DrawGizmos();
         Float3 position = Transform.Position, x = Transform.Right * (Width * 0.5f), y = Transform.Up * (Height * 0.5f);
-        Debug.DrawLine(position - x - y, position + x - y, Color.Yellow);
-        Debug.DrawLine(position + x - y, position + x + y, Color.Yellow);
-        Debug.DrawLine(position + x + y, position - x + y, Color.Yellow);
-        Debug.DrawLine(position - x + y, position - x - y, Color.Yellow);
+        Debug.DrawWireQuad(position - x - y, position + x - y, position + x + y, position - x + y, Color.Yellow);
         Debug.DrawArrow(position, Transform.Forward * 0.5f, Color.Yellow);
     }
 }

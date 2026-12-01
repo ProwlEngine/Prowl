@@ -229,16 +229,12 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
         // Rect outline, following the GameObject's transform (so rotation/scale are respected).
         Float4x4 world = Transform.LocalToWorldMatrix;
-        Float3 a = Float4x4.TransformPoint(new Float3(x0, y0, 0f), world);
-        Float3 b = Float4x4.TransformPoint(new Float3(x1, y0, 0f), world);
-        Float3 c = Float4x4.TransformPoint(new Float3(x1, y1, 0f), world);
-        Float3 d = Float4x4.TransformPoint(new Float3(x0, y1, 0f), world);
-
-        var outline = new Color(0.4f, 1f, 0.55f, 1f);
-        Debug.DrawLine(a, b, outline);
-        Debug.DrawLine(b, c, outline);
-        Debug.DrawLine(c, d, outline);
-        Debug.DrawLine(d, a, outline);
+        Debug.DrawWireQuad(
+            Float4x4.TransformPoint(new Float3(x0, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y1, 0f), world),
+            Float4x4.TransformPoint(new Float3(x0, y1, 0f), world),
+            new Color(0.4f, 1f, 0.55f, 1f));
 
         // Pivot cross at the sprite's origin (the GameObject position).
         Float3 p = Transform.Position;

@@ -501,7 +501,9 @@ public static class Debug
 
     public static void DrawLine(Float3 start, Float3 end, Color color) => Gizmos?.Line(start, end, color);
     public static void DrawTriangle(Float3 a, Float3 b, Float3 c, Color color) => Gizmos?.Triangle(a, b, c, color);
+    public static void DrawWireQuad(Float3 a, Float3 b, Float3 c, Float3 d, Color color) => Gizmos?.Polyline([a, b, c, d], color, closed: true);
     public static void DrawWireCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.Box(center, halfExtents, Quaternion.Identity, color);
+    public static void DrawWireCube(Float3 center, Float3 halfExtents, Quaternion rotation, Color color) => Gizmos?.Box(center, halfExtents, rotation, color);
     public static void DrawCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.SolidBox(center, halfExtents, Quaternion.Identity, color);
     public static void DrawWireCircle(Float3 center, Float3 normal, float radius, Color color, int segments = 32) => Gizmos?.Circle(center, normal, radius, color, segments: segments);
 
