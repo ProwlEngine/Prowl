@@ -55,7 +55,7 @@ public sealed class RectTool : SceneTool
     {
         HandleContext ctx = toolContext.Handles;
         GameObject? go = toolContext.ActiveObject;
-        if (SceneTools.Transform != TransformTool.Rect || go.IsNotValid() || go.RectTransform.IsValid() || !LocalRect(go, out Float2 min, out Float2 max))
+        if (SceneTools.Transform != TransformTool.Rect || go.IsNotValid() || !LocalRect(go, out Float2 min, out Float2 max))
         {
             if (_active != Handle.None) EndDrag(ctx);
             _hover = Handle.None;

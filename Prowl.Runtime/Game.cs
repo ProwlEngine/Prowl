@@ -10,7 +10,6 @@ using Prowl.Runtime.Audio;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.GUI;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
 using Prowl.Vector;
 
 
@@ -372,9 +371,6 @@ public abstract class Game
         // for AudioContext.Suspended when it wants the audio to stop too.
         AudioContext.SuspendedByPause = Application.IsEditor && Application.IsPlaying && Scene.HasMain && Scene.Main.Paused;
 
-        // Before any world's event system ticks, so a menu drawn over the game takes the pointer from it.
-        UI.SceneInput.Arbitrate(InputWorlds());
-
         foreach (Scene world in Scene.All)
         {
             if (!world.TicksWithEngine) continue;
@@ -391,9 +387,6 @@ public abstract class Game
 
     /// <summary>Whether presented worlds draw to the window. A host that draws them itself, like the editor, turns it off.</summary>
     protected virtual bool PresentsWorlds => true;
-
-    /// <summary>The worlds whose UI input is arbitrated each frame, lowest render order first.</summary>
-    protected virtual List<Scene> InputWorlds() => PresentedWorlds();
 
     /// <summary>Every running world drawn to the game's output, lowest <see cref="Scene.RenderOrder"/> first.</summary>
     // Refilled on every call, so a caller iterates it before asking again.

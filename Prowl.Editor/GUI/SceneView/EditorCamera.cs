@@ -752,14 +752,11 @@ public class EditorCamera
         int count = 0;
         Float3 positionSum = Float3.Zero;
 
-        Float3 pivotNormal = Float3.Zero;
-
         foreach (GameObject go in Selection.GetSelected<GameObject>())
         {
             count++;
             positionSum += go.Transform.Position;
             AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
-            AccumulateUIBounds(go, ref min, ref max, ref anyBounds, ref pivotNormal);
         }
 
         if (anyBounds) return (min + max) * 0.5f;
@@ -776,19 +773,13 @@ public class EditorCamera
         int goCount = 0;
         Float3 positionSum = Float3.Zero;
 
-        bool anyRenderer = false;
-        Float3 uiNormal = Float3.Zero;
-        bool anyUI = false;
-
         foreach (GameObject go in Selection.GetSelected<GameObject>())
         {
             goCount++;
             positionSum += go.Transform.Position;
-            AccumulateRendererBounds(go, ref min, ref max, ref anyRenderer);
-            AccumulateUIBounds(go, ref min, ref max, ref anyUI, ref uiNormal);
+            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
         }
         if (goCount == 0) return;
-        anyBounds = anyRenderer || anyUI;
 
         // Frame size is driven by renderer bounds when any are present; otherwise fall
         // back to the Transform position(s) so even empty GOs (lights, cameras) focus.
@@ -804,15 +795,6 @@ public class EditorCamera
         {
             target = positionSum / goCount;
             radius = 0.5f;
-        }
-
-        // A UI-only selection is a flat rect, so the view swings around to face it from whichever side
-        // the camera is already on. Anything with geometry keeps the angle it was viewed from.
-        if (!Is2D && anyUI && !anyRenderer && Float3.LengthSquared(uiNormal) > 1e-8f)
-        {
-            Float3 facing = Float3.Normalize(uiNormal);
-            if (Float3.Dot(facing, _position - target) < 0f) facing = -facing;
-            FaceDirection(-facing);
         }
 
         Frame(target, radius);
@@ -864,62 +846,6 @@ public class EditorCamera
         }
         foreach (GameObject child in go.Children)
             AccumulateRendererBounds(child, ref min, ref max, ref any);
-    }
-
-    /// <summary>
-    /// Grows the bounds by the world rect of any canvas or UI element on this object or below it, and
-    /// reports the facing of the last rect seen so the view can be squared up to it.
-    /// </summary>
-    private static void AccumulateUIBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any, ref Float3 normal)
-    {
-        GameCanvas? canvas = go.GetComponent<GameCanvas>();
-        if (canvas.IsValid())
-        {
-            Rect root = canvas.RootRect;
-            Float4x4 toWorld = canvas.CanvasToWorld;
-            Include(Float4x4.TransformPoint(new Float3((float)root.Min.X, (float)root.Min.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Min.X, (float)root.Max.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Max.X, (float)root.Max.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Max.X, (float)root.Min.Y, 0f), toWorld), ref min, ref max, ref any);
-            normal = new Float3(toWorld.c2.X, toWorld.c2.Y, toWorld.c2.Z);
-        }
-
-        if (go.RectTransform is { } rect)
-        {
-            rect.ForceUpdateRectTransforms();
-            Float3[] corners = new Float3[4];
-            rect.GetWorldCorners(corners);
-            if (corners[0] != corners[2])
-            {
-                foreach (Float3 corner in corners)
-                    Include(corner, ref min, ref max, ref any);
-
-                Float3 edgeX = corners[3] - corners[0];
-                Float3 edgeY = corners[1] - corners[0];
-                normal = Float3.Cross(edgeX, edgeY);
-            }
-        }
-
-        foreach (GameObject child in go.Children)
-            AccumulateUIBounds(child, ref min, ref max, ref any, ref normal);
-    }
-
-    private static void Include(Float3 point, ref Float3 min, ref Float3 max, ref bool any)
-    {
-        min = new Float3(MathF.Min(min.X, point.X), MathF.Min(min.Y, point.Y), MathF.Min(min.Z, point.Z));
-        max = new Float3(MathF.Max(max.X, point.X), MathF.Max(max.Y, point.Y), MathF.Max(max.Z, point.Z));
-        any = true;
-    }
-
-    /// <summary>Points the camera along <paramref name="forward"/> without moving it.</summary>
-    private void FaceDirection(Float3 forward)
-    {
-        if (Float3.LengthSquared(forward) < 1e-8f) return;
-
-        forward = Float3.Normalize(forward);
-        _yaw = Maths.ToDegrees(MathF.Atan2(forward.X, forward.Z));
-        _pitch = Math.Clamp(Maths.ToDegrees(MathF.Asin(-forward.Y)), -89f, 89f);
-        UpdateTransform();
     }
 
     /// <summary> Sets the camera's yaw and pitch without changing its position. Pitch is clamped to +/-89 degrees. </summary>

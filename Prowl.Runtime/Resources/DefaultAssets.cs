@@ -26,8 +26,6 @@ public enum DefaultShader
     Invalid,
     Particle,
     Refraction,
-    DefaultUI,
-    DefaultText,
     DefaultTextMesh,
 
     /// <summary>Paper canvases placed in the scene, depth tested.</summary>

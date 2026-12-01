@@ -20,8 +20,7 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Draws a <see cref="Sprite"/> in world space on the XY plane at its native size (pixels-per-unit). It uses
-/// the sprite's own geometry, so a tight-mesh sprite renders tight. (Nine-slice / tiled / filled are UI
-/// concerns handled by <c>UIImage</c>, not by world sprites.)
+/// the sprite's own geometry, so a tight-mesh sprite renders tight.
 /// </summary>
 [AddComponentMenu("Rendering/Sprite Renderer")]
 [ComponentIcon("")] // Image
