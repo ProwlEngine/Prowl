@@ -52,18 +52,10 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
     [SerializeField] private ShadowCasting shadowCasting = ShadowCasting.On;
     [SerializeField] private bool receiveShadows = true;
 
-    public Mesh? Mesh
-    {
-        get => mesh;
-        set { mesh = value; Wake(); }
-    }
+    public Mesh? Mesh { get => mesh; set { mesh = value; Wake(); } }
 
     /// <summary>Materials, one per submesh. Submeshes past the list draw with its last material. Set a new list to change them.</summary>
-    public IReadOnlyList<Material> Materials
-    {
-        get => materials;
-        set { materials = [.. value]; Wake(); }
-    }
+    public IReadOnlyList<Material> Materials { get => materials; set { materials = [.. value]; Wake(); } }
 
     /// <summary>Gets or sets Materials[0].</summary>
     public Material? Material
@@ -76,17 +68,9 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         }
     }
 
-    public ShadowCasting ShadowCasting
-    {
-        get => shadowCasting;
-        set { shadowCasting = value; Wake(); }
-    }
+    public ShadowCasting ShadowCasting { get => shadowCasting; set { shadowCasting = value; Wake(); } }
 
-    public bool ReceiveShadows
-    {
-        get => receiveShadows;
-        set { receiveShadows = value; Wake(); }
-    }
+    public bool ReceiveShadows { get => receiveShadows; set { receiveShadows = value; Wake(); } }
 
     /// <summary>The layer its transparent materials draw in. Later layers draw in front, whatever the render queue or depth.</summary>
     public SortingLayer SortingLayer { get => sortingLayer; set { sortingLayer = value; Wake(); } }
@@ -186,13 +170,11 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         if (!localRay.Intersects(mesh.bounds, out _, out _))
             return false;
 
-        if (mesh.Raycast(localRay, out float localDist))
-        {
-            Float3 localHit = localOrigin + localDir * localDist;
-            Float3 worldHit = Float4x4.TransformPoint(localHit, transform.LocalToWorldMatrix);
-            distance = Float3.Distance(worldRay.Origin, worldHit);
-            return true;
-        }
-        return false;
+        if (!mesh.Raycast(localRay, out float localDist))
+            return false;
+
+        Float3 worldHit = Float4x4.TransformPoint(localOrigin + localDir * localDist, transform.LocalToWorldMatrix);
+        distance = Float3.Distance(worldRay.Origin, worldHit);
+        return true;
     }
 }
