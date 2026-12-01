@@ -17,6 +17,10 @@ Shader "Hidden/Paper/Surface On Top"
         _Luminance("Luminance", Float) = 20000
         _DoubleSided("Double Sided", Float) = 0
         _BackdropBlur("Backdrop Blur", Float) = 0
+        _TextOutlineColor("Text Outline Color", Vector) = (0, 0, 0, 0)
+        _TextShadowColor("Text Shadow Color", Vector) = (0, 0, 0, 0)
+        _TextEffect("Text Effect", Vector) = (0, 0, 0, 0)
+        _TextEffectReach("Text Effect Reach", Float) = 0
     }
 
     Pass

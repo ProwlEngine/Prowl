@@ -891,6 +891,7 @@ public class PaperSurface : Component
                 drawCall.GetScissor(scale, out Float4 scissorTransform, out Float2 scissorTranslation, out Float2 scissorExtent);
                 drawCall.GetBrushTransform(scale, out Float4 brushTransform, out Float2 brushTranslation);
                 drawCall.GetTextureTransform(scale, out Float4 textureTransform, out Float2 textureTranslation);
+                drawCall.GetTextEffect(out Float4 outlineColor, out Float4 shadowColor, out Float4 textEffect);
                 Brush brush = drawCall.Brush;
                 _calls.Add(new Call
                 {
@@ -908,7 +909,7 @@ public class PaperSurface : Component
                         new Float4(brush.Point1.X, brush.Point1.Y, brush.Point2.X, brush.Point2.Y),
                         new Float4(brush.CornerRadii, brush.Feather, 0, 0),
                         textureTransform, new Float4(textureTranslation.X, textureTranslation.Y, 0, 0),
-                        brush.BackdropBlur),
+                        brush.BackdropBlur, outlineColor, shadowColor, textEffect),
                 });
                 _vertexCount += vertexCount;
                 _indexCount += count;
@@ -1009,6 +1010,7 @@ public class PaperSurface : Component
             material.SetFloat("_Luminance", owner!.Luminance);
             material.SetFloat("_DoubleSided", 1f);
             material.SetFloat("_SdfRange", SharedText.FontEngine.DistanceRange);
+            material.SetFloat("_TextEffectReach", Math.Max(0, SharedText.FontEngine.Padding - 1));
         }
 
         private GMaterial? ChildFor(GMaterial parent, in ChildKey key)
@@ -1053,6 +1055,9 @@ public class PaperSurface : Component
             made.SetFloat4("_TextureTransform", key.TextureTransform);
             made.SetFloat4("_TextureTranslation", key.TextureTranslation);
             made.SetFloat("_BackdropBlur", key.BackdropBlur);
+            made.SetFloat4("_TextOutlineColor", key.TextOutlineColor);
+            made.SetFloat4("_TextShadowColor", key.TextShadowColor);
+            made.SetFloat4("_TextEffect", key.TextEffect);
 
             _children[key] = new Child(parent, made) { LastUsed = Graphics.FrameIndex };
             return made;
@@ -1087,7 +1092,8 @@ public class PaperSurface : Component
     private readonly record struct ChildKey(
         object? Texture, object? FontAtlas, int BrushType,
         Float4 BrushTransform, Float4 BrushTranslation, Float4 BrushColor1, Float4 BrushColor2,
-        Float4 BrushParams, Float4 BrushParams2, Float4 TextureTransform, Float4 TextureTranslation, float BackdropBlur);
+        Float4 BrushParams, Float4 BrushParams2, Float4 TextureTransform, Float4 TextureTranslation, float BackdropBlur,
+        Float4 TextOutlineColor, Float4 TextShadowColor, Float4 TextEffect);
 
     private sealed class Child(GMaterial parent, GMaterial material)
     {

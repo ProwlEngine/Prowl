@@ -30,6 +30,10 @@ uniform float _SdfRange;
 uniform float _Luminance;
 uniform float _DoubleSided;
 uniform float _BackdropBlur;
+uniform vec4 _TextOutlineColor;
+uniform vec4 _TextShadowColor;
+uniform vec4 _TextEffect;
+uniform float _TextEffectReach;
 
 #ifdef GRAPHITE_VERTEX
 out vec2 vTexCoord;
@@ -62,6 +66,9 @@ in vec3 vRelativePos;
 flat in vec4 vScissorTransform;
 flat in vec4 vScissorRest;
 layout(location = 0) out vec4 finalColor;
+
+#define PAPER_TEXT_ATLAS _FontTex
+#include "Prowl/PaperText.glsl"
 
 vec2 Prowl_ApplyAffine(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
 
@@ -111,13 +118,6 @@ float Prowl_ScissorMask(vec2 p)
     return clamp(edges.x, 0.0, 1.0) * clamp(edges.y, 0.0, 1.0);
 }
 
-// The screen span of one distance unit of the glyph atlas, the smaller axis so oblique text keeps a soft edge
-float Prowl_SdfScreenRange(vec2 uv)
-{
-    vec2 range = vec2(_SdfRange) / vec2(textureSize(_FontTex, 0)) / max(fwidth(uv), vec2(1e-8));
-    return max(min(range.x, range.y), 1.0);
-}
-
 // A premultiplied canvas colour as emitted light, through the scene's fog, which works on straight colour
 vec3 Prowl_Lit(vec4 color)
 {
@@ -150,9 +150,8 @@ void main()
 
     if (vTexCoord.x >= 2.0)
     {
-        vec2 uv = vTexCoord - vec2(2.0);
-        float coverage = clamp(Prowl_SdfScreenRange(uv) * (texture(_FontTex, uv).r - 0.5) + 0.5, 0.0, 1.0);
-        color *= coverage;
+        color = Paper_Text(vTexCoord, vCanvasPos, color, vColor.a, _SdfRange,
+            Prowl_PremultipliedToLinear(_TextOutlineColor), Prowl_PremultipliedToLinear(_TextShadowColor), _TextEffect, _TextEffectReach);
     }
     else
     {

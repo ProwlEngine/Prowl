@@ -32,8 +32,6 @@ Shader "Hidden/Paper/Canvas"
 
         Fragment
         {
-            #include "Prowl/PaperText.glsl"
-
             in vec2 fragTexCoord;
             in vec4 fragColor;
             in vec2 fragPos;
@@ -64,6 +62,9 @@ Shader "Hidden/Paper/Canvas"
             uniform vec4 textShadowColor;
             uniform vec4 textEffect;
             uniform float textEffectReach;
+
+            #define PAPER_TEXT_ATLAS fontTexture
+            #include "Prowl/PaperText.glsl"
 
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
@@ -130,7 +131,7 @@ Shader "Hidden/Paper/Canvas"
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
                 {
-                    vec4 text = Paper_Text(fontTexture, fragTexCoord, fragPos, color, fragColor.a, sdfPxRange,
+                    vec4 text = Paper_Text(fragTexCoord, fragPos, color, fragColor.a, sdfPxRange,
                         textOutlineColor, textShadowColor, textEffect, textEffectReach);
                     finalColor = toOutput(text * mask);
                     return;
