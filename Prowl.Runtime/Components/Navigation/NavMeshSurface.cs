@@ -94,13 +94,7 @@ public class NavMeshSurface : Component
     public NavMeshArea DefaultArea { get => defaultArea; set => defaultArea = value; }
 
     /// <summary>The scene's navigation world, or null when not in a scene.</summary>
-    private NavMeshWorld? World
-    {
-        get
-        {
-            return IsInWorld ? Scene.Navigation : null;
-        }
-    }
+    private NavMeshWorld? World => IsInWorld ? Scene.Navigation : null;
 
     public override void OnEnable()
     {
