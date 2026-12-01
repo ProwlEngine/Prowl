@@ -405,24 +405,6 @@ public partial class GameObject : EngineObject, ISerializable
     }
 
     /// <summary>
-    /// The <see cref="RectTransform"/> component on this GameObject, or null if it has none.
-    /// </summary>
-    public RectTransform? RectTransform
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => GetComponent<RectTransform>();
-    }
-
-    /// <summary>
-    /// Ensures this GameObject has a <see cref="RectTransform"/> component, adding one if missing.
-    /// </summary>
-    public RectTransform EnsureRectTransform()
-    {
-        RectTransform? rect = GetComponent<RectTransform>();
-        return rect.IsValid() ? rect : AddComponent<RectTransform>();
-    }
-
-    /// <summary>
     /// Checks if this GameObject is a child or the same as the given parent transform.
     /// </summary>
     /// <param name="transform">The GameObject to check.</param>
@@ -477,10 +459,6 @@ public partial class GameObject : EngineObject, ISerializable
         // Make sure that the new father is not a child of this transform.
         if (IsChildOrSameTransform(newParent, this))
             return false;
-
-        // A UI subtree moving between canvases must rebuild both: the old canvas (this element left
-        // it) and the new one (it joined). Capture the old canvas before the parent pointer changes.
-        GameCanvas? uiOldCanvas = GetComponentInParent<GameCanvas>();
 
         Scene? world = Scene;
         if (world.IsValid() && newParent.IsValid() && !ReferenceEquals(newParent.Scene, world))
@@ -566,13 +544,6 @@ public partial class GameObject : EngineObject, ISerializable
         if (owned != null)
             foreach (GameObject root in owned)
                 if (root.Parent.IsNotValid() && root.Section is { } section && !ReferenceEquals(section, newSection)) root.MoveTo(newSection!);
-
-        // Draw order and layout are derived from the child tree at canvas build time, and a same-scene
-        // reparent fires no OnAdded/Removed - so mark the affected canvas(es) dirty explicitly.
-        GameCanvas? uiNewCanvas = GetComponentInParent<GameCanvas>();
-        if (uiOldCanvas.IsValid()) uiOldCanvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
-        if (!ReferenceEquals(uiNewCanvas, uiOldCanvas) && uiNewCanvas.IsValid())
-            uiNewCanvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
 
         return true;
     }
@@ -761,11 +732,6 @@ public partial class GameObject : EngineObject, ISerializable
 
         // Insert at new position
         Parent.Children.Insert(index, this);
-
-        // Sibling order feeds the canvas draw-order (depth-first index); force a rebuild so the
-        // reorder is reflected instead of drawing in the stale order.
-        GameCanvas? canvas = GetComponentInParent<GameCanvas>();
-        if (canvas.IsValid()) canvas.MarkDirty(Prowl.Runtime.UI.UIDirtyFlags.Hierarchy);
     }
 
     /// <summary>

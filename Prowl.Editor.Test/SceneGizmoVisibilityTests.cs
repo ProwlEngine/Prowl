@@ -14,13 +14,8 @@ public sealed class SceneGizmoProbe : Component
 {
     public int Draws;
     public int SelectedDraws;
-    public bool UsedWorldSpace;
 
-    public override void DrawGizmos()
-    {
-        Draws++;
-        UsedWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-    }
+    public override void DrawGizmos() => Draws++;
 
     public override void DrawGizmosSelected() => SelectedDraws++;
 }
@@ -82,15 +77,12 @@ public class SceneGizmoVisibilityTests : IDisposable
         var editor = new EditorApplication();
         var first = new SceneViewPanel();
         var second = new SceneViewPanel();
-        bool previousWorldSpace = GameCanvas.EditorWorldSpaceOverride;
 
         editor.BeginRender();
         first.DrawSceneGizmos(editor, scene);
         second.DrawSceneGizmos(editor, scene);
         Assert.Equal(1, probe.Draws);
         Assert.Equal(1, probe.SelectedDraws);
-        Assert.True(probe.UsedWorldSpace);
-        Assert.Equal(previousWorldSpace, GameCanvas.EditorWorldSpaceOverride);
 
         editor.BeginRender();
         second.DrawSceneGizmos(editor, scene);

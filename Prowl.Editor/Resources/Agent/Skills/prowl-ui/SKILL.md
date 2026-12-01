@@ -1,14 +1,14 @@
 ---
 name: prowl-ui
-description: Game UI in Prowl. Use when building a HUD, crosshair, health or ammo display, pause or main menu, or any in game interface, and when choosing between Paper OnGui immediate mode and GameObject UI (GameCanvas, RectTransform, UIButton, EventSystem).
+description: Game UI in Prowl. Use when building a HUD, crosshair, health or ammo display, pause or main menu, or any in game interface, and when choosing between Paper OnGui immediate mode and Screens played on a PaperSurface.
 ---
 
 # Prowl game UI
 
-Prowl has two unrelated UI systems. Do not mix them in one screen.
+All Prowl UI is drawn with Paper.
 
 - **Paper in `OnGui`**: immediate mode, written in code every frame. Use it for HUDs, crosshairs and menus. This is the default choice.
-- **GameObject UI**: `GameCanvas`, `RectTransform`, `TextComponent`, `UIImage`, `UIButton` objects in the scene. Use it for world space or VR panels, or UI laid out in the editor.
+- **Screens**: UI laid out in the Paper Designer and saved as a Screen asset. A `PaperSurface` component plays one, on screen or as a world space or VR panel.
 
 ## Paper in OnGui
 
@@ -101,15 +101,8 @@ Rules:
 - `OnClick` and the other callbacks run at the end of the frame, not inline.
 - Paper never consumes game input. A click on a button also reaches `Input.GetMouseButtonDown`. In `OnGui` store `paper.WantsCapturePointer` in a field, and check that field in the next `Update` before shooting on click. Scripts only get Paper through `OnGui`.
 
-## GameObject UI
-
-- Create elements with `menu --path "GameObject/UI/Button" --context /Canvas` (also Text, Image, Panel, Slider, Toggle, Input Field, Dropdown, Scroll View). These add the `RectTransform` and create an `EventSystem` if the scene has none.
-- Objects made in code or with `go create` must add the `RectTransform` and `EventSystem` themselves. **Without an `EventSystem` nothing receives clicks**, and it only runs in play mode.
-- `RectTransform` positions are Y up from the bottom left.
-- `UIButton.OnClick` is a C# event: `button.OnClick += Fire;`. `TextComponent.Text` sets the string and `Size` is an int.
-
 ## Cursor
 
 `Input.LockCursor()` hides and locks the cursor for mouse look. Unlock it while a menu is open, as in the example.
 
-Look up `Paper`, `GameCanvas`, `RectTransform`, `UIButton`, `TextComponent` and `EventSystem` with `api --type`.
+Look up `Paper` and `PaperSurface` with `api --type`.

@@ -1444,7 +1444,6 @@ public static class Undo
                 case "LocalRotation": go.Transform.LocalRotation = Serializer.Deserialize<Quaternion>(value); break;
                 case "LocalScale": go.Transform.LocalScale = Serializer.Deserialize<Float3>(value); break;
             }
-        if (go.RectTransform is RectTransform rect) rect.MarkLayoutDirty();
     }
 
     // ================================================================

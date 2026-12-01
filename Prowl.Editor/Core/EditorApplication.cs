@@ -106,8 +106,6 @@ public partial class EditorApplication : Game
     // The game view draws and feeds the presented worlds, never the editor window.
     protected override bool PresentsWorlds => false;
 
-    protected override List<Scene> InputWorlds() => GameViewPanel.HostedWorlds();
-
     /// <summary> Initializes the editor: sets the singleton instance, loads fonts and settings, initializes the dock space, localization, registries, menus, and the PropertyGrid config. Opens a project if one was provided via --project, otherwise shows the project launcher. </summary>
     public override void Initialize()
     {
@@ -592,7 +590,7 @@ public partial class EditorApplication : Game
 
         // Keeps the editor view outside of UI input's reach, to prevent false positives when clicking around
         foreach (Scene world in GameViewPanel.HostedWorlds())
-            world.Input.Viewport = new Runtime.UI.EventSystem.HostViewport { ReceivesInput = false };
+            world.Input.Viewport = new SceneInput.HostViewport { ReceivesInput = false };
 
         float w = paper.ScreenRect.Size.X;
         float h = paper.ScreenRect.Size.Y;
@@ -2305,11 +2303,6 @@ public partial class EditorApplication : Game
         if (_sceneGizmosDrawn || !scene.IsValid()) return;
         _sceneGizmosDrawn = true;
 
-        // Editor gizmos are a scene-view concept, and the scene view edits UI in world space, so queue
-        // them with the world-space canvas override active - otherwise the canvas wireframe would be
-        // laid out at the screen/RT size and disagree with the world-space UI it's drawn around.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
         // The scene view picks gizmos, so this pass records what each one can be clicked by.
         bool prevRecord = GizmoBuilder.RecordHitboxes;
         GizmoBuilder.RecordHitboxes = true;
@@ -2341,7 +2334,6 @@ public partial class EditorApplication : Game
         }
         finally
         {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
             GizmoBuilder.RecordHitboxes = prevRecord;
         }
     }

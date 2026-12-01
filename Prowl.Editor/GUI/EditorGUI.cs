@@ -13,7 +13,7 @@ using Prowl.Rosetta;
 using Prowl.Runtime;
 
 using Color = System.Drawing.Color;
-using TextAlign = Prowl.Runtime.UI.TextAlignment;
+using TextAlign = Prowl.Runtime.TextMeshAnchor;
 using VColor = Prowl.Vector.Color;
 
 namespace Prowl.Editor.GUI;

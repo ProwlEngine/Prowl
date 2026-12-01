@@ -3,7 +3,6 @@
 
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
 using Prowl.Vector;
 
 using Xunit;
@@ -860,7 +859,7 @@ public class SceneManagementTests : RuntimeTestBase
         Scene main = Scene.Main;
         GameObject keeper = main.Create("Keeper");
         TickCounter comp = keeper.AddComponent<TickCounter>();
-        GameCanvas canvas = keeper.AddComponent<GameCanvas>();
+        Camera camera = keeper.AddComponent<Camera>();
         GameObject doomed = main.Create("Doomed");
         keeper.Persistent = true;
         Update(main);
@@ -873,7 +872,7 @@ public class SceneManagementTests : RuntimeTestBase
         Assert.Equal(2, comp.Updates);
         Assert.Equal(1, comp.Enables);
         Assert.Equal(0, comp.Disables);
-        Assert.Equal([canvas], main.Canvases);
+        Assert.Same(camera, main.MainCamera);
     }
 
     [Fact]
@@ -1131,15 +1130,12 @@ public class SceneManagementTests : RuntimeTestBase
         Scene second = CreateScene(enable: true);
         WindZone zone = first.Create("Wind").AddComponent<WindZone>();
         Volume volume = first.Create("Volume").AddComponent<Volume>();
-        EventSystem events = second.Create("Events").AddComponent<EventSystem>();
         Camera camera = second.Create("Camera").AddComponent<Camera>();
 
         Assert.Equal([zone], first.WindZones);
         Assert.Empty(second.WindZones);
         Assert.Equal([volume], first.Volumes);
         Assert.Empty(second.Volumes);
-        Assert.Same(events, second.Input.EventSystem);
-        Assert.Null(first.Input.EventSystem);
         Assert.Same(camera, second.MainCamera);
         Assert.Null(first.MainCamera);
 

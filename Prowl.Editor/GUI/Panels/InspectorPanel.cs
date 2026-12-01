@@ -752,7 +752,7 @@ public class InspectorPanel : DockPanel
                 DrawAssetLink(paper, font, $"insp_sub_dep_{i}", subEntry.Dependencies[i], db);
         }
 
-        // Dependents (who references this sub-asset directly, e.g. a UIImage pointing at this Sprite)
+        // Dependents (who references this sub-asset directly, e.g. a SpriteRenderer pointing at this Sprite)
         IReadOnlySet<Guid> subDependents = db.Dependencies.GetDependents(item.Guid);
         if (subDependents.Count > 0)
         {

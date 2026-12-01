@@ -158,24 +158,6 @@ public sealed class SortingLayerTests : RuntimeTestBase
     }
 
     [Fact]
-    public void WorldCanvas_SortsAsAGroupInsideTheGroupAboveIt()
-    {
-        GameObject root = CreateGameObject("Root");
-        SortingGroup group = root.AddComponent<SortingGroup>();
-        GameObject child = CreateGameObject("Canvas");
-        child.SetParent(root);
-        GameCanvas canvas = child.AddComponent<GameCanvas>();
-        canvas.SortingLayer = new SortingLayer(Background);
-        canvas.SortOrder = 5;
-
-        SortGroupLevel[] chain = canvas.SortChain(new Double3(0, 1, 0));
-
-        Assert.Equal((uint)group.InstanceID, chain[0].Id);
-        Assert.Equal(new SortGroupLevel(TagLayerManager.SortingOrderOf(Background, 5), (uint)canvas.InstanceID, new Double3(0, 1, 0)), chain[1]);
-        Assert.Same(chain, canvas.SortChain(new Double3(0, 1, 0)));
-    }
-
-    [Fact]
     public void SortingOrderOf_AllocatesNothing()
     {
         // Warm up JIT before measuring
