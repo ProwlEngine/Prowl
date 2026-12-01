@@ -16,7 +16,9 @@ public static class TagLayerManager
     /// <summary>
     /// List of available tags for GameObjects.
     /// </summary>
-    public static List<string> Tags { get; set; } =
+    public static List<string> Tags { get; set; } = DefaultTags();
+
+    private static List<string> DefaultTags() =>
     [
         "Untagged",
         "Main Camera",
@@ -52,24 +54,14 @@ public static class TagLayerManager
     /// </summary>
     /// <param name="index">The index of the tag to retrieve.</param>
     /// <returns>The tag name at the specified index, or "Untagged" if the index is out of range.</returns>
-    public static string GetTag(int index)
-    {
-        if (index < 0 || index >= Tags.Count)
-            return "Untagged";
-        return Tags[index];
-    }
+    public static string GetTag(int index) => index < 0 || index >= Tags.Count ? "Untagged" : Tags[index];
 
     /// <summary>
     /// Retrieves the layer name associated with the given index.
     /// </summary>
     /// <param name="index">The index of the layer to retrieve.</param>
     /// <returns>The layer name at the specified index, "Default" If index is out of range.</returns>
-    public static string GetLayer(int index)
-    {
-        if (index < 0 || index >= Layers.Length)
-            return "Default";
-        return Layers[index];
-    }
+    public static string GetLayer(int index) => index < 0 || index >= Layers.Length ? "Default" : Layers[index];
 
     /// <summary>
     /// Retrieves the index of the specified tag.
@@ -159,17 +151,7 @@ public static class TagLayerManager
         s_sortingLayers = DefaultSortingLayers();
         SortingLayersVersion++;
 
-        Tags =
-        [
-            "Untagged",
-            "Main Camera",
-            "Player",
-            "Editor Only",
-            "Re-spawn",
-            "Finish",
-            "Game Controller"
-        ];
-
+        Tags = DefaultTags();
         Layers = DefaultLayers();
     }
 }
