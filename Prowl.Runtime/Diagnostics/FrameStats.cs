@@ -67,7 +67,6 @@ public static class FrameStats
 
     private static readonly float[] s_frameMs = new float[HistoryLength];
     private static int s_head;
-    private static long s_frameCount;
 
     private static int s_mainThreadId;
     private static FrameStat? s_current;
@@ -80,10 +79,10 @@ public static class FrameStats
     public static IReadOnlyList<FrameStat> Categories => s_categories;
 
     /// <summary>Number of frames recorded since startup, including those that have left the history.</summary>
-    public static long FrameCount => s_frameCount;
+    public static long FrameCount { get; private set; }
 
     /// <summary>Number of frames currently held in the history, at most <see cref="HistoryLength"/>.</summary>
-    public static int HistoryCount => (int)Math.Min(s_frameCount, HistoryLength);
+    public static int HistoryCount => (int)Math.Min(FrameCount, HistoryLength);
 
     /// <summary>Length of a recorded frame in milliseconds. 0 is the most recent frame.</summary>
     public static float GetFrameMs(int framesAgo) => s_frameMs[Slot(framesAgo)];
@@ -217,7 +216,7 @@ public static class FrameStats
         }
 
         s_head = (s_head + 1) % HistoryLength;
-        s_frameCount++;
+        FrameCount++;
     }
 
     internal static int Slot(int framesAgo)

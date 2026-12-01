@@ -10,18 +10,16 @@ namespace Prowl.Runtime;
 /// </summary>
 public static class Application
 {
-    private static bool s_isPlaying;
-
     /// <summary>
     /// True when the game is actively running (play mode in editor, or standalone player).
     /// </summary>
     public static bool IsPlaying
     {
-        get => s_isPlaying;
+        get;
         set
         {
-            if (s_isPlaying == value) return;
-            s_isPlaying = value;
+            if (field == value) return;
+            field = value;
 
             // Entering or leaving play mode is a fresh run, so conditions that were reported once
             // during the last one should be allowed to report again.
@@ -47,7 +45,6 @@ public static class Application
     public static bool IsGameplayExecuting { get; set; }
 
     private static readonly FrameLimiter s_limiter = new();
-    private static VSyncMode s_vsync;
 
     /// <summary>
     /// Frames per second the loop is paced to, whether that loop is the editor's, a standalone
@@ -72,10 +69,10 @@ public static class Application
     /// </summary>
     public static VSyncMode VSync
     {
-        get => s_vsync;
+        get;
         set
         {
-            s_vsync = value;
+            field = value;
             Graphics.VSync = value;
         }
     }
