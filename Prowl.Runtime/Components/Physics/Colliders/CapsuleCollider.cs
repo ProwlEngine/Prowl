@@ -15,25 +15,9 @@ public sealed class CapsuleCollider : Collider
     [SerializeField] private float radius = 0.5f;
     [SerializeField] private float height = 2;
 
-    public float Radius
-    {
-        get => radius;
-        set
-        {
-            radius = value;
-            Rebuild();
-        }
-    }
+    public float Radius { get => radius; set { radius = value; Rebuild(); } }
 
-    public float Height
-    {
-        get => height;
-        set
-        {
-            height = value;
-            Rebuild();
-        }
-    }
+    public float Height { get => height; set { height = value; Rebuild(); } }
 
     private float SegmentLength => Maths.Max(Maths.Max(height, 0.01f) - Maths.Max(radius, 0.01f) * 2.0f, 0.01f);
 

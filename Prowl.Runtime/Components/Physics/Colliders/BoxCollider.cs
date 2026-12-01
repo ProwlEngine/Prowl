@@ -17,15 +17,7 @@ public sealed class BoxCollider : Collider
     /// <summary>
     /// Gets or sets the dimensions of the box.
     /// </summary>
-    public Float3 Size
-    {
-        get => size;
-        set
-        {
-            size = value;
-            Rebuild();
-        }
-    }
+    public Float3 Size { get => size; set { size = value; Rebuild(); } }
 
     /// <summary>
     /// Sets <see cref="Size"/> and <see cref="Collider.Center"/> to the bounds of the meshes drawn by this GameObject and

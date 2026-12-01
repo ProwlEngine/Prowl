@@ -15,25 +15,9 @@ public sealed class ConeCollider : Collider
     [SerializeField] private float radius = 0.5f;
     [SerializeField] private float height = 2;
 
-    public float Radius
-    {
-        get => radius;
-        set
-        {
-            radius = value;
-            Rebuild();
-        }
-    }
+    public float Radius { get => radius; set { radius = value; Rebuild(); } }
 
-    public float Height
-    {
-        get => height;
-        set
-        {
-            height = value;
-            Rebuild();
-        }
-    }
+    public float Height { get => height; set { height = value; Rebuild(); } }
 
     public override RigidBodyShape[] CreateShapes() => [new ConeShape(Maths.Max(radius, 0.01f), Maths.Max(height, 0.01f))];
 
