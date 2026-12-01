@@ -315,6 +315,60 @@ public sealed class TerrainData : Asset, ISerializable
         Build(new TerrainHeightmap(_resolution, _resolution, samples) { Holes = export.Heights.Holes }, export.Settings);
     }
 
+    /// <summary>Every layer's weight at every sample, 0 to 1, one array a layer, row by row from z 0.</summary>
+    public float[][] GetLayerWeights()
+    {
+        EnsureLoaded();
+        TerrainWeightMap[] maps = Weights(Terrain.Export());
+        float[][] weights = new float[_layers.Count][];
+        for (int l = 0; l < weights.Length; l++)
+            weights[l] = l < maps.Length ? Array.ConvertAll(maps[l].Values, v => v / 255f) : new float[_resolution * _resolution];
+        return weights;
+    }
+
+    /// <summary>Replaces every layer's weight at every sample, one array a layer, row by row from z 0. Each sample's weights are scaled to add up to 1.</summary>
+    public void SetLayerWeights(float[][] weights)
+    {
+        EnsureLoaded();
+        int samples = _resolution * _resolution;
+        if (weights.Length != _layers.Count)
+            throw new ArgumentException($"The terrain has {_layers.Count} layers, {weights.Length} weight arrays were given.", nameof(weights));
+        foreach (float[] layer in weights)
+            if (layer.Length != samples)
+                throw new ArgumentException($"A {_resolution} heightmap takes {samples} weights a layer.", nameof(weights));
+
+        byte[][] values = new byte[weights.Length][];
+        for (int l = 0; l < values.Length; l++)
+            values[l] = new byte[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            float sum = 0f;
+            int strongest = 0;
+            for (int l = 0; l < weights.Length; l++)
+            {
+                float w = MathF.Max(weights[l][i], 0f);
+                sum += w;
+                if (w > weights[strongest][i]) strongest = l;
+            }
+            if (sum <= 0f)
+            {
+                values[0][i] = 255;
+                continue;
+            }
+            int total = 0;
+            for (int l = 0; l < weights.Length; l++)
+            {
+                byte b = (byte)MathF.Round(MathF.Max(weights[l][i], 0f) / sum * 255f);
+                values[l][i] = b;
+                total += b;
+            }
+            values[strongest][i] = (byte)Math.Clamp(values[strongest][i] + 255 - total, 0, 255);
+        }
+
+        TerrainExport export = Terrain.Export();
+        Build(export.Heights, With(export.Settings, values.Select(v => new TerrainWeightMap(_resolution, _resolution, v)).ToArray(), null));
+    }
+
     #endregion
 
     #region Trees
