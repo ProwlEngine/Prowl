@@ -1,6 +1,3 @@
-// This file is part of the Prowl Game Engine
-// Licensed under the MIT License. See the LICENSE file in the project root for details.
-
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -9,15 +6,15 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
-using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
 using Lanes = System.Numerics.Vector;
 
-namespace Prowl.Runtime.MeshFeatures.Generation;
+namespace Prowl.Graphite.Rendering;
 
 /// <summary>
-/// CPU generator for the signed distance field stored in <see cref="MeshSDF"/>, negative inside.
+/// CPU generator for mesh signed distance fields, negative inside, for when no device is open. The GPU generator of
+/// <see cref="Renderer.GenerateSdfs"/> builds the same field.
 /// <para/>
 /// Exact distances are found only near the surface, where each triangle visits the voxels around it. Every other
 /// voxel takes the closest triangle of a neighbour in sweeps along each axis and measures the exact distance to it,
@@ -27,25 +24,8 @@ namespace Prowl.Runtime.MeshFeatures.Generation;
 /// before reaching it. Counting crossings ignores which way a triangle faces, so flipped and one sided triangles
 /// change nothing, and a hole or a stray plane only misleads the axis it lines up with, which the other two outvote.
 /// </summary>
-public static class SDFGenerator
+public static class SdfGenerator
 {
-    public struct Options
-    {
-        /// <summary>Edge length of a voxel in mesh units. Small meshes use smaller voxels to keep a usable grid.</summary>
-        public float VoxelSize;
-
-        /// <summary>Most voxels along any axis, padding included. Large meshes use larger voxels to stay within it.</summary>
-        public int MaxResolution;
-
-        public static Options Default => new() { VoxelSize = 0.1f, MaxResolution = 128 };
-    }
-
-    /// <summary>Fewest voxels along the longest axis, padding included.</summary>
-    public const int MinResolution = 8;
-
-    /// <summary>Voxels of margin on every side of the mesh bounds.</summary>
-    public const int PaddingVoxels = 2;
-
     private const long Empty = long.MaxValue;
 
     // Voxels this many cells around a triangle get its exact distance before the sweeps
@@ -56,13 +36,10 @@ public static class SDFGenerator
     // takes three times as many rounds for no visible gain. A round that changes nothing ends them early
     private const int MaxSweepRounds = 4;
 
-    /// <summary>
-    /// Build a <see cref="MeshSDF"/> for the mesh. Returns null if the mesh has no usable
-    /// triangles. Blocks the calling thread.
-    /// </summary>
-    public static MeshSDF? Generate(Mesh mesh, Options options)
+    /// <summary>The field of the source's triangles, null when it has none with an area. Blocks the calling thread.</summary>
+    public static SdfVolume? Generate(SdfSource source, SdfOptions options)
     {
-        Surface? surface = Surface.From(mesh);
+        Surface? surface = Surface.From(source);
         if (surface == null) return null;
 
         if (!Layout(surface.Bounds, options, out AABB bounds, out float cell, out Int3 resolution)) return null;
@@ -75,24 +52,14 @@ public static class SDFGenerator
         short[] packed = new short[distances.Length];
         Parallel.For(0, distances.Length, i => packed[i] = (short)MathF.Round(Math.Clamp(distances[i] * scale, -short.MaxValue, short.MaxValue)));
 
-        var volume = new Texture3D((uint)resolution.X, (uint)resolution.Y, (uint)resolution.Z, TextureFormat.R16SNorm);
-        volume.SetData<short>(packed);
-
-        return new MeshSDF
-        {
-            Volume = volume,
-            Bounds = bounds,
-            Resolution = resolution,
-            VoxelSize = cell,
-            MaxDistance = maxDistance,
-        };
+        return new SdfVolume { Bounds = bounds, Resolution = resolution, VoxelSize = cell, MaxDistance = maxDistance, Values = packed };
     }
 
     /// <summary>
     /// The voxel grid for a mesh within <paramref name="meshBounds"/>: cubic voxels of the requested size where the
     /// resolution limits allow, padded on every side and centred on the mesh. False for a mesh with no extent.
     /// </summary>
-    internal static bool Layout(AABB meshBounds, Options options, out AABB bounds, out float cell, out Int3 resolution)
+    public static bool Layout(AABB meshBounds, SdfOptions options, out AABB bounds, out float cell, out Int3 resolution)
     {
         Float3 size = meshBounds.Max - meshBounds.Min;
         float longest = MathF.Max(size.X, MathF.Max(size.Y, size.Z));
@@ -101,10 +68,10 @@ public static class SDFGenerator
         resolution = default;
         if (longest <= 0) return false;
 
-        int maxResolution = Math.Max(MinResolution, options.MaxResolution);
+        int maxResolution = Math.Max(SdfOptions.MinResolution, options.MaxResolution);
         cell = MathF.Max(options.VoxelSize, 1e-6f);
-        cell = MathF.Max(cell, longest / (maxResolution - 2 * PaddingVoxels));
-        cell = MathF.Min(cell, longest / (MinResolution - 2 * PaddingVoxels));
+        cell = MathF.Max(cell, longest / (maxResolution - 2 * SdfOptions.PaddingVoxels));
+        cell = MathF.Min(cell, longest / (SdfOptions.MinResolution - 2 * SdfOptions.PaddingVoxels));
 
         resolution = new Int3(Cells(size.X, cell), Cells(size.Y, cell), Cells(size.Z, cell));
         Float3 extent = new Float3(resolution.X, resolution.Y, resolution.Z) * cell;
@@ -113,12 +80,15 @@ public static class SDFGenerator
         return true;
     }
 
-    private static int Cells(float length, float cell) => Math.Max(1, (int)MathF.Ceiling(length / cell - 1e-4f)) + 2 * PaddingVoxels;
+    private static int Cells(float length, float cell) => Math.Max(1, (int)MathF.Ceiling(length / cell - 1e-4f)) + 2 * SdfOptions.PaddingVoxels;
 
     /// <summary>
     /// Signed distance at the centre of every voxel of a grid of <paramref name="size"/> voxels starting at
     /// <paramref name="origin"/>, x fastest then y then z.
     /// </summary>
+    public static float[] ComputeDistances(SdfSource source, Float3 origin, float cell, Int3 size)
+        => Surface.From(source) is { } surface ? ComputeDistances(surface, origin, cell, size) : new float[size.X * size.Y * size.Z];
+
     internal static float[] ComputeDistances(Surface surface, Float3 origin, float cell, Int3 size)
     {
         var grid = new Grid(origin, cell, size);
@@ -587,27 +557,10 @@ public static class SDFGenerator
             Bounds = new AABB(min, max);
         }
 
-        public static Surface? From(Mesh mesh)
+        public static Surface? From(SdfSource source)
         {
-            Float3[]? vertices = mesh.Vertices;
-            uint[]? indices = mesh.Indices;
-            if (vertices == null || indices == null || vertices.Length == 0 || indices.Length < 3) return null;
-
-            var triangles = new List<Triangle>(indices.Length / 3);
-            for (int s = 0; s < mesh.SubMeshCount; s++)
-            {
-                SubMeshDescriptor sub = mesh.GetSubMesh(s);
-                if (sub.Topology != Topology.Triangles) continue;
-                int end = Math.Min(sub.IndexStart + sub.IndexCount, indices.Length);
-                for (int i = sub.IndexStart; i + 2 < end; i += 3)
-                {
-                    uint ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
-                    if (ia >= vertices.Length || ib >= vertices.Length || ic >= vertices.Length) continue;
-                    Float3 a = vertices[ia], b = vertices[ib], c = vertices[ic];
-                    if (Float3.LengthSquared(Float3.Cross(b - a, c - a)) < 1e-20f) continue;
-                    triangles.Add(new Triangle(a, b, c));
-                }
-            }
+            var triangles = new List<Triangle>(source.Indices.Length / 3);
+            source.ForEachTriangle((a, b, c) => triangles.Add(new Triangle(a, b, c)));
             return triangles.Count == 0 ? null : new Surface([.. triangles]);
         }
 

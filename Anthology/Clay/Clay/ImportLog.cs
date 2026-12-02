@@ -58,8 +58,11 @@ public sealed class ImportLog
     private void Add(ImportLogSeverity severity, string message, string? source)
     {
         var entry = new ImportLogEntry { Severity = severity, Message = message, Source = source };
-        _entries.Add(entry);
-        Sink?.Invoke(entry);
+        lock (_entries)
+        {
+            _entries.Add(entry);
+            Sink?.Invoke(entry);
+        }
     }
 
     /// <summary>True when any <see cref="ImportLogSeverity.Warning"/> or <see cref="ImportLogSeverity.Error"/> was logged.</summary>

@@ -1803,7 +1803,6 @@ public partial class EditorApplication : Game
         // Scan-based registries and type caches the hot-reload walk can't re-derive: reset them so they
         // re-scan the new assemblies (picking up newly-compiled types and dropping removed ones). Runs on
         // both the migrate and initial-load paths.
-        Prowl.Runtime.MeshFeatures.MeshFeatureRegistry.ClearCache();
         AnimationNodeRegistry.Reset();
         EditorRegistries.Reinitialize();
         Inspector.GameObjectInspector.ClearAddComponentCache();

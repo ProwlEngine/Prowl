@@ -246,6 +246,39 @@ internal unsafe partial class VkCommandBuffer
         EmitPostCopyBufferBarrier(destination);
     }
 
+    private protected override void CopyBufferToTextureCore(
+        DeviceBuffer source,
+        uint sourceOffset,
+        Texture destination,
+        in TextureRegion region)
+    {
+        EnsureNoRenderPass();
+        VkBuffer src = Util.AssertSubtype<DeviceBuffer, VkBuffer>(source);
+        VkTexture dst = Util.AssertSubtype<Texture, VkTexture>(destination);
+        ImageLayout layout = VkBarriers.CurrentLayout(this, dst);
+
+        BufferImageCopy copy = new()
+        {
+            BufferOffset = sourceOffset,
+            BufferRowLength = 0,
+            BufferImageHeight = 0,
+            ImageSubresource = new ImageSubresourceLayers
+            {
+                AspectMask = ImageAspectFlags.ColorBit,
+                MipLevel = region.MipLevel,
+                BaseArrayLayer = region.ArrayLayer,
+                LayerCount = 1
+            },
+            ImageOffset = new Offset3D { X = (int)region.X, Y = (int)region.Y, Z = (int)region.Z },
+            ImageExtent = new Extent3D { Width = region.Width, Height = region.Height, Depth = region.Depth }
+        };
+
+        VkBarriers.Transition(_gd, _cb, dst, layout, ImageLayout.TransferDstOptimal, region.MipLevel, 1, region.ArrayLayer, 1);
+        _gd.Vk.CmdCopyBufferToImage(_cb, src.DeviceBuffer, dst.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in copy);
+        VkBarriers.Transition(_gd, _cb, dst, ImageLayout.TransferDstOptimal, layout, region.MipLevel, 1, region.ArrayLayer, 1);
+        _gd.Counters.RecordBufferOp(BufferOpBin.Copy, FormatHelpers.GetRegionSize(region.Width, region.Height, region.Depth, destination.Format));
+    }
+
     private static ImageAspectFlags CopyAspectMask(VkTexture texture)
     {
         if ((texture.Usage & TextureUsage.DepthStencil) == 0)

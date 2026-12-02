@@ -6,7 +6,6 @@ using Prowl.Echo;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
-using Prowl.Runtime.MeshFeatures;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.Importers;
@@ -20,8 +19,8 @@ public class EditorModelImporter : AssetImporter
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
     private const int BaseVersion = 17;
-    /// <summary> Combined version: the importer's own base version plus the aggregate version from MeshFeatureRegistry, so any change to mesh feature generation invalidates the cache. </summary>
-    public override int Version => BaseVersion + MeshFeatureRegistry.AggregateVersion;
+    /// <summary> The importer's own base version plus the SDF settings' version, so changing those reimports every model. </summary>
+    public override int Version => BaseVersion + MeshSDFImport.Version;
 
     /// <summary>Splits the comma-separated preserve list the inspector stores as one field.</summary>
     private static string[] SplitNodeNames(string? value) =>
@@ -92,7 +91,7 @@ public class EditorModelImporter : AssetImporter
             // while ModelImporter.Import() ran above.
 
             // 2b. Generate mesh features (SDF, BVH, Prism, ...) per mesh, registered as sub-assets.
-            MeshFeatureImporter.GenerateAll(data.Meshes, ctx.Settings, ctx, meshIdentities);
+            MeshSDFImport.Generate(data.Meshes, ctx.Settings);
 
             // 3. Serialize GO hierarchy. Sub-assets have their IDs, so they serialize as references.
             //    Tracked (matching SceneImporter/PrefabImporter) so the prefab's own dependency list
@@ -172,7 +171,7 @@ public class EditorModelImporter : AssetImporter
         s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);
-        MeshFeatureRegistry.PopulateDefaultSettings(s);
+        MeshSDFImport.PopulateDefaults(s);
         return s;
     }
 }

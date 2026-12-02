@@ -10,7 +10,6 @@ using Prowl.Echo;
 using Prowl.Editor.Modeling;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
-using Prowl.Runtime.MeshFeatures;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
@@ -27,7 +26,7 @@ public class PMeshImporter : AssetImporter
 {
     private const int BaseVersion = 1;
 
-    public override int Version => BaseVersion + MeshFeatureRegistry.AggregateVersion;
+    public override int Version => BaseVersion + MeshSDFImport.Version;
 
     public override bool Import(ImportContext ctx)
     {
@@ -100,7 +99,7 @@ public class PMeshImporter : AssetImporter
                 for (int s = 0; s < item.Shapes.Count; s++) skinned.SetBlendShapeWeight(s, item.Shapes[s].Weight);
             }
 
-            MeshFeatureImporter.GenerateAll(meshes, ctx.Settings, ctx, [.. meshIdentities]);
+            MeshSDFImport.Generate(meshes, ctx.Settings);
 
             var prefab = new PrefabAsset { Name = ctx.FileName, InstanceType = PrefabInstanceType.Model };
             SerializationContext serialization = ImportHelper.CreateTrackingContext(out HashSet<Guid>? dependencies);
@@ -206,7 +205,7 @@ public class PMeshImporter : AssetImporter
         var s = EchoObject.NewCompound();
         s[Keys.Collider] = new EchoObject((int)PMeshCollider.None);
         s[Keys.LightmapUVs] = new EchoObject(false);
-        MeshFeatureRegistry.PopulateDefaultSettings(s);
+        MeshSDFImport.PopulateDefaults(s);
         return s;
     }
 }

@@ -44,30 +44,32 @@ internal static class GltfMeshMapper
         if (dom.Meshes is null)
             return result;
 
-        for (int mi = 0; mi < dom.Meshes.Length; mi++)
+        // Meshes decode side by side, then join the scene in file order
+        var mapped = new IntermediateMesh?[dom.Meshes.Length];
+        var targetNames = new string[]?[dom.Meshes.Length];
+        Parallel.For(0, dom.Meshes.Length, mi =>
         {
             GltfMesh srcMesh = dom.Meshes[mi];
             string name = srcMesh.Name ?? $"Mesh_{mi}";
-
-            string[]? targetNames = ResolveTargetNames(srcMesh);
-            result.MorphTargetNames.Add(targetNames);
-
-            if (srcMesh.Primitives.Length == 0)
-            {
-                result.MeshIndex.Add(-1);
-                continue;
-            }
+            targetNames[mi] = ResolveTargetNames(srcMesh);
+            if (srcMesh.Primitives.Length == 0) return;
 
             var primitives = new List<IntermediateMesh>(srcMesh.Primitives.Length);
             for (int pi = 0; pi < srcMesh.Primitives.Length; pi++)
-                primitives.Add(MapPrimitive(name, pi, srcMesh.Primitives[pi], reader, ctx, targetNames));
+                primitives.Add(MapPrimitive(name, pi, srcMesh.Primitives[pi], reader, ctx, targetNames[mi]));
 
-            result.MeshIndex.Add(scene.Meshes.Count);
-            IntermediateMesh mapped = primitives.Count == 1 ? Rename(primitives[0], name) : MergePrimitives(primitives, name, ctx);
+            IntermediateMesh mesh = primitives.Count == 1 ? Rename(primitives[0], name) : MergePrimitives(primitives, name, ctx);
             // The mesh's weights are its targets' weights before animation, one a target in order, from 0 to 1
-            if (srcMesh.Weights is { } weights && weights.Length == mapped.BlendShapes.Count)
-                for (int t = 0; t < weights.Length; t++) mapped.BlendShapes[t].DefaultWeight = weights[t] * 100f;
-            scene.Meshes.Add(mapped);
+            if (srcMesh.Weights is { } weights && weights.Length == mesh.BlendShapes.Count)
+                for (int t = 0; t < weights.Length; t++) mesh.BlendShapes[t].DefaultWeight = weights[t] * 100f;
+            mapped[mi] = mesh;
+        });
+
+        for (int mi = 0; mi < mapped.Length; mi++)
+        {
+            result.MorphTargetNames.Add(targetNames[mi]);
+            result.MeshIndex.Add(mapped[mi] is null ? -1 : scene.Meshes.Count);
+            if (mapped[mi] is { } mesh) scene.Meshes.Add(mesh);
         }
 
         return result;

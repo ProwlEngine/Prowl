@@ -421,6 +421,23 @@ public sealed class Renderer : IDisposable
     /// <summary>Creates a mesh. Any thread, resident on a later frame.</summary>
     public GpuMesh CreateMesh(MeshData data) => _geometry.Create(data);
 
+    /// <summary>
+    /// The signed distance field of each source, generated together on the GPU straight into their textures, null where
+    /// a source has no triangle with an area. With <paramref name="readBack"/> each one's <see cref="GpuSdf.Volume"/>
+    /// also holds its values, to save them. <see cref="SdfGenerator.Generate"/> builds the same field without a device.
+    /// Any thread, blocks until done.
+    /// </summary>
+    public GpuSdf?[] GenerateSdfs(IReadOnlyList<SdfSource> sources, SdfOptions options, bool readBack = false)
+        => GetShared(renderer => new SdfCompute(renderer)).Generate(sources, options, readBack);
+
+    /// <summary>Puts a signed distance field on the GPU as a 3D texture. Any thread.</summary>
+    public GpuSdf CreateSdf(SdfVolume volume)
+    {
+        Texture texture = SdfCompute.CreateTexture(Device, volume.Resolution);
+        Device.UpdateTexture<short>(texture, volume.Values);
+        return new GpuSdf(texture, volume);
+    }
+
     /// <summary>Creates a material. Any thread, setters are host thread only.</summary>
     public Material CreateMaterial(Shader shader) => _materials.Create(shader);
 

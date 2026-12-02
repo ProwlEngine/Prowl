@@ -66,6 +66,20 @@ internal static class BoundsChecks
         }
     }
 
+    internal static void CopyBufferToTexture(
+        DeviceBuffer buffer,
+        uint bufferOffset,
+        Texture texture,
+        in TextureRegion region)
+    {
+        if (bufferOffset % 4 != 0 || bufferOffset % texture.Format.GetSizeInBytes() != 0)
+        {
+            throw new RenderException(
+                $"The buffer offset {bufferOffset} must be a multiple of 4 and of the {texture.Format} texel size.");
+        }
+        CopyTextureToBuffer(texture, buffer, bufferOffset, region);
+    }
+
     internal static void CopyTextureToBuffer(
         Texture texture,
         DeviceBuffer buffer,

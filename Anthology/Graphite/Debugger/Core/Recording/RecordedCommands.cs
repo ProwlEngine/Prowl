@@ -91,6 +91,7 @@ public sealed record CopyTextureCommand(TraceVersion Source, TextureRegion Sourc
 
 public sealed record BlitTextureCommand(TraceVersion Source, TraceVersion DestinationAfter, EquatableArray<TextureBlit> Regions) : RecordedCommand;
 
+public sealed record CopyBufferToTextureCommand(TraceVersion Source, uint SourceOffset, TraceVersion DestinationAfter, TextureRegion Region) : RecordedCommand;
 public sealed record CopyTextureToBufferCommand(TraceVersion Source, TextureRegion Region, TraceVersion DestinationAfter, uint DestinationOffset) : RecordedCommand;
 
 public sealed record ResolveTextureCommand(TraceVersion Source, TraceVersion DestinationAfter) : RecordedCommand;

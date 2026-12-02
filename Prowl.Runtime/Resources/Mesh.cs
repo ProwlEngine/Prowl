@@ -206,6 +206,93 @@ public class Mesh : Asset, ISerializable
     /// <summary>The Graphite mesh without loading, for code that runs every frame.</summary>
     internal GpuMesh? GpuIfLoaded => IsLoaded ? _gpuMesh : null;
 
+    /// <summary>
+    /// The mesh's signed distance field on the CPU, saved with the mesh. Made by <see cref="GenerateSDF"/> headless or
+    /// when read back, null otherwise.
+    /// </summary>
+    public SdfVolume? SDF
+    {
+        get { EnsureLoaded(); return _sdf; }
+        set { EnsureLoaded(); _sdf = value; ReleaseGpuSdf(); }
+    }
+
+    /// <summary>The signed distance field as a Graphite 3D texture, uploaded on first use. Null when headless or there is none.</summary>
+    public GpuSdf? GpuSDF
+    {
+        get
+        {
+            EnsureLoaded();
+            if (_gpuSdf is { IsDisposed: false }) return _gpuSdf;
+            if (_sdf == null || Graphics.Renderer == null) return null;
+            return _gpuSdf = Graphics.Renderer.CreateSdf(_sdf);
+        }
+    }
+
+    /// <summary>
+    /// Builds the mesh's signed distance field, on the GPU when a device is open. <paramref name="readBack"/> also brings
+    /// it to <see cref="SDF"/> so it saves with the mesh. Blocks until done.
+    /// </summary>
+    public void GenerateSDF(SdfOptions options, bool readBack = false) => GenerateSDFs([this], options, readBack);
+
+    /// <summary>
+    /// Builds the signed distance field of every mesh, together on the GPU when a device is open. <paramref name="readBack"/>
+    /// also brings each to <see cref="SDF"/> so it saves with the mesh. Blocks until done.
+    /// </summary>
+    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false)
+    {
+        var sources = new SdfSource[meshes.Count];
+        for (int i = 0; i < meshes.Count; i++)
+            sources[i] = meshes[i].SdfSource();
+
+        if (Graphics.Renderer is { } renderer)
+        {
+            try
+            {
+                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, options, readBack);
+                for (int i = 0; i < meshes.Count; i++)
+                {
+                    Mesh mesh = meshes[i];
+                    mesh.SDF = readBack ? sdfs[i]?.Volume : null;
+                    mesh._gpuSdf = sdfs[i];
+                }
+                return;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"GPU SDF generation failed, generating on the CPU instead: {e.Message}");
+            }
+        }
+
+        var volumes = new SdfVolume?[sources.Length];
+        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], options));
+        for (int i = 0; i < meshes.Count; i++)
+            meshes[i].SDF = volumes[i];
+    }
+
+    // The triangle sub meshes, for the signed distance field
+    private SdfSource SdfSource()
+    {
+        EnsureLoaded();
+        var subMeshes = new SubMesh[SubMeshCount];
+        for (int s = 0; s < subMeshes.Length; s++)
+        {
+            SubMeshDescriptor sub = GetSubMesh(s);
+            subMeshes[s] = new SubMesh
+            {
+                IndexStart = (uint)sub.IndexStart,
+                IndexCount = (uint)sub.IndexCount,
+                Topology = sub.Topology == Topology.Triangles ? Graphite.PrimitiveTopology.TriangleList : Graphite.PrimitiveTopology.PointList,
+            };
+        }
+        return new SdfSource(vertices ?? [], indices ?? [], subMeshes);
+    }
+
+    private void ReleaseGpuSdf()
+    {
+        Graphics.DeferDispose(_gpuSdf);
+        _gpuSdf = null;
+    }
+
     public bool HasNormals { get { EnsureLoaded(); return (normals?.Length ?? 0) > 0; } }
     public bool HasTangents { get { EnsureLoaded(); return (tangents?.Length ?? 0) > 0; } }
     public bool HasColors { get { EnsureLoaded(); return (colors?.Length ?? 0) > 0; } }
@@ -352,6 +439,9 @@ public class Mesh : Asset, ISerializable
 
     // Kept across reloads, so renderables drawing the mesh see its new geometry
     [SerializeIgnore, NotContent, NotHeld] private GpuMesh? _gpuMesh;
+
+    [SerializeIgnore] private SdfVolume? _sdf;
+    [SerializeIgnore, NotContent, NotHeld] private GpuSdf? _gpuSdf;
 
     /// <summary>Cached physics bake (see <see cref="PhysicsWorld.BakeMesh"/>).</summary>
     internal BakedPhysicsMesh? BakedPhysics;
@@ -780,12 +870,13 @@ public class Mesh : Asset, ISerializable
     protected override void TakeContent(Asset staging)
     {
         base.TakeContent(staging);
+        ReleaseGpuSdf();
         _version++;
         GeometryChanged?.Invoke(this);
     }
 
     protected internal override long EstimateBytes()
-        => (long)(vertices?.Length ?? 0) * 64 * 2 + (long)(indices?.Length ?? 0) * 4;
+        => (long)(vertices?.Length ?? 0) * 64 * 2 + (long)(indices?.Length ?? 0) * 4 + (long)(_sdf?.Values.Length ?? 0) * 2;
 
     // A runtime mesh nothing references still has to free its GPU buffers. Database meshes are never collected.
     ~Mesh()
@@ -1099,6 +1190,7 @@ public class Mesh : Asset, ISerializable
         if (!IsDisposed) return;
         Graphics.DeferDispose(_gpuMesh);
         _gpuMesh = null;
+        ReleaseGpuSdf();
     }
 
     // The field is read only after loading, so the first read of a mesh not yet loaded sees its data
@@ -1317,13 +1409,39 @@ public class Mesh : Asset, ISerializable
             compoundTag.Add("BoundsMaxX", new EchoObject(bounds.Max.X));
             compoundTag.Add("BoundsMaxY", new EchoObject(bounds.Max.Y));
             compoundTag.Add("BoundsMaxZ", new EchoObject(bounds.Max.Z));
+            if (_sdf != null) compoundTag.Add("SDF", SerializeSdf(_sdf));
         }
+    }
+
+    private static EchoObject SerializeSdf(SdfVolume sdf)
+    {
+        EchoObject tag = EchoObject.NewCompound();
+        tag.Add("Bounds", new EchoObject(MemoryMarshal.AsBytes<Float3>([sdf.Bounds.Min, sdf.Bounds.Max]).ToArray()));
+        tag.Add("Resolution", new EchoObject(MemoryMarshal.AsBytes<Int3>([sdf.Resolution]).ToArray()));
+        tag.Add("VoxelSize", new EchoObject(sdf.VoxelSize));
+        tag.Add("MaxDistance", new EchoObject(sdf.MaxDistance));
+        tag.Add("Values", new EchoObject(MemoryMarshal.AsBytes(sdf.Values.AsSpan()).ToArray()));
+        return tag;
+    }
+
+    private static SdfVolume DeserializeSdf(EchoObject tag)
+    {
+        ReadOnlySpan<Float3> bounds = MemoryMarshal.Cast<byte, Float3>(tag["Bounds"].ByteArrayValue);
+        return new SdfVolume
+        {
+            Bounds = new AABB(bounds[0], bounds[1]),
+            Resolution = MemoryMarshal.Read<Int3>(tag["Resolution"].ByteArrayValue),
+            VoxelSize = tag["VoxelSize"].FloatValue,
+            MaxDistance = tag["MaxDistance"].FloatValue,
+            Values = MemoryMarshal.Cast<byte, short>(tag["Values"].ByteArrayValue).ToArray(),
+        };
     }
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
     {
         DeserializeHeader(value);
 
+        _sdf = value.TryGet("SDF", out EchoObject? sdfTag) ? DeserializeSdf(sdfTag) : null;
         meshTopology = (Topology)value["MeshType"].IntValue;
         indexFormat = (IndexFormat)value["MeshIndexFormat"].IntValue;
         bounds = new AABB(

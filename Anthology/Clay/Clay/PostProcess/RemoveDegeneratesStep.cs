@@ -32,14 +32,14 @@ internal sealed class RemoveDegeneratesStep : IPostProcess
     public void Execute(IntermediateScene scene, ImportContext context)
     {
         int removedTotal = 0;
-        foreach (IntermediateMesh mesh in scene.Meshes)
+        Parallel.ForEach(scene.Meshes, mesh =>
         {
             FaceList faces = mesh.Faces;
             bool[] degenerate = new bool[faces.Count];
             for (int f = 0; f < degenerate.Length; f++)
                 degenerate[f] = IsDegenerate(mesh, faces.IndicesOf(f));
-            removedTotal += faces.RemoveAll(degenerate);
-        }
+            Interlocked.Add(ref removedTotal, faces.RemoveAll(degenerate));
+        });
 
         if (removedTotal > 0)
             context.Log.Info($"Removed {removedTotal} degenerate face(s).", Name);
