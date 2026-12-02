@@ -734,7 +734,7 @@ public class FrameStatsPanel : DockPanel
             });
 
         // Only the rows in view are drawn, which the scroll view allows when it snaps rather than eases.
-        Origami.ScrollView(paper, "fs_rows", width, Math.Max(0, height - BodyTop)).SmoothScroll(false).WheelStep(RowH * 2).Body(view =>
+        Origami.ScrollView(paper, "fs_rows", width, Math.Max(0, height - BodyTop)).SmoothScroll(false).Body(view =>
         {
             _scrollY = view.ScrollY;
             _viewH = view.Height;

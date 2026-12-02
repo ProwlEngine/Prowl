@@ -68,7 +68,7 @@ public sealed class ScrollViewBuilder
     private bool _horizontal;
     private bool _forceScrollbar;
     private float _scrollbarSize = 6f;
-    private float _wheelStep = 30f;
+    private float _wheelStep = 0;
     private bool _smoothScroll = true;
     private bool _overlayScrollbars = true;
     private bool _autoHideScrollbars = true;
@@ -134,7 +134,7 @@ public sealed class ScrollViewBuilder
     /// <summary>Scrollbar thumb thickness (default 6px).</summary>
     public ScrollViewBuilder ScrollbarSize(float size) { _scrollbarSize = MathF.Max(2f, size); return this; }
 
-    /// <summary>Scroll-wheel step in pixels per click (default 30).</summary>
+    /// <summary>Scroll-wheel step in pixels per click. The default is set by the user's mouse settings.</summary>
     public ScrollViewBuilder WheelStep(float step) { _wheelStep = MathF.Max(1f, step); return this; }
 
     /// <summary>
@@ -195,7 +195,8 @@ public sealed class ScrollViewBuilder
 
                 // A tilting wheel or trackpad scrolls sideways directly. Shift+wheel, or the wheel on a
                 // horizontal only view, turns vertical scrolling sideways too.
-                float dx = e.DeltaX, dy = e.Delta;
+                float dx = e.DeltaX * (_wheelStep != 0 ? _wheelStep : SystemInformation.WheelDeltaPixelMultiplier.X);
+                float dy = e.Delta * (_wheelStep != 0 ? _wheelStep : SystemInformation.WheelDeltaPixelMultiplier.Y);
                 if (shift || !_vertical) { dx += dy; dy = 0f; }
 
                 if (_horizontal && dx != 0f)
@@ -203,7 +204,7 @@ public sealed class ScrollViewBuilder
                     float prev = _paper.GetElementStorage(outerHandle, "scrollX", 0f);
                     float contentW = _paper.GetElementStorage(outerHandle, "contentW", _width);
                     float maxScroll = MathF.Max(0f, contentW - _width);
-                    float scroll = Clamp(prev - dx * _wheelStep, 0f, maxScroll);
+                    float scroll = Clamp(prev - dx, 0f, maxScroll);
                     _paper.SetElementStorage(outerHandle, "scrollX", scroll);
                     e.StopPropagation();
                 }
@@ -212,7 +213,7 @@ public sealed class ScrollViewBuilder
                     float prev = _paper.GetElementStorage(outerHandle, "scrollY", 0f);
                     float contentH = _paper.GetElementStorage(outerHandle, "contentH", _height);
                     float maxScroll = MathF.Max(0f, contentH - _height);
-                    float scroll = Clamp(prev - dy * _wheelStep, 0f, maxScroll);
+                    float scroll = Clamp(prev - dy, 0f, maxScroll);
                     _paper.SetElementStorage(outerHandle, "scrollY", scroll);
                     e.StopPropagation();
                 }

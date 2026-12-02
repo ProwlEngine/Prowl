@@ -309,7 +309,7 @@ public sealed partial class PaperDevTools
             {
                 float m = MathF.Max(0f, _scrollContent.GetValueOrDefault(key) - h);
                 float prev = _scroll.GetValueOrDefault(key);
-                float next = Math.Clamp(prev - (float)e.Delta * 30f, 0f, m);
+                float next = Math.Clamp(prev - e.PixelDelta.Y, 0f, m);
                 _scroll[key] = next;
                 if (next != prev) e.StopPropagation();
             });
