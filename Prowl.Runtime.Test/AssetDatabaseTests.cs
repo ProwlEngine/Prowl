@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -40,6 +41,56 @@ public sealed class CrateHolder : Component
 public sealed class CrateBox
 {
     public Crate? Crate;
+}
+
+/// <summary>A custom non-generic dictionary whose enumerator yields DictionaryEntry.</summary>
+public sealed class CustomNonGenericDictionary : IDictionary
+{
+    private readonly List<DictionaryEntry> _entries = [];
+
+    public int Count => _entries.Count;
+    public bool IsSynchronized => false;
+    public object SyncRoot => this;
+    public bool IsFixedSize => false;
+    public bool IsReadOnly => false;
+    public ICollection Keys => _entries.Select(e => e.Key).ToArray();
+    public ICollection Values => _entries.Select(e => e.Value).ToArray();
+
+    public object? this[object key]
+    {
+        get => _entries.FirstOrDefault(e => Equals(e.Key, key)).Value;
+        set => Add(key, value);
+    }
+
+    public void Add(object key, object? value) => _entries.Add(new DictionaryEntry(key, value));
+    public void Clear() => _entries.Clear();
+    public bool Contains(object key) => _entries.Any(e => Equals(e.Key, key));
+    public void CopyTo(Array array, int index) => ((ICollection)_entries).CopyTo(array, index);
+    public IDictionaryEnumerator GetEnumerator() => new Enumerator(_entries);
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public void Remove(object key) => _entries.RemoveAll(e => Equals(e.Key, key));
+
+    private sealed class Enumerator(List<DictionaryEntry> entries) : IDictionaryEnumerator
+    {
+        private int _index = -1;
+        public DictionaryEntry Entry => entries[_index];
+        public object Key => Entry.Key;
+        public object? Value => Entry.Value;
+        public object Current => Entry;
+        public bool MoveNext() => ++_index < entries.Count;
+        public void Reset() => _index = -1;
+    }
+}
+
+/// <summary>Crates held in collections the walk cannot index or type: a grid and the base library's non-generic collections.</summary>
+public sealed class CrateTables
+{
+    public Crate?[,] Grid = new Crate?[2, 3];
+    public Array Offset = Array.CreateInstance(typeof(Crate), [3], [5]);
+    public Hashtable Table = new();
+    public ArrayList List = [];
+    public CustomNonGenericDictionary Custom = new();
+    public DictionaryEntry Entry;
 }
 
 /// <summary>A component holding crates in collections long enough for a walk to pause inside.</summary>
@@ -653,6 +704,83 @@ public class AssetDatabaseTests : RuntimeTestBase
         Assert.True(inner.IsLoaded);
         Assert.True(listed.IsLoaded);
         AssetDatabase.RemoveRoot(owner);
+    }
+
+    [Fact]
+    public void CratesInATwoDimensionalArray_AndAnArrayNotFromZero_StayLoaded()
+    {
+        Crate cell = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate offset = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        var tables = new CrateTables();
+        tables.Grid[1, 2] = cell;
+        tables.Offset.SetValue(offset, 6);
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(cell.IsLoaded);
+        Assert.True(offset.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    [Fact]
+    public void CratesInAHashtable_AndAnArrayList_StayLoaded()
+    {
+        Crate key = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate value = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        Crate listed = AssetDatabase.Load<Crate>(AddCrate(3))!;
+        var tables = new CrateTables { Table = { [key] = 1, ["value"] = value }, List = { listed } };
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(key.IsLoaded);
+        Assert.True(value.IsLoaded);
+        Assert.True(listed.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    [Fact]
+    public void CratesInACustomIDictionary_AndADictionaryEntryField_StayLoaded()
+    {
+        Crate customKey = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate customValue = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        Crate entryKey = AssetDatabase.Load<Crate>(AddCrate(3))!;
+        Crate entryValue = AssetDatabase.Load<Crate>(AddCrate(4))!;
+        var tables = new CrateTables { Entry = new DictionaryEntry(entryKey, entryValue) };
+        tables.Custom.Add(customKey, customValue);
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(customKey.IsLoaded);
+        Assert.True(customValue.IsLoaded);
+        Assert.True(entryKey.IsLoaded);
+        Assert.True(entryValue.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    // Enumerating the Hashtable, which boxes a DictionaryEntry per entry, allocates over 300 KB here
+    [Fact]
+    public void WalkingAGrid_AndNonGenericCollections_MakesNoGarbagePerElement()
+    {
+        Crate crate = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        var tables = new CrateTables { Grid = new Crate?[100, 100] };
+        for (int i = 0; i < 10000; i++)
+        {
+            tables.Grid[i / 100, i % 100] = crate;
+            tables.Table[i] = crate;
+            tables.List.Add(crate);
+        }
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.Walk();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AssetDatabase.Walk();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 100_000, $"The walk allocated {allocated} bytes");
+        AssetDatabase.RemoveRoot(tables);
     }
 
     [Fact]
