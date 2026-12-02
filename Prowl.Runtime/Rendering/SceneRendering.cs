@@ -107,6 +107,40 @@ public sealed class SceneRendering : IDisposable
         _voxelsFrame = Graphics.FrameIndex;
     }
 
+    private Double3 _sdfCenter, _sdfSettled;
+    private ulong _sdfFrame = ulong.MaxValue;
+    private bool _sdfFromSceneView, _hasSceneSdf;
+
+    /// <summary>
+    /// Centres the scene SDF on a camera this frame: the main camera's, or the scene view's, which wins while it draws.
+    /// The world keeps the scene SDF while something asks every frame.
+    /// </summary>
+    internal void RequestSceneSdf(Double3 center, bool sceneView)
+    {
+        if (_sdfFrame != Graphics.FrameIndex)
+        {
+            if (_sdfFrame != ulong.MaxValue) _sdfSettled = _sdfCenter;
+            _sdfFromSceneView = false;
+        }
+        else if (_sdfFromSceneView && !sceneView)
+            return;
+        _sdfCenter = center;
+        _sdfFromSceneView = sceneView;
+        _sdfFrame = Graphics.FrameIndex;
+    }
+
+    // Every camera's render syncs, so the centre is the last frame's settled choice, the same whichever camera draws first
+    private void SyncSceneSdf(RenderWorld world)
+    {
+        bool wanted = Graphics.SceneSdf && _sdfFrame != ulong.MaxValue && Graphics.FrameIndex - _sdfFrame <= 1;
+        Double3 center = _sdfFrame == Graphics.FrameIndex ? _sdfSettled : _sdfCenter;
+        if (wanted)
+            world.SetSceneSdf(new SceneSdfDesc { Center = center });
+        else if (_hasSceneSdf)
+            world.SetSceneSdf(null);
+        _hasSceneSdf = wanted;
+    }
+
     private static void SyncProjectSettings(RenderWorld world)
     {
         ShadowSettings shadows = Graphics.Shadows, worldShadows = world.Shadows;
@@ -284,6 +318,7 @@ public sealed class SceneRendering : IDisposable
         SyncEnvironment(world);
         SyncProbes(world);
         SyncVoxels(world);
+        SyncSceneSdf(world);
         SyncProjectSettings(world);
         Epoch++;
         RenderStats.AddSceneSync(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, synced, _parked.Count);

@@ -7,7 +7,10 @@ using Prowl.Graphite.Rendering;
 
 namespace Prowl.Runtime.Rendering;
 
-/// <summary>What a view shows in place of the lit scene: one part of its GBuffer. Views on the forward path show the lit scene whatever the mode.</summary>
+/// <summary>
+/// What a view shows in place of the lit scene: one part of its GBuffer, which views on the forward path do not have, or
+/// the scene SDF traced from the camera.
+/// </summary>
 public enum DebugViewMode
 {
     Lit,
@@ -23,12 +26,19 @@ public enum DebugViewMode
     Emission,
     Motion,
     Depth,
+    SdfNormals,
+    SdfAlbedo,
+    SdfInstances,
+    SdfSteps,
+    SdfDistance,
+    SdfCascades,
 }
 
 public static class DebugViews
 {
     private static Renderer? s_renderer;
     private static GBufferDebug? s_debug;
+    private static SceneSdfDebug? s_sdfDebug;
     private static readonly List<RenderFeature> s_list = [];
     private static IReadOnlyList<RenderFeature>? s_with;
 
@@ -39,20 +49,32 @@ public static class DebugViews
     public static IReadOnlyList<RenderFeature>? Features(DebugViewMode mode, IReadOnlyList<RenderFeature>? with = null)
     {
         if (mode == DebugViewMode.Lit || Graphics.Renderer is not { } renderer) return with;
-        if (s_renderer != renderer || s_debug == null)
+        if (s_renderer != renderer || s_debug == null || s_sdfDebug == null)
         {
             s_renderer = renderer;
             s_debug = new GBufferDebug(renderer);
+            s_sdfDebug = new SceneSdfDebug(renderer);
             s_with = null;
             s_list.Clear();
         }
-        s_debug.Mode = (GBufferDebugMode)((int)mode - 1);
-        if (s_list.Count == 0 || !ReferenceEquals(s_with, with))
+
+        RenderFeature shown;
+        if (mode >= DebugViewMode.SdfNormals)
+        {
+            s_sdfDebug.Mode = (SceneSdfDebugMode)(mode - DebugViewMode.SdfNormals);
+            shown = s_sdfDebug;
+        }
+        else
+        {
+            s_debug.Mode = (GBufferDebugMode)((int)mode - 1);
+            shown = s_debug;
+        }
+        if (s_list.Count == 0 || !ReferenceEquals(s_with, with) || !ReferenceEquals(s_list[^1], shown))
         {
             s_with = with;
             s_list.Clear();
             if (with != null) s_list.AddRange(with);
-            s_list.Add(s_debug);
+            s_list.Add(shown);
         }
         return s_list;
     }

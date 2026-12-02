@@ -13,7 +13,7 @@ namespace Prowl.Editor.Importers;
 /// </summary>
 public static class MeshSDFImport
 {
-    private const int GeneratorVersion = 4;
+    private const int GeneratorVersion = 6;
 
     public const string Key = "sdf";
     public const string OverrideKey = "override";

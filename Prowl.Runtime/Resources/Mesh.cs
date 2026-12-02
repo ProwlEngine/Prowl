@@ -254,6 +254,7 @@ public class Mesh : Asset, ISerializable
                     Mesh mesh = meshes[i];
                     mesh.SDF = readBack ? sdfs[i]?.Volume : null;
                     mesh._gpuSdf = sdfs[i];
+                    if (mesh._gpuMesh != null) mesh._gpuMesh.Sdf = sdfs[i];
                 }
                 return;
             }
@@ -291,6 +292,7 @@ public class Mesh : Asset, ISerializable
     {
         Graphics.DeferDispose(_gpuSdf);
         _gpuSdf = null;
+        if (_gpuMesh != null) _gpuMesh.Sdf = null;
     }
 
     public bool HasNormals { get { EnsureLoaded(); return (normals?.Length ?? 0) > 0; } }
@@ -506,6 +508,7 @@ public class Mesh : Asset, ISerializable
                 _gpuMesh = Graphics.Renderer.CreateMesh(data);
             else
                 _gpuMesh.SetData(data);
+            _gpuMesh.Sdf = GpuSDF;
         }
         catch (Exception e)
         {
@@ -1421,6 +1424,7 @@ public class Mesh : Asset, ISerializable
         tag.Add("VoxelSize", new EchoObject(sdf.VoxelSize));
         tag.Add("MaxDistance", new EchoObject(sdf.MaxDistance));
         tag.Add("Values", new EchoObject(MemoryMarshal.AsBytes(sdf.Values.AsSpan()).ToArray()));
+        if (sdf.SubMeshes.Length > 0) tag.Add("SubMeshes", new EchoObject(sdf.SubMeshes));
         return tag;
     }
 
@@ -1434,6 +1438,7 @@ public class Mesh : Asset, ISerializable
             VoxelSize = tag["VoxelSize"].FloatValue,
             MaxDistance = tag["MaxDistance"].FloatValue,
             Values = MemoryMarshal.Cast<byte, short>(tag["Values"].ByteArrayValue).ToArray(),
+            SubMeshes = tag.TryGet("SubMeshes", out EchoObject? subMeshes) ? subMeshes.ByteArrayValue : [],
         };
     }
 

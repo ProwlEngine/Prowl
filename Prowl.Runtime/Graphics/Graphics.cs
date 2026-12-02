@@ -53,6 +53,9 @@ public static class Graphics
     public static Swapchain? Swapchain => Device?.MainSwapchain;
 
     /// <summary>How cameras sort transparent renderers unless they override it. Set from the project's Graphics settings.</summary>
+    /// <summary>Whether scenes keep a signed distance field of their renderables around the main camera, for tracing.</summary>
+    public static bool SceneSdf { get; set; } = true;
+
     public static TransparencySort TransparencySort { get; set; }
 
     /// <summary>
