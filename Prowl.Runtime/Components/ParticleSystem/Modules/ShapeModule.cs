@@ -387,7 +387,8 @@ public class ShapeModule : ParticleSystemModule
                 break;
             case ParticleShapeType.Circle:
                 DrawRing(m, Float3.Zero, r, Axis.XZ, Arc, color);
-                DrawRing(m, Float3.Zero, innerR, Axis.XZ, Arc, color);
+                if (hasHole)
+                    DrawRing(m, Float3.Zero, innerR, Axis.XZ, Arc, color);
                 if (!isCircle)
                 {
                     Debug.DrawLine(ParticleSystemComponent.Point(m, Float3.UnitX * innerR), ParticleSystemComponent.Point(m, Float3.UnitX * r), color);
@@ -397,7 +398,7 @@ public class ShapeModule : ParticleSystemModule
                 break;
             case ParticleShapeType.Donut:
                 DrawRing(m, Float3.Zero, r + DonutRadius, Axis.XZ, Arc, color);
-                DrawRing(m, Float3.Zero, MathF.Max(0f, r - DonutRadius), Axis.XZ, Arc, color);
+                DrawRing(m, Float3.Zero, r - DonutRadius, Axis.XZ, Arc, color);
 
                 DrawRing(m, new Float3(0, DonutRadius, 0), r, Axis.XZ, Arc, color);
                 DrawRing(m, new Float3(0, -DonutRadius, 0), r, Axis.XZ, Arc, color);
