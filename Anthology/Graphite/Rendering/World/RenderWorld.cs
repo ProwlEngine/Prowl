@@ -409,7 +409,7 @@ public sealed partial class RenderWorld : IDisposable
         _device = device;
         Features = [with(this)];
         Providers = [with(this)];
-        FrameFeatures = [with(this), new LightProbeFeature(), new LocalShadowFeature(), new VoxelizationFeature(), new SceneSdfFeature(), new CaptureFillFeature()];
+        FrameFeatures = [with(this), new LightProbeFeature(), new LocalShadowFeature(), new SceneSdfFeature(), new CaptureFillFeature()];
         int id = System.Threading.Interlocked.Increment(ref s_nextId);
         Id = id;
         Name = $"World {id}";
@@ -418,7 +418,6 @@ public sealed partial class RenderWorld : IDisposable
         _tables = new TableHost(device, store, $"Graphite.World{id}");
         Lighting = new WorldLighting(_tables.Scope("Lighting"), resources ?? NoMaterialResources.Instance, report);
         Probes = new WorldProbes(_tables.Scope("Probes"));
-        Voxels = new WorldVoxels(_tables.Scope("Voxels"));
         Sdf = new WorldSdf(_tables.Scope("SceneSdf"));
         Reflections = new WorldReflections(_tables.Scope("Reflections"), resources ?? NoMaterialResources.Instance, report, reflections ?? ReflectionSettings.Default);
         _render = new RenderSide(_tables.Scope("Render"), Probes, report);
@@ -755,7 +754,6 @@ public sealed partial class RenderWorld : IDisposable
         _dirty.Clear();
         _render.EndExtract();
         ExtractLighting();
-        ExtractVoxels();
         ExtractSceneSdf();
         _hostSets.AddRange(_newHostSets);
         _newHostSets.Clear();

@@ -21,3 +21,4 @@ vec3 SceneSdf_ToMesh(SceneSdf_Instance instance, vec3 p)
 }
 
 #define SCENE_SDF_NONE 0xFFFFFFFFu
+#define SCENE_SDF_BAND 4.0          // voxels out from a surface a cascade holds distances to, matching WorldSdf.Band

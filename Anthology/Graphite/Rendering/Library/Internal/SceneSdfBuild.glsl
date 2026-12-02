@@ -1,6 +1,6 @@
 // Rebuilds one brick of 8x8x8 voxels of a scene SDF cascade a thread group: each voxel takes the least distance over
 // the renderables reaching the brick, read from their mesh fields in the frame's texture table, kept within _Band
-// voxels, and which renderable and sub mesh it was. A voxel outside a field's box adds the distance to the box.
+// voxels, and which renderable and sub mesh it was. A voxel outside a field's box is at least as far as the box.
 // Filtered between voxel centres either side of it, a thin surface reads up to half a voxel away, once in its mesh's
 // field and again in the cascade, so every field is pulled in by half its voxel and a thin surface still comes within
 // the half cascade voxel a trace stops at.
@@ -42,8 +42,12 @@ Compute
         vec3 inside = clamp(local, bmin, bmax);
         float outside = length(local - inside);
         vec3 uvw = (inside - bmin) / (bmax - bmin);
-        float stored = textureLod(sampler3D(Graphite_Textures3D[nonuniformEXT(instance.slots.x)], SceneSdf_Sampler), uvw, 0.0).r;
-        return stored * instance.boundsMax.w + outside;
+        float stored = textureLod(sampler3D(Graphite_Textures3D[nonuniformEXT(instance.slots.x)], SceneSdf_Sampler), uvw, 0.0).r * instance.boundsMax.w;
+        if (outside <= 0.0)
+            return stored;
+        // Outside the field's box the distance is never less than the way to the box, so a surface cut by the box
+        // reads as nothing beyond it
+        return max(outside, sqrt(max(stored, 0.0) * max(stored, 0.0) + outside * outside));
     }
 
     void main()

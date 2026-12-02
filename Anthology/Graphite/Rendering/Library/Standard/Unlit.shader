@@ -116,30 +116,5 @@ Shader "Graphite/Unlit"
         ENDGLSL
     }
 
-    Pass
-    {
-        Name "Voxelize"
-        Tags { "LightMode" = "Voxelize" }
-        GLSLPROGRAM
-        Shared
-        {
-            #define GRAPHITE_STANDARD_VOXEL
-            #include "Graphite/Standard/UnlitSurface.glsl"
-        }
-        Vertex
-        {
-            #pragma surface_vertex
-            #include "Graphite/Standard/StandardVertex.glsl"
-            void main() { Graphite_StandardVertex(); }
-        }
-        Fragment
-        {
-            #pragma surface
-            #include "Graphite/Standard/StandardFragment.glsl"
-            void main() { Graphite_StandardFragment(); }
-        }
-        ENDGLSL
-    }
-
     Fallback "Graphite/Fallback"
 }

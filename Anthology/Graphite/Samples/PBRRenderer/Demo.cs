@@ -31,14 +31,12 @@ internal sealed class Demo : IDisposable
         Post.Add(AutoExposure);
         Post.Add(Bloom);
         Post.Add(Tonemap);
-        Gi = new WorldGI(Renderer) { Enabled = false };
-        Post.Add(Gi);
         Contact = new ContactShadows(Renderer) { Enabled = false };
         Post.Add(Contact);
         Reflections = new ScreenSpaceReflections(Renderer) { Enabled = false };
         Post.Add(Reflections);
-        Voxels = new VoxelDebug(Renderer) { Enabled = false };
-        Post.Add(Voxels);
+        Sdf = new SceneSdfDebug(Renderer) { Enabled = false };
+        Post.Add(Sdf);
         GBuffer = new GBufferDebug(Renderer) { Enabled = false };
         Post.Add(GBuffer);
     }
@@ -55,9 +53,8 @@ internal sealed class Demo : IDisposable
     public AutoExposure AutoExposure { get; }
     public Bloom Bloom { get; }
     public Tonemapper Tonemap { get; }
-    public VoxelDebug Voxels { get; }
+    public SceneSdfDebug Sdf { get; }
     public GBufferDebug GBuffer { get; }
-    public WorldGI Gi { get; }
     public ScreenSpaceReflections Reflections { get; }
     public ContactShadows Contact { get; }
 

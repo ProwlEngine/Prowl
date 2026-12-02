@@ -9,7 +9,7 @@ struct SceneSdf_Material
 {
     vec4 color;     // the base colour
     vec4 emission;  // the light it gives off
-    uvec4 map;      // the base colour map's 2D slot or 0xFFFFFFFF, its sampler slot
+    uvec4 map;      // the base colour map's 2D slot or 0xFFFFFFFF, its sampler slot, then the same for the emission colour map
 };
 
 layout(std430) readonly buffer SceneSdf_Cascades { vec4 sceneSdf_Cascades[]; };  // first corner from the anchor, voxel size
@@ -51,6 +51,23 @@ vec3 SceneSdf_Uvw(vec3 p, int c)
 }
 
 float SceneSdf_Distance(vec3 p, int c) { return textureLod(SceneSdf_DistanceTexture, SceneSdf_Uvw(p, c), 0.0).r; }
+
+// The distance to the nearest surface, from the finest cascade holding the point whose band still reaches it, else as
+// far as the coarsest cascade's band goes, or a long way past every cascade
+float SceneSdf_Distance(vec3 p)
+{
+    float d = 1e9;
+    for (int c = max(SceneSdf_CascadeOf(p), 0); c < SceneSdf_Shape.x; c++)
+    {
+        vec3 v = (p - sceneSdf_Cascades[c].xyz) / sceneSdf_Cascades[c].w;
+        if (any(lessThan(v, vec3(1.0))) || any(greaterThan(v, vec3(float(SceneSdf_Shape.y) - 1.0))))
+            continue;
+        d = SceneSdf_Distance(p, c);
+        if (abs(d) < sceneSdf_Cascades[c].w * (SCENE_SDF_BAND - 0.1))
+            return d;
+    }
+    return d;
+}
 
 vec3 SceneSdf_Normal(vec3 p, int c)
 {
@@ -95,41 +112,57 @@ SceneSdf_Material SceneSdf_MaterialOf(uint id)
     return sceneSdf_Materials[instance.slots.z + subMesh];
 }
 
-// Sphere traces from the anchor relative origin, stepping by the distance in whichever cascade holds the point. A
-// thin surface between two voxel centres filters to half a voxel away, so the march stops within that, then steps on
-// by the distance until it stops shrinking, which lands on the surface rather than wherever the last step fell
-SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float maxDistance, int maxSteps)
+// Sphere traces from the anchor relative origin, cascade by cascade from the finest holding it. Each cascade's box,
+// a voxel in from its faces, clips the ray, which marches it in up to SCENE_SDF_CASCADE_STEPS steps of at least a voxel
+// and goes on in the next cascade a voxel before where it left. A surface is hit within half a voxel, that margin
+// growing from nothing over the ray's first voxel so a ray from beside a surface does not stop at once, and the hit is
+// put back by the margin. startBias skips that many voxels of each cascade's part of the ray. A ray that leaves every
+// cascade, or reaches maxDistance, misses.
+#define SCENE_SDF_CASCADE_STEPS 100
+
+SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, float maxDistance, float startBias)
 {
     SceneSdf_Hit hit;
     hit.hit = false;
-    hit.t = 0.0;
+    hit.t = maxDistance;
     hit.cascade = -1;
     hit.steps = 0;
-    for (; hit.steps < maxSteps && hit.t < maxDistance; hit.steps++)
+    float r = float(SceneSdf_Shape.y);
+    float next = minDistance;
+    vec3 inverse = 1.0 / (direction + vec3(equal(direction, vec3(0.0))) * 1e-9);
+    for (int c = 0; c < SceneSdf_Shape.x && !hit.hit; c++)
     {
-        vec3 p = origin + direction * hit.t;
-        int c = SceneSdf_CascadeOf(p);
-        if (c < 0)
-            break;
-        float size = sceneSdf_Cascades[c].w;
-        float d = SceneSdf_Distance(p, c);
-        if (d < size * 0.55)
+        float voxel = sceneSdf_Cascades[c].w;
+        vec3 low = sceneSdf_Cascades[c].xyz + voxel, high = sceneSdf_Cascades[c].xyz + voxel * (r - 1.0);
+        if (any(lessThan(origin, low)) || any(greaterThan(origin, high)))
+            continue;
+        vec3 t0 = (low - origin) * inverse, t1 = (high - origin) * inverse;
+        vec3 far = max(t0, t1);
+        float leave = min(min(far.x, far.y), min(far.z, maxDistance));
+        float t = max(max(voxel * startBias, next), 0.0);
+        if (t >= leave)
+            continue;
+        next = max(next, leave - voxel);
+        int step = 0;
+        for (; step < SCENE_SDF_CASCADE_STEPS && t < leave && !hit.hit; step++)
         {
-            for (int k = 0; k < 8 && d > size * 0.02; k++)
+            float d = SceneSdf_Distance(origin + direction * t, c);
+            float thickness = voxel * 0.5 * clamp(t / voxel, 0.0, 1.0);
+            if (d < thickness)
             {
-                float further = SceneSdf_Distance(origin + direction * (hit.t + d), c);
-                if (further >= d)
-                    break;
-                hit.t += d;
-                d = further;
+                hit.hit = true;
+                hit.t = max(t + d - thickness, 0.0);
+                hit.cascade = c;
             }
-            hit.hit = true;
-            hit.position = origin + direction * hit.t;
-            hit.cascade = c;
-            return hit;
+            t += max(d, voxel);
         }
-        hit.t += max(d, size * 0.25);
+        hit.steps += step;
     }
     hit.position = origin + direction * hit.t;
     return hit;
+}
+
+SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float maxDistance, int maxSteps)
+{
+    return SceneSdf_Trace(origin, direction, 0.0, maxDistance, 0.0);
 }

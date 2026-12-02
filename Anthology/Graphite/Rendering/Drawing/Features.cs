@@ -48,9 +48,6 @@ public enum ViewKind : byte
     SkyCapture,
     Shadow,
     ObjectId,
-
-    /// <summary>A world's voxel view, drawing its renderables' Voxelize passes into its voxel volume.</summary>
-    Voxelization,
 }
 
 [Flags]
@@ -65,7 +62,6 @@ public enum ViewKinds : ushort
     SkyCapture = 1 << ViewKind.SkyCapture,
     Shadow = 1 << ViewKind.Shadow,
     ObjectId = 1 << ViewKind.ObjectId,
-    Voxelization = 1 << ViewKind.Voxelization,
 
     /// <summary>Views people look at.</summary>
     Cameras = Game | SceneView | Preview | RenderTexture,
@@ -252,7 +248,7 @@ public sealed class FeatureGroup(string name)
 
     /// <summary>The built in frame features' groups.</summary>
     public static readonly FeatureGroup Deform = new("Deform"), LightProbes = new("LightProbes"), LocalShadows = new("LocalShadows"),
-        Voxelization = new("Voxelization"), CaptureFill = new("CaptureFill"), Readback = new("Readback");
+        SceneSdf = new("SceneSdf"), CaptureFill = new("CaptureFill"), Readback = new("Readback");
 }
 
 /// <summary>
@@ -1047,29 +1043,6 @@ public sealed class FeatureBuilder
         return _graph.Read(texture);
     }
 
-    /// <summary>
-    /// Reads the world's voxel volume and what lights it, filled this frame before the views, or null while the world
-    /// has no box. See Graphite/VoxelLighting.glsl.
-    /// </summary>
-    public VoxelInputs? ReadVoxels()
-    {
-        WorldFrame world = View.Camera.World;
-        WorldVoxels voxels = world.World.Voxels;
-        if (voxels.Data is not { } data || voxels.Cache is not { } cache || world.VoxelShadow is not { } shadow)
-            return null;
-        _graph.Read(FrameGraph.Import(data), BufferAccess.AllReads);
-        _graph.Write(FrameGraph.Import(cache), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-        _graph.Read(FrameGraph.Import(voxels.Lighting.Buffer), BufferAccess.AllReads);
-        _graph.Read(FrameGraph.Import(shadow), TextureState.Sampled);
-        Texture sky = View.Frame.Resources.NoCube;
-        if (world.World.Reflections.Sky is { Persistent.Texture: { } captured } target)
-        {
-            _graph.Read(FrameGraph.Import(captured), TextureState.Sampled);
-            sky = target.Cube;
-        }
-        return new VoxelInputs(data, cache, voxels.Lighting.Buffer, shadow.DepthTexture!, sky, View.Frame.ShadowSampler, voxels.Center, voxels.Extent, voxels.Header.VoxelSize);
-    }
-
     /// <summary>Reads the world's scene SDF, built this frame before the views, or null while the world has none. See Graphite/SceneSdf.glsl.</summary>
     public SceneSdfInputs? ReadSceneSdf()
     {
@@ -1082,6 +1055,15 @@ public sealed class FeatureBuilder
         _graph.Read(FrameGraph.Import(inputs.Cascades), BufferAccess.AllReads);
         return inputs;
     }
+
+    /// <summary>A texture a feature keeps itself, sampled by a later feature.</summary>
+    public TextureHandle ReadTexture(Texture texture) => _graph.Read(FrameGraph.Import(texture), TextureState.Sampled);
+
+    /// <summary>A texture a feature keeps itself, written through storage bindings and sampled within its pass.</summary>
+    public TextureHandle WriteStorage(Texture texture) => _graph.Write(FrameGraph.Import(texture), TextureState.Storage | TextureState.Sampled);
+
+    /// <summary>A buffer a feature keeps itself, read and written within its pass, and used the further ways given.</summary>
+    public BufferHandle WriteStorage(DeviceBuffer buffer, BufferAccess also = BufferAccess.None) => _graph.Write(FrameGraph.Import(buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite | also);
 
     /// <summary>Declares the view's layers, which every fullscreen draw binds, for a feature that neither reads the scene nor writes a colour.</summary>
     public void ReadViews() => ReadPostViews();

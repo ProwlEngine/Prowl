@@ -100,7 +100,10 @@ internal struct SdfMaterial
     public Float4 Emission;
 
     /// <summary>The base colour map's 2D texture slot or none, and its sampler slot.</summary>
-    public uint MapSlot, MapSampler, Pad0, Pad1;
+    public uint MapSlot, MapSampler;
+
+    /// <summary>The emission colour map's 2D texture slot or none, and its sampler slot.</summary>
+    public uint EmissionMapSlot, EmissionMapSampler;
 }
 
 /// <summary>One brick of a cascade rebuilt this frame, 48 bytes, matching SceneSdf_Work.</summary>
@@ -279,7 +282,7 @@ internal sealed class WorldSdf(TableHost tables)
         for (int i = 0; i < capacity; i++)
         {
             bool has = render.Alive[i] && render.Mesh[i]?.Sdf is { IsDisposed: false } && render.Deformed[i] == null
-                && (render.Flags[i] & (RenderableFlags.Hidden | RenderableFlags.ShadowsOnly)) == 0;
+                && (render.Flags[i] & (RenderableFlags.Hidden | RenderableFlags.ShadowsOnly)) == 0 && !AllTransparent(render, i);
             if (!has)
             {
                 if (_had[i])
@@ -330,7 +333,7 @@ internal sealed class WorldSdf(TableHost tables)
         var materials = new SdfMaterial[Math.Max(render.SliceCount[index], 1)];
         for (int s = 0; s < materials.Length; s++)
         {
-            materials[s] = new SdfMaterial { Color = Float4.One, MapSlot = None };
+            materials[s] = new SdfMaterial { Color = Float4.One, MapSlot = None, EmissionMapSlot = None };
             if (s >= render.SliceCount[index] || render.SliceMaterials[render.SliceBase[index] + s] is not { } material) continue;
             if (material.TryGet("base_color", out MaterialValue baseColor))
                 materials[s].Color = baseColor.Vector;
@@ -341,8 +344,23 @@ internal sealed class WorldSdf(TableHost tables)
                 materials[s].MapSlot = resources.TextureSlot(texture, MaterialPropertyType.Texture2D, "white");
                 materials[s].MapSampler = resources.SamplerSlot(map.Sampler);
             }
+            if (material.TryGet("emission_color_map", out MaterialValue emissionMap) && emissionMap.Texture is { IsDisposed: false } emissionTexture)
+            {
+                materials[s].EmissionMapSlot = resources.TextureSlot(emissionTexture, MaterialPropertyType.Texture2D, "white");
+                materials[s].EmissionMapSampler = resources.SamplerSlot(emissionMap.Sampler);
+            }
         }
         return materials;
+    }
+
+    // Glass and other see through surfaces block no light, so a renderable drawn only with them stays out
+    private static bool AllTransparent(RenderWorld.RenderSide render, int index)
+    {
+        int count = render.SliceCount[index];
+        for (int s = 0; s < count; s++)
+            if (render.SliceMaterials[render.SliceBase[index] + s] is not { Draw.Transparent: true })
+                return false;
+        return count > 0;
     }
 
     private SdfInstance Instance(GpuSdf sdf, in Double4x4 transform, IMaterialResources resources, out (Float3 Min, Float3 Max) box)
@@ -460,10 +478,10 @@ internal sealed class WorldSdf(TableHost tables)
     }
 }
 
-/// <summary>Rebuilds the bricks of a world's scene SDF that changed, while it has one. Group <see cref="FeatureGroup.Voxelization"/>.</summary>
+/// <summary>Rebuilds the bricks of a world's scene SDF that changed, while it has one. Group <see cref="FeatureGroup.SceneSdf"/>.</summary>
 public sealed class SceneSdfFeature : FrameFeature
 {
-    internal SceneSdfFeature() : base(FrameSlot.Shadows, order: 200, group: FeatureGroup.Voxelization) { }
+    internal SceneSdfFeature() : base(FrameSlot.Shadows, order: 200, group: FeatureGroup.SceneSdf) { }
 
     internal override bool IsBuiltIn => true;
 

@@ -150,7 +150,7 @@ public sealed class StandardShaderTests : IDisposable
         }
         """;
 
-    private static readonly string[] s_pbrPasses = ["Forward", "GBuffer", "Transmission", "BackDepth", "Prepass", "ShadowCaster", "Voxelize", "Impostor"];
+    private static readonly string[] s_pbrPasses = ["Forward", "GBuffer", "Transmission", "BackDepth", "Prepass", "ShadowCaster", "Impostor"];
 
     [Theory]
     [InlineData("TRANSPARENT")]
