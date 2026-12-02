@@ -56,6 +56,9 @@ internal sealed partial class FramePipeline
                 buffers.Add(table.Persistent);
             if (world.Shadows != null)
                 buffers.Add(world.Shadows.Faces.Persistent);
+            WorldSdf sdf = world.World.Sdf;
+            foreach (GpuArray array in (ReadOnlySpan<GpuArray>)[sdf.Instances, sdf.Work, sdf.Candidates, sdf.Cascades, sdf.Materials])
+                buffers.Add(array.Persistent);
         }
         foreach (CameraFrame camera in Active())
             camera.CollectBuffers();

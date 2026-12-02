@@ -1070,6 +1070,19 @@ public sealed class FeatureBuilder
         return new VoxelInputs(data, cache, voxels.Lighting.Buffer, shadow.DepthTexture!, sky, View.Frame.ShadowSampler, voxels.Center, voxels.Extent, voxels.Header.VoxelSize);
     }
 
+    /// <summary>Reads the world's scene SDF, built this frame before the views, or null while the world has none. See Graphite/SceneSdf.glsl.</summary>
+    public SceneSdfInputs? ReadSceneSdf()
+    {
+        if (View.Camera.World.World.Sdf.Inputs is not { } inputs)
+            return null;
+        _graph.Read(FrameGraph.Import(inputs.Distance), TextureState.Sampled);
+        _graph.Read(FrameGraph.Import(inputs.Ids), TextureState.Sampled);
+        _graph.Read(FrameGraph.Import(inputs.Instances), BufferAccess.AllReads);
+        _graph.Read(FrameGraph.Import(inputs.Materials), BufferAccess.AllReads);
+        _graph.Read(FrameGraph.Import(inputs.Cascades), BufferAccess.AllReads);
+        return inputs;
+    }
+
     /// <summary>Declares the view's layers, which every fullscreen draw binds, for a feature that neither reads the scene nor writes a colour.</summary>
     public void ReadViews() => ReadPostViews();
 

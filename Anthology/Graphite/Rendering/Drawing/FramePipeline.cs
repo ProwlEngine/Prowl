@@ -329,6 +329,7 @@ internal sealed partial class FramePipeline : IDisposable
 
         PrepareShadows();
         PrepareVoxels();
+        PrepareSceneSdf();
 
         // Providers' objects, written while the views were prepared, the deforming copies' poses, and the shadows' faces,
         // after the frame's earlier writes, as they can rewrite a record those wrote
@@ -1206,6 +1207,7 @@ internal sealed partial class FramePipeline : IDisposable
         _tileClear?.Dispose();
         _probes.Dispose();
         _voxels.Dispose();
+        _sceneSdfBuild?.Dispose();
         _deform.Dispose();
         _gpuCull.Dispose();
         SpatialBins.Dispose();
