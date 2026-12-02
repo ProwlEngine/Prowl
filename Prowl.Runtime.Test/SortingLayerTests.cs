@@ -4,6 +4,7 @@
 using System.Linq;
 
 using Prowl.Graphite.Rendering;
+using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
 using Xunit;
@@ -141,6 +142,45 @@ public sealed class SortingLayerTests : RuntimeTestBase
         Assert.Same(first, group.Chain());
         group.SortingOrder = 1;
         Assert.NotSame(first, group.Chain());
+    }
+
+    [Fact]
+    public void SceneGroupCount_TracksEnableDisableAndDestroy_AndDetachedObjectsStillWalk()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject root = CreateGameObject("Root");
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(root);
+        scene.Add(root);
+        SpriteRenderer sprite = child.AddComponent<SpriteRenderer>();
+        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Null(SortingGroup.Nearest(child));
+        Assert.Null(sprite.SortOrder().Groups);
+
+        SortingGroup group = root.AddComponent<SortingGroup>();
+        Assert.Equal(1, scene.SortingGroupCount);
+        Assert.Same(group, SortingGroup.Nearest(child));
+        Assert.Same(group.Chain(), sprite.SortOrder().Groups);
+
+        group.Enabled = false;
+        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Null(SortingGroup.Nearest(child));
+        Assert.Null(sprite.SortOrder().Groups);
+
+        group.Enabled = true;
+        Assert.Equal(1, scene.SortingGroupCount);
+        Assert.Same(group, SortingGroup.Nearest(child));
+
+        group.Destroy();
+        EngineObject.ProcessDestroyed();
+        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Null(SortingGroup.Nearest(child));
+
+        GameObject detachedRoot = CreateGameObject("DetachedRoot");
+        SortingGroup detachedGroup = detachedRoot.AddComponent<SortingGroup>();
+        GameObject detachedChild = CreateGameObject("DetachedChild");
+        detachedChild.SetParent(detachedRoot);
+        Assert.Same(detachedGroup, SortingGroup.Nearest(detachedChild));
     }
 
     [Fact]
