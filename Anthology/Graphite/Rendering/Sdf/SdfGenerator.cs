@@ -44,7 +44,8 @@ public static class SdfGenerator
 
         if (!Layout(surface.Bounds, options, out AABB bounds, out float cell, out Int3 resolution)) return null;
 
-        float[] distances = ComputeDistances(surface, bounds.Min, cell, resolution);
+        byte[] subMeshes = source.HasSubMeshes ? new byte[resolution.X * resolution.Y * resolution.Z] : [];
+        float[] distances = ComputeDistances(surface, bounds.Min, cell, resolution, subMeshes);
 
         // Stored as signed normalized shorts over the longest distance the volume can hold
         float maxDistance = Float3.Length(bounds.Max - bounds.Min);
@@ -52,12 +53,13 @@ public static class SdfGenerator
         short[] packed = new short[distances.Length];
         Parallel.For(0, distances.Length, i => packed[i] = (short)MathF.Round(Math.Clamp(distances[i] * scale, -short.MaxValue, short.MaxValue)));
 
-        return new SdfVolume { Bounds = bounds, Resolution = resolution, VoxelSize = cell, MaxDistance = maxDistance, Values = packed };
+        return new SdfVolume { Bounds = bounds, Resolution = resolution, VoxelSize = cell, MaxDistance = maxDistance, Values = packed, SubMeshes = subMeshes };
     }
 
     /// <summary>
     /// The voxel grid for a mesh within <paramref name="meshBounds"/>: cubic voxels of the requested size where the
-    /// resolution limits allow, padded on every side and centred on the mesh. False for a mesh with no extent.
+    /// voxel budget allows, padded on every side and centred on the mesh. The budget is a cube of the max resolution, so
+    /// a flat mesh keeps fine voxels along its two long axes. False for a mesh with no extent.
     /// </summary>
     public static bool Layout(AABB meshBounds, SdfOptions options, out AABB bounds, out float cell, out Int3 resolution)
     {
@@ -69,8 +71,15 @@ public static class SdfGenerator
         if (longest <= 0) return false;
 
         int maxResolution = Math.Max(SdfOptions.MinResolution, options.MaxResolution);
+        double budget = (double)maxResolution * maxResolution * maxResolution;
         cell = MathF.Max(options.VoxelSize, 1e-6f);
-        cell = MathF.Max(cell, longest / (maxResolution - 2 * SdfOptions.PaddingVoxels));
+        cell = MathF.Max(cell, longest / (SdfOptions.MaxAxisResolution - 2 * SdfOptions.PaddingVoxels));
+        for (int i = 0; i < 16; i++)
+        {
+            double voxels = (double)Cells(size.X, cell) * Cells(size.Y, cell) * Cells(size.Z, cell);
+            if (voxels <= budget) break;
+            cell *= (float)Math.Max(Math.Cbrt(voxels / budget), 1.01);
+        }
         cell = MathF.Min(cell, longest / (SdfOptions.MinResolution - 2 * SdfOptions.PaddingVoxels));
 
         resolution = new Int3(Cells(size.X, cell), Cells(size.Y, cell), Cells(size.Z, cell));
@@ -89,7 +98,8 @@ public static class SdfGenerator
     public static float[] ComputeDistances(SdfSource source, Float3 origin, float cell, Int3 size)
         => Surface.From(source) is { } surface ? ComputeDistances(surface, origin, cell, size) : new float[size.X * size.Y * size.Z];
 
-    internal static float[] ComputeDistances(Surface surface, Float3 origin, float cell, Int3 size)
+    // Fills subMeshes, when not empty, with the sub mesh of the triangle nearest each voxel
+    internal static float[] ComputeDistances(Surface surface, Float3 origin, float cell, Int3 size, byte[]? subMeshes = null)
     {
         var grid = new Grid(origin, cell, size);
         int count = grid.Count;
@@ -130,7 +140,8 @@ public static class SdfGenerator
         {
             long packed = best[i];
             float distance = packed == Empty ? float.PositiveInfinity : MathF.Sqrt(DistanceSqOf(packed));
-            distances[i] = votes[i] >= 2 ? -distance : distance;
+            distances[i] = Inside(votes[i]) ? -distance : distance;
+            if (subMeshes is { Length: > 0 } && packed != Empty) subMeshes[i] = surface.SubMeshOf((int)(uint)packed);
         });
 
         ArrayPool<long>.Shared.Return(best);
@@ -158,6 +169,14 @@ public static class SdfGenerator
     // Columns sit a hair off the voxel centres, by a different amount across each axis, so a ray never runs exactly
     // along an edge or through a corner that two triangles share and gets counted twice
     private const float JitterU = 1.234e-3f, JitterV = 3.917e-3f;
+
+    // A vote a voxel gets per axis whose ray reaches it after an odd count of crossings, in the low bits, and Escapes when
+    // a ray along some axis reaches it from either end without crossing anything
+    private const byte Escapes = 0x80;
+
+    // Inside when two axes of three agree and nothing reaches the voxel unobstructed, so the open air an unclosed mesh
+    // wraps round, a courtyard under an open roof, stays outside
+    private static bool Inside(byte votes) => (votes & ~Escapes) >= 2 && (votes & Escapes) == 0;
 
     /// <summary>Adds a vote to every voxel that a ray along <paramref name="axis"/> reaches after an odd number of crossings.</summary>
     private static void CountCrossings(Surface surface, byte[] votes, Grid grid, int axis)
@@ -198,8 +217,12 @@ public static class SdfGenerator
         Parallel.For(0, nu * nv, column =>
         {
             int start = counts[column], end = counts[column + 1];
-            if (start == end) return;
             int u = column % nu, v = column / nu;
+            if (start == end)
+            {
+                for (int k = 0; k < na; k++) votes[u * strideU + v * strideV + k * strideA] |= Escapes;
+                return;
+            }
             float pu = ou + (u + 0.5f + JitterU) * cell, pv = ov + (v + 0.5f + JitterV) * cell;
             VoteColumn(surface, votes, binned.AsSpan(start, end - start), pu, pv, ua, va, axis, oa, cell, na, u * strideU + v * strideV, strideA);
         });
@@ -216,22 +239,19 @@ public static class SdfGenerator
             if (Crossing(pu, pv, Get(a, ua), Get(a, va), Get(a, axis), Get(b, ua), Get(b, va), Get(b, axis), Get(c, ua), Get(c, va), Get(c, axis), out float at))
                 hits[count++] = at;
         }
-        if (count == 0) return;
         hits = hits[..count];
         hits.Sort();
 
-        // Walk the column, flipping inside at each crossing
+        // Walk the column, flipping inside at each crossing, open to either end while no crossing lies that way
         int next = 0;
-        bool inside = false;
         for (int k = 0; k < na; k++)
         {
             float centre = oa + (k + 0.5f) * cell;
             while (next < count && hits[next] < centre)
-            {
-                inside = !inside;
                 next++;
-            }
-            if (inside) votes[baseIndex + k * strideA]++;
+            ref byte vote = ref votes[baseIndex + k * strideA];
+            if ((next & 1) == 1) vote++;
+            if (next == 0 || next == count) vote |= Escapes;
         }
     }
 
@@ -530,6 +550,7 @@ public static class SdfGenerator
     internal sealed class Surface
     {
         private readonly Triangle[] _triangles;
+        private readonly byte[] _subMeshes;
 
         // Three corners per triangle, packed tight for the passes that hop between triangles
         private readonly Float3[] _corners;
@@ -537,9 +558,10 @@ public static class SdfGenerator
         public int TriangleCount => _triangles.Length;
         public AABB Bounds { get; }
 
-        private Surface(Triangle[] triangles)
+        private Surface(Triangle[] triangles, byte[] subMeshes)
         {
             _triangles = triangles;
+            _subMeshes = subMeshes;
             _corners = new Float3[triangles.Length * 3];
             for (int t = 0; t < triangles.Length; t++)
             {
@@ -560,9 +582,16 @@ public static class SdfGenerator
         public static Surface? From(SdfSource source)
         {
             var triangles = new List<Triangle>(source.Indices.Length / 3);
-            source.ForEachTriangle((a, b, c) => triangles.Add(new Triangle(a, b, c)));
-            return triangles.Count == 0 ? null : new Surface([.. triangles]);
+            var subMeshes = new List<byte>(source.Indices.Length / 3);
+            source.ForEachTriangle((a, b, c, subMesh) =>
+            {
+                triangles.Add(new Triangle(a, b, c));
+                subMeshes.Add((byte)Math.Min(subMesh, byte.MaxValue));
+            });
+            return triangles.Count == 0 ? null : new Surface([.. triangles], [.. subMeshes]);
         }
+
+        public byte SubMeshOf(int t) => _subMeshes[t];
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Corners(int t, out Float3 a, out Float3 b, out Float3 c)

@@ -2,7 +2,7 @@
 // and the triangles of every mesh in it. Each kernel reads its counts and step from the push constants.
 
 struct Sdf_GridData { vec3 origin; float cell; ivec3 size; int offset; float scale; float pad0, pad1, pad2; };
-struct Sdf_Triangle { vec3 a; int grid; vec3 b; float pad0; vec3 c; float pad1; };
+struct Sdf_Triangle { vec3 a; int grid; vec3 b; int subMesh; vec3 c; float pad1; };
 struct Sdf_SeedRun { int tri; int axis; int u0; int v0; int uCount; int first; int count; int w0w1; };
 
 layout(std430) readonly buffer Sdf_Grids { Sdf_GridData grids[]; };
