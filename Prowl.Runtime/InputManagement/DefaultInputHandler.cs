@@ -319,7 +319,8 @@ public sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (triggerIndex < 0 || triggerIndex >= gamepad.Triggers.Count)
             return 0.0f;
 
-        return gamepad.Triggers[triggerIndex].Position;
+        // GLFW reports triggers from -1 (released) to 1 (fully pressed); remap to 0..1.
+        return Maths.Clamp((gamepad.Triggers[triggerIndex].Position + 1f) * 0.5f, 0f, 1f);
     }
 
     public void SetGamepadVibration(int gamepadIndex, float leftMotor, float rightMotor)
