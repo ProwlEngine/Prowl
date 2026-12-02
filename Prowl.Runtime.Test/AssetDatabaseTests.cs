@@ -49,6 +49,30 @@ public sealed class CrateList : Component
     public HashSet<CrateBox> Set = [];
 }
 
+/// <summary>A struct holding a crate, walked where it sits.</summary>
+public struct CrateSlot
+{
+    public int Count;
+    public Crate? Crate;
+}
+
+/// <summary>A struct nesting another, so the walk reads fields two levels in.</summary>
+public struct CratePair
+{
+    public CrateSlot First;
+    public Crate? Second;
+}
+
+/// <summary>Crates held inside structs, in fields and in collections.</summary>
+public sealed class CrateSlots
+{
+    public CratePair Pair;
+    public CrateSlot? Maybe;
+    public CrateSlot[] Array = [];
+    public List<CrateSlot> List = [];
+    public Dictionary<int, CrateSlot> Map = [];
+}
+
 /// <summary>
 /// The asset database's promises: one object per GUID that loading, unloading and refilling all act on, references
 /// written as stubs, and everything something reaches staying loaded while what nothing reaches goes.
@@ -645,6 +669,34 @@ public class AssetDatabaseTests : RuntimeTestBase
         Assert.False(unheld.IsLoaded);
         Assert.False(later.IsLoaded);
         AssetDatabase.RemoveRoot(root);
+    }
+
+    // Boxing each struct would allocate over a megabyte here
+    [Fact]
+    public void CratesInsideStructs_StayLoaded_AndWalkingThemMakesNoGarbagePerStruct()
+    {
+        Crate[] held = [.. Enumerable.Range(1, 6).Select(size => Assert.IsType<Crate>(AssetDatabase.Load<Crate>(AddCrate(size))))];
+        Crate unheld = Assert.IsType<Crate>(AssetDatabase.Load<Crate>(AddCrate(7)));
+        var slots = new CrateSlots
+        {
+            Pair = new CratePair { First = new CrateSlot { Crate = held[0] }, Second = held[1] },
+            Maybe = new CrateSlot { Crate = held[2] },
+            Array = [.. Enumerable.Repeat(new CrateSlot(), 10000), new CrateSlot { Crate = held[3] }],
+            List = [.. Enumerable.Repeat(new CrateSlot(), 10000), new CrateSlot { Crate = held[4] }],
+        };
+        for (int i = 0; i < 10000; i++) slots.Map[i] = new CrateSlot { Count = i };
+        slots.Map[-1] = new CrateSlot { Crate = held[5] };
+        AssetDatabase.AddRoot(slots);
+
+        AssetDatabase.UnloadUnused();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AssetDatabase.Walk();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.All(held, crate => Assert.True(crate.IsLoaded));
+        Assert.False(unheld.IsLoaded);
+        Assert.True(allocated < 100_000, $"The walk allocated {allocated} bytes");
+        AssetDatabase.RemoveRoot(slots);
     }
 
     [Fact]
