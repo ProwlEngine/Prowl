@@ -23,7 +23,12 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(PluginAsset))]
 public class PluginAssetEditor : ImportSettingsEditor
 {
-    private enum PluginCpu { AnyCPU, x64, arm64 }
+    private enum PluginCpu
+    {
+        AnyCPU,
+        [InspectorName("x64")] x64,
+        [InspectorName("ARM64")] arm64
+    }
 
     /// <summary>Which platforms a plugin ships to feeds the build, so a change has to reach the
     /// compiler as well as the asset database.</summary>
@@ -87,9 +92,8 @@ public class PluginAssetEditor : ImportSettingsEditor
         if (isNative)
         {
             PluginCpu cpu = ParseCpu(s.TryGet(PluginInfo.Keys.Cpu, out EchoObject? c) ? c.StringValue : "x64");
-            EditorGUI.Row(paper, $"{id}_cpu", "CPU", () =>
-                Origami.EnumDropdown(paper, $"{id}_cpu_v", cpu,
-                    v => s[PluginInfo.Keys.Cpu] = new EchoObject(v.ToString())).Show());
+            EditorGUI.EnumRow(paper, $"{id}_cpu", "CPU", cpu,
+                v => s[PluginInfo.Keys.Cpu] = new EchoObject(v.ToString()));
         }
 
         paper.Box($"{id}_sp3").Height(8);
