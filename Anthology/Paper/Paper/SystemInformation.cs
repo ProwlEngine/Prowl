@@ -36,6 +36,7 @@ public static partial class SystemInformation
         public readonly Lazy<float> KeyRepeatInterval = new(() => b.GetKeyRepeatInterval() / 1000f);
         public readonly Lazy<SubmenuSide> SubmenuSide = new(b.GetSubmenuSide);
         public readonly Lazy<Int2> DragThreshold = new(b.GetDragThreshold);
+        public readonly Lazy<Float2> WheelDeltaPixelMultiplier = new(b.GetWheelDeltaPixelMultiplier);
     }
     private static volatile Cache _cache = new(CreateBackend());
 
@@ -64,6 +65,16 @@ public static partial class SystemInformation
     /// <summary>A drag is performed if the mouse moves more than this distance, in pixels (on either axis).</summary>
     public static Int2 DragThreshold => _cache.DragThreshold.Value;
 
+    /// <summary>
+    /// A multiplier that converts a horizontal or vertical mouse wheel delta (which is in detents) into a logical
+    /// pixel distance. Use this when scrolling horizontally or vertically and not when zooming in or out.
+    /// Following Chrome's convention this is 120px per detent on MacOS and Linux, or 40px multiplied by the
+    /// "Lines to scroll at a time" setting on Windows (the default number of lines is three, so by default it's
+    /// also 120px). Note: MacOS also has a wheel speed setting, but it's baked into the detent count and so is
+    /// ignored by this property.
+    /// </summary>
+    public static Float2 WheelDeltaPixelMultiplier => _cache.WheelDeltaPixelMultiplier.Value;
+
     /// <summary>Discards all cached values. Call this when the OS reports a settings change.</summary>
     public static void Refresh() => _cache = new Cache(CreateBackend());
 
@@ -90,6 +101,7 @@ public static partial class SystemInformation
         public virtual int GetKeyRepeatInterval() => 33;
         public virtual Int2 GetDragThreshold() => new(4, 4);
         public virtual SubmenuSide GetSubmenuSide() => CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? SubmenuSide.Left : SubmenuSide.Right;
+        public virtual Float2 GetWheelDeltaPixelMultiplier() => new(3 * 40);  // The Chrome standard.
     }
 
     // netstandard2.1 does not support NativeLibrary.TryLoad().
@@ -107,6 +119,8 @@ public static partial class SystemInformation
         private const uint SPI_GETKEYBOARDDELAY = 0x0016;
         private const uint SPI_GETMENUDROPALIGNMENT = 0x001B;
         private const uint SPI_GETMENUSHOWDELAY = 0x006A;
+        private const uint SPI_GETWHEELSCROLLCHARS = 0x006C;
+        private const uint SPI_GETWHEELSCROLLLINES = 0x0068;
 
         [LibraryImport("user32.dll", EntryPoint = "GetDoubleClickTime")]
         private static partial uint NativeDoubleClickTime();
@@ -157,6 +171,20 @@ public static partial class SystemInformation
         // Windows defines these as the allowance on each side of the press point.
         public override Int2 GetDragThreshold() =>
             new(Metric(SM_CXDRAG, 4), Metric(SM_CYDRAG, 4));
+
+        public override Float2 GetWheelDeltaPixelMultiplier()
+        {
+            // SPI_GETWHEELSCROLLLINES/CHARS returns the number of lines/chars that should be scrolled per detent.
+            int wheelScrollLines = Query(SPI_GETWHEELSCROLLLINES) ?? 3;
+            int wheelScrollChars = Query(SPI_GETWHEELSCROLLCHARS) ?? 3;
+
+            // Handle "one screen at a time" setting.
+            if (wheelScrollLines < 0)
+                wheelScrollLines = 12;
+
+            // Multiply by 40px to match Chrome's behavior.
+            return new Float2(wheelScrollChars, wheelScrollLines) * 40;
+        }
     }
 
     /// <summary>

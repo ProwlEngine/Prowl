@@ -16,7 +16,6 @@ public static class ScrollView
 {
     private const float ScrollBarWidth = 6f;
     private const float MinThumbSize = 20f;
-    private const float ScrollSpeed = 30f;
 
     public static IDisposable Begin(Paper paper, string id, float width, float height,
         float paddingLeft = 0, float paddingRight = 0, float paddingTop = 0, float paddingBottom = 0,
@@ -32,7 +31,7 @@ public static class ScrollView
                 float prev = paper.GetElementStorage(outerHandle, "scrollY", 0f);
                 float contentH = paper.GetElementStorage(outerHandle, "contentH", height);
                 float maxScroll = MathF.Max(0, contentH - height);
-                float scroll = MathF.Max(0, MathF.Min(maxScroll, prev - (float)e.Delta * ScrollSpeed));
+                float scroll = MathF.Max(0, MathF.Min(maxScroll, prev - e.PixelDelta.Y));
                 paper.SetElementStorage(outerHandle, "scrollY", scroll);
                 if (scroll != prev) e.StopPropagation();
             });

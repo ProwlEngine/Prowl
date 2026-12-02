@@ -696,7 +696,7 @@ public sealed class NodeGraphBuilder
         {
             e.StopPropagation();
             // Sideways scrolling, from a tilting wheel or a trackpad, pans instead of zooming.
-            s.PanX += e.DeltaX * 40f;
+            s.PanX += e.PixelDelta.X;
             if (e.Delta == 0f) return;
             float nz = Math.Clamp(s.Zoom * MathF.Exp(e.Delta * 0.14f), _minZoom, _maxZoom);
             if (nz == s.Zoom) return;

@@ -526,7 +526,7 @@ public sealed partial class PaperDevTools
             {
                 using (_p.Box("prof_flame").Width(_p.Stretch()).Height(flameH).Clip()
                     .OnScroll(e => FlameZoom(e.PointerPosition.X, e.Delta))
-                    .OnDragging(e => { _flamePanX += (float)e.Delta.X; _flamePanY += (float)e.Delta.Y; ClampFlamePan(); })
+                    .OnDragging(e => { _flamePanX += e.Delta.X; _flamePanY += e.Delta.Y; ClampFlamePan(); })
                     .OnClick(e => FlameSelect(e.PointerPosition.X, e.PointerPosition.Y)).Enter())
                     _p.Draw((cv, rect) => DrawFlame(cv, rect, timing));
 
