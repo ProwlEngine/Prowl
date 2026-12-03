@@ -27,6 +27,12 @@ public delegate EchoObject? SerializeOverride(object value, SerializationContext
 /// </summary>
 public delegate (bool handled, object? result) DeserializeOverride(EchoObject data, Type targetType, SerializationContext context);
 
+/// <summary>
+/// Holds the state of one serialize or deserialize operation: reference ids, deferred actions and override hooks.
+/// </summary>
+/// <remarks>
+/// Not thread-safe. Use each context on one thread at a time, and give concurrent operations their own context.
+/// </remarks>
 public class SerializationContext
 {
     internal TypeMode TypeMode = TypeMode.Auto;

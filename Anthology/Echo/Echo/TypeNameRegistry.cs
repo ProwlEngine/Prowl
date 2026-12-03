@@ -1,7 +1,6 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace Prowl.Echo;
@@ -11,10 +10,12 @@ namespace Prowl.Echo;
 /// </summary>
 public static class TypeNameRegistry
 {
-    private static readonly ConcurrentDictionary<Type, string> _compactNames = new();
-    private static readonly ConcurrentDictionary<string, Type?> _compactNameLookup = new();
-    private static readonly ConcurrentDictionary<Type, string> _fullNames = new();
-    private static readonly ConcurrentDictionary<string, Type?> _fullNameLookup = new();
+    // Generational so a lookup still running against an unloaded assembly when ClearCache runs can't
+    // leave its stale result cached.
+    private static readonly GenerationalCache<Type, string> _compactNames = new();
+    private static readonly GenerationalCache<string, Type?> _compactNameLookup = new();
+    private static readonly GenerationalCache<Type, string> _fullNames = new();
+    private static readonly GenerationalCache<string, Type?> _fullNameLookup = new();
 
     // Predefined compact names for common types
     private static readonly Dictionary<Type, string> _predefinedCompactNames = new()
