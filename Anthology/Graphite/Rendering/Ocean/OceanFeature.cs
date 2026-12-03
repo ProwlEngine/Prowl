@@ -20,8 +20,9 @@ public sealed partial class OceanFeature : FrameFeature, IDisposable
     public const int Cascades = 4;
     private const int TileRatio = 4;
 
+    // A record struct, so the settings compare each frame has its own Equals instead of ValueType.Equals, which boxes and reflects
     [StructLayout(LayoutKind.Sequential)]
-    private struct SpectrumPush
+    private record struct SpectrumPush
     {
         public Float4 Power0, Power1, Power2, Power3;
         public Float4 Wind, Sizes, Grid;
@@ -186,7 +187,7 @@ public sealed partial class OceanFeature : FrameFeature, IDisposable
         float time = (float)(period > 0f ? seconds - Math.Floor(seconds / period) * period : seconds);
         uint groups = (uint)(Resolution + 7) / 8;
 
-        if (_built is not { } built || !built.Equals(_settings))
+        if (_built != _settings)
         {
             _properties.Clear();
             _properties.SetTexture("Ocean_Initial", context.Get(_initialHandle).ColorTextures[0]);
