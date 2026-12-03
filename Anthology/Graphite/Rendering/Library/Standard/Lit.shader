@@ -28,7 +28,7 @@ Shader "Graphite/Lit"
         base_diffuse_roughness("Base Diffuse Roughness", Float) = 0.0 [Range(0, 1)]
         specular_weight("Specular Weight", Float) = 1.0 [Range(0, 1)] [Header("Specular")]
         specular_color("Specular Color", Color) = (1.0, 1.0, 1.0, 1.0)
-        specular_roughness("Specular Roughness", Float) = 0.3 [Range(0, 1)]
+        specular_roughness("Specular Roughness", Float) = 0.5 [Range(0, 1)]
         specular_ior("Specular IOR", Float) = 1.5 [Range(1, 3)]
         transmission_weight("Transmission Weight", Float) = 0.0 [Range(0, 1)] [Header("Transmission")] [Toggle(PBR_TRANSMISSION)] [Transmissive]
         transmission_color("Transmission Color", Color) = (1.0, 1.0, 1.0, 1.0)
