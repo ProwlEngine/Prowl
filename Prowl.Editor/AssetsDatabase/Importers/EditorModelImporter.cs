@@ -91,7 +91,7 @@ public class EditorModelImporter : AssetImporter
             // while ModelImporter.Import() ran above.
 
             // 2b. Generate mesh features (SDF, BVH, Prism, ...) per mesh, registered as sub-assets.
-            MeshSDFImport.Generate(data.Meshes, ctx.Settings);
+            MeshSDFImport.Generate(data.Meshes, ctx.Settings, data.RootGO);
 
             // 3. Serialize GO hierarchy. Sub-assets have their IDs, so they serialize as references.
             //    Tracked (matching SceneImporter/PrefabImporter) so the prefab's own dependency list

@@ -236,19 +236,27 @@ public class Mesh : Asset, ISerializable
 
     /// <summary>
     /// Builds the signed distance field of every mesh, together on the GPU when a device is open. <paramref name="readBack"/>
-    /// also brings each to <see cref="SDF"/> so it saves with the mesh. Blocks until done.
+    /// also brings each to <see cref="SDF"/> so it saves with the mesh. <paramref name="worldScales"/> holds how much each
+    /// mesh is scaled in the world, so its voxels come out <see cref="SdfOptions.VoxelSize"/> across in world units. Blocks
+    /// until done.
     /// </summary>
-    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false)
+    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false, IReadOnlyList<float>? worldScales = null)
     {
         var sources = new SdfSource[meshes.Count];
+        var perMesh = new SdfOptions[meshes.Count];
         for (int i = 0; i < meshes.Count; i++)
+        {
             sources[i] = meshes[i].SdfSource();
+            perMesh[i] = options;
+            if (worldScales != null && worldScales[i] > 0f)
+                perMesh[i].VoxelSize = options.VoxelSize / worldScales[i];
+        }
 
         if (Graphics.Renderer is { } renderer)
         {
             try
             {
-                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, options, readBack);
+                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, perMesh, readBack);
                 for (int i = 0; i < meshes.Count; i++)
                 {
                     Mesh mesh = meshes[i];
@@ -265,7 +273,7 @@ public class Mesh : Asset, ISerializable
         }
 
         var volumes = new SdfVolume?[sources.Length];
-        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], options));
+        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], perMesh[i]));
         for (int i = 0; i < meshes.Count; i++)
             meshes[i].SDF = volumes[i];
     }
