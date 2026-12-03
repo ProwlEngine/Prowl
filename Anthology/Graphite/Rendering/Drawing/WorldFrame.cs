@@ -58,11 +58,6 @@ internal sealed class WorldFrame(RenderWorld world, BucketSet buckets, int globa
             views.Add(SkyCamera);
         views.AddRange(ProbeCameras);
         views.AddRange(ProbeFaceCameras);
-        if (VoxelCamera != null)
-            views.Add(VoxelCamera);
-        views.AddRange(VoxelDrawCameras);
-        if (VoxelShadowCamera != null)
-            views.Add(VoxelShadowCamera);
     }
 
     public void Dispose()
@@ -72,12 +67,6 @@ internal sealed class WorldFrame(RenderWorld world, BucketSet buckets, int globa
             camera.Dispose();
         foreach (CameraFrame camera in ProbeFaceCameras)
             camera.Dispose();
-        VoxelCamera?.Dispose();
-        foreach (CameraFrame camera in VoxelDrawCameras)
-            camera.Dispose();
-        VoxelShadowCamera?.Dispose();
-        VoxelTarget?.Dispose();
-        VoxelShadow?.Dispose();
     }
 }
 

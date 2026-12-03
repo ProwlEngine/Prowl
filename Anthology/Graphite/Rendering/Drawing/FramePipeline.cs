@@ -326,7 +326,6 @@ internal sealed partial class FramePipeline : IDisposable
 
         PrepareShadows();
         PrepareSceneSdf();
-        PrepareVoxels();
         RefreshActive();
 
         // Providers' objects, written while the views were prepared, the deforming copies' poses, and the shadows' faces,
