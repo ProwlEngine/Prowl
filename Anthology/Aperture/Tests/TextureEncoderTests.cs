@@ -13,7 +13,7 @@ public sealed class TextureEncoderTests
     [Fact]
     public void CanEncode_IsTrueForBlockFormats()
     {
-        // BC1,3,4,5,7 are supported.
+        // BC1,3,4,5,6H,7 are supported.
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc1Unorm));
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc1UnormSrgb));
         Assert.False(TextureEncoder.CanEncode(TextureFormat.Bc2Unorm));
@@ -22,17 +22,26 @@ public sealed class TextureEncoderTests
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc3UnormSrgb));
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc4Unorm));
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc5Unorm));
+        Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc6hSf16));
+        Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc6hUf16));
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc7Unorm));
         Assert.True(TextureEncoder.CanEncode(TextureFormat.Bc7UnormSrgb));
-
-        // Not supported yet.
-        Assert.False(TextureEncoder.CanEncode(TextureFormat.Bc6hSf16));
-        Assert.False(TextureEncoder.CanEncode(TextureFormat.Bc6hUf16));
 
         // Not block formats.
         Assert.False(TextureEncoder.CanEncode(TextureFormat.R8G8B8A8Unorm));
         Assert.False(TextureEncoder.CanEncode(TextureFormat.R8Unorm));
         Assert.False(TextureEncoder.CanEncode(TextureFormat.Unknown));
+    }
+
+    [Fact]
+    public void GetSourceFormat_ReportsEncoderLayout()
+    {
+        Assert.Equal(PixelFormat.Rgba8, TextureEncoder.GetSourceFormat(TextureFormat.Bc1Unorm));
+        Assert.Equal(PixelFormat.Rgba8, TextureEncoder.GetSourceFormat(TextureFormat.Bc5Unorm));
+        Assert.Equal(PixelFormat.Rgba8, TextureEncoder.GetSourceFormat(TextureFormat.Astc8x8Unorm));
+        Assert.Equal(PixelFormat.Unknown, TextureEncoder.GetSourceFormat(TextureFormat.Bc4Snorm));
+        Assert.Equal(PixelFormat.RgbF16, TextureEncoder.GetSourceFormat(TextureFormat.Bc6hUf16));
+        Assert.Equal(PixelFormat.Unknown, TextureEncoder.GetSourceFormat(TextureFormat.Bc2Unorm));
     }
 
     [Fact]

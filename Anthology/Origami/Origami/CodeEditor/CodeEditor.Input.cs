@@ -523,11 +523,10 @@ public sealed partial class CodeEditor
             Zoom(e.Delta > 0 ? 1 : -1);
             return;
         }
-        float lh = LineHeightPx;
-        float dx = e.DeltaX, dy = e.Delta;
+        float dx = e.PixelDelta.X, dy = e.PixelDelta.Y;
         if (Shift(paper)) { dx += dy; dy = 0; }
-        if (dx != 0) _scrollXTarget = Math.Clamp(_scrollXTarget - dx * _view.CharW * 8, 0, MaxScrollX());
-        if (dy != 0) _scrollYTarget = Math.Clamp(_scrollYTarget - dy * lh * 3, 0, MaxScrollY());
+        if (dx != 0) _scrollXTarget = Math.Clamp(_scrollXTarget - dx, 0, MaxScrollX());
+        if (dy != 0) _scrollYTarget = Math.Clamp(_scrollYTarget - dy, 0, MaxScrollY());
     }
 
     private void HandleRightClick(ClickEvent e)

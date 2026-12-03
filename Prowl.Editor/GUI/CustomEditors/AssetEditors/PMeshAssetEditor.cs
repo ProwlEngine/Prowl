@@ -29,9 +29,8 @@ public class PMeshAssetEditor : ImportSettingsEditor
         EditorGUI.SectionHeader(paper, $"{id}_h_import", Loc.Get("model.import"), first: false);
 
         var collider = (PMeshCollider)(settings.TryGet(PMeshImporter.Keys.Collider, out EchoObject? c) ? c!.IntValue : 0);
-        EditorGUI.Row(paper, $"{id}_collider", Loc.Get("model.collider"), () =>
-            Origami.EnumDropdown(paper, $"{id}_collider_v", collider,
-                v => settings[PMeshImporter.Keys.Collider] = new EchoObject((int)v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_collider", Loc.Get("model.collider"), collider,
+            v => settings[PMeshImporter.Keys.Collider] = new EchoObject((int)v));
 
         bool uvs = settings.TryGet(PMeshImporter.Keys.LightmapUVs, out EchoObject? l) && l!.BoolValue;
         EditorGUI.SettingsToggle(paper, $"{id}_uv2", Loc.Get("model.lightmap_uvs"), uvs,

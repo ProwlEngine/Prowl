@@ -355,38 +355,112 @@ public class ShapeModule : ParticleSystemModule
     {
         Float4x4 m = emitterToWorld * ShapeMatrix;
         float r = MathF.Max(0f, Radius);
+        float holeThickness = 1f - RadiusThickness;
+        float innerR = r * holeThickness;
+        float arcRadians = Arc * Maths.Deg2Rad;
+        bool hasHole = RadiusThickness < 1;
+        bool isCircle = Arc == 360;
+        int edgeLineCount = Arc == 0f ? 1 : (isCircle ? 4 : 5);
         switch (Type)
         {
             case ParticleShapeType.Sphere:
                 DrawRing(m, Float3.Zero, r, Axis.XZ, 360f, color);
                 DrawRing(m, Float3.Zero, r, Axis.XY, 360f, color);
                 DrawRing(m, Float3.Zero, r, Axis.YZ, 360f, color);
+                if (hasHole)
+                {
+                    DrawRing(m, Float3.Zero, innerR, Axis.XZ, 360f, color);
+                    DrawRing(m, Float3.Zero, innerR, Axis.XY, 360f, color);
+                    DrawRing(m, Float3.Zero, innerR, Axis.YZ, 360f, color);
+                }
                 break;
             case ParticleShapeType.Hemisphere:
                 DrawRing(m, Float3.Zero, r, Axis.XZ, 360f, color);
                 DrawRing(m, Float3.Zero, r, Axis.XY, 180f, color);
                 DrawRing(m, Float3.Zero, r, Axis.YZ, 180f, color);
+                if (hasHole)
+                {
+                    DrawRing(m, Float3.Zero, innerR, Axis.XZ, 360f, color);
+                    DrawRing(m, Float3.Zero, innerR, Axis.XY, 180f, color);
+                    DrawRing(m, Float3.Zero, innerR, Axis.YZ, 180f, color);
+                }
                 break;
             case ParticleShapeType.Circle:
                 DrawRing(m, Float3.Zero, r, Axis.XZ, Arc, color);
+                if (hasHole)
+                    DrawRing(m, Float3.Zero, innerR, Axis.XZ, Arc, color);
+                if (!isCircle)
+                {
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, Float3.UnitX * innerR), ParticleSystemComponent.Point(m, Float3.UnitX * r), color);
+                    Float3 dir = new(Maths.Cos(arcRadians), 0, Maths.Sin(arcRadians));
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, dir * innerR), ParticleSystemComponent.Point(m, dir * r), color);
+                }
                 break;
             case ParticleShapeType.Donut:
                 DrawRing(m, Float3.Zero, r + DonutRadius, Axis.XZ, Arc, color);
-                DrawRing(m, Float3.Zero, MathF.Max(0f, r - DonutRadius), Axis.XZ, Arc, color);
+                DrawRing(m, Float3.Zero, r - DonutRadius, Axis.XZ, Arc, color);
+
+                DrawRing(m, new Float3(0, DonutRadius, 0), r, Axis.XZ, Arc, color);
+                DrawRing(m, new Float3(0, -DonutRadius, 0), r, Axis.XZ, Arc, color);
+
+                if (!isCircle)
+                {
+                    DrawRing(m, new Float3(r, 0, 0), DonutRadius, Axis.XY, 360, color);
+                    DrawRing(m * Float4x4.RotateY(-arcRadians), new Float3(r, 0, 0), DonutRadius, Axis.XY, 360, color);
+                }
+                // Edge lines
+                for (int i = 0; i < edgeLineCount; i++)
+                {
+                    float a = i * MathF.PI * 0.5f * (Arc / 360);
+                    Float4x4 ringMatrix = m * Float4x4.RotateY(-a);
+                    DrawRing(ringMatrix, new Float3(r, 0, 0), DonutRadius, Axis.XY, 360, color);
+                    if (hasHole)
+                    DrawRing(ringMatrix, new Float3(r, 0, 0), DonutRadius * holeThickness, Axis.XY, 360, color);
+                }
                 break;
             case ParticleShapeType.Cone:
             {
                 float length = ConeEmitFrom == ConeEmitFrom.Volume ? MathF.Max(Length, 0.01f) : 1f;
                 float angle = Maths.Clamp(Angle, 0f, 90f) * Maths.Deg2Rad;
+                float innerAngle = Maths.Lerp(0, angle, holeThickness);
                 float top = r + MathF.Sin(angle) * length;
+                float innerTop = innerR + MathF.Sin(innerAngle) * length;
                 float height = MathF.Cos(angle) * length;
+                float innerHeight = MathF.Cos(innerAngle) * length;
+                Float3 heightOffset = new(0f, height, 0f);
+                Float3 innerHeightOffset = new(0f, innerHeight, 0f);
+                // Bottom rings
                 DrawRing(m, Float3.Zero, r, Axis.XZ, Arc, color);
-                DrawRing(m, new Float3(0f, height, 0f), top, Axis.XZ, Arc, color);
-                for (int i = 0; i < 4; i++)
+                if (hasHole) DrawRing(m, Float3.Zero, innerR, Axis.XZ, Arc, color);
+                // Top rings
+                DrawRing(m, heightOffset, top, Axis.XZ, Arc, color);
+                if (hasHole) DrawRing(m, innerHeightOffset, innerTop, Axis.XZ, Arc, color);
+                // Edge lines
+                for (int i = 0; i < edgeLineCount; i++)
                 {
-                    float a = i * MathF.PI * 0.5f;
+                    float a = i * MathF.PI * 0.5f * (Arc / 360);
                     Float3 dir = new(MathF.Cos(a), 0f, MathF.Sin(a));
-                    Debug.DrawLine(ParticleSystemComponent.Point(m, dir * r), ParticleSystemComponent.Point(m, dir * top + new Float3(0f, height, 0f)), color);
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, dir * r), ParticleSystemComponent.Point(m, dir * top + heightOffset), color);
+                    if (hasHole)
+                        Debug.DrawLine(ParticleSystemComponent.Point(m, dir * innerR), ParticleSystemComponent.Point(m, dir * innerTop + innerHeightOffset), color);
+                }
+                // Arc cutoff lines
+                if (!isCircle)
+                {
+                    Float3 dir = new(MathF.Cos(arcRadians), 0f, MathF.Sin(arcRadians));
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, dir * innerR), ParticleSystemComponent.Point(m, dir * r), color);
+                    Debug.DrawLine(ParticleSystemComponent.Point(m, Float3.UnitX * innerR), ParticleSystemComponent.Point(m, Float3.UnitX * r), color);
+
+                    var a = ParticleSystemComponent.Point(m, dir * top + heightOffset);
+                    var b = ParticleSystemComponent.Point(m, dir * innerTop + innerHeightOffset);
+                    Debug.DrawLine(a, b, color);
+                    
+                    a = ParticleSystemComponent.Point(m, Float3.UnitX * top + heightOffset);
+                    b = ParticleSystemComponent.Point(m, Float3.UnitX * innerTop + innerHeightOffset);
+                    Debug.DrawLine(a, b, color);
+
+                    if (!hasHole)
+                        Debug.DrawLine(ParticleSystemComponent.Point(m, Float3.Zero), ParticleSystemComponent.Point(m, innerHeightOffset), color);
                 }
                 break;
             }

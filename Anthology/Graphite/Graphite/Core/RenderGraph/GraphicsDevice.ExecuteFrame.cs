@@ -5,22 +5,30 @@ namespace Prowl.Graphite;
 
 public abstract partial class GraphicsDevice
 {
-    internal ExecutionTask ExecuteFrame(FrameGraph graph, GraphLayout layout, PassContext context, IProfiler[] profilers)
+    internal ExecutionTask ExecuteFrame(GraphLayout layout, PassContext context, GraphExecution execution, IProfiler[] profilers)
     {
         ValidationHelpers.RequireNotNull(this, profilers, nameof(profilers), nameof(FrameGraph.Execute));
 
+        FrameGraph graph = execution.Graph;
         ExecutionTask task = BeginExecution(graph.Name, profilers);
-        GraphExecution execution = new(this, task, graph);
+        execution.Begin(task);
         try
         {
             try
             {
-                execution.Prepare();
-                execution.Run(layout, context);
+                try
+                {
+                    execution.Prepare();
+                    execution.Run(layout, context);
+                }
+                finally
+                {
+                    execution.RestoreRestingStates("Execution");
+                }
             }
             finally
             {
-                execution.RestoreRestingStates("Execution");
+                execution.End();
             }
         }
         catch
@@ -30,11 +38,11 @@ public abstract partial class GraphicsDevice
         }
 
         CompleteExecution(task);
-        PresentTargets(graph, execution);
+        PresentTargets(graph);
         return task;
     }
 
-    private void PresentTargets(FrameGraph graph, GraphExecution execution)
+    private void PresentTargets(FrameGraph graph)
     {
         List<Swapchain>? presents = null;
         for (int i = 0; i < graph.ResourceCount; i++)

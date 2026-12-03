@@ -306,7 +306,12 @@ public sealed class DesignRenderer
             Typed = v => Pass.Runtime.Inputs[Node.Id] = v;
             Scroll = e =>
             {
-                var step = new Float2(Horizontal && !Vertical ? -e.Delta * 60 : 0, Vertical ? -e.Delta * 60 : 0);
+                // A tilting wheel or trackpad scrolls sideways directly. Shift+wheel, or the wheel on a
+                // horizontal only scroller, turns vertical scrolling sideways too.
+                bool shift = Paper.IsKeyDown(PaperKey.LeftShift) || Paper.IsKeyDown(PaperKey.RightShift);
+                float dx = e.PixelDelta.X, dy = e.PixelDelta.Y;
+                if (shift || !Vertical) { dx += dy; dy = 0f; }
+                var step = new Float2(Horizontal ? -dx : 0, Vertical ? -dy : 0);
                 ScrollTo(Target + step);
                 e.StopPropagation();
             };

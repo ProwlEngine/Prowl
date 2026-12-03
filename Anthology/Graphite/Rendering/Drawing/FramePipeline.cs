@@ -77,6 +77,7 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>The renderer's own view features, which every view runs unless a feature of their group replaces one.</summary>
     internal RenderFeature[] BuiltIns { get; }
     private readonly List<CameraFrame> _captures = [];
+    private readonly List<CameraFrame> _active = [];
     private readonly List<IDisposable> _retired = [];
     private readonly ProviderCountsPass _counts;
     private readonly FrameExports _exports = new();
@@ -203,7 +204,7 @@ internal sealed partial class FramePipeline : IDisposable
                     builder.Read(graph.Import(page.Texture), TextureState.Sampled, TextureState.Sampled);
             }
         }
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
             {
@@ -325,6 +326,8 @@ internal sealed partial class FramePipeline : IDisposable
 
         PrepareShadows();
         PrepareSceneSdf();
+        PrepareVoxels();
+        RefreshActive();
 
         // Providers' objects, written while the views were prepared, the deforming copies' poses, and the shadows' faces,
         // after the frame's earlier writes, as they can rewrite a record those wrote
@@ -369,6 +372,8 @@ internal sealed partial class FramePipeline : IDisposable
         _retired.Clear();
         DisposeReleased();
         ReleaseIdleCaptures();
+        _active.Clear();
+        _captures.Clear();
         return task;
     }
 
@@ -444,14 +449,13 @@ internal sealed partial class FramePipeline : IDisposable
         Buffers.Worlds.Clear();
         Buffers.Worlds.AddRange(_frameWorlds);
         Buffers.Cameras.Clear();
-        foreach (CameraFrame camera in Active())
-            Buffers.Cameras.Add(camera);
+        Buffers.Cameras.AddRange(_active);
         _upload.Add(_graph, Buffers);
         AddExposure();
         AddFrameFeatures(FrameSlot.Deform, FrameSlot.BeforeViews);
         _counts.Add(_graph);
         _gpuCull.Cameras.Clear();
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.GpuCulls && camera.LastFrame == _frame)
                 _gpuCull.Cameras.Add(camera);
@@ -485,7 +489,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void AddExposure()
     {
         List<(CameraFrame Camera, ExposurePush Push, bool Measured)> exposed = [];
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             bool fromState = camera.WasAutoExposed && camera.HadPrevious;
             if (camera.LastFrame != _frame || !camera.AutoExposed && !fromState)
@@ -693,7 +697,8 @@ internal sealed partial class FramePipeline : IDisposable
             }
         }
 
-        _frameFeatures.Sort(static (a, b) => a.Feature.Slot != b.Feature.Slot ? a.Feature.Slot.CompareTo(b.Feature.Slot)
+        // Enum.CompareTo boxes its argument
+        _frameFeatures.Sort(static (a, b) => a.Feature.Slot != b.Feature.Slot ? ((int)a.Feature.Slot).CompareTo((int)b.Feature.Slot)
             : a.Feature.OrderSnapshot != b.Feature.OrderSnapshot ? a.Feature.OrderSnapshot.CompareTo(b.Feature.OrderSnapshot) : a.Feature.Id.CompareTo(b.Feature.Id));
 
         int user = 0;
@@ -743,7 +748,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void PlanCounts()
     {
         _counts.Copies.Clear();
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.LastFrame != _frame)
                 continue;
@@ -885,7 +890,9 @@ internal sealed partial class FramePipeline : IDisposable
         if (world.SkyProgram is ushort program)
             DrawPrograms.Release(program);
         world.SkyProgram = null;
-        foreach (CameraFrame camera in world.Captures())
+        List<CameraFrame> captures = [];
+        world.AddCaptures(captures);
+        foreach (CameraFrame camera in captures)
             Untrack(camera);
     }
 
@@ -913,7 +920,7 @@ internal sealed partial class FramePipeline : IDisposable
             if (world.SkyProgram is ushort sky)
                 Programs.Get(sky, false, world.World.Globals.KeywordSet);
         }
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.LastFrame != _frame)
                 continue;
@@ -1136,18 +1143,20 @@ internal sealed partial class FramePipeline : IDisposable
         return result;
     }
 
-    // The hosts' views drawn this frame and every capture view, drawn this frame or not
-    private IEnumerable<CameraFrame> Active()
+    // Refreshes the frame's active views and captures once after shadows and voxels are ready
+    private void RefreshActive()
     {
+        _captures.Clear();
+        foreach (WorldFrame world in _frameWorlds)
+            world.AddCaptures(_captures);
+        _active.Clear();
         foreach (CameraFrame camera in _cameras.Values)
         {
             if (camera.LastFrame == _frame)
-                yield return camera;
+                _active.Add(camera);
         }
-        foreach (CameraFrame camera in _captures)
-            yield return camera;
-        foreach (CameraFrame camera in ShadowCameras())
-            yield return camera;
+        _active.AddRange(_captures);
+        AddShadowCameras(_active);
     }
 
     private static float Determinant3(in Float4x4 m)

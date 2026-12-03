@@ -138,8 +138,7 @@ public class TextureAssetEditor : ImportSettingsEditor
         TextureImportSettings current = TextureImportSettings.Read(settings, texturePath);
         TextureImportType type = current.Type;
 
-        EditorGUI.Row(paper, $"{id}_type", "Texture Type", () =>
-            EditorGUI.EnumDropdown(paper, $"{id}_type_v", type, v => ApplyType(entry, settings, spriteTarget, v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_type", "Texture Type", type, v => ApplyType(entry, settings, spriteTarget, v));
 
         switch (type)
         {

@@ -87,11 +87,13 @@ internal unsafe partial class VkGraphicsDevice
                 SetDebugUtilsName(
                     ObjectType.CommandBuffer,
                     (ulong)CommandBuffer.CommandBuffer.Handle,
-                    $"{name}_CommandBuffer");
+                    name,
+                    "_CommandBuffer");
                 SetDebugUtilsName(
                     ObjectType.CommandPool,
                     CommandBuffer.CommandPool.Handle,
-                    $"{name}_CommandPool");
+                    name,
+                    "_CommandPool");
                 break;
             case VkFramebuffer framebuffer:
                 SetDebugUtilsName(
@@ -169,7 +171,10 @@ internal unsafe partial class VkGraphicsDevice
         }
     }
 
-    private void SetDebugUtilsName(ObjectType type, ulong target, string name)
+    private void SetDebugUtilsName(ObjectType type, ulong target, string name) => SetDebugUtilsName(type, target, name, "");
+
+    // Joins the two parts on the stack so per-frame naming allocates no string
+    private void SetDebugUtilsName(ObjectType type, ulong target, string name, string suffix)
     {
         System.Diagnostics.Debug.Assert(DebugUtils != null);
 
@@ -179,8 +184,11 @@ internal unsafe partial class VkGraphicsDevice
             ObjectHandle = target
         };
 
-        byte* utf8Ptr = stackalloc byte[Utf8Stack.ByteCount(name)];
+        // The suffix overwrites the name's terminator
+        int nameBytes = Utf8Stack.ByteCount(name) - 1;
+        byte* utf8Ptr = stackalloc byte[nameBytes + Utf8Stack.ByteCount(suffix)];
         Utf8Stack.Write(name, utf8Ptr);
+        Utf8Stack.Write(suffix, utf8Ptr + nameBytes);
 
         nameInfo.PObjectName = utf8Ptr;
         DebugUtils!.SetDebugUtilsObjectName(Device, &nameInfo).CheckResult();

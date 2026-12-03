@@ -192,7 +192,7 @@ internal static class Bc6h
     }
 
     /// <summary>Stretches an endpoint of the stored width out to the sixteen bits a half holds.</summary>
-    private static int Unquantise(int value, int bits, bool signedValue)
+    internal static int Unquantise(int value, int bits, bool signedValue)
     {
         if (!signedValue)
         {
@@ -223,7 +223,7 @@ internal static class Bc6h
     }
 
     /// <summary>The last scaling, which brings the value into the range a half can hold.</summary>
-    private static int Finish(int value, bool signedValue)
+    internal static int Finish(int value, bool signedValue)
     {
         if (!signedValue)
             return (value * 31) >> 6;

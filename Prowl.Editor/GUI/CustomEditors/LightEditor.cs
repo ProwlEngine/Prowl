@@ -55,7 +55,7 @@ public class LightEditor : CustomEditor
         if (light is LocalLight local) ReachRow(paper, id, local);
 
         Row(paper, $"{id}_bake", "Bake", BakeHelp, () =>
-            Origami.EnumDropdown(paper, $"{id}_bake_v", light.BakeMode, v => Edit(light, () => light.BakeMode = v)).Show(), "bakeMode");
+            EditorGUI.EnumDropdown(paper, $"{id}_bake_v", light.BakeMode, v => Edit(light, () => light.BakeMode = v)).Show(), "bakeMode");
 
         if (light.CanCastShadows) ShadowRows(paper, id, light);
         LayerAndProfileRows(paper, id, light);

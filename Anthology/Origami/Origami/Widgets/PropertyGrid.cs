@@ -628,7 +628,8 @@ public static class PropertyGridRenderer
             return;
         }
 
-        string[] names = Enum.GetNames(enumType);
+        // Members are shown with the same formatting as field labels, e.g. "HotReload" as "Hot Reload".
+        string[] names = Array.ConvertAll(Enum.GetNames(enumType), FormatFieldName);
         Array values = Enum.GetValues(enumType);
         int currentIdx = value != null ? Array.IndexOf(values, value) : 0;
         if (currentIdx < 0) currentIdx = 0;
@@ -664,7 +665,7 @@ public static class PropertyGridRenderer
                 foreach (ulong u in after) if (!before.Contains(u)) bits |= u;
                 onChange(Enum.ToObject(enumType, bits));
             }, nonZero)
-            .Display(o => Enum.GetName(enumType, o) ?? o.ToString() ?? "")
+            .Display(o => FormatFieldName(Enum.GetName(enumType, o) ?? o.ToString() ?? ""))
             .Show();
     }
 

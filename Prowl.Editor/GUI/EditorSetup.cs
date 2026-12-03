@@ -96,7 +96,7 @@ public static class EditorSetup
 
                 ScriptEditorPreferences script = Preferences.Get<ScriptEditorPreferences>();
                 EditorGUI.SettingsRow(paper, "setup_script", Loc.Get("setup.script_editor"), () =>
-                    Origami.EnumDropdown(paper, "setup_script_v", script.OpenScriptsIn, v =>
+                    EditorGUI.EnumDropdown(paper, "setup_script_v", script.OpenScriptsIn, v =>
                     {
                         script.OpenScriptsIn = v;
                         Preferences.Changed(Preferences.SectionOf(script));

@@ -83,11 +83,9 @@ internal static class DdsImageReader
             DdsLayout.PackedFloat => DecodePackedFloat(data, surface, format, destination, stride, flip),
             DdsLayout.Bilevel => DecodeBilevel(data, surface, destination, stride, flip),
             DdsLayout.SharedExponent => DecodeSharedExponent(data, surface, format, destination, stride, flip),
-            DdsLayout.Astc => DecodeAstc(data, surface, channels, destination, stride, flip),
             DdsLayout.SharedChroma => DecodeShared(data, surface, channels, destination, stride, flip),
             DdsLayout.ExtendedRange => DecodeExtended(data, surface, format, destination, stride, flip),
-            DdsLayout.Bc6h => DecodeHalfBlocks(data, surface, destination, stride, flip),
-            _ => DecodeBlocks(data, surface, channels, destination, stride, flip),
+            _ => DecodeBlocks(data, surface, format, destination, stride, flip),
         };
     }
 
@@ -173,65 +171,31 @@ internal static class DdsImageReader
         return true;
     }
 
-    /// <summary>
-    /// Walks the blocks of a surface whose block size the file chose. A block at the right or
-    /// bottom edge is whole in the file and read short, as with every other block layout.
-    /// </summary>
-    private static bool DecodeAstc(ReadOnlySpan<byte> data, in DdsSurface surface, int channels,
-                                   Span<byte> destination, int stride, bool flip)
+    /// <summary>Expands a block compressed surface through the decoder <see cref="TextureDecoder"/> shares.</summary>
+    private static bool DecodeBlocks(ReadOnlySpan<byte> data, in DdsSurface surface, PixelFormat format,
+                                     Span<byte> destination, int stride, bool flip)
     {
-        int blockWidth = surface.AstcWidth;
-        int blockHeight = surface.AstcHeight;
-
-        if (blockWidth <= 0 || blockHeight <= 0)
-            return false;
-
-        int across = (surface.Width + blockWidth - 1) / blockWidth;
-        int down = (surface.Height + blockHeight - 1) / blockHeight;
-
-        long total = (long)across * down * 16;
-        if (surface.DataOffset + total > data.Length)
-            return false;
-
-        Span<uint> block = stackalloc uint[12 * 12];
-
-        for (int blockY = 0; blockY < down; blockY++)
+        BlockKind kind = surface.Layout switch
         {
-            for (int blockX = 0; blockX < across; blockX++)
-            {
-                int at = surface.DataOffset + ((((blockY * across) + blockX) * 16));
-                Astc.Decode(data.Slice(at, 16), blockWidth, blockHeight, block);
+            DdsLayout.Bc1 => BlockKind.Bc1,
+            DdsLayout.Bc2 => BlockKind.Bc2,
+            DdsLayout.Bc3 => BlockKind.Bc3,
+            DdsLayout.Bc4 => BlockKind.Bc4,
+            DdsLayout.Bc5 => BlockKind.Bc5,
+            DdsLayout.Bc6h => BlockKind.Bc6h,
+            DdsLayout.Bc7 => BlockKind.Bc7,
+            DdsLayout.Astc => BlockKind.Astc,
+            _ => BlockKind.None,
+        };
 
-                for (int y = 0; y < blockHeight; y++)
-                {
-                    int row = (blockY * blockHeight) + y;
-                    if (row >= surface.Height)
-                        break;
+        if (kind == BlockKind.None || surface.DataOffset > data.Length)
+            return false;
 
-                    int target = flip ? surface.Height - 1 - row : row;
-                    Span<byte> line = destination.Slice(target * stride, surface.Width * channels);
+        BlockLayout layout = new(kind, surface.BlockWidth, surface.BlockHeight, surface.Signed,
+                                 surface.Premultiplied, surface.RedInAlpha);
 
-                    for (int x = 0; x < blockWidth; x++)
-                    {
-                        int column = (blockX * blockWidth) + x;
-                        if (column >= surface.Width)
-                            break;
-
-                        uint colour = block[(y * blockWidth) + x];
-                        int to = column * channels;
-
-                        line[to] = (byte)(colour >> 16);
-                        line[to + 1] = (byte)(colour >> 8);
-                        line[to + 2] = (byte)colour;
-
-                        if (channels == 4)
-                            line[to + 3] = (byte)(colour >> 24);
-                    }
-                }
-            }
-        }
-
-        return true;
+        return BlockDecoder.TryDecode(data[surface.DataOffset..], layout, surface.Width, surface.Height,
+                                      destination, stride, format, flip);
     }
 
     /// <summary>Reads one of the layouts borrowed from video and turns it into colour.</summary>
@@ -569,191 +533,5 @@ internal static class DdsImageReader
             else
                 MemoryMarshal.Write(to, (ushort)((Math.Clamp(value, 0f, 1f) * 65535f) + 0.5f));
         }
-    }
-
-    /// <summary>
-    /// Walks the four by four grid a block layout stores. A block at the right or bottom edge is
-    /// whole in the file and read short, which is why the dimensions need not be a multiple of
-    /// four for a format that only knows how to store them that way.
-    /// </summary>
-    private static bool DecodeBlocks(ReadOnlySpan<byte> data, in DdsSurface surface, int channels,
-                                     Span<byte> destination, int stride, bool flip)
-    {
-        int across = (surface.Width + 3) / 4;
-        int down = (surface.Height + 3) / 4;
-        int blockBytes = surface.BlockBytes;
-
-        Span<uint> colours = stackalloc uint[16];
-        Span<byte> alpha = stackalloc byte[16];
-        Span<byte> second = stackalloc byte[16];
-
-        for (int blockY = 0; blockY < down; blockY++)
-        {
-            for (int blockX = 0; blockX < across; blockX++)
-            {
-                int at = surface.DataOffset + (((blockY * across) + blockX) * blockBytes);
-                if (at + blockBytes > data.Length)
-                    return false;
-
-                ReadOnlySpan<byte> block = data.Slice(at, blockBytes);
-                Expand(surface, block, colours, alpha, second);
-
-                for (int y = 0; y < 4; y++)
-                {
-                    int row = (blockY * 4) + y;
-                    if (row >= surface.Height)
-                        break;
-
-                    int target = flip ? surface.Height - 1 - row : row;
-                    Span<byte> line = destination.Slice(target * stride, surface.Width * channels);
-
-                    for (int x = 0; x < 4; x++)
-                    {
-                        int column = (blockX * 4) + x;
-                        if (column >= surface.Width)
-                            break;
-
-                        uint colour = colours[(y * 4) + x];
-                        PutBytes(line, column, channels, (byte)(colour >> 16), (byte)(colour >> 8),
-                                 (byte)colour, (byte)(colour >> 24));
-                    }
-                }
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Walks BC6H blocks, copying the half floats out whole so that values past one survive.
-    /// </summary>
-    private static bool DecodeHalfBlocks(ReadOnlySpan<byte> data, in DdsSurface surface,
-                                         Span<byte> destination, int stride, bool flip)
-    {
-        int across = (surface.Width + 3) / 4;
-        int down = (surface.Height + 3) / 4;
-
-        Span<ushort> halves = stackalloc ushort[48];
-
-        for (int blockY = 0; blockY < down; blockY++)
-        {
-            for (int blockX = 0; blockX < across; blockX++)
-            {
-                int at = surface.DataOffset + (((blockY * across) + blockX) * 16);
-                if (at + 16 > data.Length)
-                    return false;
-
-                Bc6h.Decode(data.Slice(at, 16), surface.Signed, halves);
-
-                int column = blockX * 4;
-                int count = Math.Min(4, surface.Width - column) * 3;
-
-                for (int y = 0; y < 4; y++)
-                {
-                    int row = (blockY * 4) + y;
-                    if (row >= surface.Height)
-                        break;
-
-                    int target = flip ? surface.Height - 1 - row : row;
-                    Span<ushort> line = MemoryMarshal.Cast<byte, ushort>(
-                        destination.Slice(target * stride, surface.Width * 6));
-
-                    halves.Slice(y * 12, count).CopyTo(line[(column * 3)..]);
-                }
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// One block as sixteen packed colours. The four layouts differ only in what precedes the
-    /// colour block and what the result stands for: an alpha channel, a single channel on its own,
-    /// or two channels that together describe a direction.
-    /// </summary>
-    private static void Expand(in DdsSurface surface, ReadOnlySpan<byte> block, Span<uint> colours,
-                               Span<byte> alpha, Span<byte> second)
-    {
-        switch (surface.Layout)
-        {
-            case DdsLayout.Bc1:
-                BlockCompression.DecodeColour(block, colours, allowTransparent: true);
-                return;
-
-            case DdsLayout.Bc2:
-                BlockCompression.DecodeSharpAlpha(block, alpha);
-                BlockCompression.DecodeColour(block[8..], colours, allowTransparent: false);
-                Combine(colours, alpha);
-                if (surface.Premultiplied)
-                    Separate(colours);
-                return;
-
-            case DdsLayout.Bc3:
-                BlockCompression.DecodeAlpha(block, alpha, signed: false);
-                BlockCompression.DecodeColour(block[8..], colours, allowTransparent: false);
-                Combine(colours, alpha);
-                if (surface.Premultiplied)
-                    Separate(colours);
-                if (surface.RedInAlpha)
-                    MoveAlphaToRed(colours);
-                return;
-
-            case DdsLayout.Bc4:
-                BlockCompression.DecodeAlpha(block, alpha, surface.Signed);
-                for (int i = 0; i < 16; i++)
-                    colours[i] = 0xFF000000u | (alpha[i] * 0x00010101u);
-                return;
-
-            case DdsLayout.Bc7:
-                Bc7.Decode(block, colours);
-                return;
-
-            case DdsLayout.Bc5:
-                // A direction with its third component left to the renderer, so blue is zero.
-                BlockCompression.DecodeAlpha(block, alpha, surface.Signed);
-                BlockCompression.DecodeAlpha(block[8..], second, surface.Signed);
-                uint blue = surface.Signed ? 128u : 0u;
-                for (int i = 0; i < 16; i++)
-                    colours[i] = 0xFF000000u | ((uint)alpha[i] << 16) | ((uint)second[i] << 8) | blue;
-                return;
-
-            default:
-                return;
-        }
-    }
-
-    /// <summary>Puts the red channel back where it belongs and makes the pixel opaque.</summary>
-    private static void MoveAlphaToRed(Span<uint> colours)
-    {
-        for (int i = 0; i < 16; i++)
-            colours[i] = 0xFF000000u | ((colours[i] >> 24) << 16) | (colours[i] & 0x0000FFFF);
-    }
-
-    /// <summary>Divides an alpha back out of the colour it was multiplied into.</summary>
-    private static void Separate(Span<uint> colours)
-    {
-        for (int i = 0; i < 16; i++)
-        {
-            uint alpha = colours[i] >> 24;
-
-            // Multiplied by nothing leaves nothing to recover, so the colour stands.
-            if (alpha is 0 or 255)
-                continue;
-
-            uint result = alpha << 24;
-            for (int shift = 0; shift <= 16; shift += 8)
-            {
-                uint value = (colours[i] >> shift) & 255;
-                result |= Math.Min(255u, value * 255 / alpha) << shift;
-            }
-
-            colours[i] = result;
-        }
-    }
-
-    private static void Combine(Span<uint> colours, ReadOnlySpan<byte> alpha)
-    {
-        for (int i = 0; i < 16; i++)
-            colours[i] = (colours[i] & 0x00FFFFFF) | ((uint)alpha[i] << 24);
     }
 }

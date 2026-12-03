@@ -1899,7 +1899,8 @@ internal static class FeatureSelection
 
     public static int Compare(RenderFeature a, RenderFeature b)
     {
-        int slot = a.Slot.CompareTo(b.Slot);
+        // Enum.CompareTo boxes its argument
+        int slot = ((int)a.Slot).CompareTo((int)b.Slot);
         return slot != 0 ? slot : a.OrderSnapshot.CompareTo(b.OrderSnapshot);
     }
 
