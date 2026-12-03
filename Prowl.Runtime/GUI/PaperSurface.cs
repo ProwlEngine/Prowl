@@ -488,7 +488,7 @@ public class PaperSurface : Component
         Camera? camera = ScreenCamera;
         Int2 target;
         if (camera.IsValid() && camera.LastTarget is { } last && last.IsValid()) target = new Int2(last.Width, last.Height);
-        else if (Window.InternalWindow is { } window) target = new Int2(window.FramebufferSize.X, window.FramebufferSize.Y);
+        else if (Window.IsCreated) target = new Int2(Window.FramebufferSize.X, Window.FramebufferSize.Y);
         else return new Int2((int)Maths.Max(Size.X, 1f), (int)Maths.Max(Size.Y, 1f));
         Float4 viewport = ViewportOf(camera);
         return new Int2(Maths.Max((int)Maths.Round(target.X * viewport.Z), 1), Maths.Max((int)Maths.Round(target.Y * viewport.W), 1));
