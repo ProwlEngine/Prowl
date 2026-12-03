@@ -116,11 +116,12 @@ SceneSdf_Material SceneSdf_MaterialOf(uint id)
 // a voxel in from its faces, clips the ray, which marches it in up to SCENE_SDF_CASCADE_STEPS steps of at least a voxel
 // and goes on in the next cascade a voxel before where it left. A surface is hit within half a voxel, that margin
 // growing from nothing over the ray's first voxel so a ray from beside a surface does not stop at once, and the hit is
-// put back by the margin. startBias skips that many voxels of each cascade's part of the ray. A ray that leaves every
-// cascade, or reaches maxDistance, misses.
+// put back by the margin. startBias skips that many voxels of each cascade's part of the ray. cone widens the margin
+// with the distance travelled, so a ray that needs no fine hit far away stops sooner beside surfaces. A ray that
+// leaves every cascade, or reaches maxDistance, misses.
 #define SCENE_SDF_CASCADE_STEPS 100
 
-SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, float maxDistance, float startBias)
+SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, float maxDistance, float startBias, float cone)
 {
     SceneSdf_Hit hit;
     hit.hit = false;
@@ -147,7 +148,7 @@ SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, floa
         for (; step < SCENE_SDF_CASCADE_STEPS && t < leave && !hit.hit; step++)
         {
             float d = SceneSdf_Distance(origin + direction * t, c);
-            float thickness = voxel * 0.5 * clamp(t / voxel, 0.0, 1.0);
+            float thickness = max(voxel * 0.5 * clamp(t / voxel, 0.0, 1.0), t * cone);
             if (d < thickness)
             {
                 hit.hit = true;
@@ -162,7 +163,12 @@ SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, floa
     return hit;
 }
 
+SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float minDistance, float maxDistance, float startBias)
+{
+    return SceneSdf_Trace(origin, direction, minDistance, maxDistance, startBias, 0.0);
+}
+
 SceneSdf_Hit SceneSdf_Trace(vec3 origin, vec3 direction, float maxDistance, int maxSteps)
 {
-    return SceneSdf_Trace(origin, direction, 0.0, maxDistance, 0.0);
+    return SceneSdf_Trace(origin, direction, 0.0, maxDistance, 0.0, 0.0);
 }
