@@ -139,7 +139,7 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(2, list.CommandCount);
         DrawCall call = Assert.Single(list.Calls);
 
-        ResourceLayoutDescription frameLayout = GraphiteBindings.FrameTable(16, 4);
+        ResourceLayoutDescription frameLayout = GraphiteBindings.FrameTable(16, 4, 4);
         ResourceLayoutDescription viewLayout = GraphiteBindings.ViewTable(4);
         ShaderPass pass = shader.Definition.Passes![programs[call.Program].PassIndex];
         ShaderDescription description = _compiler.Compile(pass, [], _device.BackendType);
