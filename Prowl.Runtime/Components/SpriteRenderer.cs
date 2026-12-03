@@ -264,6 +264,10 @@ public class SortingGroup : Component
     [System.NonSerialized] private SortGroupLevel[]? _chain, _outerChain;
     [System.NonSerialized] private SortGroupLevel _level;
 
+    internal override void JoinWorld(Scene world) => world.SortingGroupCount++;
+
+    internal override void LeaveWorld(Scene world) => world.SortingGroupCount--;
+
     public override void OnEnable() => WakeMembers();
 
     public override void OnDisable() => WakeMembers();
@@ -275,6 +279,8 @@ public class SortingGroup : Component
     /// <summary>The nearest enabled group on the GameObject or above it, or null.</summary>
     public static SortingGroup? Nearest(GameObject? gameObject)
     {
+        if (gameObject.IsNotValid()) return null;
+        if (gameObject.Scene is { ComponentsEnabled: true } scene && scene.SortingGroupCount == 0) return null;
         for (; gameObject.IsValid(); gameObject = gameObject.Parent)
             if (gameObject.GetComponent<SortingGroup>() is { } group && group.IsValid() && group.EnabledInHierarchy)
                 return group;

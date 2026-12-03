@@ -210,6 +210,53 @@ public sealed class MaterialTests : IDisposable
     }
 
     [Fact]
+    public void BoundPassState_FollowsTheMaterialValue()
+    {
+        Shader shader = new(ShaderParser.Parse("""
+            Shader "Test/Bound"
+            {
+                Properties
+                {
+                    _ZTest("Depth Test", Float) = 0
+                }
+
+                Pass
+                {
+                    Tags { "LightMode" = "Forward" }
+                    ZTest [_ZTest]
+                    GLSLPROGRAM
+                    ENDGLSL
+                }
+            }
+            """), _compiler);
+        Material material = _system.Create(shader);
+        Record(material);
+        Assert.False(material.Draw.StateFor(0)!.DepthStencil.DepthTestEnabled);
+
+        material.SetFloat("_ZTest", 1 + (int)ComparisonKind.Always);
+        Record(material);
+        PassState state = material.Draw.StateFor(0)!;
+        Assert.True(state.DepthStencil.DepthTestEnabled);
+        Assert.Equal(ComparisonKind.Always, state.DepthStencil.DepthComparison);
+    }
+
+    [Fact]
+    public void BoundPassState_ToAnUndeclaredProperty_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => new Shader(ShaderParser.Parse("""
+            Shader "Test/Unbound"
+            {
+                Pass
+                {
+                    ZTest [_Missing]
+                    GLSLPROGRAM
+                    ENDGLSL
+                }
+            }
+            """), _compiler));
+    }
+
+    [Fact]
     public void MaterialTables_ReadBackInGlsl()
     {
         InternalShaders.Register();

@@ -440,7 +440,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(new[] { GuidOf(DefaultShader.ProceduralSky), GuidOf(DefaultShader.CubemapSky), GuidOf(DefaultShader.PanoramaSky), GuidOf(DefaultShader.SixSidedSky) },
             Release_1_0.ExposedSkyShaders);
         Assert.Equal(new[] { BuiltInAssets.GuidFor(DefaultTexture.White), BuiltInAssets.GuidFor(DefaultTexture.Gray18), BuiltInAssets.GuidFor(DefaultTexture.Normal),
-            BuiltInAssets.GuidFor(DefaultTexture.Surface), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.PlaceholderTextures);
+            BuiltInAssets.DeterministicGuid("$Default:Texture/Surface"), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.PlaceholderTextures);
         Assert.Equal(17, Release_1_0.LegacyShaders.Count);
         foreach ((Guid guid, (string name, _)) in Release_1_0.LegacyShaders)
             Assert.Equal(BuiltInAssets.DeterministicGuid($"$Default:Shader/{name}"), guid);

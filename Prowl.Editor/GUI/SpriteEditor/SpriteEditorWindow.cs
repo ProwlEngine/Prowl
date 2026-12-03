@@ -351,13 +351,11 @@ public class SpriteEditorWindow : DockPanel
 
     private void DrawSlicingSettings(Paper paper)
     {
-        EditorGUI.Row(paper, "sp_mode", "Mode", () =>
-            Origami.EnumDropdown<SpriteSlicingTool>(paper, "sp_mode_v", _settings.SlicingTool,
-                v => Mutate("Edit Slicing Mode", () => _settings.SlicingTool = v)).Show());
+        EditorGUI.EnumRow<SpriteSlicingTool>(paper, "sp_mode", "Mode", _settings.SlicingTool,
+            v => Mutate("Edit Slicing Mode", () => _settings.SlicingTool = v));
 
-        EditorGUI.Row(paper, "sp_pivot", "Generated Pivot", () =>
-            Origami.EnumDropdown<SpriteAlignment>(paper, "sp_pivot_v", _settings.GeneratedPivot,
-                v => Mutate("Edit Generated Pivot", () => _settings.GeneratedPivot = v)).Show());
+        EditorGUI.EnumRow<SpriteAlignment>(paper, "sp_pivot", "Generated Pivot", _settings.GeneratedPivot,
+            v => Mutate("Edit Generated Pivot", () => _settings.GeneratedPivot = v));
 
         switch (_settings.SlicingTool)
         {
@@ -1007,15 +1005,13 @@ public class SpriteEditorWindow : DockPanel
                     Mutate("Edit Size", () => { SpriteRect r = s.Rect; r.Width = Math.Max(1, v.X); r.Height = Math.Max(1, v.Y); s.Rect = r; })).Show());
         }
 
-        EditorGUI.Row(paper, "se_align", "Pivot", () =>
-            Origami.EnumDropdown<SpriteAlignment>(paper, "se_align_v", s.Alignment,
-                v => Mutate("Edit Pivot", () => s.Alignment = v)).Show());
+        EditorGUI.EnumRow<SpriteAlignment>(paper, "se_align", "Pivot", s.Alignment,
+            v => Mutate("Edit Pivot", () => s.Alignment = v));
 
         if (s.Alignment == SpriteAlignment.Custom)
         {
-            EditorGUI.Row(paper, "se_punit", "Pivot Unit", () =>
-                Origami.EnumDropdown<PivotUnitMode>(paper, "se_punit_v", s.PivotUnit,
-                    v => Mutate("Edit Pivot Unit", () => SetPivotUnit(s, v))).Show());
+            EditorGUI.EnumRow<PivotUnitMode>(paper, "se_punit", "Pivot Unit", s.PivotUnit,
+                v => Mutate("Edit Pivot Unit", () => SetPivotUnit(s, v)));
 
             EditorGUI.Row(paper, "se_pivot", "Custom Pivot", () =>
                 Origami.Float2Field(paper, "se_pivot_v", s.CustomPivot, v => Mutate("Edit Custom Pivot", () => s.CustomPivot = v)).Show());

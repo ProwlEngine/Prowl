@@ -731,14 +731,15 @@ PBR_Indirect PBR_GatherIndirect(PBR_Closure c, vec2 lightmapUV, Graphite_ProbeSe
 #endif
 
 // The same from baked diffuse light found earlier, as a deferred view's GBuffer keeps it, with the view's screen
-// lighting: its occlusion dims the baked light, which blends toward the irradiance it found
+// lighting: its occlusion dims the baked light, its confidence takes that much of it away, and the irradiance it found
+// adds on
 PBR_Indirect PBR_GatherIndirectBaked(PBR_Closure c, vec3 baked, Graphite_ProbeSet probes)
 {
     PBR_Indirect i;
     vec4 screen;
     float visibility;
     Graphite_ScreenLighting(screen, visibility);
-    i.irradiance = mix(baked * visibility, screen.rgb, screen.a) * c.occlusion;
+    i.irradiance = (baked * visibility * (1.0 - screen.a) + screen.rgb) * c.occlusion;
 #ifdef PBR_SHEET
     i.irradianceBack = i.irradiance;
 #endif

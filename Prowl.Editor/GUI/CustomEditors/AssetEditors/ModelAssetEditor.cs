@@ -326,9 +326,8 @@ public class ModelAssetEditor : ImportSettingsEditor
         EditorGUI.SectionHeader(paper, $"{id}_h_rig", "Rig", first: true);
 
         // Humanoid maps the bones to the human body, which is what lets a clip play on another rig.
-        EditorGUI.Row(paper, $"{id}_rigType", "Rig Type", () =>
-            Origami.EnumDropdown(paper, $"{id}_rigType_v", rigType,
-                v => settings["rigType"] = new EchoObject((int)v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_rigType", "Rig Type", rigType,
+            v => settings["rigType"] = new EchoObject((int)v));
 
         if (rigType == ModelRigType.None)
         {

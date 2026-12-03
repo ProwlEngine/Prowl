@@ -44,19 +44,13 @@ internal sealed class DemoWindow
     private int _lightCount = -1;
     private float _lightRange = -1;
     private bool _lightSpread;
-    private int _voxelView = -1;
+    private int _sdfView = -1;
     private int _gbufferView = -1;
     private bool _deferred = true;
     private bool _decal;
     private bool _contactShadows;
     private int _displacementCell = 2;
-    private bool _gi;
     private bool _reflections;
-    private bool _giScreenTrace = true;
-    private bool _giOcclusion = true;
-    private int _giSpatialPasses = -1;
-    private int _voxelFrames = -1;
-    private EffectResolution? _giResolution;
     private int _forcedLod = -1;
     private readonly System.Diagnostics.Stopwatch _shotClock = new();
     private PassTimer? _timer;
@@ -84,18 +78,6 @@ internal sealed class DemoWindow
                 _timer = new PassTimer();
             else if (args[i] == "--tier" && i + 1 < args.Length)
                 _tier = args[++i].ToUpperInvariant();
-            else if (args[i] == "--noscreentrace")
-                _giScreenTrace = false;
-            else if (args[i] == "--gi-noocclusion")
-                _giOcclusion = false;
-            else if (args[i] == "--voxel-frames" && i + 1 < args.Length)
-                _voxelFrames = int.Parse(args[++i]);
-            else if (args[i] == "--gi-spatial" && i + 1 < args.Length)
-                _giSpatialPasses = int.Parse(args[++i]);
-            else if (args[i] == "--gi-res" && i + 1 < args.Length)
-                _giResolution = Enum.Parse<EffectResolution>(args[++i], true);
-            else if (args[i] == "--gi")
-                _gi = true;
             else if (args[i] == "--deferred")
                 _deferred = true;
             else if (args[i] == "--forward")
@@ -113,8 +95,8 @@ internal sealed class DemoWindow
                 _deferred = true;
                 _gbufferView = (int)Enum.Parse<GBufferDebugMode>(args[++i], ignoreCase: true);
             }
-            else if (args[i] == "--voxels" && i + 1 < args.Length)
-                _voxelView = (int)Enum.Parse<VoxelDebugMode>(args[++i], ignoreCase: true);
+            else if (args[i] == "--sdf" && i + 1 < args.Length)
+                _sdfView = (int)Enum.Parse<SceneSdfDebugMode>(args[++i], ignoreCase: true);
             else if (args[i] == "--lights" && i + 1 < args.Length)
                 _lightCount = int.Parse(args[++i]);
             else if (args[i] == "--range" && i + 1 < args.Length)
@@ -257,11 +239,9 @@ internal sealed class DemoWindow
                 _gbufferView = _gbufferView + 1 < Enum.GetValues<GBufferDebugMode>().Length ? _gbufferView + 1 : -1;
                 _deferred |= _gbufferView >= 0;
                 break;
-            case Key.G: _voxelView = _voxelView + 1 < Enum.GetValues<VoxelDebugMode>().Length ? _voxelView + 1 : -1; break;
-            case Key.I: _gi = !_gi; break;
+            case Key.G: _sdfView = _sdfView + 1 < Enum.GetValues<SceneSdfDebugMode>().Length ? _sdfView + 1 : -1; break;
             case Key.R: _reflections = !_reflections; break;
             case Key.Comma: _contactShadows = !_contactShadows; break;
-            case Key.H: _giScreenTrace = !_giScreenTrace; break;
             case Key.Space: _paused = !_paused; break;
             case Key.B: _demo.Bloom.Enabled = !_demo.Bloom.Enabled; break;
             case Key.V: _device.VSync = _device.VSync == VSyncMode.Adaptive ? VSyncMode.Mailbox : VSyncMode.Adaptive; break;
@@ -301,18 +281,11 @@ internal sealed class DemoWindow
         view.DisplacementCell = _displacementCell;
         _demo.GBuffer.Enabled = _gbufferView >= 0;
         _demo.GBuffer.Mode = (GBufferDebugMode)Math.Max(_gbufferView, 0);
-        _demo.Voxels.Enabled = _voxelView >= 0;
-        _demo.Voxels.Mode = (VoxelDebugMode)Math.Max(_voxelView, 0);
-        _demo.Gi.Enabled = _gi;
+        _demo.Sdf.Enabled = _sdfView >= 0;
+        _demo.Sdf.Mode = (SceneSdfDebugMode)Math.Max(_sdfView, 0);
         _demo.Reflections.Enabled = _reflections;
         _demo.Contact.Enabled = _contactShadows;
-        _demo.Gi.ScreenTrace = _giScreenTrace;
-        _demo.Gi.DirectionalOcclusion = _giOcclusion;
-        if (_giSpatialPasses >= 0)
-            _demo.Gi.SpatialPasses = _giSpatialPasses;
-        if (_giResolution is { } giResolution)
-            _demo.Gi.Resolution = giResolution;
-        _scene.World.SetVoxelVolume(_voxelView < 0 && !_gi ? null : new VoxelVolumeDesc { Center = _camera.Position, UpdateFrames = _voxelFrames > 0 ? _voxelFrames : 8 });
+        _scene.World.SetSceneSdf(_sdfView < 0 ? null : new SceneSdfDesc { Center = _camera.Position });
 
         _demo.Renderer.SubmitFrame(new FrameDesc
         {
@@ -326,7 +299,7 @@ internal sealed class DemoWindow
         if (_titleTimer >= 0.5)
         {
             _timer?.Print(100);
-            _window.Title = $"Graphite Renderer - {_scene.Name} - {_scene.Status} - {_titleFrames / _titleTimer:0} fps - 1 to 9 scene, B bloom, T tonemap, X TAA, V vsync, +/- exposure, space pause, {_scene.Controls}{(_gbufferView < 0 ? "" : $" - GBuffer {(GBufferDebugMode)_gbufferView}")}, G voxels, I GI, H GI screen trace{(_voxelView < 0 ? "" : $" - voxels {(VoxelDebugMode)_voxelView}")}{(_gi ? _giScreenTrace ? " - GI" : " - GI, voxels only" : "")}";
+            _window.Title = $"Graphite Renderer - {_scene.Name} - {_scene.Status} - {_titleFrames / _titleTimer:0} fps - 1 to 9 scene, B bloom, T tonemap, X TAA, V vsync, +/- exposure, space pause, {_scene.Controls}{(_gbufferView < 0 ? "" : $" - GBuffer {(GBufferDebugMode)_gbufferView}")}, G scene SDF{(_sdfView < 0 ? "" : $" - scene SDF {(SceneSdfDebugMode)_sdfView}")}";
             _titleTimer = 0;
             _titleFrames = 0;
         }

@@ -429,7 +429,6 @@ public sealed class Texture2D : Texture, ISerializable
             DefaultTexture.White => ("default_white.png", true),
             DefaultTexture.Gray18 => ("default_gray18.png", false),
             DefaultTexture.Normal => ("default_normal.png", false),
-            DefaultTexture.Surface => ("default_surface.png", false),
             DefaultTexture.Emission => ("default_emission.png", true),
             DefaultTexture.Grid => ("grid.png", true),
             DefaultTexture.UIPanel => ("UI_Panel.png", true),

@@ -102,9 +102,6 @@ public sealed class LodSettings
     /// <summary>Levels coarser than their size that reflection probe captures draw.</summary>
     public int CaptureOffset = 1;
 
-    /// <summary>Levels coarser than their size that the voxel volume draws.</summary>
-    public int VoxelOffset = 1;
-
     /// <summary>
     /// The view height in pixels that local light shadow tiles and voxel views are judged against: a tile this many
     /// texels high picks the level a camera that many pixels high would, whatever the cameras do.

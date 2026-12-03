@@ -626,7 +626,7 @@ public sealed partial class CodeEditor
         ElementBuilder box = PopupBox(paper, id + "_completion", x, y, w, h)
             .OnScroll(e =>
             {
-                c.Scroll = Math.Clamp(c.Scroll - (int)MathF.Round(e.Delta * 3), 0, Math.Max(0, c.Filtered.Count - rows));
+                c.Scroll = Math.Clamp(c.Scroll - (int)MathF.Round(e.PixelDelta.Y / 40), 0, Math.Max(0, c.Filtered.Count - rows));
                 e.StopPropagation();
             })
             .OnPress(e =>
@@ -1334,7 +1334,7 @@ public sealed partial class CodeEditor
         ElementBuilder box = PopupBox(paper, id + "_list", list.Anchor.X, list.Anchor.Y + _view.LineH + 2, w, h)
             .OnScroll(e =>
             {
-                list.Scroll = Math.Clamp(list.Scroll - (int)MathF.Round(e.Delta * 3), 0, Math.Max(0, list.Items.Count - rows));
+                list.Scroll = Math.Clamp(list.Scroll - (int)MathF.Round(e.PixelDelta.Y / 40), 0, Math.Max(0, list.Items.Count - rows));
                 e.StopPropagation();
             })
             .OnPress(e =>

@@ -1,8 +1,6 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Collections.Concurrent;
-
 using Echo.Logging;
 
 using Prowl.Echo.Formatters;
@@ -19,7 +17,12 @@ public static class Serializer
     /// <summary>Consulted by every context. Null writes every object by value.</summary>
     public static IReferenceRule? ReferenceRule { get; set; }
 
-    private static readonly ConcurrentDictionary<Type, ISerializationFormat> _formatCache = new();
+    // Generational so a lookup that read the old format list can't leave its choice cached after
+    // RegisterFormat, UnregisterFormat or ClearCache.
+    private static readonly GenerationalCache<Type, ISerializationFormat> _formatCache = new();
+
+    // Taken by RegisterFormat and UnregisterFormat so concurrent calls can't overwrite each other's change.
+    private static readonly object _formatsLock = new();
 
     // CLR type each primitive EchoType stores, indexed by EchoType.
     internal static readonly Type?[] PrimitiveTypes =
@@ -70,25 +73,38 @@ public static class Serializer
         TypeNameRegistry.ClearCache();
     }
 
+    /// <summary>
+    /// Registers a format ahead of every existing one, so it is consulted first.
+    /// </summary>
+    /// <param name="format">The format to register.</param>
     public static void RegisterFormat(ISerializationFormat format)
     {
-        // Clear the cache when registering new formats
-        _formatCache.Clear();
+        lock (_formatsLock)
+        {
+            // Create a new list with the new format
+            var newFormats = new List<ISerializationFormat> { format };
+            newFormats.AddRange(_formats.Where(f => !(f is AnyObjectFormat)));
+            newFormats.Add(_formats[^1]); // Add AnyObjectFormat back at the end
+            _formats = newFormats.AsReadOnly();
 
-        // Create a new list with the new format
-        var newFormats = new List<ISerializationFormat> { format };
-        newFormats.AddRange(_formats.Where(f => !(f is AnyObjectFormat)));
-        newFormats.Add(_formats[^1]); // Add AnyObjectFormat back at the end
-        _formats = newFormats.AsReadOnly();
+            // Cleared after the new list is published, so lookups that read the old list are discarded.
+            _formatCache.Clear();
+        }
     }
 
     /// <summary>
     /// Removes a previously registered format. Has no effect if it was not registered.
     /// </summary>
+    /// <param name="format">The format to remove.</param>
     public static void UnregisterFormat(ISerializationFormat format)
     {
-        _formatCache.Clear();
-        _formats = _formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
+        lock (_formatsLock)
+        {
+            _formats = _formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
+
+            // Cleared after the new list is published, so lookups that read the old list are discarded.
+            _formatCache.Clear();
+        }
     }
 
     #region Public API
@@ -116,9 +132,10 @@ public static class Serializer
     {
         if (value == null) return new EchoObject(EchoType.Null, null);
 
-        // EchoObject fields are already serialized data. One still attached to another tree (e.g. kept from
-        // a loaded file) is copied, since a tag can only have one parent.
-        if (value is EchoObject echo) return echo.Parent == null ? echo : echo.Clone();
+        // EchoObject fields are already serialized data. Always copied: attaching the caller's own instance to
+        // the output would change it (its Parent, plus any $type added by the envelope), and two threads
+        // serializing the same object would race to attach it.
+        if (value is EchoObject echo) return echo.Clone();
 
         // Fast path: primitives, string, enum — skip entire pipeline
         if (targetType != null)
@@ -486,25 +503,18 @@ public static class Serializer
     #region Format Management
 
     internal static ISerializationFormat GetFormatForType(Type type)
-    {
-        if (_formatCache.TryGetValue(type, out ISerializationFormat? cached))
-            return cached;
+        => _formatCache.GetOrAdd(type, static t => FindFormat(t));
 
-        ISerializationFormat? format = null;
+    /// <summary>Returns the first registered format that can handle the type.</summary>
+    private static ISerializationFormat FindFormat(Type type)
+    {
         foreach (ISerializationFormat f in _formats)
         {
             if (f.CanHandle(type))
-            {
-                format = f;
-                break;
-            }
+                return f;
         }
 
-        if (format == null)
-            throw new NotSupportedException($"No format handler found for type {type}");
-
-        _formatCache.TryAdd(type, format);
-        return format;
+        throw new NotSupportedException($"No format handler found for type {type}");
     }
 
     #endregion

@@ -46,8 +46,7 @@ public class TextMeshComponentEditor : CustomEditor
 
         paper.Box($"{id}_sp0.15").Height(6);
 
-        EditorGUI.Row(paper, $"{id}_quality", "Quality", () =>
-            Origami.EnumDropdown<Prowl.Scribe.FontQuality>(paper, $"{id}_quality_v", text.Quality, v => Edit(text, "Change Quality", () => text.Quality = v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_quality", "Quality", text.Quality, v => Edit(text, "Change Quality", () => text.Quality = v));
 
         paper.Box($"{id}_sp0.18").Height(6);
 

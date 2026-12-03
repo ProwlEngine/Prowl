@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using Prowl.Aperture.Decoders.Dds;
 using Prowl.Aperture.Encoders.Blocks;
 
 namespace Prowl.Aperture;
@@ -31,53 +32,68 @@ public sealed class TextureEncodeOptions
 }
 
 /// <summary>
-/// Compresses RGBA8 pixels into the block layouts a GPU samples directly. BC1 keeps alpha as a
-/// one bit cutout below 128, BC3 keeps full alpha, BC4 stores red, BC5 stores red and green, BC7 stores
-/// all four channels at higher quality, and ASTC stores all four channels at any of its block sizes.
+/// Compresses pixels into the block layouts a GPU samples directly. BC1 keeps alpha as a one bit
+/// cutout below 128, BC3 keeps full alpha, BC4 stores red, BC5 stores red and green, BC6H stores
+/// red, green and blue as half floats (unsigned values clamp at zero, and infinities clamp to the
+/// largest finite half), BC7 stores all four channels at higher quality, and ASTC stores all four
+/// channels at any of its block sizes.
+/// Each layout reads its pixels in the <see cref="PixelFormat"/> reported by
+/// <see cref="GetSourceFormat(TextureFormat)"/>; pixels in any other layout are converted a row of
+/// blocks at a time on the way in.
 /// </summary>
 public static class TextureEncoder
 {
     /// <summary>Whether <paramref name="format"/> can be written.</summary>
-    public static bool CanEncode(TextureFormat format) => format switch
-    {
-        TextureFormat.Bc1Unorm or TextureFormat.Bc1UnormSrgb => true,
-        TextureFormat.Bc3Unorm or TextureFormat.Bc3UnormSrgb => true,
-        TextureFormat.Bc4Unorm or TextureFormat.Bc5Unorm => true,
-        TextureFormat.Bc7Unorm or TextureFormat.Bc7UnormSrgb => true,
-        _ => AstcBlockSize(format, out _, out _),
-    };
-
-    /// <summary>Pixels a block of <paramref name="format"/> covers, or false for a layout that is not block compressed.</summary>
-    public static bool TryGetBlockInfo(TextureFormat format, out int blockWidth, out int blockHeight, out int bytesPerBlock)
-    {
-        bytesPerBlock = format switch
+    /// <param name="format">The layout to check.</param>
+    /// <returns><c>true</c> if pixels can be compressed into <paramref name="format"/>; otherwise <c>false</c>.</returns>
+    public static bool CanEncode(TextureFormat format) =>
+        BlockLayout.TryFrom(format, out BlockLayout layout) && layout.Kind switch
         {
-            TextureFormat.Bc1Unorm or TextureFormat.Bc1UnormSrgb or TextureFormat.Bc4Unorm or TextureFormat.Bc4Snorm => 8,
-            TextureFormat.Bc2Unorm or TextureFormat.Bc2UnormSrgb or TextureFormat.Bc3Unorm or TextureFormat.Bc3UnormSrgb => 16,
-            TextureFormat.Bc5Unorm or TextureFormat.Bc5Snorm or TextureFormat.Bc6hUf16 or TextureFormat.Bc6hSf16 => 16,
-            TextureFormat.Bc7Unorm or TextureFormat.Bc7UnormSrgb => 16,
-            _ => 0,
+            BlockKind.Bc1 or BlockKind.Bc3 or BlockKind.Bc7 or BlockKind.Astc => true,
+            BlockKind.Bc4 or BlockKind.Bc5 => !layout.Signed,
+            BlockKind.Bc6h => true,
+            _ => false,
         };
 
-        if (bytesPerBlock != 0)
-        {
-            blockWidth = 4;
-            blockHeight = 4;
-            return true;
-        }
+    /// <summary>
+    /// The layout the block encoder for <paramref name="format"/> works in. Pixels already in this
+    /// layout are read in place; any other layout is converted first.
+    /// </summary>
+    /// <param name="format">The block compressed layout to encode to.</param>
+    /// <returns>The working layout, or <see cref="PixelFormat.Unknown"/> where <paramref name="format"/> cannot be encoded.</returns>
+    public static PixelFormat GetSourceFormat(TextureFormat format) =>
+        !CanEncode(format) ? PixelFormat.Unknown
+        : format is TextureFormat.Bc6hUf16 or TextureFormat.Bc6hSf16 ? PixelFormat.RgbF16
+        : PixelFormat.Rgba8;
 
-        if (AstcBlockSize(format, out blockWidth, out blockHeight))
+    /// <summary>Pixels a block of <paramref name="format"/> covers, and the bytes it takes.</summary>
+    /// <param name="format">The layout to describe.</param>
+    /// <param name="blockWidth">Pixels a block covers across.</param>
+    /// <param name="blockHeight">Pixels a block covers down.</param>
+    /// <param name="bytesPerBlock">Bytes one block occupies.</param>
+    /// <returns><c>true</c> if <paramref name="format"/> is block compressed; otherwise <c>false</c>.</returns>
+    public static bool TryGetBlockInfo(TextureFormat format, out int blockWidth, out int blockHeight, out int bytesPerBlock)
+    {
+        if (BlockLayout.TryFrom(format, out BlockLayout layout))
         {
-            bytesPerBlock = 16;
+            blockWidth = layout.BlockWidth;
+            blockHeight = layout.BlockHeight;
+            bytesPerBlock = layout.BytesPerBlock;
             return true;
         }
 
         blockWidth = 0;
         blockHeight = 0;
+        bytesPerBlock = 0;
         return false;
     }
 
     /// <summary>Bytes one surface of <paramref name="format"/> takes, edge blocks included.</summary>
+    /// <param name="format">The block compressed layout.</param>
+    /// <param name="width">Width of the surface in pixels.</param>
+    /// <param name="height">Height of the surface in pixels.</param>
+    /// <returns>The size of the compressed surface in bytes.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> is not block compressed.</exception>
     public static int GetEncodedSize(TextureFormat format, int width, int height)
     {
         if (!TryGetBlockInfo(format, out int blockWidth, out int blockHeight, out int bytesPerBlock))
@@ -94,143 +110,222 @@ public static class TextureEncoder
     }
 
     /// <summary>Compresses tightly packed RGBA8 pixels into a new array.</summary>
+    /// <param name="rgba">The pixels, top row first.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="height">Height in pixels.</param>
+    /// <param name="format">The block compressed layout to write.</param>
+    /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
+    /// <returns>The compressed blocks.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
     public static byte[] Encode(ReadOnlySpan<byte> rgba, int width, int height, TextureFormat format,
-                                TextureEncodeOptions? options = null)
+                                TextureEncodeOptions? options = null) =>
+        Encode(rgba, width, height, PixelFormat.Rgba8, format, options);
+
+    /// <summary>Compresses tightly packed pixels of any layout into a new array.</summary>
+    /// <param name="pixels">The pixels, top row first.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="height">Height in pixels.</param>
+    /// <param name="sourceFormat">Layout of <paramref name="pixels"/>.</param>
+    /// <param name="format">The block compressed layout to write.</param>
+    /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
+    /// <returns>The compressed blocks.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
+    public static byte[] Encode(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat sourceFormat,
+                                TextureFormat format, TextureEncodeOptions? options = null)
     {
+        if (sourceFormat == PixelFormat.Unknown)
+            throw new ArgumentException("The source layout must be known.", nameof(sourceFormat));
+
         byte[] output = new byte[GetEncodedSize(format, width, height)];
-        Encode(rgba, width, height, width * 4, format, output, options);
+        Encode(pixels, width, height, width * sourceFormat.BytesPerPixel(), sourceFormat, format, output, options);
         return output;
     }
 
-    /// <summary>Compresses one frame, converting it to RGBA8 first when it holds another layout.</summary>
+    /// <summary>Compresses one frame, converting its pixels a row of blocks at a time where the encoder needs another layout.</summary>
+    /// <param name="frame">The frame to compress.</param>
+    /// <param name="format">The block compressed layout to write.</param>
+    /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
+    /// <returns>The compressed blocks.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
     public static byte[] Encode(ImageFrame frame, TextureFormat format, TextureEncodeOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
 
-        if (frame.PixelFormat == PixelFormat.Rgba8)
-        {
-            byte[] direct = new byte[GetEncodedSize(format, frame.Width, frame.Height)];
-            Encode(frame.Pixels, frame.Width, frame.Height, frame.Stride, format, direct, options);
-            return direct;
-        }
-
-        long length = (long)frame.Width * frame.Height * 4;
-        if (length > Array.MaxLength)
-            throw new ArgumentException("The frame is too large to convert to RGBA8 in one array.", nameof(frame));
-
-        byte[] rgba = new byte[length];
-        for (int y = 0; y < frame.Height; y++)
-            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, rgba.AsSpan((int)((long)y * frame.Width * 4)), PixelFormat.Rgba8, frame.Width);
-
-        return Encode(rgba, frame.Width, frame.Height, format, options);
+        byte[] output = new byte[GetEncodedSize(format, frame.Width, frame.Height)];
+        Encode(frame.Pixels, frame.Width, frame.Height, frame.Stride, frame.PixelFormat, format, output, options);
+        return output;
     }
 
     /// <summary>Compresses RGBA8 rows <paramref name="stride"/> bytes apart into <paramref name="destination"/>.</summary>
-    public static unsafe void Encode(ReadOnlySpan<byte> rgba, int width, int height, int stride, TextureFormat format,
-                                     Span<byte> destination, TextureEncodeOptions? options = null)
+    /// <param name="rgba">The pixels, top row first.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="height">Height in pixels.</param>
+    /// <param name="stride">Bytes between the start of one row and the next in <paramref name="rgba"/>.</param>
+    /// <param name="format">The block compressed layout to write.</param>
+    /// <param name="destination">Receives the compressed blocks; at least <see cref="GetEncodedSize"/> bytes.</param>
+    /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
+    public static void Encode(ReadOnlySpan<byte> rgba, int width, int height, int stride, TextureFormat format,
+                              Span<byte> destination, TextureEncodeOptions? options = null) =>
+        Encode(rgba, width, height, stride, PixelFormat.Rgba8, format, destination, options);
+
+    /// <summary>Compresses rows of any layout <paramref name="stride"/> bytes apart into <paramref name="destination"/>.</summary>
+    /// <param name="pixels">The pixels, top row first.</param>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="height">Height in pixels.</param>
+    /// <param name="stride">Bytes between the start of one row and the next in <paramref name="pixels"/>.</param>
+    /// <param name="sourceFormat">Layout of <paramref name="pixels"/>.</param>
+    /// <param name="format">The block compressed layout to write.</param>
+    /// <param name="destination">Receives the compressed blocks; at least <see cref="GetEncodedSize"/> bytes.</param>
+    /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
+    public static unsafe void Encode(ReadOnlySpan<byte> pixels, int width, int height, int stride, PixelFormat sourceFormat,
+                                     TextureFormat format, Span<byte> destination, TextureEncodeOptions? options = null)
     {
         if (!CanEncode(format))
             throw new NotSupportedException($"Encoding to {format} is not supported.");
 
+        if (sourceFormat == PixelFormat.Unknown)
+            throw new ArgumentException("The source layout must be known.", nameof(sourceFormat));
+
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
 
-        long rowBytes = (long)width * 4;
+        long rowBytes = (long)width * sourceFormat.BytesPerPixel();
         if (stride < rowBytes)
             throw new ArgumentOutOfRangeException(nameof(stride), stride, $"A row of {width} pixels needs {rowBytes} bytes.");
 
-        if (rgba.Length < ((long)stride * (height - 1)) + rowBytes)
-            throw new ArgumentException("The source is smaller than the stated size.", nameof(rgba));
+        if (pixels.Length < ((long)stride * (height - 1)) + rowBytes)
+            throw new ArgumentException("The source is smaller than the stated size.", nameof(pixels));
 
         int size = GetEncodedSize(format, width, height);
         if (destination.Length < size)
             throw new ArgumentException($"The destination needs {size} bytes.", nameof(destination));
 
         options ??= TextureEncodeOptions.Default;
-        TryGetBlockInfo(format, out int blockWidth, out int blockHeight, out int bytesPerBlock);
+        BlockLayout.TryFrom(format, out BlockLayout layout);
 
-        IBlockEncoder encoder = format switch
+        IBlockEncoder encoder = layout.Kind switch
         {
-            TextureFormat.Bc1Unorm or TextureFormat.Bc1UnormSrgb => new Bc1BlockEncoder(options.Quality),
-            TextureFormat.Bc3Unorm or TextureFormat.Bc3UnormSrgb => new Bc3BlockEncoder(options.Quality),
-            TextureFormat.Bc4Unorm => new Bc4BlockEncoder(options.Quality, 1),
-            TextureFormat.Bc5Unorm => new Bc4BlockEncoder(options.Quality, 2),
-            TextureFormat.Bc7Unorm or TextureFormat.Bc7UnormSrgb => new Bc7BlockEncoder(options.Quality),
-            _ => AstcEncoder.For(blockWidth, blockHeight, options.Quality),
+            BlockKind.Bc1 => new Bc1BlockEncoder(options.Quality),
+            BlockKind.Bc3 => new Bc3BlockEncoder(options.Quality),
+            BlockKind.Bc4 => new Bc4BlockEncoder(options.Quality, 1),
+            BlockKind.Bc5 => new Bc4BlockEncoder(options.Quality, 2),
+            BlockKind.Bc6h => new Bc6hBlockEncoder(options.Quality, layout.Signed),
+            BlockKind.Bc7 => new Bc7BlockEncoder(options.Quality),
+            _ => AstcEncoder.For(layout.BlockWidth, layout.BlockHeight, options.Quality),
         };
 
-        int across = (width + blockWidth - 1) / blockWidth;
-        int down = (height + blockHeight - 1) / blockHeight;
+        int across = (width + layout.BlockWidth - 1) / layout.BlockWidth;
+        int down = (height + layout.BlockHeight - 1) / layout.BlockHeight;
 
-        fixed (byte* source = rgba)
+        fixed (byte* source = pixels)
         fixed (byte* target = destination)
         {
-            BlockJob job = new(source, stride, width, height, target, across, blockWidth, blockHeight, bytesPerBlock, encoder);
+            BlockJob job = new(source, stride, sourceFormat, width, height, target, across,
+                               layout.BlockWidth, layout.BlockHeight, layout.BytesPerBlock, encoder);
             ParallelOptions parallel = new()
             {
                 MaxDegreeOfParallelism = options.MaxDegreeOfParallelism > 0 ? options.MaxDegreeOfParallelism : -1,
             };
 
-            Parallel.For(0, down, parallel, () => encoder.CreateScratch(), job.Row, _ => { });
+            Parallel.For(0, down, parallel, job.CreateScratch, job.Row, _ => { });
         }
     }
 
-    private static bool AstcBlockSize(TextureFormat format, out int width, out int height)
+    /// <summary>
+    /// One row of blocks per call, gathering each block with its edge pixels repeated. Where the
+    /// source is not in the encoder's layout, the rows a block row covers are converted into a
+    /// per-thread strip first.
+    /// </summary>
+    private sealed unsafe class BlockJob(byte* source, int stride, PixelFormat sourceFormat, int width, int height,
+                                         byte* target, int across, int blockWidth, int blockHeight, int bytesPerBlock,
+                                         IBlockEncoder encoder)
     {
-        (width, height) = format switch
+        private readonly PixelFormat _input = encoder.InputFormat;
+        private readonly int _pixelBytes = encoder.InputFormat.BytesPerPixel();
+
+        /// <summary>Per-thread state: the encoder's scratch, and a strip for converted rows when one is needed.</summary>
+        private sealed class Scratch(object encoder, byte[]? strip)
         {
-            TextureFormat.Astc4x4Unorm or TextureFormat.Astc4x4UnormSrgb => (4, 4),
-            TextureFormat.Astc5x4Unorm or TextureFormat.Astc5x4UnormSrgb => (5, 4),
-            TextureFormat.Astc5x5Unorm or TextureFormat.Astc5x5UnormSrgb => (5, 5),
-            TextureFormat.Astc6x5Unorm or TextureFormat.Astc6x5UnormSrgb => (6, 5),
-            TextureFormat.Astc6x6Unorm or TextureFormat.Astc6x6UnormSrgb => (6, 6),
-            TextureFormat.Astc8x5Unorm or TextureFormat.Astc8x5UnormSrgb => (8, 5),
-            TextureFormat.Astc8x6Unorm or TextureFormat.Astc8x6UnormSrgb => (8, 6),
-            TextureFormat.Astc8x8Unorm or TextureFormat.Astc8x8UnormSrgb => (8, 8),
-            TextureFormat.Astc10x5Unorm or TextureFormat.Astc10x5UnormSrgb => (10, 5),
-            TextureFormat.Astc10x6Unorm or TextureFormat.Astc10x6UnormSrgb => (10, 6),
-            TextureFormat.Astc10x8Unorm or TextureFormat.Astc10x8UnormSrgb => (10, 8),
-            TextureFormat.Astc10x10Unorm or TextureFormat.Astc10x10UnormSrgb => (10, 10),
-            TextureFormat.Astc12x10Unorm or TextureFormat.Astc12x10UnormSrgb => (12, 10),
-            TextureFormat.Astc12x12Unorm or TextureFormat.Astc12x12UnormSrgb => (12, 12),
-            _ => (0, 0),
-        };
+            public object Encoder { get; } = encoder;
 
-        return width != 0;
-    }
+            public byte[]? Strip { get; } = strip;
+        }
 
-    /// <summary>One row of blocks per call, gathering each block with its edge pixels repeated.</summary>
-    private sealed unsafe class BlockJob(byte* source, int stride, int width, int height, byte* target, int across,
-                                         int blockWidth, int blockHeight, int bytesPerBlock, IBlockEncoder encoder)
-    {
+        /// <summary>Creates the state one worker thread reuses across rows.</summary>
+        public object CreateScratch() => new Scratch(
+            encoder.CreateScratch(),
+            sourceFormat == _input ? null : new byte[(long)width * _pixelBytes * blockHeight]);
+
+        /// <summary>Encodes every block in row <paramref name="blockY"/>.</summary>
         public object Row(int blockY, ParallelLoopState state, object scratch)
         {
-            Span<byte> pixels = stackalloc byte[blockWidth * blockHeight * 4];
+            Scratch local = (Scratch)scratch;
+            Span<byte> pixels = stackalloc byte[blockWidth * blockHeight * _pixelBytes];
+
+            if (local.Strip is byte[] strip)
+            {
+                // Convert just the rows this block row covers, so the whole image is never copied.
+                int firstRow = blockY * blockHeight;
+                int count = Math.Min(blockHeight, height - firstRow);
+                int stripStride = width * _pixelBytes;
+                int sourceRowBytes = width * sourceFormat.BytesPerPixel();
+
+                for (int y = 0; y < count; y++)
+                {
+                    ReadOnlySpan<byte> from = new(source + ((long)(firstRow + y) * stride), sourceRowBytes);
+                    PixelConverter.ConvertRow(from, sourceFormat, strip.AsSpan(y * stripStride, stripStride), _input, width);
+                }
+
+                return EncodeRow(blockY, local, strip, stripStride, firstRow, firstRow + count - 1, pixels);
+            }
+
+            return EncodeRow(blockY, local, source, stride, 0, height - 1, pixels);
+        }
+
+        /// <summary>Encodes a row of blocks from a managed strip of converted rows.</summary>
+        private object EncodeRow(int blockY, Scratch local, byte[] strip, int stripStride, int firstRow, int lastRow,
+                                 Span<byte> pixels)
+        {
+            fixed (byte* rows = strip)
+                return EncodeRow(blockY, local, rows, stripStride, firstRow, lastRow, pixels);
+        }
+
+        /// <summary>
+        /// Gathers and encodes each block in a row. <paramref name="rows"/> holds image row
+        /// <paramref name="firstRow"/> onwards; rows past <paramref name="lastRow"/> repeat the last one.
+        /// </summary>
+        private object EncodeRow(int blockY, Scratch local, byte* rows, long rowStride, int firstRow, int lastRow,
+                                 Span<byte> pixels)
+        {
+            int pixelBytes = _pixelBytes;
+            int blockRowBytes = blockWidth * pixelBytes;
 
             for (int blockX = 0; blockX < across; blockX++)
             {
+                int left = blockX * blockWidth;
+                int inside = Math.Min(blockWidth, width - left);
+
                 for (int y = 0; y < blockHeight; y++)
                 {
-                    int row = Math.Min((blockY * blockHeight) + y, height - 1);
-                    byte* line = source + ((long)row * stride);
+                    int row = Math.Min((blockY * blockHeight) + y, lastRow);
+                    ReadOnlySpan<byte> line = new(rows + ((row - firstRow) * rowStride), width * pixelBytes);
+                    Span<byte> to = pixels.Slice(y * blockRowBytes, blockRowBytes);
 
-                    for (int x = 0; x < blockWidth; x++)
-                    {
-                        int column = Math.Min((blockX * blockWidth) + x, width - 1);
-                        int to = ((y * blockWidth) + x) * 4;
-                        int from = column * 4;
-                        pixels[to] = line[from];
-                        pixels[to + 1] = line[from + 1];
-                        pixels[to + 2] = line[from + 2];
-                        pixels[to + 3] = line[from + 3];
-                    }
+                    line.Slice(left * pixelBytes, inside * pixelBytes).CopyTo(to);
+
+                    // Repeat the right edge pixel across the part of the block past the image.
+                    ReadOnlySpan<byte> edge = line.Slice((width - 1) * pixelBytes, pixelBytes);
+                    for (int x = inside; x < blockWidth; x++)
+                        edge.CopyTo(to[(x * pixelBytes)..]);
                 }
 
                 long at = (((long)blockY * across) + blockX) * bytesPerBlock;
-                encoder.EncodeBlock(pixels, new Span<byte>(target + at, bytesPerBlock), scratch);
+                encoder.EncodeBlock(pixels, new Span<byte>(target + at, bytesPerBlock), local.Encoder);
             }
 
-            return scratch;
+            return local;
         }
     }
 }
