@@ -103,6 +103,28 @@ public class InputActionTests
     }
 
     [Fact]
+    public void Context_ReportsTheBindingThatFired()
+    {
+        var input = new HeldKeys();
+        var action = new InputAction("Jump");
+        action.AddBinding(KeyCode.Space);
+        action.AddBinding(KeyCode.Enter);
+        InputBinding enter = action.Bindings[1];
+        action.Enable();
+        InputBinding? performed = null, canceled = null;
+        action.Performed += c => performed = c.Binding;
+        action.Canceled += c => canceled = c.Binding;
+
+        input.Held.Add(KeyCode.Enter);
+        action.UpdateState(input, 0f);
+        input.Held.Clear();
+        action.UpdateState(input, 0.1f);
+
+        Assert.Same(enter, performed);
+        Assert.Same(enter, canceled);
+    }
+
+    [Fact]
     public void RenameAction_KeepsTheActionEnabledAndInPlace()
     {
         var map = new InputActionMap("Player");
