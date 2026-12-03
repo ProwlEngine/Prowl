@@ -83,10 +83,21 @@ internal static class FolderHolders
     //  Programs with a file open (the Restart Manager)
     // ================================================================
 
+    /// <summary>
+    /// The files of <paramref name="folder"/> asked about, at most <paramref name="max"/>: the visible ones first, which
+    /// an IDE or a viewer has open, as a clone's .git alone can hold more files than are asked about and crowd them
+    /// out. Hidden ones, as a .git's index.lock, fill what room is left.
+    /// </summary>
+    internal static string[] FilesAsked(string folder, int max = MaxFilesAsked)
+        => [.. Projects.Project.EnumerateVisible(folder)
+            .Concat(Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Where(file => Projects.Project.IsHidden(Path.GetRelativePath(folder, file))))
+            .Take(max)];
+
     [SupportedOSPlatform("windows")]
     private static IEnumerable<string> Programs(string folder)
     {
-        string[] files = [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Take(MaxFilesAsked)];
+        string[] files = FilesAsked(folder);
         if (files.Length == 0) return [];
         List<Holder> all = Holding(files);
         if (all.Count == 0) return [];

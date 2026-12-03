@@ -1091,4 +1091,147 @@ public class ProjectMigrationTests : IDisposable
         Assert.False(brush.TryGet("planes", out _));
         Assert.True(brush["controlMesh"].TryGet("points", out _));
     }
+
+    // ---- Packages ----
+
+    // A package beside manifest.json with a light as an older release saved it. A locked package's files are read only,
+    // as the Package Manager leaves them.
+    private string WritePackageScene(string package, bool readOnly)
+    {
+        string folder = Path.Combine(_root, "Packages", package);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "{{package}}" }""");
+        string path = Path.Combine(folder, "Lit.scene");
+        File.WriteAllText(path, Scene(OldComponent("Light", Guid.NewGuid(), ("Intensity", new EchoObject(3f)))));
+        MetaFile.Write(path + ".meta", MetaFile.CreateNew("SceneImporter"));
+        if (readOnly) File.SetAttributes(path, FileAttributes.ReadOnly);
+        return path;
+    }
+
+    private static void Writable(string path) => File.SetAttributes(path, FileAttributes.Normal);
+
+    [Fact]
+    public void ALockedPackagesFilesAreLeftAsTheyAre_AndTheMigrationGoesOnAndSaysSo()
+    {
+        string locked = WritePackageScene("com.acme.locked", readOnly: true);
+        string own = WritePackageScene("com.me.own", readOnly: false);
+        string lockedOwn = WritePackageScene("com.me.lockedown", readOnly: true);
+        string scene = WriteAsset("Main.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("Intensity", new EchoObject(3f)))), "SceneImporter");
+        // From a repository and locked, the project's own and editable, and the project's own but locked.
+        File.WriteAllText(Path.Combine(_root, "Packages", "manifest.json"), """
+            { "dependencies": { "com.acme.locked": "https://github.com/acme/locked.git" }, "editable": { "com.me.lockedown": false } }
+            """);
+        // A texture in the repository's package, its .meta from before the texture import types changed.
+        string texture = Path.Combine(_root, "Packages", "com.acme.locked", "Mask.png");
+        File.WriteAllText(texture, "");
+        MetaFile.Write(texture + ".meta", MetaFile.CreateNew("TextureImporter"));
+        WriteSettings(texture, s => s["textureType"] = new EchoObject(2));
+        File.SetAttributes(texture, FileAttributes.ReadOnly);
+        WriteProwlFile("1.0", appliedSteps: 1);
+        string lockedBefore = File.ReadAllText(locked);
+        try
+        {
+            Project project = Project.Open(_root);
+            Packages.PackageManager.PackageLocks locks = Packages.PackageManager.LockedPackages(project);
+            Assert.Equal(["com.acme.locked"], locks.FromRepository);
+            Assert.Equal(["com.me.lockedown"], locks.Own);
+
+            MigrationResult result = ProjectMigration.Migrate(project);
+
+            // The repository's content is left as it is, and said so.
+            Assert.Equal(["com.acme.locked"], result.HeldPackages);
+            Assert.Equal(lockedBefore, File.ReadAllText(locked));
+            // Its .meta is this project's, kept through updates, so migrated.
+            Assert.Equal(0, MetaFile.Read(texture + ".meta").Settings!["textureType"].IntValue);
+            // The project's own, locked or not, is migrated; a locked one stays read only.
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(own)[0]["intensity"].FloatValue);
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(lockedOwn)[0]["intensity"].FloatValue);
+            Assert.True(File.GetAttributes(lockedOwn).HasFlag(FileAttributes.ReadOnly));
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(scene)[0]["intensity"].FloatValue);
+            Assert.False(Project.Open(_root).NeedsMigration);
+        }
+        finally
+        {
+            Writable(locked);
+            Writable(lockedOwn);
+            Writable(texture);
+        }
+    }
+
+    [Fact]
+    public void AnOrphanedRepositoryPackageIsLeftAsInstalled_ButACopyPulledFromATeammateIsMigrated()
+    {
+        // Both were installed here from a repository; the manifest no longer lists either. The lock says one is a local
+        // copy a teammate made (its marker not cleared yet); the other was removed elsewhere, its files still read only.
+        string orphan = WritePackageScene("com.acme.gone", readOnly: true);
+        string copy = WritePackageScene("com.acme.copied", readOnly: false);
+        foreach (string package in new[] { "com.acme.gone", "com.acme.copied" })
+            File.WriteAllText(Path.Combine(_root, "Packages", package, Packages.InstalledRecords.MarkerName),
+                $$"""{ "Spec": "https://github.com/acme/{{package}}.git" }""");
+        File.WriteAllText(Path.Combine(_root, "Packages", "manifest.json"), """{ "dependencies": {} }""");
+        File.WriteAllText(Path.Combine(_root, "Packages", "packages-lock.json"), """
+            { "packages": { "com.acme.copied": { "origin": "https://github.com/acme/com.acme.copied.git", "version": "1.0.0" } } }
+            """);
+        WriteProwlFile("1.0", appliedSteps: 1);
+        string orphanBefore = File.ReadAllText(orphan);
+        try
+        {
+            MigrationResult result = ProjectMigration.Migrate(Project.Open(_root));
+
+            Assert.Equal(["com.acme.gone"], result.HeldPackages);
+            Assert.Equal(orphanBefore, File.ReadAllText(orphan));
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(copy)[0]["intensity"].FloatValue);
+        }
+        finally { Writable(orphan); }
+    }
+
+    [Fact]
+    public void AnUnreadablePackageManifestStopsTheMigrationBeforeAnythingIsWritten()
+    {
+        string own = WritePackageScene("com.me.own", readOnly: false);
+        string scene = WriteAsset("Main.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("Intensity", new EchoObject(3f)))), "SceneImporter");
+        File.WriteAllText(Path.Combine(_root, "Packages", "manifest.json"), "{ not json");
+        WriteProwlFile("1.0", appliedSteps: 1);
+        string ownBefore = File.ReadAllText(own), sceneBefore = File.ReadAllText(scene);
+
+        IOException stopped = Assert.Throws<IOException>(() => ProjectMigration.Migrate(Project.Open(_root)));
+
+        Assert.Contains("manifest.json", stopped.Message);
+        Assert.Equal(ownBefore, File.ReadAllText(own));
+        Assert.Equal(sceneBefore, File.ReadAllText(scene));
+        Assert.True(Project.Open(_root).NeedsMigration);
+    }
+
+    [Fact]
+    public void AFileThatCantBeWrittenStopsTheMigrationAtItsStep_WhichRunsAgainOnceItCanBe()
+    {
+        string scene = WriteAsset("Main.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("Intensity", new EchoObject(3f)))), "SceneImporter");
+        string other = WriteAsset("Other.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("Intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: 1);
+        File.SetAttributes(scene, FileAttributes.ReadOnly); // a checkout that isn't writable yet, say
+        string otherBefore = File.ReadAllText(other);
+        try
+        {
+            Project project = Project.Open(_root);
+            int firstPending = ProjectMigration.PendingSteps(project)[0].Index;
+
+            IOException stopped = Assert.Throws<IOException>(() => ProjectMigration.Migrate(project));
+            Assert.Contains("Main.scene", stopped.Message);
+            // The step went on to the rest of its files, the same old light as the one it couldn't write, and is
+            // itself still to do.
+            Assert.NotEqual(otherBefore, File.ReadAllText(other));
+            Project reopened = Project.Open(_root);
+            Assert.True(reopened.NeedsMigration);
+            int stoppedAt = ProjectMigration.PendingSteps(reopened)[0].Index;
+            Assert.True(stoppedAt >= firstPending);
+
+            Writable(scene);
+            ProjectMigration.Migrate(reopened);
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(scene)[0]["intensity"].FloatValue);
+            // Run again over the file done before, a step leaves it as it was.
+            Assert.Equal(3f * Release_1_0.LegacyLight, Item(other)[0]["intensity"].FloatValue);
+            Assert.False(Project.Open(_root).NeedsMigration);
+        }
+        finally { Writable(scene); }
+    }
 }

@@ -455,6 +455,84 @@ public class PackageModelTests
     }
 
     [Fact]
+    public void AFolderThatCantBeMovedIsAskedAboutByItsVisibleFilesFirst_NotACloneDotGitsAlone()
+    {
+        string dir = TempDir();
+        try
+        {
+            string script = Path.Combine(dir, "Runtime", "Thing.cs");
+            Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+            File.WriteAllText(script, "class Thing {}");
+            for (int i = 0; i < 10; i++)
+            {
+                string gitObject = Path.Combine(dir, ".git", "objects", $"{i:x2}", "cdef");
+                Directory.CreateDirectory(Path.GetDirectoryName(gitObject)!);
+                File.WriteAllText(gitObject, "x");
+            }
+
+            Assert.Equal(script, Assert.Single(FolderHolders.FilesAsked(dir, max: 1)));
+            string[] all = FolderHolders.FilesAsked(dir, max: 100);
+            Assert.Equal(11, all.Length);
+            Assert.Equal(script, all[0]);
+        }
+        finally
+        {
+            PackageFiles.DeleteDirectory(dir);
+        }
+    }
+
+    [Fact]
+    public void LockingAGitCloneMarksNoneOfItsFiles_AndUnlockingClearsEverythingSoItCanBeDeleted()
+    {
+        string dir = TempDir();
+        try
+        {
+            string content = Path.Combine(dir, "Data", "a.txt");
+            string meta = content + ".meta";
+            string head = Path.Combine(dir, ".git", "HEAD");
+            string gitObject = Path.Combine(dir, ".git", "objects", "ab", "cdef");
+            foreach (string file in new[] { content, meta, head, gitObject })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, "x");
+            }
+            File.SetAttributes(gitObject, FileAttributes.ReadOnly); // as git writes its objects
+
+            // git rewrites the files on a pull or a checkout, which on Windows fails on a read only one: a lock marks
+            // none, and clears a mark one made before. git's own marks are git's.
+            File.SetAttributes(content, FileAttributes.ReadOnly);
+            PackageFiles.SetReadOnly(dir, true);
+            Assert.False(new FileInfo(content).IsReadOnly);
+            Assert.False(new FileInfo(meta).IsReadOnly);
+            Assert.False(new FileInfo(head).IsReadOnly);
+            Assert.True(new FileInfo(gitObject).IsReadOnly);
+
+            // Without its .git, a lock marks its content as ever.
+            Directory.Move(Path.Combine(dir, ".git"), Path.Combine(dir, ".git-away"));
+            PackageFiles.SetReadOnly(dir, true);
+            Assert.True(new FileInfo(content).IsReadOnly);
+            Assert.False(new FileInfo(meta).IsReadOnly);
+            Directory.Move(Path.Combine(dir, ".git-away"), Path.Combine(dir, ".git"));
+
+            PackageFiles.SetReadOnly(dir, false);
+            Assert.False(new FileInfo(content).IsReadOnly);
+            Assert.False(new FileInfo(gitObject).IsReadOnly);
+
+            File.SetAttributes(gitObject, FileAttributes.ReadOnly);
+            PackageFiles.DeleteDirectory(dir);
+            Assert.False(Directory.Exists(dir));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                PackageFiles.SetReadOnly(dir, false);
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    [Fact]
     public void ARollBackThatFailsPartWayIsTriedAgainForWhatDidNotGoBackOnly()
     {
         string dir = TempDir();

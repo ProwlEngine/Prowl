@@ -14,8 +14,6 @@ namespace Prowl.Editor.Packages;
 
 public sealed partial class PackageManager
 {
-    private const string NuGetOriginPrefix = "nuget:";
-
     // ================================================================
     //  Editing lock
     // ================================================================
@@ -45,8 +43,63 @@ public sealed partial class PackageManager
                 PackageFiles.SetReadOnly(package.Folder!, !editable);
                 Finish(change, op);
             }
+            if (!editable && PackageFiles.IsGitClone(package.Folder!))
+                op.Note($"{ShownFolder(name)} is a git clone, so only the editor keeps to the lock: its files aren't made read only, which would stop git updating them.");
             return Task.CompletedTask;
         }, touchesAssets: false);
+    }
+
+    /// <summary>The locked source packages of a project, by name (see <see cref="LockedPackages"/>).</summary>
+    /// <param name="FromRepository">Installed from a repository, an orphan of one included: their files are the repository's.</param>
+    /// <param name="Own">The project's own packages that were locked: their files are the project's, locked against slips.</param>
+    public sealed record PackageLocks(HashSet<string> FromRepository, HashSet<string> Own);
+
+    /// <summary>
+    /// <paramref name="project"/>'s locked source packages, from its files alone (manifest, lock file and package
+    /// folders, read as the package list reads them): for work done before a manager is attached, as migrating it.
+    /// </summary>
+    /// <exception cref="IOException">The manifest or the lock file couldn't be read, so which are locked isn't known; the message says which.</exception>
+    public static PackageLocks LockedPackages(Projects.Project project)
+    {
+        ProjectManifest manifest = ReadForLocks(Path.Combine(project.PackagesPath, "manifest.json"), ProjectManifest.Load);
+        PackageLock lockFile = ReadForLocks(Path.Combine(project.PackagesPath, "packages-lock.json"), PackageLock.Load);
+
+        var fromRepository = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // A package from a repository is locked unless unlocked.
+        foreach (string name in manifest.Dependencies.Keys)
+            if (!(manifest.Editable.TryGetValue(name, out bool editable) && editable)) fromRepository.Add(name);
+
+        // So is an orphan, still as installed; one of the project's own is editable unless locked. A name in both places
+        // is the one in Assets, as the asset database takes it.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string root in new[] { project.AssetPackagesPath, project.PackagesPath })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (string folder in Directory.EnumerateDirectories(root))
+            {
+                string name = Path.GetFileName(folder);
+                if (name.StartsWith('.') || manifest.Dependencies.ContainsKey(name) || !seen.Add(name)) continue;
+                bool? editable = manifest.Editable.TryGetValue(name, out bool e) ? e : null;
+                if (OrphanMarker(folder, lockFile.Packages.GetValueOrDefault(name)) != null)
+                {
+                    if (editable != true) fromRepository.Add(name);
+                }
+                else if (editable == false) own.Add(name);
+            }
+        }
+        return new PackageLocks(fromRepository, own);
+    }
+
+    // Unreadable or malformed alike: which are locked isn't known. A file that isn't there is an empty one.
+    private static T ReadForLocks<T>(string path, Func<string, T> load)
+    {
+        try { return load(path); }
+        catch (Exception ex)
+        {
+            throw new IOException($"{Projects.PackageFolders.FolderName}/{Path.GetFileName(path)} couldn't be read: {ex.Message}", ex);
+        }
     }
 
     // ================================================================
@@ -122,48 +175,17 @@ public sealed partial class PackageManager
 
     /// <summary>Whether <paramref name="package"/> is a local copy that <see cref="RevertToOrigin"/> can turn back into what it was copied from.</summary>
     public static bool CanRevert(InstalledPackage package)
-        => package.IsLocalCopy && (GitHubLocator.TryParse(package.Origin, out _) || TryParseNuGetOrigin(package.Origin, out _, out _));
+        => package.IsLocalCopy && GitHubLocator.TryParse(package.Origin, out _);
 
     /// <summary>
-    /// Makes a local copy what it was copied from again: the GitHub package at the commit it was copied at, or the
-    /// NuGet reference. Every change made to the copy is dropped from the project; its files are kept under
-    /// <see cref="BackupRoot"/>.
+    /// Makes a local copy the GitHub package it was copied from again, at the commit it was copied at. Every change made
+    /// to the copy is dropped from the project; its files are kept under <see cref="BackupRoot"/>.
     /// </summary>
     public PackageOperation RevertToOrigin(string name)
     {
         if (Find(name) is not { } found || !CanRevert(found))
-            return Failed($"Revert {name}", name, $"'{name}' is not a local copy of a package from a repository or NuGet.");
+            return Failed($"Revert {name}", name, $"'{name}' is not a local copy of a package from a repository.");
         name = found.Name;
-
-        if (TryParseNuGetOrigin(found.Origin, out string id, out string version))
-        {
-            return Enqueue($"Revert {found.Title} to NuGet {id}", name, (op, _) =>
-            {
-                InstalledPackage package = Current(name, p => p is { IsLocalCopy: true, Folder: not null }, $"'{name}' is no longer a local copy.");
-                (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-                lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
-                string backup = NewBackupFolder(name);
-                using (PackageTransaction change = BeginChange(op))
-                {
-                    TakeFolder(change, package.Folder!, keepAs: backup);
-                    NuGetPropsFile.Upsert(PropsPath, id, version, entry?.EditorOnly ?? false, Projects.Project.DirectoryBuildPropsTemplate);
-
-                    // NuGet brings the package's own dependencies again; the ones the copy needed added go if nothing else needs them.
-                    foreach (string dependency in RemovableNuGet(name, entry, alsoRemoving: []))
-                        if (!dependency.Equals(id, StringComparison.OrdinalIgnoreCase) && NuGetPropsFile.Remove(PropsPath, dependency))
-                            op.Note($"Removed NuGet package {dependency}, which only the copy of {id} needed.");
-
-                    lockFile.Packages.Remove(name);
-                    manifest.Editable.Remove(name);
-                    WriteState(manifest, lockFile);
-                    Finish(change, op);
-                }
-                ForgetStatus(name);
-                if (Directory.Exists(backup)) op.Note($"The copy's files were kept in {ProjectRelative(backup)}.");
-                op.InstalledName = id;
-                return Task.CompletedTask;
-            });
-        }
 
         GitHubLocator.TryParse(found.Origin, out GitHubLocator origin);
         return Enqueue($"Revert {found.Title} to {origin.Slug}", name, async (op, cancel) =>
@@ -181,34 +203,6 @@ public sealed partial class PackageManager
             // A .gitignore only stops new files: whatever the copy had committed stays tracked until it is untracked.
             op.Note($"If the copy was committed, version control still tracks its files. To stop committing them, run: git rm -r --cached \"{ShownFolder(name)}\"");
         });
-    }
-
-    /// <summary>
-    /// The local copy the project has of NuGet package <paramref name="id"/>, by name and the version copied, or null.
-    /// The copy puts the package's assemblies in the project, so a reference to it as well would clash.
-    /// </summary>
-    private (string Name, string Version)? LocalCopyOfNuGet(string id, PackageLock lockFile)
-    {
-        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
-            if (TryParseNuGetOrigin(entry.Origin, out string copied, out string version) && copied.Equals(id, StringComparison.OrdinalIgnoreCase)
-                && PackageFolderExists(name))
-                return (name, version);
-        return null;
-    }
-
-    private static string CopiedAlready(string id, string copy)
-        => $"The project has a local copy of {id} ({copy}), which already puts its assemblies in the project, so a NuGet reference as well would clash. To use the NuGet package again, revert the copy.";
-
-    internal static bool TryParseNuGetOrigin(string? origin, out string id, out string version)
-    {
-        id = version = "";
-        if (origin == null || !origin.StartsWith(NuGetOriginPrefix, StringComparison.Ordinal)) return false;
-        string rest = origin[NuGetOriginPrefix.Length..];
-        int at = rest.LastIndexOf('@');
-        if (at <= 0 || at == rest.Length - 1) return false;
-        id = rest[..at];
-        version = rest[(at + 1)..];
-        return NuGetPropsFile.IsValidId(id) && PackageVersion.TryParse(version, out _);
     }
 
     // ================================================================
@@ -240,12 +234,8 @@ public sealed partial class PackageManager
             string staged = Path.Combine(NewWorkFolder("Staging"), "package");
             try
             {
-                PackageFiles.CopyDirectory(full, staged, includeMeta: true, cancel);
-                foreach (string hidden in Directory.EnumerateFileSystemEntries(staged, ".*", SearchOption.AllDirectories).ToList())
-                {
-                    if (Directory.Exists(hidden)) PackageFiles.DeleteDirectory(hidden);
-                    else if (File.Exists(hidden)) File.Delete(hidden);
-                }
+                // Nothing hidden: no asset, and a clone's .git, which can be large, isn't even read.
+                PackageFiles.CopyDirectory(full, staged, includeMeta: true, cancel, leaveOut: n => n.StartsWith('.'));
 
                 (ProjectManifest manifest, PackageLock lockFile) = ReadState();
                 using (PackageTransaction change = BeginChange(op))
@@ -377,10 +367,11 @@ public sealed partial class PackageManager
             try
             {
                 op.Report($"Copying {package.Title} to {destinationFolder}…");
-                PackageFiles.CopyDirectory(package.Folder!, partial, includeMeta: true, cancel);
+                // The export is for committing somewhere else, so the restore-only files stay behind, and so does a
+                // clone's .git: its history is of the repository, not of the copy.
+                PackageFiles.CopyDirectory(package.Folder!, partial, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit);
                 PackageFiles.SetReadOnly(partial, false);
 
-                // The export is for committing somewhere else, so the restore-only files stay behind.
                 string ignore = Path.Combine(partial, ".gitignore");
                 if (File.Exists(ignore) && File.ReadAllText(ignore) == GitHubIgnoreText) File.Delete(ignore);
                 string marker = Path.Combine(partial, InstalledRecords.MarkerName);
@@ -458,12 +449,14 @@ public sealed partial class PackageManager
                     lockFile.Packages.TryGetValue(target.Name, out PackageLockEntry? entry);
                     if (target.Folder != null && Directory.Exists(target.Folder))
                     {
-                        // Files the project would otherwise lose for good are kept: the project's own, or edits.
-                        // Past BeginChange nothing is cancelled, so the hash is not either.
-                        // Judged once put aside, where nothing writes to it any more, so an edit saved meanwhile is kept too.
+                        // Files the project would otherwise lose for good are kept: the project's own, edits, or a git
+                        // clone, whose history its files don't show. Past BeginChange nothing is cancelled, so the hash
+                        // is not either. Judged once put aside, where nothing writes to it any more, so an edit saved
+                        // meanwhile is kept too.
                         string? backup = null;
                         TakeFolder(change, target.Folder, keepIf: aside =>
-                            target.Source == PackageSource.Local || HasLocalChanges(aside, target.InstalledHash, CancellationToken.None) != false
+                            target.Source == PackageSource.Local || PackageFiles.IsGitClone(aside)
+                                || HasLocalChanges(aside, target.InstalledHash, CancellationToken.None) != false
                                 ? backup = NewBackupFolder(target.Name)
                                 : null);
                         if (backup != null) kept.Add((target.Name, backup));
@@ -520,7 +513,7 @@ public sealed partial class PackageManager
             {
                 if (candidate.Source != PackageSource.GitHub || candidate.IsMissing || candidate.Editable || removing.Contains(candidate.Name)) continue;
                 if (!lockFile.Packages.TryGetValue(candidate.Name, out PackageLockEntry? entry) || entry.AddedFor == null) continue;
-                if (StatusOf(candidate.Name).Modified == true) continue;
+                if (StatusOf(candidate.Name).Modified == true || candidate.Folder != null && PackageFiles.IsGitClone(candidate.Folder)) continue;
 
                 bool neededByRemoved = _packages.Any(p => removing.Contains(p.Name) && p.Dependencies.ContainsKey(candidate.Name));
                 bool neededByStaying = _packages.Any(p => !removing.Contains(p.Name) && p.Dependencies.ContainsKey(candidate.Name));

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -154,19 +155,42 @@ public static class PackageFiles
 
     /// <summary>
     /// The files of a package relative to its folder, with forward slashes. What the editor, the package manager or the
-    /// system writes there is left out (.meta files, the install marker and .gitignore, .DS_Store and the like); a hidden
-    /// file the user added is kept unless <paramref name="includeHidden"/> is false, so a change to it counts as an edit.
+    /// system writes there is left out (.meta files, the install marker and .gitignore, .DS_Store and the like), and so
+    /// is a clone's .git, which is git's, not walked at all; a hidden file the user added is kept unless
+    /// <paramref name="includeHidden"/> is false, so a change to it counts as an edit.
     /// </summary>
     public static IEnumerable<string> ContentFiles(string folder, bool includeHidden = true)
     {
         if (!Directory.Exists(folder)) yield break;
-        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        foreach (string file in FilesOutsideGit(folder))
         {
             string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
             if (IsBookkeeping(relative)) continue;
             if (!includeHidden && relative.Split('/').Any(s => s.StartsWith('.'))) continue;
             yield return relative;
         }
+    }
+
+    // Every file under folder but those of a .git (a clone's folder, or a worktree's or submodule's file), as
+    // Directory.EnumerateFiles lists them otherwise.
+    private static FileSystemEnumerable<string> FilesOutsideGit(string folder)
+        => new(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
+        };
+
+    private const string GitName = ".git";
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> is a git working copy: it has a .git folder, or the .git file of a worktree or
+    /// submodule. An install never leaves one, as no .git is unpacked, so it's a clone someone works in.
+    /// </summary>
+    public static bool IsGitClone(string folder)
+    {
+        string git = Path.Combine(folder, GitName);
+        return Directory.Exists(git) || File.Exists(git);
     }
 
     private static readonly HashSet<string> s_reservedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -287,15 +311,26 @@ public static class PackageFiles
 
     /// <summary>
     /// Marks the package's content files read only, or clears that. Locking is a guard against accidental edits from
-    /// outside the editor (an IDE, a script); .meta files stay writable because importing rewrites them.
+    /// outside the editor (an IDE, a script); .meta files stay writable because importing rewrites them. Locking leaves
+    /// hidden folders be, so a clone's .git stays writable for git; clearing walks them too, since it runs before a
+    /// folder is deleted and git writes its objects read only. A git clone's files are never marked: git rewrites them
+    /// on a pull or a checkout, which on Windows fails on a read only file, so locking one clears any marks instead and
+    /// leaves the lock to the editor (see <see cref="IsGitClone"/>).
     /// </summary>
     public static void SetReadOnly(string folder, bool readOnly)
     {
         if (!Directory.Exists(folder)) return;
-        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        bool mark = readOnly && !IsGitClone(folder);
+        var files = new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !readOnly || !entry.FileName.StartsWith('.'),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
+        };
+        foreach (string file in files)
         {
             bool isMeta = file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
-            SetFileReadOnly(file, readOnly && !isMeta);
+            SetFileReadOnly(file, mark && !isMeta);
         }
     }
 
@@ -398,22 +433,38 @@ public static class PackageFiles
         catch (Exception ex) when (sourceMayStay && ex is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>Copies a folder's files and subfolders (hidden ones included) into <paramref name="destination"/>, writable.</summary>
-    public static void CopyDirectory(string source, string destination, bool includeMeta = true, CancellationToken cancel = default)
+    /// <summary>Copies a folder's files and subfolders (hidden ones included, but for <paramref name="leaveOut"/>) into <paramref name="destination"/>, writable.</summary>
+    /// <param name="leaveOut">
+    /// Names of files and folders not copied, a folder's content included, which isn't even walked: <see cref="IsGit"/>
+    /// for a clone's history, say. Everything is copied without.
+    /// </param>
+    public static void CopyDirectory(string source, string destination, bool includeMeta = true, CancellationToken cancel = default, Func<string, bool>? leaveOut = null)
     {
         Directory.CreateDirectory(destination);
-        foreach (string dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, dir)));
-
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        // Breadth first, so each folder is listed, and made, before what is in it.
+        var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
+        };
+        foreach ((string path, bool isDirectory) in entries)
         {
             cancel.ThrowIfCancellationRequested();
-            if (!includeMeta && file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            File.Copy(file, target, overwrite: true);
+            string target = Path.Combine(destination, Path.GetRelativePath(source, path));
+            if (isDirectory)
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+            if (!includeMeta && path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+            File.Copy(path, target, overwrite: true);
             SetFileReadOnly(target, false);
         }
     }
+
+    /// <summary>Whether a file or folder name is a .git: a clone's history, or a worktree's or submodule's pointer to it.</summary>
+    public static bool IsGit(string name) => name.Equals(GitName, StringComparison.OrdinalIgnoreCase);
 
     // ================================================================
     //  Meta files

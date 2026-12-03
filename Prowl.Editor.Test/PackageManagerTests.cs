@@ -295,6 +295,44 @@ public sealed class PackageManagerTests : EditorTestHarness
     }
 
     [Fact]
+    public void AGitCloneOfTheProjectsOwnIsLockedByTheEditorOnly_AndCopiedWithoutItsHistory()
+    {
+        Run(_manager.CreateLocal(new PackageManager.NewPackageOptions("com.studio.tool", "Tool")));
+        string folder = PackageFile("com.studio.tool", "");
+        string gitObject = Path.Combine(folder, ".git", "objects", "ab", "cdef");
+        Directory.CreateDirectory(Path.GetDirectoryName(gitObject)!);
+        File.WriteAllText(gitObject, "git's");
+        File.WriteAllText(Path.Combine(folder, ".editorconfig"), "root = true");
+
+        // Locked, git can still pull into it; the editor keeps to the lock, and says so.
+        PackageOperation locked = Run(_manager.SetEditable("com.studio.tool", false));
+        Assert.True(_manager.Find("com.studio.tool")!.IsLocked);
+        Assert.False(new FileInfo(PackageFile("com.studio.tool", "package.json")).IsReadOnly);
+        Assert.Contains(locked.Notes, n => n.Contains("git clone", StringComparison.Ordinal));
+        Run(_manager.SetEditable("com.studio.tool", true));
+
+        string export = PackageModelTests.TempDir();
+        try
+        {
+            // An export is the package, not the repository: its other hidden files go with it.
+            Run(_manager.ExportCopy("com.studio.tool", export));
+            string exported = Path.Combine(export, "com.studio.tool");
+            Assert.True(File.Exists(Path.Combine(exported, "package.json")));
+            Assert.True(File.Exists(Path.Combine(exported, ".editorconfig")));
+            Assert.False(Directory.Exists(Path.Combine(exported, ".git")));
+
+            // Added from disk, nothing hidden comes in, as before; a .git isn't even read.
+            Run(_manager.Remove("com.studio.tool"));
+            File.WriteAllText(Path.Combine(exported, ".git"), "gitdir: ../elsewhere"); // a worktree's
+            Run(_manager.AddFromDisk(exported));
+            Assert.True(File.Exists(PackageFile("com.studio.tool", "package.json")));
+            Assert.False(File.Exists(PackageFile("com.studio.tool", ".git")));
+            Assert.False(File.Exists(PackageFile("com.studio.tool", ".editorconfig")));
+        }
+        finally { Directory.Delete(export, true); }
+    }
+
+    [Fact]
     public void ANameThatIsTakenIsRefused()
     {
         Run(_manager.CreateLocal(new PackageManager.NewPackageOptions("com.studio.tool", "Tool")));
@@ -555,21 +593,6 @@ public sealed class PackageManagerTests : EditorTestHarness
 
         Run(_manager.Remove("Fake.Json"));
         Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-    }
-
-    [Fact]
-    public void ANuGetPackageCanBeCopiedIntoTheProjectAsPlugins()
-    {
-        _server.NuGet("Fake.Json", "1.0.0");
-        Run(_manager.AddNuGet("Fake.Json", "1.0.0", editorOnly: false));
-
-        PackageOperation op = Run(_manager.MakeLocalCopyOfNuGet("Fake.Json"));
-
-        string name = op.InstalledName!;
-        Assert.True(File.Exists(PackageFile(name, "Plugins/Fake.Json.dll")));
-        Assert.False(File.Exists(PackageFile(name, "Plugins/Fake.Json.netstandard.dll")));
-        Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-        Assert.Equal("nuget:Fake.Json@1.0.0", _manager.Find(name)!.Origin);
     }
 
     [Fact]
@@ -846,30 +869,6 @@ public sealed class PackageManagerTests : EditorTestHarness
         Assert.Equal("1.5.0", NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json")!.Value.Version);
     }
 
-    [Fact]
-    public void AnEditorOnlyNuGetCopyKeepsItsDependenciesEditorOnlyAndCanBeReverted()
-    {
-        _server.NuGet("Fake.Core", "1.0.0");
-        _server.NuGet("Fake.Tools", "2.0.0");
-        _server.NuGetDependency("Fake.Tools", "Fake.Core", "[1.0.0, )");
-        Run(_manager.AddNuGet("Fake.Tools", "2.0.0", editorOnly: true));
-
-        PackageOperation copy = Run(_manager.MakeLocalCopyOfNuGet("Fake.Tools"));
-        string name = copy.InstalledName!;
-        Assert.True(File.Exists(PackageFile(name, "Plugins/Editor/Fake.Tools.dll")));
-        Assert.True(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Core")!.Value.EditorOnly);
-        Assert.True(PackageManager.CanRevert(_manager.Find(name)!));
-
-        Run(_manager.RevertToOrigin(name));
-
-        Assert.DoesNotContain(_manager.Packages, p => p.IsSourcePackage);
-        Assert.False(Directory.Exists(PackageFile(name, "")));
-        NuGetReference tools = NuGetPropsFile.Find(_manager.PropsPath, "Fake.Tools")!.Value;
-        Assert.Equal("2.0.0", tools.Version);
-        Assert.True(tools.EditorOnly);
-        Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Core"));
-    }
-
     // ---- Updates, more ----
 
     [Fact]
@@ -953,6 +952,12 @@ public sealed class PackageManagerTests : EditorTestHarness
         InstalledPackage orphan = _manager.Find("com.acme.tool")!;
         Assert.True(orphan.Orphaned);
         Assert.Contains("no longer lists it", orphan.Problem);
+        // Still the repository's files, read only as installed: locked, and the editor says what to do instead of
+        // writing into them and failing.
+        Assert.True(orphan.IsLocked);
+        Assert.True(AssetWriteGuard.IsReadOnly("Packages/com.acme.tool/package.json", out string reason));
+        Assert.Contains("removed from the project elsewhere", reason);
+        Assert.Equal(["com.acme.tool"], PackageManager.LockedPackages(Project).FromRepository);
 
         Run(_manager.Remove("com.acme.tool"));
         Assert.Null(_manager.Find("com.acme.tool"));
@@ -1175,6 +1180,10 @@ public sealed class PackageManagerTests : EditorTestHarness
         PackageLock lockFile = PackageLock.Load(_manager.LockPath);
         lockFile.Packages["com.acme.tool"].Origin = "https://github.com/acme/tool.git";
         lockFile.Save(_manager.LockPath);
+        // Its marker is still here until the reload clears it, but the lock says it's a copy: the project's own, so a
+        // migration writes into it.
+        Assert.True(File.Exists(PackageFile("com.acme.tool", InstalledRecords.MarkerName)));
+        Assert.Empty(PackageManager.LockedPackages(Project).FromRepository);
         _manager.Reload();
 
         InstalledPackage copy = _manager.Find("com.acme.tool")!;
@@ -1210,6 +1219,61 @@ public sealed class PackageManagerTests : EditorTestHarness
         Assert.Equal("two", File.ReadAllText(PackageFile("com.acme.tool", "Data/a.txt")));
         string backup = Assert.Single(Directory.GetDirectories(_manager.BackupRoot));
         Assert.Equal("my edit", File.ReadAllText(Path.Combine(backup, "Data", "a.txt")));
+    }
+
+    // The installed package's folder made a clone of its repository, files unchanged, to work on it in place.
+    private string CloneInPlace(string name)
+    {
+        string folder = PackageFile(name, "");
+        PackageFiles.SetReadOnly(folder, false);
+        File.Delete(Path.Combine(folder, InstalledRecords.MarkerName));
+        File.Delete(Path.Combine(folder, ".gitignore"));
+        Directory.CreateDirectory(Path.Combine(folder, ".git", "objects"));
+        File.WriteAllText(Path.Combine(folder, ".git", "HEAD"), "ref: refs/heads/main\n");
+        return folder;
+    }
+
+    [Fact]
+    public void AGitCloneInAPackagesFolderIsNeverReplaced_RestoredOrAskedFor()
+    {
+        _server.Commit("acme/tool", "main", new() { ["package.json"] = ToolPackageJson("1.0.0"), ["Data/a.txt"] = "one" });
+        Run(_manager.AddFromGitHub("acme/tool"));
+        string folder = CloneInPlace("com.acme.tool");
+
+        // A teammate moved the lock on, so this computer's copy is out of date.
+        string second = _server.Commit("acme/tool", "main", new() { ["package.json"] = ToolPackageJson("2.0.0"), ["Data/a.txt"] = "two" });
+        PackageLock pulled = PackageLock.Load(_manager.LockPath);
+        pulled.Packages["com.acme.tool"].Commit = second;
+        pulled.Save(_manager.LockPath);
+        _manager.Reload();
+
+        PackageOperation automatic = Run(_manager.RestoreMissing(automatic: true));
+        Assert.Contains(automatic.Notes, n => n.Contains("git clone", StringComparison.Ordinal));
+
+        PackageOperation asked = RunExpectingFailure(_manager.RestoreMissing("com.acme.tool"));
+        Assert.Contains("git clone", asked.Error);
+
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "Data", "a.txt")));
+        Assert.True(File.Exists(Path.Combine(folder, ".git", "HEAD")));
+        Assert.False(Directory.Exists(_manager.BackupRoot) && Directory.EnumerateFileSystemEntries(_manager.BackupRoot).Any());
+    }
+
+    [Fact]
+    public void AGitClonesHistoryIsNoChangeToItsFiles_AndRemovingItKeepsIt()
+    {
+        _server.Commit("acme/tool", "main", new() { ["package.json"] = ToolPackageJson("1.0.0"), ["Data/a.txt"] = "one" });
+        Run(_manager.AddFromGitHub("acme/tool"));
+        string hash = PackageFiles.ContentHash(PackageFile("com.acme.tool", ""));
+        string folder = CloneInPlace("com.acme.tool");
+
+        // git's own files are git's: a fetch is no edit.
+        File.WriteAllText(Path.Combine(folder, ".git", "FETCH_HEAD"), "fetched");
+        Assert.Equal(hash, PackageFiles.ContentHash(folder));
+
+        // Its files unchanged, it's still kept on removal: its history isn't in them.
+        Run(_manager.Remove("com.acme.tool"));
+        string backup = Assert.Single(Directory.GetDirectories(_manager.BackupRoot));
+        Assert.True(File.Exists(Path.Combine(backup, ".git", "FETCH_HEAD")));
     }
 
     [Fact]
@@ -1537,41 +1601,6 @@ public sealed class PackageManagerTests : EditorTestHarness
     }
 
     [Fact]
-    public void APackageNeedingANuGetPackageTheProjectHasALocalCopyOfUsesTheCopy()
-    {
-        _server.NuGet("Fake.Json", "1.0.0");
-        Run(_manager.AddNuGet("Fake.Json", "1.0.0", editorOnly: false));
-        string copy = Run(_manager.MakeLocalCopyOfNuGet("Fake.Json")).InstalledName!;
-
-        _server.Commit("acme/tool", "main", new() { ["package.json"] = ToolPackageJson("1.0.0", """, "nugetDependencies": { "Fake.Json": "1.0.0" }""") });
-        PackageOperation add = Run(_manager.AddFromGitHub("acme/tool"));
-
-        Assert.Equal(PackageOperationState.Succeeded, add.State);
-        Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-        Assert.Contains(add.Notes, n => n.Contains(copy));
-        Assert.Null(PackageLock.Load(_manager.LockPath).Packages["com.acme.tool"].IntroducedNuGet);
-
-        // A newer version than the copy's is said, not added beside it.
-        _server.Commit("acme/newer", "main", new() { ["package.json"] = """{ "name": "com.acme.newer", "version": "1.0.0", "nugetDependencies": { "Fake.Json": "2.0.0" } }""" });
-        PackageOperation newer = Run(_manager.AddFromGitHub("acme/newer"));
-        Assert.Contains(newer.Warnings, w => w.Contains("revert the copy"));
-        Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-    }
-
-    [Fact]
-    public void ANuGetPackageTheProjectHasALocalCopyOfIsNotAddedAsWell()
-    {
-        _server.NuGet("Fake.Json", "1.0.0");
-        Run(_manager.AddNuGet("Fake.Json", "1.0.0", editorOnly: false));
-        Run(_manager.MakeLocalCopyOfNuGet("Fake.Json"));
-
-        PackageOperation add = _manager.AddNuGet("Fake.Json", "1.0.0", editorOnly: false);
-        Assert.Equal(PackageOperationState.Failed, add.State);
-        Assert.Contains("revert the copy", add.Error);
-        Assert.Null(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-    }
-
-    [Fact]
     public void APackageIsFoundByItsExactNameBeforeOneThatDiffersInCase()
     {
         _server.NuGet("Fake.Json", "1.0.0");
@@ -1623,28 +1652,6 @@ public sealed class PackageManagerTests : EditorTestHarness
 
         Assert.True(reopened.Find("com.me.tool")!.Editable);
         Assert.False(new FileInfo(file).IsReadOnly);
-    }
-
-    [Fact]
-    public void AFolderThatAppearsWhileALocalCopyIsMadeIsLeftAsItIs()
-    {
-        _server.NuGet("Fake.Json", "1.0.0");
-        Run(_manager.AddNuGet("Fake.Json", "1.0.0", editorOnly: false));
-        string mine = Path.Combine(_manager.InstallRoot, PackageDescriptor.ToValidName("Fake.Json"));
-
-        // Copied in by hand while the package downloads.
-        _server.OnRequest = url =>
-        {
-            if (!url.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase) || Directory.Exists(mine)) return;
-            Directory.CreateDirectory(mine);
-            File.WriteAllText(Path.Combine(mine, "mine.txt"), "mine");
-        };
-        PackageOperation copy = RunExpectingFailure(_manager.MakeLocalCopyOfNuGet("Fake.Json"));
-
-        Assert.Contains("appeared", copy.Error);
-        Assert.Equal("mine", File.ReadAllText(Path.Combine(mine, "mine.txt")));
-        Assert.NotNull(NuGetPropsFile.Find(_manager.PropsPath, "Fake.Json"));
-        Assert.False(_manager.NeedsRecovery);
     }
 
     [Fact]

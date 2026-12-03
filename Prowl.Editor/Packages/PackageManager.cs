@@ -614,8 +614,8 @@ public sealed partial class PackageManager : AssetWriteGuard.IProvider, IDisposa
         }, resumes: true);
 
     /// <summary>
-    /// The package called <paramref name="name"/>. One spelled exactly so comes first: a NuGet id and the local copy
-    /// made of it can differ only in case.
+    /// The package called <paramref name="name"/>. One spelled exactly so comes first: a NuGet id and a local package
+    /// can differ only in case.
     /// </summary>
     public InstalledPackage? Find(string name)
     {
@@ -1026,10 +1026,7 @@ public sealed partial class PackageManager : AssetWriteGuard.IProvider, IDisposa
         if (descriptor != null && !string.IsNullOrEmpty(descriptor.Name) && !descriptor.Name.Equals(name, StringComparison.Ordinal))
             (problem, level) = ($"package.json names it '{descriptor.Name}', but its folder is '{name}'. The folder name is used.", ProblemLevel.Warning);
 
-        // Installed here from GitHub, but the manifest no longer lists it: removed elsewhere, and pulled. Its folder is
-        // not committed, so leaving it would keep a package only this computer has. Only the folder's own marker says
-        // so: the record in Library goes by name, and a new package of the same name is not that one.
-        InstalledRecords.Entry? here = entry?.Origin == null ? InstalledRecords.ReadMarker(folder) : null;
+        InstalledRecords.Entry? here = OrphanMarker(folder, entry);
         bool orphaned = here != null;
         if (orphaned)
             problem = $"It was installed from {here!.Spec}, but Packages/manifest.json no longer lists it, so it was probably removed elsewhere. Only this computer has it: remove it, or add it back to keep it.";
@@ -1047,7 +1044,8 @@ public sealed partial class PackageManager : AssetWriteGuard.IProvider, IDisposa
             Folder = folder,
             AssetFolder = $"{InstallFolderName}/{name}",
             InAssets = IsInAssets(folder),
-            Editable = !manifest.Editable.TryGetValue(name, out bool e) || e,
+            // The project's own is editable unless locked; an orphan is still the repository's, locked as it was installed.
+            Editable = manifest.Editable.TryGetValue(name, out bool e) ? e : !orphaned,
             Origin = entry?.Origin,
             OriginCommit = entry?.OriginCommit,
             Orphaned = orphaned,
@@ -1060,6 +1058,16 @@ public sealed partial class PackageManager : AssetWriteGuard.IProvider, IDisposa
             ProblemLevel = orphaned ? ProblemLevel.Warning : level,
         };
     }
+
+    /// <summary>
+    /// The install marker of a package folder the manifest doesn't list, when that makes it an orphan: installed here
+    /// from a repository, then removed elsewhere and pulled. Its folder isn't committed, so it's a package only this
+    /// computer has. Only the folder's own marker says so (the record in Library goes by name, and a new package of the
+    /// same name is not that one), and only with no origin in the lock: a local copy pulled from a teammate keeps the
+    /// marker it was made from until it's cleared, but the lock names where it came from.
+    /// </summary>
+    internal static InstalledRecords.Entry? OrphanMarker(string folder, PackageLockEntry? entry)
+        => entry?.Origin == null ? InstalledRecords.ReadMarker(folder) : null;
 
     // Changes whenever a file the package list is read from changes, or a package folder comes or goes.
     private string DiskStamp()
@@ -1105,7 +1113,9 @@ public sealed partial class PackageManager : AssetWriteGuard.IProvider, IDisposa
 
         if (name == null) return null;
         if (guard.Locked.Contains(name))
-            return $"{TitleOf(name)} is locked, so its files can't be changed. Unlock it to edit them.";
+            return Find(name) is { Orphaned: true } orphan
+                ? $"{orphan.Title} was removed from the project elsewhere, so its files stay as installed. Remove it, or add it back, in the Package Manager."
+                : $"{TitleOf(name)} is locked, so its files can't be changed. Unlock it to edit them.";
 
         // Deleting or renaming a GitHub package's folder would leave the manifest pointing at nothing.
         if (includeDescendants && isPackageRoot && guard.Managed.Contains(name))

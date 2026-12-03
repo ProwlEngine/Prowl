@@ -50,15 +50,18 @@ internal static class RoslynScriptBackend
         public bool AllowUnsafe;
         public OptimizationLevel Optimization;
 
-        // The analyzer assemblies whose source generators ran last, and the driver that ran them. A driver keeps what
-        // each incremental generator computed, so the next run only redoes what the edit touched.
+        // The analyzer assemblies whose source generators ran last, the build properties they were given, and the
+        // driver that ran them. A driver keeps what each incremental generator computed, so the next run only redoes
+        // what the edit touched.
         public string[] AnalyzerPaths = Array.Empty<string>();
+        public string OptionsKey = "";
         public GeneratorDriver? Driver;
 
         // Snapshot of the last SUCCESSFUL compile, used to decide the whole unit skip.
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
         public string[] SuccessAnalyzerPaths = Array.Empty<string>();
+        public string SuccessOptionsKey = "";
         public byte[]? Image;
         public MetadataReference? SelfReference;
         public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
@@ -110,8 +113,9 @@ internal static class RoslynScriptBackend
     /// Compile one unit. <paramref name="stateKey"/> uniquely identifies the unit across projects and
     /// always comes with the same <paramref name="optimization"/>. <paramref name="peerRefs"/> holds
     /// references to units compiled earlier this run, <paramref name="nugetDllPaths"/> is the resolved
-    /// package set, and <paramref name="analyzerPaths"/> the packages' analyzer assemblies, whose source
-    /// generators run over the unit before it is emitted.
+    /// package set, and <paramref name="analyzerPaths"/> the packages' analyzer assemblies: their source
+    /// generators run over the unit before it is emitted, and their analyzers over what is emitted, both
+    /// given <paramref name="analyzerOptions"/>, the build properties MSBuild would hand them.
     /// </summary>
     public static CompileOutcome Compile(
         string stateKey,
@@ -120,9 +124,12 @@ internal static class RoslynScriptBackend
         IReadOnlyDictionary<string, MetadataReference> peerRefs,
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
-        IReadOnlyList<string>? analyzerPaths = null)
+        IReadOnlyList<string>? analyzerPaths = null,
+        IReadOnlyDictionary<string, string>? analyzerOptions = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
+        analyzerOptions ??= new Dictionary<string, string>();
+        string optionsKey = string.Join("\n", analyzerOptions.OrderBy(o => o.Key, StringComparer.OrdinalIgnoreCase).Select(o => $"{o.Key}={o.Value}"));
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
         {
@@ -151,7 +158,8 @@ internal static class RoslynScriptBackend
                 && state.AllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
                 && SameReferences(state.SuccessReferences, references)
-                && state.SuccessAnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase))
+                && state.SuccessAnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase)
+                && state.SuccessOptionsKey == optionsKey)
             {
                 return new CompileOutcome
                 {
@@ -207,12 +215,17 @@ internal static class RoslynScriptBackend
             var generatorDiagnostics = new List<Diagnostic>();
             CSharpCompilation emitted = compilation;
             GeneratorDriver? driver = null;
-            ImmutableArray<ISourceGenerator> generators = LoadGenerators(analyzers, generatorDiagnostics);
+            (ImmutableArray<ISourceGenerator> generators, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers) = LoadPackageAnalyzers(analyzers, generatorDiagnostics);
+            var options = new GlobalOptionsProvider(analyzerOptions);
             if (generators.Length > 0)
             {
-                driver = state?.Driver != null && state.AnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase)
-                    ? state.Driver.WithUpdatedParseOptions(parseOptions)
-                    : CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions);
+                if (state?.Driver != null && state.AnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase))
+                {
+                    driver = state.Driver.WithUpdatedParseOptions(parseOptions);
+                    // New options are a new input, which every generator reading them reruns for; the same ones aren't.
+                    if (state.OptionsKey != optionsKey) driver = driver.WithUpdatedAnalyzerConfigOptions(options);
+                }
+                else driver = CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions, optionsProvider: options);
                 driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation withGenerated, out ImmutableArray<Diagnostic> generatorErrors);
                 emitted = (CSharpCompilation)withGenerated;
                 generatorDiagnostics.AddRange(generatorErrors.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
@@ -227,7 +240,7 @@ internal static class RoslynScriptBackend
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
                 .ToList();
             diagnostics.AddRange(generatorDiagnostics);
-            diagnostics.AddRange(RunScriptAnalyzers(emitted));
+            diagnostics.AddRange(RunAnalyzers(emitted, packageAnalyzers, options));
 
             // An analyzer reporting an error is describing something that will not survive being run,
             // so it fails the compile the way the compiler's own errors do. Loading the assembly anyway
@@ -247,6 +260,7 @@ internal static class RoslynScriptBackend
             state.Optimization = optimization;
             state.Diagnostics = diagnostics;
             state.AnalyzerPaths = analyzers;
+            state.OptionsKey = optionsKey;
             state.Driver = driver;
 
             if (image != null)
@@ -254,6 +268,7 @@ internal static class RoslynScriptBackend
                 state.SuccessHashes = currentHashes;
                 state.SuccessReferences = refArray;
                 state.SuccessAnalyzerPaths = analyzers;
+                state.SuccessOptionsKey = optionsKey;
                 state.Image = image;
                 state.SelfReference = MetadataReference.CreateFromImage(image);
             }
@@ -275,18 +290,22 @@ internal static class RoslynScriptBackend
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),
             new BlockingWaitAnalyzer(), new SceneAnalyzer());
 
-    /// <summary>Run the Prowl script-safety analyzers over the compilation and surface their diagnostics.</summary>
-    private static IEnumerable<Diagnostic> RunScriptAnalyzers(CSharpCompilation compilation)
+    /// <summary>
+    /// Run the Prowl script-safety analyzers, and the packages' own, over the compilation and surface their
+    /// diagnostics. A package analyzer that throws is reported as a warning (AD0001) rather than failing the rest.
+    /// </summary>
+    private static IEnumerable<Diagnostic> RunAnalyzers(CSharpCompilation compilation, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers,
+        AnalyzerConfigOptionsProvider options)
     {
         try
         {
-            return compilation.WithAnalyzers(ScriptAnalyzers)
+            return compilation.WithAnalyzers(ScriptAnalyzers.AddRange(packageAnalyzers), new AnalyzerOptions([], options))
                 .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
         }
         catch (Exception ex)
         {
-            Runtime.Debug.LogWarning($"[ScriptCompiler] Hot reload analyzer failed: {ex.Message}");
+            Runtime.Debug.LogWarning($"[ScriptCompiler] Script analyzers failed: {ex.Message}");
             return Array.Empty<Diagnostic>();
         }
     }
@@ -296,12 +315,17 @@ internal static class RoslynScriptBackend
     private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AnalyzerLoader s_analyzerLoader = new();
 
-    /// <summary>The C# source generators in these analyzer assemblies. One that cannot be loaded is reported as a warning and skipped.</summary>
-    private static ImmutableArray<ISourceGenerator> LoadGenerators(string[] analyzerPaths, List<Diagnostic> diagnostics)
+    /// <summary>
+    /// The C# source generators and analyzers in these analyzer assemblies. One that cannot be loaded is reported as a
+    /// warning and skipped.
+    /// </summary>
+    private static (ImmutableArray<ISourceGenerator> Generators, ImmutableArray<DiagnosticAnalyzer> Analyzers) LoadPackageAnalyzers(
+        string[] analyzerPaths, List<Diagnostic> diagnostics)
     {
-        if (analyzerPaths.Length == 0) return ImmutableArray<ISourceGenerator>.Empty;
+        if (analyzerPaths.Length == 0) return (ImmutableArray<ISourceGenerator>.Empty, ImmutableArray<DiagnosticAnalyzer>.Empty);
 
         var generators = ImmutableArray.CreateBuilder<ISourceGenerator>();
+        var analyzers = ImmutableArray.CreateBuilder<DiagnosticAnalyzer>();
         foreach (string path in analyzerPaths)
         {
             if (!s_analyzerCache.TryGetValue(path, out AnalyzerFileReference? reference))
@@ -315,15 +339,40 @@ internal static class RoslynScriptBackend
             try
             {
                 generators.AddRange(reference.GetGenerators(LanguageNames.CSharp));
+                analyzers.AddRange(reference.GetAnalyzers(LanguageNames.CSharp));
             }
             catch (Exception ex)
             {
                 diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLGEN001", "Source generator not loaded",
-                    "The source generators in '{0}' could not be loaded: {1}", "Compiler", DiagnosticSeverity.Warning, true),
+                    "The source generators and analyzers in '{0}' could not be loaded: {1}", "Compiler", DiagnosticSeverity.Warning, true),
                     Location.None, Path.GetFileName(path), ex.Message));
             }
         }
-        return generators.ToImmutable();
+        return (generators.ToImmutable(), analyzers.ToImmutable());
+    }
+
+    /// <summary>
+    /// Build properties handed to analyzers and generators the way MSBuild hands them: as global options
+    /// (<c>build_property.RootNamespace</c> and the like), which every file sees too.
+    /// </summary>
+    private sealed class GlobalOptionsProvider(IReadOnlyDictionary<string, string> values) : AnalyzerConfigOptionsProvider
+    {
+        private readonly Options _options = new(values);
+
+        public override AnalyzerConfigOptions GlobalOptions => _options;
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => _options;
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => _options;
+
+        private sealed class Options(IReadOnlyDictionary<string, string> values) : AnalyzerConfigOptions
+        {
+            // Keys are case insensitive, as in a config file.
+            private readonly Dictionary<string, string> _values = new(values, StringComparer.OrdinalIgnoreCase);
+
+            public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
+                => _values.TryGetValue(key, out value);
+
+            public override IEnumerable<string> Keys => _values.Keys;
+        }
     }
 
     /// <summary>
@@ -482,8 +531,11 @@ internal static class RoslynScriptBackend
     }
 }
 
-/// <summary>What a unit takes from its NuGet packages: the assemblies it compiles against and the analyzer assemblies, source generators among them, that run over it.</summary>
-internal sealed record PackageAssets(List<string> References, List<string> Analyzers)
+/// <summary>
+/// What a unit takes from its NuGet packages: the assemblies it compiles against, the analyzer assemblies, source
+/// generators among them, that run over it, and the build properties MSBuild would hand those (null with no analyzers).
+/// </summary>
+internal sealed record PackageAssets(List<string> References, List<string> Analyzers, Dictionary<string, string>? AnalyzerOptions = null)
 {
     public static PackageAssets Empty => new([], []);
 }
@@ -514,7 +566,8 @@ internal static class NuGetReferenceResolver
         // put back as it was (a rolled back package change restores a file with its old time) restores again, where a
         // check for a newer file misses every change that makes nothing newer.
         string keyPath = Path.Combine(project.ScriptAssemblyPath, "nuget-assets.key");
-        string key = InputsKey(propsPath, Packages.NuGetPropsFile.ImportedCentralFile(project.RootPath));
+        // What the cache holds counts too: one made before the analyzers' build properties were read restores once more.
+        string key = CacheFormat + InputsKey(propsPath, Packages.NuGetPropsFile.ImportedCentralFile(project.RootPath));
 
         // What a unit gets from the props files depends on them and on its name alone (the editor-only group is chosen
         // by the name; units reference each other's built assemblies, never each other's packages). So the cache holds
@@ -547,6 +600,13 @@ internal static class NuGetReferenceResolver
             }
             PackageAssets assets = ParseAssetsFile(assetsPath);
             result[unit.Name] = assets;
+            if (assets.Analyzers.Count > 0)
+            {
+                // Without the build properties the analyzers run all the same, this once: the unit isn't cached, so
+                // the next compile asks again.
+                if (ReadAnalyzerOptions(project, unit) is not { } options) continue;
+                result[unit.Name] = assets = assets with { AnalyzerOptions = options };
+            }
             cache[unit.Name] = assets;
             restored = true;
         }
@@ -554,6 +614,54 @@ internal static class NuGetReferenceResolver
         // The old key goes first and the new one last, so a key never vouches for a cache it wasn't made with.
         if (restored && DeleteKey(keyPath) && SaveCache(cachePath, cache)) WriteKey(keyPath, key);
         return result;
+    }
+
+    private const string CacheFormat = "assets+options\n";
+
+    /// <summary>
+    /// The build properties MSBuild hands a unit's analyzers and generators (<c>build_property.RootNamespace</c> and
+    /// the like, and any a package's props make visible), read from the global config its build would write. Null when
+    /// it can't be made.
+    /// </summary>
+    internal static Dictionary<string, string>? ReadAnalyzerOptions(Project project, CompilationUnit unit)
+    {
+        (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand(
+            ["msbuild", unit.CsprojPath, "-nologo", "-t:GenerateMSBuildEditorConfigFile", "-getProperty:GeneratedMSBuildEditorConfigFile"],
+            project.RootPath);
+        // The value asked for is what's printed, relative to the project file.
+        string? written = stdout?.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+        if (exit != 0 || string.IsNullOrEmpty(written))
+        {
+            Runtime.Debug.LogWarning($"[ScriptCompiler] The build properties for {unit.Name}'s package analyzers couldn't be read, so they run without them.");
+            ScriptCompiler.LogBuildOutput(stdout, stderr);
+            return null;
+        }
+        try
+        {
+            return ParseGlobalConfig(File.ReadAllText(Path.Combine(Path.GetDirectoryName(unit.CsprojPath)!, written)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Runtime.Debug.LogWarning($"[ScriptCompiler] The build properties for {unit.Name}'s package analyzers couldn't be read, so they run without them: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The options a global analyzer config sets for every file: its key = value lines, but for the is_global marker.</summary>
+    internal static Dictionary<string, string> ParseGlobalConfig(string text)
+    {
+        var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';') continue;
+            if (line[0] == '[') break; // a section for some files only
+            int equals = line.IndexOf('=');
+            if (equals <= 0) continue;
+            string name = line[..equals].Trim();
+            if (!name.Equals("is_global", StringComparison.OrdinalIgnoreCase)) options[name] = line[(equals + 1)..].Trim();
+        }
+        return options;
     }
 
     // Each file's full path and a hash of what it holds ("-" for none given, "none" for one not there). One that can't

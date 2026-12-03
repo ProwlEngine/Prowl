@@ -4,11 +4,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml.Linq;
 
 using Prowl.Editor.Projects;
 
@@ -46,8 +44,6 @@ public sealed partial class PackageManager
         if (version != null && !PackageVersion.TryParse(version, out _)
             && !string.Equals(NuGetVersions.VersionOf(id), version, StringComparison.OrdinalIgnoreCase))
             return Failed($"Add {id}", id, $"'{version}' is not a valid version.");
-        if (_packages.FirstOrDefault(p => p.IsLocalCopy && TryParseNuGetOrigin(p.Origin, out string copied, out _) && copied.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } copy)
-            return Failed($"Add {id}", id, CopiedAlready(id, copy.Title));
         // A reference the project has is changed as it is spelled there, never taken for a package spelled alike.
         if (_packages.FirstOrDefault(p => p.Source == PackageSource.NuGet && p.Name.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } present)
             id = present.Name;
@@ -90,11 +86,7 @@ public sealed partial class PackageManager
                     ?? throw new PackageException($"{id} has no version {wanted}. The newest is {PackageVersion.Latest(versions, true) ?? versions[^1]}.");
             }
 
-            // A copy made while this waited counts as well.
             (_, PackageLock lockFile) = ReadState();
-            if (LocalCopyOfNuGet(id, lockFile) is { } copied)
-                throw new PackageException(CopiedAlready(id, copied.Name));
-
             using (PackageTransaction change = BeginChange(op))
             {
                 NuGetPropsFile.Upsert(PropsPath, id, chosen, editorOnly, Project.DirectoryBuildPropsTemplate, op.Note);
@@ -144,133 +136,6 @@ public sealed partial class PackageManager
     }
 
     /// <summary>
-    /// Makes a local copy of a NuGet package: its assemblies for the script framework go into a local package as
-    /// plugins, its own NuGet dependencies stay referenced, and the reference itself is removed. For patching or
-    /// keeping a package that may disappear from the feed.
-    /// </summary>
-    public PackageOperation MakeLocalCopyOfNuGet(string id)
-    {
-        if (Find(id) is not { Source: PackageSource.NuGet } package)
-            return Failed($"Make a local copy of {id}", id, $"'{id}' is not a NuGet package of this project.");
-        id = package.Name;
-        if (!PackageVersion.TryParse(package.Version, out _))
-            return Failed($"Make a local copy of {id}", id, package.Version.Length > 0
-                ? $"{id} is set to {package.Version}, not one exact version, so there's nothing exact to copy."
-                : package.VersionSetAbove
-                    ? $"{id} has no version in {CentralFileShown}, above the project, so there's nothing exact to copy. Add one there first."
-                    : $"{id} has no version yet, so there's nothing exact to copy. Choose one under Version in the Package Manager first.");
-
-        string name = PackageDescriptor.ToValidName(id);
-        return Enqueue($"Make a local copy of {id}", name, async (op, cancel) =>
-        {
-            InstalledPackage current = Current(id, p => p.Source == PackageSource.NuGet && PackageVersion.TryParse(p.Version, out _), $"'{id}' is no longer a NuGet package of this project with an exact version.");
-            string target = EnsureNameFree(name);
-            string work = NewWorkFolder("Downloads");
-            string staged = Path.Combine(NewWorkFolder("Staging"), "package");
-            try
-            {
-                await CopyNuGetAsync(op, current, name, target, work, staged, cancel).ConfigureAwait(false);
-            }
-            finally
-            {
-                TryDelete(work);
-                TryDelete(Path.GetDirectoryName(staged)!);
-            }
-            op.InstalledName = name;
-        }, covers: [id]);
-    }
-
-    private async Task CopyNuGetAsync(PackageOperation op, InstalledPackage package, string name, string target, string work, string staged, CancellationToken cancel)
-    {
-        string id = package.Name;
-        op.Report($"Downloading {id} {package.Version}…");
-        string nupkg = Path.Combine(work, "package.nupkg");
-        await using (FileStream file = File.Create(nupkg))
-        {
-            var progress = new Progress<(long Received, long? Total)>(p => op.Report(
-                $"Downloading {id} {package.Version}… {p.Received / 1024.0 / 1024.0:0.0} MB",
-                p.Total is > 0 ? Math.Clamp(p.Received / (float)p.Total.Value, 0f, 1f) : -1f));
-            await _nuget.DownloadPackageAsync(id, package.Version, file, cancel, progress).ConfigureAwait(false);
-        }
-
-        op.Report($"Unpacking {id}…");
-        string pluginFolder = Path.Combine(staged, "Plugins", package.EditorOnly ? "Editor" : "");
-        Directory.CreateDirectory(pluginFolder);
-
-        PackageDescriptor descriptor;
-        using (ZipArchive archive = ZipFile.OpenRead(nupkg))
-        {
-            ZipArchiveEntry nuspecEntry = archive.Entries.FirstOrDefault(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
-                ?? throw new PackageException($"{id} {package.Version} has no .nuspec; the download may be damaged.");
-            XDocument nuspec;
-            using (Stream s = nuspecEntry.Open()) nuspec = XDocument.Load(s);
-
-            // lib/<framework>/ holds what a project compiles and runs against.
-            List<(ZipArchiveEntry Entry, string[] Parts)> libs = archive.Entries
-                .Select(e => (Entry: e, Parts: e.FullName.Replace('\\', '/').Split('/')))
-                .Where(x => x.Parts.Length == 3 && x.Parts[0].Equals("lib", StringComparison.OrdinalIgnoreCase) && x.Parts[2].Length > 0)
-                .ToList();
-            string? framework = NuGetFrameworks.BestMatch(libs.Select(l => l.Parts[1]).Distinct(StringComparer.OrdinalIgnoreCase), NuGetFrameworks.ScriptFramework);
-            if (framework == null)
-                throw new PackageException($"{id} has no assemblies for {NuGetFrameworks.ScriptFramework}, so there is nothing to copy. It may be a build tool or analyzer package.");
-
-            long total = 0;
-            foreach ((ZipArchiveEntry entry, string[] parts) in libs.Where(l => l.Parts[1].Equals(framework, StringComparison.OrdinalIgnoreCase)))
-            {
-                string ext = Path.GetExtension(parts[2]);
-                if (!ext.Equals(".dll", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".xml", StringComparison.OrdinalIgnoreCase)) continue;
-                total += PackageFiles.ExtractFile(entry, Path.Combine(pluginFolder, Path.GetFileName(parts[2])), PackageFiles.Limits.Default.MaxFileBytes, cancel);
-                if (total > PackageFiles.Limits.Default.MaxTotalBytes)
-                    throw new PackageException($"{id}'s assemblies are larger than the size limit.");
-            }
-
-            if (archive.Entries.Any(e => e.FullName.StartsWith("runtimes/", StringComparison.OrdinalIgnoreCase)))
-                op.Warn($"{id} also ships native libraries under runtimes/, which were not copied. Add them to the package's Plugins folder by hand if it needs them.");
-            if (archive.Entries.Any(e => e.FullName.StartsWith("analyzers/", StringComparison.OrdinalIgnoreCase)))
-                op.Warn($"{id} also ships analyzers or source generators, which a local copy does not run.");
-
-            string Meta(string field) => nuspec.Descendants().FirstOrDefault(e => e.Name.LocalName == field)?.Value.Trim() ?? "";
-            descriptor = new PackageDescriptor
-            {
-                Name = name,
-                DisplayName = id,
-                Version = package.Version,
-                Description = Meta("description"),
-                Author = Meta("authors"),
-                License = Meta("license"),
-            };
-            foreach ((string depId, string depVersion) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
-                descriptor.NuGetDependencies[depId] = depVersion;
-        }
-        File.WriteAllText(Path.Combine(staged, PackageDescriptor.FileName), descriptor.ToJson());
-
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        using (PackageTransaction change = BeginChange(op))
-        {
-            string hash = PrepareStaged(change, staged, target, previous: null);
-            PlaceFolder(change, staged, target, isNew: true);
-
-            NuGetPropsFile.Remove(PropsPath, id);
-
-            // The copy's own dependencies are referenced in the scope the package had, so editor tooling stays out of builds.
-            List<string> introduced = AddNuGetDependencies(name, descriptor, lockFile, op, package.EditorOnly);
-            lockFile.Packages[name] = new PackageLockEntry
-            {
-                Origin = $"{NuGetOriginPrefix}{id}@{package.Version}",
-                Version = package.Version,
-                ContentHash = hash,
-                InstalledAt = DateTime.UtcNow,
-                IntroducedNuGet = introduced.Count > 0 ? introduced : null,
-                EditorOnly = package.EditorOnly ? true : null,
-            };
-            WriteState(manifest, lockFile);
-            Finish(change, op);
-        }
-        ForgetStatus(id);
-        op.Note($"Commit {ShownFolder(name)}: the copy is the project's own now, so it's shared through version control.");
-    }
-
-    /// <summary>
     /// Makes sure Directory.Build.props references every NuGet package a source package needs, at least at the version
     /// it asks for. Returns the ids this added, so removing the package can take them back out.
     /// </summary>
@@ -290,16 +155,6 @@ public sealed partial class PackageManager
             if (!NuGetPropsFile.IsValidId(id) || !PackageVersion.TryParse(version, out PackageVersion wanted))
             {
                 op.Warn($"{packageName} asks for NuGet package '{id}' {version}, which is not a valid id and version; skipped.");
-                continue;
-            }
-
-            // A local copy of it puts its assemblies in the project already; a reference as well would clash.
-            if (LocalCopyOfNuGet(id, lockFile) is { } copy)
-            {
-                if (PackageVersion.TryParse(copy.Version, out PackageVersion copied) && copied < wanted)
-                    op.Warn($"{packageName} needs NuGet package {id} {version}, but the project uses its local copy {copy.Name}, which is {copy.Version}. For the newer one, revert the copy to NuGet and switch it to {version}.");
-                else
-                    op.Note($"{packageName} needs NuGet package {id}, which the project's local copy {copy.Name} provides.");
                 continue;
             }
 

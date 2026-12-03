@@ -177,11 +177,6 @@ public sealed partial class PackageManagerPanel
     private const float GalleryPad = 6f;
     private const float GalleryRowGap = 2f;
 
-    // A package the project already has as a local copy, made from this NuGet package.
-    private static InstalledPackage? LocalCopyOf(PackageManager manager, string id)
-        => manager.Packages.FirstOrDefault(p => p.IsLocalCopy && PackageManager.TryParseNuGetOrigin(p.Origin, out string origin, out _)
-            && origin.Equals(id, StringComparison.OrdinalIgnoreCase));
-
     private void DrawResultRow(Paper paper, FontFile font, PackageManager manager, NuGetSearchResult result)
     {
         bool selected = result.Id.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase);
@@ -229,9 +224,6 @@ public sealed partial class PackageManagerPanel
                     using (paper.Row($"{id}_inst_r").Width(UnitValue.Auto).Height(17).Margin(UnitValue.StretchOne, 0, 0, 0).Enter())
                         Pill(paper, $"{id}_inst", installed.Version.Length > 0 ? Loc.Get("pkg.installed_version", new { version = installed.Version })
                             : Loc.Get("pkg.installed_no_version"), installed.Version.Length > 0 ? EditorTheme.Green400 : EditorTheme.Amber400, font);
-                else if (LocalCopyOf(manager, result.Id) != null)
-                    using (paper.Row($"{id}_copy_r").Width(UnitValue.Auto).Height(17).Margin(UnitValue.StretchOne, 0, 0, 0).Enter())
-                        Pill(paper, $"{id}_copy", Loc.Get("pkg.copy_pill"), LocalCopyColor, font);
             }
         }
     }
@@ -252,7 +244,6 @@ public sealed partial class PackageManagerPanel
         }
 
         InstalledPackage? installed = manager.Find(result.Id) is { Source: PackageSource.NuGet } p ? p : null;
-        InstalledPackage? copy = installed == null ? LocalCopyOf(manager, result.Id) : null;
         PackageOperation? op = manager.OperationFor(result.Id);
         bool busy = op != null || !CanChange(manager);
         bool narrow = width < NarrowDetail;
@@ -282,10 +273,7 @@ public sealed partial class PackageManagerPanel
 
         void Actions()
         {
-            if (copy != null)
-                Origami.Button(paper, "pm_gd_open", Loc.Get("pkg.go_to_installed"), () => GoToInstalled(copy.Name))
-                    .Small().Outline().LeadingIcon(EditorIcons.ArrowRight).Show();
-            else if (installed == null)
+            if (installed == null)
                 Origami.Button(paper, "pm_gd_add", Loc.Get("pkg.add_to_project"), () =>
                     {
                         _galleryVersion.Remove(result.Id);
@@ -360,8 +348,6 @@ public sealed partial class PackageManagerPanel
                     Callout(paper, "pm_gd_inst", glyph, tint, installed.Problem ?? Loc.Get("pkg.gallery_installed_cpm"),
                         () => OpenFileButton(paper, "pm_gd_inst_open", open));
                 }
-                else if (copy != null)
-                    Callout(paper, "pm_gd_copy", EditorIcons.CodeFork, LocalCopyColor, Loc.Get("pkg.gallery_has_copy", new { name = copy.Title }), null);
 
                 if (!string.IsNullOrWhiteSpace(result.Description))
                     paper.Box("pm_gd_desc").Height(UnitValue.Auto).Margin(Gutter, Gutter, 0, 0).IsNotInteractable()

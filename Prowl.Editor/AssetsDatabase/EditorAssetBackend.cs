@@ -372,12 +372,10 @@ public class EditorAssetBackend : AssetBackend
                 ? Path.GetRelativePath(root, path)
                 : rootPath + "/" + Path.GetRelativePath(root, path));
 
-            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            // Hidden files and folders, and all in them (a clone's .git), are no assets.
+            foreach (string file in Project.EnumerateVisible(root))
             {
-                // Skip .meta files and hidden files
                 if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-                string fileName = Path.GetFileName(file);
-                if (fileName.StartsWith('.')) continue;
 
                 string relativePath = RelativeOf(file);
                 if (skip?.Invoke(relativePath) == true) continue;
@@ -397,12 +395,10 @@ public class EditorAssetBackend : AssetBackend
 
             // Also scan for directories (they need .meta files too for folder GUIDs). A package folder outside
             // Assets is one of them, its .meta beside it.
-            IEnumerable<string> dirs = Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories);
+            IEnumerable<string> dirs = Project.EnumerateVisible(root, directories: true);
             if (rootPath.Length > 0) dirs = dirs.Prepend(root);
             foreach (string dir in dirs)
             {
-                string dirName = Path.GetFileName(dir);
-                if (dirName.StartsWith('.')) continue;
                 if (skip?.Invoke(dir == root ? rootPath : RelativeOf(dir)) == true) continue;
                 // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
                 // folder meta must not abort the rest of the scan, same as the file loop above.
@@ -1775,7 +1771,7 @@ public class EditorAssetBackend : AssetBackend
 
     private static bool ContainsCompilationInput(string directory)
     {
-        try { return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any(AffectsCompilation); }
+        try { return Project.EnumerateVisible(directory).Any(AffectsCompilation); }
         catch { return false; }
     }
 
@@ -2290,6 +2286,15 @@ public class EditorAssetBackend : AssetBackend
             || parent.Equals(Path.GetFullPath(_project.AssetPackagesPath), StringComparison.OrdinalIgnoreCase);
     }
 
+    // The package.json, or install marker, of a folder in the project's own Packages folder.
+    private bool IsOutsidePackageMarker(string absolutePath)
+    {
+        if (!PackageFolders.IsPackageMarker(Path.GetFileName(absolutePath))) return false;
+        string? folder = Path.GetDirectoryName(absolutePath);
+        string? parent = folder != null ? Path.GetDirectoryName(folder) : null;
+        return parent != null && Path.GetFullPath(parent).Equals(Path.GetFullPath(_project.PackagesPath), StringComparison.OrdinalIgnoreCase);
+    }
+
     // Assets/Packages, its own .meta, or anything inside it; or anything in the project's own Packages folder.
     private bool IsInPackages(string absolutePath)
         => _project.GetAssetPath(absolutePath) is { } relative ? IsInPackagesRelative(relative)
@@ -2362,6 +2367,14 @@ public class EditorAssetBackend : AssetBackend
         if (IsPackageFolderLevel(evt.Path) || (evt.OldPath != null && IsPackageFolderLevel(evt.OldPath)))
         {
             if (_project.PackageFolders.Refresh()) _packageFoldersMoved = true;
+        }
+        // A folder beside manifest.json became a package, or stopped being one: its package.json came or went, as in a
+        // clone that writes the folder before what's in it. Scanned whether or not a lookup meanwhile already saw it,
+        // since files of it seen before were taken for no assets.
+        else if (evt.Type != FileEventType.Modified && (IsOutsidePackageMarker(evt.Path) || evt.OldPath != null && IsOutsidePackageMarker(evt.OldPath)))
+        {
+            _project.PackageFolders.Refresh();
+            _packageFoldersMoved = true;
         }
 
         // Beside the packages outside Assets, what isn't one (manifest.json, say) is no asset. A file renamed in or

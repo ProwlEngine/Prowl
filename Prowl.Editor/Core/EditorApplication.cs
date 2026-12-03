@@ -1764,7 +1764,7 @@ public partial class EditorApplication : Game
                 if (path != null && System.IO.File.Exists(path))
                     GUI.Popups.PackageImportDialog.Open(path);
             },
-            startPath: Project.Current?.PackagesPath,
+            startPath: Project.Current?.RootPath,
             filters: ["*.prowlpackage"],
             filterLabels: [Loc.Get("editor.filter_package")]);
         });

@@ -425,6 +425,8 @@
   "launcher.migrate_title": "Migrate Project",
   "launcher.migrate_body": "'{{name}}' was saved with {{version}}. Opening it with {{current}} converts its assets to the new format, and the older version can not open it afterwards. A backup is saved to the project's Backups folder first. Migrate and open?",
   "launcher.migrate_failed_title": "Migration Failed",
+  "launcher.migrate_held_title": "Packages Not Migrated",
+  "launcher.migrate_held_body": "These packages, installed from repositories, have files in an older format, left as they are since a package's files are its repository's to change: {{packages}}. Update them to versions made for {{current}}.",
   "launcher.newer_title": "Newer Project",
   "launcher.newer_body": "'{{name}}' was saved with {{version}}, which is newer than this editor ({{current}}). Update the editor to open it.",
 
@@ -934,6 +936,9 @@
   "package.badge_add": "Add",
   "package.badge_replace": "Replace",
   "package.badge_identical": "Identical",
+  "package.badge_unavailable": "Needs package",
+  "package.needs_packages_title": "Packages Needed",
+  "package.needs_packages_body": "Assets in this file use packages this project doesn't have: {{packages}}. Their files aren't imported; install the packages first.",
   "package.import_title": "Import ProwlPackage - {{file}}",
   "package.settings_note": "This package contains project settings. Recommended for fresh projects.",
   "package.import_settings": "Import Settings",
@@ -943,6 +948,7 @@
   "package.status_add": "Add (new asset)",
   "package.status_replace": "Replace (files differ)",
   "package.status_skip": "Nothing (identical)",
+  "package.status_unavailable": "Nothing: it's part of {{package}}, which this project doesn't have",
   "package.import_count": "{{enabled}} of {{total}} selected ({{add}} add, {{replace}} replace)",
   "package.imported_title": "Package Imported",
   "package.imported_msg": "Imported {{count}} assets",
@@ -1509,7 +1515,6 @@
   "pkg.source": "Source",
   "pkg.spec": "Install URL",
   "pkg.copied_from": "Copied from",
-  "pkg.origin_nuget": "NuGet {{id}}",
   "pkg.folder": "Folder",
   "pkg.declared_in": "Declared in",
 
@@ -1534,7 +1539,6 @@
   "pkg.revert_body": "Your local copy is removed from the project and {{origin}} is installed again in its place, locked and updating from its repository. If the copy's files were committed, untrack them afterwards: the reinstalled package isn't committed.",
   "pkg.local_copy_title": "Make a local copy of {{name}}?",
   "pkg.local_copy_body": "The package becomes yours: its files are committed with the project and can be edited, but it no longer updates from its repository. You can revert to the original later.",
-  "pkg.vendor_body": "The DLLs of version {{version}} are copied into a local package in {{folder}}, and the NuGet reference is removed. It won't update from NuGet after this; you can revert to the NuGet package later.",
 
   "pkg.add_github_title": "Add package from a git repository",
   "pkg.github_url_label": "Repository",
@@ -1594,7 +1598,6 @@
   "pkg.check_failed_count.other": "Couldn't check {{count}} packages for updates",
   "pkg.check_now_tooltip": "Look for newer versions of this package",
   "pkg.copy_github_body": "Copy it into the project to change it and commit your changes. It stops updating from its repository; you can revert to the original later.",
-  "pkg.copy_nuget_body": "Copy its DLLs into a local package in the project, to commit them with it. It stops updating from NuGet; you can revert later.",
   "pkg.copy_is_copy": "This is your copy of {{origin}}. It's committed with the project and doesn't update. Revert to put the original back.",
   "pkg.copy_is_local": "This package exists only in this project. Export a copy to use it elsewhere or to keep one safe.",
   "pkg.copy_text": "Copy Text",
@@ -1624,7 +1627,6 @@
   "pkg.remove_keeps_backup": "Its files are moved to {{folder}} on this computer, not shared with the project, in case you need them back.",
   "pkg.remove_takes_packages": "Also removes the packages it brought in that nothing else needs: {{list}}.",
   "pkg.retry_after": "GitHub's request limit lifts at {{time}}. Installing git gets around it, or a GitHub token raises it: set GITHUB_TOKEN and restart the editor.",
-  "pkg.revert_nuget_body": "Your local copy is removed from the project and {{origin}} is referenced from Directory.Build.props again.",
   "pkg.section_local_copy": "Local Copy",
   "pkg.update_keeps_backup": "The files it has now are moved to {{folder}} on this computer first, not shared with the project, so you can get them back.",
   "pkg.update_maybe_modified_body": "It's unlocked and hasn't been checked for changes yet, so it may hold edits. Installing another version replaces its files.",
@@ -1648,8 +1650,6 @@
   "pkg.need_restore.other": "{{count}} packages aren't installed or don't match the project (for example, after a pull).",
   "pkg.restore_all": "Restore All",
   "pkg.top_results": "Top {{count}} matches",
-  "pkg.copy_pill": "Local copy",
-  "pkg.gallery_has_copy": "The project has a local copy of this package, {{name}}. Revert the copy to use the NuGet package again.",
   "pkg.out_of_line_title": "Packages changed elsewhere",
   "pkg.out_of_line_body.one": "{{count}} package no longer matches the project (for example, after a pull). The status bar shows it until it's restored, added back or removed.",
   "pkg.out_of_line_body.other": "{{count}} packages no longer match the project (for example, after a pull). The status bar shows them until they're restored, added back or removed.",
@@ -1756,6 +1756,5 @@
   "pkg.no_version_below_file": "{{file}} sets no version for it, so it won't restore. Choose one below, or add one there.",
   "pkg.no_version_below": "Its reference in Directory.Build.props has no version, so it won't restore. Choose one below.",
   "pkg.use_version_tooltip": "Set the project to use {{version}}",
-  "pkg.use": "Use",
-  "pkg.copy_not_exact": "It's set to {{version}}, not one exact version, so there's nothing exact to copy."
+  "pkg.use": "Use"
 }

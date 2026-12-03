@@ -212,6 +212,10 @@ public static class ExternalAssetDrop
         var plan = new CopyPlan();
         string destAbs = project == null || destRel.Length == 0 ? Path.Combine(assetsPath, destRel) : project.GetAbsolutePath(destRel);
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Dropped onto the packages, a name with a folder in the project's own Packages folder is taken: in Assets/Packages
+        // it would be that package, and the one outside would drop out of the project.
+        string? outsideTwin = project != null && destRel.Trim('/').Equals(PackageFolders.FolderName, StringComparison.OrdinalIgnoreCase)
+            ? project.PackagesPath : null;
 
         foreach (string raw in sources)
         {
@@ -240,12 +244,16 @@ public static class ExternalAssetDrop
                         Runtime.Debug.LogWarning($"Skipped dropped folder '{src}': it contains the destination.");
                         continue;
                     }
-                    string unique = UniqueName(destAbs, name, "", claimed);
-                    AddTree(plan, src, Path.Combine(destAbs, unique), CombineRel(destRel, unique));
+                    string unique = UniqueName(destAbs, name, "", claimed, outsideTwin);
+                    string rel = CombineRel(destRel, unique);
+                    // Dropped onto Assets as its Packages folder, every folder in it is a package folder, as above.
+                    string? childTwin = project != null && rel.Trim('/').Equals(PackageFolders.FolderName, StringComparison.OrdinalIgnoreCase)
+                        ? project.PackagesPath : null;
+                    AddTree(plan, src, Path.Combine(destAbs, unique), rel, childTwin);
                 }
                 else if (File.Exists(src))
                 {
-                    string unique = UniqueName(destAbs, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name), claimed);
+                    string unique = UniqueName(destAbs, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name), claimed, outsideTwin);
                     plan.Files.Add((src, Path.Combine(destAbs, unique), CombineRel(destRel, unique)));
                 }
             }
@@ -258,23 +266,30 @@ public static class ExternalAssetDrop
         return plan;
     }
 
-    private static void AddTree(CopyPlan plan, string srcDir, string destDir, string destRel)
+    // With outsideTwin, a folder directly in destDir named as one there is renamed (see UniqueName).
+    private static void AddTree(CopyPlan plan, string srcDir, string destDir, string destRel, string? outsideTwin = null)
     {
         plan.Directories.Add(destDir);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (string file in Directory.EnumerateFiles(srcDir))
         {
             string name = Path.GetFileName(file);
             if (ShouldSkip(name)) continue;
+            names.Add(name);
             plan.Files.Add((file, Path.Combine(destDir, name), CombineRel(destRel, name)));
         }
 
-        foreach (string dir in Directory.EnumerateDirectories(srcDir))
+        List<string> dirs = [.. Directory.EnumerateDirectories(srcDir).Where(dir => !Path.GetFileName(dir).StartsWith('.')
+            // Junctions/symlinks can cycle back into an ancestor.
+            && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0)];
+        // Every name is claimed before any is changed, so a renamed folder never takes a sibling's.
+        names.UnionWith(dirs.Select(dir => Path.GetFileName(dir)));
+        foreach (string dir in dirs)
         {
             string name = Path.GetFileName(dir);
-            if (name.StartsWith('.')) continue;
-            // Junctions/symlinks can cycle back into an ancestor.
-            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+            if (outsideTwin != null && Directory.Exists(Path.Combine(outsideTwin, name)))
+                name = UniqueName(destDir, name, "", names, outsideTwin);
             AddTree(plan, dir, Path.Combine(destDir, name), CombineRel(destRel, name));
         }
     }
@@ -288,14 +303,16 @@ public static class ExternalAssetDrop
         || fileName.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
         || fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
 
-    private static string UniqueName(string folder, string baseName, string ext, HashSet<string> claimed)
+    // A name free in folder and, with outsideTwin, with no folder of it there either.
+    private static string UniqueName(string folder, string baseName, string ext, HashSet<string> claimed, string? outsideTwin = null)
     {
         string result = UniqueNames.MakeUnique(baseName, candidate =>
         {
             string full = candidate + ext;
             return claimed.Contains(full)
                 || File.Exists(Path.Combine(folder, full))
-                || Directory.Exists(Path.Combine(folder, full));
+                || Directory.Exists(Path.Combine(folder, full))
+                || outsideTwin != null && Directory.Exists(Path.Combine(outsideTwin, full));
         }, stripExistingSuffix: false) + ext;
         claimed.Add(result);
         return result;

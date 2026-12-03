@@ -171,7 +171,4 @@ public sealed class PackageLockEntry
     /// it stays until they remove it; otherwise it goes with the last package that needed it.
     /// </summary>
     public List<string>? AddedFor { get; set; }
-
-    /// <summary>For a local copy of a NuGet package, whether the reference was editor only, to put it back as it was.</summary>
-    public bool? EditorOnly { get; set; }
 }

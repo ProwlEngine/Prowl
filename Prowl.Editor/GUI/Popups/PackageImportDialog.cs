@@ -39,6 +39,7 @@ public static class PackageImportDialog
     // Whether to also import project settings
     private static bool _importProjectSettings;
     private static bool _hasProjectSettings;
+    private static ProwlPackage.ImportTargets? _targets;
 
     private const float DialogWidth = 720f;
     private const float DialogHeight = 520f;
@@ -71,15 +72,29 @@ public static class PackageImportDialog
             // Compute import actions for each asset
             _assetActions.Clear();
             _enabledPaths.Clear();
-            Project? project = Project.Current;
-            string assetsPath = project?.AssetsPath ?? "";
+            Project project = Project.Current ?? throw new InvalidOperationException("No project is open.");
+            _targets = new ProwlPackage.ImportTargets(project, _archive);
+
+            // Packages the assets need that the project doesn't have: those whose files are in it but go nowhere, and
+            // those left out when it was made, being installed from a repository.
+            var needed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in _manifest.Packages.Keys)
+                if (!_targets.Has(name)) needed.Add(name);
 
             foreach (PackageAssetEntry asset in _manifest.Assets)
             {
-                ImportAction action = ProwlPackage.DetermineAction(_archive, asset, assetsPath);
+                ImportAction action = ProwlPackage.DetermineAction(_archive, asset, _targets);
                 _assetActions[asset.Path] = action;
 
-                _enabledPaths.Add(asset.Path);
+                if (action == ImportAction.Unavailable) needed.Add(ProwlPackage.ImportTargets.PackageOf(asset.Path) ?? asset.Path);
+                else _enabledPaths.Add(asset.Path);
+            }
+
+            if (needed.Count > 0)
+            {
+                string list = string.Join(", ", needed.Select(n => _manifest.Packages.TryGetValue(n, out string? spec) && spec.Length > 0 ? $"{n} ({spec})" : n));
+                Debug.LogWarning($"[ProwlPackage] '{Path.GetFileName(packagePath)}' uses packages this project doesn't have: {list}. Their files aren't imported; install them first.");
+                Toasts.Warning(Loc.Get("package.needs_packages_title"), Loc.Get("package.needs_packages_body", new { packages = list }));
             }
 
             _handle.Open(DrawInternal);
@@ -97,6 +112,7 @@ public static class PackageImportDialog
         _handle.Close();
         CloseArchive();
         _manifest = null;
+        _targets = null;
         _assetActions.Clear();
         _enabledPaths.Clear();
         _selectedAssetPath = null;
@@ -122,6 +138,7 @@ public static class PackageImportDialog
         ImportAction.Add => EditorTheme.Green400,
         ImportAction.Replace => EditorTheme.Amber400,
         ImportAction.Skip => EditorTheme.Ink300,
+        ImportAction.Unavailable => EditorTheme.Red400,
         _ => EditorTheme.Ink400
     };
 
@@ -130,8 +147,12 @@ public static class PackageImportDialog
         ImportAction.Add => Loc.Get("package.badge_add"),
         ImportAction.Replace => Loc.Get("package.badge_replace"),
         ImportAction.Skip => Loc.Get("package.badge_identical"),
+        ImportAction.Unavailable => Loc.Get("package.badge_unavailable"),
         _ => ""
     };
+
+    // An asset of a package the project doesn't have can't be chosen: it would go nowhere.
+    private static bool CanImport(string path) => _assetActions.GetValueOrDefault(path, ImportAction.Add) != ImportAction.Unavailable;
 
     /// <summary>
     /// Builds a flat depth-first list of TreeNode for the Origami Tree widget.
@@ -285,7 +306,7 @@ public static class PackageImportDialog
             if (nodes[i].IsLeaf)
             {
                 string path = (string)nodes[i].UserData!;
-                if (enabled) _enabledPaths.Add(path);
+                if (enabled && CanImport(path)) _enabledPaths.Add(path);
                 else _enabledPaths.Remove(path);
             }
         }
@@ -399,7 +420,7 @@ public static class PackageImportDialog
                     else
                     {
                         // File: toggle individual path
-                        if (v) _enabledPaths.Add(path);
+                        if (v && CanImport(path)) _enabledPaths.Add(path);
                         else _enabledPaths.Remove(path);
                     }
                 })
@@ -484,15 +505,10 @@ public static class PackageImportDialog
                 ImportAction.Add => Loc.Get("package.status_add"),
                 ImportAction.Replace => Loc.Get("package.status_replace"),
                 ImportAction.Skip => Loc.Get("package.status_skip"),
+                ImportAction.Unavailable => Loc.Get("package.status_unavailable", new { package = ProwlPackage.ImportTargets.PackageOf(asset.Path) ?? "" }),
                 _ => Loc.Get("inspector.unknown")
             };
-            Color statusColor = action switch
-            {
-                ImportAction.Add => EditorTheme.Green400,
-                ImportAction.Replace => EditorTheme.Amber400,
-                ImportAction.Skip => EditorTheme.Ink300,
-                _ => EditorTheme.Ink400
-            };
+            Color statusColor = GetActionColor(action);
 
             using (paper.Row("pkgimp_d_status")
                 .Height(RowHeight)
@@ -584,7 +600,7 @@ public static class PackageImportDialog
 
             try
             {
-                if (ProwlPackage.ExtractAsset(_archive, asset.Path, project.AssetsPath))
+                if (_targets != null && ProwlPackage.ExtractAsset(_archive, asset, _targets))
                     imported++;
                 else
                     failed++;

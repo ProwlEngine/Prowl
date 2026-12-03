@@ -59,7 +59,7 @@ public sealed class PackageFolders
                 foreach (string folder in Directory.EnumerateDirectories(OutsideRoot))
                 {
                     string name = Path.GetFileName(folder);
-                    if (IsPackageName(name) && !Directory.Exists(Path.Combine(InsideRoot, name))) found.Add(name);
+                    if (IsPackageName(name) && IsPackage(folder) && !Directory.Exists(Path.Combine(InsideRoot, name))) found.Add(name);
                 }
             }
         }
@@ -77,4 +77,18 @@ public sealed class PackageFolders
 
     // A folder whose name could be a package's: not hidden, as .git or .vs.
     internal static bool IsPackageName(string name) => name.Length > 0 && !name.StartsWith('.');
+
+    /// <summary>
+    /// Whether a folder beside manifest.json is a package: it has a package.json, or the marker of one installed from
+    /// a repository without one. Any other folder there, exported .prowlpackage files kept in one say, is no package,
+    /// and none of its files are assets.
+    /// </summary>
+    public static bool IsPackage(string folder)
+        => File.Exists(Path.Combine(folder, Packages.PackageDescriptor.FileName))
+            || File.Exists(Path.Combine(folder, Packages.InstalledRecords.MarkerName));
+
+    /// <summary>Whether a file is what makes the folder it's in a package (see <see cref="IsPackage"/>).</summary>
+    public static bool IsPackageMarker(string fileName)
+        => fileName.Equals(Packages.PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals(Packages.InstalledRecords.MarkerName, StringComparison.OrdinalIgnoreCase);
 }

@@ -331,6 +331,89 @@ public class DirectoryBuildPropsTests : EditorTestHarness
         finally { TryDeleteDir(feed); }
     }
 
+    [Fact]
+    [Trait("Category", "Build")]
+    public void PackageAnalyzers_RunOverTheScripts_AndTheyAndItsGeneratorsGetTheBuildProperties()
+    {
+        string feed = NewFeedDir();
+        // A name of its own, so no copy in the NuGet cache from another run stands in for it.
+        string id = $"OptPkg{Guid.NewGuid():N}"[..16];
+        try
+        {
+            // A generator that writes what a property the package's props make visible holds, the way generators read
+            // build_property values, and an analyzer that forbids a class name, as an error.
+            PackGenerator(feed, id, """
+                using System.Collections.Immutable;
+                using Microsoft.CodeAnalysis;
+                using Microsoft.CodeAnalysis.Diagnostics;
+
+                [Generator]
+                public sealed class AnswerGenerator : IIncrementalGenerator
+                {
+                    public void Initialize(IncrementalGeneratorInitializationContext context)
+                    {
+                        var answer = context.AnalyzerConfigOptionsProvider.Select((o, _) =>
+                            o.GlobalOptions.TryGetValue("build_property.ProwlAnswer", out string v) && v.Length > 0 ? v : "missing");
+                        context.RegisterSourceOutput(answer, (c, v) => c.AddSource("Answer.g.cs", "public static class PackageAnswer { public const int Value = " + v + "; }"));
+                    }
+                }
+
+                [DiagnosticAnalyzer(LanguageNames.CSharp)]
+                public sealed class ForbiddenAnalyzer : DiagnosticAnalyzer
+                {
+                    private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor("PKG0001", "Forbidden", "'{0}' is forbidden", "Test", DiagnosticSeverity.Error, true);
+                    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+                    public override void Initialize(AnalysisContext context)
+                    {
+                        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                        context.EnableConcurrentExecution();
+                        context.RegisterSymbolAction(c =>
+                        {
+                            if (c.Symbol.Name == "Forbidden") c.ReportDiagnostic(Diagnostic.Create(Rule, c.Symbol.Locations[0], c.Symbol.Name));
+                        }, SymbolKind.NamedType);
+                    }
+                }
+                """, buildProps: """
+                <Project>
+                  <ItemGroup><CompilerVisibleProperty Include="ProwlAnswer" /></ItemGroup>
+                  <PropertyGroup><ProwlAnswer Condition="'$(ProwlAnswer)' == ''">42</ProwlAnswer></PropertyGroup>
+                </Project>
+                """);
+            WriteNugetConfig(feed);
+            WriteBuildProps(PropsWithPackage(id, "1.0.0"));
+
+            WriteScript("Uses.cs", "public static class Uses { public static int X => PackageAnswer.Value; }");
+            ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+            Assert.True(first.Success, $"The generator didn't get the package's build property:\n{first.Errors}\n{first.Output}");
+
+            WriteScript("Bad.cs", "public sealed class Forbidden { }");
+            ScriptCompiler.CompileResult second = ScriptCompiler.CompileAll(Project);
+            Assert.False(second.Success, "The package's analyzer didn't run.");
+            Assert.Contains("PKG0001", second.Errors + second.Output);
+        }
+        finally { TryDeleteDir(feed); }
+    }
+
+    [Fact]
+    public void AGlobalAnalyzerConfigIsReadAsMSBuildWritesIt()
+    {
+        Dictionary<string, string> options = NuGetReferenceResolver.ParseGlobalConfig("""
+            is_global = true
+            # a comment
+            build_property.RootNamespace = Game
+            build_property.ProjectDir = C:\Game\
+            build_property.Empty =
+            [C:/Game/Data.json]
+            build_metadata.AdditionalFiles.Kind = data
+            """.Replace("\n", "\r\n"));
+
+        Assert.Equal("Game", options["build_property.rootnamespace"]);
+        Assert.Equal(@"C:\Game\", options["build_property.ProjectDir"]);
+        Assert.Equal("", options["build_property.Empty"]);
+        Assert.False(options.ContainsKey("is_global"));
+        Assert.False(options.ContainsKey("build_metadata.AdditionalFiles.Kind"));
+    }
+
     // ---- Helpers ----
 
     private void WriteBuildProps(string content)
@@ -384,12 +467,22 @@ public class DirectoryBuildPropsTests : EditorTestHarness
         TryDeleteDir(src);
     }
 
-    /// <summary>Packs a source generator the way generator packages ship: the assembly under analyzers/dotnet/cs, no lib.</summary>
-    private static void PackGenerator(string feedDir, string packageId, string code)
+    /// <summary>
+    /// Packs a source generator the way generator packages ship: the assembly under analyzers/dotnet/cs, no lib, and
+    /// any <paramref name="buildProps"/> as build/&lt;id&gt;.props, which MSBuild imports into a project using it.
+    /// </summary>
+    private static void PackGenerator(string feedDir, string packageId, string code, string? buildProps = null)
     {
         string src = Path.Combine(Path.GetTempPath(), "ProwlPkgSrc", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(src);
         File.WriteAllText(Path.Combine(src, "Generator.cs"), code);
+        string props = "";
+        if (buildProps != null)
+        {
+            Directory.CreateDirectory(Path.Combine(src, "build"));
+            File.WriteAllText(Path.Combine(src, "build", $"{packageId}.props"), buildProps);
+            props = $"""<None Include="build/{packageId}.props" Pack="true" PackagePath="build" />""";
+        }
         File.WriteAllText(Path.Combine(src, $"{packageId}.csproj"), $$"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -403,6 +496,7 @@ public class DirectoryBuildPropsTests : EditorTestHarness
               <ItemGroup>
                 <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
                 <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+                {{props}}
               </ItemGroup>
             </Project>
             """);

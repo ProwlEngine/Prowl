@@ -172,7 +172,7 @@ public static partial class ScriptCompiler
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             PackageAssets pkgs = packages.TryGetValue(unit.Name, out PackageAssets? found) ? found : PackageAssets.Empty;
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
-                pkgs.References, parseOptions, pkgs.Analyzers);
+                pkgs.References, parseOptions, pkgs.Analyzers, pkgs.AnalyzerOptions);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {

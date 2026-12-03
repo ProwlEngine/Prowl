@@ -660,9 +660,10 @@ public static class ProjectLauncher
             Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }),
             () =>
             {
+                MigrationResult result;
                 try
                 {
-                    ProjectMigration.Migrate(project);
+                    result = ProjectMigration.Migrate(project);
                 }
                 catch (Exception ex)
                 {
@@ -670,6 +671,9 @@ public static class ProjectLauncher
                     Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
                     return;
                 }
+                if (result.HeldPackages.Count > 0)
+                    Toasts.Warning(Loc.Get("launcher.migrate_held_title"), Loc.Get("launcher.migrate_held_body",
+                        new { packages = string.Join(", ", result.HeldPackages), current = Project.CurrentVersion.ToString() }));
                 _versions.Remove(path);
                 Activate(project);
             });

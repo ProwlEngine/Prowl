@@ -226,6 +226,11 @@ public sealed partial class PackageManager
                     return true;
                 }
                 string folder = FolderOf(name);
+                if (PackageFiles.IsGitClone(folder))
+                {
+                    if (told.Add(name)) op.Note(CloneLeftAlone(name));
+                    return true;
+                }
                 bool? changed;
                 try { changed = HasLocalChanges(folder, InstalledHere(name, folder, installed)?.ContentHash, cancel); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -665,12 +670,21 @@ public sealed partial class PackageManager
         return name;
     }
 
+    private string CloneLeftAlone(string name)
+        => $"{ShownFolder(name)} is a git clone, so the Package Manager left it as it is. To put {TitleOf(name)}'s files from its repository there, move the clone out of the project first.";
+
     /// <summary>
     /// The second half of an install: puts every staged package in place and records it, as one change. A package
     /// with changes of its own is only replaced with <paramref name="overwriteChanges"/>, and its old files are kept.
     /// </summary>
     private void CommitPlan(InstallPlan plan, ProjectManifest manifest, PackageLock lockFile, PackageOperation op, bool overwriteChanges, bool alwaysKeepOld = false)
     {
+        // A git clone in a package's folder is a working copy someone made, never what an install left: it isn't
+        // swapped for the repository's files, even when asked to, nor put aside in a backup where git loses track of it.
+        foreach (StagedPackage package in plan.Packages)
+            if (PackageFiles.IsGitClone(PackageFolder(package.Name, inAssets: manifest.InAssets.Contains(package.Name))))
+                throw new PackageException(CloneLeftAlone(package.Name));
+
         var kept = new List<(string Name, string Folder)>();
         var placed = new List<(string Name, InstalledRecords.Entry Record)>();
         InstalledRecords here = InstalledRecords.Load(InstalledPath);

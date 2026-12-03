@@ -737,9 +737,9 @@ public class InspectorPanel : DockPanel
 
         try
         {
-            int files = Directory.GetFiles(absPath, "*", SearchOption.AllDirectories)
-                .Count(f => !f.EndsWith(".meta"));
-            int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
+            // Hidden files and folders, and all in them (a clone's .git), are no assets.
+            int files = Project.EnumerateVisible(absPath).Count(f => !f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase));
+            int folders = Project.EnumerateVisible(absPath, directories: true).Count();
             (int files, int folders) counts = (files, folders);
             _folderCounts[relativePath] = counts;
             return counts;

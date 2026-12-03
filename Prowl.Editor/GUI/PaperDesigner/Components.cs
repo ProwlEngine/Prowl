@@ -80,7 +80,7 @@ internal sealed partial class Designer
         if (EditorAssetBackend.Instance is not { } backend || Project.Current is not { } project) return;
 
         string folder = Path.GetDirectoryName(backend.GetEntry(_design.AssetID)?.Path ?? "") ?? "";
-        string file = Utils.UniqueNames.ForFile(Path.Combine(project.AssetsPath, folder), string.IsNullOrWhiteSpace(node.Name) ? "Component" : node.Name, ".uicomponent");
+        string file = Utils.UniqueNames.ForFile(project.GetAbsolutePath(folder),string.IsNullOrWhiteSpace(node.Name) ? "Component" : node.Name, ".uicomponent");
 
         var component = new UIComponent { Name = Path.GetFileNameWithoutExtension(file) };
         component.Root = node.CloneFresh();

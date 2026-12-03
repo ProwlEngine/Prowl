@@ -96,9 +96,23 @@ public class Project
 
     /// <summary>
     /// The asset path of a file or folder on disk, or null when it is in neither Assets nor a package folder outside
-    /// it (manifest.json, say, beside the packages).
+    /// it (manifest.json, say, beside the packages), or is hidden (see <see cref="IsHidden"/>).
     /// </summary>
     public string? GetAssetPath(string absolutePath)
+        => FindAssetPath(absolutePath) is { } assetPath && !IsHidden(assetPath) ? assetPath : null;
+
+    /// <summary>
+    /// Whether an asset path is in a hidden file or folder, one whose name starts with a dot: a clone's .git, an IDE's
+    /// .vs. Nothing hidden is an asset, so a git clone in a package folder, say, is left to git.
+    /// </summary>
+    public static bool IsHidden(string assetPath)
+    {
+        foreach (string part in assetPath.Split('/', '\\'))
+            if (part.StartsWith('.') && part is not "." and not "..") return true;
+        return false;
+    }
+
+    private string? FindAssetPath(string absolutePath)
     {
         string full;
         try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(absolutePath)); }
@@ -123,7 +137,12 @@ public class Project
             // One of the same name in Assets is the package; this folder is left out of the project.
             if (Directory.Exists(Path.Combine(AssetPackagesPath, name))) return null;
             string folder = Path.Combine(PackagesPath, name);
-            if (Directory.Exists(folder)) PackageFolders.Refresh(); // a package folder new since the last look
+            if (Directory.Exists(folder))
+            {
+                // A package folder new since the last look; a folder there that isn't a package is no asset.
+                PackageFolders.Refresh();
+                if (!PackageFolders.IsOutside(name)) return null;
+            }
             // Beside the packages, a file that is not a package folder's .meta isn't one: manifest.json, say. Deeper in,
             // it's a package's, even one just deleted, so its going is seen.
             else if (slash < 0) return null;
@@ -141,7 +160,7 @@ public class Project
 
     /// <summary>
     /// Every file in Assets and in the package folders outside it that matches <paramref name="pattern"/>, with its
-    /// full path; with those folders' own .meta files, beside them.
+    /// full path; with those folders' own .meta files, beside them. Hidden files and folders are left out, as a .git.
     /// </summary>
     public IEnumerable<string> EnumerateAssetFiles(string pattern = "*")
     {
@@ -154,10 +173,28 @@ public class Project
                 if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(meta)) && File.Exists(meta))
                     yield return meta;
             }
-            foreach (string file in Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories))
+            foreach (string file in EnumerateVisible(folder, pattern: pattern))
                 yield return file;
         }
     }
+
+    /// <summary>
+    /// The files under <paramref name="folder"/>, at any depth, whose names match <paramref name="pattern"/>, or its
+    /// folders with <paramref name="directories"/>; never a hidden one or anything in one (see <see cref="IsHidden"/>),
+    /// which isn't even walked, so a clone's .git costs nothing. A folder that can't be read throws, as
+    /// <see cref="Directory.EnumerateFiles(string, string, SearchOption)"/> does, rather than its files going unlisted
+    /// and so taken for deleted.
+    /// </summary>
+    public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
+        => new System.IO.Enumeration.FileSystemEnumerable<string>(folder,
+            (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.FileName.StartsWith('.'),
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => entry.IsDirectory == directories
+                && !entry.FileName.StartsWith('.')
+                && System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, entry.FileName),
+        };
 
     /// <summary>Whether <paramref name="absolutePath"/> is in Assets or in a package folder outside it.</summary>
     public bool IsAssetFile(string absolutePath) => GetAssetPath(absolutePath) is { Length: > 0 };

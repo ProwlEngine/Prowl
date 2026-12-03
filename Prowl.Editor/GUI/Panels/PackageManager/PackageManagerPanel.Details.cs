@@ -108,9 +108,14 @@ public sealed partial class PackageManagerPanel
                 // in its file: their cards say what to do, and nothing else applies.
                 if (!package.IsMissing && !package.Orphaned && !package.Unusable)
                 {
-                    if (package.IsSourcePackage) DrawEditingSection(paper, font, manager, package, status, busy);
+                    // A NuGet package is referenced, never copied: its DLLs alone would lose its analyzers, native
+                    // libraries and build files. A local feed keeps one in the project whole.
+                    if (package.IsSourcePackage)
+                    {
+                        DrawEditingSection(paper, font, manager, package, status, busy);
+                        DrawLocalCopySection(paper, font, manager, package, busy);
+                    }
                     else DrawNuGetScopeSection(paper, manager, package, busy);
-                    DrawLocalCopySection(paper, font, manager, package, busy);
                 }
 
                 DrawInfoSection(paper, font, manager, package);
@@ -228,10 +233,10 @@ public sealed partial class PackageManagerPanel
             // A disabled item says why on hover, as a disabled button does.
             string busyTip = BusyTooltip(manager, package, busy);
             string missingTip = package.IsMissing ? Loc.Get("pkg.not_installed") : "";
-            if (package.Source is PackageSource.GitHub or PackageSource.NuGet && !package.Unusable)
-                menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), () => ConfirmLocalCopy(manager, package),
-                    enabled: !busy && !package.IsMissing && !NoExactVersion(package), icon: EditorIcons.CodeFork,
-                    tooltip: busy ? busyTip : package.IsMissing ? missingTip : NoExactVersion(package) ? CopyNeedsTip(manager, package) : "");
+            if (package.Source == PackageSource.GitHub && !package.Unusable)
+                menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), () => ConfirmGitHubLocalCopy(manager, package),
+                    enabled: !busy && !package.IsMissing, icon: EditorIcons.CodeFork,
+                    tooltip: busy ? busyTip : package.IsMissing ? missingTip : "");
             if (package.Source == PackageSource.GitHub && !package.Unusable && !package.OutOfSync)
                 menu.Item(Loc.Get("pkg.discard_changes_ellipsis"), () => ConfirmDiscard(manager, package), enabled: !busy && status.Modified == true, icon: EditorIcons.RotateLeft,
                     tooltip: busy ? busyTip : status.Modified switch { true => "", false => Loc.Get("pkg.no_changes_to_discard"), null => UnknownChanges(manager, package).Text });
@@ -465,13 +470,9 @@ public sealed partial class PackageManagerPanel
                     Loc.Get("pkg.export_copy"), EditorIcons.FileExport, (Action)(() => ExportCopy(manager, package))),
                 { Source: PackageSource.Local } => (Loc.Get("pkg.copy_is_local"),
                     Loc.Get("pkg.export_copy"), EditorIcons.FileExport, (Action)(() => ExportCopy(manager, package))),
-                { Source: PackageSource.NuGet } => (Loc.Get("pkg.copy_nuget_body"),
-                    Loc.Get("pkg.make_local_copy_ellipsis"), EditorIcons.CodeFork, (Action)(() => ConfirmLocalCopy(manager, package))),
                 _ => (Loc.Get("pkg.copy_github_body"),
-                    Loc.Get("pkg.make_local_copy_ellipsis"), EditorIcons.CodeFork, (Action)(() => ConfirmLocalCopy(manager, package))),
+                    Loc.Get("pkg.make_local_copy_ellipsis"), EditorIcons.CodeFork, (Action)(() => ConfirmGitHubLocalCopy(manager, package))),
             };
-            // Copying needs one exact version: not none, nor a range or a floating one.
-            bool cpm = NoExactVersion(package);
 
             OrigamiMetrics m = Origami.Current.Metrics;
             using (paper.Row("pm_d_copy_r").Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 4, 8).Gap(12).Enter())
@@ -481,8 +482,8 @@ public sealed partial class PackageManagerPanel
                     .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
                 using (paper.Box("pm_d_copy_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 {
-                    Origami.Button(paper, "pm_d_copy_b", label, act).Small().Outline().LeadingIcon(icon).Disabled(busy || cpm)
-                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : cpm ? CopyNeedsTip(manager, package) : "").Show();
+                    Origami.Button(paper, "pm_d_copy_b", label, act).Small().Outline().LeadingIcon(icon).Disabled(busy)
+                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : "").Show();
                 }
             }
         }, EditorIcons.CodeFork);
@@ -691,9 +692,6 @@ public sealed partial class PackageManagerPanel
     private static bool NoExactVersion(InstalledPackage package)
         => package.Source == PackageSource.NuGet && !PackageVersion.TryParse(package.Version, out _);
 
-    private static string CopyNeedsTip(PackageManager manager, InstalledPackage package)
-        => package.Version.Length > 0 ? Loc.Get("pkg.copy_not_exact", new { version = package.Version }) : NeedsVersionTip(manager, package);
-
     private static void OpenFileButton(Paper paper, string id, string file)
         => Origami.Button(paper, id, Loc.Get("pkg.open_file", new { file = Path.GetFileName(file) }), () => EditorUtils.OpenFileSystemPath(file))
             .Small().Outline().Show();
@@ -890,7 +888,6 @@ public sealed partial class PackageManagerPanel
     private static string OriginText(InstalledPackage package)
     {
         string origin = package.Origin ?? "";
-        if (origin.StartsWith("nuget:", StringComparison.Ordinal)) return Loc.Get("pkg.origin_nuget", new { id = origin["nuget:".Length..] });
         if (package.OriginCommit is { Length: >= 7 } commit) return $"{origin}  ·  {commit[..7]}";
         return origin;
     }
@@ -1136,25 +1133,11 @@ public sealed partial class PackageManagerPanel
 
     private static void ConfirmRevert(PackageManager manager, InstalledPackage package)
     {
-        bool nuget = package.Origin?.StartsWith("nuget:", StringComparison.Ordinal) == true;
         var info = new List<string> { Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
         AddUnsavedNote(info, package);
         PackageDialogs.Confirm(Loc.Get("pkg.revert_title", new { name = package.Title }),
-            Loc.Get(nuget ? "pkg.revert_nuget_body" : "pkg.revert_body", new { origin = OriginText(package) }), [],
+            Loc.Get("pkg.revert_body", new { origin = OriginText(package) }), [],
             Loc.Get("pkg.revert"), danger: true, () => WithScriptsSaved(package, () => manager.RevertToOrigin(package.Name)), info: info);
-    }
-
-    private void ConfirmLocalCopy(PackageManager manager, InstalledPackage package)
-    {
-        if (package.Source == PackageSource.NuGet)
-        {
-            PackageDialogs.Confirm(Loc.Get("pkg.local_copy_title", new { name = package.Title }),
-                Loc.Get("pkg.vendor_body", new { version = package.Version, folder = $"{PackageManager.InstallFolderName}/" }), [],
-                Loc.Get("pkg.make_local_copy"), danger: false, () => SelectWhenDone(manager.MakeLocalCopyOfNuGet(package.Name)));
-            return;
-        }
-
-        ConfirmGitHubLocalCopy(manager, package);
     }
 
     /// <summary>The Make Local Copy confirmation for a GitHub package, from elsewhere in the editor (the Project panel's chip).</summary>
