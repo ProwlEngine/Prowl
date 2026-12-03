@@ -133,6 +133,10 @@ public static class Serializer
             }
         }
 
+        // Deeply nested graphs carry on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return SerializeOnNewStack(targetType, value, context);
+
         Type actualType = value.GetType();
         context.EnterSerialize(value);
         try
@@ -146,6 +150,12 @@ public static class Serializer
             context.ExitSerialize();
         }
     }
+
+    /// <summary>Continues a serialize on a new thread with a large stack (see <see cref="StackGuard"/>).</summary>
+    // Its own method, so the lambda's captures don't allocate on every Serialize call.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static EchoObject SerializeOnNewStack(Type? targetType, object value, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Serialize(targetType, value, context));
 
     private static EchoObject SerializeReference(Type? targetType, Type actualType, object value, SerializationContext context)
     {
@@ -260,6 +270,10 @@ public static class Serializer
 
     public static object? Deserialize(EchoObject? value, Type targetType, SerializationContext context)
     {
+        // Deeply nested data carries on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return DeserializeOnNewStack(value, targetType, context);
+
         // Every deserialize call (top-level or nested field) funnels through here, so depth tracking lets
         // the context fire its deferred back-patches exactly when the OUTERMOST call unwinds - regardless of
         // which entry overload or context (e.g. the editor's asset-dependency-tracking context) was used.
@@ -273,6 +287,13 @@ public static class Serializer
             context.ExitDeserialize();
         }
     }
+
+    /// <summary>
+    /// Continues a deserialize on a new thread with a large stack (see <see cref="StackGuard"/>).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static object? DeserializeOnNewStack(EchoObject? value, Type targetType, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Deserialize(value, targetType, context));
 
     private static object? DeserializeCore(EchoObject? value, Type targetType, SerializationContext context)
     {

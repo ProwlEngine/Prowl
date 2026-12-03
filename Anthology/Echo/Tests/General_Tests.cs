@@ -956,12 +956,21 @@ public class General_Tests
     }
 
     [Fact]
-    public void TestDeepNesting()
+    public void TestDeepNesting() => AssertDeepChainRoundTrips(1000);
+
+    [Fact]
+    public void TestVeryDeepNesting()
+    {
+        // Deep enough to overflow even a 16 MB stack, so the serializer has to hop threads more than once.
+        AssertDeepChainRoundTrips(30_000);
+    }
+
+    /// <summary>Round-trips a chain of <paramref name="depth"/> nested objects and checks every level.</summary>
+    private static void AssertDeepChainRoundTrips(int depth)
     {
         var obj = new CircularObject();
         var current = obj;
-        // Create a deeply nested structure
-        for (int i = 0; i < 1000; i++)
+        for (int i = 0; i < depth; i++)
         {
             current.Child = new CircularObject { Name = $"Level {i}" };
             current = current.Child;
@@ -970,9 +979,14 @@ public class General_Tests
         var serialized = Serializer.Serialize(obj);
         var deserialized = Serializer.Deserialize<CircularObject>(serialized);
 
-        // Verify a few levels
-        Assert.Equal("Level 0", deserialized.Child?.Name);
-        Assert.Equal("Level 1", deserialized.Child?.Child?.Name);
+        CircularObject? level = deserialized!.Child;
+        for (int i = 0; i < depth; i++)
+        {
+            Assert.NotNull(level);
+            Assert.Equal($"Level {i}", level!.Name);
+            level = level.Child;
+        }
+        Assert.Null(level);
     }
 
     [Fact]
