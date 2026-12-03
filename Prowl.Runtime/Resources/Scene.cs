@@ -799,6 +799,9 @@ public class Scene : EngineObject, ISerializable
     [SerializeIgnore, NotHeld]
     internal readonly List<AudioListener> AudioListeners = [];
 
+    [SerializeIgnore]
+    internal int SortingGroupCount;
+
     /// <summary>The first enabled audio listener in this world, or null. Only Main's listeners are heard.</summary>
     public AudioListener? AudioListener => AudioListeners.Count > 0 ? AudioListeners[0] : null;
 
@@ -812,6 +815,7 @@ public class Scene : EngineObject, ISerializable
         WindZoneList.Clear();
         VolumeList.Clear();
         AudioListeners.Clear();
+        SortingGroupCount = 0;
     }
 
     [SerializeIgnore, NotHeld]
