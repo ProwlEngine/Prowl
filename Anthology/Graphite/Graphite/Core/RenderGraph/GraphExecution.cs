@@ -13,32 +13,63 @@ internal sealed partial class GraphExecution
     private readonly List<TextureBarrier> _barriers = [];
     private readonly HashSet<Texture> _enteredTransients = [];
     private readonly HashSet<Texture> _discardedTextures = [];
-    private readonly RenderTexture?[] _textures;
-    private readonly DeviceBuffer?[] _buffers;
+    private RenderTexture?[] _textures = [];
+    private DeviceBuffer?[] _buffers = [];
     private BufferAccess _pendingBufferSrc;
     private BufferAccess _pendingBufferDst;
+    private ExecutionTask? _task;
 
     private static long s_nextCommandBufferRentalId;
 
-    public GraphExecution(GraphicsDevice device, ExecutionTask task, FrameGraph graph)
+    public GraphExecution(FrameGraph graph)
     {
-        Device = device;
-        Task = task;
+        Device = graph.Device;
         Graph = graph;
-        _textures = new RenderTexture?[graph.ResourceCount];
-        _buffers = new DeviceBuffer?[graph.ResourceCount];
-        Validate = device.ValidationEnabled;
     }
 
     public GraphicsDevice Device { get; }
 
-    public ExecutionTask Task { get; }
+    public ExecutionTask Task => _task ?? throw new InvalidOperationException("GraphExecution is not active.");
 
     public FrameGraph Graph { get; }
 
     public PassBindings Bindings { get; } = new();
 
-    public bool Validate { get; }
+    public bool Validate { get; private set; }
+
+    public void Begin(ExecutionTask task)
+    {
+        _task = task;
+        Validate = Device.ValidationEnabled;
+        int count = Graph.ResourceCount;
+        if (_textures.Length < count)
+        {
+            _textures = new RenderTexture?[count];
+            _buffers = new DeviceBuffer?[count];
+        }
+    }
+
+    /// <summary>Clears per-execution state while keeping pooled collection capacities for the next frame.</summary>
+    public void End()
+    {
+        _textureStates.Clear();
+        _stateSnapshot = null;
+        _passStates = null;
+        _bufferSyncs.Clear();
+        _barriers.Clear();
+        _enteredTransients.Clear();
+        _discardedTextures.Clear();
+        _openGroups.Clear();
+        _chain.Clear();
+        _captures = null;
+        Bindings.Clear();
+        int count = Math.Min(Graph.ResourceCount, _textures.Length);
+        Array.Clear(_textures, 0, count);
+        Array.Clear(_buffers, 0, count);
+        _pendingBufferSrc = BufferAccess.None;
+        _pendingBufferDst = BufferAccess.None;
+        _task = null;
+    }
 
     public void Prepare()
     {
@@ -292,11 +323,9 @@ internal sealed partial class GraphExecution
 
     private void AddBufferAccess(DeviceBuffer buffer, BufferAccess access, ref BufferAccess src, ref BufferAccess dst)
     {
-        if (!_bufferSyncs.TryGetValue(buffer, out BufferSync? sync))
-        {
-            sync = new BufferSync();
-            _bufferSyncs[buffer] = sync;
-        }
+        ref BufferSync sync = ref CollectionsMarshal.GetValueRefOrAddDefault(_bufferSyncs, buffer, out bool known);
+        if (!known)
+            sync = new BufferSync { LastWrite = BufferAccess.AllWrites, ReadsSinceWrite = BufferAccess.AllReads };
 
         BufferAccess writes = access & BufferAccess.AllWrites;
         BufferAccess reads = access & BufferAccess.AllReads;
@@ -319,14 +348,21 @@ internal sealed partial class GraphExecution
         sync.ReadsSinceWrite |= reads;
     }
 
-    private sealed class BufferSync
+    private struct BufferSync
     {
-        public BufferAccess LastWrite = BufferAccess.AllWrites;
-        public BufferAccess ReadsSinceWrite = BufferAccess.AllReads;
-        public BufferAccess Visible = BufferAccess.None;
+        public BufferAccess LastWrite;
+        public BufferAccess ReadsSinceWrite;
+        public BufferAccess Visible;
     }
 
     public CommandBuffer BeginCommandBuffer(string name, PassInfo? pass, GpuTimer? timer = null)
+    {
+        CommandBuffer cb = BeginCommandBufferWithoutStates(name, pass, timer);
+        cb.GraphStates = CurrentTextureStates;
+        return cb;
+    }
+
+    private CommandBuffer BeginCommandBufferWithoutStates(string name, PassInfo? pass, GpuTimer? timer)
     {
         CommandBuffer cb = Device.RentGraphCommandBuffer(Task);
 
@@ -342,13 +378,13 @@ internal sealed partial class GraphExecution
             cb.Name = name;
 
         cb.Begin();
-        cb.GraphStates = CurrentTextureStates;
+        cb.GraphStates = null;
         return cb;
     }
 
     public CommandBuffer BeginPassCommandBuffer(string passName, PassInfo? pass, ReadOnlySpan<ResourceAccess> accesses, GpuTimer? timer = null)
     {
-        CommandBuffer cb = BeginCommandBuffer(passName, pass, timer);
+        CommandBuffer cb = BeginCommandBufferWithoutStates(passName, pass, timer);
         if (Task.Profilers.CommandStream is { } profiler && cb.Pass is { } info && profiler.BeginPassCommands(in info) is { } sink)
             cb.PassSink = new TimedPassCommandSink(sink, cb);
 
@@ -440,8 +476,13 @@ internal sealed partial class GraphExecution
             sink.End();
         }
 
+        cmd.Bindings = null;
         Task.SubmitRecorded(cmd);
     }
 
-    public void EndCommandBufferAhead(CommandBuffer cmd, CommandBuffer before) => Task.SubmitRecordedAhead(cmd, before);
+    public void EndCommandBufferAhead(CommandBuffer cmd, CommandBuffer before)
+    {
+        cmd.Bindings = null;
+        Task.SubmitRecordedAhead(cmd, before);
+    }
 }

@@ -19,7 +19,7 @@ public sealed partial class FrameGraph
         try
         {
             GraphLayout layout = BuildLayout();
-            return Device.ExecuteFrame(this, layout, _context, profilers);
+            return Device.ExecuteFrame(layout, _context, _execution, profilers);
         }
         finally
         {
