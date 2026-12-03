@@ -42,6 +42,15 @@ public sealed class GpuMesh : IDisposable
     /// <summary>Bumps on every <see cref="SetData"/>.</summary>
     public uint Version => Volatile.Read(ref _version);
 
+    private GpuSdf? _sdf;
+
+    /// <summary>The mesh's signed distance field, which puts its renderables in their world's scene SDF. Any thread.</summary>
+    public GpuSdf? Sdf
+    {
+        get => Volatile.Read(ref _sdf);
+        set => Volatile.Write(ref _sdf, value);
+    }
+
     public bool IsDisposed { get; private set; }
 
     /// <summary>

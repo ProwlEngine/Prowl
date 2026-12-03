@@ -32,7 +32,7 @@ internal sealed class SdfCompute : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly Renderer _renderer;
-    private readonly LazyCompute _clear, _seed, _flood, _mark, _parity, _resolve;
+    private readonly LazyCompute _clear, _seed, _flood, _mark, _parity, _resolve, _subMeshes;
     private readonly FrameGraph _graph;
     private readonly PropertySet _properties = new();
     private readonly object _lock = new();
@@ -48,6 +48,7 @@ internal sealed class SdfCompute : IDisposable
         _mark = Kernel("SdfMark");
         _parity = Kernel("SdfParity");
         _resolve = Kernel("SdfResolve");
+        _subMeshes = Kernel("SdfSubMeshes");
         _graph = new FrameGraph(_device, "Graphite.Sdf");
     }
 
@@ -68,7 +69,7 @@ internal sealed class SdfCompute : IDisposable
         public Float3 A;
         public int Grid;
         public Float3 B;
-        public float Pad0;
+        public int SubMesh;
         public Float3 C;
         public float Pad1;
     }
@@ -97,6 +98,7 @@ internal sealed class SdfCompute : IDisposable
         public float Cell;
         public Int3 Resolution;
         public float MaxDistance;
+        public bool HasSubMeshes;
         public TriangleData[] Triangles = [];
 
         public int Count => Resolution.X * Resolution.Y * Resolution.Z;
@@ -106,10 +108,10 @@ internal sealed class SdfCompute : IDisposable
     // in one read, and every triangle and seed run of their meshes
     private sealed record Batch(List<Job> Jobs, GridData[] Grids, int[] Groups, TriangleData[] Triangles, SeedRun[] Seeds, int Voxels, int TopStep);
 
-    public GpuSdf?[] Generate(IReadOnlyList<SdfSource> sources, SdfOptions options, bool readBack)
+    public GpuSdf?[] Generate(IReadOnlyList<SdfSource> sources, IReadOnlyList<SdfOptions> options, bool readBack)
     {
         var jobs = new Job?[sources.Count];
-        Parallel.For(0, sources.Count, i => jobs[i] = Prepare(sources[i], i, options));
+        Parallel.For(0, sources.Count, i => jobs[i] = Prepare(sources[i], i, options[i]));
 
         var batches = new List<List<Job>>();
         long voxels = 0;
@@ -142,9 +144,9 @@ internal sealed class SdfCompute : IDisposable
     {
         var triangles = new List<TriangleData>(source.Indices.Length / 3);
         Float3 min = new(float.MaxValue), max = new(float.MinValue);
-        source.ForEachTriangle((a, b, c) =>
+        source.ForEachTriangle((a, b, c, subMesh) =>
         {
-            triangles.Add(new TriangleData { A = a, B = b, C = c });
+            triangles.Add(new TriangleData { A = a, B = b, C = c, SubMesh = subMesh });
             min = Maths.Min(min, Maths.Min(a, Maths.Min(b, c)));
             max = Maths.Max(max, Maths.Max(a, Maths.Max(b, c)));
         });
@@ -154,7 +156,7 @@ internal sealed class SdfCompute : IDisposable
         return new Job
         {
             Index = index, Bounds = bounds, Cell = cell, Resolution = resolution,
-            MaxDistance = Float3.Length(bounds.Max - bounds.Min), Triangles = [.. triangles],
+            MaxDistance = SdfGenerator.MaxDistanceOf(bounds), HasSubMeshes = source.HasSubMeshes, Triangles = [.. triangles],
         };
     }
 
@@ -205,8 +207,17 @@ internal sealed class SdfCompute : IDisposable
         // Each flood pass swaps the buffers, and the resolve writes the one not holding the closest triangles
         DeviceBuffer resolved = FloodPlan(batch.TopStep).Count % 2 == 0 ? next : current;
         var textures = new Texture[batch.Jobs.Count];
+        var subMeshTextures = new Texture?[batch.Jobs.Count];
+        bool anySubMeshes = false;
         for (int j = 0; j < textures.Length; j++)
+        {
             textures[j] = CreateTexture(_device, batch.Jobs[j].Resolution);
+            if (batch.Jobs[j].HasSubMeshes)
+            {
+                subMeshTextures[j] = CreateTexture(_device, batch.Jobs[j].Resolution, PixelFormat.R8_UNorm);
+                anySubMeshes = true;
+            }
+        }
         try
         {
             _properties.SetBuffer(s_grids, grids);
@@ -249,24 +260,34 @@ internal sealed class SdfCompute : IDisposable
                 for (int axis = 0; axis < 3; axis++)
                     Step(_parity, voxels, new Push { Count = voxels, Axis = axis }, a, b);
                 Step(_resolve, voxels / 2, new Push { Count = voxels }, a, b);
+                if (anySubMeshes)
+                    Step(_subMeshes, voxels / 4, new Push { Count = voxels }, a, b);
             });
 
             _graph.AddPass("Graphite.SdfTextures", builder =>
             {
                 builder.Read(_graph.Import(resolved), BufferAccess.TransferRead);
+                builder.Read(_graph.Import(flags), BufferAccess.TransferRead);
                 foreach (Texture texture in textures)
                     builder.Write(_graph.Import(texture), TextureState.TransferDst);
+                foreach (Texture? texture in subMeshTextures)
+                    if (texture != null) builder.Write(_graph.Import(texture), TextureState.TransferDst);
             }, context =>
             {
                 for (int j = 0; j < textures.Length; j++)
+                {
                     context.Command.CopyBufferToTexture(resolved, (uint)batch.Grids[j].Offset * sizeof(short), textures[j], TextureRegion.Whole(textures[j]));
+                    if (subMeshTextures[j] is { } subMeshes)
+                        context.Command.CopyBufferToTexture(flags, (uint)batch.Grids[j].Offset, subMeshes, TextureRegion.Whole(subMeshes));
+                }
             });
 
             _renderer.WaitForRenderThread();
             _graph.Execute();
 
             // A read back waits for the GPU, otherwise the device is waited on before the buffers go
-            short[]? packed = readBack ? Read(resolved, voxels) : null;
+            short[]? packed = readBack ? Read<short>(resolved, voxels) : null;
+            byte[]? nearest = readBack && anySubMeshes ? Read<byte>(flags, voxels) : null;
             if (!readBack) _device.WaitForIdle();
             Parallel.For(0, batch.Jobs.Count, j =>
             {
@@ -275,8 +296,9 @@ internal sealed class SdfCompute : IDisposable
                 {
                     Bounds = job.Bounds, Resolution = job.Resolution, VoxelSize = job.Cell, MaxDistance = job.MaxDistance,
                     Values = packed == null ? [] : packed.AsSpan(batch.Grids[j].Offset, job.Count).ToArray(),
+                    SubMeshes = nearest == null || !job.HasSubMeshes ? [] : nearest.AsSpan(batch.Grids[j].Offset, job.Count).ToArray(),
                 };
-                sdfs[job.Index] = new GpuSdf(textures[j], volume);
+                sdfs[job.Index] = new GpuSdf(textures[j], subMeshTextures[j], volume);
             });
         }
         finally
@@ -286,10 +308,10 @@ internal sealed class SdfCompute : IDisposable
         }
     }
 
-    internal static Texture CreateTexture(GraphicsDevice device, Int3 resolution)
+    internal static Texture CreateTexture(GraphicsDevice device, Int3 resolution, PixelFormat format = PixelFormat.R16_SNorm)
     {
         Texture texture = device.ResourceFactory.CreateTexture(TextureDescription.Texture3D(
-            (uint)resolution.X, (uint)resolution.Y, (uint)resolution.Z, 1, PixelFormat.R16_SNorm, TextureUsage.Sampled));
+            (uint)resolution.X, (uint)resolution.Y, (uint)resolution.Z, 1, format, TextureUsage.Sampled));
         texture.Name = "Graphite.Sdf";
         return texture;
     }
@@ -304,13 +326,13 @@ internal sealed class SdfCompute : IDisposable
     private DeviceBuffer Storage(int words) => _device.ResourceFactory.CreateBuffer(new BufferDescription((uint)Math.Max(words, 1) * 4, BufferUsage.StructuredBufferReadWrite));
 
     // The packed shorts of the batch, waiting for the GPU
-    private short[] Read(DeviceBuffer buffer, int voxels)
+    private T[] Read<T>(DeviceBuffer buffer, int voxels) where T : unmanaged
     {
-        uint bytes = (uint)voxels * 2;
+        uint bytes = (uint)(voxels * Marshal.SizeOf<T>());
         using DeviceBuffer staging = _device.ResourceFactory.CreateBuffer(new BufferDescription(bytes, BufferUsage.Staging));
         _device.Record(cmd => cmd.CopyBuffer(buffer, 0, staging, 0, bytes), "Graphite.SdfReadback").Wait();
-        short[] values = new short[voxels];
-        _device.Map<short>(staging)[..voxels].CopyTo(values);
+        T[] values = new T[voxels];
+        _device.Map<T>(staging)[..voxels].CopyTo(values);
         _device.Unmap(staging);
         return values;
     }
@@ -385,7 +407,7 @@ internal sealed class SdfCompute : IDisposable
     public void Dispose()
     {
         _graph.Dispose();
-        foreach (LazyCompute kernel in (ReadOnlySpan<LazyCompute>)[_clear, _seed, _flood, _mark, _parity, _resolve])
+        foreach (LazyCompute kernel in (ReadOnlySpan<LazyCompute>)[_clear, _seed, _flood, _mark, _parity, _resolve, _subMeshes])
             kernel.Dispose();
     }
 }

@@ -439,6 +439,8 @@ public class Camera : Component
         scene.Rendering.Sync();
         RenderWorld? world = scene.Rendering.World;
         if (world == null) return;
+        if (options.Kind == ViewKind.SceneView || ReferenceEquals(this, Main))
+            scene.Rendering.RequestSceneSdf(Transform.Position, options.Kind == ViewKind.SceneView);
 
         if (options.View != null)
         {

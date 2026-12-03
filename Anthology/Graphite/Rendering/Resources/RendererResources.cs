@@ -85,8 +85,6 @@ internal sealed class RendererResources : IDisposable
         device.UpdateTexture<ushort>(NoFogVolume, [0, 0, 0, 0x3C00], TextureRegion.Whole(NoFogVolume, 0, 0));
         NoSpatialBins = factory.CreateBuffer(new BufferDescription(256, BufferUsage.StructuredBufferReadOnly));
         device.UpdateBuffer<uint>(NoSpatialBins, 0, new uint[64]);
-        NoVoxels = factory.CreateBuffer(new BufferDescription(VoxelHeader.Size + 4, BufferUsage.StructuredBufferReadWrite));
-        device.UpdateBuffer(NoVoxels, 0, new VoxelHeader());
         NoCube = factory.CreateTexture(TextureDescription.CreateCube(1, 1, 1, PixelFormat.R16_G16_B16_A16_Float, TextureUsage.Sampled));
         for (uint face = 0; face < 6; face++)
             device.UpdateTexture<ushort>(NoCube, [0, 0, 0, 0x3C00], TextureRegion.Whole(NoCube, 0, face));
@@ -179,9 +177,6 @@ internal sealed class RendererResources : IDisposable
 
     /// <summary>What views binning nothing bind as their bins and binned records: all zero, a header of no tiles, so no items.</summary>
     public DeviceBuffer NoSpatialBins { get; }
-
-    /// <summary>What views other than a world's voxel view bind as the voxel volume, empty.</summary>
-    public DeviceBuffer NoVoxels { get; }
 
     /// <summary>A black cube for passes reading a sky capture a world does not have yet.</summary>
     public Texture NoCube { get; }
@@ -280,7 +275,6 @@ internal sealed class RendererResources : IDisposable
         NoSceneDepth.Dispose();
         NoFogVolume.Dispose();
         NoSpatialBins.Dispose();
-        NoVoxels.Dispose();
         NoCube.Dispose();
         NoExposure.Dispose();
         LinearClamp.Dispose();

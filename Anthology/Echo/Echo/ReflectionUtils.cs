@@ -1,7 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
@@ -132,10 +131,10 @@ public readonly struct SerializedMember
 [RequiresUnreferencedCode("These methods use reflection and can't be statically analyzed.")]
 public static class ReflectionUtils
 {
-    // Cache for type lookups
-    private static readonly ConcurrentDictionary<string, Type?> TypeCache = new();
-    // Cache for serializable fields (with pre-computed attribute data)
-    private static readonly ConcurrentDictionary<RuntimeTypeHandle, CachedFieldInfo[]> SerializableFieldsCache = new();
+    // Cache for type lookups.
+    private static readonly GenerationalCache<string, Type?> TypeCache = new();
+    // Cache for serializable fields (with pre-computed attribute data).
+    private static readonly GenerationalCache<RuntimeTypeHandle, CachedFieldInfo[]> SerializableFieldsCache = new();
 
     internal static void ClearCache()
     {
@@ -270,47 +269,50 @@ public static class ReflectionUtils
     internal static CachedFieldInfo[] GetSerializableFields(this object target)
     {
         Type targetType = target.GetType();
-        return SerializableFieldsCache.GetOrAdd(targetType.TypeHandle, _ =>
+        return SerializableFieldsCache.GetOrAdd(targetType.TypeHandle, static (_, type) => CollectSerializableFields(type), targetType);
+    }
+
+    /// <summary>Collects the members Echo serializes for a type, most derived first, with their cached attribute data.</summary>
+    private static CachedFieldInfo[] CollectSerializableFields(Type targetType)
+    {
+        const BindingFlags flags = BindingFlags.Public |
+                                 BindingFlags.NonPublic |
+                                 BindingFlags.Instance |
+                                 BindingFlags.DeclaredOnly;
+
+        // Walk up the inheritance hierarchy to collect members from all base types, most derived first.
+        List<MemberInfo> members = [];
+        Type? currentType = targetType;
+        while (currentType != null && currentType != typeof(object))
         {
-            const BindingFlags flags = BindingFlags.Public |
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance |
-                                     BindingFlags.DeclaredOnly;
+            foreach (FieldInfo field in currentType.GetFields(flags))
+                if (IsFieldSerializable(field))
+                    members.Add(field);
 
-            // Walk up the inheritance hierarchy to collect members from all base types, most derived first.
-            List<MemberInfo> members = [];
-            Type? currentType = targetType;
-            while (currentType != null && currentType != typeof(object))
-            {
-                foreach (FieldInfo field in currentType.GetFields(flags))
-                    if (IsFieldSerializable(field))
-                        members.Add(field);
+            foreach (PropertyInfo property in currentType.GetProperties(flags))
+                if (IsPropertySerializable(property))
+                    members.Add(property);
 
-                foreach (PropertyInfo property in currentType.GetProperties(flags))
-                    if (IsPropertySerializable(property))
-                        members.Add(property);
+            currentType = currentType.BaseType;
+        }
 
-                currentType = currentType.BaseType;
-            }
+        // The base most member of a shadowed name keeps the plain name, so adding a shadowing member in
+        // a subclass leaves existing data with the member that wrote it. Any other one is qualified by
+        // its declaring type so both survive instead of colliding on one key.
+        HashSet<string> seenNames = [];
+        var fields = new CachedFieldInfo[members.Count];
+        for (int i = members.Count - 1; i >= 0; i--)
+        {
+            MemberInfo member = members[i];
+            string serializedName = seenNames.Add(member.Name)
+                ? member.Name
+                : $"{member.Name}@{member.DeclaringType!.FullName}";
+            fields[i] = member is FieldInfo field
+                ? new CachedFieldInfo(field, serializedName, targetType)
+                : new CachedFieldInfo((PropertyInfo)member, serializedName, targetType);
+        }
 
-            // The base most member of a shadowed name keeps the plain name, so adding a shadowing member in
-            // a subclass leaves existing data with the member that wrote it. Any other one is qualified by
-            // its declaring type so both survive instead of colliding on one key.
-            HashSet<string> seenNames = [];
-            var fields = new CachedFieldInfo[members.Count];
-            for (int i = members.Count - 1; i >= 0; i--)
-            {
-                MemberInfo member = members[i];
-                string serializedName = seenNames.Add(member.Name)
-                    ? member.Name
-                    : $"{member.Name}@{member.DeclaringType!.FullName}";
-                fields[i] = member is FieldInfo field
-                    ? new CachedFieldInfo(field, serializedName, targetType)
-                    : new CachedFieldInfo((PropertyInfo)member, serializedName, targetType);
-            }
-
-            return fields;
-        });
+        return fields;
     }
 
     // Properties only serialize when opted in with [DataMember], so a type can keep its storage private

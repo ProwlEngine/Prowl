@@ -203,6 +203,28 @@ For minimum serialized size:
 
 - Properties are not serialized (only fields) this is by design.
 
+## Thread Safety
+
+Echo is safe to use from several threads at once, as long as concurrent calls don't share mutable objects.
+
+**Safe to call concurrently**
+
+- All public static methods are thread-safe. That covers `Serializer`, `TypeNameRegistry`, `ReflectionUtils`, and the static `EchoObject` methods.
+- The file formats (`EchoBinaryFormat.Instance`, `JsonFileFormat.Instance`, etc.) and their `Read*`/`Write*` methods, as long as each call uses its own stream.
+- Reading the same `EchoObject` tree from any number of threads, as long as none of them changes it.
+- Calling `Serializer.ClearCache()` while other threads are serializing. An operation already in progress may still finish with the types it had already looked up, but nothing it looks up is kept in the cache after the clear.
+
+**Not safe to call concurrently**
+
+- Sharing a `SerializationContext` between calls that run at the same time. Give each operation its own context.
+- Changing an `EchoObject` tree (adding, removing or setting tags) while any other thread reads or changes it.
+- Serializing an object graph while another thread changes it, or deserializing into the same target with `DeserializeInto` from two threads.
+
+**Global settings and your own code**
+
+- `Serializer.Logger`, `Serializer.ReferenceRule` and `TypeNameRegistry.TypeResolver` can be set from any thread, but set them once at startup. If one is changed while another thread is mid-operation, that operation can use the old value for part of its graph and the new one for the rest.
+- Echo calls your code from whatever thread is serializing, and may call it from several threads at once. Make it thread-safe if you serialize from more than one thread.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.

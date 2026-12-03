@@ -150,7 +150,7 @@ public sealed class StandardShaderTests : IDisposable
         }
         """;
 
-    private static readonly string[] s_pbrPasses = ["Forward", "GBuffer", "Transmission", "BackDepth", "Prepass", "ShadowCaster", "Voxelize", "Impostor"];
+    private static readonly string[] s_pbrPasses = ["Forward", "GBuffer", "Transmission", "BackDepth", "Prepass", "ShadowCaster", "Impostor"];
 
     [Theory]
     [InlineData("TRANSPARENT")]
@@ -246,12 +246,12 @@ public sealed class StandardShaderTests : IDisposable
         }
     }
 
-    // Every OpenPBR v1.1.1 parameter Lit has under its spec name with the spec's default, and whether it has a map. The
-    // coat, fuzz, subsurface and anisotropy ones belong to their own surface models.
+    // Every OpenPBR v1.1.1 parameter Lit has under its spec name with the spec's default, a rougher specular roughness
+    // aside, and whether it has a map. The coat, fuzz, subsurface and anisotropy ones belong to their own surface models.
     private static readonly (string Name, float[] Default, bool Map)[] s_spec =
     [
         ("base_weight", [1], true), ("base_color", [0.8f, 0.8f, 0.8f], true), ("base_metalness", [0], true), ("base_diffuse_roughness", [0], true),
-        ("specular_weight", [1], true), ("specular_color", [1, 1, 1], true), ("specular_roughness", [0.3f], true),
+        ("specular_weight", [1], true), ("specular_color", [1, 1, 1], true), ("specular_roughness", [0.5f], true),
         ("specular_ior", [1.5f], false),
         ("transmission_weight", [0], true), ("transmission_color", [1, 1, 1], true), ("transmission_depth", [0], false),
         ("transmission_scatter", [0, 0, 0], false), ("transmission_scatter_anisotropy", [0], false),

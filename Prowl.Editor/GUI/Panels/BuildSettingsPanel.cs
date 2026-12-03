@@ -8,10 +8,8 @@ using System.Linq;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
-using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Popups;
 using Prowl.Editor.GUI.SceneView;
-using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
@@ -20,8 +18,6 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Scribe;
-
-using static Prowl.Editor.GUI.EditorGUI;
 
 using TextAlignment = Prowl.PaperUI.TextAlignment;
 
@@ -335,14 +331,14 @@ public class BuildSettingsPanel : DockPanel
                     if (profile != null)
                     {
                         EditorGUI.SectionHeader(paper, "bp_prof_h", _buildPlatforms[_selectedIndex].Name, first: true);
-                        Prowl.Editor.Build.BuildProfileDrawers.Draw(paper, profile);
+                        BuildProfileDrawers.Draw(paper, profile);
                     }
                 }
 
                 EditorGUI.SectionHeader(paper, "bp_cfg_h", Loc.Get("build.configuration"));
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_config", Loc.Get("build.configuration"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_config_v", _buildSettings.Config,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_config_v", _buildSettings.Config,
                         v => { Record("Change Build Configuration"); _buildSettings.Config = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_out", Loc.Get("build.output_dir"), () =>
@@ -350,11 +346,11 @@ public class BuildSettingsPanel : DockPanel
                         v => { Record("Change Build Output Directory"); _buildSettings.OutputDirectory = v; EditorRegistries.SaveSettings(); }).CommitOnEnter().Show(), separator: false);
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_pkg", Loc.Get("build.asset_packaging"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_pkg_v", _buildSettings.PackagingMode,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_pkg_v", _buildSettings.PackagingMode,
                         v => { Record("Change Asset Packaging"); _buildSettings.PackagingMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_asset", Loc.Get("build.asset_export"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_asset_v", _buildSettings.AssetMode,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_asset_v", _buildSettings.AssetMode,
                         v => { Record("Change Asset Export"); _buildSettings.AssetMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 if (_buildSettings.PackagingMode == AssetPackagingMode.ProwlPak)

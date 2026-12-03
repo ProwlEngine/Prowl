@@ -17,6 +17,7 @@ public sealed partial class FrameGraph : IDisposable
     private readonly List<GroupInfo> _groups = [];
     private readonly List<int> _groupStack = [];
     private readonly PassBuilder _builder;
+    private readonly GraphExecution _execution;
     private int _resourceCount;
     private int _passCount;
     private GraphLayout? _layout;
@@ -29,6 +30,7 @@ public sealed partial class FrameGraph : IDisposable
         Device = device;
         Name = name;
         _builder = new PassBuilder(this);
+        _execution = new GraphExecution(this);
     }
 
     public GraphicsDevice Device { get; }

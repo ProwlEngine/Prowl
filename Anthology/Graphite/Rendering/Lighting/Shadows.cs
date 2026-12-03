@@ -1146,13 +1146,13 @@ internal sealed partial class FramePipeline
             if (camera.LastFrame == _frame)
                 PrepareCascades(camera, FitOf(camera.Desc));
         }
+        _captures.Clear();
         foreach (WorldFrame world in _frameWorlds)
+            world.AddCaptures(_captures);
+        foreach (CameraFrame camera in _captures)
         {
-            foreach (CameraFrame camera in world.Captures())
-            {
-                if (camera.LastFrame == _frame)
-                    PrepareCascades(camera, FitOf(camera.Desc));
-            }
+            if (camera.LastFrame == _frame)
+                PrepareCascades(camera, FitOf(camera.Desc));
         }
     }
 
@@ -2246,38 +2246,25 @@ internal sealed partial class FramePipeline
         state.Lights.RemoveAt(at);
     }
 
-    // Every camera the shadows drew this frame
-    private IEnumerable<CameraFrame> ShadowCameras()
+    // Adds every camera the shadows drew this frame
+    private void AddShadowCameras(List<CameraFrame> views)
     {
-        foreach (WorldFrame world in _frameWorlds)
-        {
-            if (world.Shadows == null)
-                continue;
-        }
-        foreach (CameraFrame camera in _shadowCamerasDrawn)
-            yield return camera;
-        foreach (CameraFrame camera in AllViews())
-        {
-            foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
-            {
-                foreach (ViewShadows.Cascade cascade in light.Cascades)
-                {
-                    if (cascade.Camera is { } shadow && shadow.LastFrame == _frame)
-                        yield return shadow;
-                }
-            }
-        }
+        views.AddRange(_shadowCamerasDrawn);
+        foreach (CameraFrame camera in _cameras.Values)
+            AddCascadeCameras(camera, views);
+        foreach (CameraFrame camera in _captures)
+            AddCascadeCameras(camera, views);
     }
 
-    // The hosts' views and the worlds' captures
-    private IEnumerable<CameraFrame> AllViews()
+    private void AddCascadeCameras(CameraFrame camera, List<CameraFrame> views)
     {
-        foreach (CameraFrame camera in _cameras.Values)
-            yield return camera;
-        foreach (WorldFrame world in _frameWorlds)
+        foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
         {
-            foreach (CameraFrame camera in world.Captures())
-                yield return camera;
+            foreach (ViewShadows.Cascade cascade in light.Cascades)
+            {
+                if (cascade.Camera is { } shadow && shadow.LastFrame == _frame)
+                    views.Add(shadow);
+            }
         }
     }
 }

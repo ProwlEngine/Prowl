@@ -48,7 +48,6 @@ internal sealed partial class FramePipeline : IDisposable
     private readonly IShaderCompiler? _compiler;
     private readonly UploadPass _upload;
     private readonly ProbePass _probes;
-    private readonly VoxelPass _voxels;
     private readonly DeformPass _deform;
     private readonly GpuCullPass _gpuCull;
 
@@ -65,7 +64,6 @@ internal sealed partial class FramePipeline : IDisposable
     internal DeformPass Deform => _deform;
     internal ProbePass Probes => _probes;
 
-    internal void AddVoxels(WorldFrame world) => _voxels.Add(this, _graph, world, _frame);
 
     /// <summary>The frame features that ran in the last frame, for tests.</summary>
     internal IEnumerable<FrameFeature> ActiveFrameFeatures => _frameFeatures.Select(entry => entry.Feature);
@@ -79,6 +77,7 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>The renderer's own view features, which every view runs unless a feature of their group replaces one.</summary>
     internal RenderFeature[] BuiltIns { get; }
     private readonly List<CameraFrame> _captures = [];
+    private readonly List<CameraFrame> _active = [];
     private readonly List<IDisposable> _retired = [];
     private readonly ProviderCountsPass _counts;
     private readonly FrameExports _exports = new();
@@ -121,8 +120,6 @@ internal sealed partial class FramePipeline : IDisposable
         _counts = new ProviderCountsPass(this);
         _upload = new UploadPass(uploader, store);
         _probes = new ProbePass(InternalShaders.Compute(device, compiler, "Internal/Probes.glsl", policy));
-        _voxels = new VoxelPass(InternalShaders.Compute(device, compiler, "Internal/VoxelClear.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/VoxelPyramid.glsl", policy),
-            InternalShaders.Compute(device, compiler, "Internal/VoxelCacheUpdate.glsl", policy, lit: true));
         _deform = new DeformPass(InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
         _gpuCull = new GpuCullPass(InternalShaders.Compute(device, compiler, "Internal/Cull.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/CullLate.glsl", policy), geometry);
         SpatialBins = new SpatialBinPass(InternalShaders.Compute(device, compiler, "Internal/SpatialBins.glsl", policy, lit: true));
@@ -207,7 +204,7 @@ internal sealed partial class FramePipeline : IDisposable
                     builder.Read(graph.Import(page.Texture), TextureState.Sampled, TextureState.Sampled);
             }
         }
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
             {
@@ -328,7 +325,8 @@ internal sealed partial class FramePipeline : IDisposable
         }
 
         PrepareShadows();
-        PrepareVoxels();
+        PrepareSceneSdf();
+        RefreshActive();
 
         // Providers' objects, written while the views were prepared, the deforming copies' poses, and the shadows' faces,
         // after the frame's earlier writes, as they can rewrite a record those wrote
@@ -373,6 +371,8 @@ internal sealed partial class FramePipeline : IDisposable
         _retired.Clear();
         DisposeReleased();
         ReleaseIdleCaptures();
+        _active.Clear();
+        _captures.Clear();
         return task;
     }
 
@@ -448,14 +448,13 @@ internal sealed partial class FramePipeline : IDisposable
         Buffers.Worlds.Clear();
         Buffers.Worlds.AddRange(_frameWorlds);
         Buffers.Cameras.Clear();
-        foreach (CameraFrame camera in Active())
-            Buffers.Cameras.Add(camera);
+        Buffers.Cameras.AddRange(_active);
         _upload.Add(_graph, Buffers);
         AddExposure();
         AddFrameFeatures(FrameSlot.Deform, FrameSlot.BeforeViews);
         _counts.Add(_graph);
         _gpuCull.Cameras.Clear();
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.GpuCulls && camera.LastFrame == _frame)
                 _gpuCull.Cameras.Add(camera);
@@ -489,7 +488,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void AddExposure()
     {
         List<(CameraFrame Camera, ExposurePush Push, bool Measured)> exposed = [];
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             bool fromState = camera.WasAutoExposed && camera.HadPrevious;
             if (camera.LastFrame != _frame || !camera.AutoExposed && !fromState)
@@ -697,7 +696,8 @@ internal sealed partial class FramePipeline : IDisposable
             }
         }
 
-        _frameFeatures.Sort(static (a, b) => a.Feature.Slot != b.Feature.Slot ? a.Feature.Slot.CompareTo(b.Feature.Slot)
+        // Enum.CompareTo boxes its argument
+        _frameFeatures.Sort(static (a, b) => a.Feature.Slot != b.Feature.Slot ? ((int)a.Feature.Slot).CompareTo((int)b.Feature.Slot)
             : a.Feature.OrderSnapshot != b.Feature.OrderSnapshot ? a.Feature.OrderSnapshot.CompareTo(b.Feature.OrderSnapshot) : a.Feature.Id.CompareTo(b.Feature.Id));
 
         int user = 0;
@@ -747,7 +747,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void PlanCounts()
     {
         _counts.Copies.Clear();
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.LastFrame != _frame)
                 continue;
@@ -889,7 +889,9 @@ internal sealed partial class FramePipeline : IDisposable
         if (world.SkyProgram is ushort program)
             DrawPrograms.Release(program);
         world.SkyProgram = null;
-        foreach (CameraFrame camera in world.Captures())
+        List<CameraFrame> captures = [];
+        world.AddCaptures(captures);
+        foreach (CameraFrame camera in captures)
             Untrack(camera);
     }
 
@@ -917,13 +919,13 @@ internal sealed partial class FramePipeline : IDisposable
             if (world.SkyProgram is ushort sky)
                 Programs.Get(sky, false, world.World.Globals.KeywordSet);
         }
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
         {
             if (camera.LastFrame != _frame)
                 continue;
             CompilePriority priority = camera.Desc.Kind switch
             {
-                ViewKind.Shadow or ViewKind.Voxelization => CompilePriority.Shadow,
+                ViewKind.Shadow => CompilePriority.Shadow,
                 ViewKind.ReflectionProbe or ViewKind.SkyCapture => CompilePriority.Capture,
                 _ => CompilePriority.Visible,
             };
@@ -994,7 +996,7 @@ internal sealed partial class FramePipeline : IDisposable
         bool shadow = camera.IsShadowView;
         CullFrustum frustum = shadow ? camera.ShadowCull : new(view.Layers, layers, view.TransparencySort);
         bool drawsPrepass = camera.Selected.Exists(static feature => feature is DrawPassFeature { Type: var type } && type == PassType.Prepass);
-        LodView lod = shadow || view.Kind == ViewKind.Voxelization ? camera.OwnLod : LodView.Of(view, world.World.LodSnapshot, camera.LodState, time.Time, drawsPrepass);
+        LodView lod = shadow ? camera.OwnLod : LodView.Of(view, world.World.LodSnapshot, camera.LodState, time.Time, drawsPrepass);
         Array.Fill(camera.Roots, SpatialRoots.None);
         camera.Occludes = false;
         camera.CullFrozen = false;
@@ -1054,14 +1056,11 @@ internal sealed partial class FramePipeline : IDisposable
                 camera.Roots[set.Slot] = set.BuildView(frustum, camera.SpatialFor(set.Slot), _uploader);
 
             // Fragments find the lights, decals and probes they shade by screen tile and depth, nearest first
-            if (view.Kind != ViewKind.Voxelization)
+            Float3 forward = BinForward(view.Layers[0]);
+            foreach (SpatialIndex set in world.World.SpatialSets)
             {
-                Float3 forward = BinForward(view.Layers[0]);
-                foreach (SpatialIndex set in world.World.SpatialSets)
-                {
-                    if (set.Slot < SpatialBinPass.Sets)
-                        camera.BinCounts[set.Slot] = set.BuildBins(frustum, forward, camera.SpatialFor(set.Slot), _uploader, camera.BinSphereList);
-                }
+                if (set.Slot < SpatialBinPass.Sets)
+                    camera.BinCounts[set.Slot] = set.BuildBins(frustum, forward, camera.SpatialFor(set.Slot), _uploader, camera.BinSphereList);
             }
         }
         camera.PlanBins(_uploader, width, height);
@@ -1143,18 +1142,20 @@ internal sealed partial class FramePipeline : IDisposable
         return result;
     }
 
-    // The hosts' views drawn this frame and every capture view, drawn this frame or not
-    private IEnumerable<CameraFrame> Active()
+    // Refreshes the frame's active views and captures once after shadows and voxels are ready
+    private void RefreshActive()
     {
+        _captures.Clear();
+        foreach (WorldFrame world in _frameWorlds)
+            world.AddCaptures(_captures);
+        _active.Clear();
         foreach (CameraFrame camera in _cameras.Values)
         {
             if (camera.LastFrame == _frame)
-                yield return camera;
+                _active.Add(camera);
         }
-        foreach (CameraFrame camera in _captures)
-            yield return camera;
-        foreach (CameraFrame camera in ShadowCameras())
-            yield return camera;
+        _active.AddRange(_captures);
+        AddShadowCameras(_active);
     }
 
     private static float Determinant3(in Float4x4 m)
@@ -1205,7 +1206,7 @@ internal sealed partial class FramePipeline : IDisposable
         _shadowSampler?.Dispose();
         _tileClear?.Dispose();
         _probes.Dispose();
-        _voxels.Dispose();
+        _sceneSdfBuild?.Dispose();
         _deform.Dispose();
         _gpuCull.Dispose();
         SpatialBins.Dispose();

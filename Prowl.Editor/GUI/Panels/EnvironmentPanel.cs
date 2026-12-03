@@ -153,7 +153,7 @@ public class EnvironmentPanel : DockPanel
         SceneEnvironment.SkyCaptureSettings capture = env.SkyCapture;
         void Capture() { RecordEnvironment("Sky Capture"); env.SkyCapture = capture; }
         EditorGUI.SettingsRow(paper, $"{id}_cap_mode", Loc.Get("env.mode"), () =>
-            Origami.EnumDropdown(paper, $"{id}_cap_mode_v", capture.Mode, v => { capture.Mode = v; Capture(); }).Show());
+            EditorGUI.EnumDropdown(paper, $"{id}_cap_mode_v", capture.Mode, v => { capture.Mode = v; Capture(); }).Show());
         EditorGUI.SettingsRow(paper, $"{id}_cap_res", Loc.Get("env.capture_resolution"), () =>
             Origami.IntSlider(paper, $"{id}_cap_res_v", capture.Resolution, v => { capture.Resolution = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Clamp(v, 16, 2048)); Capture(); }, 16, 2048).Show());
         if (capture.Mode == SkyCaptureMode.OnChange)
@@ -169,7 +169,7 @@ public class EnvironmentPanel : DockPanel
         void Apply() { RecordEnvironment("Fog"); scene.Environment.Fog = fog; }
 
         EditorGUI.SettingsRow(paper, $"{id}_mode", Loc.Get("env.mode"), () =>
-            Origami.EnumDropdown(paper, $"{id}_mode_v", fog.Mode, v => { fog.Mode = v; Apply(); }).Show());
+            EditorGUI.EnumDropdown(paper, $"{id}_mode_v", fog.Mode, v => { fog.Mode = v; Apply(); }).Show());
 
         if (fog.Mode == FogMode.Off) return;
 
@@ -266,7 +266,7 @@ public class EnvironmentPanel : DockPanel
         void Apply() { RecordEnvironment("Ambient"); scene.Environment.Ambient = ambient; }
 
         EditorGUI.SettingsRow(paper, $"{id}_mode", Loc.Get("env.mode"), () =>
-            Origami.EnumDropdown(paper, $"{id}_mode_v", ambient.Mode, v => { ambient.Mode = v; Apply(); }).Show());
+            EditorGUI.EnumDropdown(paper, $"{id}_mode_v", ambient.Mode, v => { ambient.Mode = v; Apply(); }).Show());
 
         if (ambient.Mode == AmbientMode.Sky)
             EditorGUI.SettingsRow(paper, $"{id}_int", Loc.Get("env.intensity"), () =>

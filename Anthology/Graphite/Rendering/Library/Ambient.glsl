@@ -94,7 +94,7 @@ float Graphite_ScreenOcclusion()
 }
 
 // Indirect irradiance the view's screen lighting found at this pixel, pre-exposed like the scene colour it comes from,
-// and how far to trust it over the baked light
+// which adds to the baked light, and how much of the baked light it stands in for
 vec4 Graphite_ScreenIndirect()
 {
     return Graphite_HasScreenLighting() ? texture(sampler2DArray(Graphite_ScreenIrradiance, Graphite_ScreenSampler), graphite_ScreenCoord()) : vec4(0.0);

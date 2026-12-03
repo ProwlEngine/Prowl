@@ -427,7 +427,7 @@ public sealed class Renderer : IDisposable
     /// also holds its values, to save them. <see cref="SdfGenerator.Generate"/> builds the same field without a device.
     /// Any thread, blocks until done.
     /// </summary>
-    public GpuSdf?[] GenerateSdfs(IReadOnlyList<SdfSource> sources, SdfOptions options, bool readBack = false)
+    public GpuSdf?[] GenerateSdfs(IReadOnlyList<SdfSource> sources, IReadOnlyList<SdfOptions> options, bool readBack = false)
         => GetShared(renderer => new SdfCompute(renderer)).Generate(sources, options, readBack);
 
     /// <summary>Puts a signed distance field on the GPU as a 3D texture. Any thread.</summary>
@@ -435,7 +435,13 @@ public sealed class Renderer : IDisposable
     {
         Texture texture = SdfCompute.CreateTexture(Device, volume.Resolution);
         Device.UpdateTexture<short>(texture, volume.Values);
-        return new GpuSdf(texture, volume);
+        Texture? subMeshes = null;
+        if (volume.SubMeshes.Length > 0)
+        {
+            subMeshes = SdfCompute.CreateTexture(Device, volume.Resolution, PixelFormat.R8_UNorm);
+            Device.UpdateTexture<byte>(subMeshes, volume.SubMeshes);
+        }
+        return new GpuSdf(texture, subMeshes, volume);
     }
 
     /// <summary>Creates a material. Any thread, setters are host thread only.</summary>

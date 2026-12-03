@@ -163,8 +163,8 @@ public class InputBinding : InputInteractionSettings
         InputBindingType.Key => Key.HasValue && inputHandler.GetKey(Key.Value),
         InputBindingType.AnyKey => inputHandler.IsAnyKeyDown,
         InputBindingType.MouseButton => MouseButton.HasValue && inputHandler.GetMouseButton((int)MouseButton.Value),
-        InputBindingType.GamepadButton => GamepadButton.HasValue && AnyGamepad(inputHandler, pad => inputHandler.GetGamepadButton(pad, GamepadButton.Value)),
-        InputBindingType.AnyGamepadButton => AnyGamepad(inputHandler, pad => AnyButtonHeld(inputHandler, pad)),
+        InputBindingType.GamepadButton => GamepadButton.HasValue && GamepadHeld(inputHandler, GamepadButton.Value),
+        InputBindingType.AnyGamepadButton => GamepadHeld(inputHandler, null),
         InputBindingType.GamepadTrigger => ReadGamepadTrigger(inputHandler) >= PressPoint,
         InputBindingType.XRButton => XRButton.HasValue && XRInput.GetButton(XRHand ?? Runtime.XRHand.Right, XRButton.Value),
         InputBindingType.XRAxis => ReadXRAxis() >= PressPoint,
@@ -218,23 +218,26 @@ public class InputBinding : InputInteractionSettings
         return best;
     }
 
-    private bool AnyGamepad(IInputHandler inputHandler, Func<int, bool> test)
+    /// <summary>Whether the button, or any button when it is null, is down on the required gamepad, or on any connected one.</summary>
+    private bool GamepadHeld(IInputHandler inputHandler, GamepadButton? button)
     {
         if (RequiredDeviceIndex.HasValue)
-            return test(RequiredDeviceIndex.Value);
+            return PadHeld(inputHandler, RequiredDeviceIndex.Value, button);
 
         for (int pad = 0; pad < inputHandler.GetGamepadSlotCount(); pad++)
-            if (inputHandler.IsGamepadConnected(pad) && test(pad))
+            if (inputHandler.IsGamepadConnected(pad) && PadHeld(inputHandler, pad, button))
                 return true;
         return false;
     }
 
     private static readonly GamepadButton[] s_gamepadButtons = [.. Enum.GetValues<GamepadButton>().Where(b => b != Runtime.GamepadButton.Unknown)];
 
-    private static bool AnyButtonHeld(IInputHandler inputHandler, int pad)
+    private static bool PadHeld(IInputHandler inputHandler, int pad, GamepadButton? button)
     {
-        foreach (GamepadButton button in s_gamepadButtons)
-            if (inputHandler.GetGamepadButton(pad, button))
+        if (button.HasValue)
+            return inputHandler.GetGamepadButton(pad, button.Value);
+        foreach (GamepadButton any in s_gamepadButtons)
+            if (inputHandler.GetGamepadButton(pad, any))
                 return true;
         return false;
     }
