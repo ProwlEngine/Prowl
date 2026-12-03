@@ -108,10 +108,10 @@ internal sealed class SdfCompute : IDisposable
     // in one read, and every triangle and seed run of their meshes
     private sealed record Batch(List<Job> Jobs, GridData[] Grids, int[] Groups, TriangleData[] Triangles, SeedRun[] Seeds, int Voxels, int TopStep);
 
-    public GpuSdf?[] Generate(IReadOnlyList<SdfSource> sources, SdfOptions options, bool readBack)
+    public GpuSdf?[] Generate(IReadOnlyList<SdfSource> sources, IReadOnlyList<SdfOptions> options, bool readBack)
     {
         var jobs = new Job?[sources.Count];
-        Parallel.For(0, sources.Count, i => jobs[i] = Prepare(sources[i], i, options));
+        Parallel.For(0, sources.Count, i => jobs[i] = Prepare(sources[i], i, options[i]));
 
         var batches = new List<List<Job>>();
         long voxels = 0;
@@ -156,7 +156,7 @@ internal sealed class SdfCompute : IDisposable
         return new Job
         {
             Index = index, Bounds = bounds, Cell = cell, Resolution = resolution,
-            MaxDistance = Float3.Length(bounds.Max - bounds.Min), HasSubMeshes = source.HasSubMeshes, Triangles = [.. triangles],
+            MaxDistance = SdfGenerator.MaxDistanceOf(bounds), HasSubMeshes = source.HasSubMeshes, Triangles = [.. triangles],
         };
     }
 

@@ -86,7 +86,7 @@ public sealed class SdfVolume
     /// <summary>Edge length of every voxel in mesh units.</summary>
     public float VoxelSize;
 
-    /// <summary>The distance a stored value of one stands for, the diagonal of <see cref="Bounds"/>.</summary>
+    /// <summary>The distance a stored value of one stands for, the longest side of <see cref="Bounds"/>. Farther distances clamp to it.</summary>
     public float MaxDistance;
 
     public short[] Values = [];

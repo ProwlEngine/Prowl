@@ -47,8 +47,7 @@ public static class SdfGenerator
         byte[] subMeshes = source.HasSubMeshes ? new byte[resolution.X * resolution.Y * resolution.Z] : [];
         float[] distances = ComputeDistances(surface, bounds.Min, cell, resolution, subMeshes);
 
-        // Stored as signed normalized shorts over the longest distance the volume can hold
-        float maxDistance = Float3.Length(bounds.Max - bounds.Min);
+        float maxDistance = MaxDistanceOf(bounds);
         float scale = short.MaxValue / maxDistance;
         short[] packed = new short[distances.Length];
         Parallel.For(0, distances.Length, i => packed[i] = (short)MathF.Round(Math.Clamp(distances[i] * scale, -short.MaxValue, short.MaxValue)));
@@ -87,6 +86,13 @@ public static class SdfGenerator
         Float3 min = (meshBounds.Min + meshBounds.Max) * 0.5f - extent * 0.5f;
         bounds = new AABB(min, min + extent);
         return true;
+    }
+
+    /// <summary>The distance a stored value of one stands for: the volume's longest side, farther distances clamping to it.</summary>
+    public static float MaxDistanceOf(AABB bounds)
+    {
+        Float3 size = bounds.Max - bounds.Min;
+        return MathF.Max(size.X, MathF.Max(size.Y, size.Z));
     }
 
     private static int Cells(float length, float cell) => Math.Max(1, (int)MathF.Ceiling(length / cell - 1e-4f)) + 2 * SdfOptions.PaddingVoxels;
