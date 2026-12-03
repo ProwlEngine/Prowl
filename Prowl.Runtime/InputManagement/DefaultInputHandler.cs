@@ -15,7 +15,7 @@ using Silk.NET.Input;
 
 namespace Prowl.Runtime;
 
-public sealed class DefaultInputHandler : IInputHandler, IDisposable
+internal sealed class DefaultInputHandler : IInputHandler, IDisposable
 {
     public IInputContext Context { get; internal set; }
 

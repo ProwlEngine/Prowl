@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.InteropServices;
 
-using Prowl.Echo;
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
@@ -27,9 +25,6 @@ using Prowl.Runtime;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
-
-using Silk.NET.Core.Contexts;
-using Silk.NET.Maths;
 
 namespace Prowl.Editor.Core;
 
@@ -87,9 +82,9 @@ public partial class EditorApplication : Game
     public override void InitializeWindow(string title, int width, int height)
     {
         EditorSettings instance = EditorSettings.Instance;
-        Window.InitWindow(title, width, height, instance.WindowMaximized ? Silk.NET.Windowing.WindowState.Maximized : Silk.NET.Windowing.WindowState.Normal);
+        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
 
-        Window.Position = new Silk.NET.Maths.Vector2D<int>(
+        Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
     }
@@ -112,8 +107,8 @@ public partial class EditorApplication : Game
         Instance = this;
 
         EditorSettings instance = EditorSettings.Instance;
-        Window.InternalWindow.WindowState = instance.WindowMaximized ? Silk.NET.Windowing.WindowState.Maximized : Silk.NET.Windowing.WindowState.Normal;
-        Window.Position = new Silk.NET.Maths.Vector2D<int>(
+        Window.State = instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+        Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
 
@@ -178,7 +173,7 @@ public partial class EditorApplication : Game
                     ScriptAssemblyManager.RequestRecompile(true);
 
                     projectAlreadyInitialized = true;
-                    Window.InternalWindow.Title = $"Prowl Editor - {project.Name}";
+                    Window.Title = $"Prowl Editor - {project.Name}";
                 }
             }
             catch (Exception ex)
@@ -351,7 +346,7 @@ public partial class EditorApplication : Game
         };
 
         // Attach to the window events to save the position and state of the window
-        Window.InternalWindow.Move += (position) =>
+        Window.Move += (position) =>
         {
             EditorSettings.Instance.WindowX = position.X;
             EditorSettings.Instance.WindowY = position.Y;
@@ -359,24 +354,18 @@ public partial class EditorApplication : Game
             EditorSettings.Instance.Save();
         };
 
-        Window.InternalWindow.Resize += (size) =>
+        Window.Resize += (size) =>
         {
             EditorSettings.Instance.WindowWidth = size.X;
             EditorSettings.Instance.WindowHeight = size.Y;
             EditorSettings.Instance.Save();
         };
 
-        Window.InternalWindow.StateChanged += (state) =>
+        Window.StateChanged += (state) =>
         {
-            EditorSettings.Instance.WindowMaximized = state == Silk.NET.Windowing.WindowState.Maximized;
+            EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
 
             EditorSettings.Instance.Save();
-        };
-
-        Window.InternalWindow.Closing += () =>
-        {
-            SceneToolManager.StoreSettings();
-            SaveEditorWindowState();
         };
 
         Window.FileDrop += ExternalAssetDrop.Enqueue;
@@ -508,7 +497,7 @@ public partial class EditorApplication : Game
     /// <summary> Sets the Paper resolution and framebuffer scale, accounting for content scale and user scale. </summary>
     protected override void PreparePaperFrame()
     {
-        Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
+        Int2 fbSize = Window.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float us = Math.Max(0.01f, EditorTheme.UserScale);
         PaperInstance.SetResolution(fbSize.X / (cs * us), fbSize.Y / (cs * us));
@@ -519,8 +508,8 @@ public partial class EditorApplication : Game
     protected override Float2 GetPaperMousePosition()
     {
         Int2 p = Input.MousePosition;
-        Vector2D<int> fb = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> win = Window.InternalWindow.Size;
+        Int2 fb = Window.FramebufferSize;
+        Int2 win = Window.Size;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float csFbWin = win.X > 0 ? (float)fb.X / win.X : 1f;
         float us = Math.Max(0.01f, EditorTheme.UserScale);
@@ -627,7 +616,7 @@ public partial class EditorApplication : Game
             if (Project.Current != null)
             {
                 using FrameStatScope projectStats = FrameStats.Editor.Scope();
-                Window.InternalWindow.Title = $"Prowl Editor - {Project.Current.Name}";
+                Window.Title = $"Prowl Editor - {Project.Current.Name}";
 
                 // Project settings load first, since some decide how assets import
                 EditorRegistries.Initialize();
@@ -1764,7 +1753,7 @@ public partial class EditorApplication : Game
         EditorSettings.Instance.WindowWidth = Window.Size.X;
         EditorSettings.Instance.WindowHeight = Window.Size.Y;
 
-        EditorSettings.Instance.WindowMaximized = Window.InternalWindow.WindowState == Silk.NET.Windowing.WindowState.Maximized;
+        EditorSettings.Instance.WindowMaximized = Window.State == WindowState.Maximized;
 
         EditorSettings.Instance.Save();
     }
@@ -2268,8 +2257,15 @@ public partial class EditorApplication : Game
 
     private static volatile bool s_closing;
 
+    /// <summary>
+    /// Saves the scene tool settings and window state, then stops the main thread taking work and shuts down the
+    /// CLI server. Runs first in the engine's shutdown, so the settings are saved before anything is torn down.
+    /// </summary>
     public override void Closing()
     {
+        SceneToolManager.StoreSettings();
+        if (Window.IsCreated) SaveEditorWindowState();
+
         s_closing = true;
         CliServer.Shutdown();
         base.Closing();

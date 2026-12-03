@@ -6,31 +6,73 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 using Prowl.Runtime.Diagnostics;
+using Prowl.Vector;
 
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 
+using SilkWindowBorder = Silk.NET.Windowing.WindowBorder;
+using SilkWindowState = Silk.NET.Windowing.WindowState;
+
 namespace Prowl.Runtime;
 
-/// <summary>How the game window occupies the screen, see <see cref="Window.Mode"/>.</summary>
-public enum WindowMode { Windowed, Fullscreen, Borderless }
-
+/// <summary>
+/// The application's main window. It owns the main loop, raising <see cref="Update"/> and <see cref="Render"/>
+/// once per frame until the window closes.
+/// </summary>
 public static class Window
 {
-    public static IWindow InternalWindow { get; internal set; }
-    public static IInputContext InternalInput { get; internal set; }
+    private static IWindow InternalWindow { get; set; }
+    private static IInputContext InternalInput { get; set; }
+
+    /// <summary>
+    /// Gets whether <see cref="InitWindow"/> has created the window. This is <c>false</c> when running headless,
+    /// and stays <c>true</c> after the window closes.
+    /// </summary>
+    public static bool IsCreated => InternalWindow != null;
 
     /// <summary>Desktop app identifier (Wayland app_id, X11 class). Set before the window is created.</summary>
     public static string? AppId { get; set; }
 
+    /// <summary>Gets or sets the text shown in the window's title bar.</summary>
+    public static string Title
+    {
+        get => InternalWindow.Title;
+        set => InternalWindow.Title = value;
+    }
+
+    /// <summary>
+    /// Raised once by <see cref="Start"/>, after the graphics device and input have been initialized and before the
+    /// window is first shown.
+    /// </summary>
     public static event Action? Load;
+
+    /// <summary>Raised once per frame, after window and input events have been processed. The argument is the frame's delta time in seconds.</summary>
     public static event Action<float>? Update;
+
+    /// <summary>Raised once per frame after <see cref="Update"/>, to draw the frame. The argument is the frame's delta time in seconds.</summary>
     public static event Action<float>? Render;
+
+    /// <summary>Raised once per frame after <see cref="Render"/>, before the frame is submitted. The argument is the frame's delta time in seconds.</summary>
     public static event Action<float>? PostRender;
+
+    /// <summary>Raised when the window gains or loses input focus. The argument is <c>true</c> if the window now has focus.</summary>
     public static event Action<bool>? FocusChanged;
-    public static event Action<Vector2D<int>>? Resize;
-    public static event Action<Vector2D<int>>? FramebufferResize;
+
+    /// <summary>Raised when the window's client area is resized. The argument is the new <see cref="Size"/>, in screen coordinates.</summary>
+    public static event Action<Int2>? Resize;
+
+    /// <summary>
+    /// Raised when the window's framebuffer is resized, after the graphics device has been resized to match. The
+    /// argument is the new <see cref="FramebufferSize"/>, in pixels.
+    /// </summary>
+    public static event Action<Int2>? FramebufferResize;
+
+    /// <summary>
+    /// Raised once when the window closes, after the main loop has exited and before the graphics device is disposed.
+    /// It is not raised when <see cref="CloseRequested"/> keeps the window open.
+    /// </summary>
     public static event Action? Closing;
 
     /// <summary>Asked when the window is about to close. Returning false keeps it open.</summary>
@@ -38,8 +80,13 @@ public static class Window
 
     private static bool s_closeConfirmed;
 
-    public static event Action<Vector2D<int>>? Move;
+    /// <summary>Raised when the window is moved. The argument is the new <see cref="Position"/>, in screen coordinates.</summary>
+    public static event Action<Int2>? Move;
+
+    /// <summary>Raised when the window is minimized, maximized, restored or made fullscreen. The argument is the new <see cref="State"/>.</summary>
     public static event Action<WindowState>? StateChanged;
+
+    /// <summary>Raised when files are dragged from the desktop and dropped onto the window. The argument holds their paths.</summary>
     public static event Action<string[]>? FileDrop;
 
     private static nint s_contentScaleProc;
@@ -60,11 +107,11 @@ public static class Window
     /// platforms (Retina: 3024 fb / 1512 points = 2; 1× monitor: 1).
     /// </para>
     /// </summary>
-    public static unsafe float ContentScale
+    public static float ContentScale
     {
         get
         {
-            if (InternalWindow == null) return 1f;
+            if (!IsCreated) return 1f;
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
@@ -79,6 +126,7 @@ public static class Window
         }
     }
 
+    /// <summary>Reads the window's content scale through <c>glfwGetWindowContentScale</c>, which Silk doesn't expose.</summary>
     private static unsafe bool TryGetContentScaleViaProc(nint glfwWindow, out float scale)
     {
         scale = 1f;
@@ -102,17 +150,32 @@ public static class Window
         return true;
     }
 
-    public static Vector2D<int> Position
+    /// <summary>Gets or sets the position of the window's client area on the desktop, in screen coordinates.</summary>
+    public static Int2 Position
     {
-        get => InternalWindow.Position;
-        set => InternalWindow.Position = value;
+        get => ToInt2(InternalWindow.Position);
+        set => InternalWindow.Position = ToVector2D(value);
     }
 
-    public static Vector2D<int> Size
+    /// <summary>Gets or sets the size of the window's client area, in screen coordinates.</summary>
+    public static Int2 Size
     {
-        get => InternalWindow.Size;
-        set => InternalWindow.Size = value;
+        get => ToInt2(InternalWindow.Size);
+        set => InternalWindow.Size = ToVector2D(value);
     }
+
+    /// <summary>Gets the size of the window's framebuffer, in pixels. This differs from <see cref="Size"/> on high-DPI displays.</summary>
+    public static Int2 FramebufferSize => ToInt2(InternalWindow.FramebufferSize);
+
+    /// <summary>Gets or sets whether the window is normal, minimized, maximized or fullscreen.</summary>
+    public static WindowState State
+    {
+        get => (WindowState)InternalWindow.WindowState;
+        set => InternalWindow.WindowState = (SilkWindowState)value;
+    }
+
+    private static Int2 ToInt2(Vector2D<int> v) => new(v.X, v.Y);
+    private static Vector2D<int> ToVector2D(Int2 v) => new(v.X, v.Y);
 
     private static WindowMode s_mode = WindowMode.Windowed;
     private static Vector2D<int> s_windowedPosition;
@@ -128,7 +191,7 @@ public static class Window
         get => s_mode;
         set
         {
-            if (InternalWindow == null || s_mode == value) return;
+            if (!IsCreated || s_mode == value) return;
             if (Application.IsEditor && Application.IsPlaying)
             {
                 Debug.LogWarningOnce("Window.Mode.Editor", "Window.Mode is ignored in editor play mode, the window belongs to the editor.");
@@ -145,13 +208,13 @@ public static class Window
             switch (value)
             {
                 case WindowMode.Fullscreen:
-                    InternalWindow.WindowBorder = WindowBorder.Resizable;
-                    InternalWindow.WindowState = WindowState.Fullscreen;
+                    InternalWindow.WindowBorder = SilkWindowBorder.Resizable;
+                    InternalWindow.WindowState = SilkWindowState.Fullscreen;
                     break;
 
                 case WindowMode.Borderless:
-                    InternalWindow.WindowState = WindowState.Normal;
-                    InternalWindow.WindowBorder = WindowBorder.Hidden;
+                    InternalWindow.WindowState = SilkWindowState.Normal;
+                    InternalWindow.WindowBorder = SilkWindowBorder.Hidden;
                     if (InternalWindow.Monitor is { } monitor)
                     {
                         // Silk's GLFW monitor bounds are the work area, taskbar excluded, so the corner and size come from the monitor itself
@@ -161,8 +224,8 @@ public static class Window
                     break;
 
                 default:
-                    InternalWindow.WindowState = WindowState.Normal;
-                    InternalWindow.WindowBorder = WindowBorder.Resizable;
+                    InternalWindow.WindowState = SilkWindowState.Normal;
+                    InternalWindow.WindowBorder = SilkWindowBorder.Resizable;
                     InternalWindow.Size = s_windowedSize;
                     InternalWindow.Position = s_windowedPosition;
                     break;
@@ -170,6 +233,7 @@ public static class Window
         }
     }
 
+    /// <summary>Gets the top-left corner of a monitor on the desktop, including any taskbar.</summary>
     // Silk's IMonitor hides its GLFW handle, but its Index is the monitor's slot in GLFW's monitor list
     private static unsafe Vector2D<int> GetMonitorOrigin(IMonitor monitor)
     {
@@ -181,6 +245,10 @@ public static class Window
         return new Vector2D<int>(x, y);
     }
 
+    /// <summary>
+    /// Gets or sets whether the window is shown. Unless it opens fullscreen, the window starts hidden and
+    /// <see cref="Start"/> shows it once it has loaded; setting this first leaves the choice to you.
+    /// </summary>
     public static bool IsVisible
     {
         get => InternalWindow.IsVisible;
@@ -191,19 +259,25 @@ public static class Window
         }
     }
 
-    public static nint Handle => InternalWindow.Handle;
-
     private static bool s_showOnStart;
     private static DefaultInputHandler WindowInputHandler;
 
+    /// <summary>Gets whether the window currently has input focus.</summary>
     public static bool IsFocused { get; private set; } = true;
 
+    /// <summary>
+    /// Creates the window, without showing it or starting the main loop. Call <see cref="Start"/> afterwards to run it.
+    /// </summary>
+    /// <param name="title">The text shown in the window's title bar.</param>
+    /// <param name="width">The width of the window's client area, in screen coordinates.</param>
+    /// <param name="height">The height of the window's client area, in screen coordinates.</param>
+    /// <param name="startState">The state the window opens in. Fullscreen also sets <see cref="Mode"/> to <see cref="WindowMode.Fullscreen"/>.</param>
     public static void InitWindow(string title, int width, int height, WindowState startState = WindowState.Normal)
     {
         WindowOptions options = WindowOptions.Default;
         options.Title = title;
         options.Size = new Vector2D<int>(width, height);
-        options.WindowState = startState;
+        options.WindowState = (SilkWindowState)startState;
         // Start hidden during initialization so the OS never shows an unpainted window while graphics and assets load.
         // Exclusive fullscreen claims the monitor at creation in GLFW, so only windowed states start hidden.
         s_showOnStart = startState != WindowState.Fullscreen;
@@ -231,6 +305,7 @@ public static class Window
 
     private delegate void GlfwInitVulkanLoader(nint vkGetInstanceProcAddr);
 
+    /// <summary>On macOS, points GLFW at the bundled MoltenVK Vulkan loader.</summary>
     // GLFW on macOS only looks for the Vulkan SDK's loader, so it is handed MoltenVK's entry point before it starts.
     private static void InitializeVulkanLoader()
     {
@@ -245,13 +320,14 @@ public static class Window
             Marshal.GetDelegateForFunctionPointer<GlfwInitVulkanLoader>(initVulkanLoader)(getInstanceProcAddr);
     }
 
+    /// <summary>Forwards the Silk window's events to this class's events.</summary>
     private static void HookEvents()
     {
         InternalWindow.Load += OnLoad;
         InternalWindow.Resize += OnResize;
         InternalWindow.FramebufferResize += OnFramebufferResize;
-        InternalWindow.Move += (position) => Move?.Invoke(position);
-        InternalWindow.StateChanged += (state) => StateChanged?.Invoke(state);
+        InternalWindow.Move += (position) => Move?.Invoke(ToInt2(position));
+        InternalWindow.StateChanged += (state) => StateChanged?.Invoke((WindowState)state);
         InternalWindow.FileDrop += (files) => FileDrop?.Invoke(files);
         InternalWindow.FocusChanged += (focused) =>
         {
@@ -260,6 +336,10 @@ public static class Window
         };
     }
 
+    /// <summary>
+    /// Initializes the window, raises <see cref="Load"/>, shows the window and runs the main loop. Blocks until the
+    /// window closes, then raises <see cref="Closing"/> and destroys the window. Call <see cref="InitWindow"/> first.
+    /// </summary>
     public static void Start()
     {
         InternalWindow.Initialize();
@@ -280,6 +360,7 @@ public static class Window
         }
     }
 
+    /// <summary>Processes events and raises the per-frame events until the window closes.</summary>
     private static void MainLoop()
     {
         long lastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -308,13 +389,15 @@ public static class Window
         }
     }
 
-    /// <summary>Closes the window. A forced stop skips <see cref="CloseRequested"/>.</summary>
+    /// <summary>Asks the window to close. The main loop exits at the start of the next frame.</summary>
+    /// <param name="force"><c>true</c> to close without asking <see cref="CloseRequested"/>; otherwise <c>false</c>.</param>
     public static void Stop(bool force = false)
     {
         s_closeConfirmed |= force;
         InternalWindow.Close();
     }
 
+    /// <summary>Decides whether the main loop should exit, asking <see cref="CloseRequested"/> if a close is pending.</summary>
     private static bool ShouldExit()
     {
         if (!InternalWindow.IsClosing) return false;
@@ -332,7 +415,8 @@ public static class Window
         return close;
     }
 
-    public static void OnLoad()
+    /// <summary>Sets up the graphics device, input and window icon once the window exists.</summary>
+    private static void OnLoad()
     {
         if (OperatingSystem.IsWindows() && InternalWindow.Native?.Win32 is { Hwnd: not 0 } win32)
             Win32WindowIcon.ApplyDarkChrome(win32.Hwnd);
@@ -345,7 +429,7 @@ public static class Window
     }
 
 
-    // Sets the window icon from a raw-RGBA resource embedded in the entry assembly whose name is "prowl-icon.rgba".
+    /// <summary>Sets the window icon from the entry assembly's embedded "prowl-icon.rgba" resource, if it has one.</summary>
     // Format: int32 count, then per image: int32 width, int32 height, width*height*4 straight-alpha RGBA.
     private static void TrySetWindowIcon()
     {
@@ -380,14 +464,17 @@ public static class Window
         catch { /* no icon shipped, or the platform doesn't support it - keep the default */ }
     }
 
-    public static void OnResize(Vector2D<int> size) => Resize?.Invoke(size);
-    public static void OnFramebufferResize(Vector2D<int> size)
+    private static void OnResize(Vector2D<int> size) => Resize?.Invoke(ToInt2(size));
+
+    /// <summary>Resizes the graphics device to the new framebuffer size, then raises <see cref="FramebufferResize"/>.</summary>
+    private static void OnFramebufferResize(Vector2D<int> size)
     {
         Graphics.Resize(size.X, size.Y);
-        FramebufferResize?.Invoke(size);
+        FramebufferResize?.Invoke(ToInt2(size));
     }
 
-    public static void OnClose()
+    /// <summary>Stops asset loading, raises <see cref="Closing"/>, then disposes input and the graphics device.</summary>
+    private static void OnClose()
     {
         // Stop background asset loading first so no load runs during teardown (it would
         // otherwise race scene unload and try to submit GPU work after the render thread exits).

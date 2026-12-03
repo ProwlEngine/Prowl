@@ -10,8 +10,6 @@ using Prowl.Runtime.Resources;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
-using Silk.NET.Maths;
-
 namespace Prowl.Runtime.GUI;
 
 /// <summary>
@@ -385,8 +383,8 @@ public sealed class MousePaperPointer : PaperPointer
             return viewport.ReceivesInput;
         }
 
-        Vector2D<int> framebuffer = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> window = Window.InternalWindow.Size;
+        Int2 framebuffer = Window.FramebufferSize;
+        Int2 window = Window.Size;
         size = new Float2(framebuffer.X, framebuffer.Y);
         Int2 mouse = Input.MousePosition;
         float sx = window.X > 0 ? (float)framebuffer.X / window.X : 1f;
