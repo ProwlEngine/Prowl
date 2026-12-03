@@ -110,10 +110,19 @@ public sealed record MSBuildProjectSpec
 
         if (Packages.Count > 0)
         {
-            sb.AppendLine("  <ItemGroup>");
-            foreach (PackageRef? package in Packages.OrderBy(p => p.Id, StringComparer.Ordinal))
-                sb.AppendLine($"    <PackageReference Include=\"{Escape(package.Id)}\" Version=\"{Escape(package.Version)}\" />");
-            sb.AppendLine("  </ItemGroup>");
+            // The project file sits inside the game project, so a Directory.Packages.props there (or above) turning on
+            // central package management applies to it too. Then a Version here is an error (NU1008) and one left out
+            // is another (NU1010) for a package that file doesn't list: the version these packages need is an override.
+            // Item conditions are read once every property is, so this sees what the imported files set. A repository
+            // that turns overrides off (CentralPackageVersionOverrideEnabled=false) gets NU1013 here instead, which
+            // names the setting: its central file has to list these packages itself.
+            foreach ((string condition, string attribute) in new[] { ("!=", "Version"), ("==", "VersionOverride") })
+            {
+                sb.AppendLine($"  <ItemGroup Condition=\"'$(ManagePackageVersionsCentrally)' {SecurityElement.Escape(condition)} 'true'\">");
+                foreach (PackageRef? package in Packages.OrderBy(p => p.Id, StringComparer.Ordinal))
+                    sb.AppendLine($"    <PackageReference Include=\"{Escape(package.Id)}\" {attribute}=\"{Escape(package.Version)}\" />");
+                sb.AppendLine("  </ItemGroup>");
+            }
         }
 
         if (TrimmerRootAssemblies.Count > 0)

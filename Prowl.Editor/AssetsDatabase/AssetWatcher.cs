@@ -21,26 +21,30 @@ public struct FileEvent
 }
 
 /// <summary>
-/// Watches the Assets/ directory for file changes using FileSystemWatcher.
-/// Debounces and coalesces events for processing on the main thread.
+/// Watches the Assets/ directory, and the project's Packages folder beside it, for file changes using
+/// FileSystemWatcher. Debounces and coalesces events for processing on the main thread.
 /// </summary>
 public sealed class AssetWatcher : IDisposable
 {
-    private FileSystemWatcher? _watcher;
+    private readonly List<FileSystemWatcher> _watchers = [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
     private const double DebounceMs = 300;
 
-    /// <summary> Creates a FileSystemWatcher on the given directory and begins monitoring for file changes. </summary>
-    public void Start(string assetsPath)
+    /// <summary> Creates a FileSystemWatcher on each of the given directories that exists and begins monitoring for file changes. </summary>
+    public void Start(params string[] roots)
     {
-        if (!Directory.Exists(assetsPath)) return;
-
         // Dispose any existing watcher before creating a new one
         Stop();
 
-        _watcher = new FileSystemWatcher(assetsPath)
+        foreach (string root in roots)
+            if (Directory.Exists(root)) _watchers.Add(Watch(root));
+    }
+
+    private FileSystemWatcher Watch(string root)
+    {
+        var watcher = new FileSystemWatcher(root)
         {
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
@@ -49,31 +53,32 @@ public sealed class AssetWatcher : IDisposable
             InternalBufferSize = 64 * 1024, // 64KB buffer to reduce overflow risk
         };
 
-        _watcher.Created += (_, e) => QueueEvent(FileEventType.Created, e.FullPath);
-        _watcher.Changed += (_, e) => QueueEvent(FileEventType.Modified, e.FullPath);
-        _watcher.Deleted += (_, e) => QueueEvent(FileEventType.Deleted, e.FullPath);
-        _watcher.Renamed += (_, e) => QueueEvent(FileEventType.Renamed, e.FullPath, e.OldFullPath);
-        _watcher.Error += (_, e) =>
+        watcher.Created += (_, e) => QueueEvent(FileEventType.Created, e.FullPath);
+        watcher.Changed += (_, e) => QueueEvent(FileEventType.Modified, e.FullPath);
+        watcher.Deleted += (_, e) => QueueEvent(FileEventType.Deleted, e.FullPath);
+        watcher.Renamed += (_, e) => QueueEvent(FileEventType.Renamed, e.FullPath, e.OldFullPath);
+        watcher.Error += (_, e) =>
         {
             Runtime.Debug.LogError($"AssetWatcher buffer overflow some file changes may have been missed. Consider reimporting. Error: {e.GetException().Message}");
         };
 
         // Enable after all handlers attached
-        _watcher.EnableRaisingEvents = true;
+        watcher.EnableRaisingEvents = true;
+        return watcher;
     }
 
-    /// <summary> Stops monitoring and disposes the underlying FileSystemWatcher. </summary>
+    /// <summary> Stops monitoring and disposes the underlying FileSystemWatchers. </summary>
     public void Stop()
     {
-        if (_watcher != null)
+        foreach (FileSystemWatcher watcher in _watchers)
         {
-            _watcher.EnableRaisingEvents = false;
-            _watcher.Dispose();
-            _watcher = null;
+            watcher.EnableRaisingEvents = false;
+            watcher.Dispose();
         }
+        _watchers.Clear();
     }
 
-    private void QueueEvent(FileEventType type, string path, string? oldPath = null)
+    internal void QueueEvent(FileEventType type, string path, string? oldPath = null)
     {
         lock (_lock)
         {
@@ -88,7 +93,8 @@ public sealed class AssetWatcher : IDisposable
     /// <param name="force">Skip the debounce wait and return whatever is queued right now. For callers
     /// that must not run against stale state (starting a build, regaining focus) and would otherwise
     /// race the debounce window.</param>
-    public List<FileEvent> DrainEvents(bool force = false)
+    /// <param name="holdBack">Paths whose events stay queued for a later drain, as while a package change moves folders there.</param>
+    public List<FileEvent> DrainEvents(bool force = false, Func<string, bool>? holdBack = null)
     {
         lock (_lock)
         {
@@ -97,6 +103,26 @@ public sealed class AssetWatcher : IDisposable
             // Wait for debounce period
             if (!force && (DateTime.UtcNow - _lastEventTime).TotalMilliseconds < DebounceMs)
                 return [];
+
+            // Held back as they came, to be coalesced with whatever follows them once they are let through.
+            var held = new List<FileEvent>();
+            if (holdBack != null)
+            {
+                bool Holds(FileEvent e) => holdBack(e.Path) || e.OldPath != null && holdBack(e.OldPath);
+                // A change held for long (another editor's left unfinished) sees the same file saved again and again:
+                // an event just like the last one for its path says nothing more, so it isn't kept twice.
+                var last = new Dictionary<string, FileEvent>(StringComparer.OrdinalIgnoreCase);
+                foreach (FileEvent evt in _pendingEvents.Where(Holds))
+                {
+                    if (last.TryGetValue(evt.Path, out FileEvent before) && before.Type == evt.Type
+                        && string.Equals(before.OldPath, evt.OldPath, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    held.Add(evt);
+                    last[evt.Path] = evt;
+                    if (evt.OldPath != null) last[evt.OldPath] = evt; // a rename changes what its old path's next event means
+                }
+                _pendingEvents.RemoveAll(Holds);
+            }
 
             // Coalesce: for each path, determine the net effect.
             // Renames are special they track OldPath.
@@ -157,6 +183,7 @@ public sealed class AssetWatcher : IDisposable
             }
 
             _pendingEvents.Clear();
+            _pendingEvents.AddRange(held);
             return [.. coalesced.Values];
         }
     }

@@ -50,23 +50,44 @@ public static class ProjectMigration
     /// Backs the project up, runs every pending step, then drops the import caches so everything reimports.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
-    public static void Migrate(Project project)
+    /// <remarks>
+    /// The content files of a package from a repository are left as they are: they are its source's to change, and an
+    /// update would put them back anyway. The packages that had files to change are returned, to be told about. Their
+    /// .meta files are migrated all the same, being this project's (an update keeps them). A package of the project's own
+    /// is migrated whether locked or not.
+    /// A file that can't be written stops the migration once the step has tried every other file, with that step not
+    /// recorded, so opening the project again, once the file can be written, runs the step again.
+    /// </remarks>
+    /// <exception cref="IOException">
+    /// Files couldn't be written, or the package manifest or lock file couldn't be read, so which packages to leave
+    /// alone isn't known; the message says which.
+    /// </exception>
+    public static MigrationResult Migrate(Project project)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
 
         List<(MigrationRelease Release, int Index)> pending = PendingSteps(project);
+        var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
+            // Before anything is written: a migration that can't tell the packages apart would write into a repository's
+            // files, or leave the project's own unmigrated for good.
+            try { context.ReadPackageLocks(); }
+            catch (IOException ex)
+            {
+                throw new IOException($"{ex.Message} The migration needs it to tell which packages to leave as they are. Fix it and open the project again.", ex);
+            }
+
             string backup = Backup(project);
             Debug.Log($"Backed up '{project.Name}' to {backup}");
 
-            var context = new MigrationContext(project);
             foreach ((MigrationRelease release, int index) in pending)
             {
                 MigrationStep step = release.Steps[index];
                 int before = context.ChangedFiles.Count;
                 step.Run(context);
+                if (context.FailedFiles.Count > 0) throw new IOException(FailureMessage(project, step, context.FailedFiles));
                 project.MarkMigrated(release.Version, index + 1);
                 Debug.Log($"Migration {release.Version} '{step.Name}': {context.ChangedFiles.Count - before} files changed.");
             }
@@ -76,8 +97,22 @@ public static class ProjectMigration
             if (File.Exists(project.MetadataDbPath)) File.Delete(project.MetadataDbPath);
         }
 
+        foreach ((string package, HashSet<string> files) in context.HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            Debug.LogWarning($"{package} is installed from a repository, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
+                $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
+
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
+        return new MigrationResult([.. context.HeldPackages.Keys.Order(StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    private static string FailureMessage(Project project, MigrationStep step, List<(string Path, string Error)> failed)
+    {
+        const int shown = 5;
+        IEnumerable<string> lines = failed.Take(shown).Select(f => $"{Path.GetRelativePath(project.RootPath, f.Path)}: {f.Error}");
+        if (failed.Count > shown) lines = lines.Append($"and {failed.Count - shown} more");
+        return $"{failed.Count} files couldn't be written, so the migration stopped at '{step.Name}': {string.Join("; ", lines)}. " +
+            "Make them writable and open the project again; the migration goes on from that step.";
     }
 
     /// <summary> Zips everything a migration can touch into the project's Backups folder and returns the zip path. </summary>
@@ -85,12 +120,16 @@ public static class ProjectMigration
     {
         Directory.CreateDirectory(project.BackupsPath);
         string version = project.Version.IsUnknown ? "unknown" : project.Version.ToString();
-        string zipPath = Path.Combine(project.BackupsPath, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss}.zip");
+        string stem = Path.Combine(project.BackupsPath, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss}");
+        // A migration tried again within the second, once a file it stopped at can be written, keeps both backups.
+        string zipPath = stem + ".zip";
+        for (int n = 2; File.Exists(zipPath); n++) zipPath = $"{stem}_{n}.zip";
 
         using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+        // What's hidden, a clone's .git in a package say, no migration touches.
         foreach (string folder in new[] { project.AssetsPath, project.ProjectSettingsPath, project.PackagesPath })
             if (Directory.Exists(folder))
-                foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                foreach (string file in Project.EnumerateVisible(folder))
                     zip.CreateEntryFromFile(file, Path.GetRelativePath(project.RootPath, file).Replace('\\', '/'));
 
         foreach (string file in Directory.EnumerateFiles(project.RootPath, "*.prowl").Append(Path.Combine(project.RootPath, "Directory.Build.props")))
@@ -125,6 +164,9 @@ public abstract class MigrationRelease
 /// </summary>
 public sealed record MigrationStep(string Name, Action<MigrationContext> Run);
 
+/// <summary> What a migration left: the packages from a repository with files it would have changed, by name. </summary>
+public sealed record MigrationResult(IReadOnlyList<string> HeldPackages);
+
 /// <summary> What a step works on, and helpers that walk the project's files for it. </summary>
 public sealed class MigrationContext
 {
@@ -139,7 +181,22 @@ public sealed class MigrationContext
     public Project Project { get; }
     public HashSet<string> ChangedFiles { get; } = [with(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>
+    /// Packages from a repository, by name, with the content files of theirs a step would have changed but left as
+    /// they are.
+    /// </summary>
+    public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary> Files a step changed but couldn't write, with why. </summary>
+    public List<(string Path, string Error)> FailedFiles { get; } = [];
+
+    private Packages.PackageManager.PackageLocks? _locks;
+
     public MigrationContext(Project project) => Project = project;
+
+    /// <summary> Which packages are locked, read once on first need. </summary>
+    /// <exception cref="IOException">The package manifest or lock file couldn't be read.</exception>
+    internal Packages.PackageManager.PackageLocks ReadPackageLocks() => _locks ??= Packages.PackageManager.LockedPackages(Project);
 
     /// <summary> Runs convert on every Echo asset file, every meta file's import settings and every project settings file. Convert returns null to leave one alone. </summary>
     public void RewriteEcho(Func<EchoObject, EchoObject?> convert)
@@ -167,9 +224,8 @@ public sealed class MigrationContext
             EchoObject echo = binary ? EchoObject.ReadFromBinary(new FileInfo(path)) : EchoObject.ReadFromString(File.ReadAllText(path));
             if (convert(meta.Guid, echo) is not { } result) continue;
 
-            if (binary) result.WriteToBinary(new FileInfo(path));
-            else File.WriteAllText(path, result.WriteToString());
-            ChangedFiles.Add(path);
+            if (binary) Write(path, () => result.WriteToBinary(new FileInfo(path)));
+            else Write(path, () => File.WriteAllText(path, result.WriteToString()));
         }
     }
 
@@ -180,8 +236,7 @@ public sealed class MigrationContext
             MetaFileData meta = MetaFile.Read(metaPath);
             if (meta.Settings == null || convert(meta.Settings) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            ChangedFiles.Add(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
@@ -197,8 +252,7 @@ public sealed class MigrationContext
             if (ShortName(meta.ImporterType) != importer) continue;
             if (convert(metaPath[..^".meta".Length], meta.Settings ?? EchoObject.NewCompound()) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            ChangedFiles.Add(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
@@ -208,8 +262,7 @@ public sealed class MigrationContext
         foreach (string path in Directory.EnumerateFiles(Project.ProjectSettingsPath, "*.yaml"))
         {
             if (convert(EchoObject.ReadFromYaml(File.ReadAllText(path))) is not { } result) continue;
-            File.WriteAllText(path, result.WriteToYaml());
-            ChangedFiles.Add(path);
+            Write(path, () => File.WriteAllText(path, result.WriteToYaml()));
         }
     }
 
@@ -221,17 +274,69 @@ public sealed class MigrationContext
             string source = File.ReadAllText(path);
             string result = convert(source);
             if (result == source) continue;
-            File.WriteAllText(path, result);
+            Write(path, () => File.WriteAllText(path, result));
+        }
+    }
+
+    /// <summary>
+    /// Writes a file a step changed. A content file of a package from a repository is left as it is and noted against
+    /// the package, its source's to change. Its .meta files are this project's (an update keeps them), and a locked
+    /// package of the project's own is the project's: both are written, read-only mark and all. One that can't be
+    /// written is noted, and the step goes on with the rest.
+    /// </summary>
+    public void Write(string path, Action write)
+    {
+        bool unlock = false;
+        if (PackageOf(path) is { } package)
+        {
+            Packages.PackageManager.PackageLocks locks = ReadPackageLocks();
+            bool meta = path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
+            if (locks.FromRepository.Contains(package) && !meta)
+            {
+                if (!HeldPackages.TryGetValue(package, out HashSet<string>? files))
+                    HeldPackages[package] = files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                files.Add(path);
+                return;
+            }
+            // The package manager's read-only marks, never one of an unlocked package's, which may be a checkout's.
+            unlock = locks.FromRepository.Contains(package) || locks.Own.Contains(package);
+        }
+        try
+        {
+            bool wasReadOnly = unlock && File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
+            if (wasReadOnly) File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+            try { write(); }
+            finally
+            {
+                if (wasReadOnly && File.Exists(path)) File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            }
             ChangedFiles.Add(path);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.LogError($"Migration couldn't write {path}: {ex.Message}");
+            FailedFiles.Add((path, ex.Message));
+        }
+    }
+
+    // The package a file is in, its folder's own .meta included; null for any other file.
+    private string? PackageOf(string path)
+    {
+        if (Project.GetAssetPath(path) is not { } assetPath) return null;
+        const string prefix = PackageFolders.FolderName + "/";
+        if (!assetPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        string rest = assetPath[prefix.Length..];
+        int slash = rest.IndexOf('/');
+        string name = slash >= 0 ? rest[..slash] : rest.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) ? rest[..^".meta".Length] : rest;
+        return name.Length > 0 ? name : null;
     }
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Directory.EnumerateFiles(Project.AssetsPath, "*.*", SearchOption.AllDirectories)
+        => Project.EnumerateAssetFiles("*.*")
             .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
-    private IEnumerable<string> MetaFiles() => Directory.EnumerateFiles(Project.AssetsPath, "*.meta", SearchOption.AllDirectories);
+    private IEnumerable<string> MetaFiles() => Project.EnumerateAssetFiles("*.meta");
 
     private static string ShortName(string typeName) => typeName[(typeName.LastIndexOf('.') + 1)..];
 }

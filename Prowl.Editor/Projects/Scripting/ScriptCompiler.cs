@@ -158,8 +158,8 @@ public static partial class ScriptCompiler
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
         string stateSuffix, Func<CompilationUnit, string> outputPath)
     {
-        // Resolve NuGet references once (restores only when Directory.Build.props changed).
-        Dictionary<string, List<string>> nugetRefs = NuGetReferenceResolver.Resolve(project, compileUnits);
+        // Resolve NuGet references and analyzers once (restores only when Directory.Build.props changed).
+        Dictionary<string, PackageAssets> packages = NuGetReferenceResolver.Resolve(project, compileUnits);
 
         var output = new StringBuilder();
         var errors = new StringBuilder();
@@ -170,8 +170,9 @@ public static partial class ScriptCompiler
         foreach (CompilationUnit? unit in compileUnits)
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
+            PackageAssets pkgs = packages.TryGetValue(unit.Name, out PackageAssets? found) ? found : PackageAssets.Empty;
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
-                nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions);
+                pkgs.References, parseOptions, pkgs.Analyzers, pkgs.AnalyzerOptions);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -319,9 +320,8 @@ public static partial class ScriptCompiler
             byName[unit.Name] = unit;
 
         // Classify scripts into their owning assembly.
-        if (Directory.Exists(project.AssetsPath))
         {
-            foreach (string script in Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories))
+            foreach (string script in project.EnumerateAssetFiles("*.cs"))
             {
                 AsmDefFile? owner = AssemblyDefinitionDatabase.FindOwner(script, asmdefs);
                 if (owner != null)
@@ -621,9 +621,7 @@ public static partial class ScriptCompiler
     {
         var game = new List<string>();
         var editor = new List<string>();
-        if (!Directory.Exists(project.AssetsPath)) return (game, editor);
-
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories))
+        foreach (string file in project.EnumerateAssetFiles("*.cs"))
             (IsEditorPath(project, file) ? editor : game).Add(file);
 
         return (game, editor);
@@ -631,8 +629,7 @@ public static partial class ScriptCompiler
 
     private static bool IsEditorPath(Project project, string absolutePath)
     {
-        string relative = Path.GetRelativePath(project.AssetsPath, absolutePath);
-        return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+        return project.ToAssetPath(absolutePath).Split('/')
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
     }
 

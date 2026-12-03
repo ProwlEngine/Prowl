@@ -206,24 +206,46 @@ public static class ProjectBuilder
         if (overrides != null)
             settings.GetOrCreateProfile(pipeline.GetType()).ApplyOverrides(overrides);
 
-        // The build reads the Library caches straight off disk, so reconcile them against the actual
-        // files first. Waiting on the watcher would ship whatever the assets were before the last save.
-        EditorAssetBackend.Instance?.Refresh();
-
-        Runtime.Debug.Log($"[Build] Starting {pipeline.DisplayName} build to {outputPath}...");
+        // A package change half done would be built half done, and one begun mid-build would change what it reads:
+        // package changes wait for the build, which holds them off until it is done.
+        IDisposable? packageHold = null;
+        if (Packages.PackageManager.Instance is { } packages && (packageHold = packages.HoldForBuild(out string? why)) == null)
+        {
+            Runtime.Debug.LogError($"[Build] {why} The build didn't start; see Window > Package Manager.");
+            return null;
+        }
 
         var progress = new BuildProgress();
-        string projectPath = Project.Current?.RootPath ?? "";
+        try
+        {
+            // The build reads the Library caches straight off disk, so reconcile them against the actual
+            // files first. Waiting on the watcher would ship whatever the assets were before the last save.
+            EditorAssetBackend.Instance?.Refresh();
 
-        // In the editor the build runs beside the frame loop, which publishes any asset it loads. A command line
-        // build blocks the main thread instead, so it builds there.
-        if (!Program.BuildMode)
-        {
-            System.Threading.Tasks.Task.Run(() => ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun));
+            Runtime.Debug.Log($"[Build] Starting {pipeline.DisplayName} build to {outputPath}...");
+
+            string projectPath = Project.Current?.RootPath ?? "";
+
+            // In the editor the build runs beside the frame loop, which publishes any asset it loads. A command line
+            // build blocks the main thread instead, so it builds there.
+            if (!Program.BuildMode)
+            {
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun); }
+                    finally { packageHold?.Dispose(); }
+                });
+            }
+            else
+            {
+                try { ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun); }
+                finally { packageHold?.Dispose(); }
+            }
         }
-        else
+        catch
         {
-            ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
+            packageHold?.Dispose();
+            throw;
         }
 
         return progress;

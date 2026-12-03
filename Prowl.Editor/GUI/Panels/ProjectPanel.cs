@@ -342,7 +342,7 @@ public class ProjectPanel : DockPanel
         {
             string? target = _dragHoverFolder;
             if (target == null && _contentBgHovered) target = _isTreeView ? "" : _currentFolder;
-            if (target != null) DispatchProjectDrop(target, DragDrop.Payload);
+            if (target != null && !WarnIfDropLocked(target, DragDrop.Payload)) DispatchProjectDrop(target, DragDrop.Payload);
         }
     }
 
@@ -384,6 +384,7 @@ public class ProjectPanel : DockPanel
                     using (paper.Row("proj_search_wrap").Width(UnitValue.StretchOne).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(UnitValue.StretchOne).Height(25).Show();
 
+                    DrawLockedChip(paper, CurrentFolder);
                     DrawViewModeDropdown(paper, font);
                 }
                 else
@@ -392,6 +393,7 @@ public class ProjectPanel : DockPanel
                     NavBtn(paper, "proj_fwd", EditorIcons.ChevronRight_I, _navForward.Count > 0, NavForward);
 
                     DrawCrumbs(paper, font);
+                    DrawLockedChip(paper, CurrentFolder);
 
                     paper.Box("proj_tb_spacer");
 
@@ -471,18 +473,19 @@ public class ProjectPanel : DockPanel
             Origami.IconButton(p, id, icon, onClick).Small().Width(24).Height(24).Ghost().Disabled(!enabled).Show();
     }
 
-    // Breadcrumb trail (Origami widget); the Assets root carries a folder icon, deeper segments are labels.
+    // Breadcrumb trail (Origami widget); the root (Assets, or Packages) carries a folder icon, deeper segments are labels.
     private void DrawCrumbs(Paper p, Scribe.FontFile font)
     {
-        var items = new List<BreadcrumbItem> { new("Assets", EditorIcons.Folder_I, (object)"") };
-        if (!string.IsNullOrEmpty(_currentFolder))
+        string[] segments = string.IsNullOrEmpty(_currentFolder) ? [] : _currentFolder.Split('/');
+        bool inPackages = segments.Length > 0 && IsPackagesRoot(segments[0]);
+        var items = new List<BreadcrumbItem> { inPackages
+            ? new(PackageFolders.FolderName, EditorIcons.Folder_I, (object)PackageFolders.FolderName)
+            : new("Assets", EditorIcons.Folder_I, (object)"") };
+        string acc = inPackages ? PackageFolders.FolderName : "";
+        foreach (string seg in inPackages ? segments[1..] : segments)
         {
-            string acc = "";
-            foreach (string seg in _currentFolder.Split('/'))
-            {
-                acc = acc.Length > 0 ? acc + "/" + seg : seg;
-                items.Add(new BreadcrumbItem(seg, "", acc));
-            }
+            acc = acc.Length > 0 ? acc + "/" + seg : seg;
+            items.Add(new BreadcrumbItem(seg, "", acc));
         }
 
         using (p.Row("proj_crumbs").Width(UnitValue.Auto).Height(24).Clip().Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
@@ -607,6 +610,9 @@ public class ProjectPanel : DockPanel
         if (!DragDrop.HasPayloadType<AssetDragPayload>()) return false;
         var payload = (AssetDragPayload)DragDrop.Payload!;
 
+        // Nothing moves into or out of a locked package, so it doesn't light up as a target.
+        if (LockedDropReason(destRelFolder, payload) != null) return false;
+
         foreach (string rawSrc in payload.AssetPaths)
         {
             if (string.IsNullOrEmpty(rawSrc)) continue;
@@ -656,6 +662,9 @@ public class ProjectPanel : DockPanel
             {
                 var builtNodes = new List<OrigamiUI.TreeNode>();
                 BuildFolderNodes(builtNodes, "", "Assets", 0);
+                // The packages are a root of their own, beside Assets, wherever each one's folder is.
+                if (HasPackagesRoot(EditorAssetBackend.Instance))
+                    BuildFolderNodes(builtNodes, PackageFolders.FolderName, PackageFolders.FolderName, 0);
 
                 _folderTreeItemsByPath.Clear();
                 foreach (TreeNode n in builtNodes)
@@ -762,7 +771,22 @@ public class ProjectPanel : DockPanel
     }
 
     private static AssetTypeStyle FolderStyle(string relativePath)
-        => IsFolderEmpty(relativePath) ? AssetTypeStyles.EmptyFolder : AssetTypeStyles.Folder;
+    {
+        // A package folder is a box: closed while locked, open while its files may be edited.
+        if (Packages.PackageManager.Instance?.FindByAssetFolder(relativePath) is { } package)
+            return package.IsLocked ? AssetTypeStyles.LockedPackage
+                : package.Source == Packages.PackageSource.GitHub ? AssetTypeStyles.UnlockedGitHubPackage : AssetTypeStyles.EditablePackage;
+        return IsFolderEmpty(relativePath) ? AssetTypeStyles.EmptyFolder : AssetTypeStyles.Folder;
+    }
+
+    private static (string Icon, Color Color) FolderTreeIcon(string relativePath)
+    {
+        if (Packages.PackageManager.Instance?.FindByAssetFolder(relativePath) is { } package)
+            // An unlocked GitHub package stands out, as in the Package Manager: its edits stay on this computer.
+            return (package.IsLocked ? EditorIcons.Box : EditorIcons.BoxOpen,
+                !package.IsLocked && package.Source == Packages.PackageSource.GitHub ? AssetTypeStyles.UnlockedGitHubPackage.Color : EditorTheme.Blue400);
+        return (IsFolderEmpty(relativePath) ? EditorIcons.FolderOpen : EditorIcons.Folder, EditorTheme.Amber400);
+    }
 
     private static void BuildFolderNodes(List<OrigamiUI.TreeNode> nodes, string relativePath, string displayName, int depth)
     {
@@ -771,16 +795,17 @@ public class ProjectPanel : DockPanel
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         List<EditorAssetBackend.FolderRecord> subDirs = db != null
             ? [.. db.GetSubFolders(relativePath)
-                .Where(f => !f.Name.StartsWith('.'))
+                .Where(f => !f.Name.StartsWith('.') && !IsPackagesRoot(f.RelativePath))
                 .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)]
             : [];
 
+        (string icon, Color iconColor) = FolderTreeIcon(relativePath);
         nodes.Add(new OrigamiUI.TreeNode
         {
             Id = relativePath,
             Label = displayName,
-            Icon = IsFolderEmpty(relativePath) ? EditorIcons.FolderOpen : EditorIcons.Folder,
-            IconColor = EditorTheme.Amber400,
+            Icon = icon,
+            IconColor = iconColor,
             HasChildren = subDirs.Count > 0,
             DefaultExpanded = depth < 2,
             Depth = depth,
@@ -1045,16 +1070,25 @@ public class ProjectPanel : DockPanel
                 else if (ShortcutManager.IsPressed("Project/Rename"))
                 {
                     ContentItem? first = Selection.GetSelected<ContentItem>().FirstOrDefault();
-                    if (first != null) StartRename(first);
+                    if (first != null && !first.IsSubAsset && !WarnIfLocked([first], removal: true)) StartRename(first);
                 }
                 else if (ShortcutManager.IsPressed("Project/Duplicate"))
-                    AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>());
+                {
+                    if (!WarnIfLocked(Selection.GetSelected<ContentItem>(), removal: false))
+                        AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>());
+                }
                 else if (ShortcutManager.IsPressed("Project/Copy"))
                     AssetClipboard.Copy(Selection.GetSelected<ContentItem>());
                 else if (ShortcutManager.IsPressed("Project/Cut"))
-                    AssetClipboard.Cut(Selection.GetSelected<ContentItem>());
+                {
+                    if (!WarnIfLocked(Selection.GetSelected<ContentItem>(), removal: true))
+                        AssetClipboard.Cut(Selection.GetSelected<ContentItem>());
+                }
                 else if (ShortcutManager.IsPressed("Project/Paste"))
-                    AssetClipboard.Paste(CurrentFolder);
+                {
+                    if (!WarnIfLocked(CurrentFolder, removal: false))
+                        AssetClipboard.Paste(CurrentFolder);
+                }
                 else if (ShortcutManager.IsPressed("Project/CancelCut"))
                     AssetClipboard.CancelCut();
             }
@@ -1286,21 +1320,50 @@ public class ProjectPanel : DockPanel
             if (selectedFiles.Count == 2 && Selection.Count == 2 && ExternalTools.HasDiffTool)
                 builder.Item(Loc.Get("project.compare"), () => ExternalTools.Diff(AbsolutePath(selectedFiles[0]), AbsolutePath(selectedFiles[1])), icon: EditorIcons.CodeCompare);
 
+            if (!isMulti && PackageAt(item) is { } package)
+            {
+                builder.Item(Loc.Get("project.open_in_package_manager"), () => PackageManagerPanel.Reveal(package.Name), icon: EditorIcons.Cubes);
+                // The lock is the package's, so any of its files can change it, as the Package Manager can.
+                // Why not, when it can't: said on hover, as a disabled button says it.
+                string? cannot = PackageManagerPanel.LockChangeBlocked(package)
+                    ?? (package.Unusable || package.Orphaned || package.IsMissing ? package.Problem ?? Loc.Get("pkg.not_installed") : null);
+                if (package.IsLocked)
+                    builder.Item(UnlockLabel(package), () => UnlockPackage(package), enabled: cannot == null, icon: EditorIcons.LockOpen, tooltip: cannot ?? "");
+                else
+                    builder.Item(Loc.Get("project.lock_package"), () => PackageManagerPanel.LockPackage(package), enabled: cannot == null, icon: EditorIcons.Lock, tooltip: cannot ?? "");
+                // Where its folder is, from the folder itself.
+                if (item.IsFolder && string.Equals(item.RelativePath, package.AssetFolder, StringComparison.OrdinalIgnoreCase))
+                    builder.Item(Loc.Get(package.InAssets ? "pkg.move_out_of_assets" : "pkg.move_into_assets"), () => PackageManagerPanel.MovePackage(package),
+                        enabled: cannot == null, icon: package.InAssets ? EditorIcons.ArrowRightFromBracket : EditorIcons.ArrowRightToBracket,
+                        tooltip: cannot ?? Loc.Get(package.InAssets ? "pkg.move_out_of_assets_tooltip" : "pkg.move_into_assets_tooltip"));
+            }
+
             builder.Separator();
 
-            builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
+            // Inside a locked package the editing actions stay visible but greyed out, so it's clear they exist, and
+            // say why on hover.
+            bool folderLocked = AssetWriteGuard.IsReadOnly(folder, out string folderReason);
+            string selectionReason = RemovalBlockedReason(Selection.GetSelected<ContentItem>().Append(item));
+            bool selectionLocked = selectionReason.Length > 0;
+            string duplicateReason = DuplicateBlockedReason(Selection.GetSelected<ContentItem>().Append(item));
+            if (folderLocked)
+                builder.Item(Loc.Get("project.create"), () => { }, enabled: false, icon: EditorIcons.FileCirclePlus, tooltip: folderReason);
+            else
+                builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
 
             builder.Separator();
 
-            builder.Item(Loc.Get("project.rename"), () => StartRename(item, inTree), enabled: !isMulti && !isRoot && CanRename(item), icon: EditorIcons.PenToSquare);
+            builder.Item(Loc.Get("project.rename"), () => StartRename(item, inTree), enabled: !isMulti && !isRoot && CanRename(item), icon: EditorIcons.PenToSquare,
+                tooltip: RemovalBlockedReason([item]));
             builder.Item(Loc.Get("project.cut"), () => AssetClipboard.Cut(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot && !item.IsSubAsset, shortcut: ShortcutText("Project/Cut"), icon: EditorIcons.Scissors);
+                enabled: !isRoot && !item.IsSubAsset && !selectionLocked, shortcut: ShortcutText("Project/Cut"), icon: EditorIcons.Scissors, tooltip: selectionReason);
             builder.Item(Loc.Get("project.copy"), () => AssetClipboard.Copy(Selection.GetSelected<ContentItem>()),
                 enabled: !isRoot, shortcut: ShortcutText("Project/Copy"), icon: EditorIcons.Copy);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent && !folderLocked, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste,
+                tooltip: folderLocked ? folderReason : "");
             builder.Item(Loc.Get("project.duplicate"), () => AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot, shortcut: ShortcutText("Project/Duplicate"), icon: EditorIcons.Clone);
+                enabled: !isRoot && duplicateReason.Length == 0, shortcut: ShortcutText("Project/Duplicate"), icon: EditorIcons.Clone, tooltip: duplicateReason);
             builder.Item(Loc.Get("project.copy_path"), () => paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
             if (!item.IsFolder && item.Guid != Guid.Empty)
                 builder.Item(Loc.Get("project.copy_guid"), () => paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
@@ -1337,7 +1400,7 @@ public class ProjectPanel : DockPanel
 
             builder.Separator();
 
-            builder.Item(Loc.Get("project.delete"), () => DeleteSelectedItems(), enabled: !isRoot, danger: true, icon: EditorIcons.Trash);
+            builder.Item(Loc.Get("project.delete"), () => DeleteSelectedItems(), enabled: !isRoot && !selectionLocked, danger: true, icon: EditorIcons.Trash, tooltip: selectionReason);
         };
 
     private void paper_SetClipboard(string text) => _paper?.SetClipboard(text);
@@ -1349,18 +1412,23 @@ public class ProjectPanel : DockPanel
         Origami.RightClickMenu(paper, id, builder =>
         {
             string folder = CurrentFolder;
+            bool folderLocked = AssetWriteGuard.IsReadOnly(folder, out string folderReason);
 
-            builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
+            if (folderLocked)
+                builder.Item(Loc.Get("project.create"), () => { }, enabled: false, icon: EditorIcons.FileCirclePlus, tooltip: folderReason);
+            else
+                builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent && !folderLocked, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste,
+                tooltip: folderLocked ? folderReason : "");
             builder.Separator();
 
             builder.Item(Loc.Get("project.show_in_explorer"), () =>
             {
-                string absPath = Path.Combine(Project.Current!.AssetsPath, folder);
+                string absPath = Project.Current!.GetAbsolutePath(folder);
                 EditorUtils.OpenFileSystemPath(absPath);
             }, icon: EditorIcons.FolderOpen);
-            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Path.Combine(Project.Current!.AssetsPath, folder)), icon: EditorIcons.Terminal);
+            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Project.Current!.GetAbsolutePath(folder)), icon: EditorIcons.Terminal);
 
             builder.Separator();
 
@@ -1390,7 +1458,7 @@ public class ProjectPanel : DockPanel
         {
             Name = Path.GetFileName(relativePath),
             RelativePath = relativePath,
-            IsFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, relativePath)),
+            IsFolder = Directory.Exists(Project.Current!.GetAbsolutePath(relativePath)),
             Icon = EditorIcons.File
         };
         Selection.Select(newItem);
@@ -1401,6 +1469,7 @@ public class ProjectPanel : DockPanel
     {
         var selected = Selection.GetSelected<ContentItem>().ToList();
         if (selected.Count == 0) return;
+        if (WarnIfLocked(selected, removal: true)) return;
 
         string names = selected.Count == 1 ? selected[0].Name : Loc.Get("project.item_count", new { count = selected.Count });
 
@@ -1413,7 +1482,7 @@ public class ProjectPanel : DockPanel
                 if (string.IsNullOrEmpty(sel.RelativePath) || sel.IsSubAsset) continue;
                 if (sel.IsFolder)
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (Directory.Exists(absPath))
                         db.DeleteAssetFolder(sel.RelativePath);
                     if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/"))
@@ -1421,7 +1490,7 @@ public class ProjectPanel : DockPanel
                 }
                 else
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (File.Exists(absPath))
                         db.DeleteAsset(sel.RelativePath);
                 }
@@ -1431,7 +1500,160 @@ public class ProjectPanel : DockPanel
     }
 
     // A sub-asset is named by its importer, so only files and folders on disk can be renamed.
-    private static bool CanRename(ContentItem item) => !item.IsSubAsset && !string.IsNullOrEmpty(item.RelativePath);
+    private static bool CanRename(ContentItem item)
+        => !item.IsSubAsset && !string.IsNullOrEmpty(item.RelativePath) && !AssetWriteGuard.BlocksRemoval(item.RelativePath);
+
+    // A locked package can be browsed and copied from, but nothing inside it may change.
+    private static bool BlocksRemoval(IEnumerable<ContentItem> items)
+        => items.Any(c => !string.IsNullOrEmpty(c.RelativePath) && AssetWriteGuard.BlocksRemoval(c.RelativePath));
+
+    // Why a selection can't be moved or deleted, or "" when it can.
+    private static string RemovalBlockedReason(IEnumerable<ContentItem> items)
+    {
+        foreach (ContentItem c in items)
+            if (!string.IsNullOrEmpty(c.RelativePath) && AssetWriteGuard.BlocksRemoval(c.RelativePath, out string reason)) return reason;
+        return "";
+    }
+
+    // Duplicates land next to their originals: why they can't, or "" when they can.
+    private static string DuplicateBlockedReason(IEnumerable<ContentItem> items)
+    {
+        foreach (ContentItem c in items)
+            if (AssetWriteGuard.IsReadOnly(ParentFolder(c.RelativePath), out string reason)) return reason;
+        return "";
+    }
+
+    private static string ParentFolder(string relativePath)
+        => Path.GetDirectoryName(relativePath)?.Replace('\\', '/') ?? "";
+
+    // Shortcuts don't pass through the greyed-out menu, so they say why nothing happened.
+    private static bool WarnIfLocked(string relativePath, bool removal)
+    {
+        bool locked = removal ? AssetWriteGuard.BlocksRemoval(relativePath, out string reason) : AssetWriteGuard.IsReadOnly(relativePath, out reason);
+        if (locked) Toasts.Show(Loc.Get("project.locked_title"), reason, ToastType.Warning, 4f);
+        return locked;
+    }
+
+    private static bool WarnIfLocked(IEnumerable<ContentItem> items, bool removal)
+    {
+        foreach (ContentItem item in items)
+        {
+            string path = removal ? item.RelativePath : ParentFolder(item.RelativePath);
+            if ((!removal || !string.IsNullOrEmpty(path)) && WarnIfLocked(path, removal)) return true;
+        }
+        return false;
+    }
+
+    // The package a file or folder belongs to, for the menu entry that opens it in the Package Manager.
+    private static Packages.InstalledPackage? PackageAt(ContentItem item)
+        => string.IsNullOrEmpty(item.RelativePath) ? null : Packages.PackageManager.Instance?.FindContaining(item.RelativePath);
+
+    // Why a drop can't land, or null when it can: moving out of a locked package removes its files, and into one adds to them.
+    private static string? LockedDropReason(string targetFolder, DragPayload payload)
+    {
+        if (payload is not (AssetDragPayload or GameObjectDragPayload)) return null;
+        if (AssetWriteGuard.IsReadOnly(targetFolder, out string reason)) return reason;
+        if (payload is AssetDragPayload assets)
+            foreach (string path in assets.AssetPaths)
+                if (!string.IsNullOrEmpty(path) && AssetWriteGuard.BlocksRemoval(path.Replace('\\', '/').TrimEnd('/'), out reason)) return reason;
+        return null;
+    }
+
+    private static bool WarnIfDropLocked(string targetFolder, DragPayload payload)
+    {
+        if (LockedDropReason(targetFolder, payload) is not { } reason) return false;
+        Toasts.Show(Loc.Get("project.locked_title"), reason, ToastType.Warning, 4f);
+        DragDrop.EndDrag();
+        return true;
+    }
+
+    // In a locked package's folder the toolbar says so, with the one step that changes it close by; in an unlocked
+    // GitHub package's, that edits stay on this computer.
+    private static void DrawLockedChip(Paper paper, string folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return;
+        if (!AssetWriteGuard.IsReadOnly(folder, out string reason))
+        {
+            DrawLocalEditsChip(paper, folder);
+            return;
+        }
+        Packages.PackageManager? manager = Packages.PackageManager.Instance;
+        Packages.InstalledPackage? package = manager?.FindContaining(folder);
+
+        // Protected while package changes are paused or blocked, not by the package's own lock: said so, as unlocking
+        // can't help until they're back.
+        (string chipIcon, string label) = PackageManagerPanel.ProtectionLabel(manager?.Block ?? Packages.PackageBlock.None);
+        string? blocked = package != null ? PackageManagerPanel.LockChangeBlocked(package) : null;
+
+        using (paper.Box("proj_locked_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            Origami.Button(paper, "proj_locked", label, () =>
+                {
+                    if (package == null) return; // protected for another reason, which the tooltip gives
+                    Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
+                    {
+                        menu.Title(package.Title);
+                        if (package.IsLocked)
+                            menu.Item(UnlockLabel(package), () => UnlockPackage(package), enabled: blocked == null, icon: EditorIcons.LockOpen, tooltip: blocked ?? "");
+                        menu.Item(Loc.Get("project.open_in_package_manager"), () => PackageManagerPanel.Reveal(package.Name), icon: EditorIcons.Cubes);
+                    });
+                })
+                // Protected for another reason than a package's lock, it has nothing to offer but its tooltip; otherwise
+                // its chevron says a menu opens.
+                .Small().Ghost().LeadingIcon(chipIcon).TrailingIcon(package != null ? EditorIcons.ChevronDown : null!)
+                .Disabled(package == null).Loading(package != null && IsChanging(package)).Tooltip(reason).Show();
+    }
+
+    // An unlocked GitHub package's folder differs from the project's own by its colour alone, so the toolbar says in
+    // words that edits there aren't kept by the project, with locking it close by.
+    private static void DrawLocalEditsChip(Paper paper, string folder)
+    {
+        if (Packages.PackageManager.Instance?.FindContaining(folder) is not { Source: Packages.PackageSource.GitHub, IsLocked: false, IsMissing: false, Unusable: false } package)
+            return;
+        using (paper.Box("proj_local_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            Origami.Button(paper, "proj_local", Loc.Get("project.local_edits_chip"), () =>
+                    Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
+                    {
+                        menu.Title(package.Title);
+                        string? blocked = PackageManagerPanel.LockChangeBlocked(package);
+                        menu.Item(Loc.Get("project.lock_package"), () => PackageManagerPanel.LockPackage(package), enabled: blocked == null, icon: EditorIcons.Lock, tooltip: blocked ?? "");
+                        // The way to keep the edits, as the chip's tooltip says.
+                        menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), () => PackageManagerPanel.MakeLocalCopy(package), enabled: blocked == null, icon: EditorIcons.CodeFork, tooltip: blocked ?? "");
+                        menu.Item(Loc.Get("project.open_in_package_manager"), () => PackageManagerPanel.Reveal(package.Name), icon: EditorIcons.Cubes);
+                    }))
+                // The unlocked package's open lock, as the script editor, the Inspector and the package list show it.
+                .Small().Ghost().LeadingIcon(EditorIcons.LockOpen).TrailingIcon(EditorIcons.ChevronDown)
+                .Loading(IsChanging(package)).Tooltip(Loc.Get("script.local_edits_tooltip", new { name = package.Title })).Show();
+    }
+
+    // A GitHub package asks first what unlocking means, so its item says a dialog follows.
+    private static string UnlockLabel(Packages.InstalledPackage package)
+        => Loc.Get(package.Source == Packages.PackageSource.GitHub ? "project.unlock_package_ellipsis" : "project.unlock_package");
+
+    /// <summary>The Unlock button's label elsewhere in the editor: with an ellipsis where a dialog follows.</summary>
+    internal static string UnlockButtonLabel(Packages.InstalledPackage package)
+        => IsUnlocking(package) ? Loc.Get("project.unlocking")
+            : Loc.Get(package.Source == Packages.PackageSource.GitHub ? "project.unlock_ellipsis" : "project.unlock");
+
+    // A package change is running for it, such as the unlock just asked for.
+    private static bool IsChanging(Packages.InstalledPackage package)
+        => Packages.PackageManager.Instance?.OperationFor(package.Name) != null;
+
+    // The unlock each package is waiting on, so "Unlocking…" is said for that change and not for any other.
+    private static readonly Dictionary<string, Packages.PackageOperation> s_unlocks = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether an unlock asked for outside the Package Manager is still running for <paramref name="package"/>.</summary>
+    internal static bool IsUnlocking(Packages.InstalledPackage package)
+        => s_unlocks.TryGetValue(package.Name, out Packages.PackageOperation? op) && !op.IsDone;
+
+    /// <summary>
+    /// Unlocks a package from outside the Package Manager. A GitHub package says first what unlocking means; the
+    /// change then says when it is done, or why it failed.
+    /// </summary>
+    internal static void UnlockPackage(Packages.InstalledPackage package)
+    {
+        if (Packages.PackageManager.Instance is not { } manager || IsChanging(package)) return;
+        PackageDialogs.Unlock(manager, package, () => s_unlocks[package.Name] = manager.SetEditable(package.Name, true));
+    }
 
     private void StartRename(ContentItem item, bool inTree = false)
     {
@@ -1491,7 +1713,9 @@ public class ProjectPanel : DockPanel
         if (!ExternalTools.OpenOnDoubleClick(absPath)) ExternalTools.OpenWithSystem(absPath);
     }
 
-    private static string AbsolutePath(ContentItem item) => Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
+    // The packages' root is the project's Packages folder, where packages go.
+    private static string AbsolutePath(ContentItem item)
+        => IsPackagesRoot(item.RelativePath) ? Project.Current!.PackagesPath : Project.Current!.GetAbsolutePath(item.RelativePath);
 
     // The system app, then every tool set up for the file's extension.
     private static void OpenWithMenu(ContextBuilder menu, ContentItem item)
@@ -1506,8 +1730,7 @@ public class ProjectPanel : DockPanel
 
     private static void ShowInExplorer(ContentItem item)
     {
-        string absPath = Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
-        EditorUtils.OpenFileSystemPath(absPath);
+        EditorUtils.OpenFileSystemPath(AbsolutePath(item));
     }
 
     // ================================================================
@@ -1844,6 +2067,8 @@ public class ProjectPanel : DockPanel
             var nodes = new List<OrigamiUI.TreeNode>();
             int itemCount = 0;
             BuildContentTreeFolder(db, nodes, ref itemCount, "", "Assets", 0, !string.IsNullOrEmpty(_searchText));
+            if (HasPackagesRoot(db))
+                BuildContentTreeFolder(db, nodes, ref itemCount, PackageFolders.FolderName, PackageFolders.FolderName, 0, !string.IsNullOrEmpty(_searchText));
             _contentTreeNodes = nodes;
             _contentTreeItemCount = itemCount;
         }
@@ -1866,10 +2091,18 @@ public class ProjectPanel : DockPanel
         }
     }
 
+    // Packages is a root of its own beside Assets (see HasPackagesRoot), so it isn't listed in Assets.
     private List<EditorAssetBackend.FolderRecord> GetSortedSubFolders(EditorAssetBackend db, string relativePath) =>
         [.. db.GetSubFolders(relativePath)
-            .Where(f => _showHidden || !f.Name.StartsWith('.'))
+            .Where(f => (_showHidden || !f.Name.StartsWith('.')) && !IsPackagesRoot(f.RelativePath))
             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)];
+
+    // The packages' root: Packages, whose folders are in the project's Packages folder or kept in Assets/Packages.
+    internal static bool IsPackagesRoot(string relativePath)
+        => relativePath.Equals(PackageFolders.FolderName, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasPackagesRoot(EditorAssetBackend? db)
+        => db != null && db.GetSubFolders("").Any(f => IsPackagesRoot(f.RelativePath));
 
     // Gathers and sorts files (with their sub-assets attached on item.Subs) for a single folder.
     private IEnumerable<ContentItem> GetSortedFolderFiles(EditorAssetBackend db, string relativePath, bool filterSubsBySearch = false)

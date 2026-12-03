@@ -301,7 +301,9 @@ public sealed class ButtonBuilder
                 }
             }
 
-            bool isHovered = interactive && _paper.IsParentHovered;
+            // A disabled or busy button still says why on hover; only its look stays still.
+            bool pointerOver = _paper.IsParentHovered;
+            bool isHovered = interactive && pointerOver;
             bool isPressed = interactive && _paper.IsParentActive;
             bool isFocused = interactive && _paper.IsElementFocused(handle.Data.ID);
 
@@ -373,7 +375,7 @@ public sealed class ButtonBuilder
             _customContent?.Invoke();
 
             // Hover tooltip routed through the shared TooltipSystem (drawn in Origami.EndFrame).
-            if (!string.IsNullOrEmpty(_tooltip) && isHovered)
+            if (!string.IsNullOrEmpty(_tooltip) && pointerOver)
                 TooltipSystem.Hover(handle, _tooltip!);
         }
     }

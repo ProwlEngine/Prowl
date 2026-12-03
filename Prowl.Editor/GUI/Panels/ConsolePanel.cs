@@ -426,7 +426,7 @@ public partial class ConsolePanel : DockPanel
     }
 
 
-    /// <summary>The script a log points at: a compiler message's "path(line,col)" prefix, else the first stack frame inside the project's Assets.</summary>
+    /// <summary>The script a log points at: a compiler message's "path(line,col)" prefix, else the first stack frame in the project's Assets or a package.</summary>
     internal static (string Path, int Line, int Column)? SourceLocationOf(LogEntry entry)
     {
         Match match = CompilerLocation().Match(entry.FullMessage);
@@ -434,8 +434,7 @@ public partial class ConsolePanel : DockPanel
             return (match.Groups["path"].Value, int.Parse(match.Groups["line"].Value), int.Parse(match.Groups["column"].Value));
 
         if (entry.StackTrace is not { } trace || Projects.Project.Current is not { } project) return null;
-        string assets = Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar;
-        return trace.GetAssetSourceLocation(assets);
+        return trace.GetAssetSourceLocation(project.IsAssetFile);
     }
 
     private static void OpenSource((string Path, int Line, int Column) location)

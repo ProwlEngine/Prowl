@@ -347,6 +347,9 @@ public class ScriptEditorWindow : DockPanel
         public bool Gone;
         /// <summary>A library file such as Graphite/Core.glsl, or a source file outside the project's Assets.</summary>
         public bool ReadOnly;
+        /// <summary>A project file in a locked package: shown and checked like any other, but not editable until it is unlocked.</summary>
+        public bool Locked;
+        public string? LockReason;
         /// <summary>A library file, named by its include name rather than a path on disk.</summary>
         public bool IsLibrary => !System.IO.Path.IsPathRooted(Path);
         public string Name => System.IO.Path.GetFileName(Path);
@@ -358,6 +361,8 @@ public class ScriptEditorWindow : DockPanel
     private readonly List<ScriptTab> _tabs = [];
     private int _active;
     private double _nextDiskCheck;
+    private double _nextLockCheck;
+    private long _lockRevision = -1;
 
     private ScriptTab? Active => _active >= 0 && _active < _tabs.Count ? _tabs[_active] : null;
 
@@ -393,7 +398,7 @@ public class ScriptEditorWindow : DockPanel
     private static bool OnDoubleClick(string relativePath, Guid guid)
     {
         if (Project.Current is not { } project) return false;
-        string path = Path.Combine(project.AssetsPath, relativePath);
+        string path = project.GetAbsolutePath(relativePath);
         if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn)
             return ExternalTools.OpenScript(path);
         OpenFor(path);
@@ -501,7 +506,7 @@ public class ScriptEditorWindow : DockPanel
     }
 
     private static bool InAssets(string path)
-        => Project.Current is { } project && Path.GetFullPath(path).StartsWith(Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        => Project.Current is { } project && project.IsAssetFile(path);
 
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -542,6 +547,9 @@ public class ScriptEditorWindow : DockPanel
         }
         else if (!TryRead(path, out text, out bom, out time)) return null;
         bool readOnly = library || !InAssets(path);
+        // Files in a locked package open for reading; unlocking the package makes them editable in place.
+        string lockReason = "";
+        bool locked = !readOnly && AssetWriteGuard.IsReadOnlyAbsolute(path, out lockReason);
 
         bool onFallback = false;
         ShaderFileKind? shaderKind = ShaderLanguage.KindFor(Path.GetExtension(path));
@@ -550,6 +558,7 @@ public class ScriptEditorWindow : DockPanel
             : new RoslynCSharpLanguage(ScriptWorkspaces.Get(path, out onFallback), path);
         var editor = new OrigamiUI.CodeEditor(text, language) { FilePath = path };
         ApplyOptions(editor, readOnly);
+        if (locked) editor.Options.ReadOnly = true;
 
         EditorAssetBackend? backend = EditorAssetBackend.Instance;
         var tab = new ScriptTab
@@ -557,6 +566,7 @@ public class ScriptEditorWindow : DockPanel
             Path = path, Editor = editor, Id = ++s_nextTabId,
             Guid = !readOnly && backend != null ? backend.PathToGuid(backend.ToRelativePath(path)) : Guid.Empty,
             OnFallback = onFallback && !readOnly, IsShader = shaderKind != null, HadBom = bom, DiskTime = time, ReadOnly = readOnly,
+            Locked = locked, LockReason = locked ? lockReason : null,
         };
         editor.SaveRequested += () => SaveManager.RequestSave();
         editor.NavigateRequested += Navigate;
@@ -579,6 +589,7 @@ public class ScriptEditorWindow : DockPanel
 
     public override void OnGUI(Paper paper, float width, float height)
     {
+        CheckLocks(paper);
         CheckDisk(paper);
         TickAutoSave();
         OrigamiMetrics m = Origami.Current.Metrics;
@@ -597,7 +608,7 @@ public class ScriptEditorWindow : DockPanel
             TabsBuilder tabs = Origami.Tabs(paper, "se_tabs", _active, i => { _active = i; _tabs[i].Editor.Focus(); })
                 .Width(UnitValue.Stretch()).Height(tabsH)
                 .Closeable(i => CloseTab(i));
-            foreach (ScriptTab tab in _tabs) tabs.Tab(tab.ReadOnly ? tab.Name + " (read only)" : tab.Editor.IsDirty ? tab.Name + " *" : tab.Name);
+            foreach (ScriptTab tab in _tabs) tabs.Tab(TabLabel(tab));
             tabs.Show();
 
             using (paper.Row("se_bar").Width(UnitValue.Stretch()).Height(toolbarH)
@@ -605,14 +616,45 @@ public class ScriptEditorWindow : DockPanel
                 .BackgroundColor(EditorTheme.Neutral200)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {
-                string shown = !active.ReadOnly && Project.Current is { } project ? Path.GetRelativePath(project.AssetsPath, active.Path) : active.Path;
+                string shown = !active.ReadOnly && Project.Current is { } project ? project.ToAssetPath(active.Path) : active.Path;
                 paper.Box("se_path").Width(UnitValue.Stretch()).Height(toolbarH).IsNotInteractable()
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
                 if (!active.IsLibrary) EditorGUI.PillButton(paper, "se_ext", "Open Externally", false, () => OpenExternally(active));
                 if (active.ReadOnly) EditorGUI.PillButton(paper, "se_ro", "Read Only", false, () => { });
-                else EditorGUI.PillButton(paper, "se_save", active.Editor.IsDirty ? "Save" : "Saved", active.Editor.IsDirty, () => Save(active));
+                else if (active.Locked)
+                {
+                    // Labelled as the Project panel's chip is: by the package's lock, or by why package changes are stopped.
+                    Packages.PackageBlock block = PackageOf(active) != null ? Packages.PackageManager.Instance?.Block ?? Packages.PackageBlock.None : Packages.PackageBlock.None;
+                    (string lockIcon, string lockLabel) = PackageManagerPanel.ProtectionLabel(block);
+                    paper.Box("se_lock").Width(UnitValue.Auto).Height(toolbarH).Tooltip(active.LockReason ?? "")
+                        .Text($"{lockIcon}  {lockLabel}", Origami.Current.Font!).TextColor(EditorTheme.Ink400)
+                        .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
+                    if (PackageOf(active) is { IsLocked: true } package)
+                    {
+                        // Unlocking runs in the background; the button says so rather than taking a second click.
+                        // Any change to the package, or package changes being blocked, holds the button; only the
+                        // unlock itself says it is unlocking.
+                        string? blocked = PackageManagerPanel.LockChangeBlocked(package);
+                        bool unlocking = ProjectPanel.IsUnlocking(package);
+                        using (paper.Box("se_unlock_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                            Origami.Button(paper, "se_unlock", ProjectPanel.UnlockButtonLabel(package), () => ProjectPanel.UnlockPackage(package))
+                                .Small().Outline().LeadingIcon(EditorIcons.LockOpen).Disabled(blocked != null).Loading(unlocking)
+                                .Tooltip(blocked != null && !unlocking ? blocked : "").Show();
+                    }
+                }
+                else
+                {
+                    // Edits to an unlocked GitHub package stay on this computer, and the next update or restore replaces them.
+                    if (PackageOf(active) is { Source: Packages.PackageSource.GitHub, IsLocked: false } unlocked)
+                        paper.Box("se_local").Width(UnitValue.Auto).Height(toolbarH).Tooltip(Loc.Get("script.local_edits_tooltip", new { name = unlocked.Title }))
+                            .Text($"{EditorIcons.LockOpen}  {Loc.Get("script.local_edits")}", Origami.Current.Font!).TextColor(PackageManagerPanel.UnlockedGitHubColor)
+                            .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).Padding(6, 6, 0, 0).Rounded(4)
+                            .Hovered.BackgroundColor(EditorTheme.Hover).End()
+                            .Cursor(PaperCursor.Pointer).OnClick(unlocked.Name, (name, _) => PackageManagerPanel.Reveal(name));
+                    EditorGUI.PillButton(paper, "se_save", active.Editor.IsDirty ? "Save" : "Saved", active.Editor.IsDirty, () => Save(active));
+                }
             }
 
             // Keyed per tab so each script keeps its own scroll, caret and popups while tabs switch and files get renamed.
@@ -649,11 +691,47 @@ public class ScriptEditorWindow : DockPanel
         }
     }
 
+    private static string TabLabel(ScriptTab tab)
+    {
+        if (tab.ReadOnly) return tab.Name + " (read only)";
+        string label = tab.Locked ? Loc.Get("script.locked_tab", new { name = tab.Name }) : tab.Name;
+        return tab.Editor.IsDirty ? label + " *" : label;
+    }
+
+    private static Packages.InstalledPackage? PackageOf(ScriptTab tab)
+        => Project.Current is { } project && Packages.PackageManager.Instance is { } manager
+            ? manager.FindContaining(project.ToAssetPath(tab.Path))
+            : null;
+
+    // A package can be locked or unlocked while its files are open, so open tabs follow it.
+    private void CheckLocks(Paper paper)
+    {
+        long revision = Packages.PackageManager.Instance?.Revision ?? -1;
+        if (revision == _lockRevision && paper.Time < _nextLockCheck) return;
+        _lockRevision = revision;
+        _nextLockCheck = paper.Time + 1.0;
+
+        foreach (ScriptTab tab in _tabs)
+        {
+            if (tab.ReadOnly || tab.IsLibrary) continue;
+            bool locked = AssetWriteGuard.IsReadOnlyAbsolute(tab.Path, out string reason);
+            tab.LockReason = locked ? reason : null;
+            if (locked == tab.Locked) continue;
+            tab.Locked = locked;
+            tab.Editor.Options.ReadOnly = locked;
+        }
+    }
+
     private void CloseTab(int index, bool save = true)
     {
         if (index < 0 || index >= _tabs.Count) return;
         ScriptTab tab = _tabs[index];
-        if (save && tab.Editor.IsDirty) Save(tab);
+        // Edits that couldn't be written are never thrown away without asking.
+        if (save && tab.Editor.IsDirty && !Save(tab))
+        {
+            AskCloseUnsaved(tab);
+            return;
+        }
         tab.Editor.Dispose();
         _tabs.RemoveAt(index);
         if (_active > index || _active >= _tabs.Count) _active = Math.Max(0, _active - 1);
@@ -699,7 +777,7 @@ public class ScriptEditorWindow : DockPanel
         string? relative = tab.Guid != Guid.Empty ? backend?.GuidToPath(tab.Guid) : null;
         if (relative != null && Project.Current is { } project)
         {
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (SamePath(path, tab.Path)) return;
             string oldName = tab.Name;
             Retarget(tab, path);
@@ -742,6 +820,23 @@ public class ScriptEditorWindow : DockPanel
         Modal.Push(dialog);
     }
 
+    private void AskCloseUnsaved(ScriptTab tab)
+    {
+        if (tab.Asking) return;
+        tab.Asking = true;
+        var dialog = new DialogModal
+        {
+            Title = Loc.Get("script.unsaved_title"),
+            Width = 420,
+            OnDismissed = _ => tab.Asking = false,
+            DrawContent = paper => Origami.Label(paper, "se_unsaved_msg", Loc.Get("script.unsaved_body", new { name = tab.Name })).Show()
+        };
+        dialog.Button(Loc.Get("script.keep_open"), () => { Modal.Remove(dialog); tab.Asking = false; }, OrigamiVariant.Primary);
+        dialog.Button(Loc.Get("script.close_without_saving"), () => { Modal.Remove(dialog); tab.Asking = false; CloseTab(_tabs.IndexOf(tab), save: false); },
+            OrigamiVariant.Danger);
+        Modal.Push(dialog);
+    }
+
     // In place, since a second editor cannot open a script its workspace still has open in the first.
     private static void Reload(ScriptTab tab)
     {
@@ -778,11 +873,11 @@ public class ScriptEditorWindow : DockPanel
     {
         if (s_window is not { } window || Project.Current is not { } project) return;
         Guid guid = EditorAssetBackend.Instance?.PathToGuid(newRelative) ?? Guid.Empty;
-        string oldPath = Path.GetFullPath(Path.Combine(project.AssetsPath, oldRelative));
+        string oldPath = Path.GetFullPath(project.GetAbsolutePath(oldRelative));
         ScriptTab? tab = window._tabs.Find(t => (guid != Guid.Empty && t.Guid == guid) || SamePath(t.Path, oldPath));
         if (tab == null) return;
 
-        string newPath = Path.GetFullPath(Path.Combine(project.AssetsPath, newRelative));
+        string newPath = Path.GetFullPath(project.GetAbsolutePath(newRelative));
         if (tab.Path == newPath) return;
         string oldName = tab.Name;
         tab.Guid = guid;
@@ -790,9 +885,45 @@ public class ScriptEditorWindow : DockPanel
         window.AskReload(tab, $"{oldName} was renamed to {tab.Name}.");
     }
 
+    /// <summary>
+    /// Follows a package folder moved whole, into or out of Assets, into the tabs of its files. Their asset paths and
+    /// contents are as they were, so nothing is asked.
+    /// </summary>
+    internal static void OnFolderMoved(string oldFolder, string newFolder)
+    {
+        if (s_window is not { } window) return;
+        foreach (ScriptTab tab in window._tabs.ToList())
+            if (!tab.IsLibrary && IsInside(tab.Path, oldFolder))
+                Retarget(tab, Path.GetFullPath(Path.Combine(newFolder, Path.GetRelativePath(oldFolder, tab.Path))));
+    }
+
     /// <summary>The editor a file is open in, or null.</summary>
     internal static OrigamiUI.CodeEditor? EditorFor(string path)
         => s_window?._tabs.Find(t => SamePath(t.Path, Path.GetFullPath(path)))?.Editor;
+
+    /// <summary>Names of the open scripts inside <paramref name="folder"/> that have changes not saved yet.</summary>
+    internal static IReadOnlyList<string> UnsavedFilesIn(string folder)
+        => s_window == null ? [] : [.. s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name)];
+
+    /// <summary>
+    /// Saves the open scripts inside <paramref name="folder"/> that have unsaved changes, as before a package change
+    /// that locks or replaces their files. Returns the names of any that could not be saved.
+    /// </summary>
+    internal static IReadOnlyList<string> SaveFilesIn(string folder)
+    {
+        if (s_window == null) return [];
+        var failed = new List<string>();
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty && IsInside(tab.Path, folder) && !Save(tab)) failed.Add(tab.Name);
+        return failed;
+    }
+
+    private static bool IsInside(string path, string folder)
+    {
+        if (!Path.IsPathRooted(path)) return false;
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Applies edits made on the user's behalf: an open file gets them in its tab, saved when it had no unsaved edits,
@@ -816,6 +947,11 @@ public class ScriptEditorWindow : DockPanel
 
     private static void RewriteOnDisk(string path, IReadOnlyList<CodeTextEdit> fileEdits)
     {
+        if (AssetWriteGuard.IsReadOnlyAbsolute(path, out string reason))
+        {
+            Runtime.Debug.LogWarning($"[ScriptEditor] Skipped '{path}': {reason}");
+            return;
+        }
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
@@ -839,6 +975,12 @@ public class ScriptEditorWindow : DockPanel
     private static bool Save(ScriptTab tab, bool automatic = false)
     {
         if (tab.ReadOnly) return false;
+        // The tab may have been opened before its package was locked.
+        if (AssetWriteGuard.IsReadOnlyAbsolute(tab.Path, out string lockReason))
+        {
+            if (!automatic) Toasts.Show(Loc.Get("script.cant_save"), lockReason, ToastType.Warning, 5f);
+            return false;
+        }
         ScriptEditorPreferences prefs = Preferences.Get<ScriptEditorPreferences>();
         OrigamiUI.CodeEditor editor = tab.Editor;
 
@@ -878,6 +1020,24 @@ public class ScriptEditorWindow : DockPanel
         if (tab.IsShader) ShaderWorkspaces.Invalidate();
         ImportAndRecompile(tab.Path);
         return true;
+    }
+
+    // Writes a tab's text to Library/ScriptEditor/Unsaved, outside Assets so it is never compiled or imported.
+    private static string? KeepRecoveryCopy(ScriptTab tab)
+    {
+        if (Project.Current is not { } project) return null;
+        try
+        {
+            string folder = Path.Combine(project.LibraryPath, "ScriptEditor", "Unsaved");
+            Directory.CreateDirectory(folder);
+            string target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(tab.Name)}-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(tab.Name)}");
+            File.WriteAllText(target, tab.Editor.Text, new UTF8Encoding(tab.HadBom));
+            return target;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static void ApplyStep(OrigamiUI.CodeEditor editor, Task<IReadOnlyList<CodeTextEdit>> step)
@@ -940,7 +1100,7 @@ public class ScriptEditorWindow : DockPanel
         if (_tabs.Count == 0 || Project.Current is not { } project) return false;
         var scripts = new JsonArray();
         foreach (ScriptTab tab in _tabs)
-            if (!tab.ReadOnly) scripts.Add(Path.GetRelativePath(project.AssetsPath, tab.Path));
+            if (!tab.ReadOnly) scripts.Add(project.ToAssetPath(tab.Path));
         state["scripts"] = scripts;
         state["active"] = _active;
         return true;
@@ -952,7 +1112,7 @@ public class ScriptEditorWindow : DockPanel
         foreach (JsonNode? node in scripts)
         {
             if (node?.GetValue<string>() is not { } relative) continue;
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (File.Exists(path) && Load(path) is { } tab) _tabs.Add(tab);
         }
         _active = state["active"]?.GetValue<int>() ?? 0;
@@ -964,7 +1124,14 @@ public class ScriptEditorWindow : DockPanel
         ScriptWorkspaces.Refreshed -= OnWorkspacesRefreshed;
         foreach (ScriptTab tab in _tabs)
         {
-            if (tab.Editor.IsDirty) Save(tab);
+            // The window is going away: edits that can't be saved where they belong are kept aside, never dropped.
+            if (tab.Editor.IsDirty && !Save(tab))
+            {
+                string? kept = KeepRecoveryCopy(tab);
+                Runtime.Debug.LogWarning(kept != null
+                    ? $"[ScriptEditor] Unsaved changes to '{tab.Path}' could not be saved when the Script Editor closed, so they were kept in '{kept}'."
+                    : $"[ScriptEditor] Unsaved changes to '{tab.Path}' could not be saved or kept when the Script Editor closed.");
+            }
             tab.Editor.Dispose();
         }
         _tabs.Clear();

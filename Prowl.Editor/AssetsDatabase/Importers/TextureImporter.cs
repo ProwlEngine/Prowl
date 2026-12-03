@@ -593,7 +593,7 @@ public static class TextureSpriteMeta
     internal static string AbsolutePath(Guid textureGuid)
     {
         string rel = EditorAssetBackend.Instance?.GuidToPath(textureGuid) ?? "";
-        return Path.Combine(Project.Current.AssetsPath, rel);
+        return Project.Current.GetAbsolutePath(rel);
     }
 
     /// <summary>The source image's size, which slices are authored in, or zero when it cannot be read.</summary>

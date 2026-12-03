@@ -592,7 +592,16 @@ public static class EditorSceneManager
             return false;
         }
 
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, relativePath);
+        if (AssetWriteGuard.IsReadOnly(relativePath, out string lockReason))
+        {
+            Debug.LogWarning($"Cannot save the scene to '{relativePath}': {lockReason}");
+            if (!Program.BuildMode)
+                OrigamiUI.Toasts.Show(Rosetta.Loc.Get("scene.cant_save_locked", new { name = System.IO.Path.GetFileNameWithoutExtension(relativePath) }),
+                    Rosetta.Loc.Get("scene.cant_save_locked_body", new { reason = lockReason }), OrigamiUI.ToastType.Warning, 8f);
+            return false;
+        }
+
+        string absolutePath = Project.Current.GetAbsolutePath(relativePath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);
 
         try
@@ -701,7 +710,7 @@ public static class EditorSceneManager
     {
         string? path = EditorAssetBackend.Instance?.GetEntry(scene.AssetID)?.Path;
         if (path == null || Project.Current == null) throw new InvalidOperationException($"'{scene.Name}' has no file in the project.");
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, path);
+        string absolutePath = Project.Current.GetAbsolutePath(path);
         if (!File.Exists(absolutePath)) throw new InvalidOperationException($"Scene file not found: {absolutePath}");
 
         var echo = EchoObject.ReadFromString(File.ReadAllText(absolutePath));

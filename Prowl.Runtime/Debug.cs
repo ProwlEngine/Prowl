@@ -199,13 +199,17 @@ public sealed class DebugStackTrace
     /// </summary>
     /// <param name="assetsPath">The path prefix used to locate an asset source file.</param>
     public (string Path, int Line, int Column)? GetAssetSourceLocation(string assetsPath)
+        => GetAssetSourceLocation(full => full.StartsWith(assetsPath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The first frame whose source file exists and <paramref name="isAsset"/> takes, given its full path.</summary>
+    public (string Path, int Line, int Column)? GetAssetSourceLocation(Func<string, bool> isAsset)
     {
         for (int i = 0; i < _stackTrace.FrameCount; i ++)
         {
             StackFrame frame = _stackTrace.GetFrame(i);
             if (string.IsNullOrEmpty(frame.GetFileName()) || !System.IO.Path.IsPathRooted(frame.GetFileName())) continue;
             string full = System.IO.Path.GetFullPath(frame.GetFileName());
-            if (full.StartsWith(assetsPath, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(full))
+            if (isAsset(full) && System.IO.File.Exists(full))
                 return (full, frame.GetFileLineNumber(), frame.GetFileColumnNumber());
         }
         return null;

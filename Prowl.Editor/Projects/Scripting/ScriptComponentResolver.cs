@@ -154,14 +154,11 @@ public static class ScriptComponentResolver
     public static string? FindScriptPath(Type type)
     {
         if (!ScriptAssemblyManager.IsScriptAssembly(type.Assembly) || Project.Current is not { } project) return null;
-        string assets = Path.GetFullPath(project.AssetsPath);
-        if (!Directory.Exists(assets)) return null;
-
-        IEnumerable<string> files = Directory.EnumerateFiles(assets, "*.cs", SearchOption.AllDirectories)
+        IEnumerable<string> files = project.EnumerateAssetFiles("*.cs")
             .OrderBy(f => string.Equals(Path.GetFileNameWithoutExtension(f), type.Name, StringComparison.OrdinalIgnoreCase) ? 0 : 1);
         foreach (string file in files)
         {
-            string rel = Path.GetRelativePath(assets, file).Replace(Path.DirectorySeparatorChar, '/');
+            string rel = project.ToAssetPath(file);
             if (ResolveComponentTypes(rel).Contains(type)) return rel;
         }
         return null;

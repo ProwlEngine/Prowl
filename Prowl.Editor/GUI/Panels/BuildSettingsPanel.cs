@@ -295,6 +295,13 @@ public class BuildSettingsPanel : DockPanel
             return;
         }
 
+        // A package change running, here or in another editor, says so by name, rather than the general toast below.
+        if (Packages.PackageManager.Instance?.BuildBlocked() is { } packagesBusy)
+        {
+            Toasts.Warning(Loc.Get("build.toast_packages_busy"), Loc.Get("build.toast_packages_busy_msg", new { reason = packagesBusy }));
+            return;
+        }
+
         _activeProgress = ProjectBuilder.StartBuildAsync(andRun, _buildSettings.OutputDirectory, null, null);
 
         // Every other reason to return null is logged where it happens, so this only has to stop the

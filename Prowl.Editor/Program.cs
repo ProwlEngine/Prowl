@@ -123,6 +123,14 @@ public static class Program
             var project = Project.Open(StartupProjectPath);
             project.SetActive();
 
+            // A fresh clone may have only the package manifest: fetch the packages before anything compiles.
+            if (!Packages.EditorPackageHost.RestoreForBuild(project))
+            {
+                Runtime.Debug.LogError("[Packages] Some packages could not be restored, so the build was not started.");
+                Environment.ExitCode = 1;
+                return;
+            }
+
             // Load user script assemblies before registry scanning
             ScriptAssemblyManager.LoadAssemblies(project);
 

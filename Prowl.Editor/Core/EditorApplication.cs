@@ -169,6 +169,9 @@ public partial class EditorApplication : Game
                 {
                     project.SetActive();
 
+                    // A package change the editor did not live to finish is undone before scripts compile or assets import.
+                    Packages.PackageManager.RecoverBeforeOpen(project);
+
                     // Load user script assemblies before registry scanning
                     ScriptAssemblyManager.LoadAssemblies(project);
 
@@ -211,6 +214,13 @@ public partial class EditorApplication : Game
             // Project settings load first, since some decide how assets import
             EditorRegistries.Initialize();
             EditorRegistries.OnProjectOpened();
+
+            // Locks installed packages before the asset database reads Assets (an unfinished package change was
+            // already rolled back above, so it never imports half of one). Packages the manifest lists but the
+            // disk lacks are restored in the background from the first frame, after the database's first scan: on a
+            // fresh clone the first compile and scene load can run without them, and the restore's asset refresh
+            // brings them in and recompiles once it is done.
+            Packages.EditorPackageHost.AttachTo(Project.Current!);
 
             // Initialize asset database for the already-opened project
             var db = new EditorAssetBackend(Project.Current!);
@@ -632,6 +642,13 @@ public partial class EditorApplication : Game
                 // Project settings load first, since some decide how assets import
                 EditorRegistries.Initialize();
                 EditorRegistries.OnProjectOpened();
+
+                // Rolls back an unfinished package change and locks installed packages, before the asset database and
+                // the scripts read Assets, so neither sees half of a change. Packages the manifest lists but the disk
+                // lacks are restored in the background from the first frame, after the database's first scan: on a
+                // fresh clone the first compile and scene load can run without them, and the restore's asset refresh
+                // brings them in and recompiles once it is done.
+                Packages.EditorPackageHost.AttachTo(Project.Current);
 
                 // Initialize the asset database for the opened project
                 var db = new EditorAssetBackend(Project.Current);
@@ -1164,6 +1181,7 @@ public partial class EditorApplication : Game
 
                 paper.Box("sb_stats_spacer");
 
+                DrawPackagesCell();
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
 
                 Divider("sb_div3");
@@ -1200,6 +1218,50 @@ public partial class EditorApplication : Game
             }
 
             GlyphCell("sb_git", EditorIcons.CodeBranch, iconColor, text, textColor, tip);
+        }
+
+        // Packages a pull left out of line stay in view here once their toast has gone; a click shows them.
+        void DrawPackagesCell()
+        {
+            // Package changes stopped, as by a second editor or a bad merge: in view while the window is closed. A
+            // build waited on is routine, and the build itself is in view.
+            Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
+            if (PackageManagerPanel.ChangesStopped(block))
+            {
+                (string glyph, Color color) = (PackageManagerPanel.BlockIcon(block), PackageManagerPanel.BlockColor(block));
+                using (paper.Row("sb_pkg_b").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                    .Tooltip(Loc.Get("pkg.status_blocked_tip", new { reason = Packages.PackageManager.Instance?.LoadError ?? "" }))
+                    .Cursor(PaperCursor.Pointer).OnClick(_ => PackageManagerPanel.Show()).Enter())
+                {
+                    paper.Box("sb_pkg_bi").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(glyph, font).TextColor(color).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                    paper.Box("sb_pkg_bt").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                        .Text(Packages.EditorPackageHost.BlockLabel(block), font).TextColor(EditorTheme.Ink400).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleLeft);
+                }
+                Divider("sb_div_pkg_b");
+            }
+
+            int count = Packages.EditorPackageHost.NeedingAttention;
+            if (count == 0) return;
+            // A click shows the first of them, whose card says what to do.
+            using (paper.Row("sb_pkg").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(Loc.Get("pkg.status_attention_tip")).Cursor(PaperCursor.Pointer)
+                .OnClick(_ =>
+                {
+                    if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
+                    else PackageManagerPanel.Show();
+                }).Enter())
+            {
+                paper.Box("sb_pkg_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.Amber400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                paper.Box("sb_pkg_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text(Loc.GetPlural("pkg.status_attention", count), font).TextColor(EditorTheme.Ink400).FontSize(fs)
+                    .Alignment(PaperUI.TextAlignment.MiddleLeft);
+            }
+            Divider("sb_div_pkg");
         }
     }
 
@@ -1612,7 +1674,7 @@ public partial class EditorApplication : Game
         {
             if (path == null || Project.Current == null) return;
             string rel = EditorAssetBackend.NormalizePath(
-                System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
+                Project.Current.ToAssetPath(path));
             if (!rel.EndsWith(".scene")) rel += ".scene";
 
             if (EditorSceneManager.SaveAs(scene, rel))
@@ -1641,7 +1703,7 @@ public partial class EditorApplication : Game
             {
                 if (path == null || Project.Current == null) return;
                 string rel = EditorAssetBackend.NormalizePath(
-                    System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
+                    Project.Current.ToAssetPath(path));
                 EditorSceneManager.OpenWithPrompt(rel);
             }, Project.Current?.AssetsPath,
                ["*.scene"], [Loc.Get("editor.filter_scene")]);
@@ -1702,7 +1764,7 @@ public partial class EditorApplication : Game
                 if (path != null && System.IO.File.Exists(path))
                     GUI.Popups.PackageImportDialog.Open(path);
             },
-            startPath: Project.Current?.PackagesPath,
+            startPath: Project.Current?.RootPath,
             filters: ["*.prowlpackage"],
             filterLabels: [Loc.Get("editor.filter_package")]);
         });
@@ -2268,10 +2330,16 @@ public partial class EditorApplication : Game
 
     private static volatile bool s_closing;
 
+    /// <summary>Whether the editor is closing, after which the main thread runs no work posted to it.</summary>
+    internal static bool IsClosing => s_closing;
+
     public override void Closing()
     {
         s_closing = true;
         CliServer.Shutdown();
+
+        // Cancels package work that has not started changing the project, and waits for any that has.
+        Packages.PackageManager.Detach();
         base.Closing();
     }
 
@@ -2281,6 +2349,7 @@ public partial class EditorApplication : Game
 
         Tasks.EditorTask.Poll();
         PreviewWidget.ReleaseUndrawn();
+        Packages.EditorPackageHost.Tick();
 
         // The engine ticks the play world. The edit and prefab worlds are the editor's to tick, where only
         // [ExecuteAlways] components run.

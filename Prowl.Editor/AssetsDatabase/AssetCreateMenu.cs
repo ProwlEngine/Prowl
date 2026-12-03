@@ -132,7 +132,7 @@ public static class AssetCreateMenu
     private static string? CreateNow(string relativeFolder, string defaultName, string extension, CreateAssetTask.Writer write)
     {
         string absFolder = GetAbsoluteFolder(relativeFolder);
-        if (!Directory.Exists(absFolder)) return null;
+        if (!Directory.Exists(absFolder) || AssetWriteGuard.Refuses(relativeFolder, "create files in")) return null;
         string name = FindUniqueName(absFolder, defaultName, extension);
         try
         {
@@ -169,7 +169,7 @@ public static class AssetCreateMenu
         if (Project.Current == null) return "";
         return string.IsNullOrEmpty(relativeFolder)
             ? Project.Current.AssetsPath
-            : Path.Combine(Project.Current.AssetsPath, relativeFolder);
+            : Project.Current.GetAbsolutePath(relativeFolder);
     }
 
     /// <summary> Returns a unique file name in the given folder by appending a number suffix if the base name already exists. </summary>

@@ -203,14 +203,11 @@ public static class AssemblyDefinitionDatabase
 {
     public const string Extension = ".asmdef";
 
-    /// <summary>Load every <c>.asmdef</c> under the project's Assets folder.</summary>
+    /// <summary>Load every <c>.asmdef</c> under the project's Assets folder and its packages' folders.</summary>
     public static List<AsmDefFile> LoadAll(Project project)
     {
         var result = new List<AsmDefFile>();
-        if (!System.IO.Directory.Exists(project.AssetsPath))
-            return result;
-
-        foreach (string file in System.IO.Directory.EnumerateFiles(project.AssetsPath, "*" + Extension, SearchOption.AllDirectories))
+        foreach (string file in project.EnumerateAssetFiles("*" + Extension))
         {
             AssemblyDefinition def;
             try { def = AssemblyDefinition.ReadFromFile(file); }

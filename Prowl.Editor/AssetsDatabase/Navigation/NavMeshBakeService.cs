@@ -115,7 +115,7 @@ public sealed class NavMeshBakeService
         {
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             string fileRel = BakePath(surface);
-            string fileAbs = Path.Combine(Project.Current!.AssetsPath, fileRel);
+            string fileAbs = Project.Current!.GetAbsolutePath(fileRel);
             string? dirAbs = Path.GetDirectoryName(fileAbs);
             if (!string.IsNullOrEmpty(dirAbs))
                 Directory.CreateDirectory(dirAbs);

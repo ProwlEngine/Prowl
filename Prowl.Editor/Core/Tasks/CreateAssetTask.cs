@@ -28,7 +28,7 @@ public class CreateAssetTask : EditorTask
     private static async void Run(string relativeFolder, string defaultName, string extension, Writer write, bool isFolder)
     {
         string absoluteFolder = AssetCreateMenu.GetAbsoluteFolder(relativeFolder);
-        if (!Directory.Exists(absoluteFolder)) return;
+        if (!Directory.Exists(absoluteFolder) || AssetWriteGuard.Refuses(relativeFolder, "create files in")) return;
 
         string? chosen = defaultName;
         ProjectPanel? panel = ProjectPanel.Instance;

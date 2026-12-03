@@ -460,6 +460,13 @@ public class InspectorPanel : DockPanel
 
         AssetEntry? entry = db.GetEntry(item.RelativePath);
 
+        // A file in a locked package is shown as it is; its settings and fields can't change until the package is unlocked.
+        bool locked = AssetWriteGuard.IsReadOnly(item.RelativePath, out string lockReason);
+        if (locked) DrawLockedPackageNote(paper, item.RelativePath, lockReason);
+        // Unlocked, a GitHub package takes edits, but they stay on this computer; said quietly where the editing happens.
+        else if (Packages.PackageManager.Instance?.FindContaining(item.RelativePath) is { Source: Packages.PackageSource.GitHub, IsLocked: false } unlocked)
+            DrawLocalEditsNote(paper, unlocked);
+
         // Check for custom asset editor
         if (entry?.MainAssetType != null)
         {
@@ -474,11 +481,13 @@ public class InspectorPanel : DockPanel
                 _openAsset = asset;
 
                 _overlayEditor = assetEditor;
+                if (locked) Origami.BeginReadOnly();
                 try { assetEditor.OnGUI(paper, "insp_asset_editor", entry, asset); }
                 catch (Exception ex)
                 {
                     Runtime.Debug.LogError($"[Inspector] Asset editor for {entry.MainAssetType.Name} threw and was skipped: {ex.Message}");
                 }
+                finally { if (locked) Origami.EndReadOnly(); }
                 return;
             }
         }
@@ -536,7 +545,7 @@ public class InspectorPanel : DockPanel
         // Import Settings
         if (entry != null && Project.Current != null)
         {
-            string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+            string absPath = Project.Current.GetAbsolutePath(entry.Path);
             string metaPath = MetaFile.GetMetaPath(absPath);
 
             if (File.Exists(metaPath))
@@ -550,6 +559,9 @@ public class InspectorPanel : DockPanel
                     if (settings != null && settings.TagType == Echo.EchoType.Compound)
                     {
                         Origami.Header(paper, "insp_h_settings", $"{EditorIcons.Gear}  {Loc.Get("inspector.import_settings")}").Underline().Show();
+                        if (locked) Origami.BeginReadOnly();
+                        try
+                        {
 
                         foreach (KeyValuePair<string, EchoObject> kvp in settings.Tags.ToList())
                         {
@@ -588,6 +600,8 @@ public class InspectorPanel : DockPanel
                         paper.Box("insp_set_sp").Height(4);
                         Origami.Button(paper, "insp_set_save", $"{EditorIcons.FloppyDisk}  {Loc.Get("inspector.save_and_reimport")}",
                             () => SaveImportSettings(db, guid, metaPath)).Width(150).Show();
+                        }
+                        finally { if (locked) Origami.EndReadOnly(); }
                     }
                 }
             }
@@ -607,9 +621,74 @@ public class InspectorPanel : DockPanel
         if (ImportSettingsEditor.Pending(guid) is EchoObject settings) settings[key] = value;
     }
 
+    private static void DrawLocalEditsNote(Paper paper, Packages.InstalledPackage package)
+    {
+        OrigamiMetrics m = Origami.Current.Metrics;
+        using (paper.Row("insp_pkg_local").Height(UnitValue.Auto).MinHeight(m.RowHeight)
+            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
+            .Padding(m.Padding, m.Padding, m.SpacingSmall, m.SpacingSmall).Gap(m.Padding)
+            .Rounded(m.SmallRounding).BackgroundColor(EditorTheme.Neutral300).Enter())
+        {
+            paper.Box("insp_pkg_local_i").Width(14).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Text(EditorIcons.LockOpen, EditorTheme.DefaultFont!).TextColor(PackageManagerPanel.UnlockedGitHubColor)
+                .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
+            paper.Box("insp_pkg_local_t").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Text(Loc.Get("inspector.local_edits_note", new { name = package.Title }), EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
+                .FontSize(EditorTheme.FontSizeSmall).Wrap(Scribe.TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
+            Origami.IconButton(paper, "insp_pkg_local_open", EditorIcons.Cubes, () => PackageManagerPanel.Reveal(package.Name))
+                .Small().Ghost().Tooltip(Loc.Get("project.open_in_package_manager")).Show();
+        }
+    }
+
+    // The banner above a protected package file: why nothing can be edited, and the one step that changes that. A
+    // file protected for another reason than its package's lock (the package files can't be read, say) gives that reason.
+    private static void DrawLockedPackageNote(Paper paper, string relativePath, string reason)
+    {
+        Packages.PackageManager? manager = Packages.PackageManager.Instance;
+        Packages.InstalledPackage? package = manager?.FindContaining(relativePath);
+        // Protected while package changes are paused or blocked, the reason is that, not the package's own lock.
+        Packages.PackageBlock block = manager?.Block ?? Packages.PackageBlock.None;
+        bool stopped = PackageManagerPanel.ChangesStopped(block);
+        string text = package is { IsLocked: true } && !stopped ? Loc.Get("inspector.locked_package_note", new { name = package.Title }) : reason;
+        OrigamiMetrics m = Origami.Current.Metrics;
+        using (paper.Row("insp_pkg_locked").Height(UnitValue.Auto).MinHeight(m.RowHeight)
+            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
+            .Padding(m.Padding, m.Padding, m.SpacingSmall, m.SpacingSmall).Gap(m.Padding)
+            .Rounded(m.SmallRounding).BackgroundColor(EditorTheme.Neutral300).Enter())
+        {
+            paper.Box("insp_pkg_locked_i").Width(14).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Text(stopped ? PackageManagerPanel.BlockIcon(block) : EditorIcons.Lock, EditorTheme.DefaultFont!)
+                .TextColor(stopped ? PackageManagerPanel.BlockColor(block) : EditorTheme.Ink400)
+                .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
+            paper.Box("insp_pkg_locked_t").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
+                .FontSize(EditorTheme.FontSizeSmall).Wrap(Scribe.TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
+            if (package != null)
+            {
+                if (package.IsLocked)
+                {
+                    // Any change to the package, or package changes being blocked, holds the button; only the unlock
+                    // itself says it is unlocking.
+                    string? blocked = PackageManagerPanel.LockChangeBlocked(package);
+                    bool unlocking = ProjectPanel.IsUnlocking(package);
+                    Origami.Button(paper, "insp_pkg_locked_unlock", ProjectPanel.UnlockButtonLabel(package), () => ProjectPanel.UnlockPackage(package))
+                        .Small().Outline().LeadingIcon(EditorIcons.LockOpen).Disabled(blocked != null).Loading(unlocking)
+                        .Tooltip(blocked != null && !unlocking ? blocked : "").Show();
+                }
+                Origami.IconButton(paper, "insp_pkg_locked_open", EditorIcons.Cubes, () => PackageManagerPanel.Reveal(package.Name))
+                    .Small().Ghost().Tooltip(Loc.Get("project.open_in_package_manager")).Show();
+            }
+        }
+    }
+
     internal static void SaveImportSettings(EditorAssetBackend db, Guid guid, string metaPath)
     {
         if (ImportSettingsEditor.Pending(guid) is not EchoObject settings || !File.Exists(metaPath)) return;
+        if (db.GetEntry(guid) is { } entry && AssetWriteGuard.IsReadOnly(entry.Path, out string reason))
+        {
+            Runtime.Debug.LogWarning($"Can't change the import settings of '{entry.Path}': {reason}");
+            return;
+        }
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject merged = meta.Settings ?? EchoObject.NewCompound();
@@ -630,7 +709,7 @@ public class InspectorPanel : DockPanel
         Origami.Label(paper, "insp_folder_path", $"{Loc.Get("inspector.path")}: {item.RelativePath}").Show();
 
         if (Project.Current == null) return;
-        string absPath = Path.Combine(Project.Current.AssetsPath, item.RelativePath);
+        string absPath = Project.Current.GetAbsolutePath(item.RelativePath);
         if (!Directory.Exists(absPath)) return;
 
         (int Files, int Folders)? counts = GetFolderCounts(item.RelativePath, absPath);
@@ -658,9 +737,9 @@ public class InspectorPanel : DockPanel
 
         try
         {
-            int files = Directory.GetFiles(absPath, "*", SearchOption.AllDirectories)
-                .Count(f => !f.EndsWith(".meta"));
-            int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
+            // Hidden files and folders, and all in them (a clone's .git), are no assets.
+            int files = Project.EnumerateVisible(absPath).Count(f => !f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase));
+            int folders = Project.EnumerateVisible(absPath, directories: true).Count();
             (int files, int folders) counts = (files, folders);
             _folderCounts[relativePath] = counts;
             return counts;
