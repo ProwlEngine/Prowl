@@ -81,4 +81,25 @@ internal sealed class PropertyEntry
         Buffer = null;
         unchecked { Version++; }
     }
+
+
+    public void CopyResourceFrom(PropertyEntry other)
+    {
+        Kind = other.Kind;
+        Buffer = other.Buffer;
+        Texture = other.Texture;
+        TextureView = other.TextureView;
+        Sampler = other.Sampler;
+        unchecked { Version++; }
+    }
+
+
+    public void Reset()
+    {
+        Buffer = null;
+        Texture = null;
+        TextureView = null;
+        Sampler = null;
+        Uniform = default;
+    }
 }
