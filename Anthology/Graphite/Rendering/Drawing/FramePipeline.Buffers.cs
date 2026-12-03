@@ -14,9 +14,6 @@ internal sealed partial class FramePipeline
 {
     private void CollectBuffers(IEnumerable<WorldFrame> worlds)
     {
-        _captures.Clear();
-        foreach (WorldFrame world in worlds)
-            _captures.AddRange(world.Captures());
         BufferSet shared = Buffers.Shared;
         shared.Clear();
         shared.Add(Geometry.Chunks.Persistent);
@@ -57,7 +54,7 @@ internal sealed partial class FramePipeline
             if (world.Shadows != null)
                 buffers.Add(world.Shadows.Faces.Persistent);
         }
-        foreach (CameraFrame camera in Active())
+        foreach (CameraFrame camera in _active)
             camera.CollectBuffers();
     }
 }

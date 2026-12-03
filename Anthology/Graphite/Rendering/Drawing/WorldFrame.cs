@@ -115,26 +115,31 @@ internal sealed class WorldFrame(RenderWorld world, BucketSet buckets, int globa
     /// <summary>A new capture view id, below any a host may use.</summary>
     public static int NextCaptureViewId() => int.MinValue + Interlocked.Increment(ref s_nextCapture);
 
-    public IEnumerable<CameraFrame> Captures()
+    /// <summary>Appends every capture view of the world to <paramref name="views"/>.</summary>
+    public void AddCaptures(List<CameraFrame> views)
     {
         if (SkyCamera != null)
-            yield return SkyCamera;
-        foreach (CameraFrame camera in ProbeCameras)
-            yield return camera;
-        foreach (CameraFrame camera in ProbeFaceCameras)
-            yield return camera;
+            views.Add(SkyCamera);
+        views.AddRange(ProbeCameras);
+        views.AddRange(ProbeFaceCameras);
         if (VoxelCamera != null)
-            yield return VoxelCamera;
-        foreach (CameraFrame camera in VoxelDrawCameras)
-            yield return camera;
+            views.Add(VoxelCamera);
+        views.AddRange(VoxelDrawCameras);
         if (VoxelShadowCamera != null)
-            yield return VoxelShadowCamera;
+            views.Add(VoxelShadowCamera);
     }
 
     public void Dispose()
     {
-        foreach (CameraFrame camera in Captures())
+        SkyCamera?.Dispose();
+        foreach (CameraFrame camera in ProbeCameras)
             camera.Dispose();
+        foreach (CameraFrame camera in ProbeFaceCameras)
+            camera.Dispose();
+        VoxelCamera?.Dispose();
+        foreach (CameraFrame camera in VoxelDrawCameras)
+            camera.Dispose();
+        VoxelShadowCamera?.Dispose();
         VoxelTarget?.Dispose();
         VoxelShadow?.Dispose();
     }

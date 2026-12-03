@@ -144,17 +144,14 @@ internal sealed partial class FramePipeline
     // Capture views keep their textures while drawing now and then, and let them go once unused for a while
     private void ReleaseIdleCaptures()
     {
-        foreach (WorldFrame world in _frameWorlds)
+        foreach (CameraFrame camera in _captures)
         {
-            foreach (CameraFrame camera in world.Captures())
+            if (_frame - camera.LastFrame > IdleFrames)
             {
-                if (_frame - camera.LastFrame > IdleFrames)
-                {
-                    camera.ReleaseSceneColor();
-                    camera.ReleaseSceneDepth();
-                    camera.ReleaseBackDepth();
-                    camera.ReleaseVolumetricFog();
-                }
+                camera.ReleaseSceneColor();
+                camera.ReleaseSceneDepth();
+                camera.ReleaseBackDepth();
+                camera.ReleaseVolumetricFog();
             }
         }
     }
