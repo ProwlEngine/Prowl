@@ -14,6 +14,7 @@ namespace Prowl.Graphite;
 public sealed partial class PropertySet
 {
     private readonly Dictionary<PropertyID, PropertyEntry> _entries;
+    private Stack<PropertyEntry>? _pool;
 
     private uint _version;
     private System.Collections.Generic.List<PackedBlock>? _packed;
@@ -170,7 +171,16 @@ public sealed partial class PropertySet
     /// </summary>
     public void Clear()
     {
-        _entries.Clear();
+        if (_entries.Count > 0)
+        {
+            _pool ??= new Stack<PropertyEntry>(_entries.Count);
+            foreach (PropertyEntry entry in _entries.Values)
+            {
+                entry.Reset();
+                _pool.Push(entry);
+            }
+            _entries.Clear();
+        }
         unchecked { _version++; }
     }
 
@@ -182,7 +192,7 @@ public sealed partial class PropertySet
             if (kv.Value.Kind == PropertyEntryKind.Uniform)
                 continue;
 
-            _entries[kv.Key] = kv.Value;
+            GetOrCreate(kv.Key).CopyResourceFrom(kv.Value);
             changedKeys.Add(kv.Key);
             defaultKeys.Remove(kv.Key);
         }
@@ -201,7 +211,7 @@ public sealed partial class PropertySet
             if (_entries.ContainsKey(kv.Key) && !defaultKeys.Contains(kv.Key))
                 continue;
 
-            _entries[kv.Key] = kv.Value;
+            GetOrCreate(kv.Key).CopyResourceFrom(kv.Value);
             changedKeys.Add(kv.Key);
             defaultKeys.Add(kv.Key);
         }
@@ -221,7 +231,8 @@ public sealed partial class PropertySet
     {
         if (!_entries.TryGetValue(key, out PropertyEntry? entry))
         {
-            entry = new PropertyEntry();
+            if (_pool == null || !_pool.TryPop(out entry))
+                entry = new PropertyEntry();
             _entries[key] = entry;
         }
         return entry;

@@ -12,8 +12,6 @@ using Prowl.Graphite.ShaderDef.Compiler;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using Silk.NET.Windowing;
-
 using GShader = Prowl.Graphite.Rendering.Shader;
 using GTexture = Prowl.Graphite.Texture;
 using Material = Prowl.Runtime.Resources.Material;
@@ -220,7 +218,7 @@ public static class Graphics
     }
 
     /// <summary>Opens the device on the window's Vulkan surface and starts the renderer.</summary>
-    internal static void Initialize(IWindow window, VSyncMode vsync)
+    internal static void Initialize(Silk.NET.Windowing.IWindow window, VSyncMode vsync)
     {
         if (window.VkSurface == null)
             throw new InvalidOperationException("The window has no Vulkan surface.");
@@ -306,8 +304,8 @@ public static class Graphics
             // same way a resize does.
             Renderer.WaitForRenderThread();
             Device.VSync = (Graphite.VSyncMode)value;
-            if (Window.InternalWindow is { } window)
-                Resize(window.FramebufferSize.X, window.FramebufferSize.Y);
+            if (Window.IsCreated)
+                Resize(Window.FramebufferSize.X, Window.FramebufferSize.Y);
         }
     }
 

@@ -106,9 +106,10 @@ internal unsafe partial class VkCommandBuffer
 
     private protected override void SetScissorCore(uint x, uint y, uint width, uint height)
     {
-        Rect2D scissor = new(new Offset2D((int)x, (int)y), new Extent2D(width, height));
-        if (scissor.Equals(_scissor)) return;
+        // Field compare: Silk's Rect2D has no Equals of its own, so Equals boxes and reflects
+        if (_scissor.Offset.X == (int)x && _scissor.Offset.Y == (int)y && _scissor.Extent.Width == width && _scissor.Extent.Height == height) return;
 
+        Rect2D scissor = new(new Offset2D((int)x, (int)y), new Extent2D(width, height));
         _scissor = scissor;
         _gd.Vk.CmdSetScissor(_cb, 0, 1, in scissor);
     }

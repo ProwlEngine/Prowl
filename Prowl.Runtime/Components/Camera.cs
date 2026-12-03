@@ -665,8 +665,8 @@ public class Camera : Component
         RenderTexture? camTarget = Target;
         if (camTarget.IsNotValid()) camTarget = fallbackTarget;
 
-        int width = camTarget.IsValid() ? camTarget.Width : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.X : 1;
-        int height = camTarget.IsValid() ? camTarget.Height : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.Y : 1;
+        int width = camTarget.IsValid() ? camTarget.Width : Window.IsCreated ? Window.FramebufferSize.X : 1;
+        int height = camTarget.IsValid() ? camTarget.Height : Window.IsCreated ? Window.FramebufferSize.Y : 1;
         Float4 rect = ClampViewport(ViewportRect);
         width = Maths.Max(1, (int)(width * rect.Z));
         height = Maths.Max(1, (int)(height * rect.W));
@@ -675,7 +675,7 @@ public class Camera : Component
         // target (the editor's Game view included), window coordinates when drawing to the window.
         _screenSize = camTarget.IsValid()
             ? new Float2(camTarget.Width, camTarget.Height)
-            : Window.InternalWindow != null ? new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y) : Float2.One;
+            : Window.IsCreated ? new Float2(Window.Size.X, Window.Size.Y) : Float2.One;
 
         float renderScale = Maths.Clamp(RenderScale, 0.1f, 2.0f);
         PixelWidth = (uint)Maths.Max(1, (int)(width * renderScale));
@@ -714,7 +714,7 @@ public class Camera : Component
         get
         {
             if (_screenSize.X > 0 && _screenSize.Y > 0) return _screenSize;
-            if (Window.InternalWindow != null) return new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y);
+            if (Window.IsCreated) return new Float2(Window.Size.X, Window.Size.Y);
             return Float2.One;
         }
     }
