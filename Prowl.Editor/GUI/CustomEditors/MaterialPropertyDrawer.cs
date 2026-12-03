@@ -93,17 +93,14 @@ public static class MaterialPropertyDrawer
         void Revert() { material.Surface = null; onChanged?.Invoke(); }
 
         OverrideRow(paper, $"{id}_surface_type", overridden, Revert, () =>
-            EditorGUI.Row(paper, $"{id}_surface_type", "Type", () =>
-                Origami.EnumDropdown(paper, $"{id}_surface_type_v", surface.Type, v => Set(surface with { Type = v })).Show()));
+            EditorGUI.EnumRow(paper, $"{id}_surface_type", "Type", surface.Type, v => Set(surface with { Type = v })));
         if (surface.Type == SurfaceType.Transparent)
         {
             OverrideRow(paper, $"{id}_surface_blend", overridden, Revert, () =>
-                EditorGUI.Row(paper, $"{id}_surface_blend", "Blend", () =>
-                    Origami.EnumDropdown(paper, $"{id}_surface_blend_v", surface.Blend, v => Set(surface with { Blend = v })).Show()));
+                EditorGUI.EnumRow(paper, $"{id}_surface_blend", "Blend", surface.Blend, v => Set(surface with { Blend = v })));
         }
         OverrideRow(paper, $"{id}_surface_cull", overridden, Revert, () =>
-            EditorGUI.Row(paper, $"{id}_surface_cull", "Cull", () =>
-                Origami.EnumDropdown(paper, $"{id}_surface_cull_v", surface.Cull, v => Set(surface with { Cull = v })).Show()));
+            EditorGUI.EnumRow(paper, $"{id}_surface_cull", "Cull", surface.Cull, v => Set(surface with { Cull = v })));
     }
 
     private static void DrawKeywords(Paper paper, string id, Material material, Shader shader, Action? onChanged)

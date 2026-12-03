@@ -102,9 +102,8 @@ public class RenderTextureAssetEditor : AssetImporterEditor
         for (int i = 0; i < edits.Formats.Count; i++)
         {
             int index = i;
-            EditorGUI.Row(paper, $"{id}_fmt{index}", $"Format {index}", () =>
-                Origami.EnumDropdown(paper, $"{id}_fmt{index}_v", edits.Formats[index],
-                    v => { Record("Color Format"); edits.Formats[index] = v; }).Show());
+            EditorGUI.EnumRow(paper, $"{id}_fmt{index}", $"Format {index}", edits.Formats[index],
+                v => { Record("Color Format"); edits.Formats[index] = v; });
         }
 
         using (paper.Row($"{id}_fmt_btns").Height(UnitValue.Auto)
