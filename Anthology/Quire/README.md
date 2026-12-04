@@ -48,3 +48,14 @@ document.BlockText(block)        // every inline attached to a block
 ```
 
 A link label is a *run*, so `PlainTextRun(link.FirstChild)` is what reads it.
+
+## Thread Safety
+
+**Safe to call concurrently**
+
+- `MarkdownDocument.Parse` from any number of threads.
+- Reading one `MarkdownDocument` from any number of threads, as long as none of them calls `Load` on it.
+
+**Not safe to call concurrently**
+
+- `Load` on a document while another thread reads it or loads into it.

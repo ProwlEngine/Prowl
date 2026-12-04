@@ -217,6 +217,28 @@ On a server with several addresses, set `BindAddress` to the one clients connect
 - Encryption needs a pinned `TrustedHostKey` to rule out a man in the middle
 - Both ends must use the same channel count, MTU and receive window
 
+## Thread Safety
+
+Courier is single-threaded per session: use each `NetSession`, transport and connection from one thread. Separate sessions can run on separate threads.
+
+**Safe to call concurrently**
+
+- Separate sessions and transports, each driven from its own thread.
+- Several `LocalTransport`s on the same `LocalNetwork`, each pumped from a different thread.
+
+**Not safe to call concurrently**
+
+- Calling into one session, transport or connection (`Update`, `Receive`, `Flush`, `Poll`, `Send`, `Disconnect` and the rest) from more than one thread. That includes `ThreadedTransport`: its worker thread is internal, and you still use it from one thread.
+- Using a transport directly once it is wrapped in a `ThreadedTransport`.
+- Sharing a `NetWriter` or `NetReader` between threads.
+- Giving several `KcpTransport`s the same `ECDsa` as their `SigningKey`. A host signs handshakes on the thread pool, and each transport only serializes its own signing, so two transports can use the key at the same time, which `ECDsa` objects don't support. Give each transport its own `ECDsa`, for example by importing the same key into each.
+
+**Background threads and your own code**
+
+- Events and message handlers run inside `Receive` (and so `Update`), on the thread that calls it. With `CreateHost` or `CreateClient`, they run on the thread that calls `ProcessEvent`.
+- Courier's own threads never run your code: the `ThreadedTransport` worker, the socket threads of `UseIoThreads`, and the thread-pool tasks that do key agreement for encrypted hosts. The one exception is a transport of your own wrapped in `ThreadedTransport`, which is pumped on the worker thread from then on.
+- `ThreadedTransport` doesn't check `TransportExecution.CreatingThreadRequired`, so don't wrap a transport that has to stay on the thread that created it.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.

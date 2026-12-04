@@ -15,7 +15,9 @@ namespace Prowl.Clay.Importer;
 /// </summary>
 public static class ModelImporter
 {
-    private static readonly List<IModelFormat> _formats = [];
+    // Replaced, never changed, so imports can read it without a lock.
+    private static volatile IModelFormat[] _formats = [];
+    private static readonly object _formatsLock = new();
 
     /// <summary>Registers built-in formats.</summary>
     static ModelImporter()
@@ -34,7 +36,9 @@ public static class ModelImporter
     /// <typeparam name="T">The custom format implementation type.</typeparam>
     public static void Register<T>() where T : IModelFormat, new()
     {
-        _formats.Add(new T());
+        var format = new T();
+        lock (_formatsLock)
+            _formats = [.. _formats, format];
     }
 
     /// <summary>

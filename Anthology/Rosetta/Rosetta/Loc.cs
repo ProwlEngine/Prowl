@@ -15,7 +15,8 @@ public static partial class Loc
     private static readonly List<ILocalizationProvider> _providers = [];
     // locale → (key → value)
     private static readonly Dictionary<string, Dictionary<string, string>> _cache = [];
-    private static readonly ReaderWriterLockSlim _lock = new();
+    // Recursive, because providers are loaded under the write lock and a provider may itself look up a translation.
+    private static readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.SupportsRecursion);
 
     private static string _currentLocale = "en";
     private static string _fallbackLocale = "en";
@@ -28,10 +29,12 @@ public static partial class Loc
     private const int MaxRetryCount = 3;
     private const int RetryDelayInMs = 400;
 
-    [ThreadStatic] private static string? _scopedLocale;
+    // Async local rather than thread static, so a scope follows its code across awaits and never leaks onto
+    // whatever else runs on the thread it started on.
+    private static readonly AsyncLocal<string?> _scopedLocale = new();
 
     /// <summary>The currently active locale.</summary>
-    public static string CurrentLocale => _scopedLocale ?? _currentLocale;
+    public static string CurrentLocale => _scopedLocale.Value ?? _currentLocale;
 
     /// <summary>The fallback locale used when a key is missing in the current locale.</summary>
     public static string FallbackLocale => _fallbackLocale;
@@ -48,35 +51,47 @@ public static partial class Loc
     /// Configure Rosetta. Call once at startup.
     /// </summary>
     /// <param name="configure">A callback that receives a <see cref="LocConfig"/> to set the fallback locale, initial locale, providers and missing-key behavior.</param>
-    /// <remarks> This method is not thread-safe. </remarks>
+    /// <remarks>
+    /// Meant to be called once at startup, before other threads use <see cref="Loc"/>. It holds the lock while it
+    /// replaces the configuration, so a hot reload that fires meanwhile cannot see it half replaced.
+    /// </remarks>
     public static void Configure(Action<LocConfig> configure)
     {
-        // Unbind any previous event handlers.
-        foreach (ILocalizationProvider provider in _providers)
-            provider.Changed -= OnProviderTranslationsChanged;
-
+        // The callback is the caller's code, so it runs before the lock is taken.
         var config = new LocConfig();
         configure(config);
 
-        _cache.Clear();
-        LocaleChanged = null;
-        MissingKey = null;
-        _scopedLocale = null;
+        _lock.EnterWriteLock();
+        try
+        {
+            // Unbind any previous event handlers.
+            foreach (ILocalizationProvider provider in _providers)
+                provider.Changed -= OnProviderTranslationsChanged;
 
-        _fallbackLocale = config.Fallback ?? "en";
-        _missingKeyBehavior = config.MissingBehavior;
-        _currentLocale = config.InitialLocale ?? _fallbackLocale;
-        _providers.Clear();
-        _providers.AddRange(config.Providers);
+            _cache.Clear();
+            LocaleChanged = null;
+            MissingKey = null;
+            _scopedLocale.Value = null;
 
-        // Pre-load current and fallback
-        LoadLocale(_currentLocale);
-        if (_currentLocale != _fallbackLocale)
-            LoadLocale(_fallbackLocale);
+            _fallbackLocale = config.Fallback ?? "en";
+            _missingKeyBehavior = config.MissingBehavior;
+            _currentLocale = config.InitialLocale ?? _fallbackLocale;
+            _providers.Clear();
+            _providers.AddRange(config.Providers);
 
-        // Bind event handlers for all providers.
-        foreach (ILocalizationProvider provider in _providers)
-            provider.Changed += OnProviderTranslationsChanged;
+            // Pre-load current and fallback
+            LoadLocale(_currentLocale);
+            if (_currentLocale != _fallbackLocale)
+                LoadLocale(_fallbackLocale);
+
+            // Bind event handlers for all providers.
+            foreach (ILocalizationProvider provider in _providers)
+                provider.Changed += OnProviderTranslationsChanged;
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
+        }
     }
 
     /// <summary>
@@ -441,11 +456,11 @@ public static partial class Loc
 
         public LocaleScope(string locale)
         {
-            _previous = _scopedLocale;
-            _scopedLocale = locale;
+            _previous = _scopedLocale.Value;
+            _scopedLocale.Value = locale;
         }
 
-        public void Dispose() => _scopedLocale = _previous;
+        public void Dispose() => _scopedLocale.Value = _previous;
     }
 
     #endregion
