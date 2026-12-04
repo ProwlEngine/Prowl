@@ -418,11 +418,10 @@ public static class CliServer
         }
         finally
         {
-            if (evalTracker is { } remaining)
+            if (evalTracker != null)
             {
-                evalTracker = null;
-                try { RunOnMain(server, remaining.Dispose, TimeSpan.FromSeconds(5)); }
-                catch { remaining.Detach(); }
+                try { RunOnMain(server, evalTracker.Dispose, TimeSpan.FromSeconds(5)); }
+                catch { evalTracker.Detach(); }
             }
             EndActivity();
         }

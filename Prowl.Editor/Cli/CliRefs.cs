@@ -635,7 +635,7 @@ public static partial class CliRefs
             ? defaultRoot[dk]
             : null;
 
-        MergeEchoValue(rootNode, keys[0], wrapped, topDefault, keys[0], keys.Length == 1 ? json : wrapped.WriteToJson());
+        MergeEchoValue(rootNode, keys[0], wrapped, topDefault, keys[0], json);
     }
 
     private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson)
