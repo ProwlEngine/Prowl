@@ -38,12 +38,12 @@ Results describe objects as `{id, path, name}`, plus `scene` when more than one 
 4. Build the scene with the commands below, then `scene --action save`, which saves every changed scene (or `scene --action saveas --path Scenes/Level.scene` for the active one).
 5. Check your work: `play --action start`, `input`, `play --action wait --seconds 2`, read state with `get`, `logs --level error`, `screenshot`, then `play --action stop`.
 
-Scene, component, field, material, prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `importer`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
+Scene, component, field, material, import settings (`importer`), prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
 
 ## Scenes and objects
 
 - `scene` lists the open scenes with whether each is loaded, active and dirty. Several can be open at once: `scene --action openadditive --path Scenes/Lighting.scene` adds one, then `load`, `unload`, `remove` and `setactive` take `--scene <name>`. New objects go into the active scene, or into the scene of their parent, or `go create --scene <name>`. `tree` groups roots under their scene. A reference field never points into another scene: moving an object to another scene clears such references.
-- `scene --action new` makes a scene with a Main Camera (no post processing profile), a Directional Light, and Floor, Cube and Cube (1), none of which have colliders. Delete what you do not need.
+- `scene --action new` makes a scene with a Main Camera (configured with `VolumeProfile.CreateCameraDefault("Main Camera Profile")`: `TonemappingMode.ACES` and `AutoExposure` enabled), a Directional Light, and Floor, Cube and Cube (1), none of which have colliders. Delete what you do not need.
 - `go create --name Gun --parent /Player --position '[0,1,0]' --components Rigidbody3D,BoxCollider`. Quote JSON arrays, unquoted brackets are a shell glob.
 - `go create --prefab Models/Gun.fbx --parent /Player/Hand` instantiates a prefab or model
 - `go rename|delete|duplicate|active|transform|parent --target <ref> ...`. Rotation is euler degrees. Positions are local unless `--world`. `go active --target /X --active false` deactivates.
@@ -63,8 +63,8 @@ Scene, component, field, material, prefab and graph edits are one undo step each
 - After writing files into Assets yourself: `asset import --path <file>` or `asset refresh`
 - `asset copy --path Materials/Metal.mat --to Materials/Red.mat` copies a file, folder or sub asset (`Models/Gun.fbx#Metal`) under a fresh GUID with the same import settings. Use it rather than copying a file together with its `.meta`, which reuses the original's GUID.
 - `asset move --path A.mat --to B.mat`, `asset delete --path A.mat --confirm`, `asset reimport --path ...`
-- `material Materials/Metal.mat` lists shader properties. `--values '{"_MainColor": [1, 0, 0], "_Roughness": 0.3, "_MainTex": "Textures/Metal.png"}'` sets them. `--shader <ref>` swaps the shader.
-- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges keys (dots for nested keys) and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
+- `material Materials/Metal.mat` lists shader properties. `--values '{"base_color": [1, 0, 0, 1], "specular_roughness": 0.3, "base_color_map": "Textures/Metal.png"}'` sets them. `--shader <ref>` swaps the shader.
+- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges dotted keys and nested JSON objects into existing settings (preserving sibling keys), validates values against importer defaults when present, and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
 - `prefab create /Gun --path Prefabs/Gun`, then `prefab apply|revert|unpack|overrides --target <instance>`. `overrides` lists changed values and additions (components and objects the instance has and the prefab does not). `apply` writes both into the prefab.
 
 Animation graphs are built with the `graph` command. See the prowl-animation skill.
@@ -83,7 +83,7 @@ Animation graphs are built with the `graph` command. See the prowl-animation ski
 
 ## eval
 
-`eval '<C#>'` runs code on the editor main thread and returns the value. Statements with `return`, leading `using` lines and `await` work. For multi line code pipe it in with `eval -`. Use it for anything no command covers. It can be turned off in Editor Preferences. Changes made with eval are not undoable and do not mark the scene dirty, so run `scene --action save` yourself afterwards. Recipes for things with no command:
+`eval '<C#>'` runs code on the editor main thread and returns the value. Statements with `return`, leading `using` lines and `await` work. For multi line code pipe it in with `eval -`. Use it for anything no command covers. It can be turned off in Editor Preferences. Changes made with eval mark modified scenes dirty and are not undoable, so run `scene --action save` to write them to disk. Recipes for things with no command:
 
 ```csharp
 // prowl eval: add a tag and name layer 8

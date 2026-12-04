@@ -75,7 +75,7 @@ Lifecycle methods are **virtual overrides**: write `public override void Update(
 - Drawing helpers: `DrawGizmos()`, `DrawGizmosSelected()`. Runtime UI: `OnGui(Paper paper)`.
 - An exception in a callback is logged and the frame continues.
 
-**No constructors.** Components are created before they are attached and before saved values are applied, so a constructor sees no GameObject and its values are overwritten. Analyzers flag constructors (PROWLCO001, PROWLCO002) and field initializers that call engine code (PROWLCO003, PROWLCO004). Do setup in `OnEnable` or `Start`.
+**No constructors.** Components are created before they are attached and before saved values are applied, so a constructor sees no GameObject and its values are overwritten (also avoid engine calls in field initializers). Do setup in `OnEnable` or `Start`.
 
 Attributes: `[RequireComponent(typeof(A), typeof(B))]` (adds missing components automatically, and can be repeated), `[DisallowMultipleComponent]` (a second one of that type or a subclass is refused, `AddComponent` returns null), `[AddComponentMenu("Path")]`, `[ExecuteAlways]` (run callbacks outside play mode), `[ExecutionOrder(n)]`. Inspector attributes include `[HideInInspector]`, `[Range]`, `[Header]`, `[Space]`, `[Tooltip]`, `[ReadOnly]`, `[TextArea]`, `[ShowIf]`, `[Button]` on methods.
 
@@ -91,7 +91,7 @@ Attributes: `[RequireComponent(typeof(A), typeof(B))]` (adds missing components 
 
 ## Null checks
 
-A destroyed engine object is still a live reference, so null checks miss it. Always use `obj.IsValid()` and `obj.IsNotValid()`. `?.`, `?[]`, `??`, `??=`, `== null`, `!= null`, `is null` and `is not null` on any `EngineObject` (GameObject, components, assets, scenes) are compile errors (PROWLEO001, PROWLEO002, PROWLEO003). `ReferenceEquals(obj, null)` is the rare true null check.
+A destroyed engine object is still a live reference, so null checks miss it. Always use `obj.IsValid()` and `obj.IsNotValid()` instead of `null` checks or `?.`/`??` on any `EngineObject` (`ReferenceEquals(obj, null)` is the rare true null check).
 
 ## Transform
 
@@ -129,8 +129,8 @@ A destroyed engine object is still a live reference, so null checks miss it. Alw
 - Await inside a component resumes on the main thread.
 - When play stops or scripts reload, pending continuations are **dropped** without running their `finally`. Pass `DestroyCancellationToken` or `GameTask.SessionToken` and catch `OperationCanceledException` when you need to clean up.
 - Scene objects may only be touched on the main thread. Most writes throw off the main thread, but reads do not, so a wrong read from a worker fails silently.
-- Never block with `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in a component (PROWLTH001). It deadlocks.
-- A live world never equals a scene asset: `GameObject.Scene == level` is a compile error (PROWLSC001). Compare `GameObject.Scene.Source == level`.
+- Never block with `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in a component: it deadlocks.
+- A live world never equals a scene asset: compare `GameObject.Scene.Source == level`, not `GameObject.Scene == level`.
 
 ## Layers, tags and audio defaults
 

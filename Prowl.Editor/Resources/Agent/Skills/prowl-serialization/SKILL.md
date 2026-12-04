@@ -87,7 +87,7 @@ Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member i
 ## When state resets
 
 - **Entering play mode** saves the edit scene and loads a copy. Anything not serialized, such as values set in a private non `[SerializeField]` field from the editor, starts at its initializer value.
-- **Script hot reload does not go through serialization.** Live objects move to the new code with every field kept, private ones included. Mark a field `[Prowl.Ember.ReloadIgnore]` to reset it on reload instead.
+- **Script hot reload does not go through serialization.** Live objects move to the new code with every field kept, private ones included. Marking a field or auto property `[Prowl.Ember.ReloadIgnore]` opts it out so a replaced instance resets it to its field initializer (or default) instead.
 - **Duplicate, copy and paste, undo** all serialize, so they keep exactly the saved fields.
 
 ## Reading and writing Echo data directly

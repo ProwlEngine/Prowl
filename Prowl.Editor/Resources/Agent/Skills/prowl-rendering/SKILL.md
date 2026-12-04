@@ -1,44 +1,24 @@
 ---
 name: prowl-rendering
-description: Materials, shaders, cameras, lights and effects in Prowl. Use when creating or editing materials, picking shaders, setting up cameras (field of view, clip planes, a weapon viewmodel camera), adding post processing, lights, fog, skybox, lightmap bakes, or particle effects such as muzzle flashes.
+description: Materials, shaders, cameras, lights and effects in Prowl. Use for materials, shaders, camera setup (FOV, clip planes, viewmodel cameras), post processing, lights, fog, skybox, lightmaps, or particles.
 ---
 
 # Prowl rendering
 
 ## Materials
 
-**Colour values are linear**, in materials and lights alike. Textures are decoded from sRGB, but a colour you type is used as is, so a colour picked in an image editor comes out too bright and washed out. Convert it first, roughly `value ^ 2.2`: sRGB 0.5 grey is linear 0.21.
-
-The built in `Standard` shader uses these property names. `material <ref>` lists the real ones for any shader.
-
-| Property | Meaning |
-| --- | --- |
-| `_MainTex`, `_MainColor` | albedo texture and tint |
-| `_NormalTex`, `_NormalScale` | normal map |
-| `_SurfaceTex` | G is roughness, B is metallic |
-| `_Roughness`, `_Metallic` | multipliers on the surface texture |
-| `_OcclusionTex` | ambient occlusion in R |
-| `_EmissionTex`, `_EmissiveColor`, `_EmissionIntensity` | emission |
-| `_Tiling`, `_Offset` | UV tiling and offset |
-
-**Metallic and emission do nothing on their own.** The shader multiplies them by a texture: metallic is `_SurfaceTex.b * _Metallic`, and the default surface texture has a blue of 0. Emission is `_EmissionTex * _EmissiveColor * _EmissionIntensity`, and the default emission texture is black. Assign a surface or emission texture (a white texture works for emission) before those values show. `_Roughness` works without a texture and defaults to 1, fully rough.
-
-- From the CLI: `material Materials/Metal.mat --values '{"_MainColor": [0.8, 0.8, 0.8, 1], "_EmissionTex": "Textures/White.png", "_EmissiveColor": [1, 0.5, 0, 1], "_EmissionIntensity": 4}'`.
-- In code: `material.SetColor`, `SetFloat`, `SetTexture`, `SetVector`.
-- Shader variants are separate shaders: `Shader.LoadDefault(DefaultShader.StandardTransparent)`, also `StandardCutout`, `StandardDoubleSided` and others. There is no `Shader.Find`.
-- **There is no MaterialPropertyBlock.** For a per object colour, `Clone()` the material and assign the copy. Dispose clones you no longer need. Changing a shared material asset changes every object using it.
-- `.shader` files have their own format with GLSL bodies. Start from an existing shader or the editor's create menu, not from Unity ShaderLab.
+- **Linear colour** (`value ^ 2.2`; sRGB 0.5 grey is ~0.21 linear). Textures decode from sRGB, typed colours do not.
+- `DefaultShader.Lit` (OpenPBR; `material <ref>` lists any shader's properties): `base_color`, `base_color_map`, `base_metalness`, `specular_roughness` (0.3), `specular_ior` (1.5), `geometry_normal_map`, `ambient_occlusion_map`, `emission_luminance` (nits), `emission_color`, `geometry_opacity`, `geometry_thin_walled`, `alpha_cutoff`, `transmission_weight`. Scalar/colour maps default to white (`base_metalness` and `emission_luminance` work untextured).
+- CLI: `material Materials/Metal.mat --values '{"base_color": [0.8, 0.8, 0.8, 1], "emission_color": [1, 0.5, 0, 1], "emission_luminance": 200}'`.
+- Shaders: `Shader.LoadDefault(DefaultShader.Lit)` (also `Unlit`, sky shaders, `Sprite`, `Line`, `Particle`, `Refraction`; no `Shader.Find`). `.shader` files use Prowl's GLSL format, not ShaderLab.
+- Transparency/culling: `material.Surface = new SurfaceSettings(SurfaceType.Transparent, SurfaceBlend.Alpha, SurfaceCull.None)` (`Prowl.Runtime.Rendering`), or `geometry_thin_walled = 1` for two-sided Lit.
+- **No MaterialPropertyBlock.** Use `material.Clone()` per object and dispose clones when done.
 
 ## Cameras
 
-- A newly added Camera component has `FarClipPlane` 100, `FieldOfView` 60, no `Profile` and `AntiAliasing` `None`. The default scene's Main Camera is the same.
-- `Camera.Main` is the enabled camera with the highest `Depth` that draws to the screen.
-- Anti aliasing is a camera field, not an effect: `camera.AntiAliasing = AntiAliasingMode.FXAA` (also `SMAA`, `TAA`), tuned through `camera.Fxaa`, `camera.Smaa` and `camera.Taa`.
-- `camera.HDR` (on by default) renders into float colour, which the `Tonemapping` volume component maps to the display. Without one, or with `Mode` `None`, light above 1 clips. Cameras made by a new scene or GameObject > Camera start with `VolumeProfile.CreateCameraDefault(name)`, a profile with `Tonemapping` set to `AgXPunchy`. A camera added with `AddComponent<Camera>()` has no profile, so give it that one.
-- Post processing comes from volume profiles. A `VolumeProfile` holds volume components from `Prowl.Runtime.Rendering`: `Tonemapping`, `Bloom`, `AutoExposure`, `AmbientOcclusion`, `ScreenSpaceReflections`, `MotionBlur`, `DepthOfField`, `GodRays`, `Vignette`, `ChromaticAberration`, `FilmGrain`, `ColorGrading`, `ColorLookup`, `Sharpen`, `EdgeDetection`, `Pixelation`, `VolumetricFog`. The camera's own `Profile` applies under every `Volume` component in the scene. A `Volume` is global by default, or set `IsGlobal = false` and a `Size` to apply it only inside a box.
-- Each setting is a `VolumeParameter` and only counts once overridden. Use `.Set(value)` to set and override it in one go, or `Add<T>(overrideAll: true)`.
-- `Bloom` is off until `Intensity` is above 0. `Threshold` defaults to 1.2, so mostly emissive and very bright surfaces bloom. Lower it to make lit surfaces glow too. `Tonemapping.Mode` is a `TonemappingMode`: `None`, `ACES`, `AgXNeutral`, `AgXPunchy`, `Reinhard`, `RomBinDaHouse` or `Uncharted2`. `AgXNeutral` is a soft filmic curve that desaturates bright colours, `AgXPunchy` adds contrast and saturation, and `ACES` keeps colours punchier still.
-- A custom tonemapper is a `PostEffect` whose `Stage` is `PostEffectStage.Tonemap`. Its shader maps linear HDR light to linear 0 to 1 in `outColor`, Prowl clamps and encodes it for the display, and it takes the place of the `Tonemapping` component.
+- New `Camera`: `FarClipPlane` 100, `FieldOfView` 60, `NearClipPlane` 0.1, `Depth` -1, `AntiAliasing` `None`, `Profile` null; `HDR`/`RenderingPath` follow `Graphics` unless `OverrideRendering = true`. `Camera.Main` is the enabled camera in `Scene.Active` with highest `Depth` and `Background != CameraBackground.None`.
+- New scenes and `GameObject > Camera` assign `VolumeProfile.CreateCameraDefault(...)` (`TonemappingMode.ACES` + `AutoExposure`). Without tonemapping, HDR > 1 clips.
+- `camera.Profile` sits beneath scene `Volume` components (`IsGlobal = false` + `Size` for boxes). Set fields via `.Set(value)` or `Add<T>(overrideAll: true)`. `Bloom` activates at `Intensity > 0` (`Threshold` 1.2). Custom effects subclass `PostEffect` (`PostEffectStage.Tonemap` replaces tonemapping).
 
 ```csharp
 // prowl eval: bloom, tonemapping and FXAA on the main camera
@@ -51,9 +31,7 @@ camera.AntiAliasing = AntiAliasingMode.FXAA;
 return camera.Profile.Components.Count;
 ```
 
-Eval changes do not mark the scene dirty, so `scene --action save` afterwards.
-
-A first person viewmodel camera keeps the gun from clipping into walls:
+Eval marks modified scenes dirty and is not undoable; run `scene --action save` to write changes to disk.
 
 ```csharp
 using Prowl.Runtime;
@@ -67,7 +45,6 @@ public sealed class ViewmodelSetup : Component
     {
         int weapon = LayerMask.NameToLayer("Weapon");
         World.CullingMask.RemoveLayer(weapon);
-
         Viewmodel.Depth = World.Depth + 1;
         Viewmodel.Background = CameraBackground.None;
         Viewmodel.CullingMask = LayerMask.FromMask(1u << weapon);
@@ -76,22 +53,12 @@ public sealed class ViewmodelSetup : Component
 }
 ```
 
-The viewmodel camera is a child of the world camera, and the arms and gun objects are on the `Weapon` layer (define it first, see the prowl-cli eval recipes).
+## Environment, lights and particles
 
-## Environment
-
-`Scene.Main.Environment` holds the sky, ambient light and fog. `SkyMaterial` is a Material whose shader has a Sky pass, usually from `SceneEnvironment.CreateSkyMaterial(BuiltInSky.Procedural)` (also Gradient, Cubemap, Panorama, SixSided), null shows `SkyColor`. `Ambient` (Mode Uniform, Hemisphere or Sky, Intensity, colours) and `Fog` (Mode Off, Linear, Exponential, ExponentialSquared, Color, Density, Start, End, UseSky) are struct fields: set them directly, for example `Scene.Main.Environment.Fog.Mode = FogMode.Off` (FogMode and AmbientMode are in Prowl.Graphite.Rendering). Copying one into a local and changing the local does nothing. Fog is on by default (exponential squared, density 0.01).
-
-## Lights and lightmaps
-
-- A component for each kind of light, all deriving from `Light`: `DirectionalLight` (lux), `PointLight` and `SpotLight` (candela), `RectLight`, `DiskLight` and `TubeLight` (nits). Each starts as a real light preset, the sun at 100000 lux and 5600 K. They shine along Forward. Spots take a whole cone `SpotAngle` and a `SpotSoftness`, rects `Width` and `Height`, disks `Diameter`, tubes `Length` and `Radius`. Local lights reach an automatic `Range` unless one is set. `Cookie` (2D for a spot, cubemap for a point) and `IesProfile` work on points and spots. Directional, point and spot lights cast shadows (`CastShadows`, `ShadowResolution`, `ShadowFilter`), cascades and shadow distance come from the quality level. The brightest directional light is the sun.
-- Renderers take `ShadowCasting` (`Off`, `On`, `ShadowsOnly`) and `ReceiveShadows`.
-- Only objects with `IsStatic` set get lightmaps. The bake runs from the Environment panel and only progresses while that panel is open.
-
-## Particles
-
-- `ParticleSystemComponent` (namespace `Prowl.Runtime.ParticleSystem`, module types and their enums such as `ParticleBlendMode` in `Prowl.Runtime.ParticleSystem.Modules`) modules are fields: `Initial`, `Emission`, `Shape`, `Renderer` start enabled, the rest (`ColorOverLifetime`, `SizeOverLifetime`, `Trails` and so on) need `Enabled = true`.
-- Curves are `MinMaxCurve`. From the CLI: `set /Muzzle:ParticleSystemComponent Emission.RateOverTime.ConstantValue 0`.
+- `Scene.Main.Environment`: `SkyMaterial` (`SceneEnvironment.CreateSkyMaterial(BuiltInSky.Procedural)` etc.; null shows `SkyColor`), `Ambient`, and `Fog` (default `ExponentialSquared`, `Density` 0.01, `UseSky` true). `Ambient` and `Fog` are structs: mutate fields directly (`Environment.Fog.Mode = FogMode.Off`), not on a local copy.
+- Lights shine along `Forward`: `DirectionalLight` (lux; default midday sun 100000 lux, 5600 K), `PointLight`/`SpotLight` (candela; auto `Range` unless `Range` set; `Cookie` and `IesProfile`), `RectLight`/`DiskLight`/`TubeLight` (nits; no shadows yet). Brightest directional light is the sun.
+- Renderers take `ShadowCasting` (`Off`, `On`, `ShadowsOnly`) and `ReceiveShadows`. Only `IsStatic` objects bake into lightmaps (Environment panel while open).
+- `ParticleSystemComponent` (`Prowl.Runtime.ParticleSystem`): `Initial`, `Emission`, `Shape`, `Renderer` start enabled; others need `Enabled = true`.
 
 ```csharp
 using Prowl.Runtime;
@@ -110,8 +77,8 @@ public sealed class MuzzleFlash : Component
         Flash.Initial.StartSpeed.ConstantValue = 0f;
     }
 
-    public void Fire() => Flash.Emit(6);   // emits right away, playing or not
+    public void Fire() => Flash.Emit(6);
 }
 ```
 
-Look up `Material`, `Shader`, `Camera`, `VolumeProfile` and `ParticleSystemComponent` with `api --type`.
+Look up `Material`, `Shader`, `Camera`, `VolumeProfile`, `Light` and `ParticleSystemComponent` with `api --type`.
