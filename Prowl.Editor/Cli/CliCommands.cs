@@ -22,11 +22,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
 
 using Prowl.Cli;
+using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor;
 
@@ -351,6 +353,80 @@ public sealed class CliException(string message) : Exception(message);
 /// <summary> Compiles a C# snippet against every live assembly, including the project's scripts, and runs it once. </summary>
 public static class CliEval
 {
+    internal static IDisposable? TrackSceneChanges()
+    {
+        if (EditorSettings.Instance?.AllowCliEval != true || Application.IsPlaying) return null;
+
+        if (!IsolatedWorld.IsOpen)
+        {
+            var cleanScenes = new Dictionary<OpenScene, (SceneSection Section, EchoObject Before)>();
+            foreach (OpenScene open in EditorSceneManager.OpenScenes)
+            {
+                if (open.IsLoaded && !open.IsDirty && open.Section is { IsPersistent: false } section)
+                    cleanScenes[open] = (section, section.CaptureTree());
+            }
+            if (cleanScenes.Count == 0) return null;
+            return new SceneChangeTracker(cleanScenes);
+        }
+
+        if (IsolatedWorld.Current is { IsDirty: false } session
+            && session.World is { } world && world.IsValid()
+            && world.ActiveSection is { IsPersistent: false } isoSection)
+        {
+            return new IsolatedChangeTracker(session, world, isoSection, isoSection.CaptureTree());
+        }
+
+        return null;
+    }
+
+    private sealed class SceneChangeTracker : IDisposable
+    {
+        private readonly Dictionary<OpenScene, (SceneSection Section, EchoObject Before)> _cleanScenes;
+
+        public SceneChangeTracker(Dictionary<OpenScene, (SceneSection Section, EchoObject Before)> cleanScenes)
+        {
+            _cleanScenes = cleanScenes;
+            EditorSceneManager.SceneSaved += OnSceneSaved;
+        }
+
+        private void OnSceneSaved(OpenScene saved)
+        {
+            if (!_cleanScenes.ContainsKey(saved)) return;
+            if (saved.IsLoaded && saved.Section is { IsPersistent: false } section)
+                _cleanScenes[saved] = (section, section.CaptureTree());
+            else
+                _cleanScenes.Remove(saved);
+        }
+
+        public void Dispose()
+        {
+            EditorSceneManager.SceneSaved -= OnSceneSaved;
+            if (Application.IsPlaying || IsolatedWorld.IsOpen) return;
+
+            foreach ((OpenScene open, (SceneSection section, EchoObject before)) in _cleanScenes)
+            {
+                if (open.IsLoaded && !open.IsDirty && ReferenceEquals(open.Section, section) && !section.CaptureTree().Equals(before))
+                    EditorSceneManager.MarkDirty(open);
+            }
+        }
+    }
+
+    private sealed class IsolatedChangeTracker(IsolatedSession session, Scene world, SceneSection section, EchoObject before) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (Application.IsPlaying) return;
+            if (ReferenceEquals(IsolatedWorld.Current, session)
+                && !session.IsDirty
+                && ReferenceEquals(session.World, world)
+                && world.IsValid()
+                && ReferenceEquals(world.ActiveSection, section)
+                && !section.CaptureTree().Equals(before))
+            {
+                session.IsDirty = true;
+            }
+        }
+    }
     private static readonly string[] s_defaultUsings =
     [
         "System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks",

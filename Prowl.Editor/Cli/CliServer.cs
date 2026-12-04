@@ -376,10 +376,16 @@ public static class CliServer
         var clock = Stopwatch.StartNew();
 
         BeginActivity();
+        IDisposable? evalTracker = null;
         try
         {
             object? result = null;
-            RunOnMain(server, () => result = InvokeInCliContext(request, capture), timeout);
+            RunOnMain(server, () =>
+            {
+                if (request.Command.Equals("eval", StringComparison.OrdinalIgnoreCase) && AssetLoader.IsMainThread)
+                    evalTracker = CliEval.TrackSceneChanges();
+                result = InvokeInCliContext(request, capture);
+            }, timeout);
 
             if (result is Task task)
             {
@@ -389,7 +395,12 @@ public static class CliServer
             }
 
             JsonNode? json = null;
-            RunOnMain(server, () => json = CliCommands.ToJson(result), Remaining(timeout, clock));
+            RunOnMain(server, () =>
+            {
+                evalTracker?.Dispose();
+                evalTracker = null;
+                json = CliCommands.ToJson(result);
+            }, Remaining(timeout, clock));
             response.Result = json;
             response.Ok = true;
         }
@@ -405,6 +416,11 @@ public static class CliServer
         }
         finally
         {
+            if (evalTracker != null)
+            {
+                try { RunOnMain(server, evalTracker.Dispose, TimeSpan.FromSeconds(5)); }
+                catch { }
+            }
             EndActivity();
         }
 

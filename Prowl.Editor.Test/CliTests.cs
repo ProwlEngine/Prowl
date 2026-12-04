@@ -777,6 +777,40 @@ public class CliEditorCommandTests : EditorTestHarness
 
         Assert.Equal("A", a.Name);
     }
+
+    [Fact]
+    public void EvalMarksModifiedScenesDirtyAndSavePersistsThem()
+    {
+        CreateSceneAsset(new Scene(SceneMode.Edit), "Main.scene");
+        CreateSceneAsset(new Scene(SceneMode.Edit), "Other.scene");
+        Ok("scene", "--action", "open", "--path", "Main.scene");
+        Ok("scene", "--action", "openadditive", "--path", "Other.scene");
+
+        // A read only eval leaves both clean.
+        Assert.Equal(2, Ok("eval", "1 + 1")!.GetValue<long>());
+        Assert.False(Ok("status")!["dirty"]!.GetValue<bool>());
+
+        // Mutating the active scene via eval marks only that scene dirty so scene save writes it.
+        Ok("eval", "new GameObject(\"MadeInEval\").MoveTo(Scene.Main);");
+        JsonArray scenes = Ok("scene")!["scenes"]!.AsArray();
+        Assert.True(scenes[0]!["dirty"]!.GetValue<bool>());
+        Assert.False(scenes[1]!["dirty"]!.GetValue<bool>());
+
+        Ok("scene", "--action", "save");
+        Assert.False(Ok("status")!["dirty"]!.GetValue<bool>());
+
+        // Reopening from disk confirms the eval change was actually written.
+        Ok("scene", "--action", "open", "--path", "Main.scene");
+        Assert.Contains(Scene.Main.Objects, g => g.Name == "MadeInEval");
+
+        // An existing undo step stays valid and undoable around eval edits.
+        Ok("go", "create", "--name", "UndoTarget");
+        Ok("scene", "--action", "save");
+        Ok("eval", "Scene.Main.FindObject(\"MadeInEval\")!.Transform.LocalPosition = new Float3(1, 2, 3);");
+        Assert.True(Ok("status")!["dirty"]!.GetValue<bool>());
+        Ok("undo");
+        Assert.DoesNotContain(Scene.Main.Objects, g => g.Name == "UndoTarget");
+    }
 }
 
 
