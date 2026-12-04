@@ -581,27 +581,219 @@ public static partial class CliRefs
     public static object? ConvertJson(string json, Type type)
         => Serializer.Deserialize(ValueFromJson(json, type), type, SceneReferenceResolver.ContextForLinking());
 
-    /// <summary> Writes a dotted key path into raw Echo data, creating missing blocks, for data with no class behind it such as import settings. </summary>
-    public static void SetEchoPath(EchoObject root, string path, string json)
+    /// <summary>
+    /// Merges missing keys from <paramref name="defaults"/> into <paramref name="settings"/> recursively without
+    /// overwriting existing values.
+    /// </summary>
+    public static void MergeMissingEcho(EchoObject settings, EchoObject defaults)
+    {
+        if (Unwrap(settings) is not { TagType: EchoType.Compound } target) return;
+        if (Unwrap(defaults) is not { TagType: EchoType.Compound } source) return;
+
+        foreach ((string? key, EchoObject? value) in source.Tags)
+        {
+            if (key.StartsWith('$')) continue;
+            string? existing = KeyFor(target, key);
+            if (existing == null)
+            {
+                target[key] = value.Clone();
+            }
+            else if (Unwrap(target[existing]).TagType == EchoType.Compound && Unwrap(value).TagType == EchoType.Compound)
+            {
+                MergeMissingEcho(target[existing], value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Merges a dotted key path into raw Echo data (and recursively merges nested objects), validating against
+    /// <paramref name="defaults"/> where a default exists at that path.
+    /// </summary>
+    public static void SetEchoPath(EchoObject root, string path, string json, EchoObject? defaults = null)
     {
         string[] keys = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
         if (keys.Length == 0) throw new CliException("Give a settings key.");
 
         EchoObject node = root;
-        foreach (string key in keys[..^1])
+        EchoObject? defaultNode = defaults;
+        for (int i = 0; i < keys.Length - 1; i++)
         {
+            string key = keys[i];
             node = Unwrap(node);
+            if (node.TagType != EchoType.Compound)
+                throw new CliException($"'{string.Join('.', keys[..i])}' in '{path}' is not an object.");
+
+            if (defaultNode != null)
+            {
+                defaultNode = Unwrap(defaultNode);
+                if (defaultNode.TagType != EchoType.Compound)
+                    throw new CliException($"'{string.Join('.', keys[..i])}' in '{path}' is not an object.");
+                string? dk = KeyFor(defaultNode, key);
+                if (dk == null && i > 0 && HasFixedKeys(defaultNode))
+                    throw new CliException($"Unknown setting '{string.Join('.', keys[..(i + 1)])}'. Valid keys: {string.Join(", ", FieldNames(defaultNode))}.");
+                defaultNode = dk != null ? defaultNode[dk] : null;
+            }
+
             string? existing = KeyFor(node, key);
             if (existing == null) node[key] = EchoObject.NewCompound();
             node = node[existing ?? key];
         }
 
         node = Unwrap(node);
+        if (node.TagType != EchoType.Compound)
+            throw new CliException($"'{string.Join('.', keys[..^1])}' in '{path}' is not an object.");
+
+        EchoObject? defaultLeaf = null;
+        if (defaultNode != null)
+        {
+            defaultNode = Unwrap(defaultNode);
+            if (defaultNode.TagType != EchoType.Compound)
+                throw new CliException($"'{string.Join('.', keys[..^1])}' in '{path}' is not an object.");
+            string? dk = KeyFor(defaultNode, keys[^1]);
+            if (dk == null && keys.Length > 1 && HasFixedKeys(defaultNode))
+                throw new CliException($"Unknown setting '{path}'. Valid keys: {string.Join(", ", FieldNames(defaultNode))}.");
+            defaultLeaf = dk != null ? defaultNode[dk] : null;
+        }
+
         EchoObject value;
         try { value = EchoObject.ReadFromJson(json); }
         catch (Exception ex) when (ex is System.IO.InvalidDataException or FormatException) { value = new EchoObject(json); }
-        node[KeyFor(node, keys[^1]) ?? keys[^1]] = value;
+
+        MergeEchoValue(node, keys[^1], value, defaultLeaf, path, json, depth: keys.Length - 1);
     }
+
+    private static bool HasFixedKeys(EchoObject compound)
+        => compound.TagType == EchoType.Compound && compound.Tags.Keys.Any(k => !k.StartsWith('$'));
+
+    private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson, int depth)
+    {
+        EchoObject? expected = defaultTarget != null ? Unwrap(defaultTarget) : null;
+        string targetKey = KeyFor(parent, rawKey) ?? rawKey;
+
+        if (value.TagType == EchoType.Compound)
+        {
+            if (expected != null && expected.TagType != EchoType.Compound)
+                throw new CliException($"Setting '{fullPath}' expects a {DescribeEchoType(expected.TagType)}, got an object.");
+
+            EchoObject? existing = parent.TryGet(targetKey, out EchoObject? cur) ? Unwrap(cur) : null;
+            if (existing != null && existing.TagType != EchoType.Compound)
+                throw new CliException($"Setting '{fullPath}' is a {DescribeEchoType(existing.TagType)}, not an object.");
+
+            EchoObject destination = existing ?? EchoObject.NewCompound();
+            if (existing == null) parent[targetKey] = destination;
+
+            bool checkKeys = expected != null && depth > 0 && HasFixedKeys(expected);
+            foreach ((string? subKey, EchoObject? subValue) in value.Tags)
+            {
+                if (subKey.StartsWith('$')) continue;
+                string subPath = $"{fullPath}.{subKey}";
+                EchoObject? subDefault = null;
+                if (expected != null)
+                {
+                    string? dk = KeyFor(expected, subKey);
+                    if (dk == null && checkKeys)
+                        throw new CliException($"Unknown setting '{subPath}'. Valid keys: {string.Join(", ", FieldNames(expected))}.");
+                    subDefault = dk != null ? expected[dk] : null;
+                }
+                MergeEchoValue(destination, subKey, subValue.Clone(), subDefault, subPath, subValue.WriteToJson(), depth + 1);
+            }
+            return;
+        }
+
+        EchoObject finalValue = expected != null ? CoerceAndValidateEcho(value, expected, fullPath, rawJson) : value;
+        parent[targetKey] = finalValue;
+    }
+
+    private static EchoObject CoerceAndValidateEcho(EchoObject value, EchoObject expected, string path, string rawJson)
+    {
+        switch (expected.TagType)
+        {
+            case EchoType.Compound:
+                throw new CliException($"Setting '{path}' expects an object, got {rawJson}.");
+            case EchoType.List:
+                if (value.TagType != EchoType.List)
+                    throw new CliException($"Setting '{path}' expects a list, got {rawJson}.");
+                return value;
+            case EchoType.Bool:
+                if (value.TagType != EchoType.Bool)
+                    throw new CliException($"Setting '{path}' expects a boolean, got {rawJson}.");
+                return value;
+            case EchoType.String:
+                if (value.TagType is not (EchoType.String or EchoType.Null))
+                    throw new CliException($"Setting '{path}' expects a string, got {rawJson}.");
+                return value;
+            case EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.Int or EchoType.Long or EchoType.UShort or EchoType.UInt or EchoType.ULong:
+                if (!IsIntegerEcho(value))
+                    throw new CliException($"Setting '{path}' expects an integer, got {rawJson}.");
+                return CoerceIntegerEcho(value, expected.TagType, path, rawJson);
+            case EchoType.Float or EchoType.Double or EchoType.Decimal:
+                if (!IsNumericEcho(value))
+                    throw new CliException($"Setting '{path}' expects a number, got {rawJson}.");
+                return expected.TagType switch
+                {
+                    EchoType.Float => new EchoObject(value.FloatValue),
+                    EchoType.Double => new EchoObject(value.DoubleValue),
+                    _ => new EchoObject(value.DecimalValue),
+                };
+            default:
+                return value;
+        }
+    }
+
+    private static bool IsIntegerEcho(EchoObject value) => value.TagType is
+        EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.Int or EchoType.Long or
+        EchoType.UShort or EchoType.UInt or EchoType.ULong;
+
+    private static bool IsNumericEcho(EchoObject value)
+        => IsIntegerEcho(value) || value.TagType is EchoType.Float or EchoType.Double or EchoType.Decimal;
+
+    private static EchoObject CoerceIntegerEcho(EchoObject value, EchoType targetType, string path, string rawJson)
+    {
+        try
+        {
+            if (value.TagType == EchoType.ULong)
+            {
+                ulong u = value.ULongValue;
+                return targetType switch
+                {
+                    EchoType.Byte => new EchoObject(checked((byte)u)),
+                    EchoType.sByte => new EchoObject(checked((sbyte)u)),
+                    EchoType.Short => new EchoObject(checked((short)u)),
+                    EchoType.UShort => new EchoObject(checked((ushort)u)),
+                    EchoType.Int => new EchoObject(checked((int)u)),
+                    EchoType.UInt => new EchoObject(checked((uint)u)),
+                    EchoType.Long => new EchoObject(checked((long)u)),
+                    _ => new EchoObject(u),
+                };
+            }
+            long n = value.LongValue;
+            return targetType switch
+            {
+                EchoType.Byte => new EchoObject(checked((byte)n)),
+                EchoType.sByte => new EchoObject(checked((sbyte)n)),
+                EchoType.Short => new EchoObject(checked((short)n)),
+                EchoType.UShort => new EchoObject(checked((ushort)n)),
+                EchoType.Int => new EchoObject(checked((int)n)),
+                EchoType.UInt => new EchoObject(checked((uint)n)),
+                EchoType.Long => new EchoObject(n),
+                _ => new EchoObject(checked((ulong)n)),
+            };
+        }
+        catch (OverflowException)
+        {
+            throw new CliException($"Setting '{path}' value {rawJson} is out of range for {DescribeEchoType(targetType)}.");
+        }
+    }
+
+    private static string DescribeEchoType(EchoType type) => type switch
+    {
+        EchoType.Bool => "boolean",
+        EchoType.String => "string",
+        EchoType.Compound => "object",
+        EchoType.List => "list",
+        EchoType.Float or EchoType.Double or EchoType.Decimal => "number",
+        _ => "integer",
+    };
 
     private static EchoObject ValueFromJson(string json, Type type)
     {

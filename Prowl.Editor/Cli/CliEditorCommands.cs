@@ -1383,14 +1383,12 @@ public static partial class CliEditorCommands
         EchoObject? before = meta.Settings?.Clone();
         EchoObject settings = meta.Settings ?? Echo.EchoObject.NewCompound();
         EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
-        if (defaults != null)
-            foreach ((string? key, EchoObject? value) in defaults.Tags)
-                if (!settings.TryGet(key, out _)) settings[key] = value.Clone();
+        if (defaults != null) CliRefs.MergeMissingEcho(settings, defaults);
 
         List<(string Path, string Json)> changes = ParseValues(values);
         if (changes.Count > 0)
         {
-            foreach ((string? key, string? json) in changes) CliRefs.SetEchoPath(settings, key, json);
+            foreach ((string? key, string? json) in changes) CliRefs.SetEchoPath(settings, key, json, defaults);
             EchoObject after = settings.Clone();
             CliEdit.Run("Import Settings", () =>
             {

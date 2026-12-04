@@ -928,6 +928,46 @@ public class CliAssetCommandTests : EditorTestHarness
         Assert.True(result["settings"]!["clips"]!["Fire"]!["loop"]!.GetValue<bool>());
         string meta = File.ReadAllText(AssetAbsolutePath("Masks/M.mask") + ".meta");
         Assert.Contains("Fire", meta);
+
+        // Nested JSON objects merge into existing compounds without wiping sibling keys.
+        JsonNode merged = Ok("importer", "Masks/M.mask", "--values", """{"clips": {"Idle": {"loop": false}, "Fire": {"name": "Shoot"}}}""")!;
+        Assert.True(merged["settings"]!["clips"]!["Fire"]!["loop"]!.GetValue<bool>());
+        Assert.Equal("Shoot", merged["settings"]!["clips"]!["Fire"]!["name"]!.GetValue<string>());
+        Assert.False(merged["settings"]!["clips"]!["Idle"]!["loop"]!.GetValue<bool>());
+        Assert.Equal(2, merged["settings"]!["scale"]!.GetValue<long>());
+
+        Assert.Contains("not an object", Fails("importer", "Masks/M.mask", "--values", """{"scale.nested": 1}"""));
+    }
+
+    [Fact]
+    public void ImportSettingsValidateTypesAndNestedDefaults()
+    {
+        string pngPath = AssetAbsolutePath("Textures/Icon.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(pngPath)!);
+        TestImages.WriteSolidPng(pngPath, 4, 255, 255, 255, 255);
+        Assets.ImportFile("Textures/Icon.png");
+
+        JsonNode updated = Ok("importer", "Textures/Icon.png", "--values", """{"sprite": {"Mode": 1}, "textureType": 3}""")!;
+        Assert.Equal(1, updated["settings"]!["sprite"]!["Mode"]!.GetValue<long>());
+        Assert.Equal(100f, updated["settings"]!["sprite"]!["PixelsPerUnit"]!.GetValue<float>());
+        Assert.Equal(3, updated["settings"]!["textureType"]!.GetValue<long>());
+
+        Assert.Contains("expects an integer", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.Mode": "Multiple"}"""));
+        Assert.Contains("Unknown setting", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.NoSuchField": 1}"""));
+        Assert.Equal(1, Ok("importer", "Textures/Icon.png")!["settings"]!["sprite"]!["Mode"]!.GetValue<long>());
+
+        string dllPath = AssetAbsolutePath("Plugins/Test.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dllPath)!);
+        File.WriteAllBytes(dllPath, [0x4D, 0x5A]);
+        Assets.ImportFile("Plugins/Test.dll");
+
+        Assert.Contains("expects a boolean", Fails("importer", "Plugins/Test.dll", "--values", """{"editorOnly": "yes"}"""));
+        Assert.Contains("expects a string", Fails("importer", "Plugins/Test.dll", "--values", """{"cpu": 42}"""));
+
+        JsonNode plugin = Ok("importer", "Plugins/Test.dll", "--values", """{"editorOnly": true, "cpu": "arm64"}""")!;
+        Assert.True(plugin["settings"]!["editorOnly"]!.GetValue<bool>());
+        Assert.True(plugin["settings"]!["autoReferenced"]!.GetValue<bool>());
+        Assert.Equal("arm64", plugin["settings"]!["cpu"]!.GetValue<string>());
     }
 
     [Fact]
