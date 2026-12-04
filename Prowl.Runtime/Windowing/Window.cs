@@ -32,7 +32,25 @@ public static partial class Window
     internal static Sdl Sdl => SdlProvider.SDL.Value;
 
     /// <summary>The native SDL window. Null unless <see cref="IsCreated"/>.</summary>
-    internal static unsafe SdlWindowHandle* Handle => (SdlWindowHandle*)InternalWindow.Handle;
+    internal static unsafe SdlWindowHandle* SdlHandle => (SdlWindowHandle*)InternalWindow.Handle;
+
+    /// <summary>
+    /// Gets the platform's own handle for the window, for passing to native APIs: the <c>HWND</c> on Windows, the
+    /// <c>NSWindow*</c> on macOS, the <c>wl_surface*</c> on Wayland, or the X11 <c>Window</c> ID on X11 (including
+    /// XWayland, which SDL uses on Wayland desktops unless told otherwise). Zero unless <see cref="IsCreated"/>.
+    /// </summary>
+    public static nint Handle
+    {
+        get
+        {
+            if (!IsCreated || InternalWindow.Native is not { } native) return 0;
+            if (native.Win32 is { } win32) return win32.Hwnd;
+            if (native.Cocoa is { } cocoa) return cocoa;
+            if (native.Wayland is { } wayland) return wayland.Surface;
+            if (native.X11 is { } x11) return (nint)x11.Window;
+            return 0;
+        }
+    }
 
     /// <summary>
     /// Gets whether the window exists: <c>true</c> from when <see cref="Start"/> creates it, through
@@ -132,7 +150,7 @@ public static partial class Window
     private static unsafe bool TryGetDisplayScale(out float scale)
     {
         scale = 1f;
-        int display = Sdl.GetWindowDisplayIndex(Handle);
+        int display = Sdl.GetWindowDisplayIndex(SdlHandle);
         if (display < 0) return false;
 
         float hdpi;
@@ -161,10 +179,10 @@ public static partial class Window
         {
             // SDL_SetWindowSize doesn't change the display mode of a fullscreen window, it only re-applies the one set
             // for it, and would also replace the windowed size restored on leaving fullscreen.
-            if (IsCreated && IsExclusiveFullscreen((WindowFlags)Sdl.GetWindowFlags(Handle)))
+            if (IsCreated && IsExclusiveFullscreen((WindowFlags)Sdl.GetWindowFlags(SdlHandle)))
             {
                 s_fullscreenSize = value;
-                SetFullscreenDisplayMode(Handle);
+                SetFullscreenDisplayMode(SdlHandle);
                 return;
             }
             InternalWindow.Size = ToVector2D(value);
@@ -206,7 +224,7 @@ public static partial class Window
         {
             // Silk reports the window size here for Vulkan windows, which is wrong wherever points aren't pixels.
             int width = 0, height = 0;
-            Sdl.VulkanGetDrawableSize(Handle, &width, &height);
+            Sdl.VulkanGetDrawableSize(SdlHandle, &width, &height);
             return new Int2(width, height);
         }
     }
@@ -229,7 +247,7 @@ public static partial class Window
     /// <summary>Reads the window's state from SDL's window flags.</summary>
     private static unsafe WindowState ReadState()
     {
-        WindowFlags flags = (WindowFlags)Sdl.GetWindowFlags(Handle);
+        WindowFlags flags = (WindowFlags)Sdl.GetWindowFlags(SdlHandle);
         if ((flags & WindowFlags.Minimized) != 0) return WindowState.Minimized;
         if (IsExclusiveFullscreen(flags)) return WindowState.Fullscreen;
         if ((flags & WindowFlags.Maximized) != 0) return WindowState.Maximized;
@@ -278,8 +296,8 @@ public static partial class Window
         switch (mode)
         {
             case WindowMode.Fullscreen: ApplyState(WindowState.Fullscreen); break;
-            case WindowMode.Borderless: Sdl.SetWindowFullscreen(Handle, (uint)WindowFlags.FullscreenDesktop); break;
-            default: Sdl.SetWindowFullscreen(Handle, 0); break;
+            case WindowMode.Borderless: Sdl.SetWindowFullscreen(SdlHandle, (uint)WindowFlags.FullscreenDesktop); break;
+            default: Sdl.SetWindowFullscreen(SdlHandle, 0); break;
         }
     }
 
@@ -295,7 +313,7 @@ public static partial class Window
         // A state set before the window is first shown replaces the start state.
         s_startState = null;
 
-        SdlWindowHandle* handle = Handle;
+        SdlWindowHandle* handle = SdlHandle;
         WindowFlags flags = (WindowFlags)Sdl.GetWindowFlags(handle);
 
         if (state == WindowState.Fullscreen)
@@ -519,7 +537,7 @@ public static partial class Window
         {
         if (sdlEvent->Type == (uint)EventType.Windowevent)
         {
-            if (sdlEvent->Window.WindowID == Sdl.GetWindowID(Handle))
+            if (sdlEvent->Window.WindowID == Sdl.GetWindowID(SdlHandle))
                 OnWindowEvent((WindowEventID)sdlEvent->Window.Event);
         }
         else
