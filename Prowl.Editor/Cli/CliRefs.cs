@@ -390,8 +390,8 @@ public static partial class CliRefs
         {
             List<Segment> segments = ParsePath(path);
             if (segments.Count == 0) throw new CliException("Give a field path, for example speed or settings.radius.");
-            if (KeyFor(Unwrap(root), segments[0].Name) == null)
-                throw new CliException($"{target.GetType().Name} has no field '{segments[0].Name}'. Fields: {string.Join(", ", FieldNames(Unwrap(root)).Where(f => !s_hiddenFields.Contains(f)))}.");
+            if (MetaFile.KeyFor(MetaFile.Unwrap(root), segments[0].Name) == null)
+                throw new CliException($"{target.GetType().Name} has no field '{segments[0].Name}'. Fields: {string.Join(", ", FieldNames(MetaFile.Unwrap(root)).Where(f => !s_hiddenFields.Contains(f)))}.");
 
             Type memberType = MemberTypeAt(target, segments, path);
             Replace(root, segments, ValueFromJson(json, memberType), path);
@@ -472,16 +472,14 @@ public static partial class CliRefs
         return segments;
     }
 
-    private static EchoObject Unwrap(EchoObject node) => MetaFile.Unwrap(node);
-
     private static EchoObject Navigate(EchoObject root, List<Segment> segments, string path)
     {
         EchoObject node = root;
         foreach (Segment segment in segments)
         {
-            node = Unwrap(node);
+            node = MetaFile.Unwrap(node);
             if (segment.Name.Length > 0) node = Child(node, segment.Name, path);
-            if (segment.Index is { } index) node = Element(Unwrap(node), index, path);
+            if (segment.Index is { } index) node = Element(MetaFile.Unwrap(node), index, path);
         }
         return node;
     }
@@ -490,17 +488,17 @@ public static partial class CliRefs
     {
         EchoObject parent = Navigate(root, [.. segments.Take(segments.Count - 1)], path);
         Segment last = segments[^1];
-        parent = Unwrap(parent);
+        parent = MetaFile.Unwrap(parent);
 
         if (last.Index is { } index)
         {
-            EchoObject list = Unwrap(last.Name.Length > 0 ? Child(parent, last.Name, path) : parent);
+            EchoObject list = MetaFile.Unwrap(last.Name.Length > 0 ? Child(parent, last.Name, path) : parent);
             Element(list, index, path);
             list.List[index] = value;
         }
         else
         {
-            string key = KeyFor(parent, last.Name) ?? throw new CliException($"No field '{last.Name}' in {path}. Fields: {string.Join(", ", FieldNames(parent))}.");
+            string key = MetaFile.KeyFor(parent, last.Name) ?? throw new CliException($"No field '{last.Name}' in {path}. Fields: {string.Join(", ", FieldNames(parent))}.");
             parent[key] = value;
         }
     }
@@ -508,7 +506,7 @@ public static partial class CliRefs
     private static EchoObject Child(EchoObject node, string name, string path)
     {
         if (node.TagType != EchoType.Compound) throw new CliException($"'{name}' in {path} is inside a value that has no fields.");
-        string key = KeyFor(node, name) ?? throw new CliException($"No field '{name}' in {path}. Fields: {string.Join(", ", FieldNames(node))}.");
+        string key = MetaFile.KeyFor(node, name) ?? throw new CliException($"No field '{name}' in {path}. Fields: {string.Join(", ", FieldNames(node))}.");
         return node[key];
     }
 
@@ -518,8 +516,6 @@ public static partial class CliRefs
         if (index >= node.List.Count) throw new CliException($"Index {index} in {path} is past the end of a list of {node.List.Count}.");
         return node.List[index];
     }
-
-    private static string? KeyFor(EchoObject compound, string name) => MetaFile.KeyFor(compound, name);
 
     private static IEnumerable<string> FieldNames(EchoObject node)
         => node.TagType == EchoType.Compound ? node.Tags.Keys.Where(k => !k.StartsWith('$')) : [];
@@ -579,7 +575,7 @@ public static partial class CliRefs
         string[] keys = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
         if (keys.Length == 0) throw new CliException("Give a settings key.");
 
-        EchoObject rootNode = Unwrap(root);
+        EchoObject rootNode = MetaFile.Unwrap(root);
         if (rootNode.TagType != EchoType.Compound)
             throw new CliException($"Setting '{path}' target is not an object.");
 
@@ -595,8 +591,8 @@ public static partial class CliRefs
             wrapped = box;
         }
 
-        EchoObject? defaultRoot = defaults != null ? Unwrap(defaults) : null;
-        EchoObject? topDefault = defaultRoot is { TagType: EchoType.Compound } && KeyFor(defaultRoot, keys[0]) is { } dk
+        EchoObject? defaultRoot = defaults != null ? MetaFile.Unwrap(defaults) : null;
+        EchoObject? topDefault = defaultRoot is { TagType: EchoType.Compound } && MetaFile.KeyFor(defaultRoot, keys[0]) is { } dk
             ? defaultRoot[dk]
             : null;
 
@@ -605,15 +601,15 @@ public static partial class CliRefs
 
     private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson)
     {
-        EchoObject? expected = defaultTarget != null ? Unwrap(defaultTarget) : null;
-        string targetKey = KeyFor(parent, rawKey) ?? rawKey;
+        EchoObject? expected = defaultTarget != null ? MetaFile.Unwrap(defaultTarget) : null;
+        string targetKey = MetaFile.KeyFor(parent, rawKey) ?? rawKey;
 
         if (value.TagType == EchoType.Compound)
         {
             if (expected != null && expected.TagType != EchoType.Compound)
                 throw new CliException($"Setting '{fullPath}' expects a {DescribeEchoType(expected.TagType)}, got an object.");
 
-            EchoObject? existing = parent.TryGet(targetKey, out EchoObject? cur) ? Unwrap(cur) : null;
+            EchoObject? existing = parent.TryGet(targetKey, out EchoObject? cur) ? MetaFile.Unwrap(cur) : null;
             if (existing != null && existing.TagType != EchoType.Compound)
                 throw new CliException($"Setting '{fullPath}' is a {DescribeEchoType(existing.TagType)}, not an object.");
 
@@ -628,7 +624,7 @@ public static partial class CliRefs
                 EchoObject? subDefault = null;
                 if (expected != null)
                 {
-                    string? dk = KeyFor(expected, subKey);
+                    string? dk = MetaFile.KeyFor(expected, subKey);
                     if (dk == null && checkKeys)
                         throw new CliException($"Unknown setting '{subPath}'. Valid keys: {string.Join(", ", FieldNames(expected))}.");
                     subDefault = dk != null ? expected[dk] : null;
