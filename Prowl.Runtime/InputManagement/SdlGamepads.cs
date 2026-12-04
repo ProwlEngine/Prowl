@@ -161,11 +161,17 @@ internal sealed unsafe class SdlGamepads : IDisposable
         SendRumble(pad);
     }
 
-    /// <summary>Closes every open gamepad.</summary>
+    /// <summary>Stops any active rumble, then closes every open gamepad.</summary>
     public void Dispose()
     {
         foreach (Pad? pad in _slots)
-            if (pad != null) _sdl.GameControllerClose(pad.Controller);
+        {
+            if (pad == null) continue;
+            // SDL only stops a pad's rumble when its last reference is closed, and Silk's input context keeps its own
+            // reference open, so a request sent here would otherwise run on until its duration ran out.
+            StopRumble(pad);
+            _sdl.GameControllerClose(pad.Controller);
+        }
         _slots.Clear();
     }
 
@@ -208,6 +214,14 @@ internal sealed unsafe class SdlGamepads : IDisposable
     {
         _sdl.GameControllerRumble(pad.Controller, pad.LowRumble, pad.HighRumble, RumbleDurationMs);
         pad.RumbleSentAt = Environment.TickCount64;
+    }
+
+    /// <summary>Turns off a pad's motors.</summary>
+    private void StopRumble(Pad pad)
+    {
+        if (pad.LowRumble == 0 && pad.HighRumble == 0) return;
+        pad.LowRumble = pad.HighRumble = 0;
+        SendRumble(pad);
     }
 
     // SDL axes run from -32768 to 32767, so the far negative end is clamped to keep the range symmetric.
