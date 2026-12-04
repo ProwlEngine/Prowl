@@ -669,7 +669,9 @@ public class DtCrowd
     {
         using DtCrowdScopedTimer timer = _telemetry.ScopedTimer(DtCrowdTimerLabel.UpdateMoveRequest);
 
-        RcBinaryMinHeap<DtCrowdAgent> queue = new RcBinaryMinHeap<DtCrowdAgent>((a1, a2) => a2.targetReplanTime.CompareTo(a1.targetReplanTime));
+        // Longest-waiting agent goes first. The queue is filled completely
+        // before it is drained, so a single sort beats a priority queue here.
+        List<DtCrowdAgent> queue = new List<DtCrowdAgent>();
 
         // Fire off new requests.
         for (int i = 0; i < agents.Count; i++)
@@ -764,13 +766,14 @@ public class DtCrowd
 
             if (ag.targetState == DtMoveRequestState.DT_CROWDAGENT_TARGET_WAITING_FOR_QUEUE)
             {
-                queue.Push(ag);
+                queue.Add(ag);
             }
         }
 
-        while (!queue.IsEmpty())
+        queue.Sort((a1, a2) => a2.targetReplanTime.CompareTo(a1.targetReplanTime));
+        for (var i = 0; i < queue.Count; i++)
         {
-            DtCrowdAgent ag = queue.Pop();
+            DtCrowdAgent ag = queue[i];
             ag.targetPathQueryResult = _pathQ.Request(ag.corridor.GetLastPoly(), ag.targetRef, ag.corridor.GetTarget(), ag.targetPos, _filters[ag.option.queryFilterType]);
             if (ag.targetPathQueryResult != null)
             {
@@ -932,7 +935,9 @@ public class DtCrowd
     {
         using DtCrowdScopedTimer timer = _telemetry.ScopedTimer(DtCrowdTimerLabel.UpdateTopologyOptimization);
 
-        RcBinaryMinHeap<DtCrowdAgent> queue = new RcBinaryMinHeap<DtCrowdAgent>((a1, a2) => a2.topologyOptTime.CompareTo(a1.topologyOptTime));
+        // Longest-waiting agent goes first. The queue is filled completely
+        // before it is drained, so a single sort beats a priority queue here.
+        List<DtCrowdAgent> queue = new List<DtCrowdAgent>();
 
         for (int i = 0; i < agents.Count; i++)
         {
@@ -956,13 +961,14 @@ public class DtCrowd
             ag.topologyOptTime += dt;
             if (ag.topologyOptTime >= _config.topologyOptimizationTimeThreshold)
             {
-                queue.Push(ag);
+                queue.Add(ag);
             }
         }
 
-        while (!queue.IsEmpty())
+        queue.Sort((a1, a2) => a2.topologyOptTime.CompareTo(a1.topologyOptTime));
+        for (var i = 0; i < queue.Count; i++)
         {
-            DtCrowdAgent ag = queue.Pop();
+            DtCrowdAgent ag = queue[i];
             ag.corridor.OptimizePathTopology(_navQuery, _filters[ag.option.queryFilterType], _config.maxTopologyOptimizationIterations);
             ag.topologyOptTime = 0;
         }
