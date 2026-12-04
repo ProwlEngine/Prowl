@@ -149,7 +149,7 @@ public static class Program
 
     private static HttpClient Connect(string? projectPath, int timeout)
     {
-        CliLockFile lockFile = FindEditor(projectPath);
+        CliLockFile lockFile = FindEditor(projectPath, null);
         var client = new HttpClient(new HttpClientHandler { UseProxy = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{lockFile.Port}"),
@@ -159,7 +159,7 @@ public static class Program
         return client;
     }
 
-    internal static CliLockFile FindEditor(string? projectPath, string? startDirectory = null)
+    internal static CliLockFile FindEditor(string? projectPath, string? startDirectory)
     {
         string? stale = null;
         IEnumerable<DirectoryInfo> candidates = projectPath != null
@@ -192,8 +192,7 @@ public static class Program
         for (; dir != null; dir = dir.Parent)
         {
             yield return dir;
-            string git = Path.Combine(dir.FullName, ".git");
-            if (File.Exists(git) || Directory.Exists(git)) yield break;
+            if (Path.Exists(Path.Combine(dir.FullName, ".git"))) yield break;
         }
     }
 

@@ -843,6 +843,56 @@ public class CliEditorCommandTests : EditorTestHarness
         Ok("undo");
         Assert.DoesNotContain(Scene.Main.Objects, g => g.Name == "UndoTarget");
     }
+
+    [Fact]
+    public void EvalInIsolatedPrefabModeTracksDirtyAndInEvalSave()
+    {
+        Ok("go", "create", "--name", "PrefTarget");
+        Ok("prefab", "create", "/PrefTarget", "--path", "Prefabs/PrefTarget");
+        Guid prefabGuid = CliRefs.ResolveAssetGuid("Prefabs/PrefTarget.prefab");
+
+        PrefabEditingMode.Enter(prefabGuid);
+        try
+        {
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Read-only eval leaves the prefab session clean.
+            Assert.Equal(2, Ok("eval", "1 + 1")!.GetValue<long>());
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating without saving marks the session dirty.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0).Name = "DirtyName";
+                """);
+            Assert.True(IsolatedWorld.IsDirty);
+            Assert.True(PrefabEditingMode.Save());
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating and saving inside eval keeps the session clean.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                var root = PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0);
+                root.Name = "SavedInEval";
+                PrefabEditingMode.Save();
+                """);
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating after saving inside eval marks the session dirty again.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                var root = PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0);
+                root.Name = "SavedThenEdited";
+                PrefabEditingMode.Save();
+                root.Name = "EditedAfterSave";
+                """);
+            Assert.True(IsolatedWorld.IsDirty);
+        }
+        finally
+        {
+            if (PrefabEditingMode.IsEditing) PrefabEditingMode.Exit();
+        }
+    }
 }
 
 
@@ -1020,6 +1070,7 @@ public class CliAssetCommandTests : EditorTestHarness
 
         Assert.Contains("expects an integer", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.Mode": "Multiple"}"""));
         Assert.Contains("Unknown setting", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.NoSuchField": 1}"""));
+        Assert.Contains("Unknown setting", Fails("importer", "Textures/Icon.png", "--values", """{"sprite": {"NoSuchField": 1}}"""));
         Assert.Equal(1, Ok("importer", "Textures/Icon.png")!["settings"]!["sprite"]!["Mode"]!.GetValue<long>());
 
         string dllPath = AssetAbsolutePath("Plugins/Test.dll");
@@ -1271,6 +1322,10 @@ public class AgentFilesTests : EditorTestHarness
             Assert.True(AgentFiles.TryParseFrontmatter(text, out string? skillName, out string? description));
             Assert.Contains($"- `.claude/skills/{skillName}/SKILL.md`: {description}", agents);
         }
+
+        Assert.True(AgentFiles.TryParseFrontmatter("---\r\nname: test\r\ndescription: crlf line\r\n---\r\nbody\r\n", out string? crlfName, out string? crlfDesc));
+        Assert.Equal("test", crlfName);
+        Assert.Equal("crlf line", crlfDesc);
 
         Assert.StartsWith("---\nname: prowl-cli", File.ReadAllText(Skill));
         Assert.Contains("prowl:generated", File.ReadAllText(Skill));

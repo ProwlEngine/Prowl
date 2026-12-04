@@ -53,7 +53,7 @@ Scene, component, field, material, import settings (`importer`), prefab and grap
 - `set /Player:CharacterController Height 1.8`, or several at once with `--values '{"Height": 1.8, "Radius": 0.4}'`
 - Field paths go inside: `Settings.Radius`, `Points[2]`, `Materials[0]`. Vectors and colors are arrays `[1, 2, 3]`.
 - A string sets a reference: `set /Gun:Weapon Muzzle /Gun/Muzzle` for a scene object, `set /Cube:MeshRenderer "Materials[0]" Materials/Red.mat` for an asset.
-- `menu --list --path GameObject` lists editor menu items. `menu --path "GameObject/3D Object/Cube"` runs one and returns the new selection. Without `--context`, create items parent the new object under the current selection, so run `select` with no refs first to create at the root. `GameObject/3D Object/*` primitives have only a MeshRenderer and no collider, so add one with `component add`. `--context /Canvas` runs it on an object, for example `menu --path "GameObject/UI/Button" --context /Canvas`.
+- `menu --list --path GameObject` lists editor menu items. `menu --path "GameObject/3D Object/Cube"` runs one and returns the new selection. Without `--context`, create items parent the new object under the current selection, so run `select` with no refs first to create at the root. `GameObject/3D Object/*` primitives include a `MeshRenderer` and a matching collider (`BoxCollider`, `SphereCollider`, `CapsuleCollider`, `CylinderCollider`, `ConeCollider`, `MeshCollider`), whereas bare objects from `go create` do not. `--context /Player` runs it on an object, for example `menu --path "GameObject/Empty Child" --context /Player`.
 - `select /Player --frame` selects and frames an object so the person watching can see it.
 
 ## Assets

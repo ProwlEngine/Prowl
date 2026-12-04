@@ -609,63 +609,36 @@ public static partial class CliRefs
     /// Merges a dotted key path into raw Echo data (and recursively merges nested objects), validating against
     /// <paramref name="defaults"/> where a default exists at that path.
     /// </summary>
-    public static void SetEchoPath(EchoObject root, string path, string json, EchoObject? defaults = null)
+    public static void SetEchoPath(EchoObject root, string path, string json, EchoObject? defaults)
     {
         string[] keys = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
         if (keys.Length == 0) throw new CliException("Give a settings key.");
 
-        EchoObject node = root;
-        EchoObject? defaultNode = defaults;
-        for (int i = 0; i < keys.Length - 1; i++)
-        {
-            string key = keys[i];
-            node = Unwrap(node);
-            if (node.TagType != EchoType.Compound)
-                throw new CliException($"'{string.Join('.', keys[..i])}' in '{path}' is not an object.");
-
-            if (defaultNode != null)
-            {
-                defaultNode = Unwrap(defaultNode);
-                if (defaultNode.TagType != EchoType.Compound)
-                    throw new CliException($"'{string.Join('.', keys[..i])}' in '{path}' is not an object.");
-                string? dk = KeyFor(defaultNode, key);
-                if (dk == null && i > 0 && HasFixedKeys(defaultNode))
-                    throw new CliException($"Unknown setting '{string.Join('.', keys[..(i + 1)])}'. Valid keys: {string.Join(", ", FieldNames(defaultNode))}.");
-                defaultNode = dk != null ? defaultNode[dk] : null;
-            }
-
-            string? existing = KeyFor(node, key);
-            if (existing == null) node[key] = EchoObject.NewCompound();
-            node = node[existing ?? key];
-        }
-
-        node = Unwrap(node);
-        if (node.TagType != EchoType.Compound)
-            throw new CliException($"'{string.Join('.', keys[..^1])}' in '{path}' is not an object.");
-
-        EchoObject? defaultLeaf = null;
-        if (defaultNode != null)
-        {
-            defaultNode = Unwrap(defaultNode);
-            if (defaultNode.TagType != EchoType.Compound)
-                throw new CliException($"'{string.Join('.', keys[..^1])}' in '{path}' is not an object.");
-            string? dk = KeyFor(defaultNode, keys[^1]);
-            if (dk == null && keys.Length > 1 && HasFixedKeys(defaultNode))
-                throw new CliException($"Unknown setting '{path}'. Valid keys: {string.Join(", ", FieldNames(defaultNode))}.");
-            defaultLeaf = dk != null ? defaultNode[dk] : null;
-        }
+        EchoObject rootNode = Unwrap(root);
+        if (rootNode.TagType != EchoType.Compound)
+            throw new CliException($"Setting '{path}' target is not an object.");
 
         EchoObject value;
         try { value = EchoObject.ReadFromJson(json); }
         catch (Exception ex) when (ex is System.IO.InvalidDataException or FormatException) { value = new EchoObject(json); }
 
-        MergeEchoValue(node, keys[^1], value, defaultLeaf, path, json, depth: keys.Length - 1);
+        EchoObject wrapped = value;
+        for (int i = keys.Length - 1; i >= 1; i--)
+        {
+            var box = EchoObject.NewCompound();
+            box[keys[i]] = wrapped;
+            wrapped = box;
+        }
+
+        EchoObject? defaultRoot = defaults != null ? Unwrap(defaults) : null;
+        EchoObject? topDefault = defaultRoot is { TagType: EchoType.Compound } && KeyFor(defaultRoot, keys[0]) is { } dk
+            ? defaultRoot[dk]
+            : null;
+
+        MergeEchoValue(rootNode, keys[0], wrapped, topDefault, keys[0], keys.Length == 1 ? json : wrapped.WriteToJson());
     }
 
-    private static bool HasFixedKeys(EchoObject compound)
-        => compound.TagType == EchoType.Compound && compound.Tags.Keys.Any(k => !k.StartsWith('$'));
-
-    private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson, int depth)
+    private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson)
     {
         EchoObject? expected = defaultTarget != null ? Unwrap(defaultTarget) : null;
         string targetKey = KeyFor(parent, rawKey) ?? rawKey;
@@ -682,7 +655,7 @@ public static partial class CliRefs
             EchoObject destination = existing ?? EchoObject.NewCompound();
             if (existing == null) parent[targetKey] = destination;
 
-            bool checkKeys = expected != null && depth > 0 && HasFixedKeys(expected);
+            bool checkKeys = expected != null && FieldNames(expected).Any();
             foreach ((string? subKey, EchoObject? subValue) in value.Tags)
             {
                 if (subKey.StartsWith('$')) continue;
@@ -695,7 +668,7 @@ public static partial class CliRefs
                         throw new CliException($"Unknown setting '{subPath}'. Valid keys: {string.Join(", ", FieldNames(expected))}.");
                     subDefault = dk != null ? expected[dk] : null;
                 }
-                MergeEchoValue(destination, subKey, subValue.Clone(), subDefault, subPath, subValue.WriteToJson(), depth + 1);
+                MergeEchoValue(destination, subKey, subValue.Clone(), subDefault, subPath, subValue.WriteToJson());
             }
             return;
         }
@@ -751,32 +724,17 @@ public static partial class CliRefs
     {
         try
         {
-            if (value.TagType == EchoType.ULong)
-            {
-                ulong u = value.ULongValue;
-                return targetType switch
-                {
-                    EchoType.Byte => new EchoObject(checked((byte)u)),
-                    EchoType.sByte => new EchoObject(checked((sbyte)u)),
-                    EchoType.Short => new EchoObject(checked((short)u)),
-                    EchoType.UShort => new EchoObject(checked((ushort)u)),
-                    EchoType.Int => new EchoObject(checked((int)u)),
-                    EchoType.UInt => new EchoObject(checked((uint)u)),
-                    EchoType.Long => new EchoObject(checked((long)u)),
-                    _ => new EchoObject(u),
-                };
-            }
-            long n = value.LongValue;
+            decimal v = value.TagType == EchoType.ULong ? value.ULongValue : value.LongValue;
             return targetType switch
             {
-                EchoType.Byte => new EchoObject(checked((byte)n)),
-                EchoType.sByte => new EchoObject(checked((sbyte)n)),
-                EchoType.Short => new EchoObject(checked((short)n)),
-                EchoType.UShort => new EchoObject(checked((ushort)n)),
-                EchoType.Int => new EchoObject(checked((int)n)),
-                EchoType.UInt => new EchoObject(checked((uint)n)),
-                EchoType.Long => new EchoObject(n),
-                _ => new EchoObject(checked((ulong)n)),
+                EchoType.Byte => new EchoObject(checked((byte)v)),
+                EchoType.sByte => new EchoObject(checked((sbyte)v)),
+                EchoType.Short => new EchoObject(checked((short)v)),
+                EchoType.UShort => new EchoObject(checked((ushort)v)),
+                EchoType.Int => new EchoObject(checked((int)v)),
+                EchoType.UInt => new EchoObject(checked((uint)v)),
+                EchoType.Long => new EchoObject(checked((long)v)),
+                _ => new EchoObject(checked((ulong)v)),
             };
         }
         catch (OverflowException)

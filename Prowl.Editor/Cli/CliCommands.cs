@@ -353,7 +353,12 @@ public sealed class CliException(string message) : Exception(message);
 /// <summary> Compiles a C# snippet against every live assembly, including the project's scripts, and runs it once. </summary>
 public static class CliEval
 {
-    internal static IDisposable? TrackSceneChanges()
+    internal interface IEvalTracker : IDisposable
+    {
+        void Detach();
+    }
+
+    internal static IEvalTracker? TrackSceneChanges()
     {
         if (EditorSettings.Instance?.AllowCliEval != true || Application.IsPlaying) return null;
 
@@ -379,7 +384,7 @@ public static class CliEval
         return null;
     }
 
-    private sealed class SceneChangeTracker : IDisposable
+    private sealed class SceneChangeTracker : IEvalTracker
     {
         private readonly Dictionary<OpenScene, (SceneSection Section, EchoObject Before)> _cleanScenes;
 
@@ -398,9 +403,11 @@ public static class CliEval
                 _cleanScenes.Remove(saved);
         }
 
+        public void Detach() => EditorSceneManager.SceneSaved -= OnSceneSaved;
+
         public void Dispose()
         {
-            EditorSceneManager.SceneSaved -= OnSceneSaved;
+            Detach();
             if (Application.IsPlaying || IsolatedWorld.IsOpen) return;
 
             foreach ((OpenScene open, (SceneSection section, EchoObject before)) in _cleanScenes)
@@ -411,19 +418,54 @@ public static class CliEval
         }
     }
 
-    private sealed class IsolatedChangeTracker(IsolatedSession session, Scene world, SceneSection section, EchoObject before) : IDisposable
+    private sealed class IsolatedChangeTracker : IEvalTracker
     {
+        private readonly IsolatedSession _session;
+        private readonly Scene _world;
+        private SceneSection? _section;
+        private EchoObject _before;
+
+        public IsolatedChangeTracker(IsolatedSession session, Scene world, SceneSection section, EchoObject before)
+        {
+            _session = session;
+            _world = world;
+            _section = section;
+            _before = before;
+            IsolatedWorld.SessionSaved += OnSessionSaved;
+        }
+
+        private void OnSessionSaved(IsolatedSession saved)
+        {
+            if (!ReferenceEquals(saved, _session)) return;
+            if (ReferenceEquals(IsolatedWorld.Current, _session)
+                && ReferenceEquals(_session.World, _world)
+                && _world.IsValid()
+                && _world.ActiveSection is { IsPersistent: false } section)
+            {
+                _section = section;
+                _before = section.CaptureTree();
+            }
+            else
+            {
+                _section = null;
+            }
+        }
+
+        public void Detach() => IsolatedWorld.SessionSaved -= OnSessionSaved;
+
         public void Dispose()
         {
+            Detach();
             if (Application.IsPlaying) return;
-            if (ReferenceEquals(IsolatedWorld.Current, session)
-                && !session.IsDirty
-                && ReferenceEquals(session.World, world)
-                && world.IsValid()
-                && ReferenceEquals(world.ActiveSection, section)
-                && !section.CaptureTree().Equals(before))
+            if (ReferenceEquals(IsolatedWorld.Current, _session)
+                && !_session.IsDirty
+                && ReferenceEquals(_session.World, _world)
+                && _world.IsValid()
+                && _section != null
+                && ReferenceEquals(_world.ActiveSection, _section)
+                && !_section.CaptureTree().Equals(_before))
             {
-                session.IsDirty = true;
+                _session.IsDirty = true;
             }
         }
     }

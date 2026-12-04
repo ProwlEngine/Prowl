@@ -377,7 +377,7 @@ public static class CliServer
         var clock = Stopwatch.StartNew();
 
         BeginActivity();
-        IDisposable? evalTracker = null;
+        CliEval.IEvalTracker? evalTracker = null;
         try
         {
             object? result = null;
@@ -398,8 +398,9 @@ public static class CliServer
             JsonNode? json = null;
             RunOnMain(server, () =>
             {
-                evalTracker?.Dispose();
+                CliEval.IEvalTracker? tracker = evalTracker;
                 evalTracker = null;
+                tracker?.Dispose();
                 json = CliCommands.ToJson(result);
             }, Remaining(timeout, clock));
             response.Result = json;
@@ -417,10 +418,11 @@ public static class CliServer
         }
         finally
         {
-            if (evalTracker != null)
+            if (evalTracker is { } remaining)
             {
-                try { RunOnMain(server, evalTracker.Dispose, TimeSpan.FromSeconds(5)); }
-                catch { }
+                evalTracker = null;
+                try { RunOnMain(server, remaining.Dispose, TimeSpan.FromSeconds(5)); }
+                catch { remaining.Detach(); }
             }
             EndActivity();
         }
@@ -660,15 +662,14 @@ public static class AgentFiles
 
                 if (relative.StartsWith("Skills/", StringComparison.Ordinal))
                 {
+                    // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
+                    relative = ".claude/skills/" + relative["Skills/".Length..];
                     if (relative.EndsWith("/SKILL.md", StringComparison.Ordinal)
                         && TryParseFrontmatter(content, out string? skillName, out string? description))
                     {
-                        string path = ".claude/skills/" + relative["Skills/".Length..];
-                        string entryName = skillName ?? relative["Skills/".Length..^"/SKILL.md".Length];
-                        skillEntries.Add((entryName, $"- `{path}`: {description}"));
+                        string entryName = skillName ?? relative[".claude/skills/".Length..^"/SKILL.md".Length];
+                        skillEntries.Add((entryName, $"- `{relative}`: {description}"));
                     }
-                    // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
-                    relative = ".claude/skills/" + relative["Skills/".Length..];
                 }
 
                 resources.Add((relative, content));
@@ -701,11 +702,12 @@ public static class AgentFiles
     {
         name = null;
         description = null;
-        if (!markdown.StartsWith("---\n", StringComparison.Ordinal)) return false;
-        int end = markdown.IndexOf("\n---\n", 4, StringComparison.Ordinal);
+        string normalized = markdown.ReplaceLineEndings("\n");
+        if (!normalized.StartsWith("---\n", StringComparison.Ordinal)) return false;
+        int end = normalized.IndexOf("\n---\n", 4, StringComparison.Ordinal);
         if (end < 0) return false;
 
-        foreach (string line in markdown[4..end].Split('\n'))
+        foreach (string line in normalized[4..end].Split('\n'))
         {
             int colon = line.IndexOf(':');
             if (colon <= 0) continue;
