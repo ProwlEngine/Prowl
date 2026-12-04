@@ -1242,6 +1242,7 @@ public class CliApiCommandTests : EditorTestHarness
 public class AgentFilesTests : EditorTestHarness
 {
     private string ClaudeMd => Path.Combine(Project.RootPath, "CLAUDE.md");
+    private string AgentsMd => Path.Combine(Project.RootPath, "AGENTS.md");
     private string Skill => Path.Combine(Project.RootPath, ".claude", "skills", "prowl-cli", "SKILL.md");
 
     // A file as an older editor version would have left it: different content, with a marker that matches it.
@@ -1253,7 +1254,24 @@ public class AgentFilesTests : EditorTestHarness
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
 
         Assert.True(File.Exists(ClaudeMd));
-        Assert.True(File.Exists(Path.Combine(Project.RootPath, "AGENTS.md")));
+        Assert.StartsWith("@AGENTS.md\n", File.ReadAllText(ClaudeMd));
+
+        Assert.True(File.Exists(AgentsMd));
+        string agents = File.ReadAllText(AgentsMd);
+        Assert.DoesNotContain("<!-- prowl:skills -->", agents);
+        Assert.Contains("`.claude/skills/prowl-cli/SKILL.md`:", agents);
+        Assert.Contains("`.claude/skills/prowl-rendering/SKILL.md`:", agents);
+
+        // Every embedded SKILL.md frontmatter appears in the generated AGENTS.md index.
+        Assembly assembly = typeof(AgentFiles).Assembly;
+        foreach (string name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("Agent/Skills/", StringComparison.Ordinal) && n.EndsWith("/SKILL.md", StringComparison.Ordinal)))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            string text = reader.ReadToEnd().ReplaceLineEndings("\n");
+            Assert.True(AgentFiles.TryParseFrontmatter(text, out string? skillName, out string? description));
+            Assert.Contains($"- `.claude/skills/{skillName}/SKILL.md`: {description}", agents);
+        }
+
         Assert.StartsWith("---\nname: prowl-cli", File.ReadAllText(Skill));
         Assert.Contains("prowl:generated", File.ReadAllText(Skill));
 
@@ -1271,10 +1289,12 @@ public class AgentFilesTests : EditorTestHarness
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Skill)!);
         File.WriteAllText(Skill, OldVersion("---\nname: prowl-cli\n---\nold advice\n"));
+        File.WriteAllText(AgentsMd, OldVersion("# Old agents index\n"));
 
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
         Assert.DoesNotContain("old advice", File.ReadAllText(Skill));
         Assert.Contains("# Driving the Prowl editor", File.ReadAllText(Skill));
+        Assert.Contains("`.claude/skills/prowl-cli/SKILL.md`:", File.ReadAllText(AgentsMd));
     }
 
     [Fact]
@@ -1282,13 +1302,16 @@ public class AgentFilesTests : EditorTestHarness
     {
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
 
-        string edited = File.ReadAllText(ClaudeMd).Replace("This is a game", "This is MY game");
-        File.WriteAllText(ClaudeMd, edited);
+        string editedAgents = File.ReadAllText(AgentsMd).Replace("This is a game", "This is MY game");
+        File.WriteAllText(AgentsMd, editedAgents);
+        string editedClaude = File.ReadAllText(ClaudeMd).Replace("@AGENTS.md", "@MY_AGENTS.md");
+        File.WriteAllText(ClaudeMd, editedClaude);
         string optedOut = OldVersion("old skill text\n").Split("<!--")[0];
         File.WriteAllText(Skill, optedOut);
 
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
-        Assert.Equal(edited, File.ReadAllText(ClaudeMd));
+        Assert.Equal(editedAgents, File.ReadAllText(AgentsMd));
+        Assert.Equal(editedClaude, File.ReadAllText(ClaudeMd));
         Assert.Equal(optedOut, File.ReadAllText(Skill));
     }
 
