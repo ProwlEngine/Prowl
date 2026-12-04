@@ -18,8 +18,7 @@ namespace Prowl.Runtime;
 /// Silk's SDL gamepads are not used: they never forget a disconnected pad, so a stale one can report the
 /// state of whichever pad took over its device index, and their rumble speeds are miscalculated.
 /// <para>
-/// SDL ignores pad input while the window is unfocused (SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS is left at its
-/// default), which is what both games and the editor want.
+/// Gamepads read as idle while the window is unfocused.
 /// </para>
 /// </remarks>
 internal sealed unsafe class SdlGamepads : IDisposable
@@ -45,11 +44,19 @@ internal sealed unsafe class SdlGamepads : IDisposable
     // Index is the slot. A disconnected pad's slot is null until another pad takes it.
     private readonly List<Pad?> _slots = [];
 
+    // Whether SDL passes on pad input while no window has focus, so the pads should still be read then.
+    private readonly bool _readInBackground;
+
+    // Whether the pads were read by the last Update. When false, every button reads as released and every stick and
+    // trigger as centred.
+    private bool _reading = true;
+
     /// <summary>Creates an empty set of slots. The pads already connected are picked up by the first <see cref="Update"/>.</summary>
     /// <param name="sdl">The initialized SDL API.</param>
     public SdlGamepads(Sdl sdl)
     {
         _sdl = sdl;
+        _readInBackground = _sdl.GetHintBoolean("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", SdlBool.False) == SdlBool.True;
     }
 
     /// <summary>Gets the number of slots, connected or not.</summary>
@@ -74,10 +81,14 @@ internal sealed unsafe class SdlGamepads : IDisposable
 
     /// <summary>
     /// Drops disconnected pads, gives newly connected ones a slot, and samples every pad's buttons. Call once per
-    /// frame, after events have been processed, since that is when SDL updates its device list.
+    /// frame, after events have been processed, since that is when SDL updates its device list. While no window has
+    /// focus the pads read as idle, so a button held when focus was lost reports a release.
     /// </summary>
     public void Update()
     {
+        // The same test SDL uses to decide whether to ignore pad events.
+        _reading = _readInBackground || _sdl.GetKeyboardFocus() != null;
+
         // Connections are polled rather than taken from SDL's events: the device list is short, and a pad that is
         // unplugged and plugged back in comes back with a new instance ID, so it is still seen as a new pad.
         for (int slot = 0; slot < _slots.Count; slot++)
@@ -96,7 +107,7 @@ internal sealed unsafe class SdlGamepads : IDisposable
             for (int i = 0; i < s_buttonMap.Length; i++)
             {
                 pad.Was[i] = pad.Now[i];
-                pad.Now[i] = s_buttonMap[i] != GameControllerButton.Invalid
+                pad.Now[i] = _reading && s_buttonMap[i] != GameControllerButton.Invalid
                     && _sdl.GameControllerGetButton(pad.Controller, s_buttonMap[i]) != 0;
             }
 
@@ -129,10 +140,10 @@ internal sealed unsafe class SdlGamepads : IDisposable
     /// <summary>Returns a stick's position, each axis from -1 to 1, with positive X right and positive Y down.</summary>
     /// <param name="slot">The gamepad slot.</param>
     /// <param name="stick">0 for the left stick, 1 for the right.</param>
-    /// <returns>The stick position, or zero if the pad is not connected or has no such stick.</returns>
+    /// <returns>The stick position, or zero if the pad is not connected, has no such stick, or no window has focus.</returns>
     public Float2 GetStick(int slot, int stick)
     {
-        if (Get(slot) is not { } pad || stick is < 0 or > 1) return Float2.Zero;
+        if (!_reading || Get(slot) is not { } pad || stick is < 0 or > 1) return Float2.Zero;
         GameControllerAxis x = stick == 0 ? GameControllerAxis.Leftx : GameControllerAxis.Rightx;
         GameControllerAxis y = stick == 0 ? GameControllerAxis.Lefty : GameControllerAxis.Righty;
         return new Float2(Normalize(_sdl.GameControllerGetAxis(pad.Controller, x)), Normalize(_sdl.GameControllerGetAxis(pad.Controller, y)));
@@ -141,10 +152,10 @@ internal sealed unsafe class SdlGamepads : IDisposable
     /// <summary>Returns how far a trigger is pressed, from 0 (released) to 1 (fully pressed).</summary>
     /// <param name="slot">The gamepad slot.</param>
     /// <param name="trigger">0 for the left trigger, 1 for the right.</param>
-    /// <returns>The trigger position, or zero if the pad is not connected or has no such trigger.</returns>
+    /// <returns>The trigger position, or zero if the pad is not connected, has no such trigger, or no window has focus.</returns>
     public float GetTrigger(int slot, int trigger)
     {
-        if (Get(slot) is not { } pad || trigger is < 0 or > 1) return 0f;
+        if (!_reading || Get(slot) is not { } pad || trigger is < 0 or > 1) return 0f;
         GameControllerAxis axis = trigger == 0 ? GameControllerAxis.Triggerleft : GameControllerAxis.Triggerright;
         return Math.Max(0f, Normalize(_sdl.GameControllerGetAxis(pad.Controller, axis)));
     }
