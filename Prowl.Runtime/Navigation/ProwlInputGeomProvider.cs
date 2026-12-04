@@ -14,7 +14,7 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Feeds collected Prowl geometry to the Recast builder as world-space triangle soups,
-/// grouped one <see cref="RcTriMesh"/> per navigation area so
+/// grouped one <see cref="RcPartitionedMesh"/> per navigation area so
 /// <see cref="NavMeshTileBuilder.BuildTileLayers"/> can rasterize each group with its own
 /// area (sources with <see cref="NavMeshGeometrySource.UnspecifiedArea"/> resolve to the
 /// bake's default area).
@@ -30,7 +30,7 @@ internal sealed class ProwlInputGeomProvider
 
     /// <summary>One area's triangle soup, with the area pre-converted to Detour form and its XZ extent
     /// for cheap tile rejection (most tiles of a bounded bake overlap nothing).</summary>
-    internal readonly record struct AreaMesh(RcTriMesh Mesh, int DetourArea, RectXZ Bounds);
+    internal readonly record struct AreaMesh(RcPartitionedMesh Mesh, int DetourArea, RectXZ Bounds);
 
     private readonly List<AreaMesh> _areaMeshes = [];
 
@@ -163,7 +163,7 @@ internal sealed class ProwlInputGeomProvider
                 Array.Resize(ref tris, tWrite);
 
             totalTris += tWrite / 3;
-            _areaMeshes.Add(new AreaMesh(new RcTriMesh(verts, tris), RasterAreaFor(area), new RectXZ(gMinX, gMinZ, gMaxX, gMaxZ)));
+            _areaMeshes.Add(new AreaMesh(new RcPartitionedMesh(verts, tris), RasterAreaFor(area), new RectXZ(gMinX, gMinZ, gMaxX, gMaxZ)));
         }
 
         TriangleCount = totalTris;
