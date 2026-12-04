@@ -344,6 +344,38 @@ public class CliTests : EditorTestHarness
             SynchronizationContext.SetSynchronizationContext(previous);
         }
     }
+
+    [Fact]
+    public void FindEditorStopsAtGitBoundary()
+    {
+        // Parent checkout has a live lock file; a worktree inside it has a .git file and no lock file.
+        string parent = Path.Combine(Project.RootPath, "ParentCheckout");
+        string worktree = Path.Combine(parent, ".claude", "worktrees", "feature");
+        string nested = Path.Combine(worktree, "Assets", "Scripts");
+        Directory.CreateDirectory(Path.Combine(parent, "Library"));
+        Directory.CreateDirectory(nested);
+
+        CliLockFile parentLock = new() { Port = 12345, Token = "parent", ProcessId = Environment.ProcessId, ProjectPath = parent };
+        File.WriteAllText(Path.Combine(parent, "Library", CliProtocol.LockFileName), JsonSerializer.Serialize(parentLock, CliProtocol.Json));
+        File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: ../../.git/worktrees/feature\n");
+
+        // Must not walk past the worktree's .git file into the parent checkout.
+        CliUsageException ex = Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, nested));
+        Assert.Contains("No running Prowl editor found", ex.Message);
+
+        // Once the worktree has its own lock file, walking up from a subfolder finds it.
+        Directory.CreateDirectory(Path.Combine(worktree, "Library"));
+        CliLockFile worktreeLock = new() { Port = 23456, Token = "worktree", ProcessId = Environment.ProcessId, ProjectPath = worktree };
+        File.WriteAllText(Path.Combine(worktree, "Library", CliProtocol.LockFileName), JsonSerializer.Serialize(worktreeLock, CliProtocol.Json));
+        Assert.Equal("worktree", Prowl.Cli.Program.FindEditor(null, nested).Token);
+
+        // A .git directory is also a boundary.
+        string repo = Path.Combine(parent, "SubRepo");
+        string repoChild = Path.Combine(repo, "Sub");
+        Directory.CreateDirectory(Path.Combine(repo, ".git"));
+        Directory.CreateDirectory(repoChild);
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, repoChild));
+    }
 }
 
 public sealed class CliProbe : Component

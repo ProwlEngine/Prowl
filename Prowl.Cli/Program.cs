@@ -159,12 +159,12 @@ public static class Program
         return client;
     }
 
-    private static CliLockFile FindEditor(string? projectPath)
+    internal static CliLockFile FindEditor(string? projectPath, string? startDirectory = null)
     {
         string? stale = null;
         IEnumerable<DirectoryInfo> candidates = projectPath != null
             ? [new DirectoryInfo(Path.GetFullPath(projectPath))]
-            : Ancestors(new DirectoryInfo(Directory.GetCurrentDirectory()));
+            : Ancestors(new DirectoryInfo(Path.GetFullPath(startDirectory ?? Directory.GetCurrentDirectory())));
 
         foreach (DirectoryInfo dir in candidates)
         {
@@ -189,7 +189,12 @@ public static class Program
 
     private static IEnumerable<DirectoryInfo> Ancestors(DirectoryInfo? dir)
     {
-        for (; dir != null; dir = dir.Parent) yield return dir;
+        for (; dir != null; dir = dir.Parent)
+        {
+            yield return dir;
+            string git = Path.Combine(dir.FullName, ".git");
+            if (File.Exists(git) || Directory.Exists(git)) yield break;
+        }
     }
 
     // A process started after the lock file was written cannot have written it, which catches a reused process id.
