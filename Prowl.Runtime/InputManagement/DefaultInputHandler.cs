@@ -125,7 +125,7 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     /// <summary>
     /// Takes the input SDL reports only through events, as they are pumped: precise wheel movement, which Silk rounds
-    /// to whole notches, and gamepads connecting and disconnecting.
+    /// to whole notches.
     /// </summary>
     /// <param name="sdlEvent">The event SDL is pushing.</param>
     internal void HandleEvent(Event* sdlEvent)
@@ -135,10 +135,6 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
             // SDL's X is positive to the right, but ours is positive to the left. That's GLFW's convention, which the
             // engine used before SDL and callers still expect.
             _wheel += new Float2(-sdlEvent->Wheel.PreciseX, sdlEvent->Wheel.PreciseY);
-        }
-        else
-        {
-            _gamepads.HandleEvent(sdlEvent);
         }
     }
 

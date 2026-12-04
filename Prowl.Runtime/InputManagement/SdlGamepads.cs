@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Threading;
 
 using Prowl.Ember;
 using Prowl.Vector;
@@ -46,34 +45,11 @@ internal sealed unsafe class SdlGamepads : IDisposable
     // Index is the slot. A disconnected pad's slot is null until another pad takes it.
     private readonly List<Pad?> _slots = [];
 
-    // Connections and disconnections seen by HandleEvent, applied by the next Update. Locked, since they are written
-    // from SDL's event watch.
-    private readonly Lock _pendingLock = new();
-    private bool _pendingConnect = true;
-    private readonly List<int> _pendingDisconnects = [];
-
     /// <summary>Creates an empty set of slots. The pads already connected are picked up by the first <see cref="Update"/>.</summary>
     /// <param name="sdl">The initialized SDL API.</param>
     public SdlGamepads(Sdl sdl)
     {
         _sdl = sdl;
-    }
-
-    /// <summary>Notes gamepads connecting and disconnecting, for the next <see cref="Update"/> to apply.</summary>
-    /// <param name="sdlEvent">The event SDL is pushing. Events other than gamepad connections are ignored.</param>
-    public void HandleEvent(Event* sdlEvent)
-    {
-        // Pads are opened and closed by Update, not here, since this runs while SDL is in the middle of pushing an event.
-        if (sdlEvent->Type == (uint)EventType.Controllerdeviceadded)
-        {
-            // The event names the device by index, which shifts as devices come and go, so Update looks for new pads
-            // by instance ID instead.
-            lock (_pendingLock) _pendingConnect = true;
-        }
-        else if (sdlEvent->Type == (uint)EventType.Controllerdeviceremoved)
-        {
-            lock (_pendingLock) _pendingDisconnects.Add(sdlEvent->Cdevice.Which);
-        }
     }
 
     /// <summary>Gets the number of slots, connected or not.</summary>
@@ -98,30 +74,20 @@ internal sealed unsafe class SdlGamepads : IDisposable
 
     /// <summary>
     /// Drops disconnected pads, gives newly connected ones a slot, and samples every pad's buttons. Call once per
-    /// frame, after events have been processed.
+    /// frame, after events have been processed, since that is when SDL updates its device list.
     /// </summary>
     public void Update()
     {
-        bool connect;
-        int[] disconnects;
-        lock (_pendingLock)
+        // Connections are polled rather than taken from SDL's events: the device list is short, and a pad that is
+        // unplugged and plugged back in comes back with a new instance ID, so it is still seen as a new pad.
+        for (int slot = 0; slot < _slots.Count; slot++)
         {
-            connect = _pendingConnect;
-            _pendingConnect = false;
-            disconnects = _pendingDisconnects.Count == 0 ? [] : [.. _pendingDisconnects];
-            _pendingDisconnects.Clear();
-        }
-
-        foreach (int instanceId in disconnects)
-        {
-            int slot = FindByInstance(instanceId);
-            if (slot < 0) continue;
-            _sdl.GameControllerClose(_slots[slot]!.Controller);
+            if (_slots[slot] is not { } pad || _sdl.GameControllerGetAttached(pad.Controller) == SdlBool.True) continue;
+            _sdl.GameControllerClose(pad.Controller);
             _slots[slot] = null;
         }
 
-        if (connect)
-            OpenNewPads();
+        OpenNewPads();
 
         long now = Environment.TickCount64;
         foreach (Pad? pad in _slots)
