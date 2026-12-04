@@ -148,11 +148,55 @@ public static partial class Window
         set => InternalWindow.Position = ToVector2D(value);
     }
 
-    /// <summary>Gets or sets the size of the window's client area, in screen coordinates.</summary>
-    public static Int2 Size
+    /// <summary>
+    /// Gets or sets the size of the window's client area, in screen coordinates. In exclusive fullscreen
+    /// (<see cref="WindowMode.Fullscreen"/>) this is the display's resolution: setting it switches the display to the
+    /// closest mode it supports, and that resolution is used again whenever the window goes fullscreen. The windowed
+    /// size is kept for when the window leaves fullscreen.
+    /// </summary>
+    public static unsafe Int2 Size
     {
         get => ToInt2(InternalWindow.Size);
-        set => InternalWindow.Size = ToVector2D(value);
+        set
+        {
+            // SDL_SetWindowSize doesn't change the display mode of a fullscreen window, it only re-applies the one set
+            // for it, and would also replace the windowed size restored on leaving fullscreen.
+            if (IsCreated && IsExclusiveFullscreen((WindowFlags)Sdl.GetWindowFlags(Handle)))
+            {
+                s_fullscreenSize = value;
+                SetFullscreenDisplayMode(Handle);
+                return;
+            }
+            InternalWindow.Size = ToVector2D(value);
+        }
+    }
+
+    // The resolution chosen for exclusive fullscreen by setting Size while fullscreen, or null for the desktop's.
+    private static Int2? s_fullscreenSize;
+
+    /// <summary>
+    /// Sets the display mode the window uses in exclusive fullscreen: the closest to <see cref="s_fullscreenSize"/>,
+    /// or the desktop's. SDL switches the display straight away if the window is fullscreen and showing.
+    /// </summary>
+    private static unsafe void SetFullscreenDisplayMode(SdlWindowHandle* handle)
+    {
+        int display = Sdl.GetWindowDisplayIndex(handle);
+        DisplayMode mode;
+        if (display < 0 || Sdl.GetDesktopDisplayMode(display, &mode) != 0)
+            return;
+
+        if (s_fullscreenSize is Int2 size)
+        {
+            // The desktop's format and refresh rate are kept where the display has them at this resolution.
+            DisplayMode desired = mode;
+            desired.W = size.X;
+            desired.H = size.Y;
+            DisplayMode closest;
+            if (Sdl.GetClosestDisplayMode(display, &desired, &closest) != null)
+                mode = closest;
+        }
+
+        Sdl.SetWindowDisplayMode(handle, &mode);
     }
 
     /// <summary>Gets the size of the window's framebuffer, in pixels. This differs from <see cref="Size"/> on high-DPI displays.</summary>
@@ -241,7 +285,8 @@ public static partial class Window
 
     /// <summary>
     /// Moves the window into the given state, keeping <see cref="Mode"/> in step. Fullscreen is exclusive, on the
-    /// window's current display, at that display's desktop resolution. Normal and maximized leave fullscreen or
+    /// window's current display, at the resolution last set through <see cref="Size"/> while fullscreen, or the
+    /// display's desktop resolution if none has been. Normal and maximized leave fullscreen or
     /// borderless; minimized keeps the mode, so the window comes back in it. Applied to a hidden window, it takes
     /// effect when the window is shown.
     /// </summary>
@@ -257,11 +302,8 @@ public static partial class Window
         {
             s_mode = WindowMode.Fullscreen;
             if (IsExclusiveFullscreen(flags)) return;
-            // Without this SDL switches the display to the mode closest to the window's size.
-            int display = Sdl.GetWindowDisplayIndex(handle);
-            DisplayMode mode;
-            if (display >= 0 && Sdl.GetDesktopDisplayMode(display, &mode) == 0)
-                Sdl.SetWindowDisplayMode(handle, &mode);
+            // Without this SDL switches the display to the mode closest to the window's windowed size.
+            SetFullscreenDisplayMode(handle);
             Sdl.SetWindowFullscreen(handle, (uint)WindowFlags.Fullscreen);
             return;
         }
