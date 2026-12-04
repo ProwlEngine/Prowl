@@ -28,8 +28,21 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     // Enum.GetValues builds a new array on every call, and these are walked every frame.
     // Distinct drops aliases like D0, which would otherwise update the same key twice a frame and hide its press.
-    private static readonly KeyCode[] s_keyCodes = [.. Enum.GetValues<KeyCode>().Distinct().Where(k => k != KeyCode.Unknown)];
+    // Keys with no SDL scancode (World1, World2, F25) are left out, as they can never be pressed.
+    private static readonly KeyScancodes[] s_keys =
+    [
+        .. Enum.GetValues<KeyCode>().Distinct()
+            .Select(k => new KeyScancodes(k, ToScancodes(k)))
+            .Where(k => k.Primary != Scancode.ScancodeUnknown)
+    ];
     private static readonly MouseButton[] s_mouseButtons = [.. Enum.GetValues<MouseButton>().Where(b => b != MouseButton.Unknown)];
+
+    // A key and the physical keys that press it. Most keys have one; the alternate is ScancodeUnknown when unused.
+    private readonly record struct KeyScancodes(KeyCode Key, Scancode Primary, Scancode Alternate)
+    {
+        public KeyScancodes(KeyCode key, (Scancode Primary, Scancode Alternate) scancodes)
+            : this(key, scancodes.Primary, scancodes.Alternate) { }
+    }
 
     private readonly Sdl _sdl;
     [ReloadIgnore] private readonly SdlWindowHandle* _window;
@@ -205,13 +218,15 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
     /// <summary>Updates the held state of each key and mouse button, and samples the gamepads.</summary>
     private void UpdateKeyStates()
     {
-        IReadOnlyList<IKeyboard> keyboards = Keyboards;
-        foreach (KeyCode key in s_keyCodes)
+        // SDL's own key state, rather than Silk's. Silk's IsKeyPressed allocates on every call, and its list of held
+        // keys can leave a key stuck down if it misses a release, while SDL clears its state when focus is lost.
+        int numKeys = 0;
+        byte* keyState = _sdl.GetKeyboardState(&numKeys);
+        foreach (KeyScancodes entry in s_keys)
         {
+            KeyCode key = entry.Key;
             bool was = _isKeyPressed.GetValueOrDefault(key);
-            bool now = false;
-            for (int k = 0; k < keyboards.Count && !now; k++)
-                now = keyboards[k].IsKeyPressed((Silk.NET.Input.Key)key);
+            bool now = IsScancodeDown(keyState, numKeys, entry.Primary) || IsScancodeDown(keyState, numKeys, entry.Alternate);
 
             _wasKeyPressed[key] = was;
             _isKeyPressed[key] = now;
@@ -234,6 +249,83 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
         _gamepads.Update();
     }
+
+    /// <summary>Reads whether a physical key is held in the state array SDL_GetKeyboardState returned.</summary>
+    private static bool IsScancodeDown(byte* keyState, int numKeys, Scancode scancode)
+    {
+        int index = (int)scancode;
+        return scancode != Scancode.ScancodeUnknown && keyState != null && index < numKeys && keyState[index] != 0;
+    }
+
+    /// <summary>
+    /// Maps a key to the physical keys that press it, by their position on a US layout. This is the same mapping Silk
+    /// used, and GLFW's before it, so a key such as W stays in the same place whatever the keyboard layout.
+    /// </summary>
+    private static (Scancode Primary, Scancode Alternate) ToScancodes(KeyCode key) => key switch
+    {
+        >= KeyCode.A and <= KeyCode.Z => (Scancode.ScancodeA + (key - KeyCode.A), Scancode.ScancodeUnknown),
+        // SDL puts 0 after 9, as on the keyboard.
+        KeyCode.Number0 => (Scancode.Scancode0, Scancode.ScancodeUnknown),
+        >= KeyCode.Number1 and <= KeyCode.Number9 => (Scancode.Scancode1 + (key - KeyCode.Number1), Scancode.ScancodeUnknown),
+        >= KeyCode.F1 and <= KeyCode.F12 => (Scancode.ScancodeF1 + (key - KeyCode.F1), Scancode.ScancodeUnknown),
+        >= KeyCode.F13 and <= KeyCode.F24 => (Scancode.ScancodeF13 + (key - KeyCode.F13), Scancode.ScancodeUnknown),
+        KeyCode.Keypad0 => (Scancode.ScancodeKP0, Scancode.ScancodeUnknown),
+        >= KeyCode.Keypad1 and <= KeyCode.Keypad9 => (Scancode.ScancodeKP1 + (key - KeyCode.Keypad1), Scancode.ScancodeUnknown),
+
+        KeyCode.Space => (Scancode.ScancodeSpace, Scancode.ScancodeUnknown),
+        KeyCode.Apostrophe => (Scancode.ScancodeApostrophe, Scancode.ScancodeUnknown),
+        KeyCode.Comma => (Scancode.ScancodeComma, Scancode.ScancodeUnknown),
+        KeyCode.Minus => (Scancode.ScancodeMinus, Scancode.ScancodeUnknown),
+        KeyCode.Period => (Scancode.ScancodePeriod, Scancode.ScancodeUnknown),
+        KeyCode.Slash => (Scancode.ScancodeSlash, Scancode.ScancodeUnknown),
+        KeyCode.Semicolon => (Scancode.ScancodeSemicolon, Scancode.ScancodeUnknown),
+        KeyCode.Equal => (Scancode.ScancodeEquals, Scancode.ScancodeUnknown),
+        KeyCode.LeftBracket => (Scancode.ScancodeLeftbracket, Scancode.ScancodeUnknown),
+        KeyCode.BackSlash => (Scancode.ScancodeBackslash, Scancode.ScancodeNonusbackslash),
+        KeyCode.RightBracket => (Scancode.ScancodeRightbracket, Scancode.ScancodeUnknown),
+        KeyCode.GraveAccent => (Scancode.ScancodeGrave, Scancode.ScancodeUnknown),
+
+        KeyCode.Escape => (Scancode.ScancodeEscape, Scancode.ScancodeUnknown),
+        KeyCode.Enter => (Scancode.ScancodeReturn, Scancode.ScancodeReturn2),
+        KeyCode.Tab => (Scancode.ScancodeTab, Scancode.ScancodeUnknown),
+        KeyCode.Backspace => (Scancode.ScancodeBackspace, Scancode.ScancodeUnknown),
+        KeyCode.Insert => (Scancode.ScancodeInsert, Scancode.ScancodeUnknown),
+        KeyCode.Delete => (Scancode.ScancodeDelete, Scancode.ScancodeUnknown),
+        KeyCode.Right => (Scancode.ScancodeRight, Scancode.ScancodeUnknown),
+        KeyCode.Left => (Scancode.ScancodeLeft, Scancode.ScancodeUnknown),
+        KeyCode.Down => (Scancode.ScancodeDown, Scancode.ScancodeUnknown),
+        KeyCode.Up => (Scancode.ScancodeUp, Scancode.ScancodeUnknown),
+        KeyCode.PageUp => (Scancode.ScancodePageup, Scancode.ScancodeUnknown),
+        KeyCode.PageDown => (Scancode.ScancodePagedown, Scancode.ScancodeUnknown),
+        KeyCode.Home => (Scancode.ScancodeHome, Scancode.ScancodeUnknown),
+        KeyCode.End => (Scancode.ScancodeEnd, Scancode.ScancodeUnknown),
+        KeyCode.CapsLock => (Scancode.ScancodeCapslock, Scancode.ScancodeUnknown),
+        KeyCode.ScrollLock => (Scancode.ScancodeScrolllock, Scancode.ScancodeUnknown),
+        KeyCode.NumLock => (Scancode.ScancodeNumlockclear, Scancode.ScancodeUnknown),
+        KeyCode.PrintScreen => (Scancode.ScancodePrintscreen, Scancode.ScancodeUnknown),
+        KeyCode.Pause => (Scancode.ScancodePause, Scancode.ScancodeUnknown),
+
+        KeyCode.KeypadDecimal => (Scancode.ScancodeKPPeriod, Scancode.ScancodeUnknown),
+        KeyCode.KeypadDivide => (Scancode.ScancodeKPDivide, Scancode.ScancodeUnknown),
+        KeyCode.KeypadMultiply => (Scancode.ScancodeKPMultiply, Scancode.ScancodeUnknown),
+        KeyCode.KeypadSubtract => (Scancode.ScancodeKPMinus, Scancode.ScancodeUnknown),
+        KeyCode.KeypadAdd => (Scancode.ScancodeKPPlus, Scancode.ScancodeUnknown),
+        KeyCode.KeypadEnter => (Scancode.ScancodeKPEnter, Scancode.ScancodeUnknown),
+        KeyCode.KeypadEqual => (Scancode.ScancodeKPEquals, Scancode.ScancodeUnknown),
+
+        KeyCode.ShiftLeft => (Scancode.ScancodeLshift, Scancode.ScancodeUnknown),
+        KeyCode.ControlLeft => (Scancode.ScancodeLctrl, Scancode.ScancodeUnknown),
+        KeyCode.AltLeft => (Scancode.ScancodeLalt, Scancode.ScancodeUnknown),
+        KeyCode.SuperLeft => (Scancode.ScancodeLgui, Scancode.ScancodeUnknown),
+        KeyCode.ShiftRight => (Scancode.ScancodeRshift, Scancode.ScancodeUnknown),
+        KeyCode.ControlRight => (Scancode.ScancodeRctrl, Scancode.ScancodeUnknown),
+        KeyCode.AltRight => (Scancode.ScancodeRalt, Scancode.ScancodeUnknown),
+        KeyCode.SuperRight => (Scancode.ScancodeRgui, Scancode.ScancodeUnknown),
+        KeyCode.Menu => (Scancode.ScancodeApplication, Scancode.ScancodeMenu),
+
+        // World1, World2 and F25 have no SDL scancode, and Unknown is no key at all.
+        _ => (Scancode.ScancodeUnknown, Scancode.ScancodeUnknown),
+    };
 
     /// <summary>Maps a button to SDL's 1-based button number, which puts middle before right.</summary>
     private static int ToSdlButton(MouseButton button) => button switch
