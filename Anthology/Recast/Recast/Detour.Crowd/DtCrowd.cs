@@ -145,6 +145,10 @@ public class DtCrowd
     private DtNavMesh _navMesh;
     private readonly DtCrowdTelemetry _telemetry = new DtCrowdTelemetry();
 
+    // Reused per-update scratch queues, see UpdateMoveRequest / UpdateTopologyOptimization.
+    private readonly List<DtCrowdAgent> _moveRequestQueue = [];
+    private readonly List<DtCrowdAgent> _topologyOptQueue = [];
+
     public DtCrowd(DtCrowdConfig config, DtNavMesh nav) : this(config, nav, i => new DtQueryDefaultFilter())
     {
     }
@@ -671,7 +675,8 @@ public class DtCrowd
 
         // Longest-waiting agent goes first. The queue is filled completely
         // before it is drained, so a single sort beats a priority queue here.
-        List<DtCrowdAgent> queue = new List<DtCrowdAgent>();
+        List<DtCrowdAgent> queue = _moveRequestQueue;
+        queue.Clear();
 
         // Fire off new requests.
         for (int i = 0; i < agents.Count; i++)
@@ -937,7 +942,8 @@ public class DtCrowd
 
         // Longest-waiting agent goes first. The queue is filled completely
         // before it is drained, so a single sort beats a priority queue here.
-        List<DtCrowdAgent> queue = new List<DtCrowdAgent>();
+        List<DtCrowdAgent> queue = _topologyOptQueue;
+        queue.Clear();
 
         for (int i = 0; i < agents.Count; i++)
         {
@@ -1179,8 +1185,8 @@ public class DtCrowd
                 DtCrowdAgentAnimation anim = ag.animation;
 
                 // Adjust the path over the off-mesh connection.
-                long[] refs = new long[2];
-                if (ag.corridor.MoveOverOffmeshConnection(ag.corners[ag.ncorners - 1].refs, refs, ref anim.startPos,
+                RcFixedArray2<long> refs = new RcFixedArray2<long>();
+                if (ag.corridor.MoveOverOffmeshConnection(ag.corners[ag.ncorners - 1].refs, refs.AsSpan(), ref anim.startPos,
                         ref anim.endPos, _navQuery))
                 {
                     anim.initPos = ag.npos;
@@ -1327,7 +1333,7 @@ public class DtCrowd
                 // Append neighbour segments as obstacles.
                 for (int j = 0; j < ag.boundary.GetSegmentCount(); ++j)
                 {
-                    RcVec3f[] s = ag.boundary.GetSegment(j);
+                    ref RcFixedArray2<RcVec3f> s = ref ag.boundary.GetSegment(j);
                     RcVec3f s3 = s[1];
                     //RcArrays.Copy(s, 3, s3, 0, 3);
                     if (DtUtils.TriArea2D(ag.npos, s[0], s3) < 0.0f)
