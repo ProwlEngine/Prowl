@@ -1383,7 +1383,7 @@ public static partial class CliEditorCommands
         EchoObject? before = meta.Settings?.Clone();
         EchoObject settings = meta.Settings ?? Echo.EchoObject.NewCompound();
         EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
-        if (defaults != null) CliRefs.MergeMissingEcho(settings, defaults);
+        if (defaults != null) MetaFile.MergeMissingDefaults(settings, defaults);
 
         List<(string Path, string Json)> changes = ParseValues(values);
         if (changes.Count > 0)

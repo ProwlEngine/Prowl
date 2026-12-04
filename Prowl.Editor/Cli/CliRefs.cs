@@ -472,17 +472,7 @@ public static partial class CliRefs
         return segments;
     }
 
-    private static EchoObject Unwrap(EchoObject node)
-    {
-        while (node.TagType == EchoType.Compound)
-        {
-            if (node.TryGet("$value", out EchoObject? value) && node.Contains("$type")) node = value!;
-            else if (node.TryGet("$v", out EchoObject? compact) && node.Contains("$t")) node = compact!;
-            else if (node.TryGet("$values", out EchoObject? values)) node = values!;
-            else break;
-        }
-        return node;
-    }
+    private static EchoObject Unwrap(EchoObject node) => MetaFile.Unwrap(node);
 
     private static EchoObject Navigate(EchoObject root, List<Segment> segments, string path)
     {
@@ -529,8 +519,7 @@ public static partial class CliRefs
         return node.List[index];
     }
 
-    private static string? KeyFor(EchoObject compound, string name)
-        => compound.Tags.Keys.FirstOrDefault(k => k == name) ?? compound.Tags.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
+    private static string? KeyFor(EchoObject compound, string name) => MetaFile.KeyFor(compound, name);
 
     private static IEnumerable<string> FieldNames(EchoObject node)
         => node.TagType == EchoType.Compound ? node.Tags.Keys.Where(k => !k.StartsWith('$')) : [];
@@ -580,30 +569,6 @@ public static partial class CliRefs
     /// <summary> JSON to a value of <paramref name="type"/>, with the same ref, asset and vector conveniences as 'set'. </summary>
     public static object? ConvertJson(string json, Type type)
         => Serializer.Deserialize(ValueFromJson(json, type), type, SceneReferenceResolver.ContextForLinking());
-
-    /// <summary>
-    /// Merges missing keys from <paramref name="defaults"/> into <paramref name="settings"/> recursively without
-    /// overwriting existing values.
-    /// </summary>
-    public static void MergeMissingEcho(EchoObject settings, EchoObject defaults)
-    {
-        if (Unwrap(settings) is not { TagType: EchoType.Compound } target) return;
-        if (Unwrap(defaults) is not { TagType: EchoType.Compound } source) return;
-
-        foreach ((string? key, EchoObject? value) in source.Tags)
-        {
-            if (key.StartsWith('$')) continue;
-            string? existing = KeyFor(target, key);
-            if (existing == null)
-            {
-                target[key] = value.Clone();
-            }
-            else if (Unwrap(target[existing]).TagType == EchoType.Compound && Unwrap(value).TagType == EchoType.Compound)
-            {
-                MergeMissingEcho(target[existing], value);
-            }
-        }
-    }
 
     /// <summary>
     /// Merges a dotted key path into raw Echo data (and recursively merges nested objects), validating against
