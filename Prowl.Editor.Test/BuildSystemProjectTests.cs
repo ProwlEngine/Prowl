@@ -929,8 +929,9 @@ public class BuildSystemProjectTests : EditorTestHarness
     }
 
     [Fact]
-    public void WindowsPlayerProject_SetsTheExeIconAndEmbedsTheWindowIcon()
+    public void WindowsPlayerProject_SetsTheExeIconButNoWindowIcon()
     {
+        // The window takes the exe's icon on Windows, so there is no window icon to embed.
         string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
 
         // The project's own Directory.Build.props is imported first, and an icon or resource file it sets wins.
@@ -938,11 +939,20 @@ public class BuildSystemProjectTests : EditorTestHarness
             "<ApplicationIcon Condition=\"&apos;$(ApplicationIcon)&apos; == &apos;&apos; and &apos;$(Win32Resource)&apos; == &apos;&apos;\">" +
             "icon.ico</ApplicationIcon>",
             csproj);
+        Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void LinuxPlayerProject_EmbedsTheWindowIconButNoExeIcon()
+    {
+        string csproj = PlayerCsprojFor(BuiltInTargets.LinuxX64);
+
+        Assert.DoesNotContain("ApplicationIcon", csproj);
         Assert.Contains("<EmbeddedResource Include=\"prowl-icon.rgba\">", csproj);
         Assert.Contains("<LogicalName>Game.prowl-icon.rgba</LogicalName>", csproj);
     }
 
-    // A Mac app takes its icon from the bundle, and GLFW ignores a window icon there.
+    // A Mac app takes its icon from the bundle; a window icon would replace it in the Dock.
     [Fact]
     public void MacPlayerProject_HasNeitherAnExeIconNorAWindowIcon()
     {
@@ -977,7 +987,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     }
 
     [Theory]
-    [InlineData(BuildPlatforms.Windows, new[] { "icon.ico", "prowl-icon.rgba" }, new[] { "icon.icns" })]
+    [InlineData(BuildPlatforms.Windows, new[] { "icon.ico" }, new[] { "icon.icns", "prowl-icon.rgba" })]
     [InlineData(BuildPlatforms.Linux, new[] { "prowl-icon.rgba" }, new[] { "icon.ico", "icon.icns" })]
     [InlineData(BuildPlatforms.MacOS, new[] { "icon.icns" }, new[] { "icon.ico", "prowl-icon.rgba" })]
     public void GenerateIconFiles_WritesOnlyTheFilesThePlatformReads(string platform, string[] written, string[] absent)

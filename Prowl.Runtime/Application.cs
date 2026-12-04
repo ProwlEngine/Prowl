@@ -28,7 +28,8 @@ public static class Application
     }
 
     /// <summary>
-    /// True when running inside the editor (false in standalone builds).
+    /// True when running inside the editor (false in standalone builds). Set it before the window is created, since
+    /// the window picks editor or game behaviour (title bar, screensaver, focus clicks) as it is created.
     /// </summary>
     public static bool IsEditor { get; set; }
 
