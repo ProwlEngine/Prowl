@@ -141,7 +141,15 @@ public sealed class Display
         }
     }
 
-    /// <summary>Gets the area the display covers on the desktop, in screen coordinates.</summary>
+    /// <summary>
+    /// Gets the area the display covers on the desktop, in screen coordinates: the space <see cref="Window.Position"/>
+    /// and <see cref="Window.Size"/> use, shared by all displays.
+    /// </summary>
+    /// <remarks>
+    /// The origin is the top-left corner of the primary display, and y increases downwards. Other displays sit where
+    /// the user arranged them, so a display to the left of or above the primary one has negative coordinates. Some
+    /// platforms use physical pixels for these coordinates, others use logical pixels that scale with DPI.
+    /// </remarks>
     public unsafe IntRect Bounds
     {
         get
@@ -152,7 +160,9 @@ public sealed class Display
     }
 
     /// <summary>
-    /// Gets the part of <see cref="Bounds"/> that windows can use, leaving out areas such as the taskbar or menu bar.
+    /// Gets the part of <see cref="Bounds"/> that windows can use, leaving out areas such as the taskbar, the macOS menu
+    /// bar and Dock, or desktop panels on Linux. It is in the same screen coordinates as <see cref="Bounds"/>, so its
+    /// corner is only the display's corner when nothing is docked at the top-left.
     /// </summary>
     public unsafe IntRect UsableBounds
     {
