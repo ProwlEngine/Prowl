@@ -141,8 +141,8 @@ public static class Graphics
     /// </summary>
     public static Func<string, string, string?>? ResolveInclude { get; set; }
 
-    /// <summary>How cameras become views of a frame, Prowl's forward pipeline unless replaced.</summary>
-    public static CameraPipeline CameraPipeline { get; set; } = new ForwardCameraPipeline();
+    /// <summary>How cameras become views of a frame, Prowl's standard pipeline unless replaced.</summary>
+    public static CameraPipeline CameraPipeline { get; set; } = new StandardCameraPipeline();
 
     /// <summary>
     /// Asked on the main thread as each frame is submitted for the profilers its execution reports to, or null for none.
