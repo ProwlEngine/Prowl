@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 using Prowl.Vector;
 
@@ -32,7 +33,31 @@ public sealed class Display
     // The one Display for each index, created when first asked for. Only grows, as SDL rarely has more than a few.
     private static readonly List<Display> s_displays = [];
 
+    // Set when SDL reports a display change, until ConfigurationChanged is raised for it. 1 when set.
+    private static int s_configurationChangePending;
+
     private Display(int index) => _index = index;
+
+    /// <summary>
+    /// Occurs when a display is connected or removed, turned to a new orientation, or moved on the desktop, which
+    /// on some platforms includes switching to a new resolution. Displays may have been renumbered, so get them again
+    /// from <see cref="Current"/>, <see cref="Primary"/> or <see cref="GetAll"/>. Raised on the main thread once per
+    /// frame at most, and only while the window's main loop runs.
+    /// </summary>
+    /// <remarks>
+    /// SDL doesn't report every change: on some platforms, a new desktop resolution or refresh rate raises no event.
+    /// </remarks>
+    public static event Action? ConfigurationChanged;
+
+    /// <summary>Notes that SDL reported a display change, to raise <see cref="ConfigurationChanged"/> after the events are processed.</summary>
+    internal static void OnSdlDisplayEvent() => Interlocked.Exchange(ref s_configurationChangePending, 1);
+
+    /// <summary>Raises <see cref="ConfigurationChanged"/> if SDL reported a display change since the last call.</summary>
+    internal static void RaisePendingConfigurationChanged()
+    {
+        if (Interlocked.Exchange(ref s_configurationChangePending, 0) != 0)
+            ConfigurationChanged?.Invoke();
+    }
 
     /// <summary>Returns the <see cref="Display"/> for an SDL display index, creating it the first time.</summary>
     private static Display FromIndex(int index)

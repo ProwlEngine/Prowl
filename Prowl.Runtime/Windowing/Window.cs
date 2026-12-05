@@ -543,6 +543,8 @@ public static partial class Window
             {
                 s_windowInputHandler?.BeginFrame();
                 InternalWindow.DoEvents();
+                // Raised after the events are processed, so several display events in one frame raise it once.
+                Display.RaisePendingConfigurationChanged();
                 RunFrame();
                 Application.WaitForNextFrame();
                 FrameStats.EndFrame();
@@ -570,8 +572,8 @@ public static partial class Window
     }
 
     /// <summary>
-    /// Receives SDL's events as they are pushed: window events raise the window's change events, and the rest go to
-    /// the input handler.
+    /// Receives SDL's events as they are pushed: window events raise the window's change events, display events are
+    /// noted for <see cref="Display.ConfigurationChanged"/>, and the rest go to the input handler.
     /// </summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static unsafe int OnSdlEvent(void* userData, Event* sdlEvent)
@@ -583,6 +585,10 @@ public static partial class Window
         {
             if (sdlEvent->Window.WindowID == Sdl.GetWindowID(SdlHandle))
                 OnWindowEvent((WindowEventID)sdlEvent->Window.Event);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Displayevent)
+        {
+            Display.OnSdlDisplayEvent();
         }
         else
         {
