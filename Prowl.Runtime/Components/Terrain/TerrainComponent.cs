@@ -186,7 +186,7 @@ public class TerrainComponent : Component, IRenderSync
         bool ready = true;
         foreach (TerrainLayer layer in data.Layers)
         {
-            ready &= Ready(layer.Albedo, ref hash) & Ready(layer.NormalMap, ref hash);
+            ready &= Ready(layer.Albedo, ref hash) & Ready(layer.NormalMap, ref hash) & Ready(layer.MaskMap, ref hash);
             hash.Add((layer.Tiling, layer.Roughness, layer.HeightBlend, layer.HexTiling, layer.MacroVariation));
         }
         int signature = hash.ToHashCode() | 1;
@@ -195,7 +195,7 @@ public class TerrainComponent : Component, IRenderSync
 
         int size = 4;
         foreach (TerrainLayer layer in data.Layers)
-            size = Math.Max(size, TerrainTextures.SizeFor(1024, layer.Albedo, layer.NormalMap));
+            size = Math.Max(size, TerrainTextures.SizeFor(1024, layer.Albedo, layer.NormalMap, layer.MaskMap));
         List<TerrainLayerDesc> descs = [with(data.Layers.Count)];
         foreach (TerrainLayer layer in data.Layers)
         {
@@ -205,6 +205,12 @@ public class TerrainComponent : Component, IRenderSync
             if (layer.NormalMap.IsValid() && TerrainTextures.Read(layer.NormalMap, size) is { } normal)
                 for (int i = 0; i < size * size; i++)
                     (surface[i * 4], surface[i * 4 + 1]) = (normal[i * 4], normal[i * 4 + 1]);
+            if (layer.MaskMap.IsValid() && TerrainTextures.Read(layer.MaskMap, size) is { } mask)
+                for (int i = 0; i < size * size; i++)
+                {
+                    surface[i * 4 + 2] = (byte)Math.Clamp(MathF.Round(mask[i * 4 + 1] * layer.Roughness), 0, 255);
+                    surface[i * 4 + 3] = mask[i * 4];
+                }
             descs.Add(new TerrainLayerDesc
             {
                 Size = size,
