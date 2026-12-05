@@ -24,6 +24,9 @@ public sealed class RenderableState
     public struct Desc
     {
         public GpuMesh? Mesh;
+
+        /// <summary>The mesh's coarser levels, null for none.</summary>
+        public LodSet? Lods;
         public GMaterial[] Materials;
         public Double4x4 Transform;
         public uint TransformVersion;
@@ -41,6 +44,7 @@ public sealed class RenderableState
 
     private RenderableHandle _handle;
     private GpuMesh? _mesh;
+    private LodSet? _lods;
     private GMaterial[] _materials = [];
     private uint _transformVersion;
     private RenderableFlags _flags;
@@ -74,6 +78,7 @@ public sealed class RenderableState
             RenderableDesc add = new()
             {
                 Mesh = desc.Mesh,
+                Lods = desc.Lods,
                 Transform = desc.Transform,
                 LayerMask = desc.LayerMask,
                 Flags = desc.Flags,
@@ -87,6 +92,7 @@ public sealed class RenderableState
             _handle = world.Add(add, desc.Materials);
             _world = world;
             _mesh = desc.Mesh;
+            _lods = desc.Lods;
             _materials = (GMaterial[])desc.Materials.Clone();
             _transformVersion = desc.TransformVersion;
             _flags = desc.Flags;
@@ -103,6 +109,7 @@ public sealed class RenderableState
         }
 
         if (_mesh != desc.Mesh) { world.SetMesh(_handle, desc.Mesh); _mesh = desc.Mesh; }
+        if (_lods != desc.Lods) { world.SetLods(_handle, desc.Lods); _lods = desc.Lods; }
         if (!SameMaterials(desc.Materials)) { world.SetMaterials(_handle, desc.Materials); _materials = (GMaterial[])desc.Materials.Clone(); }
         if (_transformVersion != desc.TransformVersion) { world.SetTransform(_handle, desc.Transform); _transformVersion = desc.TransformVersion; }
         if (_flags != desc.Flags) { world.SetFlags(_handle, desc.Flags); _flags = desc.Flags; }
@@ -137,6 +144,7 @@ public sealed class RenderableState
         _handle = default;
         _world = null;
         _mesh = null;
+        _lods = null;
         _materials = [];
     }
 

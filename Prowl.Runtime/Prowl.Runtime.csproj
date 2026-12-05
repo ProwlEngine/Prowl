@@ -48,6 +48,7 @@
     <ProjectReference Include="..\Anthology\Graphite\ShaderDef\Core\Prowl.Graphite.ShaderDef.csproj" />
     <ProjectReference Include="..\Anthology\Graphite\ShaderDef\Compiler\Prowl.Graphite.ShaderDef.Compiler.csproj" />
     <ProjectReference Include="..\Anthology\Graphite\Rendering\Prowl.Graphite.Rendering.csproj" />
+    <ProjectReference Include="..\Anthology\Graphite\Rendering.Tools\Prowl.Graphite.Rendering.Tools.csproj" />
   </ItemGroup>
 
   <ItemGroup>

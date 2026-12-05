@@ -107,6 +107,18 @@ public struct ModelImporterSettings
     public bool GenerateLightmapUVs = false;
 
     /// <summary>
+    /// Simplifies every static mesh into coarser levels drawn as it shrinks on screen. Meshes on nodes named
+    /// like Name_LOD0, Name_LOD1 under one parent take those as their levels instead.
+    /// </summary>
+    public bool GenerateLods = true;
+
+    /// <summary>
+    /// How many pixels a generated level's simplification may shift the surface by on a 1080 pixel high view before
+    /// a finer level takes over. Higher drops to coarser levels sooner.
+    /// </summary>
+    public float LodPixelError = 4f;
+
+    /// <summary>
     /// Per clip overrides, keyed by the name the clip has in the file. A clip with no entry takes the
     /// settings above.
     /// </summary>

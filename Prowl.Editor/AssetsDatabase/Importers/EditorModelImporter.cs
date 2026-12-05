@@ -18,7 +18,7 @@ public class EditorModelImporter : AssetImporter
     // 8: normals now come from Clay, which splits vertices on hard edges.
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
-    private const int BaseVersion = 17;
+    private const int BaseVersion = 19;
     /// <summary> The importer's own base version plus the SDF settings' version, so changing those reimports every model. </summary>
     public override int Version => BaseVersion + MeshSDFImport.Version;
 
@@ -66,6 +66,8 @@ public class EditorModelImporter : AssetImporter
                 // Off by default (slow; some models ship their own UV2). The importer runs the
                 // unwrap in its post-process so the baked UV2 is captured before serialization.
                 importSettings.GenerateLightmapUVs = s.TryGet("generateLightmapUVs", out EchoObject? glu) && glu.BoolValue;
+                importSettings.GenerateLods = !s.TryGet("generateLods", out EchoObject? gl) || gl.BoolValue;
+                importSettings.LodPixelError = s.TryGet("lodPixelError", out EchoObject? lpe) ? lpe.FloatValue : 4f;
             }
 
             // 1. Import creates live meshes, materials, animations, GO hierarchy (+ UV2 if enabled).
@@ -171,6 +173,8 @@ public class EditorModelImporter : AssetImporter
         s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);
+        s["generateLods"] = new EchoObject(true);
+        s["lodPixelError"] = new EchoObject(4f);
         MeshSDFImport.PopulateDefaults(s);
         return s;
     }

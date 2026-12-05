@@ -182,6 +182,10 @@ public class GraphicsSettings : ProjectSettingsBase
             "Multiplies every renderable's screen size when picking its level. Above 1 keeps detail longer, below 1 drops to coarser levels sooner.");
         Float("gfx_lod_hysteresis", "Hysteresis", Lod.Hysteresis, v => Lod.Hysteresis = Math.Clamp(v, 0f, 0.9f),
             "The share of a level's screen size a renderable must fall under before moving coarser, so one sitting near a threshold does not flicker between levels.");
+        Int("gfx_lod_finest", "Finest Level", Lod.FinestLevel, v => Lod.FinestLevel = Math.Clamp(v, 0, LodSet.MaxLevels),
+            "The finest level any camera draws. 1 skips every renderable's own mesh where it has coarser levels, a quality setting for slower hardware.");
+        Int("gfx_lod_shadow", "Shadow Offset", Lod.ShadowOffset, v => Lod.ShadowOffset = Math.Clamp(v, 0, LodSet.MaxLevels),
+            "How many levels coarser than the camera's choice shadow cascades draw. Shadows rarely show the difference.");
 
         Origami.Header(paper, "gfx_sort_hdr", $"{EditorIcons.LayerGroup}  Transparency Sort").Underline().Show();
 
