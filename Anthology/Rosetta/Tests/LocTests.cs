@@ -306,6 +306,46 @@ public class LocTests
         Assert.Equal("Confirm", Loc.Get("ui.button.confirm"));
     }
 
+    // A thread static scope stayed on the thread the scope began on, and was missing from the code it covered
+    // once that code continued on another thread.
+    [Fact]
+    public async Task BeginScope_FollowsTheCodeOntoOtherThreads()
+    {
+        ConfigureEnglish();
+
+        using (Loc.BeginScope("de"))
+        {
+            Assert.Equal("de", await Task.Run(() => Loc.CurrentLocale));
+            Assert.Equal("Bestätigen", await Task.Run(() => Loc.Get("ui.button.confirm")));
+        }
+
+        Assert.Equal("en", Loc.CurrentLocale);
+    }
+
+    private sealed class LookupWhileLoadingProvider : ILocalizationProvider
+    {
+        public event EventHandler? Changed { add { } remove { } }
+
+        public bool SupportsLocale(string locale) => true;
+
+        public IReadOnlyDictionary<string, string> Load(string locale)
+        {
+            // Providers load under Loc's write lock; looking a key up from here used to throw LockRecursionException.
+            _ = Loc.Get("anything");
+            return new Dictionary<string, string> { ["greeting"] = "hello " + locale };
+        }
+    }
+
+    [Fact]
+    public void Provider_CanLookUpATranslationWhileItLoads()
+    {
+        Loc.Configure(cfg => cfg.SetFallbackLocale("en").AddProvider(new LookupWhileLoadingProvider()).SetLocale("en"));
+
+        Assert.Equal("hello en", Loc.Get("greeting"));
+        Loc.SetLocale("fr");
+        Assert.Equal("hello fr", Loc.Get("greeting"));
+    }
+
     [Fact]
     public void Reload_ClearsAndReloadsCache()
     {

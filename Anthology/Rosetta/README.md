@@ -233,7 +233,22 @@ Loc.Reload();
 
 ---
 
-## Thread-safety Note
+## Thread Safety
 
-All public static methods other than `Loc.Configure` (which is designed to be called once at startup) are thread-safe
-and may be called concurrently. If you subscribe to any events, it is up to you to ensure the event handlers are thread-safe.
+Every public `Loc` method is safe to call from any thread, at any time.
+
+**Safe to call concurrently**
+
+- Lookups (`Get`, `TryGet`, `GetPlural`, `GetGender`) from any number of threads, including while another thread switches locale, adds a provider or reloads.
+- `SetLocale`, `AddProvider` and `Reload` from any thread. Each holds an exclusive lock while it works, so lookups on other threads wait until it has finished.
+- `Configure`. It is meant to be called once at startup, but it holds the same lock, so nothing sees a half-applied configuration.
+
+**Scoped locales**
+
+- A scope from `BeginScope` belongs to the code that opened it, not to a thread. It follows that code across `await` and into tasks started inside the scope, and never leaks onto other work that runs on the same thread.
+
+**Your own code**
+
+- `LocaleChanged` runs on the thread that changed the locale. `MissingKey` runs on the thread doing the lookup, so it can run on several threads at once. Make your handlers thread-safe.
+- Providers are only ever loaded one at a time. `Load` runs on the thread that triggered it, or on a thread-pool thread for a hot reload, and it may look up translations itself. It must not wait on another thread that uses `Loc`, or the two will deadlock.
+- A provider can raise `Changed` from any thread.

@@ -224,6 +224,19 @@ float periodic = Noise.PNoise(new Float2(x, y), new Float2(tileX, tileY));
 Float2 worley = Noise.Cellular2D(new Float2(x, y));
 ```
 
+## Thread Safety
+
+**Safe to call concurrently**
+
+- The value types (vectors, matrices, quaternions, colors, rects, bounds, rays and the rest) and the static helpers (`Maths`, `Intersection`, `Noise`, `GJK`). None of them keep shared state.
+- `RNG.Shared` from any thread. Each thread gets its own generator, seeded differently, so seeding `RNG.Shared` only affects the calling thread.
+- Reading a `GeometryData` or an `AnimationCurve` from several threads, as long as nothing changes it. That includes picking with `MeshPicking` and `MeshBvh.For`; a tree can even be raycast on one thread while another thread's `MeshBvh.For` refits it.
+
+**Not safe to call concurrently**
+
+- Sharing an `RNG` you created between threads. Each call advances its state.
+- Changing a `GeometryData`, `AnimationCurve`, `CSGScene` or other mutable object while another thread reads or changes it.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.
