@@ -27,16 +27,20 @@ namespace Prowl.Runtime;
 /// </remarks>
 public sealed class Display
 {
-    // SDL's index for the display. SDL numbers displays from 0 and renumbers them when one is connected or removed.
-    private readonly int _index;
-
     // The one Display for each index, created when first asked for. Only grows, as SDL rarely has more than a few.
     private static readonly List<Display> s_displays = [];
 
     // Set when SDL reports a display change, until ConfigurationChanged is raised for it. 1 when set.
     private static int s_configurationChangePending;
 
-    private Display(int index) => _index = index;
+    private Display(int index) => Index = index;
+
+    /// <summary>
+    /// Gets the display's position in the system's list of displays, counting from 0 with the primary display first.
+    /// The list is renumbered when a monitor is connected or removed (as indicated by <see cref="ConfigurationChanged"/>,
+    /// so the same index may then mean a different monitor.
+    /// </summary>
+    public int Index { get; }
 
     /// <summary>
     /// Occurs when a display is connected or removed, turned to a new orientation, or moved on the desktop, which
@@ -104,10 +108,10 @@ public sealed class Display
     }
 
     /// <summary>Gets the display's name, such as the monitor's model, or an empty string if the platform doesn't give one.</summary>
-    public string Name => Window.Sdl.GetDisplayNameS(_index) ?? string.Empty;
+    public string Name => Window.Sdl.GetDisplayNameS(Index) ?? string.Empty;
 
     /// <summary>Gets which way the display is turned, or <see cref="DisplayOrientation.Unknown"/> if the platform doesn't report it.</summary>
-    public DisplayOrientation Orientation => Window.Sdl.GetDisplayOrientation(_index) switch
+    public DisplayOrientation Orientation => Window.Sdl.GetDisplayOrientation(Index) switch
     {
         SdlDisplayOrientation.Landscape => DisplayOrientation.Landscape,
         SdlDisplayOrientation.LandscapeFlipped => DisplayOrientation.LandscapeFlipped,
@@ -125,7 +129,7 @@ public sealed class Display
         get
         {
             SdlDisplayMode mode;
-            return Window.Sdl.GetCurrentDisplayMode(_index, &mode) == 0 ? ToDisplayMode(mode) : default;
+            return Window.Sdl.GetCurrentDisplayMode(Index, &mode) == 0 ? ToDisplayMode(mode) : default;
         }
     }
 
@@ -137,7 +141,7 @@ public sealed class Display
         get
         {
             SdlDisplayMode mode;
-            return Window.Sdl.GetDesktopDisplayMode(_index, &mode) == 0 ? ToDisplayMode(mode) : default;
+            return Window.Sdl.GetDesktopDisplayMode(Index, &mode) == 0 ? ToDisplayMode(mode) : default;
         }
     }
 
@@ -155,7 +159,7 @@ public sealed class Display
         get
         {
             Rectangle<int> rect;
-            return Window.Sdl.GetDisplayBounds(_index, &rect) == 0 ? ToIntRect(rect) : default;
+            return Window.Sdl.GetDisplayBounds(Index, &rect) == 0 ? ToIntRect(rect) : default;
         }
     }
 
@@ -169,7 +173,7 @@ public sealed class Display
         get
         {
             Rectangle<int> rect;
-            return Window.Sdl.GetDisplayUsableBounds(_index, &rect) == 0 ? ToIntRect(rect) : default;
+            return Window.Sdl.GetDisplayUsableBounds(Index, &rect) == 0 ? ToIntRect(rect) : default;
         }
     }
 
@@ -183,12 +187,12 @@ public sealed class Display
         // SDL lists each resolution once per refresh rate and pixel format; fullscreen picks one of them per resolution.
         var modes = new List<DisplayMode>();
         var seen = new HashSet<(int Width, int Height)>();
-        int count = Window.Sdl.GetNumDisplayModes(_index);
+        int count = Window.Sdl.GetNumDisplayModes(Index);
         for (int i = 0; i < count; i++)
         {
             SdlDisplayMode listed;
-            if (Window.Sdl.GetDisplayMode(_index, i, &listed) != 0 || !seen.Add((listed.W, listed.H))) continue;
-            if (Window.TryGetFullscreenMode(_index, new Int2(listed.W, listed.H), out SdlDisplayMode used))
+            if (Window.Sdl.GetDisplayMode(Index, i, &listed) != 0 || !seen.Add((listed.W, listed.H))) continue;
+            if (Window.TryGetFullscreenMode(Index, new Int2(listed.W, listed.H), out SdlDisplayMode used))
                 modes.Add(ToDisplayMode(used));
         }
         return modes;
