@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Echo.Logging;
 
 using Prowl.Echo.Formatters;
@@ -141,7 +143,7 @@ public static class Serializer
         if (targetType != null)
         {
             if (targetType.IsEnum)
-                return Formatters.EnumFormat.SerializeEnum((Enum)value);
+                return EnumFormat.SerializeEnum((Enum)value);
 
             if (targetType.IsValueType || targetType == typeof(string) || targetType == typeof(byte[]))
             {
@@ -149,6 +151,10 @@ public static class Serializer
                 if (result != null) return result;
             }
         }
+
+        // Deeply nested graphs carry on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return SerializeOnNewStack(targetType, value, context);
 
         Type actualType = value.GetType();
         context.EnterSerialize(value);
@@ -163,6 +169,11 @@ public static class Serializer
             context.ExitSerialize();
         }
     }
+
+    /// <summary>Continues a serialize on a new thread with a large stack (see <see cref="StackGuard"/>).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static EchoObject SerializeOnNewStack(Type? targetType, object value, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Serialize(targetType, value, context));
 
     private static EchoObject SerializeReference(Type? targetType, Type actualType, object value, SerializationContext context)
     {
@@ -262,7 +273,7 @@ public static class Serializer
         {
             EchoObject data = ExtractTypeEnvelope(value, target.GetType(), out _, out _);
             ISerializationFormat format = GetFormatForType(target.GetType());
-            if (format is Formatters.AnyObjectFormat)
+            if (format is AnyObjectFormat)
                 AnyObjectFormat.DeserializeInto(data, target, context);
         }
         finally
@@ -277,6 +288,10 @@ public static class Serializer
 
     public static object? Deserialize(EchoObject? value, Type targetType, SerializationContext context)
     {
+        // Deeply nested data carries on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return DeserializeOnNewStack(value, targetType, context);
+
         // Every deserialize call (top-level or nested field) funnels through here, so depth tracking lets
         // the context fire its deferred back-patches exactly when the OUTERMOST call unwinds - regardless of
         // which entry overload or context (e.g. the editor's asset-dependency-tracking context) was used.
@@ -290,6 +305,11 @@ public static class Serializer
             context.ExitDeserialize();
         }
     }
+
+    /// <summary>Continues a deserialize on a new thread with a large stack (see <see cref="StackGuard"/>).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static object? DeserializeOnNewStack(EchoObject? value, Type targetType, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Deserialize(value, targetType, context));
 
     private static object? DeserializeCore(EchoObject? value, Type targetType, SerializationContext context)
     {
@@ -335,7 +355,7 @@ public static class Serializer
     }
 
     // Kept out of DeserializeCore so its stack frame stays small for deeply nested graphs.
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void RecordUnresolvedDefinition(EchoObject data, SerializationContext context)
     {
         if (data.TagType != EchoType.Compound || !data.TryGet("$id", out EchoObject? id)) return;
