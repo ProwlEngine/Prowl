@@ -22,7 +22,7 @@ public abstract class Game
 
     public Paper PaperInstance => _paper;
 
-    public bool DrawGizmos { get; set; }
+    public bool DrawGizmos { get => Debug.GameDrawsGizmos; set => Debug.GameDrawsGizmos = value; }
 
     /// <summary>What the GUI frame counts as in <see cref="FrameStats"/>: the game's UI here, the editor's own in the editor.</summary>
     protected virtual FrameStat GuiFrameStat => FrameStats.UI;
