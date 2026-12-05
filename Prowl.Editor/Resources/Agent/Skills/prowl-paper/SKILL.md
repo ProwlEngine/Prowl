@@ -5,7 +5,7 @@ description: Paper, the immediate mode UI library Prowl uses for OnGui game UI a
 
 # Paper UI
 
-Paper is immediate mode with a flexbox style layout engine. Read the prowl-ui skill first for where Paper fits in a Prowl game. This skill is the library itself.
+Paper is immediate mode with a flexbox style layout engine. See `prowl-ui` for choosing between `OnGui(Paper)` and `PaperSurface`. This skill covers the library itself (`FontAsset.LoadDefault().FontFile` provides the built-in font).
 
 ```csharp
 using Prowl.PaperUI;               // Paper, GuiProp, Layer, PaperCursor, PaperKey, LayoutType, PositionType
@@ -76,19 +76,16 @@ Free placement:
 
 - `PositionType(PositionType.SelfDirected)` takes an element out of the flow and places it in its parent's content box (the screen for top level elements).
 - `AnchorLeft/Right/Top/Bottom(px)` are pixel offsets from that box. Anchoring both edges of an axis sets the size on that axis.
-- Anchors take pixels, percentages of that box, or both: `AnchorLeft(UnitValue.Percentage(50, -100))` is 50 percent minus 100 pixels. Stretch or Auto anchors throw. Stretch margins also centre a fixed size element.
+- Anchors take pixels, percentages of that box, or both: `AnchorLeft(UnitValue.Percentage(50, -100))` is 50 percent minus 100 pixels. `UnitValue.Auto` (the default) leaves an edge unanchored; `UnitValue.Stretch` throws on anchors. Stretch margins also centre a fixed size element.
 - `ClampToScreen()` keeps a popup on screen.
 
 ## Styling
 
 - Colors are `Prowl.Vector.Color` with floats 0 to 1. **Integer arguments pick the byte overload**, so `new Color(1, 0, 0, 1)` is nearly black. Write `1f`.
-- `BackgroundColor`, `BorderColor`, `BorderWidth`, `Rounded(r)` or `Rounded(tl, tr, br, bl)`, `BoxShadow(x, y, blur, spread, color)`, `BackdropBlur(radius)`, `Opacity(0..1)` (for the whole subtree).
-- Gradients replace the background color: `BackgroundLinearGradient(x1, y1, x2, y2, c1, c2)` with coordinates as fractions 0 to 1 of the element, also radial and box gradients.
-- `BackgroundImage(texture)` and `Image(texture, tint, rotation, pivot, ImageScaleMode.Fit)` take a Prowl `Texture2D`. The rotation is in degrees.
-- Text: `.Text(string, FontFile)`, `FontSize` (default 16), `TextColor` (default white), `Alignment(TextAlignment.MiddleCenter)`, `Wrap(TextWrapMode.Wrap)` (default no wrap), `TextTruncate()`, `LineHeight`, `LetterSpacing`. Plain `Left`, `Center` and `Right` alignments are top aligned, use the `Middle` ones to centre vertically. Text is not clipped unless `.Clip()`.
-- Rich text: `.Text(text, font).RichText()` turns on tags like `<b>bold</>`, `<i>`, `<#f80>colour</>`, `<size 1.5>`, `<wave>`. Pass bold, italic and mono fonts to `RichText` for those styles.
-- Transforms are visual only and do not move layout: `Translate(x, y)`, `Scale(s)`, `Rotate(degrees)`, `TransformOrigin(0.5f, 0.5f)`.
-- `Cursor(PaperCursor.Pointer)` sets the mouse cursor while over the element.
+- `BackgroundLinearGradient(x1, y1, x2, y2, c1, c2)` replaces `BackgroundColor` using 0..1 fractions of the element (radial and box gradients exist too).
+- `Image(texture, tint, rotation, pivot, ImageScaleMode.Fit)` takes rotation in degrees.
+- Text: `.Text(string, FontFile)` (`FontSize` defaults to 16, `TextColor` to white, `Wrap` to no wrap). Plain `Left`/`Center`/`Right` alignments are top-aligned; use `Middle*` to centre vertically. Text is not clipped unless `.Clip()`. `.RichText()` enables tags (`<b>`, `<i>`, `<#f80>`, `<size 1.5>`, `<wave>`).
+- Visual transforms (`Translate`, `Scale`, `Rotate`, `TransformOrigin`) do not affect layout. Look up all style setters on `ElementBuilder` with `api --type`.
 
 State blocks style an element only while a state is on:
 
@@ -123,9 +120,9 @@ Paper runs on real time, so transitions and the helpers below keep animating whi
 | `OnRelease` | left or right button up, on the element that was pressed, even if the pointer has left |
 | `OnHeld` | every frame the left button is held |
 | `OnClick` | release over the element that was pressed, if it did not become a drag |
-| `OnDoubleClick` | second press within 0.25s |
+| `OnDoubleClick` | second press within `SystemInformation.DoubleClickTime` and `DoubleClickDistance` |
 | `OnRightClick` | right button released over the element it pressed, if it did not become a drag |
-| `OnDragStart`, `OnDragging`, `OnDragEnd` | after 5 pixels of movement. `e.Delta` this frame, `e.TotalDelta` |
+| `OnDragStart`, `OnDragging`, `OnDragEnd` | after moving past `paper.DragThreshold` (defaults to `SystemInformation.DragThreshold`). `e.Delta` this frame, `e.TotalDelta` |
 | `OnScroll` | `e.Delta` |
 | `OnHover`, `OnEnter`, `OnLeave` | pointer over, entering, leaving |
 | `OnKeyPressed`, `OnTextInput`, `OnFocusChange` | focused element only |
@@ -145,7 +142,7 @@ Paper has no buttons, sliders, toggles, dropdowns, tabs, tooltips or scroll view
 
 - `.TextField(value, font, onChange, textColor, placeholder, placeholderColor)` and `.TextArea(...)` on any box. Write the new value back to your field in `onChange`. While focused the field keeps its own text. Font size comes from `.FontSize()` and colour from the arguments, `.TextColor()` does nothing. Enter does not submit, add `.OnKeyPressed` for that. `TextInputSettings` adds `MaxLength`, `ReadOnly`, `MaskChar`, `CharFilter` and more.
 - `MarkdownBuilder` (namespace `Prowl.PaperUI.Markdown`) renders markdown. Keep the builder in a field.
-- F12 toggles Paper's dev tools in a running game.
+- F12 toggles Paper's DevTools when `paper.DevTools.Enabled = true` (enabled automatically in standalone builds, off in the editor's Game View).
 
 ## Popups and layers
 
@@ -160,11 +157,7 @@ There is no scroll view. Clip a fixed size container, offset a free placed conte
 ## Custom drawing
 
 - `paper.Draw((canvas, rect) => ...)` draws on the current parent, behind its children. `paper.DrawForeground` draws over them. At the top level of OnGui it draws behind all UI, so use it inside an element: `using (paper.Box("gauge").Width(96).Height(96).Enter()) paper.Draw(...)`.
-- `rect` is the element's box in screen pixels, origin top left, Y down. The canvas already has the element's transform, opacity and clip.
-- Wrap changes to the canvas state in `canvas.SaveState()` and `canvas.RestoreState()`.
-- Paths: `BeginPath`, `MoveTo`, `LineTo`, `Arc(cx, cy, r, startRadians, endRadians)`, `BezierCurveTo`, `RoundedRect`, `Circle`, `ClosePath`, then `SetFillColor` and `Fill()` (convex shapes only, use `FillComplex()` for concave) or `SetStrokeColor`, `SetStrokeWidth` and `Stroke()`. Angles are radians.
-- Shortcuts that skip the path: `RectFilled`, `RoundedRectFilled(x, y, w, h, r, color)`, `CircleFilled(x, y, r, color)`, `PieFilled`.
-- `DrawImage(texture, x, y, w, h)`, `DrawText(text, x, y, color, pixelSize, font)`, `MeasureText`.
+- `rect` is the element's box in screen pixels (origin top left, Y down), with transform, opacity and clip already applied. Wrap canvas state changes in `SaveState()` / `RestoreState()`. Path angles are in radians; use `FillComplex()` instead of `Fill()` for concave shapes. Look up `Canvas` drawing methods with `api --type`.
 
 ## Other
 

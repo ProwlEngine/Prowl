@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using Prowl.Echo;
 
@@ -130,4 +132,44 @@ public static class MetaFile
         Write(metaPath, data);
         return data;
     }
+
+    /// <summary>
+    /// Merges missing keys from <paramref name="defaults"/> into <paramref name="settings"/> recursively without
+    /// overwriting existing values, skipping <c>$</c> metadata keys and matching keys case-insensitively.
+    /// </summary>
+    public static void MergeMissingDefaults(EchoObject settings, EchoObject defaults)
+    {
+        if (Unwrap(settings) is not { TagType: EchoType.Compound } target) return;
+        if (Unwrap(defaults) is not { TagType: EchoType.Compound } source) return;
+
+        foreach ((string? key, EchoObject? value) in source.Tags)
+        {
+            if (key.StartsWith('$')) continue;
+            string? existing = KeyFor(target, key);
+            if (existing == null)
+            {
+                target[key] = value.Clone();
+            }
+            else if (Unwrap(target[existing]).TagType == EchoType.Compound && Unwrap(value).TagType == EchoType.Compound)
+            {
+                MergeMissingDefaults(target[existing], value);
+            }
+        }
+    }
+
+    internal static EchoObject Unwrap(EchoObject node)
+    {
+        while (node.TagType == EchoType.Compound)
+        {
+            if (node.TryGet("$value", out EchoObject? value) && node.Contains("$type")) node = value!;
+            else if (node.TryGet("$v", out EchoObject? compact) && node.Contains("$t")) node = compact!;
+            else if (node.TryGet("$values", out EchoObject? values)) node = values!;
+            else break;
+        }
+        return node;
+    }
+
+    internal static string? KeyFor(EchoObject compound, string name)
+        => compound.Tags.Keys.FirstOrDefault(k => k == name)
+        ?? compound.Tags.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
 }
