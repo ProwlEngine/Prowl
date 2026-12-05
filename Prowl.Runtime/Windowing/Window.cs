@@ -224,22 +224,36 @@ public static partial class Window
     private static unsafe void SetFullscreenDisplayMode(SdlWindowHandle* handle)
     {
         int display = Sdl.GetWindowDisplayIndex(handle);
-        SdlDisplayMode mode;
-        if (display < 0 || Sdl.GetDesktopDisplayMode(display, &mode) != 0)
-            return;
+        if (display >= 0 && TryGetFullscreenMode(display, s_fullscreenSize, out SdlDisplayMode mode))
+            Sdl.SetWindowDisplayMode(handle, &mode);
+    }
 
-        if (s_fullscreenSize is Int2 size)
+    /// <summary>
+    /// Finds the display mode exclusive fullscreen uses on a display: the closest to <paramref name="size"/>, keeping the
+    /// desktop's format and refresh rate where the display has them at that resolution, or the desktop's mode when
+    /// <paramref name="size"/> is null. <see cref="Display.GetModes"/> uses this so the modes it lists are the ones
+    /// fullscreen switches to.
+    /// </summary>
+    internal static unsafe bool TryGetFullscreenMode(int display, Int2? size, out SdlDisplayMode mode)
+    {
+        SdlDisplayMode desktop;
+        if (Sdl.GetDesktopDisplayMode(display, &desktop) != 0)
         {
-            // The desktop's format and refresh rate are kept where the display has them at this resolution.
-            SdlDisplayMode desired = mode;
-            desired.W = size.X;
-            desired.H = size.Y;
+            mode = default;
+            return false;
+        }
+
+        mode = desktop;
+        if (size is Int2 s)
+        {
+            SdlDisplayMode desired = desktop;
+            desired.W = s.X;
+            desired.H = s.Y;
             SdlDisplayMode closest;
             if (Sdl.GetClosestDisplayMode(display, &desired, &closest) != null)
                 mode = closest;
         }
-
-        Sdl.SetWindowDisplayMode(handle, &mode);
+        return true;
     }
 
     /// <summary>Gets the size of the window's framebuffer, in pixels. This differs from <see cref="Size"/> on high-DPI displays.</summary>

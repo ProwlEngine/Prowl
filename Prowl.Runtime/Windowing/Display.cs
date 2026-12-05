@@ -139,23 +139,22 @@ public sealed class Display
     }
 
     /// <summary>
-    /// Gets the resolutions and refresh rates the display supports in exclusive fullscreen, largest first. Set
+    /// Gets the resolutions the display supports in exclusive fullscreen, largest first, each listed once. Set
     /// <see cref="Window.Size"/> to one's resolution while the window is fullscreen to switch to it.
     /// </summary>
-    /// <returns>The supported modes, each listed once, or none if they can't be read.</returns>
+    /// <returns>The supported modes, or none if they can't be read.</returns>
     public unsafe IReadOnlyList<DisplayMode> GetModes()
     {
-        // SDL lists the same resolution and refresh rate once per pixel format, which isn't exposed here.
+        // SDL lists each resolution once per refresh rate and pixel format; fullscreen picks one of them per resolution.
         var modes = new List<DisplayMode>();
-        var seen = new HashSet<DisplayMode>();
+        var seen = new HashSet<(int Width, int Height)>();
         int count = Window.Sdl.GetNumDisplayModes(_index);
         for (int i = 0; i < count; i++)
         {
-            SdlDisplayMode mode;
-            if (Window.Sdl.GetDisplayMode(_index, i, &mode) != 0) continue;
-            DisplayMode displayMode = ToDisplayMode(mode);
-            if (seen.Add(displayMode))
-                modes.Add(displayMode);
+            SdlDisplayMode listed;
+            if (Window.Sdl.GetDisplayMode(_index, i, &listed) != 0 || !seen.Add((listed.W, listed.H))) continue;
+            if (Window.TryGetFullscreenMode(_index, new Int2(listed.W, listed.H), out SdlDisplayMode used))
+                modes.Add(ToDisplayMode(used));
         }
         return modes;
     }
