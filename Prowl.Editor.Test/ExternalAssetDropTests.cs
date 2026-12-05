@@ -158,12 +158,20 @@ public class ExternalAssetDropTests : IDisposable
         Directory.CreateDirectory(pack);
         File.WriteAllText(Path.Combine(pack, "A.png"), "x");
 
-        // mklink /J works unelevated; skip silently where it can't (the guard is attribute-based either way)
-        var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
-            $"/c mklink /J \"{Path.Combine(pack, "loop")}\" \"{pack}\"")
-        { CreateNoWindow = true, UseShellExecute = false });
-        mklink!.WaitForExit();
-        if (!Directory.Exists(Path.Combine(pack, "loop"))) return;
+        string loop = Path.Combine(pack, "loop");
+        if (OperatingSystem.IsWindows())
+        {
+            // mklink /J works unelevated; skip silently where it can't (the guard is attribute-based either way)
+            var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+                $"/c mklink /J \"{loop}\" \"{pack}\"")
+            { CreateNoWindow = true, UseShellExecute = false });
+            mklink!.WaitForExit();
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(loop, pack);
+        }
+        if (!Directory.Exists(loop)) return;
 
         ExternalAssetDrop.CopyPlan plan = ExternalAssetDrop.PlanCopy([pack], _assets, "");
 

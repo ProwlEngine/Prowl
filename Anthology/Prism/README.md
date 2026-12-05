@@ -85,6 +85,24 @@ Malformed input always surfaces as a `Prowl.Prism.Glsl.GlslParseException` with 
 
 The test suite compiles the embedded corpus, which includes 1200+ real-world shaders and an intentional-error corpus whose expected diagnostics are captured as error-message goldens. Each output is byte-compared against pre-generated golden reference modules.
 
+## Thread Safety
+
+Prism is safe to use from several threads at once.
+
+**Safe to call concurrently**
+
+- `GlslCompiler.Compile`, `CompileToBytes` and `Preprocess`, and `SpirVOptimizer.Optimize`, from any number of threads. Each calling thread gets its own compile lane and its own memory pools, so concurrent compiles share nothing.
+- Passing the same source, defines and include callback to compiles running at the same time.
+
+**Not safe to call concurrently**
+
+- Changing a defines dictionary while a compile that was given it is running.
+
+**How compiles run, and your own code**
+
+- A compile runs on a dedicated thread with a 64 MB stack, its compile lane, while the calling thread waits. Deeply nested shaders need more stack than an ordinary thread has. Each thread that compiles gets its own lane, which it keeps for its later compiles.
+- So your include callback runs on the lane thread, not on the thread that called `Compile`. It doesn't see that thread's `AsyncLocal` values or thread-static state, and when several threads compile at once it can run on several lanes at the same time.
+
 ## License
 
 This component is part of the Prowl Game Engine. See the LICENSE file in the project root for details.

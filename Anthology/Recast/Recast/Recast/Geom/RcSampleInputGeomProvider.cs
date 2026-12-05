@@ -37,7 +37,7 @@ public class RcSampleInputGeomProvider : IRcInputGeomProvider
 
     private readonly List<RcConvexVolume> _convexVolumes = [];
     private readonly List<RcOffMeshConnection> _offMeshConnections = [];
-    private readonly RcTriMesh _mesh;
+    private readonly RcPartitionedMesh _mesh;
 
     public static RcSampleInputGeomProvider LoadFile(string objFilePath)
     {
@@ -65,10 +65,10 @@ public class RcSampleInputGeomProvider : IRcInputGeomProvider
             bmax = RcVec3f.Max(bmax, vertices.ToVec3(i * 3));
         }
 
-        _mesh = new RcTriMesh(vertices, faces);
+        _mesh = new RcPartitionedMesh(vertices, faces);
     }
 
-    public RcTriMesh GetMesh()
+    public IRcTriMesh GetMesh()
     {
         return _mesh;
     }
@@ -112,7 +112,7 @@ public class RcSampleInputGeomProvider : IRcInputGeomProvider
         return _convexVolumes;
     }
 
-    public IEnumerable<RcTriMesh> Meshes()
+    public IEnumerable<IRcTriMesh> Meshes()
     {
         return RcImmutableArray.Create(_mesh);
     }
@@ -150,7 +150,7 @@ public class RcSampleInputGeomProvider : IRcInputGeomProvider
         q.X = src.X + (dst.X - src.X) * btmax;
         q.Y = src.Z + (dst.Z - src.Z) * btmax;
 
-        List<RcChunkyTriMeshNode> chunks = RcChunkyTriMeshs.GetChunksOverlappingSegment(_mesh.chunkyTriMesh, p, q);
+        List<int[]> chunks = _mesh.GetChunksOverlappingSegment(p, q);
         if (0 == chunks.Count)
         {
             return false;
@@ -158,10 +158,9 @@ public class RcSampleInputGeomProvider : IRcInputGeomProvider
 
         tmin = 1.0f;
         bool hit = false;
-        foreach (RcChunkyTriMeshNode chunk in chunks)
+        foreach (int[] tris in chunks)
         {
-            int[] tris = chunk.tris;
-            for (int j = 0; j < chunk.tris.Length; j += 3)
+            for (int j = 0; j < tris.Length; j += 3)
             {
                 RcVec3f v1 = new RcVec3f(
                     vertices[tris[j] * 3],

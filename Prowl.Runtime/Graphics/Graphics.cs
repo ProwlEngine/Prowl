@@ -218,7 +218,7 @@ public static class Graphics
     }
 
     /// <summary>Opens the device on the window's Vulkan surface and starts the renderer.</summary>
-    internal static void Initialize(Silk.NET.Windowing.IWindow window, VSyncMode vsync)
+    internal static void Initialize(Silk.NET.Windowing.IWindow window, Int2 framebufferSize, VSyncMode vsync)
     {
         if (window.VkSurface == null)
             throw new InvalidOperationException("The window has no Vulkan surface.");
@@ -230,23 +230,12 @@ public static class Graphics
         SwapchainDescription swapchain = new()
         {
             Source = SwapchainSource.CreateVulkan(window.VkSurface),
-            Width = (uint)Math.Max(1, window.FramebufferSize.X),
-            Height = (uint)Math.Max(1, window.FramebufferSize.Y),
+            Width = (uint)Math.Max(1, framebufferSize.X),
+            Height = (uint)Math.Max(1, framebufferSize.Y),
             VSync = (Graphite.VSyncMode)vsync,
         };
         Device = GraphicsDevice.CreateVulkan(options, swapchain, XR.VulkanOptions());
         CreateRenderer();
-    }
-
-    /// <summary>Clears and presents the main swapchain once so a newly shown window starts black rather than unpainted.</summary>
-    internal static void PresentInitialClear()
-    {
-        if (Device?.MainSwapchain?.Framebuffer is not { } framebuffer) return;
-        using FrameGraph clear = new(Device, "Initial Clear");
-        TextureHandle target = clear.ImportTarget(framebuffer);
-        clear.AddPass("Clear", pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)), static _ => { });
-        clear.Execute();
-        Device.WaitForIdle();
     }
 
     /// <summary>Opens a device without a window, for tools and tests that draw offscreen.</summary>

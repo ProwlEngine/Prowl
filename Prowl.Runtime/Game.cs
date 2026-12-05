@@ -468,8 +468,8 @@ public abstract class Game
         Int2 fbSize = Window.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         // resolution × cs = fbSize, so vertices always span exactly [0, fbSize].
-        // Using fbSize (not winSize) handles DPI-unaware Windows where winSize == fbSize
-        // but glfwGetWindowContentScale still returns the system DPI factor (e.g. 1.25).
+        // Using fbSize (not winSize) handles Windows, where winSize == fbSize (both pixels)
+        // but ContentScale is the display's DPI factor (e.g. 1.25).
         _paper.SetResolution(fbSize.X / cs, fbSize.Y / cs);
         _paper.DisplayFramebufferScale = new Float2(cs, cs);
     }
@@ -482,7 +482,7 @@ public abstract class Game
         float cs = Math.Max(0.01f, Window.ContentScale);
         // Mouse is in winSize coords; paper space is [0, fbSize/cs].
         // csFbWin converts winSize → fbSize; dividing by cs then lands in paper space.
-        // On macOS cs == csFbWin so the ratio is 1. On DPI-unaware Windows csFbWin == 1
+        // On macOS cs == csFbWin so the ratio is 1. On Windows csFbWin == 1
         // and cs is the system DPI, so we divide mouse by cs.
         float csFbWin = win.X > 0 ? (float)fb.X / win.X : 1f;
         return new Float2(p.X * csFbWin / cs, p.Y * csFbWin / cs);

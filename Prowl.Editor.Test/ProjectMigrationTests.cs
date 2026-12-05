@@ -1091,4 +1091,78 @@ public class ProjectMigrationTests : IDisposable
         Assert.False(brush.TryGet("planes", out _));
         Assert.True(brush["controlMesh"].TryGet("points", out _));
     }
+
+    private string GitIgnorePath => Path.Combine(_root, ".gitignore");
+
+    private static readonly MigrationStep s_gitIgnoreStep =
+        ProjectMigration.Releases.Single(r => r.Name == "1.0").Steps.Single(s => s.Name.StartsWith("A .gitignore left as Prowl wrote it", StringComparison.Ordinal));
+
+    public static TheoryData<int, bool> OldGitIgnores()
+    {
+        var data = new TheoryData<int, bool>();
+        for (int i = 0; i < Release_1_0.OldDefaultGitIgnores.Length; i++)
+        {
+            data.Add(i, false);
+            data.Add(i, true);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(OldGitIgnores))]
+    public void DefaultGitIgnore_IsReplaced_InThePlatformsLineEndings(int index, bool crlf)
+    {
+        string old = Release_1_0.OldDefaultGitIgnores[index];
+        File.WriteAllText(GitIgnorePath, old.ReplaceLineEndings(crlf ? "\r\n" : "\n"));
+        WriteProwlFile("1.0", appliedSteps: ProjectMigration.StepCount(Project.CurrentVersion) - 1);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), File.ReadAllText(GitIgnorePath));
+    }
+
+    public static TheoryData<string> EditedGitIgnores() => new(
+        Release_1_0.OldDefaultGitIgnores[^1].ReplaceLineEndings() + "Secrets/" + Environment.NewLine,
+        Release_1_0.OldDefaultGitIgnores[^1].ReplaceLineEndings().TrimEnd(),
+        "");
+
+    [Theory]
+    [MemberData(nameof(EditedGitIgnores))]
+    public void EditedGitIgnore_IsLeftAlone(string edited)
+    {
+        File.WriteAllText(GitIgnorePath, edited);
+        var ctx = new MigrationContext(Project.Open(_root));
+
+        s_gitIgnoreStep.Run(ctx);
+
+        Assert.Equal(edited, File.ReadAllText(GitIgnorePath));
+        Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void MissingGitIgnore_IsNotCreated()
+    {
+        var ctx = new MigrationContext(Project.Open(_root));
+
+        s_gitIgnoreStep.Run(ctx);
+
+        Assert.False(File.Exists(GitIgnorePath));
+        Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void GitIgnoreStep_WritesTheCurrentTemplate_AndANewProjectsGitIgnoreIsLeftAlone()
+    {
+        // A new template needs a new step, as projects with this step applied would otherwise keep the old one.
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), Release_1_0.DefaultGitIgnore.ReplaceLineEndings());
+
+        string parent = Path.Combine(_root, "New");
+        Project project = Project.Create(parent, "Fresh");
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), File.ReadAllText(Path.Combine(project.RootPath, ".gitignore")));
+        Assert.False(project.NeedsMigration);
+
+        var ctx = new MigrationContext(project);
+        s_gitIgnoreStep.Run(ctx);
+        Assert.Empty(ctx.ChangedFiles);
+    }
 }

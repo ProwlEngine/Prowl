@@ -23,8 +23,9 @@
    * [Installation](#installation)
    * [Basic Usage](#basic-usage)
    * [Customizing Glyphs](#customizing-glyphs)
-4. [Contributing](#-contributing-)
-5. [License](#-license-)
+4. [Thread Safety](#-thread-safety-)
+5. [Contributing](#-contributing-)
+6. [License](#-license-)
 
 # <span align="center">📝 About The Project 📝</span>
 
@@ -105,6 +106,25 @@ scribe.DrawLayout(layout, position, FontColor.White, (ref GlyphDraw g) =>
                  g.BottomLeft + new Float2(0, lift), g.BottomRight + new Float2(0, lift));
 });
 ```
+
+# <span align="center">🧵 Thread Safety 🧵</span>
+
+A `FontSystem`, and the fonts and layouts used with it, belong to one thread at a time. Separate font systems can run on separate threads, as long as they don't share fonts.
+
+**Safe to call concurrently**
+
+- Separate `FontSystem`s on separate threads, each with its own `FontFile` objects. Loading the same font file once for each thread is fine.
+- Creating `FontFile`s on any thread.
+
+**Not safe to call concurrently**
+
+- Calling one `FontSystem` from two threads, for drawing, layout, loading fonts or anything else.
+- Using one `FontFile` from two threads at once, even through separate font systems. A font fills caches of glyph and kerning lookups as it is used.
+- Updating or drawing one `TextLayout` from two threads at once.
+
+**Your own code**
+
+- `IFontRenderer` calls, `GlyphCustomizer` and `GlyphModifier` run on the thread that called `DrawText`, `UpdateLayout` or `DrawLayout`.
 
 # <span align="center">🤝 Contributing 🤝</span>
 

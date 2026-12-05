@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -376,10 +377,16 @@ public static class CliServer
         var clock = Stopwatch.StartNew();
 
         BeginActivity();
+        CliEval.IEvalTracker? evalTracker = null;
         try
         {
             object? result = null;
-            RunOnMain(server, () => result = InvokeInCliContext(request, capture), timeout);
+            RunOnMain(server, () =>
+            {
+                if (request.Command.Equals("eval", StringComparison.OrdinalIgnoreCase) && AssetLoader.IsMainThread)
+                    evalTracker = CliEval.TrackSceneChanges();
+                result = InvokeInCliContext(request, capture);
+            }, timeout);
 
             if (result is Task task)
             {
@@ -389,7 +396,13 @@ public static class CliServer
             }
 
             JsonNode? json = null;
-            RunOnMain(server, () => json = CliCommands.ToJson(result), Remaining(timeout, clock));
+            RunOnMain(server, () =>
+            {
+                CliEval.IEvalTracker? tracker = evalTracker;
+                evalTracker = null;
+                tracker?.Dispose();
+                json = CliCommands.ToJson(result);
+            }, Remaining(timeout, clock));
             response.Result = json;
             response.Ok = true;
         }
@@ -405,6 +418,11 @@ public static class CliServer
         }
         finally
         {
+            if (evalTracker != null)
+            {
+                try { RunOnMain(server, evalTracker.Dispose, TimeSpan.FromSeconds(5)); }
+                catch { evalTracker.Detach(); }
+            }
             EndActivity();
         }
 
@@ -619,6 +637,7 @@ public static class CliServer
 public static class AgentFiles
 {
     private const string Prefix = "Agent/";
+    private const string SkillsPlaceholder = "<!-- prowl:skills -->";
     private const string MarkerStart = "<!-- prowl:generated ";
     private const string MarkerEnd = " Remove this line to stop the Prowl editor updating this file. -->";
 
@@ -629,17 +648,42 @@ public static class AgentFiles
             WriteLauncher(libraryPath);
 
             Assembly assembly = typeof(AgentFiles).Assembly;
+            var resources = new List<(string Relative, string Content)>();
+            var skillEntries = new List<(string Name, string Line)>();
+
             foreach (string name in assembly.GetManifestResourceNames())
             {
                 if (!name.StartsWith(Prefix, StringComparison.Ordinal)) continue;
 
-                // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
                 string relative = name[Prefix.Length..];
-                if (relative.StartsWith("Skills/", StringComparison.Ordinal)) relative = ".claude/skills/" + relative["Skills/".Length..];
-                string target = Path.Combine(projectRoot, relative.Replace('/', Path.DirectorySeparatorChar));
-
                 using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
                 string content = reader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd('\n') + "\n";
+
+                if (relative.StartsWith("Skills/", StringComparison.Ordinal))
+                {
+                    // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
+                    relative = ".claude/skills/" + relative["Skills/".Length..];
+                    if (relative.EndsWith("/SKILL.md", StringComparison.Ordinal)
+                        && TryParseFrontmatter(content, out string? skillName, out string? description))
+                    {
+                        string entryName = skillName ?? relative[".claude/skills/".Length..^"/SKILL.md".Length];
+                        skillEntries.Add((entryName, $"- `{relative}`: {description}"));
+                    }
+                }
+
+                resources.Add((relative, content));
+            }
+
+            string skillIndex = string.Join("\n", skillEntries
+                .OrderBy(e => e.Name, StringComparer.Ordinal)
+                .Select(e => e.Line));
+
+            foreach ((string relative, string rawContent) in resources)
+            {
+                string content = relative == "AGENTS.md"
+                    ? rawContent.Replace(SkillsPlaceholder, skillIndex, StringComparison.Ordinal)
+                    : rawContent;
+                string target = Path.Combine(projectRoot, relative.Replace('/', Path.DirectorySeparatorChar));
 
                 if (File.Exists(target) && !IsUntouchedAndOutdated(File.ReadAllText(target), content)) continue;
 
@@ -651,6 +695,27 @@ public static class AgentFiles
         {
             Debug.LogWarning($"[CLI] Could not write the agent files into the project: {ex.Message}");
         }
+    }
+
+    internal static bool TryParseFrontmatter(string markdown, out string? name, out string? description)
+    {
+        name = null;
+        description = null;
+        string normalized = markdown.ReplaceLineEndings("\n");
+        if (!normalized.StartsWith("---\n", StringComparison.Ordinal)) return false;
+        int end = normalized.IndexOf("\n---\n", 4, StringComparison.Ordinal);
+        if (end < 0) return false;
+
+        foreach (string line in normalized[4..end].Split('\n'))
+        {
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            string key = line[..colon].Trim();
+            string value = line[(colon + 1)..].Trim().Trim('"', '\'');
+            if (key == "name") name = value;
+            else if (key == "description") description = value;
+        }
+        return !string.IsNullOrEmpty(description);
     }
 
     // True when the file still holds exactly what the editor last wrote there and the editor now has something different.

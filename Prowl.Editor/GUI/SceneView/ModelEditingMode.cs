@@ -709,7 +709,7 @@ public static class ModelEditingMode
             }
             else backend?.Reimport(Guid);
 
-            IsDirty = false;
+            IsolatedWorld.MarkSaved(this);
             DeleteRecovery(Guid);
             Debug.Log($"[Model] Saved model: {relativePath}");
             return true;

@@ -711,15 +711,9 @@ public class EditorAssetBackend : AssetBackend
             if (defaults != null)
             {
                 if (settings == null)
-                {
                     settings = defaults.Clone();
-                }
                 else
-                {
-                    foreach (KeyValuePair<string, EchoObject> kvp in defaults.Tags)
-                        if (!settings.TryGet(kvp.Key, out _))
-                            settings[kvp.Key] = kvp.Value.Clone();
-                }
+                    MetaFile.MergeMissingDefaults(settings, defaults);
             }
 
             // Create context with entry GUID so sub-assets get correct deterministic IDs

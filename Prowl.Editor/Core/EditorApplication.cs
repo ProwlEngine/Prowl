@@ -81,6 +81,10 @@ public partial class EditorApplication : Game
     /// <summary> Initializes the editor window with the given title, width and height, restoring saved position and maximization state from EditorSettings. </summary>
     public override void InitializeWindow(string title, int width, int height)
     {
+        // Set before the window is created, since Window reads it to pick editor or game window behaviour.
+        Application.IsEditor = true;
+        Application.IsPlaying = false;
+
         EditorSettings instance = EditorSettings.Instance;
         Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
 
@@ -105,15 +109,6 @@ public partial class EditorApplication : Game
     public override void Initialize()
     {
         Instance = this;
-
-        EditorSettings instance = EditorSettings.Instance;
-        Window.State = instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
-        Window.Position = new Int2(
-            instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
-            instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
-
-        Application.IsEditor = true;
-        Application.IsPlaying = false;
 
         // Gameplay asking to quit stops play mode. Deferred to the GUI phase so the play scene is not torn down mid Update.
         Application.QuitHandler = () => _quitRequested = true;
