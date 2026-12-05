@@ -3,19 +3,23 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.InteropServices;
 
+using Prowl.Ember;
 using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Vector;
 
-using Silk.NET.GLFW;
 using Silk.NET.Input;
+using Silk.NET.SDL;
+
+using SdlWindowHandle = Silk.NET.SDL.Window;
 
 namespace Prowl.Runtime;
 
-internal sealed class DefaultInputHandler : IInputHandler, IDisposable
+/// <summary>The input handler for the application window, reading the keyboard, mouse and gamepads through SDL.</summary>
+internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 {
     public IInputContext Context { get; internal set; }
 
@@ -24,38 +28,52 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
 
     // Enum.GetValues builds a new array on every call, and these are walked every frame.
     // Distinct drops aliases like D0, which would otherwise update the same key twice a frame and hide its press.
-    private static readonly KeyCode[] s_keyCodes = [.. Enum.GetValues<KeyCode>().Distinct().Where(k => k != KeyCode.Unknown)];
+    // Keys with no SDL scancode (World1, World2, F25) are left out, as they can never be pressed.
+    private static readonly KeyScancodes[] s_keys =
+    [
+        .. Enum.GetValues<KeyCode>().Distinct()
+            .Select(k => new KeyScancodes(k, ToScancodes(k)))
+            .Where(k => k.Primary != Scancode.ScancodeUnknown)
+    ];
     private static readonly MouseButton[] s_mouseButtons = [.. Enum.GetValues<MouseButton>().Where(b => b != MouseButton.Unknown)];
-    private static readonly GamepadButton[] s_gamepadButtons = [.. Enum.GetValues<GamepadButton>().Where(b => b != GamepadButton.Unknown)];
-    public IReadOnlyList<IJoystick> Joysticks => Context.Joysticks;
+
+    // A key and the physical keys that press it. Most keys have one; the alternate is ScancodeUnknown when unused.
+    private readonly record struct KeyScancodes(KeyCode Key, Scancode Primary, Scancode Alternate)
+    {
+        public KeyScancodes(KeyCode key, (Scancode Primary, Scancode Alternate) scancodes)
+            : this(key, scancodes.Primary, scancodes.Alternate) { }
+    }
+
+    private readonly Sdl _sdl;
+    [ReloadIgnore] private readonly SdlWindowHandle* _window;
+    private readonly uint _windowId;
+    private readonly SdlGamepads _gamepads;
+
+    // Whether SDL can report the desktop-wide cursor, which SampleCursorPosition reads while the cursor is outside
+    // the window.
+    private readonly bool _useGlobalCursor;
 
     /// <summary>
     /// The system clipboard as text. Empty when the clipboard holds content that cannot be converted
-    /// to text, such as an image, a file list or a shell object.
+    /// to text, such as an image, a file list or a shell object, or when it cannot be read.
     /// </summary>
     public string Clipboard
     {
         get
         {
-            if (OperatingSystem.IsWindows()) return Win32Clipboard.ReadText() ?? "";
-
-            if (Context.Keyboards.Count == 0) return "";
-            try { return Context.Keyboards[0].ClipboardText ?? ""; }
-            catch (GlfwException) { return ""; }
+            byte* text = _sdl.GetClipboardText();
+            if (text == null) return "";
+            try { return Marshal.PtrToStringUTF8((nint)text) ?? ""; }
+            finally { _sdl.Free(text); }
         }
-        set
-        {
-            if (Context.Keyboards.Count == 0) return;
-
-            // Another application holding the clipboard fails the open, which GLFW reports the same
-            // way it reports everything else.
-            try { Context.Keyboards[0].ClipboardText = value ?? ""; }
-            catch (GlfwException) { }
-        }
+        // A failed write is reported through SDL's error string, not thrown, so it is simply ignored.
+        set => _sdl.SetClipboardText(value ?? "");
     }
 
     private Int2 _currentMousePos;
     private Int2 _prevMousePos;
+    // Whether the cursor is in SDL's relative mode, where movement comes from raw deltas rather than positions.
+    private bool _relative;
 
     public Int2 PrevMousePosition => _prevMousePos;
     public Int2 MousePosition
@@ -65,23 +83,26 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
         {
             _prevMousePos = value;
             _currentMousePos = value;
-            Mice[0].Position = (Float2)value;
+            _sdl.WarpMouseInWindow(_window, value.X, value.Y);
+            DrainRelativeMotion();
         }
     }
     public Float2 MouseDelta => (Float2)(_currentMousePos - _prevMousePos);
-    public float MouseWheelDelta => Mice[0].ScrollWheels[0].Y;
-    public float MouseWheelDeltaX => Mice[0].ScrollWheels[0].X;
+    public float MouseWheelDelta => _wheel.Y;
+    public float MouseWheelDeltaX => _wheel.X;
 
-    private Dictionary<KeyCode, bool> wasKeyPressed = [];
-    private Dictionary<KeyCode, bool> isKeyPressed = [];
-    private Dictionary<MouseButton, bool> wasMousePressed = [];
-    private Dictionary<MouseButton, bool> isMousePressed = [];
+    // Wheel movement this frame, accumulated by HandleEvent as events are pumped.
+    private Float2 _wheel;
 
-    // Gamepad state tracking (per device)
-    private Dictionary<int, Dictionary<GamepadButton, bool>> wasGamepadButtonPressed = [];
-    private Dictionary<int, Dictionary<GamepadButton, bool>> isGamepadButtonPressed = [];
+    // The confine rect last handed to SDL, or null when none is set.
+    private IntRect? _appliedConfineRect;
 
-    private Queue<char> pressedChars { get; set; } = new();
+    private Dictionary<KeyCode, bool> _wasKeyPressed = [];
+    private Dictionary<KeyCode, bool> _isKeyPressed = [];
+    private Dictionary<MouseButton, bool> _wasMousePressed = [];
+    private Dictionary<MouseButton, bool> _isMousePressed = [];
+
+    private Queue<char> _pressedChars = new();
 
     // Characters typed this frame, accumulated as KeyChar events arrive (during DoEvents) and cleared at
     // the frame boundary (BeginFrame). Unlike the pressedChars queue this is read non-destructively, so
@@ -91,107 +112,231 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
     public event Action<KeyCode, bool> OnKeyEvent;
     public event Action<MouseButton, float, float, bool, bool> OnMouseEvent;
 
-    public bool IsAnyKeyDown => isKeyPressed.ContainsValue(true);
+    public bool IsAnyKeyDown => _isKeyPressed.ContainsValue(true);
 
+    /// <summary>Creates the handler for the window that <paramref name="context"/> belongs to.</summary>
+    /// <param name="context">The window's Silk input context, which supplies the keyboard and the cursor.</param>
     public DefaultInputHandler(IInputContext context)
     {
         Context = context;
-        _prevMousePos = (Int2)(Float2)Mice[0].Position;
-        _currentMousePos = (Int2)(Float2)Mice[0].Position;
+        _sdl = Window.Sdl;
+        _window = (SdlWindowHandle*)context.Handle;
+        _windowId = _sdl.GetWindowID(_window);
+        _gamepads = new SdlGamepads(_sdl);
+
+        string driver = _sdl.GetCurrentVideoDriverS() ?? "";
+        _useGlobalCursor = driver is "windows" or "x11" or "cocoa";
+
+        _prevMousePos = _currentMousePos = SampleCursorPosition();
+        DrainRelativeMotion();
 
         foreach (IKeyboard keyboard in Keyboards)
-            keyboard.KeyChar += (keyboard, c) => { pressedChars.Enqueue(c); _inputString += c; };
+            keyboard.KeyChar += (keyboard, c) => { _pressedChars.Enqueue(c); _inputString += c; };
 
         UpdateKeyStates();
     }
 
     /// <summary>
-    /// Drops the previous frame's typed characters, before DoEvents appends this frame's. Clearing here
-    /// rather than in LateUpdate is what lets them survive the whole frame - the editor pumps the Game
-    /// View's Paper during Render, which is after LateUpdate, so a clear there dropped every character
-    /// before that Paper could see one.
+    /// Takes the input SDL reports only through events, as they are pumped: precise wheel movement, which Silk rounds
+    /// to whole notches.
+    /// </summary>
+    /// <param name="sdlEvent">The event SDL is pushing.</param>
+    internal void HandleEvent(Event* sdlEvent)
+    {
+        if (sdlEvent->Type == (uint)EventType.Mousewheel && sdlEvent->Wheel.WindowID == _windowId)
+        {
+            // SDL's X is positive to the right, but ours is positive to the left. That's GLFW's convention, which the
+            // engine used before SDL and callers still expect.
+            _wheel += new Float2(-sdlEvent->Wheel.PreciseX, sdlEvent->Wheel.PreciseY);
+        }
+    }
+
+    /// <summary>
+    /// Drops the previous frame's typed characters and wheel movement, before DoEvents adds this frame's. Clearing
+    /// here rather than in LateUpdate is what lets them survive the whole frame - the editor pumps the Game View's
+    /// Paper during Render, which is after LateUpdate, so a clear there dropped every character before that Paper
+    /// could see one.
     /// </summary>
     internal void BeginFrame()
     {
         _inputString = string.Empty;
-        pressedChars.Clear();
+        _pressedChars.Clear();
+        _wheel = Float2.Zero;
     }
 
+    /// <summary>Samples the cursor, keys, buttons and gamepads for the next frame.</summary>
     internal void LateUpdate()
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
 
-        // Before sampling, so this frame reports the clamped position and the delta at the wall is zero
         ConfineCursor();
 
+        int dx = 0, dy = 0;
+        _sdl.GetRelativeMouseState(&dx, &dy);
+
         _prevMousePos = _currentMousePos;
-        _currentMousePos = (Int2)(Float2)Mice[0].Position;
+        // A locked cursor's position is a virtual one moved by raw deltas, so it isn't stopped by any edge.
+        _currentMousePos = _relative ? _currentMousePos + new Int2(dx, dy) : SampleCursorPosition();
         if (!_prevMousePos.Equals(_currentMousePos))
         {
-            MouseButton held = Down(isMousePressed, MouseButton.Left) ? MouseButton.Left
-                : Down(isMousePressed, MouseButton.Right) ? MouseButton.Right
-                : Down(isMousePressed, MouseButton.Middle) ? MouseButton.Middle
+            MouseButton held = Down(_isMousePressed, MouseButton.Left) ? MouseButton.Left
+                : Down(_isMousePressed, MouseButton.Right) ? MouseButton.Right
+                : Down(_isMousePressed, MouseButton.Middle) ? MouseButton.Middle
                 : MouseButton.Unknown;
             OnMouseEvent?.Invoke(held, MousePosition.X, MousePosition.Y, false, true);
         }
         UpdateKeyStates();
     }
 
-    // Update the state of each key
+    /// <summary>Reads the cursor position in window coordinates, unclamped where the platform allows.</summary>
+    private Int2 SampleCursorPosition()
+    {
+        int x = 0, y = 0;
+
+        // SDL's own position is right while the window has the mouse, including while a held button has captured it
+        // outside the window. Once the cursor leaves otherwise, SDL's position stops at the window edge, so the
+        // desktop-wide cursor, which costs more to read, is used instead.
+        if (_useGlobalCursor && _sdl.GetMouseFocus() != _window)
+        {
+            int windowX = 0, windowY = 0;
+            _sdl.GetGlobalMouseState(&x, &y);
+            _sdl.GetWindowPosition(_window, &windowX, &windowY);
+            return new Int2(x - windowX, y - windowY);
+        }
+
+        _sdl.GetMouseState(&x, &y);
+        return new Int2(x, y);
+    }
+
+    /// <summary>Discards the relative motion SDL has accumulated, so it isn't counted as movement later.</summary>
+    private void DrainRelativeMotion()
+    {
+        int dx, dy;
+        _sdl.GetRelativeMouseState(&dx, &dy);
+    }
+
+    /// <summary>Updates the held state of each key and mouse button, and samples the gamepads.</summary>
     private void UpdateKeyStates()
     {
-        IReadOnlyList<IKeyboard> keyboards = Keyboards;
-        foreach (KeyCode key in s_keyCodes)
+        // SDL's own key state, rather than Silk's. Silk's IsKeyPressed allocates on every call, and its list of held
+        // keys can leave a key stuck down if it misses a release, while SDL clears its state when focus is lost.
+        int numKeys = 0;
+        byte* keyState = _sdl.GetKeyboardState(&numKeys);
+        foreach (KeyScancodes entry in s_keys)
         {
-            bool was = isKeyPressed.GetValueOrDefault(key);
-            bool now = false;
-            for (int k = 0; k < keyboards.Count && !now; k++)
-                now = keyboards[k].IsKeyPressed((Silk.NET.Input.Key)key);
+            KeyCode key = entry.Key;
+            bool was = _isKeyPressed.GetValueOrDefault(key);
+            bool now = IsScancodeDown(keyState, numKeys, entry.Primary) || IsScancodeDown(keyState, numKeys, entry.Alternate);
 
-            wasKeyPressed[key] = was;
-            isKeyPressed[key] = now;
+            _wasKeyPressed[key] = was;
+            _isKeyPressed[key] = now;
             if (was != now)
                 OnKeyEvent?.Invoke(key, now);
         }
 
-        IReadOnlyList<IMouse> mice = Mice;
+        // SDL's own button state, rather than Silk's, which can leave a button stuck down if it misses a release.
+        uint buttons = _sdl.GetMouseState(null, null);
         foreach (MouseButton button in s_mouseButtons)
         {
-            bool was = isMousePressed.GetValueOrDefault(button);
-            bool now = false;
-            for (int m = 0; m < mice.Count && !now; m++)
-                now = mice[m].IsButtonPressed((Silk.NET.Input.MouseButton)button);
+            bool was = _isMousePressed.GetValueOrDefault(button);
+            bool now = (buttons & (1u << (ToSdlButton(button) - 1))) != 0;
 
-            wasMousePressed[button] = was;
-            isMousePressed[button] = now;
+            _wasMousePressed[button] = was;
+            _isMousePressed[button] = now;
             if (was != now)
                 OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, now, false);
         }
 
-        // Update gamepad button states
-        for (int gamepadIndex = 0; gamepadIndex < Context.Gamepads.Count; gamepadIndex++)
-        {
-            if (!Context.Gamepads[gamepadIndex].IsConnected)
-                continue;
-
-            if (!isGamepadButtonPressed.TryGetValue(gamepadIndex, out Dictionary<GamepadButton, bool>? now))
-            {
-                isGamepadButtonPressed[gamepadIndex] = now = [];
-                wasGamepadButtonPressed[gamepadIndex] = [];
-            }
-            Dictionary<GamepadButton, bool> was = wasGamepadButtonPressed[gamepadIndex];
-
-            IGamepad gamepad = Context.Gamepads[gamepadIndex];
-            foreach (GamepadButton button in s_gamepadButtons)
-            {
-                was[button] = now.GetValueOrDefault(button);
-                int buttonIndex = (int)button;
-                now[button] = buttonIndex < gamepad.Buttons.Count && gamepad.Buttons[buttonIndex].Pressed;
-            }
-        }
+        _gamepads.Update();
     }
 
-    public char? GetPressedChar() => pressedChars.TryDequeue(out char c) ? c : null;
+    /// <summary>Reads whether a physical key is held in the state array SDL_GetKeyboardState returned.</summary>
+    private static bool IsScancodeDown(byte* keyState, int numKeys, Scancode scancode)
+    {
+        int index = (int)scancode;
+        return scancode != Scancode.ScancodeUnknown && keyState != null && index < numKeys && keyState[index] != 0;
+    }
+
+    /// <summary>
+    /// Maps a key to the physical keys that press it, by their position on a US layout. This is the same mapping Silk
+    /// used, and GLFW's before it, so a key such as W stays in the same place whatever the keyboard layout.
+    /// </summary>
+    private static (Scancode Primary, Scancode Alternate) ToScancodes(KeyCode key) => key switch
+    {
+        >= KeyCode.A and <= KeyCode.Z => (Scancode.ScancodeA + (key - KeyCode.A), Scancode.ScancodeUnknown),
+        // SDL puts 0 after 9, as on the keyboard.
+        KeyCode.Number0 => (Scancode.Scancode0, Scancode.ScancodeUnknown),
+        >= KeyCode.Number1 and <= KeyCode.Number9 => (Scancode.Scancode1 + (key - KeyCode.Number1), Scancode.ScancodeUnknown),
+        >= KeyCode.F1 and <= KeyCode.F12 => (Scancode.ScancodeF1 + (key - KeyCode.F1), Scancode.ScancodeUnknown),
+        >= KeyCode.F13 and <= KeyCode.F24 => (Scancode.ScancodeF13 + (key - KeyCode.F13), Scancode.ScancodeUnknown),
+        KeyCode.Keypad0 => (Scancode.ScancodeKP0, Scancode.ScancodeUnknown),
+        >= KeyCode.Keypad1 and <= KeyCode.Keypad9 => (Scancode.ScancodeKP1 + (key - KeyCode.Keypad1), Scancode.ScancodeUnknown),
+
+        KeyCode.Space => (Scancode.ScancodeSpace, Scancode.ScancodeUnknown),
+        KeyCode.Apostrophe => (Scancode.ScancodeApostrophe, Scancode.ScancodeUnknown),
+        KeyCode.Comma => (Scancode.ScancodeComma, Scancode.ScancodeUnknown),
+        KeyCode.Minus => (Scancode.ScancodeMinus, Scancode.ScancodeUnknown),
+        KeyCode.Period => (Scancode.ScancodePeriod, Scancode.ScancodeUnknown),
+        KeyCode.Slash => (Scancode.ScancodeSlash, Scancode.ScancodeUnknown),
+        KeyCode.Semicolon => (Scancode.ScancodeSemicolon, Scancode.ScancodeUnknown),
+        KeyCode.Equal => (Scancode.ScancodeEquals, Scancode.ScancodeUnknown),
+        KeyCode.LeftBracket => (Scancode.ScancodeLeftbracket, Scancode.ScancodeUnknown),
+        KeyCode.BackSlash => (Scancode.ScancodeBackslash, Scancode.ScancodeNonusbackslash),
+        KeyCode.RightBracket => (Scancode.ScancodeRightbracket, Scancode.ScancodeUnknown),
+        KeyCode.GraveAccent => (Scancode.ScancodeGrave, Scancode.ScancodeUnknown),
+
+        KeyCode.Escape => (Scancode.ScancodeEscape, Scancode.ScancodeUnknown),
+        KeyCode.Enter => (Scancode.ScancodeReturn, Scancode.ScancodeReturn2),
+        KeyCode.Tab => (Scancode.ScancodeTab, Scancode.ScancodeUnknown),
+        KeyCode.Backspace => (Scancode.ScancodeBackspace, Scancode.ScancodeUnknown),
+        KeyCode.Insert => (Scancode.ScancodeInsert, Scancode.ScancodeUnknown),
+        KeyCode.Delete => (Scancode.ScancodeDelete, Scancode.ScancodeUnknown),
+        KeyCode.Right => (Scancode.ScancodeRight, Scancode.ScancodeUnknown),
+        KeyCode.Left => (Scancode.ScancodeLeft, Scancode.ScancodeUnknown),
+        KeyCode.Down => (Scancode.ScancodeDown, Scancode.ScancodeUnknown),
+        KeyCode.Up => (Scancode.ScancodeUp, Scancode.ScancodeUnknown),
+        KeyCode.PageUp => (Scancode.ScancodePageup, Scancode.ScancodeUnknown),
+        KeyCode.PageDown => (Scancode.ScancodePagedown, Scancode.ScancodeUnknown),
+        KeyCode.Home => (Scancode.ScancodeHome, Scancode.ScancodeUnknown),
+        KeyCode.End => (Scancode.ScancodeEnd, Scancode.ScancodeUnknown),
+        KeyCode.CapsLock => (Scancode.ScancodeCapslock, Scancode.ScancodeUnknown),
+        KeyCode.ScrollLock => (Scancode.ScancodeScrolllock, Scancode.ScancodeUnknown),
+        KeyCode.NumLock => (Scancode.ScancodeNumlockclear, Scancode.ScancodeUnknown),
+        KeyCode.PrintScreen => (Scancode.ScancodePrintscreen, Scancode.ScancodeUnknown),
+        KeyCode.Pause => (Scancode.ScancodePause, Scancode.ScancodeUnknown),
+
+        KeyCode.KeypadDecimal => (Scancode.ScancodeKPPeriod, Scancode.ScancodeUnknown),
+        KeyCode.KeypadDivide => (Scancode.ScancodeKPDivide, Scancode.ScancodeUnknown),
+        KeyCode.KeypadMultiply => (Scancode.ScancodeKPMultiply, Scancode.ScancodeUnknown),
+        KeyCode.KeypadSubtract => (Scancode.ScancodeKPMinus, Scancode.ScancodeUnknown),
+        KeyCode.KeypadAdd => (Scancode.ScancodeKPPlus, Scancode.ScancodeUnknown),
+        KeyCode.KeypadEnter => (Scancode.ScancodeKPEnter, Scancode.ScancodeUnknown),
+        KeyCode.KeypadEqual => (Scancode.ScancodeKPEquals, Scancode.ScancodeUnknown),
+
+        KeyCode.ShiftLeft => (Scancode.ScancodeLshift, Scancode.ScancodeUnknown),
+        KeyCode.ControlLeft => (Scancode.ScancodeLctrl, Scancode.ScancodeUnknown),
+        KeyCode.AltLeft => (Scancode.ScancodeLalt, Scancode.ScancodeUnknown),
+        KeyCode.SuperLeft => (Scancode.ScancodeLgui, Scancode.ScancodeUnknown),
+        KeyCode.ShiftRight => (Scancode.ScancodeRshift, Scancode.ScancodeUnknown),
+        KeyCode.ControlRight => (Scancode.ScancodeRctrl, Scancode.ScancodeUnknown),
+        KeyCode.AltRight => (Scancode.ScancodeRalt, Scancode.ScancodeUnknown),
+        KeyCode.SuperRight => (Scancode.ScancodeRgui, Scancode.ScancodeUnknown),
+        KeyCode.Menu => (Scancode.ScancodeApplication, Scancode.ScancodeMenu),
+
+        // World1, World2 and F25 have no SDL scancode, and Unknown is no key at all.
+        _ => (Scancode.ScancodeUnknown, Scancode.ScancodeUnknown),
+    };
+
+    /// <summary>Maps a button to SDL's 1-based button number, which puts middle before right.</summary>
+    private static int ToSdlButton(MouseButton button) => button switch
+    {
+        MouseButton.Left => 1,
+        MouseButton.Middle => 2,
+        MouseButton.Right => 3,
+        _ => (int)button + 1,
+    };
+
+    public char? GetPressedChar() => _pressedChars.TryDequeue(out char c) ? c : null;
 
     public string InputString => _inputString;
 
@@ -200,48 +345,65 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
     private static bool Down(Dictionary<KeyCode, bool> map, KeyCode key) => map.TryGetValue(key, out bool v) && v;
     private static bool Down(Dictionary<MouseButton, bool> map, MouseButton btn) => map.TryGetValue(btn, out bool v) && v;
 
-    public bool GetKey(KeyCode key) => Down(isKeyPressed, key);
+    public bool GetKey(KeyCode key) => Down(_isKeyPressed, key);
 
-    public bool GetKeyDown(KeyCode key) => Down(isKeyPressed, key) && !Down(wasKeyPressed, key);
+    public bool GetKeyDown(KeyCode key) => Down(_isKeyPressed, key) && !Down(_wasKeyPressed, key);
 
-    public bool GetKeyUp(KeyCode key) => !Down(isKeyPressed, key) && Down(wasKeyPressed, key);
+    public bool GetKeyUp(KeyCode key) => !Down(_isKeyPressed, key) && Down(_wasKeyPressed, key);
 
-    public bool GetMouseButton(int button) => Down(isMousePressed, (MouseButton)button);
+    public bool GetMouseButton(int button) => Down(_isMousePressed, (MouseButton)button);
 
-    public bool GetMouseButtonDown(int button) => Down(isMousePressed, (MouseButton)button) && !Down(wasMousePressed, (MouseButton)button);
+    public bool GetMouseButtonDown(int button) => Down(_isMousePressed, (MouseButton)button) && !Down(_wasMousePressed, (MouseButton)button);
 
-    public bool GetMouseButtonUp(int button) => !Down(isMousePressed, (MouseButton)button) && Down(wasMousePressed, (MouseButton)button);
+    public bool GetMouseButtonUp(int button) => !Down(_isMousePressed, (MouseButton)button) && Down(_wasMousePressed, (MouseButton)button);
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {
+        bool relative = mode == CursorLockMode.Locked;
         ICursor cursor = Mice[0].Cursor;
-        CursorMode previous = cursor.CursorMode;
-        CursorMode next = mode == CursorLockMode.Locked
-            ? CursorMode.Disabled
-            : visible ? CursorMode.Normal : CursorMode.Hidden;
+        CursorMode next = relative ? CursorMode.Raw : visible ? CursorMode.Normal : CursorMode.Hidden;
+        if (cursor.CursorMode != next)
+            cursor.CursorMode = next;
 
-        if (previous == next)
+        if (mode != CursorLockMode.Confined)
+            ClearConfineRect();
+
+        if (relative == _relative)
             return;
+        _relative = relative;
 
-        cursor.CursorMode = next;
-
-        // Leaving Disabled restores the real position, but the cached ones still hold the unbounded
-        // virtual coordinate from while it was locked - without this the next MouseDelta is that jump.
-        if (previous == CursorMode.Disabled)
-            _prevMousePos = _currentMousePos = (Int2)(Float2)Mice[0].Position;
+        // Movement made before the switch must not show up as this frame's delta. Leaving relative mode also
+        // swaps the virtual position for the real one, which must not show up as a jump either.
+        DrainRelativeMotion();
+        if (!relative)
+            _prevMousePos = _currentMousePos = SampleCursorPosition();
     }
 
-    // GLFW has no hidden-and-confined mode, so hold the cursor inside the bounds ourselves. Skipped
-    // while unfocused so alt-tabbing away doesn't fight the user for the pointer.
+    /// <summary>
+    /// Hands a confined cursor's bounds to SDL when they change. SDL holds the cursor inside them while the window has
+    /// focus, and lets it go while unfocused so alt-tabbing away doesn't fight the user for the pointer.
+    /// </summary>
     private void ConfineCursor()
     {
-        if (Input.CursorLockState != CursorLockMode.Confined || !Window.IsFocused)
+        if (Input.CursorLockState != CursorLockMode.Confined)
             return;
 
-        Int2 pos = (Int2)(Float2)Mice[0].Position;
-        Int2 clamped = Input.CursorConfineBounds.ClosestPointTo(pos);
-        if (!clamped.Equals(pos))
-            Mice[0].Position = (Float2)clamped;
+        IntRect bounds = Input.CursorConfineBounds;
+        if (_appliedConfineRect.Equals(bounds))
+            return;
+
+        // The bounds are inclusive, SDL's rect is a size.
+        Silk.NET.Maths.Rectangle<int> rect = new(bounds.Min.X, bounds.Min.Y, bounds.Max.X - bounds.Min.X + 1, bounds.Max.Y - bounds.Min.Y + 1);
+        _sdl.SetWindowMouseRect(_window, &rect);
+        _appliedConfineRect = bounds;
+    }
+
+    /// <summary>Releases the cursor from the confine rect, if one is set.</summary>
+    private void ClearConfineRect()
+    {
+        if (_appliedConfineRect == null) return;
+        _sdl.SetWindowMouseRect(_window, (Silk.NET.Maths.Rectangle<int>*)null);
+        _appliedConfineRect = null;
     }
 
     public void SetCursorShape(PaperCursor shape, int miceIndex = 0)
@@ -251,7 +413,7 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
         if (cursor.CursorMode != CursorMode.Normal)
             return;
 
-        // Silk.NET has no grab/help shapes, so those fall back to the hand or the arrow.
+        // SDL has no grab/help shapes, so those fall back to the hand or the arrow.
         cursor.StandardCursor = shape switch
         {
             PaperCursor.Pointer or PaperCursor.Grab or PaperCursor.Grabbing => StandardCursor.Hand,
@@ -270,71 +432,33 @@ internal sealed class DefaultInputHandler : IInputHandler, IDisposable
 
     // Gamepad methods implementation
 
-    // Backends expose a fixed block of slots (16 under GLFW) whether or not anything is plugged into
-    // them, so Context.Gamepads.Count is a capacity rather than a device count. Every other method here
-    // already gates on IsGamepadConnected; this one now agrees with them.
-    public int GetGamepadCount() => Context.Gamepads.Count(g => g.IsConnected);
+    public int GetGamepadCount() => _gamepads.ConnectedCount;
 
-    public int GetGamepadSlotCount() => Context.Gamepads.Count;
+    public int GetGamepadSlotCount() => _gamepads.SlotCount;
 
-    public bool IsGamepadConnected(int gamepadIndex)
-        => gamepadIndex >= 0 && gamepadIndex < Context.Gamepads.Count && Context.Gamepads[gamepadIndex].IsConnected;
+    public bool IsGamepadConnected(int gamepadIndex) => _gamepads.IsConnected(gamepadIndex);
 
-    public bool GetGamepadButton(int gamepadIndex, GamepadButton button)
-        => PadStates(gamepadIndex, out var now, out _) && now.GetValueOrDefault(button);
+    public bool GetGamepadButton(int gamepadIndex, GamepadButton button) => _gamepads.GetButton(gamepadIndex, button);
 
-    public bool GetGamepadButtonDown(int gamepadIndex, GamepadButton button)
-        => PadStates(gamepadIndex, out var now, out var was) && now.GetValueOrDefault(button) && !was.GetValueOrDefault(button);
+    public bool GetGamepadButtonDown(int gamepadIndex, GamepadButton button) => _gamepads.GetButtonDown(gamepadIndex, button);
 
-    public bool GetGamepadButtonUp(int gamepadIndex, GamepadButton button)
-        => PadStates(gamepadIndex, out var now, out var was) && !now.GetValueOrDefault(button) && was.GetValueOrDefault(button);
-
-    private bool PadStates(int gamepadIndex, [NotNullWhen(true)] out Dictionary<GamepadButton, bool>? now, [NotNullWhen(true)] out Dictionary<GamepadButton, bool>? was)
-    {
-        now = was = null;
-        return IsGamepadConnected(gamepadIndex)
-            && isGamepadButtonPressed.TryGetValue(gamepadIndex, out now)
-            && wasGamepadButtonPressed.TryGetValue(gamepadIndex, out was);
-    }
+    public bool GetGamepadButtonUp(int gamepadIndex, GamepadButton button) => _gamepads.GetButtonUp(gamepadIndex, button);
 
     public Float2 GetGamepadAxis(int gamepadIndex, int axisIndex)
     {
-        if (!IsGamepadConnected(gamepadIndex))
-            return Float2.Zero;
-
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (axisIndex < 0 || axisIndex >= gamepad.Thumbsticks.Count)
-            return Float2.Zero;
-
-        Thumbstick thumbstick = gamepad.Thumbsticks[axisIndex];
-        return new Float2(thumbstick.X, -thumbstick.Y); // We flip y to make UP on the stick positive
+        Float2 stick = _gamepads.GetStick(gamepadIndex, axisIndex);
+        return new Float2(stick.X, -stick.Y); // We flip y to make UP on the stick positive
     }
 
-    public float GetGamepadTrigger(int gamepadIndex, int triggerIndex)
-    {
-        if (!IsGamepadConnected(gamepadIndex))
-            return 0.0f;
-
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (triggerIndex < 0 || triggerIndex >= gamepad.Triggers.Count)
-            return 0.0f;
-
-        // GLFW reports triggers from -1 (released) to 1 (fully pressed); remap to 0..1.
-        return Maths.Clamp((gamepad.Triggers[triggerIndex].Position + 1f) * 0.5f, 0f, 1f);
-    }
+    public float GetGamepadTrigger(int gamepadIndex, int triggerIndex) => _gamepads.GetTrigger(gamepadIndex, triggerIndex);
 
     public void SetGamepadVibration(int gamepadIndex, float leftMotor, float rightMotor)
+        => _gamepads.SetVibration(gamepadIndex, leftMotor, rightMotor);
+
+    public void Dispose()
     {
-        if (!IsGamepadConnected(gamepadIndex))
-            return;
-
-        IGamepad gamepad = Context.Gamepads[gamepadIndex];
-        if (gamepad.VibrationMotors.Count >= 2)
-        {
-            gamepad.VibrationMotors[0].Speed = leftMotor;
-            gamepad.VibrationMotors[1].Speed = rightMotor;
-        }
+        ClearConfineRect();
+        _gamepads.Dispose();
+        Context.Dispose();
     }
-
-    public void Dispose() => Context.Dispose();
 }

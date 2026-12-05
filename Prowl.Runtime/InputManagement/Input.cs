@@ -27,6 +27,10 @@ namespace Prowl.Runtime;
 /// number of times. A "down" or "up" query is <c>true</c> for exactly one frame per transition, and a press and
 /// release that both happen between two samples is not seen at all.
 /// </para>
+/// <para>
+/// Gamepad buttons, sticks and triggers are only read while the window has focus, so a game in the background
+/// doesn't react to a pad being used for something else.
+/// </para>
 /// </remarks>
 public static class Input
 {
@@ -346,8 +350,7 @@ public static class Input
     /// (0, 0) to (width - 1, height - 1).
     /// </summary>
     /// <remarks>
-    /// The cursor is pulled back inside once per frame, and only while the window has focus, so a fast movement
-    /// can briefly leave the rect (and land a click on another window) before it is corrected.
+    /// The cursor is only held inside while the window has focus.
     /// </remarks>
     public static IntRect CursorConfineBounds => TopLockContext.GetConfineBounds();
 
@@ -441,9 +444,9 @@ public static class Input
     public static int GetGamepadCount() => Current.GetGamepadCount();
 
     /// <summary>
-    /// Returns the number of gamepad slots the backend exposes, connected or not. Backends report a fixed slot
-    /// count (16 under GLFW) regardless of what is plugged in, so this is the index range to scan when looking
-    /// for a device - <see cref="GetGamepadCount"/> is how many are actually attached.
+    /// Returns the number of gamepad slots, connected or not. A gamepad takes the lowest free slot when it connects
+    /// and keeps it until it disconnects, which frees the slot for the next one, so slots can be empty. This is the
+    /// index range to scan when looking for a device - <see cref="GetGamepadCount"/> is how many are actually attached.
     /// </summary>
     /// <returns>The number of gamepad slots, or 0 if no handler is pushed.</returns>
     public static int GetGamepadSlotCount() => Current.GetGamepadSlotCount();
