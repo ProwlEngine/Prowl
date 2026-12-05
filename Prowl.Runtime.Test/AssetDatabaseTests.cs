@@ -314,7 +314,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(id)!;
         AssetLoader.SetMainThread();
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         WaitForBackgroundRead(id);
         _backend.Add(id, new Crate { Size = 9 });
         AssetDatabase.Refill(crate, ReloadReason.Reimport);
@@ -330,7 +330,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(id)!;
         AssetLoader.SetMainThread();
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         WaitForBackgroundRead(id);
         _backend.Remove(id);
         AssetDatabase.MarkMissing(id);
@@ -407,7 +407,7 @@ public class AssetDatabaseTests : RuntimeTestBase
             var loads = new List<Task>();
             foreach (Guid id in BuiltInAssets.Entries.Keys)
                 if (AssetDatabase.Get(id) is { } builtIn)
-                    loads.Add(builtIn.LoadAsync());
+                    loads.Add(builtIn.LoadAsync(TestContext.Current.CancellationToken));
 
             Task all = Task.WhenAll(loads);
             PumpUntil(all);
@@ -1038,7 +1038,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(AddCrate(5))!;
         AssetLoader.SetMainThread();
 
-        Task load = Task.Run(() => crate.Load());
+        Task load = Task.Run(() => crate.Load(), TestContext.Current.CancellationToken);
         for (int i = 0; i < 1000 && !load.IsCompleted; i++)
         {
             AssetDatabase.Pump();
@@ -1054,11 +1054,11 @@ public class AssetDatabaseTests : RuntimeTestBase
     {
         Crate crate = AssetDatabase.Get<Crate>(AddCrate(4))!;
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         for (int i = 0; i < 500 && !load.IsCompleted; i++)
         {
             AssetDatabase.Pump();
-            await Task.Delay(2);
+            await Task.Delay(2, TestContext.Current.CancellationToken);
         }
 
         Assert.True(load.IsCompleted);

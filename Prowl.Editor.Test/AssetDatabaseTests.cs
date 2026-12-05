@@ -887,7 +887,7 @@ public class AssetDatabaseTests : EditorTestHarness
     [Fact]
     public void NavMesh_RoundTripsAsBinary_AndRejectsText()
     {
-        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)]);
+        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(baked);
         EchoObject echo = Serializer.Serialize(typeof(object), baked!);
 
@@ -908,7 +908,7 @@ public class AssetDatabaseTests : EditorTestHarness
     [Fact]
     public void NavMeshBake_TargetsTheAssignedAssetWhateverItIsNamed()
     {
-        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)]);
+        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(baked);
         Serializer.Serialize(typeof(object), baked!).WriteToBinary(new FileInfo(AssetAbsolutePath("Renamed By User.navmesh")));
         Guid guid = Assets.ImportFile("Renamed By User.navmesh");
@@ -931,7 +931,7 @@ public class AssetDatabaseTests : EditorTestHarness
     [Fact]
     public void NavMeshBake_DuplicatedSurface_GetsItsOwnFile()
     {
-        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)]);
+        NavMeshData? baked = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(20f)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(baked);
         Serializer.Serialize(typeof(object), baked!).WriteToBinary(new FileInfo(AssetAbsolutePath("Shared.navmesh")));
         Guid guid = Assets.ImportFile("Shared.navmesh");
