@@ -2,7 +2,7 @@
 
 > **This is [DotRecast](https://github.com/ikpil/DotRecast) by ikpil, vendored into Anthology.**
 > The upstream README follows unchanged below, so credit and documentation stay with the original.
-> What differs here:
+> Synced to upstream commit `6fce4ac0` (2026-10-03). What differs here:
 >
 > - The eight upstream projects (`DotRecast.Core`, `.Recast`, `.Detour`, `.Detour.Crowd`,
 >   `.Detour.Dynamic`, `.Detour.Extras`, `.Detour.TileCache`, `.Recast.Toolset`) are built as one
@@ -12,7 +12,8 @@
 > - The Silk.NET demo app and the `tool/` projects are not vendored.
 > - The Unity A* Pathfinding Project importer (`DotRecast.Detour.Extras.Unity.Astar`) is not
 >   vendored either. Prowl has no use for reading another engine's navmesh format, and dropping
->   it removes the package's only third-party dependency, Newtonsoft.Json.
+>   it removes the Newtonsoft.Json dependency. The only package reference left is
+>   `System.Runtime.CompilerServices.Unsafe`, and only on netstandard2.1.
 >
 > Licensed MIT, see [LICENSE.txt](LICENSE.txt).
 

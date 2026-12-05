@@ -35,7 +35,7 @@ public class NavMeshAllocationTests
     }
 
     /// <summary>
-    /// Tiles nothing overlaps must cost (almost) nothing: the chunky-index check replaces the
+    /// Tiles nothing overlaps must cost (almost) nothing: the partitioned-index check replaces the
     /// full heightfield + pipeline run (~132 KB each before the skip). On bounded bakes of
     /// mostly-sealed worlds ~99% of tiles take this path, so this bound is what keeps
     /// full-bake allocation proportional to walkable area rather than world area.

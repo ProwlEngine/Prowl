@@ -117,4 +117,18 @@ public class RandomPointTest : AbstractDetourTest
             randomPt = nextRandomPt;
         }
     }
+
+    [Fact]
+    public void TestRandomWithinZeroRadiusCircle()
+    {
+        RcRand f = new RcRand(1);
+        IDtQueryFilter filter = new DtQueryDefaultFilter();
+        var status = query.FindRandomPoint(filter, f, out var randomRef, out var randomPt);
+        Assert.True(status.Succeeded());
+        status = query.FindRandomPointWithinCircle(randomRef, randomPt, 0f, filter, f, out var nextRandomRef, out var nextRandomPt);
+        Assert.True(status.Succeeded());
+        Assert.Equal(randomRef, nextRandomRef);
+        Assert.Equal(randomPt.X, nextRandomPt.X);
+        Assert.Equal(randomPt.Z, nextRandomPt.Z);
+    }
 }
