@@ -299,6 +299,8 @@ public static partial class Window
     private static Int2 ToInt2(Vector2D<int> v) => new(v.X, v.Y);
     private static Vector2D<int> ToVector2D(Int2 v) => new(v.X, v.Y);
 
+    // The mode set before the window is created, applied when it is first shown. Once the window exists Mode is read
+    // from SDL instead, so it can't claim a mode SDL failed to switch to; this keeps the last one after it closes.
     private static WindowMode s_mode = WindowMode.Windowed;
 
     // Whether Mode was set before Start, so Show applies it when the window is first shown.
@@ -312,20 +314,34 @@ public static partial class Window
     /// </summary>
     public static WindowMode Mode
     {
-        get => s_mode;
+        get => IsCreated ? ReadMode() : s_mode;
         set
         {
-            if (InternalWindow == null || s_mode == value) return;
+            if (InternalWindow == null || Mode == value) return;
             if (Application.IsEditor && Application.IsPlaying)
             {
                 Debug.LogWarningOnce("Window.Mode.Editor", "Window.Mode is ignored in editor play mode, the window belongs to the editor.");
                 return;
             }
 
-            s_mode = value;
-            if (IsCreated) ApplyMode(value);
-            else s_modeOnShow = true;
+            if (IsCreated)
+            {
+                ApplyMode(value);
+            }
+            else
+            {
+                s_mode = value;
+                s_modeOnShow = true;
+            }
         }
+    }
+
+    /// <summary>Reads the window's mode from SDL's window flags.</summary>
+    private static unsafe WindowMode ReadMode()
+    {
+        WindowFlags flags = (WindowFlags)Sdl.GetWindowFlags(SdlHandle);
+        if ((flags & WindowFlags.FullscreenDesktop) == WindowFlags.FullscreenDesktop) return WindowMode.Borderless;
+        return IsExclusiveFullscreen(flags) ? WindowMode.Fullscreen : WindowMode.Windowed;
     }
 
     /// <summary>Moves the existing window into the given mode.</summary>
@@ -335,9 +351,16 @@ public static partial class Window
         switch (mode)
         {
             case WindowMode.Fullscreen: ApplyState(WindowState.Fullscreen); break;
-            case WindowMode.Borderless: Sdl.SetWindowFullscreen(SdlHandle, (uint)WindowFlags.FullscreenDesktop); break;
-            default: Sdl.SetWindowFullscreen(SdlHandle, 0); break;
+            case WindowMode.Borderless: SetFullscreen(SdlHandle, WindowFlags.FullscreenDesktop); break;
+            default: SetFullscreen(SdlHandle, 0); break;
         }
+    }
+
+    /// <summary>Moves the window into or out of fullscreen, warning if SDL can't. SDL leaves the window as it was then.</summary>
+    private static unsafe void SetFullscreen(SdlWindowHandle* handle, WindowFlags flags)
+    {
+        if (Sdl.SetWindowFullscreen(handle, (uint)flags) != 0)
+            Debug.LogWarning($"Couldn't change the window's fullscreen mode: {Sdl.GetErrorS()}");
     }
 
     /// <summary>
@@ -357,21 +380,17 @@ public static partial class Window
 
         if (state == WindowState.Fullscreen)
         {
-            s_mode = WindowMode.Fullscreen;
             if (IsExclusiveFullscreen(flags)) return;
             // Without this SDL switches the display to the mode closest to the window's windowed size.
             SetFullscreenDisplayMode(handle);
-            Sdl.SetWindowFullscreen(handle, (uint)WindowFlags.Fullscreen);
+            SetFullscreen(handle, WindowFlags.Fullscreen);
             return;
         }
 
         // Restoring or maximizing a window doesn't take it out of fullscreen in SDL. A minimized window stays
         // fullscreen, so it comes back that way; SDL gives the display back its desktop mode in the meantime.
         if (state != WindowState.Minimized && (flags & WindowFlags.Fullscreen) != 0)
-        {
-            s_mode = WindowMode.Windowed;
-            Sdl.SetWindowFullscreen(handle, 0);
-        }
+            SetFullscreen(handle, 0);
 
         switch (state)
         {
@@ -515,6 +534,7 @@ public static partial class Window
         finally
         {
             OnClose();
+            if (IsCreated) s_mode = ReadMode();
             InternalWindow.Reset();
             IsCreated = false;
         }
