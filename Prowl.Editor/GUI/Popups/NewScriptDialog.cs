@@ -500,7 +500,7 @@ public static partial class NewScriptDialog
     }
 
     [ScriptTemplate("Data Asset",
-        "A savable data asset (ScriptableObject-style) that appears in Assets > Create. Holds designer-tunable config data.",
+        "A savable data asset that appears in Assets > Create. Holds designer-tunable config data.",
         EditorIcons.Database, Order = 120)]
     private static string DataAssetTemplate(string className)
     {
