@@ -358,10 +358,12 @@ public class SceneViewPanel : DockPanel
                     () => _editorCamera?.PostProcessing ?? true);
                 b.Submenu(Loc.Get("scene.debug_view"), sub =>
                 {
+                    bool hasSdf = EditorSceneManager.EditedWorld.Rendering.World?.SceneSdf != null;
                     foreach (DebugViewMode mode in Enum.GetValues<DebugViewMode>())
                         sub.Toggle(Loc.Get($"scene.debug_view.{mode.ToString().ToLowerInvariant()}"),
                             () => { if (_editorCamera != null) _editorCamera.DebugView = mode; },
-                            () => (_editorCamera?.DebugView ?? DebugViewMode.Lit) == mode);
+                            () => (_editorCamera?.DebugView ?? DebugViewMode.Lit) == mode,
+                            mode < DebugViewMode.SdfNormals || hasSdf);
                 });
 
                 if (Graphics.Renderer is { } renderer)

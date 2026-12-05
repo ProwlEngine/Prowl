@@ -360,6 +360,7 @@ public class EditorCamera
         if (_renderTarget.IsNotValid()) return;
 
         MirrorSceneCamera(scene);
+        if (DebugView >= DebugViewMode.SdfNormals && scene.Rendering.World?.SceneSdf == null) DebugView = DebugViewMode.Lit;
         if (DebugView != DebugViewMode.Lit) _camera.PostProcessing = false;
 
         // Update camera pixel dimensions

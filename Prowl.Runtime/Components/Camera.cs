@@ -439,7 +439,7 @@ public class Camera : Component
         scene.Rendering.Sync();
         RenderWorld? world = scene.Rendering.World;
         if (world == null) return;
-        if (options.Kind == ViewKind.SceneView || ReferenceEquals(this, Main))
+        if ((options.Kind == ViewKind.SceneView || ReferenceEquals(this, Main)) && Volumes.ReadsSceneSdf)
             scene.Rendering.RequestSceneSdf(Transform.Position, options.Kind == ViewKind.SceneView);
 
         if (options.View != null)
@@ -481,7 +481,7 @@ public class Camera : Component
         RenderView view = BuildView(world, framebuffer, options.Kind);
         XR.CoverMirror(framebuffer, view.Viewport);
         if (options.DependsOn != null) view.DependsOn.AddRange(options.DependsOn);
-        bool gizmos = options.DisplayGizmos && Application.IsEditor;
+        bool gizmos = options.DisplayGizmos && Debug.GizmosEnabled;
         view.Features = BuildFeatures(gizmos ? WithGizmos(options.Features) : options.Features);
         view.Keywords = options.Keywords;
         if (gizmos)
