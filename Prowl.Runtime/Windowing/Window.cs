@@ -14,6 +14,7 @@ using Silk.NET.Maths;
 using Silk.NET.SDL;
 using Silk.NET.Windowing;
 
+using SdlDisplayMode = Silk.NET.SDL.DisplayMode;
 using SdlWindowHandle = Silk.NET.SDL.Window;
 using SilkWindowState = Silk.NET.Windowing.WindowState;
 
@@ -28,8 +29,32 @@ public static partial class Window
     private static IWindow InternalWindow { get; set; }
     private static IInputContext InternalInput { get; set; }
 
-    /// <summary>The SDL API. Getting it starts SDL, so it is only used once the window exists.</summary>
-    internal static Sdl Sdl => SdlProvider.SDL.Value;
+    /// <summary>
+    /// The SDL API. Getting it starts SDL if it hasn't started, after setting the hints SDL reads as it starts.
+    /// Throws <see cref="SdlException"/> if SDL can't start, such as when there is no display server.
+    /// </summary>
+    internal static Sdl Sdl => s_sdl.Value;
+
+    // Lazy caches a failure to start, so a missing display server is only tried once.
+    private static readonly Lazy<Sdl> s_sdl = new(StartSdl);
+
+    /// <summary>Sets SDL's hints, then starts SDL.</summary>
+    private static Sdl StartSdl()
+    {
+        SetSdlHints();
+        return SdlProvider.SDL.Value;
+    }
+
+    /// <summary>
+    /// Starts SDL if it hasn't started, for features such as <see cref="Display"/> that work without the window.
+    /// Returns null when running headless or if SDL can't start.
+    /// </summary>
+    internal static Sdl? TryGetSdl()
+    {
+        if (Application.IsHeadless) return null;
+        try { return Sdl; }
+        catch (SdlException) { return null; }
+    }
 
     /// <summary>The native SDL window. Null unless <see cref="IsCreated"/>.</summary>
     internal static unsafe SdlWindowHandle* SdlHandle => (SdlWindowHandle*)InternalWindow.Handle;
@@ -62,7 +87,7 @@ public static partial class Window
     /// <summary>
     /// Desktop app identifier on Linux, used as the window's X11 class or Wayland app ID so the desktop can match the
     /// window to its <c>.desktop</c> entry, and as the app's name when it keeps the screensaver off. Set before
-    /// <see cref="InitWindow"/>.
+    /// <see cref="InitWindow"/> and before using <see cref="Display"/>, which both start SDL.
     /// </summary>
     public static string? AppId { get; set; }
 
@@ -199,17 +224,17 @@ public static partial class Window
     private static unsafe void SetFullscreenDisplayMode(SdlWindowHandle* handle)
     {
         int display = Sdl.GetWindowDisplayIndex(handle);
-        DisplayMode mode;
+        SdlDisplayMode mode;
         if (display < 0 || Sdl.GetDesktopDisplayMode(display, &mode) != 0)
             return;
 
         if (s_fullscreenSize is Int2 size)
         {
             // The desktop's format and refresh rate are kept where the display has them at this resolution.
-            DisplayMode desired = mode;
+            SdlDisplayMode desired = mode;
             desired.W = size.X;
             desired.H = size.Y;
-            DisplayMode closest;
+            SdlDisplayMode closest;
             if (Sdl.GetClosestDisplayMode(display, &desired, &closest) != null)
                 mode = closest;
         }
@@ -396,7 +421,9 @@ public static partial class Window
         if (!string.IsNullOrEmpty(AppId))
             options.WindowClass = AppId;
 
-        ConfigureSdl();
+        // Again, as SDL may have started before AppId was set. The hints read as SDL starts keep their first values,
+        // but the rest are read when the window is created.
+        SetSdlHints();
 
         // Silk finds platforms by reflection, which NativeAOT cannot do, so name them up front.
         Silk.NET.Windowing.Sdl.SdlWindowing.RegisterPlatform();
@@ -405,8 +432,11 @@ public static partial class Window
         HookEvents();
     }
 
-    /// <summary>Sets the SDL hints that have to be in place before SDL starts.</summary>
-    private static void ConfigureSdl()
+    /// <summary>
+    /// Sets SDL's hints. Some, such as DPI awareness and signal handling, are only read as SDL starts, so this runs
+    /// before SDL starts; the window's hints are read when it is created.
+    /// </summary>
+    private static void SetSdlHints()
     {
         Sdl sdl = SdlProvider.UninitializedSDL.Value;
 

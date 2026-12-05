@@ -1,0 +1,170 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+
+using Prowl.Vector;
+
+using Silk.NET.Maths;
+
+using SdlDisplayMode = Silk.NET.SDL.DisplayMode;
+using SdlDisplayOrientation = Silk.NET.SDL.DisplayOrientation;
+
+namespace Prowl.Runtime;
+
+/// <summary>
+/// A monitor connected to the computer. Its properties are read from the system each time, so they follow changes
+/// such as the user picking a new resolution. Displays can be read before the window is created, so a game can
+/// choose a resolution or monitor first, but none are available when running headless.
+/// </summary>
+/// <remarks>
+/// A <see cref="Display"/> refers to a monitor by its position in the system's list of displays, and that list is
+/// renumbered when a monitor is connected or removed. After that, a <see cref="Display"/> you kept may refer to a
+/// different monitor, or to none (its properties then return empty values). Don't hold on to one for long: get it
+/// again from <see cref="Current"/>, <see cref="Primary"/> or <see cref="GetAll"/> when you need it.
+/// </remarks>
+public sealed class Display
+{
+    // SDL's index for the display. SDL numbers displays from 0 and renumbers them when one is connected or removed.
+    private readonly int _index;
+
+    // The one Display for each index, created when first asked for. Only grows, as SDL rarely has more than a few.
+    private static readonly List<Display> s_displays = [];
+
+    private Display(int index) => _index = index;
+
+    /// <summary>Returns the <see cref="Display"/> for an SDL display index, creating it the first time.</summary>
+    private static Display FromIndex(int index)
+    {
+        lock (s_displays)
+        {
+            while (s_displays.Count <= index)
+                s_displays.Add(new Display(s_displays.Count));
+            return s_displays[index];
+        }
+    }
+
+    /// <summary>
+    /// Gets the display the main window is on, the one containing the window's centre if it spans several. Null unless
+    /// <see cref="Window.IsCreated"/>.
+    /// </summary>
+    public static unsafe Display? Current
+    {
+        get
+        {
+            if (!Window.IsCreated) return null;
+            int index = Window.Sdl.GetWindowDisplayIndex(Window.SdlHandle);
+            return index < 0 ? null : FromIndex(index);
+        }
+    }
+
+    /// <summary>
+    /// Gets the primary display, the one the desktop's taskbar or menu bar is on by default. Null when running
+    /// headless or if no display can be found.
+    /// </summary>
+    public static Display? Primary => Window.TryGetSdl()?.GetNumVideoDisplays() > 0 ? FromIndex(0) : null;
+
+    /// <summary>Returns every display connected to the computer, the primary display first.</summary>
+    /// <returns>The connected displays, or none when running headless or if they can't be read.</returns>
+    public static IReadOnlyList<Display> GetAll()
+    {
+        if (Window.TryGetSdl() is not { } sdl) return [];
+
+        int count = Math.Max(sdl.GetNumVideoDisplays(), 0);
+        var displays = new Display[count];
+        for (int i = 0; i < count; i++)
+            displays[i] = FromIndex(i);
+        return displays;
+    }
+
+    /// <summary>Gets the display's name, such as the monitor's model, or an empty string if the platform doesn't give one.</summary>
+    public string Name => Window.Sdl.GetDisplayNameS(_index) ?? string.Empty;
+
+    /// <summary>Gets which way the display is turned, or <see cref="DisplayOrientation.Unknown"/> if the platform doesn't report it.</summary>
+    public DisplayOrientation Orientation => Window.Sdl.GetDisplayOrientation(_index) switch
+    {
+        SdlDisplayOrientation.Landscape => DisplayOrientation.Landscape,
+        SdlDisplayOrientation.LandscapeFlipped => DisplayOrientation.LandscapeFlipped,
+        SdlDisplayOrientation.Portrait => DisplayOrientation.Portrait,
+        SdlDisplayOrientation.PortraitFlipped => DisplayOrientation.PortraitFlipped,
+        _ => DisplayOrientation.Unknown
+    };
+
+    /// <summary>
+    /// Gets the resolution and refresh rate the display is running at now. This differs from
+    /// <see cref="DesktopMode"/> while a window in exclusive fullscreen has switched the display to another mode.
+    /// </summary>
+    public unsafe DisplayMode CurrentMode
+    {
+        get
+        {
+            SdlDisplayMode mode;
+            return Window.Sdl.GetCurrentDisplayMode(_index, &mode) == 0 ? ToDisplayMode(mode) : default;
+        }
+    }
+
+    /// <summary>
+    /// Gets the resolution and refresh rate the desktop uses on this display, which exclusive fullscreen returns to.
+    /// </summary>
+    public unsafe DisplayMode DesktopMode
+    {
+        get
+        {
+            SdlDisplayMode mode;
+            return Window.Sdl.GetDesktopDisplayMode(_index, &mode) == 0 ? ToDisplayMode(mode) : default;
+        }
+    }
+
+    /// <summary>Gets the area the display covers on the desktop, in screen coordinates.</summary>
+    public unsafe IntRect Bounds
+    {
+        get
+        {
+            Rectangle<int> rect;
+            return Window.Sdl.GetDisplayBounds(_index, &rect) == 0 ? ToIntRect(rect) : default;
+        }
+    }
+
+    /// <summary>
+    /// Gets the part of <see cref="Bounds"/> that windows can use, leaving out areas such as the taskbar or menu bar.
+    /// </summary>
+    public unsafe IntRect UsableBounds
+    {
+        get
+        {
+            Rectangle<int> rect;
+            return Window.Sdl.GetDisplayUsableBounds(_index, &rect) == 0 ? ToIntRect(rect) : default;
+        }
+    }
+
+    /// <summary>
+    /// Gets the resolutions and refresh rates the display supports in exclusive fullscreen, largest first. Set
+    /// <see cref="Window.Size"/> to one's resolution while the window is fullscreen to switch to it.
+    /// </summary>
+    /// <returns>The supported modes, each listed once, or none if they can't be read.</returns>
+    public unsafe IReadOnlyList<DisplayMode> GetModes()
+    {
+        // SDL lists the same resolution and refresh rate once per pixel format, which isn't exposed here.
+        var modes = new List<DisplayMode>();
+        var seen = new HashSet<DisplayMode>();
+        int count = Window.Sdl.GetNumDisplayModes(_index);
+        for (int i = 0; i < count; i++)
+        {
+            SdlDisplayMode mode;
+            if (Window.Sdl.GetDisplayMode(_index, i, &mode) != 0) continue;
+            DisplayMode displayMode = ToDisplayMode(mode);
+            if (seen.Add(displayMode))
+                modes.Add(displayMode);
+        }
+        return modes;
+    }
+
+    /// <summary>Returns the display's name.</summary>
+    /// <returns>The value of <see cref="Name"/>.</returns>
+    public override string ToString() => Name;
+
+    private static DisplayMode ToDisplayMode(SdlDisplayMode mode) => new(mode.W, mode.H, mode.RefreshRate);
+
+    private static IntRect ToIntRect(Rectangle<int> rect) => new(rect.Origin.X, rect.Origin.Y, rect.Origin.X + rect.Size.X, rect.Origin.Y + rect.Size.Y);
+}
