@@ -203,13 +203,13 @@ public class CliTests : EditorTestHarness
         CliServer.Start(Project.RootPath, Project.LibraryPath);
 
         using var tcp = new System.Net.Sockets.TcpClient();
-        await tcp.ConnectAsync(IPAddress.Loopback, CliServer.Port);
+        await tcp.ConnectAsync(IPAddress.Loopback, CliServer.Port, TestContext.Current.CancellationToken);
         NetworkStream stream = tcp.GetStream();
         byte[] head = System.Text.Encoding.ASCII.GetBytes($"POST /run HTTP/1.1\r\nHost: 127.0.0.1:{CliServer.Port}\r\nContent-Length: 10000000\r\n\r\n");
-        await stream.WriteAsync(head);
+        await stream.WriteAsync(head, TestContext.Current.CancellationToken);
 
         using var reader = new StreamReader(stream);
-        string? line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        string? line = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.StartsWith("HTTP/1.1 401", line);
     }
 
@@ -220,7 +220,7 @@ public class CliTests : EditorTestHarness
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{CliServer.Port}") };
         client.DefaultRequestHeaders.Add(CliProtocol.TokenHeader, CliServer.Token);
         client.DefaultRequestHeaders.Host = "evil.example";
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -301,20 +301,20 @@ public class CliTests : EditorTestHarness
         Assert.Equal(Environment.ProcessId, lockFile.ProcessId);
 
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{lockFile.Port}") };
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
 
         client.DefaultRequestHeaders.Add(CliProtocol.TokenHeader, lockFile.Token);
-        List<CliCommandInfo>? commands = await client.GetFromJsonAsync<List<CliCommandInfo>>(CliProtocol.CommandsPath, CliProtocol.Json);
+        List<CliCommandInfo>? commands = await client.GetFromJsonAsync<List<CliCommandInfo>>(CliProtocol.CommandsPath, CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         CliCommandInfo add = commands!.Single(c => c.Name == "test_add");
         Assert.Equal(["a", "b"], add.Args.Select(a => a.Name));
         Assert.False(add.Args[1].Required);
 
-        HttpResponseMessage chunked = await client.PostAsJsonAsync(CliProtocol.RunPath, new CliRunRequest { Command = "status" }, CliProtocol.Json);
+        HttpResponseMessage chunked = await client.PostAsJsonAsync(CliProtocol.RunPath, new CliRunRequest { Command = "status" }, CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.LengthRequired, chunked.StatusCode);
 
         string json = JsonSerializer.Serialize(new CliRunRequest { Command = "eval", Positional = ["40 + 2"] }, CliProtocol.Json);
-        HttpResponseMessage post = await client.PostAsync(CliProtocol.RunPath, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
-        CliRunResponse? response = await post.Content.ReadFromJsonAsync<CliRunResponse>(CliProtocol.Json);
+        HttpResponseMessage post = await client.PostAsync(CliProtocol.RunPath, new StringContent(json, System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+        CliRunResponse? response = await post.Content.ReadFromJsonAsync<CliRunResponse>(CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(response!.Ok, response.Error);
         Assert.Equal(42, response.Result!.GetValue<long>());
 
@@ -335,7 +335,7 @@ public class CliTests : EditorTestHarness
 
             using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{CliServer.Port}"), Timeout = TimeSpan.FromSeconds(5) };
             for (int i = 0; i < 3; i++)
-                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
         }
         finally
         {

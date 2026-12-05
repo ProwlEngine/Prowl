@@ -371,6 +371,6 @@ public class NavMeshModifierTests : RuntimeTestBase
         var source = new NavMeshGeometrySource(verts, indices, Float4x4.Identity, NavMeshAreas.NotWalkable);
 
         var settings = new NavMeshBuildSettings { Overrides = { OverrideVoxelSize = true, VoxelSize = 0.25f } };
-        Assert.Null(NavMeshBuilder.Build(settings, [source]));
+        Assert.Null(NavMeshBuilder.Build(settings, [source], cancellation: TestContext.Current.CancellationToken));
     }
 }

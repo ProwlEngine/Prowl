@@ -57,7 +57,7 @@ public class EditorThreadingTests : IDisposable
 
         Task[] writers = new Task[threads];
         for (int t = 0; t < threads; t++)
-            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); });
+            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
 
         while (!Task.WhenAll(writers).IsCompleted)
             ConsolePanel.LogCounts();
@@ -76,11 +76,11 @@ public class EditorThreadingTests : IDisposable
 
         Task[] writers = new Task[threads];
         for (int t = 0; t < threads; t++)
-            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); });
+            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
 
-        Task readers = Task.Run(() => { while (!Task.WhenAll(writers).IsCompleted) ConsolePanel.LogCounts(); });
+        Task readers = Task.Run(() => { while (!Task.WhenAll(writers).IsCompleted) ConsolePanel.LogCounts(); }, TestContext.Current.CancellationToken);
         while (!Task.WhenAll(writers).IsCompleted) ConsolePanel.LastLog();
-        readers.Wait();
+        readers.Wait(TestContext.Current.CancellationToken);
 
         Assert.Equal(threads * each, ConsolePanel.CountOf(line));
     }
@@ -105,7 +105,7 @@ public class EditorThreadingTests : IDisposable
         ConsolePanel.EnsureSubscribed();
         string tag = Guid.NewGuid().ToString();
 
-        Task.Run(() => Debug.Log($"{tag} from worker")).Wait();
+        Task.Run(() => Debug.Log($"{tag} from worker"), TestContext.Current.CancellationToken).Wait(TestContext.Current.CancellationToken);
         Debug.Log($"{tag} from main");
 
         Assert.Equal($"{tag} from main", ConsolePanel.LastLog()!.Value.message);
