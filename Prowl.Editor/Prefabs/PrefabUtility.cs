@@ -1831,6 +1831,7 @@ public static partial class PrefabUtility
         // the instance) so that apply/revert/refresh - which operate on the root - see them all.
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
         GameObject root = prefabRoot.IsValid() ? prefabRoot : instanceGO;
+        EnsureCanonicalOverridePaths(root);
         CompareFields(instanceComp, sourceComp, path, root.PrefabOverrides);
     }
 
@@ -1932,7 +1933,9 @@ public static partial class PrefabUtility
 
         // Stored on the instance root so refresh/apply, which operate on the root, find child overrides.
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
-        List<PropertyOverride> overrides = (prefabRoot.IsValid() ? prefabRoot : instanceGO).PrefabOverrides;
+        GameObject root = prefabRoot.IsValid() ? prefabRoot : instanceGO;
+        EnsureCanonicalOverridePaths(root);
+        List<PropertyOverride> overrides = root.PrefabOverrides;
 
         CompareField(pathPrefix, "TagIndex", instanceGO.TagIndex, sourceGO.TagIndex, overrides);
         CompareField(pathPrefix, "LayerIndex", instanceGO.LayerIndex, sourceGO.LayerIndex, overrides);

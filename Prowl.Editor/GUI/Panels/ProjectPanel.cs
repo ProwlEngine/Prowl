@@ -1460,7 +1460,7 @@ public class ProjectPanel : DockPanel
             {
                 bool success = EditorAssetBackend.Instance?.MoveFolder(item.RelativePath, newRelPath) ?? false;
                 if (!success)
-                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning, 3f);
+                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning);
                 else if (_currentFolder == item.RelativePath)
                     _currentFolder = newRelPath;
             }
@@ -1468,7 +1468,7 @@ public class ProjectPanel : DockPanel
             {
                 bool success = EditorAssetBackend.Instance?.MoveAsset(item.RelativePath, newRelPath) ?? false;
                 if (!success)
-                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning, 3f);
+                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning);
             }
         });
     }

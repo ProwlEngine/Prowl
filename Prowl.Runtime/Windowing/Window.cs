@@ -14,6 +14,7 @@ using Silk.NET.Maths;
 using Silk.NET.SDL;
 using Silk.NET.Windowing;
 
+using SdlDisplayMode = Silk.NET.SDL.DisplayMode;
 using SdlWindowHandle = Silk.NET.SDL.Window;
 using SilkWindowState = Silk.NET.Windowing.WindowState;
 
@@ -28,8 +29,32 @@ public static partial class Window
     private static IWindow InternalWindow { get; set; }
     private static IInputContext InternalInput { get; set; }
 
-    /// <summary>The SDL API. Getting it starts SDL, so it is only used once the window exists.</summary>
-    internal static Sdl Sdl => SdlProvider.SDL.Value;
+    /// <summary>
+    /// The SDL API. Getting it starts SDL if it hasn't started, after setting the hints SDL reads as it starts.
+    /// Throws <see cref="SdlException"/> if SDL can't start, such as when there is no display server.
+    /// </summary>
+    internal static Sdl Sdl => s_sdl.Value;
+
+    // Lazy caches a failure to start, so a missing display server is only tried once.
+    private static readonly Lazy<Sdl> s_sdl = new(StartSdl);
+
+    /// <summary>Sets SDL's hints, then starts SDL.</summary>
+    private static Sdl StartSdl()
+    {
+        SetSdlHints();
+        return SdlProvider.SDL.Value;
+    }
+
+    /// <summary>
+    /// Starts SDL if it hasn't started, for features such as <see cref="Display"/> that work without the window.
+    /// Returns null when running headless or if SDL can't start.
+    /// </summary>
+    internal static Sdl? TryGetSdl()
+    {
+        if (Application.IsHeadless) return null;
+        try { return Sdl; }
+        catch (SdlException) { return null; }
+    }
 
     /// <summary>The native SDL window. Null unless <see cref="IsCreated"/>.</summary>
     internal static unsafe SdlWindowHandle* SdlHandle => (SdlWindowHandle*)InternalWindow.Handle;
@@ -62,7 +87,7 @@ public static partial class Window
     /// <summary>
     /// Desktop app identifier on Linux, used as the window's X11 class or Wayland app ID so the desktop can match the
     /// window to its <c>.desktop</c> entry, and as the app's name when it keeps the screensaver off. Set before
-    /// <see cref="InitWindow"/>.
+    /// <see cref="InitWindow"/> and before using <see cref="Display"/>, which both start SDL.
     /// </summary>
     public static string? AppId { get; set; }
 
@@ -199,22 +224,36 @@ public static partial class Window
     private static unsafe void SetFullscreenDisplayMode(SdlWindowHandle* handle)
     {
         int display = Sdl.GetWindowDisplayIndex(handle);
-        DisplayMode mode;
-        if (display < 0 || Sdl.GetDesktopDisplayMode(display, &mode) != 0)
-            return;
+        if (display >= 0 && TryGetFullscreenMode(display, s_fullscreenSize, out SdlDisplayMode mode))
+            Sdl.SetWindowDisplayMode(handle, &mode);
+    }
 
-        if (s_fullscreenSize is Int2 size)
+    /// <summary>
+    /// Finds the display mode exclusive fullscreen uses on a display: the closest to <paramref name="size"/>, keeping the
+    /// desktop's format and refresh rate where the display has them at that resolution, or the desktop's mode when
+    /// <paramref name="size"/> is null. <see cref="Display.GetModes"/> uses this so the modes it lists are the ones
+    /// fullscreen switches to.
+    /// </summary>
+    internal static unsafe bool TryGetFullscreenMode(int display, Int2? size, out SdlDisplayMode mode)
+    {
+        SdlDisplayMode desktop;
+        if (Sdl.GetDesktopDisplayMode(display, &desktop) != 0)
         {
-            // The desktop's format and refresh rate are kept where the display has them at this resolution.
-            DisplayMode desired = mode;
-            desired.W = size.X;
-            desired.H = size.Y;
-            DisplayMode closest;
+            mode = default;
+            return false;
+        }
+
+        mode = desktop;
+        if (size is Int2 s)
+        {
+            SdlDisplayMode desired = desktop;
+            desired.W = s.X;
+            desired.H = s.Y;
+            SdlDisplayMode closest;
             if (Sdl.GetClosestDisplayMode(display, &desired, &closest) != null)
                 mode = closest;
         }
-
-        Sdl.SetWindowDisplayMode(handle, &mode);
+        return true;
     }
 
     /// <summary>Gets the size of the window's framebuffer, in pixels. This differs from <see cref="Size"/> on high-DPI displays.</summary>
@@ -260,6 +299,8 @@ public static partial class Window
     private static Int2 ToInt2(Vector2D<int> v) => new(v.X, v.Y);
     private static Vector2D<int> ToVector2D(Int2 v) => new(v.X, v.Y);
 
+    // The mode set before the window is created, applied when it is first shown. Once the window exists Mode is read
+    // from SDL instead, so it can't claim a mode SDL failed to switch to; this keeps the last one after it closes.
     private static WindowMode s_mode = WindowMode.Windowed;
 
     // Whether Mode was set before Start, so Show applies it when the window is first shown.
@@ -273,20 +314,34 @@ public static partial class Window
     /// </summary>
     public static WindowMode Mode
     {
-        get => s_mode;
+        get => IsCreated ? ReadMode() : s_mode;
         set
         {
-            if (InternalWindow == null || s_mode == value) return;
+            if (InternalWindow == null || Mode == value) return;
             if (Application.IsEditor && Application.IsPlaying)
             {
                 Debug.LogWarningOnce("Window.Mode.Editor", "Window.Mode is ignored in editor play mode, the window belongs to the editor.");
                 return;
             }
 
-            s_mode = value;
-            if (IsCreated) ApplyMode(value);
-            else s_modeOnShow = true;
+            if (IsCreated)
+            {
+                ApplyMode(value);
+            }
+            else
+            {
+                s_mode = value;
+                s_modeOnShow = true;
+            }
         }
+    }
+
+    /// <summary>Reads the window's mode from SDL's window flags.</summary>
+    private static unsafe WindowMode ReadMode()
+    {
+        WindowFlags flags = (WindowFlags)Sdl.GetWindowFlags(SdlHandle);
+        if ((flags & WindowFlags.FullscreenDesktop) == WindowFlags.FullscreenDesktop) return WindowMode.Borderless;
+        return IsExclusiveFullscreen(flags) ? WindowMode.Fullscreen : WindowMode.Windowed;
     }
 
     /// <summary>Moves the existing window into the given mode.</summary>
@@ -296,9 +351,16 @@ public static partial class Window
         switch (mode)
         {
             case WindowMode.Fullscreen: ApplyState(WindowState.Fullscreen); break;
-            case WindowMode.Borderless: Sdl.SetWindowFullscreen(SdlHandle, (uint)WindowFlags.FullscreenDesktop); break;
-            default: Sdl.SetWindowFullscreen(SdlHandle, 0); break;
+            case WindowMode.Borderless: SetFullscreen(SdlHandle, WindowFlags.FullscreenDesktop); break;
+            default: SetFullscreen(SdlHandle, 0); break;
         }
+    }
+
+    /// <summary>Moves the window into or out of fullscreen, warning if SDL can't. SDL leaves the window as it was then.</summary>
+    private static unsafe void SetFullscreen(SdlWindowHandle* handle, WindowFlags flags)
+    {
+        if (Sdl.SetWindowFullscreen(handle, (uint)flags) != 0)
+            Debug.LogWarning($"Couldn't change the window's fullscreen mode: {Sdl.GetErrorS()}");
     }
 
     /// <summary>
@@ -318,21 +380,17 @@ public static partial class Window
 
         if (state == WindowState.Fullscreen)
         {
-            s_mode = WindowMode.Fullscreen;
             if (IsExclusiveFullscreen(flags)) return;
             // Without this SDL switches the display to the mode closest to the window's windowed size.
             SetFullscreenDisplayMode(handle);
-            Sdl.SetWindowFullscreen(handle, (uint)WindowFlags.Fullscreen);
+            SetFullscreen(handle, WindowFlags.Fullscreen);
             return;
         }
 
         // Restoring or maximizing a window doesn't take it out of fullscreen in SDL. A minimized window stays
         // fullscreen, so it comes back that way; SDL gives the display back its desktop mode in the meantime.
         if (state != WindowState.Minimized && (flags & WindowFlags.Fullscreen) != 0)
-        {
-            s_mode = WindowMode.Windowed;
-            Sdl.SetWindowFullscreen(handle, 0);
-        }
+            SetFullscreen(handle, 0);
 
         switch (state)
         {
@@ -396,7 +454,9 @@ public static partial class Window
         if (!string.IsNullOrEmpty(AppId))
             options.WindowClass = AppId;
 
-        ConfigureSdl();
+        // Again, as SDL may have started before AppId was set. The hints read as SDL starts keep their first values,
+        // but the rest are read when the window is created.
+        SetSdlHints();
 
         // Silk finds platforms by reflection, which NativeAOT cannot do, so name them up front.
         Silk.NET.Windowing.Sdl.SdlWindowing.RegisterPlatform();
@@ -405,8 +465,11 @@ public static partial class Window
         HookEvents();
     }
 
-    /// <summary>Sets the SDL hints that have to be in place before SDL starts.</summary>
-    private static void ConfigureSdl()
+    /// <summary>
+    /// Sets SDL's hints. Some, such as DPI awareness and signal handling, are only read as SDL starts, so this runs
+    /// before SDL starts; the window's hints are read when it is created.
+    /// </summary>
+    private static void SetSdlHints()
     {
         Sdl sdl = SdlProvider.UninitializedSDL.Value;
 
@@ -471,6 +534,7 @@ public static partial class Window
         finally
         {
             OnClose();
+            if (IsCreated) s_mode = ReadMode();
             InternalWindow.Reset();
             IsCreated = false;
         }
@@ -499,6 +563,8 @@ public static partial class Window
             {
                 s_windowInputHandler?.BeginFrame();
                 InternalWindow.DoEvents();
+                // Raised after the events are processed, so several display events in one frame raise it once.
+                Display.RaisePendingConfigurationChanged();
                 RunFrame();
                 Application.WaitForNextFrame();
                 FrameStats.EndFrame();
@@ -526,8 +592,8 @@ public static partial class Window
     }
 
     /// <summary>
-    /// Receives SDL's events as they are pushed: window events raise the window's change events, and the rest go to
-    /// the input handler.
+    /// Receives SDL's events as they are pushed: window events raise the window's change events, display events are
+    /// noted for <see cref="Display.ConfigurationChanged"/>, and the rest go to the input handler.
     /// </summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static unsafe int OnSdlEvent(void* userData, Event* sdlEvent)
@@ -539,6 +605,10 @@ public static partial class Window
         {
             if (sdlEvent->Window.WindowID == Sdl.GetWindowID(SdlHandle))
                 OnWindowEvent((WindowEventID)sdlEvent->Window.Event);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Displayevent)
+        {
+            Display.OnSdlDisplayEvent();
         }
         else
         {

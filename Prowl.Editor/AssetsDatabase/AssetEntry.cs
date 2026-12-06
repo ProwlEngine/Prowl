@@ -65,6 +65,12 @@ public class AssetEntry
     /// <summary> Indicates whether this asset needs to be reimported. Not serialized. </summary>
     [SerializeIgnore] public bool NeedsReimport;
 
+    /// <summary>
+    /// Whether a scan found the source file changed since it was last imported, so the pending reimport
+    /// must also drop the asset's undo steps.
+    /// </summary>
+    [SerializeIgnore] public bool SourceChangedOnDisk;
+
     /// <summary> The resolved System.Type of the main asset, serialized as MainAssetTypeName. </summary>
     public Type? MainAssetType
     {
