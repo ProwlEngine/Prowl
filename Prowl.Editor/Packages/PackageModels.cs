@@ -9,15 +9,32 @@ using System.Threading.Tasks;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Where a package comes from, which decides what can be done with it.</summary>
+/// <summary>Whether a package folder is the project's own or comes from a source.</summary>
 public enum PackageSource
 {
-    /// <summary>A folder of a GitHub repository, pinned to a commit and updated from there.</summary>
-    GitHub,
+    /// <summary>Installed from a source (git, GitHub, NuGet...) and restored from the lock file.</summary>
+    Remote,
     /// <summary>A package folder that belongs to the project: created here, added from disk, or a local copy.</summary>
     Local,
-    /// <summary>A NuGet package, restored by MSBuild from Directory.Build.props.</summary>
-    NuGet,
+}
+
+/// <summary>Where a package folder stands against the manifest and the lock file.</summary>
+public enum FolderState
+{
+    /// <summary>The marker and hash match the lock.</summary>
+    Ok,
+    /// <summary>The marker matches, but the files changed.</summary>
+    Modified,
+    /// <summary>Listed in the manifest, folder absent.</summary>
+    Missing,
+    /// <summary>The marker is missing or differs from the lock, as after a pull.</summary>
+    NeedsRestore,
+    /// <summary>Has a marker, but the manifest no longer lists it.</summary>
+    Unlisted,
+    /// <summary>Has a package.json, no marker and no manifest entry.</summary>
+    Local,
+    /// <summary>The manifest entry or the folder cannot be used; see Problem.</summary>
+    Invalid,
 }
 
 /// <summary>How much a package's problem matters.</summary>
@@ -36,9 +53,13 @@ public enum ProblemLevel
 /// <summary>An installed package as the package manager last read it from disk. Immutable; a reload makes new ones.</summary>
 public sealed record InstalledPackage
 {
-    /// <summary>The package name (its folder name), or the NuGet id.</summary>
+    /// <summary>The package name (its folder name).</summary>
     public required string Name { get; init; }
     public required PackageSource Source { get; init; }
+    public FolderState State { get; init; } = FolderState.Ok;
+
+    /// <summary>The source's scheme: "git", "github", "nuget", "hg"... Empty for a local package.</summary>
+    public string SourceScheme { get; init; } = "";
 
     public string DisplayName { get; init; } = "";
     public string Version { get; init; } = "";
@@ -47,58 +68,30 @@ public sealed record InstalledPackage
     public string License { get; init; } = "";
     public string DocumentationUrl { get; init; } = "";
 
-    /// <summary>For a GitHub package, the spec in the manifest.</summary>
+    /// <summary>The manifest's source, such as "git:https://host/repo.git".</summary>
     public string Spec { get; init; } = "";
-    public GitHubLocator? GitHub { get; init; }
 
-    /// <summary>For a GitHub package, the commit installed.</summary>
-    public string? Commit { get; init; }
+    /// <summary>The pin the manifest asks for: a tag, branch, revision or exact version.</summary>
+    public string? Pin { get; init; }
 
-    /// <summary>For a local copy, the spec of the package it was copied from.</summary>
+    /// <summary>The exact id installed (a commit, revision or version); opaque to the core.</summary>
+    public string? Resolved { get; init; }
+
+    /// <summary>For a local copy, the source it was copied from and the exact id.</summary>
     public string? Origin { get; init; }
-    public string? OriginCommit { get; init; }
+    public string? OriginResolved { get; init; }
 
-    /// <summary>Absolute path of the package folder (source packages).</summary>
+    /// <summary>Absolute path of the package folder.</summary>
     public string? Folder { get; init; }
 
-    /// <summary>The folder's asset path, Packages/&lt;name&gt;, as the Project panel shows it (source packages).</summary>
+    /// <summary>The folder's asset path, Packages:/&lt;name&gt;, as the Project panel shows it.</summary>
     public string? AssetFolder { get; init; }
 
-    /// <summary>
-    /// Whether the folder is kept in Assets/Packages rather than the project's Packages folder (source packages). Its
-    /// asset path, and every reference to its files, are the same either way.
-    /// </summary>
-    public bool InAssets { get; init; }
-
-    /// <summary>Whether the package's files may be changed. NuGet packages are never edited in place.</summary>
+    /// <summary>Whether the package's files may be changed.</summary>
     public bool Editable { get; init; }
 
-    /// <summary>For a NuGet package, whether only editor scripts reference it.</summary>
+    /// <summary>Whether only editor scripts reference the package.</summary>
     public bool EditorOnly { get; init; }
-
-    /// <summary>
-    /// For a NuGet package, whether central package management outside the project sets its version (a
-    /// Directory.Packages.props above it), which isn't the project's to change: <see cref="Version"/> is read from there.
-    /// </summary>
-    public bool VersionSetAbove { get; init; }
-
-    /// <summary>Listed in the manifest, but its folder is not there: it needs restoring.</summary>
-    public bool IsMissing { get; init; }
-
-    /// <summary>
-    /// A GitHub package whose folder holds another commit than the lock file pins, as after pulling someone's update:
-    /// <see cref="Commit"/> is the one on disk and <see cref="LockedCommit"/> the one asked for.
-    /// </summary>
-    public bool OutOfSync { get; init; }
-
-    /// <summary>The commit the lock file pins, for a GitHub package.</summary>
-    public string? LockedCommit { get; init; }
-
-    /// <summary>A folder installed here from GitHub that the manifest no longer lists, as after pulling someone's removal.</summary>
-    public bool Orphaned { get; init; }
-
-    /// <summary>A GitHub package that Restore would download or replace to match the lock file.</summary>
-    public bool NeedsRestore => Source == PackageSource.GitHub && (IsMissing || OutOfSync);
 
     /// <summary>Something wrong with the package worth showing, or null.</summary>
     public string? Problem { get; init; }
@@ -106,23 +99,18 @@ public sealed record InstalledPackage
     /// <summary>How much <see cref="Problem"/> matters, which decides how it looks.</summary>
     public ProblemLevel ProblemLevel { get; init; } = ProblemLevel.Error;
 
-    /// <summary>
-    /// Listed, but not usable: the manifest names it wrongly, its spec is not a GitHub package, or it could not be read.
-    /// Removing it (or fixing the file) is all that can be done.
-    /// </summary>
-    public bool Unusable { get; init; }
-
     /// <summary>Hash of the files when installed or copied, to tell local changes.</summary>
     public string? InstalledHash { get; init; }
 
-    public IReadOnlyDictionary<string, string> Dependencies { get; init; } = new Dictionary<string, string>();
-    public IReadOnlyDictionary<string, string> NuGetDependencies { get; init; } = new Dictionary<string, string>();
-    public IReadOnlyList<string> IntroducedNuGet { get; init; } = [];
+    /// <summary>What the package asks for: name to source.</summary>
+    public IReadOnlyDictionary<string, PackageDependency> Dependencies { get; init; } = new Dictionary<string, PackageDependency>();
+
+    /// <summary>For a package installed as someone's dependency, the packages that need it.</summary>
+    public IReadOnlyList<string> AddedFor { get; init; } = [];
 
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
-    public bool IsSourcePackage => Source != PackageSource.NuGet;
     public bool IsLocalCopy => Source == PackageSource.Local && Origin != null;
-    public bool IsLocked => IsSourcePackage && !Editable;
+    public bool IsLocked => Source == PackageSource.Remote && !Editable;
 }
 
 /// <summary>What the package manager has found out about a package since it was read: changes and updates.</summary>
@@ -343,27 +331,21 @@ public enum PackageBlock
 {
     None,
 
-    /// <summary>The manifest, lock file or Directory.Build.props couldn't be read.</summary>
+    /// <summary>The manifest or lock file couldn't be read.</summary>
     Unreadable,
 
-    /// <summary>A change didn't finish and isn't rolled back yet.</summary>
-    Unfinished,
-
-    /// <summary>Another editor, a command line build, or this editor's last change still finishing has the packages.</summary>
-    Paused,
-
-    /// <summary>A build is reading the project: changes wait for it to finish.</summary>
-    Building,
+    /// <summary>Another editor or a command line build has the packages, or a build is reading the project.</summary>
+    Busy,
 }
 
 /// <summary>What the package manager needs from the editor around it, so it can run headless in tests and builds.</summary>
 public interface IPackageHost
 {
     /// <summary>
-    /// Files under Assets changed: import them. Waiting on the editor stops when <paramref name="cancel"/> is
-    /// cancelled, as when the project closes.
+    /// Files under <paramref name="assetPathPrefix"/> changed: import them. Waiting on the editor stops when
+    /// <paramref name="cancel"/> is cancelled, as when the project closes.
     /// </summary>
-    void RefreshAssets(CancellationToken cancel);
+    void ReconcileAssets(string assetPathPrefix, CancellationToken cancel);
 
     /// <summary>
     /// Whether files under <paramref name="folder"/> have edits not saved yet, as in an open script. Asked on the
@@ -375,12 +357,6 @@ public interface IPackageHost
     void OperationFinished(PackageOperation operation);
 
     /// <summary>
-    /// A package folder moved whole from <paramref name="from"/> to <paramref name="to"/>, into or out of Assets: what has
-    /// its files open by path follows. Their asset paths are the same.
-    /// </summary>
-    void PackageFolderMoved(string from, string to) { }
-
-    /// <summary>
     /// How the asset database imports each file extension: the importer type name and version, for the .meta files of
     /// a package's files. Asked on the thread that queues an operation (the editor's main thread), so it may read editor
     /// state; the lookup returned is then used from a worker thread, so it must not.
@@ -388,9 +364,11 @@ public interface IPackageHost
     Func<string, (string Importer, int Version)> ImporterLookup();
 
     /// <summary>
-    /// Asks whether to install <paramref name="dependencies"/>: packages from other GitHub owners that
-    /// <paramref name="package"/> needs. Their code runs in the editor, so the user sees them first. With no one to
-    /// ask, the answer is yes.
+    /// A locked package's files differ from the lock: ask what to do with the edits. With no one to ask, the answer is
+    /// <see cref="ChangedFilesChoice.Later"/>.
     /// </summary>
-    Task<bool> ConfirmDependenciesAsync(string package, IReadOnlyList<string> dependencies, CancellationToken cancel) => Task.FromResult(true);
+    Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel)
+        => Task.FromResult(ChangedFilesChoice.Later);
 }
+
+public enum ChangedFilesChoice { Keep, Discard, MakeLocalCopy, Later }
