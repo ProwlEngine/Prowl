@@ -73,6 +73,23 @@ public sealed class DerivedStateComp : Component
     public override void OnValidate() => Derived = Source * 2;
 }
 
+/// <summary>Fields renamed since an override was recorded: one by case only, one with a former name.</summary>
+public sealed class RenamedFieldComp : Component
+{
+    public int Speed;
+    [FormerlySerializedAs("oldRange")] public int Range;
+}
+
+/// <summary>A saved private field declared on a base class, the way Light declares its intensity.</summary>
+public abstract class PrivateBaseFieldComp : Component
+{
+    [SerializeField] private int _hidden;
+
+    public int Hidden { get => _hidden; set => _hidden = value; }
+}
+
+public sealed class DerivedPrivateBaseFieldComp : PrivateBaseFieldComp;
+
 #endregion
 
 
@@ -1846,7 +1863,7 @@ public partial class PrefabTests : EditorTestHarness
         PrefabUtility.ReconcileInstance(instance);
 
         // One name override, the child's. Naming the instance is placing it, not editing the prefab.
-        Assert.Single(instance.PrefabOverrides.Where(o => o.Path.EndsWith("/$/Name")));
+        Assert.Single(instance.PrefabOverrides, o => o.Path.EndsWith("/$/Name"));
 
         PrefabUtility.RefreshAllInstances(g);
         GameObject live = EditorSceneManager.EditedWorld.Roots.First();
@@ -2036,7 +2053,7 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Empty(PrefabUtility.DescribeAdditions(live));
 
         PrefabUtility.RefreshAllInstances(g);
-        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children.Where(c => c.Name == "Extra"));
+        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children, c => c.Name == "Extra");
     }
 
     [Fact]
@@ -2591,6 +2608,104 @@ public partial class PrefabTests : EditorTestHarness
         GameObject refreshed = EditorSceneManager.EditedWorld.Roots.First();
         Assert.NotNull(refreshed.GetComponent<OverrideComp>());
         Assert.Null(refreshed.GetComponent<VecComp>());
+    }
+
+    /// <summary>An override on a private field declared on a base class is found and reapplied by a refresh.</summary>
+    [Fact]
+    public void OverrideOnAPrivateBaseClassField_SurvivesARefresh()
+    {
+        var root = new GameObject("Root");
+        root.AddComponent<DerivedPrivateBaseFieldComp>().Hidden = 1;
+        Guid g = CreatePrefabAsset(root, "PrivateBase.prefab");
+
+        GameObject instance = Instantiate(g);
+        DerivedPrivateBaseFieldComp comp = instance.GetComponent<DerivedPrivateBaseFieldComp>()!;
+        comp.Hidden = 5;
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+        Assert.True(PrefabUtility.IsPropertyOverridden(instance, PrefabUtility.GetOverridePath(instance, comp, "_hidden")));
+        SetSceneCurrent(instance);
+
+        PrefabUtility.RefreshAllInstances(g);
+
+        Assert.Equal(5, EditorSceneManager.EditedWorld.Roots.First().GetComponent<DerivedPrivateBaseFieldComp>()!.Hidden);
+    }
+
+    /// <summary>An instance of a prefab holding a <see cref="RenamedFieldComp"/> at 1, overriding <paramref name="field"/> to 5 under <paramref name="savedName"/>.</summary>
+    private GameObject InstanceWithOverrideSavedUnder(string field, string savedName, out Guid prefab)
+    {
+        var root = new GameObject("Root");
+        RenamedFieldComp source = root.AddComponent<RenamedFieldComp>();
+        source.Speed = 1;
+        source.Range = 1;
+        prefab = CreatePrefabAsset(root, "Renamed.prefab");
+
+        GameObject instance = Instantiate(prefab);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+        typeof(RenamedFieldComp).GetField(field)!.SetValue(comp, 5);
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        // As loading a scene saved before the field was renamed hands it over: a list nothing has seen yet.
+        EchoObject value = Assert.Single(instance.PrefabOverrides).Value;
+        instance.PrefabOverrides = [new PropertyOverride { Path = PrefabUtility.GetOverridePath(instance, comp, savedName), Value = value }];
+        return instance;
+    }
+
+    private static int FieldValue(GameObject go, string field)
+        => (int)typeof(RenamedFieldComp).GetField(field)!.GetValue(go.GetComponent<RenamedFieldComp>())!;
+
+    /// <summary>An override saved under a field's old name is reapplied by a refresh, then recorded under the current name.</summary>
+    /// <param name="field">The field's current name.</param>
+    /// <param name="savedName">The name the override was saved under.</param>
+    [Theory]
+    [InlineData("Speed", "speed")]
+    [InlineData("Range", "oldRange")]
+    public void OverrideSavedUnderAnOldFieldName_SurvivesARefresh_AndIsRewrittenToTheCurrentName(string field, string savedName)
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out Guid g);
+        SetSceneCurrent(instance);
+
+        PrefabUtility.RefreshAllInstances(g);
+
+        GameObject refreshed = EditorSceneManager.EditedWorld.Roots.First();
+        Assert.Equal(5, FieldValue(refreshed, field));
+
+        RenamedFieldComp comp = refreshed.GetComponent<RenamedFieldComp>()!;
+        PrefabUtility.RecordComponentOverrides(refreshed, comp);
+        Assert.Equal(PrefabUtility.GetOverridePath(refreshed, comp, field), Assert.Single(refreshed.PrefabOverrides).Path);
+    }
+
+    /// <summary>An override saved under a field's old name can be reverted by that path.</summary>
+    /// <param name="field">The field's current name.</param>
+    /// <param name="savedName">The name the override was saved under.</param>
+    [Theory]
+    [InlineData("Speed", "speed")]
+    [InlineData("Range", "oldRange")]
+    public void OverrideSavedUnderAnOldFieldName_CanBeReverted(string field, string savedName)
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out _);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+
+        PrefabUtility.RevertSingleOverride(instance, PrefabUtility.GetOverridePath(instance, comp, savedName));
+
+        Assert.Equal(1, FieldValue(instance, field));
+        Assert.False(PrefabUtility.HasAnyOverrides(instance));
+    }
+
+    /// <summary>When the same field has overrides under its old and current names, the current one is kept.</summary>
+    [Fact]
+    public void OverrideSavedUnderAnOldFieldName_GivesWayToOneRecordedUnderTheCurrentName()
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder("Range", "oldRange", out _);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+        string current = PrefabUtility.GetOverridePath(instance, comp, "Range");
+        instance.PrefabOverrides.Add(new PropertyOverride { Path = current, Value = new EchoObject(7) });
+        comp.Range = 7;
+
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        PropertyOverride kept = Assert.Single(instance.PrefabOverrides);
+        Assert.Equal(current, kept.Path);
+        Assert.Equal(7, kept.Value.IntValue);
     }
 
     [Fact]

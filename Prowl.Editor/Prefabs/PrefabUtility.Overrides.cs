@@ -3,9 +3,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
+using Prowl.Ember;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -39,6 +42,7 @@ public static partial class PrefabUtility
         private Member(PropertyInfo property) { _field = null; _property = property; }
 
         public bool IsValid => _field != null || _property != null;
+        public string Name => _field?.Name ?? _property!.Name;
         public Type MemberType => _field?.FieldType ?? _property!.PropertyType;
         public object? GetValue(object target) => _field != null ? _field.GetValue(target) : _property!.GetValue(target);
 
@@ -49,13 +53,56 @@ public static partial class PrefabUtility
             else throw new InvalidOperationException($"Property '{_property.Name}' is read-only and cannot be overridden.");
         }
 
+        /// <summary>
+        /// Finds the member a path segment names. A saved path keeps the name the member had when the
+        /// override was recorded, so a field renamed since is found the way Echo finds its saved value:
+        /// by a name that differs only in case, or by a <see cref="FormerlySerializedAsAttribute"/> name.
+        /// </summary>
+        /// <param name="target">The object that holds the member.</param>
+        /// <param name="name">The member name, as written in an override path.</param>
+        /// <returns>The member, or an invalid one if nothing on <paramref name="target"/> answers to the name.</returns>
         public static Member Find(object target, string name)
         {
-            FieldInfo? field = target.GetType().GetField(name, InstanceMembers);
+            Type type = target.GetType();
+
+            FieldInfo? field = FindDeclaredField(type, name);
             if (field != null) return new Member(field);
 
-            PropertyInfo? property = target.GetType().GetProperty(name, InstanceMembers);
-            return property != null ? new Member(property) : default;
+            PropertyInfo? property = type.GetProperty(name, InstanceMembers);
+            if (property != null) return new Member(property);
+
+            field = FindRenamedField(target, name);
+            return field != null ? new Member(field) : default;
+        }
+
+        /// <summary>Finds a field by its exact name, most derived first, including private fields of base classes.</summary>
+        private static FieldInfo? FindDeclaredField(Type type, string name)
+        {
+            // GetField on the concrete type never returns a private field declared on a base class, and
+            // overrides are recorded for those too.
+            for (Type? t = type; t != null && t != typeof(object); t = t.BaseType)
+            {
+                FieldInfo? field = t.GetField(name, InstanceMembers | BindingFlags.DeclaredOnly);
+                if (field != null) return field;
+            }
+            return null;
+        }
+
+        /// <summary>Finds the serialized field a renamed path segment now refers to, matching names the way Echo does.</summary>
+        private static FieldInfo? FindRenamedField(object target, string name)
+        {
+            FieldInfo[] fields = target.GetSerializableFields();
+
+            foreach (FieldInfo field in fields)
+                if (string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return field;
+
+            foreach (FieldInfo field in fields)
+                foreach (FormerlySerializedAsAttribute former in field.GetCustomAttributes<FormerlySerializedAsAttribute>())
+                    if (string.Equals(former.oldName, name, StringComparison.OrdinalIgnoreCase))
+                        return field;
+
+            return null;
         }
     }
 
@@ -81,6 +128,58 @@ public static partial class PrefabUtility
         if (!TraverseToParent(target, parts, out object? parent)) return default;
         return Member.Find(parent, parts[^1]);
     }
+
+    /// <summary>The member path spelled with the current name of each member it passes through, or null if it does not resolve.</summary>
+    private static string? CanonicalMemberPath(object target, string memberPath)
+    {
+        string[] parts = memberPath.Split('.');
+        object? parent = target;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            Member member = Member.Find(parent, parts[i]);
+            if (!member.IsValid) return null;
+            parts[i] = member.Name;
+
+            if (i == parts.Length - 1) break;
+            parent = member.GetValue(parent);
+            if (parent == null) return null;
+        }
+        return string.Join('.', parts);
+    }
+
+    // The override lists whose paths were brought up to date since the last script reload. A reload can
+    // rename fields, so the table is replaced then and every list is checked again. Weak, so a list
+    // that is gone does not stay alive here.
+    private static readonly ReloadCache<int, ConditionalWeakTable<List<PropertyOverride>, object>> s_canonicalOverrideLists = new(_ => new());
+
+    /// <summary>
+    /// Rewrites override paths that name a member by an old name to the member's current name, once per
+    /// list and per script reload. Change detection and the inspector match paths as text, so a path
+    /// left under the old name would sit beside a second override recorded under the new one.
+    /// </summary>
+    private static void EnsureCanonicalOverridePaths(GameObject root)
+    {
+        List<PropertyOverride> overrides = root.PrefabOverrides;
+        ConditionalWeakTable<List<PropertyOverride>, object> done = s_canonicalOverrideLists[0];
+        if (!done.TryAdd(overrides, s_canonicalMarker)) return;
+
+        foreach (PropertyOverride ov in overrides.ToList())
+        {
+            ParseOverridePath(root, ov.Path, out object? target, out string memberPath);
+            if (target == null || string.IsNullOrEmpty(memberPath)) continue;
+
+            string? canonical = CanonicalMemberPath(target, memberPath);
+            if (canonical == null || canonical == memberPath) continue;
+
+            string path = ov.Path[..^memberPath.Length] + canonical;
+
+            // One already recorded under the current name is the newer value, so that one stays.
+            if (overrides.Exists(o => o.Path == path)) overrides.Remove(ov);
+            else ov.Path = path;
+        }
+    }
+
+    private static readonly object s_canonicalMarker = new();
 
     /// <summary>
     /// Resolve a path against a tree, giving the object holding the member and the remaining member

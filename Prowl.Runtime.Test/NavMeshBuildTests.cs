@@ -64,7 +64,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     public void CreateTileCache_IsDeterministicAcrossRegistrations()
     {
         NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad(96f)],
-            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)));
+            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)), cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.True(data!.CacheLayers.Count > 4, $"only {data.CacheLayers.Count} layers; the fan-out is not exercised");
 
@@ -111,7 +111,7 @@ public class NavMeshBuildTests : RuntimeTestBase
         var mirrored = new NavMeshGeometrySource(quad.Vertices, quad.Indices,
             Float4x4.CreateScale(new Float3(-1, 1, 1)));
 
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [mirrored]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [mirrored], cancellation: TestContext.Current.CancellationToken);
 
         Assert.NotNull(data);
         var world = new NavMeshWorld();
@@ -129,7 +129,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void NavMeshData_FromAnUnreadableFormat_SaysWhichVersionsItReads()
     {
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         data!.FormatVersion = NavMeshData.CurrentFormatVersion + 1;
 
@@ -149,7 +149,7 @@ public class NavMeshBuildTests : RuntimeTestBase
         (quad.Indices[1], quad.Indices[2]) = (quad.Indices[2], quad.Indices[1]);
         (quad.Indices[4], quad.Indices[5]) = (quad.Indices[5], quad.Indices[4]);
 
-        Assert.Null(NavMeshBuilder.Build(TestSettings(), [quad]));
+        Assert.Null(NavMeshBuilder.Build(TestSettings(), [quad], cancellation: TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -163,7 +163,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     {
         // A 10x10 quad in the corner of a declared 100x100 world.
         var bounds = new AABB(new Float3(0, -1, 0), new Float3(100, 1, 100));
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad(10f)], worldBounds: bounds);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad(10f)], worldBounds: bounds, cancellation: TestContext.Current.CancellationToken);
 
         Assert.NotNull(data);
         Assert.Equal(0, data!.BoundsMin.X, 3);
@@ -180,7 +180,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void Build_WithNoGeometry_ReturnsNull()
     {
-        Assert.Null(NavMeshBuilder.Build(TestSettings(), []));
+        Assert.Null(NavMeshBuilder.Build(TestSettings(), [], cancellation: TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -192,7 +192,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void RebuiltTiles_ThatStackANewLayer_AllReachTheNavMesh()
     {
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.True(data!.MaxTiles > data.CacheLayers.Count,
             $"a flat bake must leave room to stack layers, got {data.MaxTiles} slots for {data.CacheLayers.Count} layers.");
@@ -236,7 +236,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     public void Build_AppliesDefaultAreaToPolys()
     {
         const int area = 4;
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: area);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: area, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         DtNavMesh navMesh = data!.CreateTileCache(1).GetNavMesh();
@@ -252,7 +252,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void NavMeshData_EchoRoundTrip_PreservesTilesAndSettings()
     {
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: 3);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: 3, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.True(data!.HasTiles);
 
@@ -325,7 +325,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     public void Build_HonorsPerSourceAreas()
     {
         (NavMeshGeometrySource left, NavMeshGeometrySource right) = TwoAreaFloor();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [left, right]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [left, right], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var world = new NavMeshWorld();
@@ -349,7 +349,7 @@ public class NavMeshBuildTests : RuntimeTestBase
         (NavMeshGeometrySource left, NavMeshGeometrySource right) = TwoAreaFloor();
         NavMeshGeometrySource uniformRight = right;
         uniformRight.Area = NavMeshAreas.Walkable;
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [left, uniformRight]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [left, uniformRight], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         NavMeshSurface surface = RegisterOnSurface(data!);
@@ -423,8 +423,8 @@ public class NavMeshBuildTests : RuntimeTestBase
     public void Build_Threaded_MatchesSingleThreaded()
     {
         // 40x40 spans several tiles, so the work actually partitions across threads.
-        NavMeshData? serial = NavMeshBuilder.Build(TestSettings(), [FlatQuad(40f)], threads: 1);
-        NavMeshData? threaded = NavMeshBuilder.Build(TestSettings(), [FlatQuad(40f)], threads: 4);
+        NavMeshData? serial = NavMeshBuilder.Build(TestSettings(), [FlatQuad(40f)], threads: 1, cancellation: TestContext.Current.CancellationToken);
+        NavMeshData? threaded = NavMeshBuilder.Build(TestSettings(), [FlatQuad(40f)], threads: 4, cancellation: TestContext.Current.CancellationToken);
 
         Assert.NotNull(serial);
         Assert.NotNull(threaded);
@@ -445,7 +445,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void NavMeshData_CalculateTriangulation_WorksWithoutRegistration()
     {
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         NavMeshTriangulation tri = data!.CalculateTriangulation();
@@ -508,7 +508,7 @@ public class NavMeshBuildTests : RuntimeTestBase
         }
 
         NavMeshData? data = NavMeshBuilder.Build(new NavMeshBuildSettings(),
-            [Plane(0f), Plane(11.08f)], links: links);
+            [Plane(0f), Plane(11.08f)], links: links, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.Equal(linkCount, data!.Links.Count);
 
@@ -535,7 +535,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     [InlineData(8)]
     public void Build_LinksArrivingFromEveryNeighbour_Instantiate(int perNeighbour)
     {
-        NavMeshData? data = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(40f)]);
+        NavMeshData? data = NavMeshBuilder.Build(new NavMeshBuildSettings(), [FlatQuad(40f)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         float ts = data!.TileWorldSize;
@@ -589,7 +589,7 @@ public class NavMeshBuildTests : RuntimeTestBase
         }
 
         NavMeshData? data = NavMeshBuilder.Build(new NavMeshBuildSettings(),
-            [Plane(0f), Plane(11.08f)], links: links);
+            [Plane(0f), Plane(11.08f)], links: links, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var warnings = new List<string>();
@@ -632,7 +632,7 @@ public class NavMeshBuildTests : RuntimeTestBase
 
         // A 4x4 platform floating well above the floor, far enough inside one tile that it is
         // not exempted as a border region. Erosion leaves ~6 units² of it — under the 20 above.
-        NavMeshData? data = NavMeshBuilder.Build(settings, [FlatQuad(), Platform(3f, 3f, 4f, 2f)]);
+        NavMeshData? data = NavMeshBuilder.Build(settings, [FlatQuad(), Platform(3f, 3f, 4f, 2f)], cancellation: TestContext.Current.CancellationToken);
 
         Assert.NotNull(data);
         NavMeshTriangulation tri = data!.CalculateTriangulation();

@@ -44,16 +44,17 @@ public class NavMeshAllocationTests
     public void EmptyTile_SkipsPipeline_AllocatingAlmostNothing()
     {
         NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [CornerQuad()],
-            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)));
+            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)), cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         // Rebuild an empty region twice: warm-up, then measure.
         List<NavMeshTileRebuild> warm = NavMeshBuilder.BuildTilesInBounds(
-            data!, [CornerQuad()], new Float3(70, -1, 70), new Float3(80, 1, 80));
+            data!, [CornerQuad()], new Float3(70, -1, 70), new Float3(80, 1, 80), cancellation: TestContext.Current.CancellationToken);
         Assert.All(warm, t => Assert.Empty(t.Layers));
 
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], new Float3(70, -1, 70), new Float3(80, 1, 80));
+        NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], new Float3(70, -1, 70), new Float3(80, 1, 80), cancellation: cancellation);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.True(allocated < 16 * 1024,
@@ -69,16 +70,16 @@ public class NavMeshAllocationTests
     public void PooledRebuilds_ProduceIdenticalTiles()
     {
         NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [CornerQuad()],
-            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)));
+            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)), cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var bounds = (Min: new Float3(2, -1, 2), Max: new Float3(30, 1, 30));
-        List<NavMeshTileRebuild> first = NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], bounds.Min, bounds.Max);
+        List<NavMeshTileRebuild> first = NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], bounds.Min, bounds.Max, cancellation: TestContext.Current.CancellationToken);
         Assert.Contains(first, t => t.Layers.Count > 0);
 
         for (int i = 0; i < 4; i++)
         {
-            List<NavMeshTileRebuild> again = NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], bounds.Min, bounds.Max);
+            List<NavMeshTileRebuild> again = NavMeshBuilder.BuildTilesInBounds(data!, [CornerQuad()], bounds.Min, bounds.Max, cancellation: TestContext.Current.CancellationToken);
             Assert.Equal(first.Count, again.Count);
             for (int t = 0; t < first.Count; t++)
             {
@@ -101,12 +102,12 @@ public class NavMeshAllocationTests
         var worldQuad = new NavMeshGeometrySource(verts, [0, 1, 2, 0, 2, 3], Float4x4.Identity);
 
         NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [worldQuad],
-            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)));
+            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(96, 1, 96)), cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         // The middle tile: every corner of the quad is a tile away in both axes.
         List<NavMeshTileRebuild> tiles = NavMeshBuilder.BuildTilesInBounds(
-            data!, [worldQuad], new Float3(40, -1, 40), new Float3(56, 1, 56));
+            data!, [worldQuad], new Float3(40, -1, 40), new Float3(56, 1, 56), cancellation: TestContext.Current.CancellationToken);
         Assert.Contains(tiles, t => t.Layers.Count > 0);
     }
 }

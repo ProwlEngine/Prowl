@@ -78,9 +78,19 @@ public class ThreadingTests : RuntimeTestBase
         }
     }
 
-    private static T OffThread<T>(Func<T> work) => Task.Run(work).GetAwaiter().GetResult();
+    // xUnit v3 runs tests on thread pool threads, and a pool thread that blocks on a Task.Run task it just queued
+    // can run that task inline on itself, so the work would not be off the main thread at all. LongRunning gives
+    // the work a dedicated thread, which is never inlined.
 
-    private static void OffThread(Action work) => Task.Run(work).GetAwaiter().GetResult();
+    /// <summary>Starts <paramref name="work"/> on a thread other than the test's own, even if the test then blocks on it.</summary>
+    private static Task<T> StartOffThread<T>(Func<T> work)
+        => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <summary>Runs <paramref name="work"/> on a thread other than the test's own and returns its result.</summary>
+    private static T OffThread<T>(Func<T> work) => StartOffThread(work).GetAwaiter().GetResult();
+
+    /// <summary>Runs <paramref name="work"/> on a thread other than the test's own and waits for it.</summary>
+    private static void OffThread(Action work) => OffThread<bool>(() => { work(); return true; });
 
     private (Scene scene, GameObject go) LiveObject()
     {
@@ -177,7 +187,7 @@ public class ThreadingTests : RuntimeTestBase
     {
         using var loop = new LoopScope();
         SceneClock clock = Scene.Main.Clock;
-        Task delay = GameTask.Delay(0.25f);
+        Task delay = GameTask.Delay(0.25f, TestContext.Current.CancellationToken);
 
         clock.Advance(0.1f); loop.Pump();
         clock.Advance(0.1f); loop.Pump();
@@ -197,7 +207,7 @@ public class ThreadingTests : RuntimeTestBase
         using var loop = new LoopScope();
         Scene world = CreateScene(enable: true);
         Task delay;
-        using (world.Enter()) delay = GameTask.Delay(5);
+        using (world.Enter()) delay = GameTask.Delay(5, TestContext.Current.CancellationToken);
 
         world.Dispose();
         loop.Pump();
@@ -226,7 +236,7 @@ public class ThreadingTests : RuntimeTestBase
         int checks = 0;
         bool open = false;
 
-        Task wait = GameTask.WaitUntil(() => { checks++; return open; });
+        Task wait = GameTask.WaitUntil(() => { checks++; return open; }, TestContext.Current.CancellationToken);
 
         loop.Pump();
         loop.Pump();
@@ -315,7 +325,7 @@ public class ThreadingTests : RuntimeTestBase
     {
         using var loop = new LoopScope();
         CancellationToken session = GameTask.SessionToken;
-        Task frame = GameTask.NextFrame();
+        Task frame = GameTask.NextFrame(TestContext.Current.CancellationToken);
         bool posted = false;
 
         GameTask.Post(() => posted = true);
@@ -414,7 +424,7 @@ public class ThreadingTests : RuntimeTestBase
         }
 
         using (MainThreadContext.EnterSession()) _ = Work();
-        Assert.True(computing.Wait(5000));
+        Assert.True(computing.Wait(5000, TestContext.Current.CancellationToken));
         MainThreadContext.Restart();
         release.Set();
 
@@ -465,7 +475,7 @@ public class ThreadingTests : RuntimeTestBase
             });
         }
 
-        Assert.True(started.Wait(5000));
+        Assert.True(started.Wait(5000, TestContext.Current.CancellationToken));
         MainThreadContext.Restart();
         release.Set();
 
@@ -484,7 +494,7 @@ public class ThreadingTests : RuntimeTestBase
         Task<bool>? worker = null;
         bool posted = false;
 
-        GameplayHook.OnUpdate = () => worker ??= Task.Run(() =>
+        GameplayHook.OnUpdate = () => worker ??= StartOffThread(() =>
         {
             release.Wait();
             GameTask.Post(() => posted = true);
@@ -585,12 +595,12 @@ public class ThreadingTests : RuntimeTestBase
         OffThread(() => GameTask.Post(() => posted = true));
         Assert.Throws<InvalidOperationException>(() => OffThread(() => go.Transform.Position = Float3.One));
 
-        Task<bool> hop = Task.Run(async () =>
+        Task<bool> hop = StartOffThread(async () =>
         {
             await GameTask.MainThread();
             return true;
-        });
-        Assert.False(hop.Wait(200));
+        }).Unwrap();
+        Assert.False(hop.Wait(200, TestContext.Current.CancellationToken));
         Assert.True(OffThread(() => GameTask.NextFrame()).IsCanceled);
 
         Assert.False(ran);
@@ -610,7 +620,7 @@ public class ThreadingTests : RuntimeTestBase
         {
             if (++checks == 2) MainThreadContext.Restart();
             return false;
-        });
+        }, TestContext.Current.CancellationToken);
         loop.Pump();
 
         Assert.True(until.IsCanceled);
@@ -658,9 +668,9 @@ public class ThreadingTests : RuntimeTestBase
     {
         using var loop = new LoopScope();
 
-        Task frames = GameTask.Frames(3);
-        Task delay = GameTask.Delay(10);
-        Task until = GameTask.WaitUntil(() => false);
+        Task frames = GameTask.Frames(3, TestContext.Current.CancellationToken);
+        Task delay = GameTask.Delay(10, TestContext.Current.CancellationToken);
+        Task until = GameTask.WaitUntil(() => false, TestContext.Current.CancellationToken);
         loop.Pump();
 
         MainThreadContext.Restart();
@@ -677,7 +687,7 @@ public class ThreadingTests : RuntimeTestBase
         MainThreadContext ended = loop.Context;
         MainThreadContext.Restart();
 
-        Task wait = ended.NextFrame();
+        Task wait = ended.NextFrame(TestContext.Current.CancellationToken);
 
         Assert.True(wait.IsCanceled);
     }
@@ -687,7 +697,7 @@ public class ThreadingTests : RuntimeTestBase
     {
         using var loop = new LoopScope();
 
-        Task frames = GameTask.Frames(2);
+        Task frames = GameTask.Frames(2, TestContext.Current.CancellationToken);
         loop.Pump();
         Assert.False(frames.IsCompleted);
         loop.Pump();
@@ -700,7 +710,7 @@ public class ThreadingTests : RuntimeTestBase
         using var loop = new LoopScope();
         bool thrown = false;
 
-        Task until = GameTask.WaitUntil(() => thrown ? throw new FormatException("bad") : false);
+        Task until = GameTask.WaitUntil(() => thrown ? throw new FormatException("bad") : false, TestContext.Current.CancellationToken);
         thrown = true;
         loop.Pump();
 
@@ -747,11 +757,11 @@ public class ThreadingTests : RuntimeTestBase
             context = loop.Context;
 
             // The work waits on another thread that needs this same context, which deadlocked while it was held.
-            worker = Task.Run(() => context.Send(_ => reentered = Task.Run(() => { context.NextFrame(); }).Wait(5000), null));
+            worker = Task.Run(() => context.Send(_ => reentered = Task.Run(() => { context.NextFrame(); }).Wait(5000), null), TestContext.Current.CancellationToken);
             Assert.True(SpinWait.SpinUntil(() => context.PendingCount > 0, 5000));
         }
 
-        Assert.True(worker.Wait(5000));
+        Assert.True(worker.Wait(5000, TestContext.Current.CancellationToken));
         Assert.True(reentered);
     }
 

@@ -20,6 +20,7 @@
     <Project Path="Anthology/Graphite/Debugger/Prowl.Graphite.Debugger.csproj" />
     <Project Path="Anthology/Graphite/Debugger/Viewer/Prowl.Graphite.Debugger.Viewer.csproj" />
     <Project Path="Anthology/Graphite/Graphite/Prowl.Graphite.csproj" />
+    <Project Path="Anthology/Graphite/Rendering.Tools/Prowl.Graphite.Rendering.Tools.csproj" />
     <Project Path="Anthology/Graphite/Rendering/Prowl.Graphite.Rendering.csproj" />
     <Project Path="Anthology/Graphite/ShaderDef/Compiler/Prowl.Graphite.ShaderDef.Compiler.csproj" />
     <Project Path="Anthology/Graphite/ShaderDef/Core/Prowl.Graphite.ShaderDef.csproj" />
@@ -42,6 +43,7 @@
   <Folder Name="/Samples/" />
   <Folder Name="/Samples/Runtime/">
     <Project Path="Samples/Runtime/ControllerShowcase/ControllerShowcase.csproj" />
+    <Project Path="Samples/Runtime/DisplayShowcase/DisplayShowcase.csproj" />
     <Project Path="Samples/Runtime/HelloProwl/HelloProwl.csproj" />
     <Project Path="Samples/Runtime/InputShowcase/InputShowcase.csproj" />
     <Project Path="Samples/Runtime/ManyLights/ManyLights.csproj" />

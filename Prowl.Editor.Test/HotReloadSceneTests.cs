@@ -89,7 +89,7 @@ public class HotReloadSceneTests : EditorTestHarness
         GameObject second = dormant.Create("Second");
         first.AddComponent(lanternV1);
         second.AddComponent(lanternV1);
-        Assert.Single(running.GetAll<Component>().Where(c => c.GetType() == lanternV1));
+        Assert.Single(running.GetAll<Component>(), c => c.GetType() == lanternV1);
 
         Assembly v2 = CompileGameAssembly("Lantern.cs",
             "using Prowl.Runtime; public class Lantern : Component { public int Lit; public int Added; }");
@@ -99,7 +99,7 @@ public class HotReloadSceneTests : EditorTestHarness
 
         Assert.Same(lanternV2, first.GetComponents().Single().GetType());
         Assert.Same(lanternV2, second.GetComponents().Single().GetType());
-        Assert.Single(running.GetAll<Component>().Where(c => c.GetType() == lanternV2));
+        Assert.Single(running.GetAll<Component>(), c => c.GetType() == lanternV2);
         running.Dispose();
         dormant.Dispose();
     }

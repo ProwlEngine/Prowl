@@ -73,8 +73,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
-            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
+            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
             Assert.True(first.Success, first.Errors);
             Assert.True(second.Success, second.Errors);
@@ -454,7 +454,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         {
             // 7. Build.
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string exe = pipeline.GetExecutablePath(result.OutputPath, build);
@@ -592,7 +592,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 60);
@@ -635,7 +635,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         try
         {
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             // The framework is what a self contained publish put in the root, so if any of it is here
@@ -719,7 +719,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
             Assert.False(File.Exists(Path.Combine(result.OutputPath, "Prowl.Runtime.dll")), "A NativeAOT build shipped managed assemblies.");
 
@@ -903,7 +903,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         BuildSettings build = SettingsFor(BuiltInTargets.MacOSUniversal);
 
         BuildResult result = new DesktopBuildPipeline()
-            .BuildAsync(Project.RootPath, build, build.OutputDirectory).GetAwaiter().GetResult();
+            .BuildAsync(Project.RootPath, build, build.OutputDirectory, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
         Assert.False(result.Success);
         Assert.Contains("osx-x64", result.Errors);

@@ -101,7 +101,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
             LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
         Assert.Single(sources);
 
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.True(data!.HasTiles);
 
@@ -127,7 +127,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
         List<NavMeshGeometrySource> sources = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
             LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var world = new NavMeshWorld();
@@ -427,7 +427,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
         List<NavMeshGeometrySource> whole = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
             LayerMask.Everything, settings.EffectiveVoxelSize, NavMeshAreas.Walkable, whole);
-        NavMeshData? data = NavMeshBuilder.Build(settings, whole);
+        NavMeshData? data = NavMeshBuilder.Build(settings, whole, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var region = new AABB(new Float3(20, -8, 20), new Float3(24, 16, 24));
