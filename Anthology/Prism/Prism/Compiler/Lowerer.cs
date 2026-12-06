@@ -2836,7 +2836,10 @@ public sealed partial class Lowerer
             case Binary b when b.Op is not ("=" or ","):
             {
                     Value l = SpecConstantExpr(b.Left);
-                    Value r = SpecConstantExpr(b.Right);
+                // A scalar int operand meeting a uint one converts to uint first (glslang's implicit conversion
+                // node), ahead of the other operand's code.
+                l = SpecConvertToCommon(l, b, InferType(b.Right));
+                    Value r = SpecConvertToCommon(SpecConstantExpr(b.Right), b, l.Type);
                 // A scalar operand of a vector operation is widened to the vector (glslang's front end
                 // turns a constant one into a constant composite, a specialization one into a spec composite).
                 if (l.Type is VectorType lv && r.Type is ScalarType && !IsComparison(b.Op) && b.Op is not ("<<" or ">>")) r = SpecSmear(r, lv);
@@ -2901,6 +2904,17 @@ public sealed partial class Lowerer
         return scalar.IsConstant
             ? new Value(_m.ConstantComposite(SpvType(vector), parts), vector, true)
             : TrackSpec(_m.SpecConstantComposite(SpvType(vector), parts), vector);
+    }
+
+    Value SpecConvertToCommon(Value operand, Binary b, GlslType other)
+    {
+        if (operand.IsConstant || b.Op is "<<" or ">>" or "&&" or "||" or "^^")
+            return operand;
+        if (operand.Type is not ScalarType from || other is not ScalarType to || from.Kind == to.Kind)
+            return operand;
+        if (!IsIntegral(from.Kind) || !IsIntegral(to.Kind) || IntWidth(from.Kind) != IntWidth(to.Kind))
+            return operand;
+        return CommonType(from, to) is ScalarType common && common.Kind != from.Kind ? SpecConstantConvert(operand, common) : operand;
     }
 
     // Converting a specialization constant has to stay specializable. A signedness-only change cannot
