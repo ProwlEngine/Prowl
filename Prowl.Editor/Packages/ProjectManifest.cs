@@ -164,4 +164,7 @@ public sealed class PackageLockEntry
     public string? Origin { get; set; }
 
     public string? OriginResolved { get; set; }
+
+    /// <summary>The pin the origin was installed with.</summary>
+    public string? OriginPin { get; set; }
 }

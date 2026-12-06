@@ -41,7 +41,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     //  Staging
     // ================================================================
 
-    public async Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel)
+    public async Task<StagedPackage> StageAsync(string? name, string spec, string? pin, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(spec);
         ResolvedPackage resolved = await source.ResolveAsync(spec, pin, cancel);
@@ -56,7 +56,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel);
     }
 
-    private async Task<StagedPackage> StageResolvedAsync(string name, IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
+    private async Task<StagedPackage> StageResolvedAsync(string? name, IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
     {
         (string hash, string archivePath) = await AcquireAsync(source, resolved, expectedHash, cancel);
         string folder = Path.Combine(layout.StagingFolder, Guid.NewGuid().ToString("N"));
@@ -69,10 +69,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             PackageMetadata meta = source.ReadManifest(folder, resolved);
             if (!PackageDescriptor.IsValidName(meta.Name, out string nameError))
                 throw new PackageException($"The package name '{meta.Name}' is not valid: {nameError}");
-            if (!string.Equals(meta.Name, name, StringComparison.OrdinalIgnoreCase))
+            if (name != null && !string.Equals(meta.Name, name, StringComparison.OrdinalIgnoreCase))
                 throw new PackageException($"'{name}' was asked for, but the package at {resolved.Spec} is named '{meta.Name}'.");
 
-            return new StagedPackage(name, resolved, hash, new FileInfo(archivePath).Length, folder, meta);
+            return new StagedPackage(meta.Name, resolved, hash, new FileInfo(archivePath).Length, folder, meta);
         }
         catch
         {
@@ -120,6 +120,9 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     /// Moves staged packages into the project, then writes the lock (and the manifest, when <paramref name="manifest"/> is
     /// given). Everything that can fail does so before the first folder moves. Returns notes for the user.
     /// </summary>
+    public PackageLayout Layout => layout;
+    public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
+
     public IReadOnlyList<string> Commit(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile, ProjectManifest manifest, bool writeManifest, CancellationToken cancel)
     {
         var notes = new List<string>();
@@ -135,7 +138,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             hashes[p.Name] = PackageFiles.ContentHash(stage, cancel);
         }
 
-        CheckGuids(plan);
+        CheckGuids(plan.Select(p => (p.Name, p.Staged.Folder)).ToList());
 
         foreach (PlannedPackage p in plan)
         {
@@ -189,6 +192,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
 
     /// <summary>Deletes the old folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
+    public string? RemoveFolder(string name, PackageLock lockFile) => RemoveOld(name, layout.FolderOf(name), lockFile);
+
     private string? RemoveOld(string name, string folder, PackageLock lockFile)
     {
         bool keep = !lockFile.Packages.TryGetValue(name, out PackageLockEntry? old)
@@ -207,10 +212,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     /// <summary>Stops the install when a GUID in a staged package is already used by the project or by another package.</summary>
-    private void CheckGuids(IReadOnlyList<PlannedPackage> plan)
+    public void CheckGuids(IReadOnlyList<(string Name, string Folder)> staged)
     {
         var used = new Dictionary<Guid, string>();
-        var replaced = plan.Select(p => layout.FolderOf(p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var replaced = staged.Select(p => layout.FolderOf(p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (string root in new[] { layout.AssetsFolder, layout.PackagesFolder })
         {
@@ -223,14 +228,14 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             }
         }
 
-        foreach (PlannedPackage p in plan)
+        foreach ((string name, string folder) in staged)
         {
-            foreach (string meta in Directory.EnumerateFiles(p.Staged.Folder, "*.meta", SearchOption.AllDirectories))
+            foreach (string meta in Directory.EnumerateFiles(folder, "*.meta", SearchOption.AllDirectories))
             {
                 if (TryReadGuid(meta) is not { } guid) continue;
-                string here = Path.Combine(p.Name, Path.GetRelativePath(p.Staged.Folder, meta));
+                string here = Path.Combine(name, Path.GetRelativePath(folder, meta));
                 if (used.TryGetValue(guid, out string? other))
-                    throw new PackageException($"{p.Name} could not be restored: {here} has the same GUID as {other}. This usually means a copy of the package is already in Assets/. Delete the copy and restore again.");
+                    throw new PackageException($"{name} could not be restored: {here} has the same GUID as {other}. This usually means a copy of the package is already in Assets/. Delete the copy and restore again.");
                 used[guid] = here;
             }
         }
