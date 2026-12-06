@@ -28,6 +28,7 @@ public class PackageModelTests
     [InlineData("git@github.com:acme/tool.git#v2", "acme", "tool", "v2", null)]
     [InlineData("acme/tool", "acme", "tool", null, null)]
     [InlineData("acme/tool@1.0.0", "acme", "tool", "1.0.0", null)]
+    [InlineData("acme/tool@feature/x", "acme", "tool", "feature/x", null)]
     [InlineData("github:acme/tool#feature/x", "acme", "tool", "feature/x", null)]
     public void GitHubSpecsInEveryCommonFormParse(string text, string owner, string repo, string? reference, string? subPath)
     {
@@ -177,6 +178,9 @@ public class PackageModelTests
     [InlineData("com.editor", true)]
     public void PackageNamesFollowTheRules(string name, bool valid)
         => Assert.Equal(valid, PackageDescriptor.IsValidName(name));
+
+    [Fact]
+    public void ANameWithATrailingNewlineIsNotValid() => Assert.False(PackageDescriptor.IsValidName("com.acme.tool\n"));
 
     [Fact]
     public void AnythingBecomesAValidName()

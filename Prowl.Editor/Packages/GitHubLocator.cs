@@ -20,17 +20,17 @@ namespace Prowl.Editor.Packages;
 /// <param name="Url">The address git fetches, for a repository not on github.com; null for one on github.com.</param>
 public readonly partial record struct GitHubLocator(string Owner, string Repository, string? Ref = null, string? SubPath = null, string? Url = null)
 {
-    [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z", RegexOptions.CultureInvariant)]
     private static partial Regex OwnerPattern();
 
-    [GeneratedRegex("^[A-Za-z0-9._-]{1,100}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[A-Za-z0-9._-]{1,100}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepositoryPattern();
 
-    [GeneratedRegex("^[0-9a-f]{40}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9a-f]{40}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex CommitPattern();
 
     // git's short form for SSH, user@host:path. Both start with a letter or digit, so neither can pass for an option.
-    [GeneratedRegex(@"^(?<user>[A-Za-z0-9][A-Za-z0-9._~-]*)@(?<host>[A-Za-z0-9][A-Za-z0-9.-]*):(?<path>[^:]+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<user>[A-Za-z0-9][A-Za-z0-9._~-]*)@(?<host>[A-Za-z0-9][A-Za-z0-9.-]*):(?<path>[^:]+)\z", RegexOptions.CultureInvariant)]
     private static partial Regex ScpPattern();
 
     // A path on this computer: C:\..., C:/..., \\server\share, or /... elsewhere.
@@ -178,21 +178,20 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
             return TryParseGit("https://" + s, reference, subPath, out locator, out error);
         else shorthand = true;
 
+        // owner/repo@ref, the shorthand npm uses. The ref may hold slashes (feature/x).
+        if (shorthand && reference == null && s.IndexOf('@') is > 0 and var at)
+        {
+            reference = s[(at + 1)..].Trim();
+            s = s[..at];
+            if (reference.Length == 0) reference = null;
+            else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
+        }
+
         string[] parts = s.Trim('/').Split('/');
         if (parts.Length < 2) { error = "Expected a repository URL, or owner/repo for GitHub (for example prowlengine/prowl-tools)."; return false; }
 
         string owner = parts[0];
         string repo = parts[1];
-
-        // owner/repo@ref, the shorthand npm uses.
-        if (shorthand && reference == null && repo.Contains('@'))
-        {
-            int at = repo.IndexOf('@');
-            reference = repo[(at + 1)..].Trim();
-            repo = repo[..at];
-            if (reference.Length == 0) reference = null;
-            else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
-        }
 
         if (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) repo = repo[..^4];
 

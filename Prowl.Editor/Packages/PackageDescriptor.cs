@@ -44,7 +44,7 @@ public sealed partial class PackageDescriptor
     /// <summary>The name to show: the display name, or the package name when it has none.</summary>
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
 
-    [GeneratedRegex("^[a-z0-9]+(?:[._-][a-z0-9]+)*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[a-z0-9]+(?:[._-][a-z0-9]+)*\\z", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
 
     // Windows refuses these as a file or folder name, with or without an extension, so a package named after one
