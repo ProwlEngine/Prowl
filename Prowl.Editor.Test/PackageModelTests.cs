@@ -200,15 +200,17 @@ public class PackageModelTests
               "displayName": "Acme Tool",
               "version": "1.2.0",
               "author": { "name": "Acme", "email": "hi@example.com" },
-              "dependencies": { "com.acme.core": "https://github.com/acme/core.git#v1" },
-              "nugetDependencies": { "Newtonsoft.Json": "13.0.3" },
+              "dependencies": {
+                "com.acme.core": { "source": "git:https://github.com/acme/core.git", "version": "v1" },
+                "newtonsoft.json": { "source": "nuget:Newtonsoft.Json", "version": "13.0.3" },
+              },
             }
             """);
 
         Assert.Equal("Acme Tool", d.Title);
         Assert.Equal("Acme", d.Author);
-        Assert.Equal("https://github.com/acme/core.git#v1", d.Dependencies["com.acme.core"]);
-        Assert.Equal("13.0.3", d.NuGetDependencies["newtonsoft.json"]); // NuGet ids are case-insensitive
+        Assert.Equal(new PackageDependency("git:https://github.com/acme/core.git", "v1"), d.Dependencies["com.acme.core"]);
+        Assert.Equal(new PackageDependency("nuget:Newtonsoft.Json", "13.0.3"), d.Dependencies["newtonsoft.json"]);
 
         PackageDescriptor again = PackageDescriptor.Parse(d.ToJson());
         Assert.Equal(d.Name, again.Name);

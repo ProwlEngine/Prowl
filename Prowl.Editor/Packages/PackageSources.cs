@@ -1,0 +1,94 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>A package source: git, a folder, a zip, NuGet. The core does extraction, hashing and writing; a source never writes into the project.</summary>
+public interface IPackageSource
+{
+    /// <summary>The prefix of a spec this source reads, such as "git".</summary>
+    string Scheme { get; }
+
+    /// <summary>The spec without the scheme or the version, in one canonical spelling. Pure string work, no network.</summary>
+    string Normalize(string spec);
+
+    /// <summary>The versions (tags, releases) that can be asked for, newest first.</summary>
+    Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel);
+
+    /// <summary>Turns a pin (a tag, branch, revision or exact version; null for the default) into an exact id.</summary>
+    Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel);
+
+    /// <summary>Writes the archive of a resolved package exactly as the remote has it.</summary>
+    Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel);
+
+    /// <summary>Reads the metadata of a package already extracted into a staging folder.</summary>
+    PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package);
+
+    /// <summary>Where an archive entry goes in the package folder, or null to drop it. By default every entry stays.</summary>
+    string? MapEntry(string entryPath) => entryPath;
+
+    /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
+    string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;
+
+    /// <summary>Which version of the extraction rules this source applies. Raising it makes folders extracted by older rules need a restore.</summary>
+    int ConverterVersion => 1;
+}
+
+/// <summary>A package pinned to exact content. <c>Resolved</c> means whatever the source says it does.</summary>
+public sealed record ResolvedPackage(string Scheme, string Spec, string Resolved, string? Version);
+
+/// <summary>What a source reports about a package once extracted.</summary>
+public sealed record PackageMetadata(
+    string Name, string Version, string DisplayName, string Description,
+    string Author, string License, string DocumentationUrl,
+    IReadOnlyList<string> Keywords, IReadOnlyDictionary<string, PackageDependency> Dependencies);
+
+/// <summary>A dependency as written in a manifest: a source such as "git:owner/repo", and the version that pins it.</summary>
+public sealed record PackageDependency(string Source, string? Version);
+
+public static class PackageSources
+{
+    private static readonly Dictionary<string, IPackageSource> s_sources = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object s_lock = new();
+
+    public static void Register(IPackageSource source)
+    {
+        lock (s_lock) s_sources[source.Scheme] = source;
+    }
+
+    /// <summary>The scheme of a spec: the text before the first colon, or null when there is none.</summary>
+    public static string? SchemeOf(string spec)
+    {
+        int colon = spec.IndexOf(':');
+        return colon > 0 && spec[..colon].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '+') ? spec[..colon] : null;
+    }
+
+    /// <summary>The source that reads <paramref name="spec"/>. An unknown scheme throws, naming it and the known ones.</summary>
+    public static IPackageSource For(string spec)
+    {
+        string? scheme = SchemeOf(spec);
+        lock (s_lock)
+        {
+            if (scheme != null && s_sources.TryGetValue(scheme, out IPackageSource? source)) return source;
+            string known = string.Join(", ", s_sources.Keys.Order(StringComparer.OrdinalIgnoreCase));
+            throw new PackageException(scheme == null
+                ? $"'{spec}' does not name a source. Start it with one of: {known} (for example git:owner/repo)."
+                : $"Unknown package source '{scheme}'. Known sources: {known}.");
+        }
+    }
+
+    /// <summary>The part of a spec after its scheme.</summary>
+    public static string AddressOf(string spec) => spec[(spec.IndexOf(':') + 1)..];
+
+    internal static IReadOnlyList<IPackageSource> All()
+    {
+        lock (s_lock) return [.. s_sources.Values];
+    }
+}
