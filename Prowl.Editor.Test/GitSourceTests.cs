@@ -124,6 +124,57 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task EditOutsideTheEditorIsFoundDiscardedAndRestoredOffline()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// one" });
+        Run(_bed.Manager.Add("git:" + repo.Url));
+
+        string file = _bed.FileOf("com.acme.gittool", "Runtime/Tool.cs");
+        File.WriteAllText(file, "// edited");
+        await _bed.Manager.RefreshModifiedAsync();
+        Assert.Equal(FolderState.Modified, _bed.Manager.Find("com.acme.gittool")!.State);
+
+        Run(_bed.Manager.DiscardChanges("com.acme.gittool"));
+        Assert.Equal("// one", File.ReadAllText(file));
+
+        // The repository is gone, so only the cache can restore it.
+        PackageFiles.DeleteDirectory(repo.Folder);
+        PackageFiles.DeleteDirectory(_bed.Layout.FolderOf("com.acme.gittool"));
+        _bed.Manager.Reload();
+        Run(_bed.Manager.RestoreMissing());
+        Assert.Equal("// one", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void UncachedPackageStaysMissingWhileOthersRestoreFromTheCache()
+    {
+        PackageSources.Providers.Enabled.Add("fake");
+        var fake = new FakePackageSource();
+        PackageSources.Register(fake);
+        foreach (string n in new[] { "com.a.one", "com.a.two" })
+            fake.Publish(n, "1.0.0", new() { ["package.json"] = $"{{\"name\":\"{n}\",\"version\":\"1.0.0\"}}" });
+        Run(_bed.Manager.Add("fake:com.a.one", "1.0.0"));
+        Run(_bed.Manager.Add("fake:com.a.two", "1.0.0"));
+        Directory.Delete(_bed.Layout.FolderOf("com.a.one"), true);
+        Directory.Delete(_bed.Layout.FolderOf("com.a.two"), true);
+        // Only the first is evicted from the cache; the network is off.
+        PackageLockEntry two = PackageLock.Load(_bed.Layout.LockPath).Packages["com.a.two"];
+        foreach (string f in Directory.GetFiles(Path.Combine(_bed.Root, "cache", "archives")))
+            if (Path.GetFileNameWithoutExtension(f) == two.ArchiveHash!.Replace("sha256:", "")) File.Delete(f);
+        fake.Offline = true;
+        _bed.Manager.Reload();
+
+        PackageOperation op = _bed.Manager.RestoreMissing();
+        op.Completion.Wait(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(FolderState.Ok, _bed.Manager.Find("com.a.one")!.State);
+        Assert.Equal(FolderState.Missing, _bed.Manager.Find("com.a.two")!.State);
+    }
+
+    [Fact]
     public void SubfolderIsInstalledFromThatFolderOnly()
     {
         if (!s_hasGit) return;
