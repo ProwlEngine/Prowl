@@ -77,8 +77,11 @@ public sealed class DialogModal : IModal
 {
     public string Title = "";
     public Action<Paper>? DrawContent;
-    public List<(string Label, Action OnClick, OrigamiVariant Variant)> Buttons = [];
+    public List<(string Label, Action OnClick, OrigamiVariant Variant, Func<bool>? Enabled)> Buttons = [];
     public float Width = 344f;
+
+    /// <summary>The first button stands apart, at the left: another way out rather than an answer to the question.</summary>
+    public bool LeadingFirstButton;
     public float Height;
     public bool CloseOnBackdrop { get; set; }
     public bool CloseOnEscape { get; set; } = true;
@@ -88,9 +91,10 @@ public sealed class DialogModal : IModal
     /// <summary>Optional leading vector icon in the title bar (host paints into the slot rect).</summary>
     public IOrigamiIcon? Icon;
 
-    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default)
+    /// <summary>Adds a footer button. <paramref name="enabled"/>, when given, is asked every frame; a false answer greys the button out.</summary>
+    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default, Func<bool>? enabled = null)
     {
-        Buttons.Add((label, onClick, variant));
+        Buttons.Add((label, onClick, variant, enabled));
         return this;
     }
 
@@ -221,19 +225,24 @@ public sealed class DialogModal : IModal
                 .Padding(11, 11, 10, 10).Gap(8).JustifyContent(LayoutJustification.End)
                 .Enter())
             {
+                // The last plain button stands in for the primary one only when no button asks for a style itself.
+                bool styled = Buttons.Exists(x => x.Variant != OrigamiVariant.Default);
                 for (int b = 0; b < Buttons.Count; b++)
                 {
-                    (string? label, Action? onClick, OrigamiVariant variant) = Buttons[b];
+                    (string? label, Action? onClick, OrigamiVariant variant, Func<bool>? enabled) = Buttons[b];
                     ButtonBuilder btn = Origami.Button(paper, $"{idp}_btn_{b}", label, onClick);
                     if (embedded) btn.Small();
+                    if (enabled != null && !enabled()) btn.Disabled();
                     bool primaryDefault = variant == OrigamiVariant.Primary
-                        || (variant == OrigamiVariant.Default && b == Buttons.Count - 1);
+                        || (!styled && variant == OrigamiVariant.Default && b == Buttons.Count - 1);
                     if (primaryDefault) btn.Primary();
                     else if (variant == OrigamiVariant.Danger) btn.Danger().Soft();
                     else if (variant == OrigamiVariant.Success) btn.Success();
                     else if (variant == OrigamiVariant.Warning) btn.Warning();
                     else if (variant == OrigamiVariant.Info) btn.Info();
                     btn.Show();
+                    if (b == 0 && LeadingFirstButton && Buttons.Count > 1)
+                        paper.Box($"{idp}_lead").Width(UnitValue.Stretch()).Height(1).IsNotInteractable();
                 }
             }
         }
@@ -289,6 +298,9 @@ public static class Modal
 
     /// <summary>Whether <paramref name="modal"/> is still on the stack.</summary>
     public static bool Contains(IModal modal) => _stack.Contains(modal);
+
+    /// <summary>Whether <paramref name="modal"/> is the one on top, the only one keys should reach.</summary>
+    public static bool IsTop(IModal modal) => _stack.Count > 0 && ReferenceEquals(_stack[^1], modal);
 
     /// <summary>Push any modal onto the stack.</summary>
     public static void Push(IModal modal)
