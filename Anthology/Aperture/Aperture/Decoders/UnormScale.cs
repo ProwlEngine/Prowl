@@ -10,13 +10,13 @@ namespace Prowl.Aperture.Decoders;
 /// </summary>
 internal static class UnormScale
 {
-    private static readonly byte[][] Tables = Build();
+    private static readonly byte[][] s_tables = Build();
 
     /// <summary>Stands in for a channel the file does not have, which reads as nothing.</summary>
     public static byte[] Absent { get; } = [0];
 
     /// <summary>The table for a field of the given width, from one bit through eight.</summary>
-    public static byte[] Table(int bits) => Tables[Math.Clamp(bits, 1, 8)];
+    public static byte[] Table(int bits) => s_tables[Math.Clamp(bits, 1, 8)];
 
     private static byte[][] Build()
     {

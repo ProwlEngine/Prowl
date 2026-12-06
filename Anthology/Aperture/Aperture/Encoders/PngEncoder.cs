@@ -15,7 +15,7 @@ namespace Prowl.Aperture.Encoders;
 /// </summary>
 internal sealed class PngEncoder : IImageEncoder
 {
-    private static readonly byte[] Signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static readonly byte[] s_signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <inheritdoc />
     public ImageFormat Format => ImageFormat.Png;
@@ -57,7 +57,7 @@ internal sealed class PngEncoder : IImageEncoder
         int bytesPerPixel = frame.PixelFormat.BytesPerPixel();
         int rowBytes = width * bytesPerPixel;
 
-        destination.Write(Signature);
+        destination.Write(s_signature);
 
         Span<byte> header = stackalloc byte[13];
         BinaryPrimitives.WriteUInt32BigEndian(header, (uint)width);
