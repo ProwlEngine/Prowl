@@ -217,8 +217,7 @@ public static class PackageFiles
         if (name.StartsWith("._", StringComparison.Ordinal)) return true;
         if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && Path.HasExtension(name[..^4])) return true;
         return relative.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
-            || relative.Equals(InstalledRecords.MarkerName, StringComparison.OrdinalIgnoreCase)
-            || relative.Equals(PackageTransaction.PlacingTokenName, StringComparison.OrdinalIgnoreCase)
+            || relative.Equals(FolderLock.FileName, StringComparison.OrdinalIgnoreCase)
             || relative.Equals(".gitignore", StringComparison.OrdinalIgnoreCase)
             || name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
@@ -306,51 +305,26 @@ public static class PackageFiles
     }
 
     // ================================================================
-    //  Write protection
+    //  Deleting
     // ================================================================
 
-    /// <summary>
-    /// Marks the package's content files read only, or clears that. Locking is a guard against accidental edits from
-    /// outside the editor (an IDE, a script); .meta files stay writable because importing rewrites them. Locking leaves
-    /// hidden folders be, so a clone's .git stays writable for git; clearing walks them too, since it runs before a
-    /// folder is deleted and git writes its objects read only. A git clone's files are never marked: git rewrites them
-    /// on a pull or a checkout, which on Windows fails on a read only file, so locking one clears any marks instead and
-    /// leaves the lock to the editor (see <see cref="IsGitClone"/>).
-    /// </summary>
-    public static void SetReadOnly(string folder, bool readOnly)
+    /// <summary>Deletes a folder, read only files included (git writes its objects read only).</summary>
+    public static void DeleteDirectory(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        bool mark = readOnly && !IsGitClone(folder);
-        var files = new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
-        {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !readOnly || !entry.FileName.StartsWith('.'),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
-        };
-        foreach (string file in files)
-        {
-            bool isMeta = file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
-            SetFileReadOnly(file, mark && !isMeta);
-        }
+        foreach (string file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+            ClearReadOnly(file);
+        Directory.Delete(folder, recursive: true);
     }
 
-    private static void SetFileReadOnly(string file, bool readOnly)
+    private static void ClearReadOnly(string file)
     {
         try
         {
             FileAttributes attributes = File.GetAttributes(file);
-            FileAttributes wanted = readOnly ? attributes | FileAttributes.ReadOnly : attributes & ~FileAttributes.ReadOnly;
-            if (wanted != attributes) File.SetAttributes(file, wanted);
+            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
         }
         catch (FileNotFoundException) { }
-    }
-
-    /// <summary>Deletes a folder, read only files included.</summary>
-    public static void DeleteDirectory(string folder)
-    {
-        if (!Directory.Exists(folder)) return;
-        SetReadOnly(folder, false);
-        Directory.Delete(folder, recursive: true);
     }
 
     /// <summary>Moves a folder, in one step on the same drive (so a file in use fails it cleanly), else by copying and deleting.</summary>
@@ -384,29 +358,19 @@ public static class PackageFiles
                 return;
             }
             // Windows refuses to move a folder while anything inside it is open. A virus scanner or the search indexer
-            // lets go in a moment, so it's tried again shortly; past that, the failure says what has it open.
-            catch (Exception ex) when (OperatingSystem.IsWindows() && IsHeld(ex) && Directory.Exists(from) && !Directory.Exists(to))
+            // lets go in a moment, so it's tried again shortly.
+            catch (Exception ex) when (OperatingSystem.IsWindows() && IsHeld(ex) && attempt < MoveAttempts && Directory.Exists(from) && !Directory.Exists(to))
             {
-                if (attempt < MoveAttempts)
-                {
-                    Thread.Sleep(150 * attempt);
-                    continue;
-                }
-                ex.Data[HeldKey] = FolderHolders.Explain(from);
-                throw;
+                Thread.Sleep(150 * attempt);
             }
         }
     }
 
     private const int MoveAttempts = 3;
-    private const string HeldKey = "Prowl.Packages.FolderHeld";
 
     // Access denied, a sharing or a lock violation: what a rename meets when something has a file or folder inside open.
     private static bool IsHeld(Exception ex)
         => ex is UnauthorizedAccessException || ex is IOException && (ex.HResult & 0xFFFF) is 5 or 32 or 33;
-
-    /// <summary>Why a folder move failed, with what has the folder open, when <see cref="MoveDirectory"/> could tell.</summary>
-    public static string? HeldReason(Exception ex) => ex.Data[HeldKey] as string;
 
     // Across volumes a move is a copy: made beside the destination and renamed into place, so a copy that fails part
     // way never stands as the folder (a roll back would take it for whole), and the source goes only once the copy is.
@@ -459,7 +423,7 @@ public static class PackageFiles
             }
             if (!includeMeta && path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
             File.Copy(path, target, overwrite: true);
-            SetFileReadOnly(target, false);
+            ClearReadOnly(target);
         }
     }
 
@@ -506,7 +470,7 @@ public static class PackageFiles
                 if (File.Exists(old))
                 {
                     File.Copy(old, metaPath);
-                    SetFileReadOnly(metaPath, false);
+                    ClearReadOnly(metaPath);
                     return true;
                 }
             }

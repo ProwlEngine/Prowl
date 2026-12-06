@@ -126,10 +126,15 @@ public sealed class NuGetClient
             : [];
     }
 
-    // An id goes into a URL, and Directory.Build.props is a file anyone can edit, so only a valid one is sent.
+    /// <summary>Whether <paramref name="id"/> is a NuGet package id: letters, digits, '.', '-' and '_', at most 100 characters.</summary>
+    public static bool IsValidId(string? id)
+        => !string.IsNullOrEmpty(id) && id.Length <= 100 && char.IsLetterOrDigit(id[0])
+        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
+
+    // An id goes into a URL, so only a valid one is sent.
     private static void CheckId(string id)
     {
-        if (!NuGetPropsFile.IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
+        if (!IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
     }
 
     /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>.</summary>
