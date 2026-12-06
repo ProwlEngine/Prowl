@@ -5088,8 +5088,8 @@ public sealed partial class Lowerer
         if (call.Args.Count > 0 && call.Name.StartsWith("image", StringComparison.Ordinal)
             && RootVariableOf(call.Args[0]) is uint imgVar)
         {
-            if (call.Name == "imageLoad") RejectWriteOnlyRead(imgVar, -1);
-            else RejectReadOnlyWrite(imgVar);
+            if (ImageReads(call.Name)) RejectWriteOnlyRead(imgVar, -1);
+            if (ImageWrites(call.Name)) RejectReadOnlyWrite(imgVar);
         }
         // SetMeshOutputsEXT/EmitMeshTasksEXT take 32-bit UNSIGNED counts; lowering an int literal as int
         // produces operands spirv-val rejects, so coerce each argument to uint up front.
@@ -9844,6 +9844,14 @@ public sealed partial class Lowerer
 
     int MemberIndexOfChain(Chain c) =>
         c.Indices.Length > 0 && _memberIndexOf.TryGetValue(c.Indices[0], out int mi) ? mi : -1;
+
+    // Image builtins whose formal parameter lacks writeonly (they read) or readonly (they write); the queries accept either.
+    static bool ImageReads(string name) =>
+        name.StartsWith("imageLoad", StringComparison.Ordinal) || name.StartsWith("sparseImageLoad", StringComparison.Ordinal)
+        || name.StartsWith("imageAtomic", StringComparison.Ordinal);
+
+    static bool ImageWrites(string name) =>
+        name.StartsWith("imageStore", StringComparison.Ordinal) || name.StartsWith("imageAtomic", StringComparison.Ordinal);
 
     // A `writeonly` resource cannot be read from.
     void RejectWriteOnlyRead(uint rootVar, int memberIdx)
