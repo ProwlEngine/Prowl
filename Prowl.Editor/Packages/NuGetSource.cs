@@ -18,7 +18,7 @@ namespace Prowl.Editor.Packages;
 /// A NuGet package, downloaded as a .nupkg and written out as a Prowl package: managed assemblies under Plugins/,
 /// analyzers under Analyzers/, content files under Content/, and a package.json made from the nuspec. No restore.
 /// </summary>
-public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource
+public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
     private NuGetClient? _client = client;
     private NuGetClient Client => _client ??= new NuGetClient(new HttpClient());
@@ -65,6 +65,21 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource
         }
         version = NuGetClient.NormalizeVersion(version);
         return new ResolvedPackage(Scheme, normalized, version, version);
+    }
+
+    public async Task<IReadOnlyList<ReleaseInfo>> ListReleasesAsync(string spec, CancellationToken cancel)
+    {
+        string id = IdOf(Normalize(spec));
+        IReadOnlyList<NuGetClient.NuGetRelease> releases = await Client.GetReleasesAsync(id, cancel);
+        return [.. releases
+            .OrderByDescending(r => PackageVersion.ParseOrNull(r.Version))
+            .Select(r => new ReleaseInfo(r.Version, r.Version, r.Notes, r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed))];
+    }
+
+    public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
+    {
+        IReadOnlyList<NuGetSearchResult> found = await Client.SearchAsync(query, includePreRelease, take, cancel, skip);
+        return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, null))];
     }
 
     public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)

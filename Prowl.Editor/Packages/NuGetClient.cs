@@ -56,10 +56,10 @@ public sealed class NuGetClient
     public static string GalleryUrl(string id, string? version = null)
         => $"https://www.nuget.org/packages/{Uri.EscapeDataString(id)}" + (string.IsNullOrEmpty(version) ? "" : "/" + Uri.EscapeDataString(version));
 
-    public async Task<IReadOnlyList<NuGetSearchResult>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel)
+    public async Task<IReadOnlyList<NuGetSearchResult>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel, int skip = 0)
     {
         (string search, _) = await EndpointsAsync(cancel).ConfigureAwait(false);
-        string url = $"{search}?q={Uri.EscapeDataString(query.Trim())}&take={Math.Clamp(take, 1, 100)}&prerelease={(includePreRelease ? "true" : "false")}&semVerLevel=2.0.0";
+        string url = $"{search}?q={Uri.EscapeDataString(query.Trim())}&skip={Math.Max(skip, 0)}&take={Math.Clamp(take, 1, 100)}&prerelease={(includePreRelease ? "true" : "false")}&semVerLevel=2.0.0";
 
         using JsonDocument doc = await GetJsonAsync(url, cancel).ConfigureAwait(false);
         var results = new List<NuGetSearchResult>();
@@ -197,6 +197,70 @@ public sealed class NuGetClient
         int comma = trimmed.IndexOf(',');
         if (comma >= 0) trimmed = trimmed[..comma];
         return trimmed.TrimEnd(']', ')').Trim();
+    }
+
+    /// <summary>One version in the feed's registration data.</summary>
+    public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, string Notes);
+
+    /// <summary>Every version with its publish date, whether it is listed and its release notes, oldest first. Empty when the feed has no such package.</summary>
+    public async Task<IReadOnlyList<NuGetRelease>> GetReleasesAsync(string id, CancellationToken cancel)
+    {
+        CheckId(id);
+        string? registrations = await RegistrationBaseAsync(cancel).ConfigureAwait(false);
+        if (registrations == null) return [];
+
+        var releases = new List<NuGetRelease>();
+        JsonDocument index;
+        try { index = await GetJsonAsync($"{registrations}{id.ToLowerInvariant()}/index.json", cancel).ConfigureAwait(false); }
+        catch (PackageException ex) when (ex.Message.Contains("404", StringComparison.Ordinal)) { return []; }
+
+        using (index)
+        {
+            if (!index.RootElement.TryGetProperty("items", out JsonElement pages)) return releases;
+            int fetched = 0;
+            foreach (JsonElement page in pages.EnumerateArray())
+            {
+                if (page.TryGetProperty("items", out JsonElement inline)) AddLeaves(inline, releases);
+                else if (Str(page, "@id") is { Length: > 0 } pageUrl && fetched++ < 20)
+                {
+                    using JsonDocument fetchedPage = await GetJsonAsync(pageUrl, cancel).ConfigureAwait(false);
+                    if (fetchedPage.RootElement.TryGetProperty("items", out JsonElement leaves)) AddLeaves(leaves, releases);
+                }
+            }
+        }
+        return releases;
+
+        static void AddLeaves(JsonElement leaves, List<NuGetRelease> into)
+        {
+            foreach (JsonElement leaf in leaves.EnumerateArray())
+            {
+                if (!leaf.TryGetProperty("catalogEntry", out JsonElement entry)) continue;
+                string version = Str(entry, "version");
+                if (version.Length == 0) continue;
+                bool listed = !entry.TryGetProperty("listed", out JsonElement l) || l.ValueKind != JsonValueKind.False;
+                DateTimeOffset? published = DateTimeOffset.TryParse(Str(entry, "published"), out DateTimeOffset when) ? when : null;
+                into.Add(new NuGetRelease(version, listed, published, Str(entry, "releaseNotes")));
+            }
+        }
+    }
+
+    private string? _registrations;
+    private bool _registrationsRead;
+
+    private async Task<string?> RegistrationBaseAsync(CancellationToken cancel)
+    {
+        if (_registrationsRead) return _registrations;
+        using JsonDocument doc = await GetJsonAsync(_serviceIndex, cancel).ConfigureAwait(false);
+        foreach (JsonElement resource in doc.RootElement.GetProperty("resources").EnumerateArray())
+        {
+            if (Str(resource, "@type").StartsWith("RegistrationsBaseUrl", StringComparison.Ordinal) && Str(resource, "@id") is { Length: > 0 } url)
+            {
+                _registrations = url.EndsWith('/') ? url : url + "/";
+                break;
+            }
+        }
+        _registrationsRead = true;
+        return _registrations;
     }
 
     private async Task<(string Search, string PackageBase)> EndpointsAsync(CancellationToken cancel)

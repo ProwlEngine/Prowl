@@ -17,6 +17,9 @@ namespace Prowl.Editor.Packages;
 /// <summary>A tag of a GitHub repository and the commit it points at.</summary>
 public readonly record struct GitHubTag(string Name, string Commit);
 
+/// <summary>A published GitHub release: the tag it is on, its title and notes.</summary>
+public sealed record GitHubRelease(string Tag, string Name, string Body, DateTimeOffset? Published, bool PreRelease);
+
 /// <summary>
 /// The little of GitHub the package manager needs: turning a ref into a commit, listing tags, and downloading a
 /// commit as a zip. Used for github.com when git isn't installed, or can't reach it (see <see cref="GitClient"/>).
@@ -101,6 +104,58 @@ public sealed class GitHubClient
             if (count < 100) break;
         }
         return tags;
+    }
+
+    /// <summary>The repository's releases, newest first, drafts left out, up to 500.</summary>
+    public async Task<IReadOnlyList<GitHubRelease>> ListReleasesAsync(string owner, string repo, CancellationToken cancel)
+    {
+        var releases = new List<GitHubRelease>();
+        for (int page = 1; page <= 5; page++)
+        {
+            using JsonDocument doc = await GetApiJsonAsync($"/repos/{owner}/{repo}/releases?per_page=100&page={page}", $"{owner}/{repo}", cancel).ConfigureAwait(false);
+            int count = 0;
+            foreach (JsonElement item in doc.RootElement.EnumerateArray())
+            {
+                count++;
+                if (item.TryGetProperty("draft", out JsonElement draft) && draft.ValueKind == JsonValueKind.True) continue;
+                string? tag = item.TryGetProperty("tag_name", out JsonElement t) ? t.GetString() : null;
+                if (string.IsNullOrEmpty(tag)) continue;
+                string Text(string name) => item.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                DateTimeOffset? published = DateTimeOffset.TryParse(Text("published_at"), out DateTimeOffset when) ? when : null;
+                releases.Add(new GitHubRelease(tag, Text("name"), Text("body"), published,
+                    item.TryGetProperty("prerelease", out JsonElement pre) && pre.ValueKind == JsonValueKind.True));
+            }
+            if (count < 100) break;
+        }
+        return releases;
+    }
+
+    /// <summary>The folders of the repository at <paramref name="reference"/> (null for the default branch) that hold a package.json, "" for the root.</summary>
+    public async Task<IReadOnlyList<string>> ListPackageFoldersAsync(string owner, string repo, string? reference, CancellationToken cancel)
+    {
+        string target = string.IsNullOrEmpty(reference) ? "HEAD" : EscapeRef(reference);
+        using JsonDocument doc = await GetApiJsonAsync($"/repos/{owner}/{repo}/git/trees/{target}?recursive=1", $"{owner}/{repo}", cancel).ConfigureAwait(false);
+        var folders = new List<string>();
+        if (!doc.RootElement.TryGetProperty("tree", out JsonElement tree)) return folders;
+        foreach (JsonElement node in tree.EnumerateArray())
+        {
+            string path = node.TryGetProperty("path", out JsonElement p) ? p.GetString() ?? "" : "";
+            if (path != "package.json" && !path.EndsWith("/package.json", StringComparison.Ordinal)) continue;
+            string folder = path.Length == "package.json".Length ? "" : path[..^("/package.json".Length)];
+            if (folder.Split('/').Any(seg => seg.StartsWith('.') || seg == "node_modules")) continue;
+            folders.Add(folder);
+        }
+        return [.. folders.Order(StringComparer.Ordinal)];
+    }
+
+    private async Task<JsonDocument> GetApiJsonAsync(string path, string repo, CancellationToken cancel)
+    {
+        using HttpRequestMessage request = Api(HttpMethod.Get, path);
+        using CancellationTokenSource timeout = Timeout(s_apiTimeout, cancel);
+        using HttpResponseMessage response = await SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token, cancel).ConfigureAwait(false);
+        await ThrowIfFailedAsync(response, repo, null, cancel).ConfigureAwait(false);
+        await using Stream body = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(body, cancellationToken: cancel).ConfigureAwait(false);
     }
 
     /// <summary>

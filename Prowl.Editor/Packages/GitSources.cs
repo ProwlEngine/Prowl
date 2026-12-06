@@ -113,7 +113,7 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
 }
 
 /// <summary>A repository on github.com, through GitHub's API and downloads, falling back to git for private repositories and rate limits.</summary>
-public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource
+public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource, IReleaseBrowser, IRepositoryIndex
 {
     private GitHubClient? _github = github;
     private readonly GitClient _git = git ?? new GitClient();
@@ -162,6 +162,49 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         try { commit = await Api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel); }
         catch (Exception ex) when (ShouldFallBack(ex)) { commit = await _git.ResolveCommitAsync(HttpsUrl(l), reference, cancel); }
         return new ResolvedPackage(Scheme, Normalize(spec), commit, reference);
+    }
+
+    // Kept for the session: they count against GitHub's rate limit.
+    private readonly Dictionary<string, IReadOnlyList<ReleaseInfo>> _releases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<string>> _folders = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Releases newest first, then the tags that have no release (marked <c>IsTag</c>).</summary>
+    public async Task<IReadOnlyList<ReleaseInfo>> ListReleasesAsync(string spec, CancellationToken cancel)
+    {
+        GitHubLocator l = Parse(spec);
+        string key = $"{l.Owner}/{l.Repository}";
+        lock (_releases)
+            if (_releases.TryGetValue(key, out IReadOnlyList<ReleaseInfo>? known)) return known;
+
+        IReadOnlyList<GitHubRelease> releases;
+        try { releases = await Api.ListReleasesAsync(l.Owner, l.Repository, cancel); }
+        catch (GitHubAccessException) { releases = []; }
+
+        IReadOnlyList<string> tags = await ListVersionsAsync(spec, cancel);
+        var result = new List<ReleaseInfo>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (GitHubRelease r in releases)
+        {
+            if (seen.Add(r.Tag)) result.Add(new ReleaseInfo(r.Tag, string.IsNullOrWhiteSpace(r.Name) ? r.Tag : r.Name, r.Body, r.Published, r.PreRelease, IsTag: false));
+        }
+        foreach (string tag in tags)
+            if (seen.Add(tag)) result.Add(new ReleaseInfo(tag, tag, "", null, PackageVersion.ParseOrNull(tag)?.IsPreRelease ?? false, IsTag: true));
+
+        lock (_releases) _releases[key] = result;
+        return result;
+    }
+
+    /// <summary>The folders of the repository that hold a package.json, for picking one in a monorepo.</summary>
+    public async Task<IReadOnlyList<string>> FindPackageFoldersAsync(string spec, string? pin, CancellationToken cancel)
+    {
+        GitHubLocator l = Parse(spec);
+        string key = $"{l.Owner}/{l.Repository}@{pin}";
+        lock (_folders)
+            if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;
+
+        IReadOnlyList<string> folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, PinOrDefault(pin) ?? l.Ref, cancel);
+        lock (_folders) _folders[key] = folders;
+        return folders;
     }
 
     public override async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
