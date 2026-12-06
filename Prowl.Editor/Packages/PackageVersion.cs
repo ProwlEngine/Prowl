@@ -56,6 +56,8 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
 
         string[] parts = s.Split('.');
         if (parts.Length is < 1 or > 4) return false;
+        // 2024-01-15 is a date, not 2024 with a prerelease of 01-15.
+        if (pre.Length > 0 && parts.Length < 2) return false;
 
         var numbers = new int[4];
         for (int i = 0; i < parts.Length; i++)

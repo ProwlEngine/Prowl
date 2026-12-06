@@ -31,7 +31,7 @@ public sealed class GitHubClient
     /// <summary>The largest archive downloaded; a bigger repository is refused rather than left to fill the disk.</summary>
     public const long MaxArchiveBytes = 1L * 1024 * 1024 * 1024;
 
-    private const int MaxTagPages = 3;
+    private const int MaxTagPages = 50;
     private static readonly TimeSpan s_apiTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
 
@@ -76,7 +76,7 @@ public sealed class GitHubClient
         return sha.ToLowerInvariant();
     }
 
-    /// <summary>The repository's tags in the order GitHub lists them, up to the first 300.</summary>
+    /// <summary>The repository's tags in the order GitHub lists them (not newest first), up to 5000.</summary>
     public async Task<IReadOnlyList<GitHubTag>> ListTagsAsync(string owner, string repo, CancellationToken cancel)
     {
         var tags = new List<GitHubTag>();

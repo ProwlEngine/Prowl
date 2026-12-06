@@ -469,4 +469,30 @@ public class PackageModelTests
         stream.Position = 0;
         return new ZipArchive(stream, ZipArchiveMode.Read);
     }
+
+    [Fact]
+    public void DateTagsAreNotVersions() => Assert.Null(PackageVersion.Latest(["2024-01-15", "2023-12-01"], includePreRelease: true));
+
+    [Fact]
+    public async Task TagListingReadsPastThreeHundredTags()
+    {
+        using var http = new HttpClient(new TagPages(350));
+        var client = new GitHubClient(http, apiBase: "https://api.test");
+
+        IReadOnlyList<GitHubTag> tags = await client.ListTagsAsync("acme", "tool", CancellationToken.None);
+
+        Assert.Equal(350, tags.Count);
+        Assert.Equal("v0.0.349", PackageVersion.Latest(tags.Select(t => t.Name)));
+    }
+
+    private sealed class TagPages(int total) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"]!);
+            var items = Enumerable.Range((page - 1) * 100, 100).Where(n => n < total)
+                .Select(n => $"{{\"name\":\"v0.0.{n}\",\"commit\":{{\"sha\":\"{n:x40}\"}}}}");
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[" + string.Join(",", items) + "]") });
+        }
+    }
 }
