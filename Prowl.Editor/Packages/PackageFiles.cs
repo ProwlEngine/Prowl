@@ -53,6 +53,7 @@ public static class PackageFiles
 
         int files = 0;
         long total = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
 
         foreach ((ZipArchiveEntry entry, string path) in entries)
@@ -78,6 +79,10 @@ public static class PackageFiles
                 Directory.CreateDirectory(target);
                 continue;
             }
+
+            // Names differing only in case or Unicode form are one file on Windows and macOS.
+            if (!seen.Add(relative.Normalize(NormalizationForm.FormC).ToUpperInvariant()))
+                throw new InvalidDataException($"The package has two files whose names differ only in case or accents ('{relative}'), which some systems can't store, so it was refused.");
 
             if (++files > limits.MaxFiles)
                 throw new InvalidDataException($"The package has more than {limits.MaxFiles:N0} files.");

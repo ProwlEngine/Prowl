@@ -471,6 +471,44 @@ public class PackageModelTests
     }
 
     [Fact]
+    public void ArchiveEntriesDifferingOnlyInCaseOrUnicodeFormAreRefused()
+    {
+        string dir = Path.Combine(TempDir(), "package");
+        try
+        {
+            using ZipArchive cases = Zip(("repo/A.cs", "x"), ("repo/a.cs", "y"));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(cases, dir, null));
+            using ZipArchive forms = Zip(("repo/\u00e9.txt", "x"), ("repo/e\u0301.txt", "y"));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(forms, Path.Combine(dir, "2"), null));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
+    }
+
+    [Fact]
+    public void ZippingACheckoutDoesNotFollowSymlinks()
+    {
+        string root = TempDir();
+        try
+        {
+            string repo = Path.Combine(root, "repo");
+            Directory.CreateDirectory(repo);
+            File.WriteAllText(Path.Combine(repo, "ok.txt"), "x");
+            File.WriteAllText(Path.Combine(root, "secret.txt"), "secret");
+            try { File.CreateSymbolicLink(Path.Combine(repo, "link.txt"), Path.Combine(root, "secret.txt")); }
+            catch (IOException) { return; }
+            catch (UnauthorizedAccessException) { return; }
+
+            using var output = new MemoryStream();
+            GitClient.WriteZip(repo, "abc", output, "repo", null, CancellationToken.None);
+
+            output.Position = 0;
+            using var zip = new ZipArchive(output);
+            Assert.Equal(["package/ok.txt"], zip.Entries.Select(e => e.FullName));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void DateTagsAreNotVersions() => Assert.Null(PackageVersion.Latest(["2024-01-15", "2023-12-01"], includePreRelease: true));
 
     [Fact]

@@ -158,10 +158,12 @@ public sealed partial class GitClient
     // ================================================================
 
     // Stored, not compressed: it is unpacked again at once, on the same disk.
-    private static void WriteZip(string repo, string commit, Stream destination, string what,
+    internal static void WriteZip(string repo, string commit, Stream destination, string what,
         IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
     {
-        List<string> files = [.. Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)
+        // A checkout can hold symlinks, and following one would copy a file from outside it.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
+        List<string> files = [.. Directory.EnumerateFiles(repo, "*", options)
             .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))];
         long total = files.Sum(f => new FileInfo(f).Length);
         if (total > GitHubClient.MaxArchiveBytes)
