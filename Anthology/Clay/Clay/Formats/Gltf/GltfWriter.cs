@@ -19,13 +19,13 @@ public static class GltfWriter
     private const uint Magic = 0x46546C67, JsonChunk = 0x4E4F534A, BinChunk = 0x004E4942;
     private const int ArrayBuffer = 34962, ElementArrayBuffer = 34963;
 
-    private static readonly JsonSerializerOptions s_json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private static readonly GltfJsonContext s_jsonCtx = new(new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
 
     public static void WriteGlb(ExportModel model, Stream stream)
     {
         var writer = new Writer();
         GltfDom dom = writer.Build(model);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(dom, s_json);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes<GltfDom>(dom, s_jsonCtx.GltfDom);
         byte[] bin = writer.Binary.ToArray();
 
         int jsonLength = Pad(json.Length), binLength = Pad(bin.Length);
@@ -143,7 +143,10 @@ public static class GltfWriter
             if (mesh.MorphTargets.Count > 0)
             {
                 gltf.Weights = [.. mesh.MorphTargets.Select(t => t.Weight)];
-                gltf.Extras = JsonSerializer.SerializeToElement(new Dictionary<string, string[]> { ["targetNames"] = [.. mesh.MorphTargets.Select(t => t.Name)] });
+                gltf.Extras = JsonSerializer.SerializeToElement(new Dictionary<string, string[]>
+                {
+                    ["targetNames"] = [.. mesh.MorphTargets.Select(t => t.Name)]
+                }, GltfJsonContext.Default.MorphTargets);
             }
             return gltf;
         }
@@ -179,7 +182,7 @@ public static class GltfWriter
                     {
                         ["offset"] = [material.TextureOffset.X, material.TextureOffset.Y],
                         ["scale"] = [material.TextureScale.X, material.TextureScale.Y],
-                    }),
+                    }, GltfJsonContext.Default.KHRTextureTransform),
                 };
             }
             GltfTextureInfo? Info(int texture) => texture >= 0 ? new GltfTextureInfo { Index = texture, Extensions = Transform() } : null;
@@ -216,7 +219,10 @@ public static class GltfWriter
                     extensions.Add("KHR_materials_emissive_strength");
                     gltf.Extensions = new Dictionary<string, JsonElement>
                     {
-                        ["KHR_materials_emissive_strength"] = JsonSerializer.SerializeToElement(new Dictionary<string, float> { ["emissiveStrength"] = material.EmissionStrength }),
+                        ["KHR_materials_emissive_strength"] = JsonSerializer.SerializeToElement(new Dictionary<string, float>
+                        {
+                            ["emissiveStrength"] = material.EmissionStrength
+                        }, GltfJsonContext.Default.KHRMaterialsEmissiveStrength),
                     };
                 }
             }

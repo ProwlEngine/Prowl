@@ -14,12 +14,19 @@ namespace Prowl.Clay.Formats.Gltf;
 /// </summary>
 internal static class GltfImporter
 {
+    private static readonly GltfJsonContext s_jsonCtx = new(new JsonSerializerOptions()
+    {
+        PropertyNameCaseInsensitive = false,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    });
+
     internal static IntermediateScene Read(byte[] jsonBytes, byte[]? binChunk, ImportContext context)
     {
         GltfDom dom;
         try
         {
-            dom = JsonSerializer.Deserialize<GltfDom>(jsonBytes, JsonOptions) ??
+            dom = JsonSerializer.Deserialize(jsonBytes, s_jsonCtx.GltfDom) ??
                   throw new ImportException("glTF JSON is empty or null.", context.SourcePath, context.Format);
         }
         catch (JsonException ex)
@@ -169,10 +176,4 @@ internal static class GltfImporter
         _ => false,
     };
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = false,
-        AllowTrailingCommas = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-    };
 }
