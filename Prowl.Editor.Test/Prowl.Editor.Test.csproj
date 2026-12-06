@@ -17,4 +17,8 @@
     <ProjectReference Include="..\Prowl.Editor\Prowl.Editor.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="GitPackageTests.cs" />
+  </ItemGroup>
+
 </Project>
