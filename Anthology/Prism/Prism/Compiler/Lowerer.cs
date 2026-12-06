@@ -10224,13 +10224,17 @@ public sealed partial class Lowerer
     // The type of an array constructor. An unsized `T[](a, b)` takes its length from the argument count.
     ArrayType ArrayCtorType(Call c, GlslType baseType)
     {
-        GlslType element = c.ArrayDims is { Count: > 1 } d ? ApplyArrayDims(baseType, [.. d.Skip(1)]) : baseType;
+        GlslType element = SizeInnerDims(c, c.ArrayDims is { Count: > 1 } d ? ApplyArrayDims(baseType, [.. d.Skip(1)]) : baseType);
         Expr? outer = c.ArraySize ?? (c.ArrayDims is { Count: > 0 } dd ? dd[0] : null);
         return new ArrayType(element, outer is not null && EvalConst(outer) is CScalar n ? (int)n.I : c.Args.Count);
     }
 
     // The element type of an array constructor: for float[A][B](...) the inner dims become the element.
-    GlslType ArrayCtorElement(Call c) => c.ArrayDims is { Count: > 1 } d ? ApplyArrayDims(Resolve(c.Name), [.. d.Skip(1)]) : Resolve(c.Name);
+    GlslType ArrayCtorElement(Call c) => SizeInnerDims(c, c.ArrayDims is { Count: > 1 } d ? ApplyArrayDims(Resolve(c.Name), [.. d.Skip(1)]) : Resolve(c.Name));
+
+    // Unsized inner dimensions, as in vec4[][](a, b), take their sizes from the first argument.
+    GlslType SizeInnerDims(Call c, GlslType element) =>
+        element is RuntimeArrayType && c.Args.Count > 0 && InferType(c.Args[0]) is ArrayType sized ? sized : element;
 
     Value LowerArrayConstructor(Call call)
     {
