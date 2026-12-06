@@ -26,3 +26,6 @@ public sealed class PackageRateLimitException(string message, DateTimeOffset? re
     /// <summary>When the limit lifts, if GitHub said.</summary>
     public DateTimeOffset? ResetsAt { get; } = resetsAt;
 }
+
+/// <summary>GitHub's API says the repository is not there for this caller: missing, private, or the token is refused.</summary>
+public sealed class GitHubAccessException(string message) : PackageException(message);

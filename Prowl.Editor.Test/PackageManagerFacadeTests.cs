@@ -7,20 +7,12 @@ using Xunit;
 
 namespace Prowl.Editor.Test;
 
+[Collection("Packages")]
 public class PackageManagerFacadeTests : IDisposable
 {
-    private sealed class TestHost : IPackageHost
-    {
-        public ChangedFilesChoice Choice = ChangedFilesChoice.Later;
-        public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel) { }
-        public void OperationFinished(PackageOperation operation) { }
-        public Func<string, (string Importer, int Version)> ImporterLookup() => _ => ("DefaultImporter", 1);
-        public Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel) => Task.FromResult(Choice);
-    }
-
     private readonly string _root = Path.Combine(Path.GetTempPath(), "prowl-pm-" + Guid.NewGuid().ToString("N"));
     private readonly FakePackageSource _source = new();
-    private readonly TestHost _host = new();
+    private readonly TestPackageHost _host = new();
     private readonly PackageManager _manager;
     private readonly PackageLayout _layout;
 

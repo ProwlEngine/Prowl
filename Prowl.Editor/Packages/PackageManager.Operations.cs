@@ -24,6 +24,14 @@ public sealed partial class PackageManager
         {
             IPackageSource impl = PackageSources.For(source);
             string spec = impl.Normalize(source);
+            version ??= impl.VersionIn(source);
+
+            string identity = impl.Identity(spec);
+            foreach (InstalledPackage other in _packages)
+            {
+                if (other.Spec.Length > 0 && other.Spec != spec && SafeIdentity(other.Spec) == identity)
+                    throw new PackageException($"'{other.Name}' is already installed as {other.Spec}, which is the same repository. Use {other.Spec} instead.");
+            }
 
             op.Report("Looking up the package...");
             StagedPackage probe = await _installer.StageAsync(null, spec, version, cancel);
@@ -41,6 +49,12 @@ public sealed partial class PackageManager
             await InstallAsync(op, name, spec, version, writeManifest: true, cancel);
             op.InstalledName = name;
         });
+    }
+
+    private static string? SafeIdentity(string spec)
+    {
+        try { return PackageSources.For(spec).Identity(spec); }
+        catch (PackageException) { return null; }
     }
 
     /// <summary>Moves a package to another version, tag, branch or revision.</summary>
@@ -97,9 +111,10 @@ public sealed partial class PackageManager
         var result = new List<PlannedPackage>();
         foreach (PlannedPackage p in plan)
         {
+            string identity = PackageSources.For(p.Spec).Identity(p.Spec);
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
-                if (entry.Spec == p.Spec && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && entry.Spec.Length > 0)
-                    throw new PackageException($"'{p.Name}' is the same package as '{other}' ({p.Spec}), which is already installed.");
+                if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.For(entry.Spec).Identity(entry.Spec) == identity)
+                    throw new PackageException($"'{p.Name}' is the same package as '{other}' ({entry.Spec}), which is already installed.");
 
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {

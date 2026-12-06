@@ -210,12 +210,12 @@ public sealed class GitHubClient
         {
             case HttpStatusCode.NotFound:
             case HttpStatusCode.UnprocessableEntity:
-                throw new PackageException(_token == null
+                throw new GitHubAccessException(_token == null
                     ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
                     : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.");
 
             case HttpStatusCode.Unauthorized:
-                throw new PackageException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");
+                throw new GitHubAccessException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");
 
             case HttpStatusCode.Forbidden:
             case HttpStatusCode.TooManyRequests:

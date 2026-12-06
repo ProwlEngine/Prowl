@@ -70,6 +70,7 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Opens the package manager of <paramref name="project"/>. <paramref name="cache"/> and <paramref name="sources"/> are for tests.</summary>
     public static PackageManager Attach(Project project, IPackageHost host, string? cacheRoot = null, IEnumerable<IPackageSource>? sources = null)
     {
+        PackageSources.EnsureDefaults();
         foreach (IPackageSource source in sources ?? []) PackageSources.Register(source);
         var layout = new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath);
         var manager = new PackageManager(layout, host, new PackageCache(cacheRoot ?? PackageCache.DefaultRoot()), project);

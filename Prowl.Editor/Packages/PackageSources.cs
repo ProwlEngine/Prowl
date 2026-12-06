@@ -37,6 +37,12 @@ public interface IPackageSource
     /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
     string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;
 
+    /// <summary>Says which repository or package a spec is, whatever its spelling or source. Two specs with one identity are one package.</summary>
+    string Identity(string spec) => Normalize(spec);
+
+    /// <summary>The version written inside a spec ("owner/repo@v1", "...#v1"), or null. Used when none is given separately.</summary>
+    string? VersionIn(string spec) => null;
+
     /// <summary>Which version of the extraction rules this source applies. Raising it makes folders extracted by older rules need a restore.</summary>
     int ConverterVersion => 1;
 }
@@ -86,6 +92,16 @@ public static class PackageSources
 
     /// <summary>The part of a spec after its scheme.</summary>
     public static string AddressOf(string spec) => spec[(spec.IndexOf(':') + 1)..];
+
+    /// <summary>Registers the built-in sources that nobody has registered yet.</summary>
+    public static void EnsureDefaults()
+    {
+        lock (s_lock)
+        {
+            if (!s_sources.ContainsKey("git")) s_sources["git"] = new GitSource();
+            if (!s_sources.ContainsKey("github")) s_sources["github"] = new GitHubSource();
+        }
+    }
 
     internal static IReadOnlyList<IPackageSource> All()
     {

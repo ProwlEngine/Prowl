@@ -38,6 +38,7 @@ internal sealed class PackageResolver(IPackageStager stager)
     {
         public required string Name;
         public required string Spec;
+        public required string Identity;
         public string? Pin;
         public required StagedPackage Staged;
         public readonly HashSet<string> Requesters = new(StringComparer.OrdinalIgnoreCase);
@@ -69,13 +70,14 @@ internal sealed class PackageResolver(IPackageStager stager)
 
                 IPackageSource source = PackageSources.For(request.Dependency.Source);
                 string spec = source.Normalize(request.Dependency.Source);
+                string identity = source.Identity(request.Dependency.Source);
 
                 if (!edges.TryGetValue(requester, out List<string>? list)) edges[requester] = list = [];
                 if (!list.Contains(request.Name, StringComparer.OrdinalIgnoreCase)) list.Add(request.Name);
 
                 if (nodes.TryGetValue(request.Name, out Node? node))
                 {
-                    if (node.Spec != spec)
+                    if (node.Identity != identity)
                         throw new PackageException($"'{request.Name}' is asked for from two places: {node.Spec} ({node.FirstChain}) and {spec} ({chain}).");
                     string? combined = source.Reconcile(node.Pin, request.Dependency.Version);
                     if (combined == null && !(node.Pin == null && request.Dependency.Version == null))
@@ -91,12 +93,12 @@ internal sealed class PackageResolver(IPackageStager stager)
                     continue;
                 }
 
-                string sameRepo = nodes.Values.FirstOrDefault(n => n.Spec == spec)?.Name ?? "";
+                string sameRepo = nodes.Values.FirstOrDefault(n => n.Identity == identity)?.Name ?? "";
                 if (sameRepo != "")
                     throw new PackageException($"'{request.Name}' and '{sameRepo}' are the same package ({spec}).");
 
                 StagedPackage staged = await stager.StageAsync(request.Name, spec, request.Dependency.Version, cancel);
-                node = new Node { Name = request.Name, Spec = spec, Pin = request.Dependency.Version, Staged = staged, FirstChain = chain };
+                node = new Node { Name = request.Name, Spec = spec, Identity = identity, Pin = request.Dependency.Version, Staged = staged, FirstChain = chain };
                 node.Requesters.Add(requester);
                 nodes[request.Name] = node;
                 CheckLimits(nodes);

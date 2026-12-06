@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Prowl.Editor.Test;
 
+[Collection("Packages")]
 public class PackageResolverTests
 {
     private sealed class FakeStager(Dictionary<string, string[]> deps) : IPackageStager

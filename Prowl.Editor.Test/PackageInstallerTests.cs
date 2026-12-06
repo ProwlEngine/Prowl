@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Prowl.Editor.Test;
 
+[Collection("Packages")]
 public class PackageInstallerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "prowl-install-" + Guid.NewGuid().ToString("N"));

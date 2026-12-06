@@ -1,0 +1,234 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+
+using Prowl.Editor.Packages;
+
+using Xunit;
+
+namespace Prowl.Editor.Test;
+
+/// <summary>Git and GitHub sources against real repositories on disk, reached by file:// as any server is by https://. Skipped where git is missing.</summary>
+[Collection("Packages")]
+public sealed class GitSourceTests : IDisposable
+{
+    private static readonly bool s_hasGit = LocalGitRepository.GitIsInstalled();
+    private readonly PackageTestBed _bed = new();
+    private readonly List<LocalGitRepository> _repos = [];
+    private readonly List<string> _folders = [];
+
+    public GitSourceTests() => UseGit(new GitClient());
+
+    public void Dispose()
+    {
+        _bed.Dispose();
+        foreach (LocalGitRepository r in _repos) r.Dispose();
+        foreach (string f in _folders)
+        {
+            try { PackageFiles.DeleteDirectory(f); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void UseGit(GitClient git) => PackageSources.Register(new GitSource(git));
+
+    private LocalGitRepository NewRepo(string? folder = null)
+    {
+        var repo = new LocalGitRepository(folder);
+        _repos.Add(repo);
+        return repo;
+    }
+
+    private static string Json(string version) => $$"""{ "name": "com.acme.gittool", "version": "{{version}}" }""";
+    private PackageOperation Run(PackageOperation op) => PackageTestBed.Run(op);
+    private string Lock(string field = "Resolved") => PackageLock.Load(_bed.Layout.LockPath).Packages["com.acme.gittool"].Resolved;
+
+    [Fact]
+    public void InstallPinsTheCommitAndLeavesHiddenFilesOut()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        string commit = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// one", [".github/ci.yml"] = "x" });
+
+        Run(_bed.Manager.Add("git:" + repo.Url));
+
+        Assert.Equal(commit, Lock());
+        Assert.Equal("// one", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+        Assert.False(Directory.Exists(_bed.FileOf("com.acme.gittool", ".github")));
+        Assert.Equal(FolderState.Ok, _bed.Manager.Find("com.acme.gittool")!.State);
+    }
+
+    [Fact]
+    public async Task TagPinnedPackageIsOfferedTheNewerTagAndMovesToIt()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        string first = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// one" });
+        repo.Tag("v1.0.0", annotated: true);
+        string second = repo.Commit(new() { ["package.json"] = Json("1.1.0"), ["Runtime/Tool.cs"] = "// two" });
+        repo.Tag("v1.1.0", annotated: false);
+
+        Run(_bed.Manager.Add("git:" + repo.Url, "v1.0.0"));
+        Assert.Equal(first, Lock());
+
+        await _bed.Manager.CheckForUpdatesAsync();
+        PackageStatus status = _bed.Manager.StatusOf("com.acme.gittool");
+        Assert.True(status.UpdateAvailable);
+        Assert.Equal("v1.1.0", status.LatestVersion);
+
+        Run(_bed.Manager.ChangeVersion("com.acme.gittool", "v1.1.0"));
+        Assert.Equal(second, Lock());
+    }
+
+    [Fact]
+    public void RestoreUsesThePinnedCommitAfterTheBranchMovesOn()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        string first = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// one" });
+        Run(_bed.Manager.Add("git:" + repo.Url));
+        repo.Commit(new() { ["Runtime/Tool.cs"] = "// two" });
+
+        PackageFiles.DeleteDirectory(_bed.Layout.FolderOf("com.acme.gittool"));
+        Directory.Delete(Path.Combine(_bed.Root, "cache"), true);
+        _bed.Manager.Reload();
+        Run(_bed.Manager.RestoreMissing());
+
+        Assert.Equal("// one", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+        Assert.Equal(first, Lock());
+    }
+
+    [Fact]
+    public void ServerThatWontServeOneCommitHasBranchesFetchedAndAGoneCommitSaysSo()
+    {
+        if (!s_hasGit) return;
+        UseGit(new GitClient { FetchSingleCommits = false });
+        LocalGitRepository repo = NewRepo();
+        string first = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// one" });
+        string second = repo.Commit(new() { ["Runtime/Tool.cs"] = "// two" });
+
+        Run(_bed.Manager.Add("git:" + repo.Url, first));
+        Run(_bed.Manager.ChangeVersion("com.acme.gittool", second));
+        repo.ResetTo(first);
+        PackageFiles.DeleteDirectory(_bed.Layout.FolderOf("com.acme.gittool"));
+        Directory.Delete(Path.Combine(_bed.Root, "cache"), true);
+        _bed.Manager.Reload();
+
+        PackageOperation restore = _bed.Manager.RestoreMissing();
+        restore.Completion.Wait(TimeSpan.FromSeconds(120));
+        Assert.Equal(PackageOperationState.Failed, restore.State);
+        Assert.Contains("rewritten or removed", restore.Error);
+    }
+
+    [Fact]
+    public void SubfolderIsInstalledFromThatFolderOnly()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new()
+        {
+            ["README.md"] = "repository",
+            ["Packages/tool/package.json"] = Json("2.0.0"),
+            ["Packages/tool/Runtime/Tool.cs"] = "// in the folder",
+        });
+
+        Run(_bed.Manager.Add("git:" + repo.Url + "?path=Packages/tool"));
+
+        Assert.Equal("// in the folder", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+        Assert.False(File.Exists(_bed.FileOf("com.acme.gittool", "README.md")));
+    }
+
+    [Fact]
+    public void UnreadableRepositoryFailsWithGitsReasonAndInstallsNothing()
+    {
+        if (!s_hasGit) return;
+        string missing = new Uri(Path.Combine(Path.GetTempPath(), "prowl-no-such-repo-" + Guid.NewGuid().ToString("N"))).AbsoluteUri;
+        PackageOperation op = _bed.Manager.Add("git:" + missing);
+        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("git couldn't read", op.Error);
+        Assert.Empty(_bed.Manager.Packages);
+    }
+
+    [Fact]
+    public void GitHubFallsBackToGitWhenTheApiDeniesAccess()
+    {
+        if (!s_hasGit) return;
+        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(github);
+        _folders.Add(github);
+        LocalGitRepository repo = NewRepo(Path.Combine(github, "acme", "tool.git"));
+        string commit = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// private" });
+
+        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.NotFound)), null, "http://api.test", "http://codeload.test");
+        PackageSources.Register(new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" }));
+
+        Run(_bed.Manager.Add("github:acme/tool"));
+
+        Assert.Equal(commit, Lock());
+        Assert.Equal("github:acme/tool", PackageLock.Load(_bed.Layout.LockPath).Packages["com.acme.gittool"].Spec);
+        Assert.Equal("// private", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+    }
+
+    [Fact]
+    public void GitHubDownloadsThroughTheApiWhenItAnswers()
+    {
+        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.OK)), null, "http://api.test", "http://codeload.test");
+        PackageSources.Register(new GitHubSource(api, new GitClient("prowl-no-such-git-program")));
+
+        Run(_bed.Manager.Add("github:acme/tool@v1"));
+
+        Assert.Equal(new string('a', 40), Lock());
+        Assert.Equal("// from the api", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+    }
+
+    [Fact]
+    public void SameRepositoryThroughGitAndGitHubHasOneIdentity()
+    {
+        Assert.Equal(new GitHubSource().Identity("github:a/b"), new GitSource().Identity("git:https://github.com/a/b.git"));
+        Assert.Equal(new GitHubSource().Identity("github:a/b"), new GitHubSource().Identity("github:A/B"));
+    }
+
+    [Fact]
+    public void AddingTheSameRepositoryUnderAnotherSourceIsRefused()
+    {
+        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.OK)), null, "http://api.test", "http://codeload.test");
+        PackageSources.Register(new GitHubSource(api, new GitClient("prowl-no-such-git-program")));
+        Run(_bed.Manager.Add("github:acme/tool", "v1"));
+
+        // The same package reached by a git: address would be refused before anything is fetched through git.
+        PackageOperation op = _bed.Manager.Add("git:https://github.com/acme/tool.git", "v1");
+        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("same repository", op.Error);
+    }
+
+    // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
+    private sealed class FakeGitHub(HttpStatusCode status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (status != HttpStatusCode.OK) return Task.FromResult(new HttpResponseMessage(status));
+            string url = request.RequestUri!.ToString();
+            if (url.Contains("/commits/")) return Task.FromResult(new HttpResponseMessage { Content = new StringContent(new string('a', 40)) });
+
+            var stream = new MemoryStream();
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                Write(zip, "tool-aaaa/package.json", Json("1.0.0"));
+                Write(zip, "tool-aaaa/Runtime/Tool.cs", "// from the api");
+            }
+            stream.Position = 0;
+            return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(stream) });
+        }
+
+        private static void Write(ZipArchive zip, string path, string text)
+        {
+            using Stream entry = zip.CreateEntry(path).Open();
+            entry.Write(Encoding.UTF8.GetBytes(text));
+        }
+    }
+}

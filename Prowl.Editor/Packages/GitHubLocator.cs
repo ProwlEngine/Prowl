@@ -88,6 +88,16 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
         }
     }
 
+    /// <summary>Says which repository and folder this is, whatever the spelling, the ref or the source it came through.</summary>
+    public string Identity
+    {
+        get
+        {
+            string repo = Url == null ? $"github.com/{Owner}/{Repository}" : Describe(Url).Display;
+            return (repo + (string.IsNullOrEmpty(SubPath) ? "" : "/" + SubPath)).ToLowerInvariant();
+        }
+    }
+
     public GitHubLocator WithRef(string? reference) => this with { Ref = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim() };
 
     /// <summary>True when the two point at the same package, whatever ref each names.</summary>
