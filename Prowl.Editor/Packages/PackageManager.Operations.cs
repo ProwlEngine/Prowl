@@ -342,6 +342,8 @@ public sealed partial class PackageManager
         foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.Spec.Length > 0 && (wanted == null || wanted.Contains(p.Name))))
         {
             cancel.ThrowIfCancellationRequested();
+            string? scheme = PackageSources.SchemeOf(p.Spec);
+            if (scheme == null || !PackageSources.IsEnabled(scheme)) continue;
             PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
             try
             {

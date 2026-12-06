@@ -14,6 +14,8 @@ internal sealed class FakePackageSource : IPackageSource
 {
     private readonly Dictionary<string, Dictionary<string, string>> _versions = new(StringComparer.OrdinalIgnoreCase);
 
+    public FakePackageSource() => PackageSources.Providers.Enabled.Add("fake");
+
     public string Scheme => "fake";
     public int FetchCount { get; private set; }
     public bool Offline { get; set; }

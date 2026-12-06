@@ -143,4 +143,23 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(FolderState.Invalid, p.State);
         Assert.Contains("svn", p.Problem);
     }
+
+    [Fact]
+    public void SwitchedOffSourceThrowsIsInvalidAndSkippedByRestore()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        PackageSources.Providers.Enabled.Remove("fake");
+        try
+        {
+            var ex = Assert.Throws<PackageException>(() => PackageSources.For("fake:x"));
+            Assert.Contains("switched off", ex.Message);
+
+            _manager.Reload();
+            Assert.Equal(FolderState.Invalid, _manager.Find("com.a.lib")!.State);
+            Run(_manager.RestoreMissing());
+            Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+        }
+        finally { PackageSources.Providers.Enabled.Add("fake"); }
+    }
 }

@@ -59,8 +59,23 @@ public sealed record PackageMetadata(
 /// <summary>A dependency as written in a manifest: a source such as "git:owner/repo", and the version that pins it.</summary>
 public sealed record PackageDependency(string Source, string? Version);
 
+/// <summary>Which sources may be contacted. Local operations (folder, zip) are always on.</summary>
+public sealed class PackageProviderSettings
+{
+    public HashSet<string> Enabled { get; } = new(["git", "github", "nuget"], StringComparer.OrdinalIgnoreCase);
+}
+
 public static class PackageSources
 {
+    /// <summary>The per user switches. The editor's Packages preferences fill it in.</summary>
+    public static PackageProviderSettings Providers { get; } = new();
+
+    private static readonly string[] s_alwaysOn = ["folder", "zip"];
+
+    /// <summary>Whether a source may be used: always for local ones, else when it is switched on.</summary>
+    public static bool IsEnabled(string scheme)
+        => s_alwaysOn.Contains(scheme, StringComparer.OrdinalIgnoreCase) || Providers.Enabled.Contains(scheme);
+
     private static readonly Dictionary<string, IPackageSource> s_sources = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object s_lock = new();
 
@@ -82,7 +97,12 @@ public static class PackageSources
         string? scheme = SchemeOf(spec);
         lock (s_lock)
         {
-            if (scheme != null && s_sources.TryGetValue(scheme, out IPackageSource? source)) return source;
+            if (scheme != null && s_sources.TryGetValue(scheme, out IPackageSource? source))
+            {
+                if (!IsEnabled(scheme))
+                    throw new PackageException($"The '{scheme}' package source is switched off. Switch it on in the Package Manager menu.");
+                return source;
+            }
             string known = string.Join(", ", s_sources.Keys.Order(StringComparer.OrdinalIgnoreCase));
             throw new PackageException(scheme == null
                 ? $"'{spec}' does not name a source. Start it with one of: {known} (for example git:owner/repo)."
@@ -101,6 +121,12 @@ public static class PackageSources
             if (!s_sources.ContainsKey("git")) s_sources["git"] = new GitSource();
             if (!s_sources.ContainsKey("github")) s_sources["github"] = new GitHubSource();
         }
+    }
+
+    /// <summary>Every registered source that has a switch, enabled or not.</summary>
+    public static IReadOnlyList<IPackageSource> Switchable()
+    {
+        lock (s_lock) return [.. s_sources.Values.Where(s => !s_alwaysOn.Contains(s.Scheme, StringComparer.OrdinalIgnoreCase)).OrderBy(s => s.Scheme, StringComparer.OrdinalIgnoreCase)];
     }
 
     internal static IReadOnlyList<IPackageSource> All()
