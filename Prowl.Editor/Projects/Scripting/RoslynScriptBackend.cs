@@ -530,7 +530,7 @@ internal static class NuGetReferenceResolver
         return result;
     }
 
-    private static List<string> ParseAssetsFile(string assetsPath)
+    internal static List<string> ParseAssetsFile(string assetsPath)
     {
         var result = new List<string>();
         if (!File.Exists(assetsPath)) return result;
@@ -568,7 +568,7 @@ internal static class NuGetReferenceResolver
                         string relNative = rel.Replace('/', Path.DirectorySeparatorChar);
                         foreach (string folder in folders)
                         {
-                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version, relNative);
+                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version.ToLowerInvariant(), relNative);
                             if (File.Exists(abs)) { result.Add(abs); break; }
                         }
                     }
