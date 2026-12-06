@@ -846,6 +846,7 @@ public class Scene : EngineObject, ISerializable
         ClearRegistries();
         if (!_isActive) return;
 
+        List<Component> enabled = [];
         foreach (GameObject go in _allObj)
         {
             if (ReferenceEquals(go, null) || go.IsDisposed) continue;
@@ -857,8 +858,13 @@ public class Scene : EngineObject, ISerializable
                 _dispatcher.Register(comp);
                 comp._joinedWorld = null;
                 comp.Join(this);
+                enabled.Add(comp);
             }
         }
+
+        // OnEnable and OnDisable run user code, which may add or remove objects, so they run after the walk.
+        foreach (Component comp in enabled)
+            if (!comp.IsDisposed) comp.SyncGameplayAfterReload();
     }
 
     [SerializeIgnore]
