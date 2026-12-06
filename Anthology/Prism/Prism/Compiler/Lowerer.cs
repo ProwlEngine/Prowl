@@ -413,6 +413,8 @@ public sealed partial class Lowerer
         _readOnlyMembers.Clear();
         _writeOnlyVars.Clear();
         _writeOnlyMembers.Clear();
+        _callArgReads.Clear();
+        _writeOnlyReadExempt = 0;
         _memberIndexOf.Clear();
         _perVertexOut = _perVertexIn = _meshVerticesRedecl = _meshPrimitivesRedecl = _meshVerticesNVRedecl = _meshPrimitivesNVRedecl = null;
         _localSize = [];
@@ -4863,10 +4865,24 @@ public sealed partial class Lowerer
     {
         if (expr.Line > 0) _lowerLine = expr.Line;
         if (++_exprDepth > Parser.MaxNestingDepth) { _exprDepth--; throw new GlslParseException($"expression nesting is too deep (limit {Parser.MaxNestingDepth})", _lowerLine); }
+        if (expr is Call call)
+            foreach (Expr arg in call.Args)
+                if (arg is Ident or Index or Member) _callArgReads.Add(arg);
+        bool exempt = _callArgReads.Remove(expr);
+        if (exempt) _writeOnlyReadExempt++;
         try { return LowerExprCore(expr); }
         catch (GlslParseException ex) when (Unplaced(ex, expr)) { throw Place(ex, expr); }
-        finally { _exprDepth--; }
+        finally
+        {
+            _exprDepth--;
+            if (exempt) _writeOnlyReadExempt--;
+        }
     }
+
+    // glslang checks reads of writeonly objects only where an operator or assignment consumes them, so an
+    // access passed straight to a call is not checked.
+    readonly HashSet<Expr> _callArgReads = new(ReferenceEqualityComparer.Instance);
+    int _writeOnlyReadExempt;
 
     // A line-less error raised while handling a node points at the node's anchor token, when that is on the line being lowered.
     bool Unplaced(GlslParseException ex, Expr expr) => ex.Code == 0 && expr.Column > 0 && expr.AnchorLine == _lowerLine;
@@ -9856,6 +9872,8 @@ public sealed partial class Lowerer
     // A `writeonly` resource cannot be read from.
     void RejectWriteOnlyRead(uint rootVar, int memberIdx)
     {
+        if (_writeOnlyReadExempt > 0)
+            return;
         if (_writeOnlyVars.Contains(rootVar) || (memberIdx >= 0 && _writeOnlyMembers.Contains((rootVar, memberIdx))))
             throw new GlslParseException("cannot read from a writeonly resource");
     }
