@@ -7,7 +7,7 @@ public static partial class Noise
 {
     // Cellular noise ("Worley noise") in 3D
     // Returns F1 and F2 in a Float2
-    public static Float2 Cellular3D(Float3 P)
+    public static Float2 Cellular3D(Float3 position)
     {
         const float K = 0.142857142857f; // 1/7
         const float Ko = 0.428571428571f; // 1/2-K/2
@@ -16,8 +16,8 @@ public static partial class Noise
         const float Kzo = 0.416666666667f; // 1/2-1/6*2
         const float jitter = 1.0f; // Less gives more regular pattern
 
-        Float3 Pi = Mod289(Maths.Floor(P));
-        Float3 Pf = Maths.Frac(P) - 0.5f;
+        Float3 Pi = Mod289(Maths.Floor(position));
+        Float3 Pf = Maths.Frac(position) - 0.5f;
 
         Float3 Pfx = Pf.X + new Float3(1.0f, 0.0f, -1.0f);
         Float3 Pfy = Pf.Y + new Float3(1.0f, 0.0f, -1.0f);

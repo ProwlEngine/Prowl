@@ -8,7 +8,7 @@ namespace Prowl.Graphite.Tests;
 
 // Descriptor tables: bindless sampling by index from a partially written table, rewriting a slot between frames,
 // buffers in a table, and the checks for missing or mismatched tables and illegal layouts.
-public abstract class DescriptorTableTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class DescriptorTableTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint Size = 8;
 

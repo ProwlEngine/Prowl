@@ -79,8 +79,8 @@ public sealed class EchoTextFormat : IFileFormat
                 TextFormatting.WriteNumber(writer, (long)prop.ByteValue, writer.FormatProvider);
                 writer.Write('B');
                 break;
-            case EchoType.sByte:
-                TextFormatting.WriteNumber(writer, (long)prop.sByteValue, writer.FormatProvider);
+            case EchoType.SByte:
+                TextFormatting.WriteNumber(writer, (long)prop.SByteValue, writer.FormatProvider);
                 writer.Write('N');
                 break;
             case EchoType.Short:

@@ -38,9 +38,9 @@ public class N_FootGrounding_Tests
         int upper = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperLeg);
         int lower = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftLowerLeg);
         Transform3D ub = skeleton.GetBoneParentSpaceTransform(upper);
-        pose.SetTransform(upper, new Transform3D(ub.position, ub.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.8f), ub.scale));
+        pose.SetTransform(upper, new Transform3D(ub.Position, ub.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.8f), ub.Scale));
         Transform3D lb = skeleton.GetBoneParentSpaceTransform(lower);
-        pose.SetTransform(lower, new Transform3D(lb.position, lb.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.4f), lb.scale));
+        pose.SetTransform(lower, new Transform3D(lb.Position, lb.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.4f), lb.Scale));
         return pose;
     }
 
@@ -126,7 +126,7 @@ public class N_FootGrounding_Tests
         Assert.True(Float3.Dot(plantedUp, slope) > 0.999f);
 
         pose.CalculateModelSpaceTransforms();
-        Quaternion animated = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftFoot)).rotation;
+        Quaternion animated = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftFoot)).Rotation;
         Quaternion swinging = HumanoidTestRig.ModelRot(avatar, instance.Pose, HumanBodyBone.LeftFoot);
         Assert.True(MathF.Abs(Quaternion.Dot(animated, swinging)) > 0.9999f);
     }

@@ -316,10 +316,10 @@ public sealed class CompressedAnimationClip : AnimationClipBase
     {
         var track = new BoneTrack();
 
-        Quaternion rot0 = Quaternion.Normalize(frames[0].GetTransform(bone).rotation);
+        Quaternion rot0 = Quaternion.Normalize(frames[0].GetTransform(bone).Rotation);
         bool rotStatic = true;
         for (int f = 1; f < FrameCount && rotStatic; f++)
-            rotStatic = IsSameRotation(rot0, frames[f].GetTransform(bone).rotation);
+            rotStatic = IsSameRotation(rot0, frames[f].GetTransform(bone).Rotation);
         track.RotationStatic = rotStatic;
         if (rotStatic)
         {
@@ -330,7 +330,7 @@ public sealed class CompressedAnimationClip : AnimationClipBase
             track.RotationData = new ushort[FrameCount * 3];
             for (int f = 0; f < FrameCount; f++)
             {
-                Quantization.EncodeQuaternion(frames[f].GetTransform(bone).rotation, out ushort m0, out ushort m1, out ushort m2);
+                Quantization.EncodeQuaternion(frames[f].GetTransform(bone).Rotation, out ushort m0, out ushort m1, out ushort m2);
                 track.RotationData[f * 3] = m0;
                 track.RotationData[f * 3 + 1] = m1;
                 track.RotationData[f * 3 + 2] = m2;
@@ -391,6 +391,6 @@ public sealed class CompressedAnimationClip : AnimationClipBase
     private static Float3 Channel(Pose pose, int bone, bool isScale)
     {
         Transform3D t = pose.GetTransform(bone);
-        return isScale ? t.scale : t.position;
+        return isScale ? t.Scale : t.Position;
     }
 }

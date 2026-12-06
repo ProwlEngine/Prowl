@@ -11,9 +11,9 @@ internal static class TransformOps
     /// <summary>Composes a parent transform with a child local transform (parent then child).</summary>
     public static Transform3D Combine(in Transform3D parent, in Transform3D child)
     {
-        Quaternion rotation = parent.rotation * child.rotation;
-        Float3 rotated = parent.rotation * Mul(child.position, parent.scale);
-        return new Transform3D(parent.position + rotated, rotation, Mul(parent.scale, child.scale));
+        Quaternion rotation = parent.Rotation * child.Rotation;
+        Float3 rotated = parent.Rotation * Mul(child.Position, parent.Scale);
+        return new Transform3D(parent.Position + rotated, rotation, Mul(parent.Scale, child.Scale));
     }
 
     /// <summary>
@@ -28,15 +28,15 @@ internal static class TransformOps
     /// </summary>
     public static Transform3D Delta(in Transform3D from, in Transform3D to)
     {
-        Quaternion invRotation = Quaternion.Inverse(from.rotation);
-        Float3 invScale = Reciprocal(from.scale);
-        Float3 position = Mul(invRotation * (to.position - from.position), invScale);
-        return new Transform3D(position, invRotation * to.rotation, Mul(to.scale, invScale));
+        Quaternion invRotation = Quaternion.Inverse(from.Rotation);
+        Float3 invScale = Reciprocal(from.Scale);
+        Float3 position = Mul(invRotation * (to.Position - from.Position), invScale);
+        return new Transform3D(position, invRotation * to.Rotation, Mul(to.Scale, invScale));
     }
 
     /// <summary>Maps a point from the space <paramref name="t"/> transforms into, back into t's local space.</summary>
     public static Float3 InverseTransformPoint(in Transform3D t, Float3 point)
-        => Mul(Quaternion.Inverse(t.rotation) * (point - t.position), Reciprocal(t.scale));
+        => Mul(Quaternion.Inverse(t.Rotation) * (point - t.Position), Reciprocal(t.Scale));
 
     /// <summary>An arbitrary unit vector perpendicular to <paramref name="v"/>.</summary>
     public static Float3 AnyPerpendicular(Float3 v)

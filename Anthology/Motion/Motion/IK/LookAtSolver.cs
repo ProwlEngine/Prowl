@@ -53,10 +53,10 @@ public static class LookAtSolver
         int head = rig.GetSkeletonBoneIndex(HumanBodyBone.Head);
         Float3 headForward = ReferenceLocalForward(rig, head, referenceFrame);
         Transform3D headW = pose.GetModelSpaceTransform(head);
-        Float3 toTarget = target - headW.position;
+        Float3 toTarget = target - headW.Position;
         if (Float3.Length(toTarget) > Epsilon)
         {
-            (float Yaw, float Pitch) from = frame.Angles(headW.rotation * headForward);
+            (float Yaw, float Pitch) from = frame.Angles(headW.Rotation * headForward);
             (float Yaw, float Pitch) to = BodyFrame.Clamp(frame.Angles(toTarget), maxAngle);
 
             float bodyTarget = weight * bodyWeight;
@@ -109,11 +109,11 @@ public static class LookAtSolver
 
         int index = rig.GetSkeletonBoneIndex(eye);
         Transform3D eyeW = pose.GetModelSpaceTransform(index);
-        Float3 toTarget = target - eyeW.position;
+        Float3 toTarget = target - eyeW.Position;
         if (Float3.Length(toTarget) <= Epsilon)
             return;
 
-        (float Yaw, float Pitch) from = frame.Angles(eyeW.rotation * ReferenceLocalForward(rig, index, referenceFrame));
+        (float Yaw, float Pitch) from = frame.Angles(eyeW.Rotation * ReferenceLocalForward(rig, index, referenceFrame));
         (float Yaw, float Pitch) to = BodyFrame.Clamp(frame.Angles(toTarget), maxAngle);
         Quaternion before = frame.Rotation(from.Yaw, from.Pitch);
         Quaternion after = frame.Rotation(from.Yaw + WrapAngle(to.Yaw - from.Yaw) * fraction, from.Pitch + (to.Pitch - from.Pitch) * fraction);
@@ -123,16 +123,16 @@ public static class LookAtSolver
     private static void RotateBone(Pose pose, int index, Quaternion worldDelta)
     {
         int parent = pose.Skeleton.SanitizedParentIndices[index];
-        Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).rotation;
-        Quaternion newWorld = worldDelta * pose.GetModelSpaceTransform(index).rotation;
+        Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).Rotation;
+        Quaternion newWorld = worldDelta * pose.GetModelSpaceTransform(index).Rotation;
 
         Transform3D local = pose.GetTransform(index);
-        pose.SetTransform(index, new Transform3D(local.position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * newWorld), local.scale));
+        pose.SetTransform(index, new Transform3D(local.Position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * newWorld), local.Scale));
     }
 
     // The bone's forward axis in its own local frame, taken as the body forward in the reference pose.
     private static Float3 ReferenceLocalForward(HumanoidRig rig, int index, BodyFrame referenceFrame)
-        => Quaternion.Inverse(rig.Skeleton.GetBoneModelSpaceTransform(index).rotation) * referenceFrame.Forward;
+        => Quaternion.Inverse(rig.Skeleton.GetBoneModelSpaceTransform(index).Rotation) * referenceFrame.Forward;
 
     // A null pose reads the reference pose.
     private static bool TryGetBodyFrame(Pose? pose, HumanoidRig rig, out BodyFrame frame)
@@ -160,7 +160,7 @@ public static class LookAtSolver
     private static Float3 Position(Pose? pose, HumanoidRig rig, HumanBodyBone bone)
     {
         int index = rig.GetSkeletonBoneIndex(bone);
-        return pose is null ? rig.Skeleton.GetBoneModelSpaceTransform(index).position : pose.GetModelSpaceTransform(index).position;
+        return pose is null ? rig.Skeleton.GetBoneModelSpaceTransform(index).Position : pose.GetModelSpaceTransform(index).Position;
     }
 
     private static float WrapAngle(float radians)

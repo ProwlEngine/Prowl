@@ -84,7 +84,7 @@ internal static class ModelDiff
                 string name = Normalize(model.Nodes[ni].Name);
                 var ibm = sk.InverseBindPoses[b];
                 sb.Append("    [").Append(b.ToString("D2")).Append("] ").Append(name);
-                sb.Append(" ibm.t=").Append(Fmt(new Float3(ibm.c3.X, ibm.c3.Y, ibm.c3.Z)));
+                sb.Append(" ibm.t=").Append(Fmt(new Float3(ibm.C3.X, ibm.C3.Y, ibm.C3.Z)));
                 sb.Append(" ibm.basis_det=").Append(Det3x3(ibm).ToString("F3"));
                 sb.Append('\n');
             }
@@ -347,14 +347,14 @@ internal static class ModelDiff
         {
             bool hasA = ibmA.TryGetValue(name, out var ma);
             bool hasB = ibmB.TryGetValue(name, out var mb);
-            string sA = hasA ? $"t={Fmt(new Float3(ma.c3.X, ma.c3.Y, ma.c3.Z))} det={Det3x3(ma):F3}" : "<absent>";
-            string sB = hasB ? $"t={Fmt(new Float3(mb.c3.X, mb.c3.Y, mb.c3.Z))} det={Det3x3(mb):F3}" : "<absent>";
+            string sA = hasA ? $"t={Fmt(new Float3(ma.C3.X, ma.C3.Y, ma.C3.Z))} det={Det3x3(ma):F3}" : "<absent>";
+            string sB = hasB ? $"t={Fmt(new Float3(mb.C3.X, mb.C3.Y, mb.C3.Z))} det={Det3x3(mb):F3}" : "<absent>";
             if (hasA && hasB)
             {
                 float dt = MathF.Sqrt(
-                    (ma.c3.X - mb.c3.X) * (ma.c3.X - mb.c3.X) +
-                    (ma.c3.Y - mb.c3.Y) * (ma.c3.Y - mb.c3.Y) +
-                    (ma.c3.Z - mb.c3.Z) * (ma.c3.Z - mb.c3.Z));
+                    (ma.C3.X - mb.C3.X) * (ma.C3.X - mb.C3.X) +
+                    (ma.C3.Y - mb.C3.Y) * (ma.C3.Y - mb.C3.Y) +
+                    (ma.C3.Z - mb.C3.Z) * (ma.C3.Z - mb.C3.Z));
                 if (dt < 0.005f && MathF.Abs(Det3x3(ma) - Det3x3(mb)) < 0.01f) continue;
             }
             Console.WriteLine($"  {name,-30} | {tagA}:{sA} | {tagB}:{sB}");
@@ -419,9 +419,9 @@ internal static class ModelDiff
 
     private static float Det3x3(Float4x4 m)
     {
-        float a = m.c0.X, b = m.c1.X, c = m.c2.X;
-        float d = m.c0.Y, e = m.c1.Y, f = m.c2.Y;
-        float g = m.c0.Z, h = m.c1.Z, i = m.c2.Z;
+        float a = m.C0.X, b = m.C1.X, c = m.C2.X;
+        float d = m.C0.Y, e = m.C1.Y, f = m.C2.Y;
+        float g = m.C0.Z, h = m.C1.Z, i = m.C2.Z;
         return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
     }
 }

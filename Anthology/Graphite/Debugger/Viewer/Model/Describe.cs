@@ -80,7 +80,7 @@ internal static class Describe
     public static string PayloadValue(object? payload) => payload?.ToString() ?? "None, or dropped when the snapshot was saved";
 
     public static string Position(Prowl.Vector.Double4x4 transform)
-        => $"{transform.c3.X:0.##}, {transform.c3.Y:0.##}, {transform.c3.Z:0.##}";
+        => $"{transform.C3.X:0.##}, {transform.C3.Y:0.##}, {transform.C3.Z:0.##}";
 
     public static string Name(VertexAttributeID id) => VertexAttributeID.ToString(id) ?? id.ToString();
 

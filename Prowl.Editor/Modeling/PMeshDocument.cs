@@ -175,7 +175,7 @@ public sealed class PMeshDocument
                 b["rotation"] = Floats([bone.Rotation.X, bone.Rotation.Y, bone.Rotation.Z, bone.Rotation.W]);
                 b["scale"] = Floats([bone.Scale.X, bone.Scale.Y, bone.Scale.Z]);
                 Float4x4 m = bone.BindPose;
-                b["bind"] = Floats([m.c0.X, m.c0.Y, m.c0.Z, m.c0.W, m.c1.X, m.c1.Y, m.c1.Z, m.c1.W, m.c2.X, m.c2.Y, m.c2.Z, m.c2.W, m.c3.X, m.c3.Y, m.c3.Z, m.c3.W]);
+                b["bind"] = Floats([m.C0.X, m.C0.Y, m.C0.Z, m.C0.W, m.C1.X, m.C1.Y, m.C1.Z, m.C1.W, m.C2.X, m.C2.Y, m.C2.Z, m.C2.W, m.C3.X, m.C3.Y, m.C3.Z, m.C3.W]);
                 bones.ListAdd(b);
             }
             o["bones"] = bones;
@@ -337,7 +337,7 @@ public sealed class PMeshDocument
             {
                 Name = bone != null ? bone.GameObject.Name : i < names.Length ? names[i] : $"Bone{i}",
                 Parent = parent,
-                Position = new Float3(local.c3.X, local.c3.Y, local.c3.Z),
+                Position = new Float3(local.C3.X, local.C3.Y, local.C3.Z),
                 Rotation = bone != null ? Quaternion.Inverse(parent >= 0 ? bones[parent]!.Rotation : owner.Rotation) * bone.Rotation : Quaternion.Identity,
                 Scale = bone != null ? bone.LossyScale / (parent >= 0 ? bones[parent]!.LossyScale : owner.LossyScale) : Float3.One,
                 BindPose = i < binds.Length ? binds[i] : Float4x4.Identity,

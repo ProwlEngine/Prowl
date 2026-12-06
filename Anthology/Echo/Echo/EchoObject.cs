@@ -9,7 +9,7 @@ public enum EchoType
 {
     Null = 0,
     Byte,
-    sByte,
+    SByte,
     Short,
     Int,
     Long,
@@ -51,7 +51,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     private object BoxBits() => TagType switch
     {
         EchoType.Byte => (byte)_bits,
-        EchoType.sByte => (sbyte)_bits,
+        EchoType.SByte => (sbyte)_bits,
         EchoType.Short => (short)_bits,
         EchoType.Int => (int)_bits,
         EchoType.Long => _bits,
@@ -78,7 +78,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
 
     public EchoObject() { }
     public EchoObject(byte i) { _bits = i; TagType = EchoType.Byte; }
-    public EchoObject(sbyte i) { _bits = i; TagType = EchoType.sByte; }
+    public EchoObject(sbyte i) { _bits = i; TagType = EchoType.SByte; }
     public EchoObject(short i) { _bits = i; TagType = EchoType.Short; }
     public EchoObject(int i) { _bits = i; TagType = EchoType.Int; }
     public EchoObject(long i) { _bits = i; TagType = EchoType.Long; }
@@ -419,7 +419,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
         switch (TagType)
         {
             case EchoType.Byte: _bits = Convert.ToByte(value); break;
-            case EchoType.sByte: _bits = Convert.ToSByte(value); break;
+            case EchoType.SByte: _bits = Convert.ToSByte(value); break;
             case EchoType.Short: _bits = Convert.ToInt16(value); break;
             case EchoType.Int: _bits = Convert.ToInt32(value); break;
             case EchoType.Long: _bits = Convert.ToInt64(value); break;
@@ -454,10 +454,10 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
 
     /// <summary> Returns the value of this tag, cast as a sbyte. </summary>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than sByteTag. </exception>
-    public sbyte sByteValue
+    public sbyte SByteValue
     {
-        get => TagType == EchoType.sByte ? (sbyte)_bits : Convert.ToSByte(Value);
-        set { if (TagType == EchoType.sByte) { _bits = value; _ref = null; } else SetValue(value); }
+        get => TagType == EchoType.SByte ? (sbyte)_bits : Convert.ToSByte(Value);
+        set { if (TagType == EchoType.SByte) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
     /// <summary> Returns the value of this tag, cast as a short. </summary>
@@ -546,7 +546,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
             EchoType.Null => "NULL",
             EchoType.String => _ref as string ?? "",
             EchoType.Byte => ByteValue.ToString(CultureInfo.InvariantCulture),
-            EchoType.sByte => sByteValue.ToString(CultureInfo.InvariantCulture),
+            EchoType.SByte => SByteValue.ToString(CultureInfo.InvariantCulture),
             EchoType.Double => DoubleValue.ToString(CultureInfo.InvariantCulture),
             EchoType.Float => FloatValue.ToString(CultureInfo.InvariantCulture),
             EchoType.Int => IntValue.ToString(CultureInfo.InvariantCulture),

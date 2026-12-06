@@ -59,11 +59,11 @@ public class Animator_Tests
         player.CrossFade(TestClips.Const(skeleton, 10f), fadeDuration: 1f);
         for (int i = 0; i < 9; i++)
             player.Update(0.1f);
-        float before = player.Pose.GetTransform(0).position.Z;
+        float before = player.Pose.GetTransform(0).Position.Z;
 
         player.CrossFade(TestClips.Const(skeleton, 0f), fadeDuration: 1f);
         player.Update(0.1f);
-        float after = player.Pose.GetTransform(0).position.Z;
+        float after = player.Pose.GetTransform(0).Position.Z;
 
         Assert.Equal(9.0, (double)before, 2);
         Assert.InRange(after, 8.5f, 9.5f);
@@ -79,7 +79,7 @@ public class Animator_Tests
         for (int i = 0; i < 5; i++)
         {
             player.Update(0.1f);
-            Assert.Equal(-0.1, (double)player.RootMotionDelta.position.Z, 3);
+            Assert.Equal(-0.1, (double)player.RootMotionDelta.Position.Z, 3);
         }
     }
 
@@ -110,7 +110,7 @@ public class Animator_Tests
         animator.Play(TestClips.Const(skeleton, 7f));
         animator.Update(0.1f);
 
-        Assert.Equal(7.0, (double)animator.Bones[0].position.Z, 3);
+        Assert.Equal(7.0, (double)animator.Bones[0].Position.Z, 3);
     }
 
     [Fact]
@@ -123,11 +123,11 @@ public class Animator_Tests
 
         animator.CrossFade(TestClips.Const(skeleton, 10f), fadeDuration: 0.2f);
         animator.Update(0.1f); // halfway through the fade
-        Assert.InRange(animator.Bones[0].position.Z, 1f, 9f);
+        Assert.InRange(animator.Bones[0].Position.Z, 1f, 9f);
 
         for (int i = 0; i < 4; i++)
             animator.Update(0.1f); // finish the fade
-        Assert.Equal(10.0, (double)animator.Bones[0].position.Z, 2);
+        Assert.Equal(10.0, (double)animator.Bones[0].Position.Z, 2);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class Animator_Tests
         var animator = new RecordingGraphAnimator(graph, skeleton);
         animator.Update(0.016f);
 
-        Assert.Equal(3.0, (double)animator.Bones[0].position.Z, 3);
+        Assert.Equal(3.0, (double)animator.Bones[0].Position.Z, 3);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class Animator_Tests
 
         Assert.Single(animator.SecondarySkeletons);
         Assert.NotNull(animator.SecondaryBones);
-        Assert.Equal(99.0, (double)animator.SecondaryBones![0].position.Z, 3);
+        Assert.Equal(99.0, (double)animator.SecondaryBones![0].Position.Z, 3);
     }
 
     [Fact]
@@ -176,6 +176,6 @@ public class Animator_Tests
             player.Update(0.1f);
 
         Assert.False(player.IsCrossFading);
-        Assert.Equal(2.0, (double)player.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(2.0, (double)player.Pose.GetTransform(0).Position.Z, 3);
     }
 }

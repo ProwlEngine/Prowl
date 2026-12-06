@@ -43,8 +43,8 @@ public class AntiAliasOffTests
         float minX = float.MaxValue, maxX = float.MinValue;
         foreach (Vertex v in canvas.Vertices)
         {
-            minX = Math.Min(minX, v.x);
-            maxX = Math.Max(maxX, v.x);
+            minX = Math.Min(minX, v.X);
+            maxX = Math.Max(maxX, v.X);
         }
         Assert.Equal(-1f, minX, 0.01f);
         Assert.Equal(101f, maxX, 0.01f);
@@ -53,7 +53,7 @@ public class AntiAliasOffTests
     private static void AssertAllSolid(Canvas canvas)
     {
         foreach (Vertex v in canvas.Vertices)
-            Assert.Equal(1f, v.u);
+            Assert.Equal(1f, v.U);
     }
 
     private static Canvas NewCanvas()

@@ -381,7 +381,7 @@ internal sealed class WorldSdf(TableHost tables)
         }
         box = ((Float3)min, (Float3)max);
 
-        double scale = Math.Min(Length(transform.c0), Math.Min(Length(transform.c1), Length(transform.c2)));
+        double scale = Math.Min(Length(transform.C0), Math.Min(Length(transform.C1), Length(transform.C2)));
         return new SdfInstance
         {
             Row0 = Row(local, 0), Row1 = Row(local, 1), Row2 = Row(local, 2),
@@ -397,9 +397,9 @@ internal sealed class WorldSdf(TableHost tables)
 
     private static Float4 Row(in Double4x4 m, int row) => row switch
     {
-        0 => new Float4((float)m.c0.X, (float)m.c1.X, (float)m.c2.X, (float)m.c3.X),
-        1 => new Float4((float)m.c0.Y, (float)m.c1.Y, (float)m.c2.Y, (float)m.c3.Y),
-        _ => new Float4((float)m.c0.Z, (float)m.c1.Z, (float)m.c2.Z, (float)m.c3.Z),
+        0 => new Float4((float)m.C0.X, (float)m.C1.X, (float)m.C2.X, (float)m.C3.X),
+        1 => new Float4((float)m.C0.Y, (float)m.C1.Y, (float)m.C2.Y, (float)m.C3.Y),
+        _ => new Float4((float)m.C0.Z, (float)m.C1.Z, (float)m.C2.Z, (float)m.C3.Z),
     };
 
     // Every brick of a cascade that moved, and the bricks the changed boxes reach in the others, each with the

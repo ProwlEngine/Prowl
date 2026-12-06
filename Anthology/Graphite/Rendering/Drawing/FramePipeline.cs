@@ -1066,7 +1066,7 @@ internal sealed partial class FramePipeline : IDisposable
         camera.PlanBins(_uploader, width, height);
         camera.SpatialRoots.Write<SpatialRoots>(_uploader, camera.Roots);
         ViewLayer first = view.Layers[0];
-        float handedness = Determinant3(first.View) * first.Projection.c0.X * first.Projection.c1.Y;
+        float handedness = Determinant3(first.View) * first.Projection.C0.X * first.Projection.C1.Y;
         camera.Mirrored = handedness < 0;
 
         // A feature asking for jitter offsets the projection by under a pixel, through Halton(2, 3)
@@ -1093,10 +1093,10 @@ internal sealed partial class FramePipeline : IDisposable
         {
             ViewLayer layer = view.Layers[l];
             Float4x4 projection = layer.Projection;
-            if (projection.c3.W > 0.5f)
-                (projection.c3.X, projection.c3.Y) = (projection.c3.X + camera.Jitter.X, projection.c3.Y + camera.Jitter.Y);
+            if (projection.C3.W > 0.5f)
+                (projection.C3.X, projection.C3.Y) = (projection.C3.X + camera.Jitter.X, projection.C3.Y + camera.Jitter.Y);
             else
-                (projection.c2.X, projection.c2.Y) = (projection.c2.X + camera.Jitter.X, projection.c2.Y + camera.Jitter.Y);
+                (projection.C2.X, projection.C2.Y) = (projection.C2.X + camera.Jitter.X, projection.C2.Y + camera.Jitter.Y);
             ViewBlock block = ViewBlock.Create(layer.View, projection, layer.Position, width, height, view.Near, view.FarDistance);
             block.Exposure = new Float4(exposure, camera.HasPrevious ? camera.HostExposure : exposure, capture ? 1 : 0, camera.ScreenVisibility != null ? 1 : 0);
             block.Jitter = new Float4(camera.Jitter.X, camera.Jitter.Y, camera.PreviousJitter.X, camera.PreviousJitter.Y);
@@ -1123,7 +1123,7 @@ internal sealed partial class FramePipeline : IDisposable
     private static Float3 BinForward(in ViewLayer layer)
     {
         Float4x4 m = layer.Projection * layer.View;
-        Float3 n = new(m.c0.W - m.c0.Z, m.c1.W - m.c1.Z, m.c2.W - m.c2.Z);
+        Float3 n = new(m.C0.W - m.C0.Z, m.C1.W - m.C1.Z, m.C2.W - m.C2.Z);
         float length = MathF.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
         return length > 1e-12f ? n / length : new Float3(0, 0, -1);
     }
@@ -1159,9 +1159,9 @@ internal sealed partial class FramePipeline : IDisposable
     }
 
     private static float Determinant3(in Float4x4 m)
-        => m.c0.X * (m.c1.Y * m.c2.Z - m.c2.Y * m.c1.Z)
-         - m.c1.X * (m.c0.Y * m.c2.Z - m.c2.Y * m.c0.Z)
-         + m.c2.X * (m.c0.Y * m.c1.Z - m.c1.Y * m.c0.Z);
+        => m.C0.X * (m.C1.Y * m.C2.Z - m.C2.Y * m.C1.Z)
+         - m.C1.X * (m.C0.Y * m.C2.Z - m.C2.Y * m.C0.Z)
+         + m.C2.X * (m.C0.Y * m.C1.Z - m.C1.Y * m.C0.Z);
 
     // Disposed views' state leaves the frame, freed once the executions that may still read it are done
     private void ReleaseViews(List<int> released, ulong lastDispatched)

@@ -47,7 +47,7 @@ public class SyncTrack_Tests
 
         Blender.BlendSynchronized(result, single, four, 0.5f, 1f, new Pose(skeleton), new Pose(skeleton), sourceLoop: 3);
 
-        Assert.Equal(8.75, (double)result.GetTransform(0).position.Z, 2);
+        Assert.Equal(8.75, (double)result.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -136,6 +136,6 @@ public class SyncTrack_Tests
         // Reference phase 0.5 == A's second event. B should be sampled at ITS second event (0.25),
         // i.e. Z = 2.5 - not at raw 0.5 (which would be Z = 5.0). weight 1 = full target.
         Blender.BlendSynchronized(result, a, b, referencePhase: 0.5f, weight: 1f, sa, sb);
-        Assert.Equal(2.5, (double)result.GetTransform(0).position.Z, 3);
+        Assert.Equal(2.5, (double)result.GetTransform(0).Position.Z, 3);
     }
 }

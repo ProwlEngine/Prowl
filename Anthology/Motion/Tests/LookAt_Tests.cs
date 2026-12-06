@@ -22,10 +22,10 @@ public class LookAt_Tests
     }
 
     private static Quaternion HeadRotation(HumanoidRig rig, Pose pose)
-        => pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.Head)).rotation;
+        => pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.Head)).Rotation;
 
     private static Float3 HeadPosition(HumanoidRig rig, Pose pose)
-        => pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.Head)).position;
+        => pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.Head)).Position;
 
     private static float YawDegrees(Float3 v) => MathF.Atan2(v.X, v.Z) * 180f / MathF.PI;
 
@@ -60,12 +60,12 @@ public class LookAt_Tests
         var pose = new Pose(avatar.Skeleton);
         pose.SetToReferencePose();
         int head = rig.GetSkeletonBoneIndex(HumanBodyBone.Head);
-        Float3 headPos = pose.GetModelSpaceTransform(head).position;
+        Float3 headPos = pose.GetModelSpaceTransform(head).Position;
         Float3 look = facing * Float3.Normalize(new Float3(0.2f, 0f, 1f));
 
         LookAtSolver.Solve(pose, rig, headPos + look * 5f, clampWeight: 0f, bodyWeight: 0f, headWeight: 1f, eyesWeight: 0f);
 
-        Quaternion delta = pose.GetModelSpaceTransform(head).rotation * Quaternion.Inverse(avatar.Skeleton.GetBoneModelSpaceTransform(head).rotation);
+        Quaternion delta = pose.GetModelSpaceTransform(head).Rotation * Quaternion.Inverse(avatar.Skeleton.GetBoneModelSpaceTransform(head).Rotation);
         Float3 headForward = delta * (facing * Forward);
         Assert.True(Float3.Dot(headForward, look) > 0.999f, $"head forward {headForward}, expected {look}");
     }
@@ -78,12 +78,12 @@ public class LookAt_Tests
         var pose = new Pose(avatar.Skeleton);
         pose.SetToReferencePose();
         int head = rig.GetSkeletonBoneIndex(HumanBodyBone.Head);
-        Float3 headPos = pose.GetModelSpaceTransform(head).position;
+        Float3 headPos = pose.GetModelSpaceTransform(head).Position;
         Float3 look = Float3.Normalize(new Float3(-0.3f, 0.1f, 1f));
 
         LookAtSolver.Solve(pose, rig, headPos + look * 5f, clampWeight: 0f, bodyWeight: 0.2f, headWeight: 0.6f, eyesWeight: 0f);
 
-        Float3 headForward = pose.GetModelSpaceTransform(head).rotation * Forward;
+        Float3 headForward = pose.GetModelSpaceTransform(head).Rotation * Forward;
         Assert.True(Float3.Dot(headForward, Forward) > 0.9f, $"head forward {headForward} turned away from the front");
         Assert.True(Float3.Dot(headForward, look) > Float3.Dot(Forward, look), $"head forward {headForward} did not turn toward {look}");
     }
@@ -106,7 +106,7 @@ public class LookAt_Tests
         var (rig, pose) = MakeStanding();
         int head = rig.GetSkeletonBoneIndex(HumanBodyBone.Head);
         Transform3D local = pose.GetTransform(head);
-        pose.SetTransform(head, new Transform3D(local.position, Quaternion.AxisAngle(Up, MathF.PI / 4f), local.scale));
+        pose.SetTransform(head, new Transform3D(local.Position, Quaternion.AxisAngle(Up, MathF.PI / 4f), local.Scale));
 
         Float3 headPos = HeadPosition(rig, pose);
         var target = new Float3(headPos.X + 5f, headPos.Y, headPos.Z + 5f);
@@ -120,12 +120,12 @@ public class LookAt_Tests
     {
         var (rig, pose) = MakeStanding();
         int spine = rig.GetSkeletonBoneIndex(HumanBodyBone.Spine);
-        Quaternion spineBefore = pose.GetTransform(spine).rotation;
+        Quaternion spineBefore = pose.GetTransform(spine).Rotation;
 
         Float3 headPos = HeadPosition(rig, pose);
         LookAtSolver.Solve(pose, rig, new Float3(headPos.X + 10f, headPos.Y, headPos.Z), 0f, 1f, 0f, 0f);
 
-        Assert.True(Quaternion.Angle(spineBefore, pose.GetTransform(spine).rotation) > 0.5f);
+        Assert.True(Quaternion.Angle(spineBefore, pose.GetTransform(spine).Rotation) > 0.5f);
         Assert.Equal(90.0, (double)YawDegrees(HeadRotation(rig, pose) * Forward), 1);
     }
 
@@ -158,11 +158,11 @@ public class LookAt_Tests
     {
         var (avatar, pose) = MakeStandingAvatar();
         int head = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Head);
-        Quaternion before = pose.GetTransform(head).rotation;
+        Quaternion before = pose.GetTransform(head).Rotation;
 
         LookAtSolver.Solve(pose, avatar.Humanoid!, new Float3(5f, 1f, 0f), 0f, 0f, 0f, 0f);
 
-        Quaternion after = pose.GetTransform(head).rotation;
+        Quaternion after = pose.GetTransform(head).Rotation;
         Assert.True(MathF.Abs(Quaternion.Dot(before, after)) > 0.9999f);
     }
 
@@ -171,12 +171,12 @@ public class LookAt_Tests
     {
         var (avatar, pose) = MakeStandingAvatar();
         int head = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Head);
-        Quaternion before = pose.GetTransform(head).rotation;
+        Quaternion before = pose.GetTransform(head).Rotation;
 
         // Target far to the side: the head should rotate to look toward it.
         LookAtSolver.Solve(pose, avatar.Humanoid!, new Float3(10f, 1.6f, 0f), clampWeight: 0f, bodyWeight: 0.3f, headWeight: 1f, eyesWeight: 0f);
 
-        Quaternion after = pose.GetTransform(head).rotation;
+        Quaternion after = pose.GetTransform(head).Rotation;
         Assert.True(MathF.Abs(Quaternion.Dot(before, after)) < 0.999f);
     }
 }

@@ -41,15 +41,15 @@ public static class MatchTarget
     {
         float f = Math.Clamp(fraction, 0f, 1f);
 
-        Float3 error = matchTarget.position - bodyPart.position;
+        Float3 error = matchTarget.Position - bodyPart.Position;
         var translation = new Float3(error.X * positionWeight.X * f, error.Y * positionWeight.Y * f, error.Z * positionWeight.Z * f);
 
         Quaternion rotation = Quaternion.Slerp(
             Quaternion.Identity,
-            matchTarget.rotation * Quaternion.Inverse(bodyPart.rotation),
+            matchTarget.Rotation * Quaternion.Inverse(bodyPart.Rotation),
             Math.Clamp(f * rotationWeight, 0f, 1f));
 
-        Float3 pivot = bodyPart.position;
+        Float3 pivot = bodyPart.Position;
         return new Transform3D(pivot + translation - rotation * pivot, rotation, Float3.One);
     }
 

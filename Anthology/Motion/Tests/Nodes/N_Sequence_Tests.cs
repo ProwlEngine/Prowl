@@ -7,7 +7,7 @@ public class N_Sequence_Tests
 {
     private static readonly Skeleton s_skeleton = TestSkeletons.MakeChain();
 
-    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).position.Z;
+    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).Position.Z;
 
     // Each child is a one second clip holding a distinct Z, so the output says which one is playing.
     private static int[] Marked(AnimationGraph graph, params float[] values)

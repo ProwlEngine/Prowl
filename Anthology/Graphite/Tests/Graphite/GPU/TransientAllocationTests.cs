@@ -7,7 +7,7 @@ namespace Prowl.Graphite.Tests;
 
 // The overflow tests need a device with a small primary transient buffer, so they build their
 // own isolated device rather than using the shared one.
-public abstract class TransientAllocationTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class TransientAllocationTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint PrimarySize = 4096;
 

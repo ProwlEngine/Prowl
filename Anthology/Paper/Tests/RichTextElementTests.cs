@@ -33,7 +33,7 @@ public class RichTextElementTests
         var b = p.Box("text", lineID: 1).Size(UnitValue.Auto).Text(text, Font).FontSize(20);
         if (rich) b.RichText();
         p.EndFrame();
-        return b._handle.Data.LayoutWidth;
+        return b.Handle.Data.LayoutWidth;
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class RichTextElementTests
         p.EndFrame();
 
         // Twelve characters of source, all drawn as the mask, tags included.
-        Assert.Equal(plain._handle.Data.LayoutWidth, masked._handle.Data.LayoutWidth, 2);
+        Assert.Equal(plain.Handle.Data.LayoutWidth, masked.Handle.Data.LayoutWidth, 2);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class RichTextElementTests
             var b = p.Box("t", lineID: 1).Size(UnitValue.Auto).Text("iiii", Font).FontSize(20);
             if (masked) b.IsPassword('W');
             p.EndFrame();
-            return b._handle.Data.LayoutWidth;
+            return b.Handle.Data.LayoutWidth;
         }
 
         float plain = Measure(false);
@@ -124,8 +124,8 @@ public class RichTextElementTests
         var plain = p.Box("p", lineID: 2).Width(300).Height(40).Alignment(Prowl.PaperUI.TextAlignment.Center).Text("mid", Font).FontSize(20);
         p.EndFrame();
 
-        float richX = rich._handle.Data._richText.Layout.Lines[0].Glyphs[0].Position.X;
-        float plainX = plain._handle.Data._textLayout.Lines[0].Glyphs[0].Position.X;
+        float richX = rich.Handle.Data._richText.Layout.Lines[0].Glyphs[0].Position.X;
+        float plainX = plain.Handle.Data._textLayout.Lines[0].Glyphs[0].Position.X;
         Assert.True(plainX > 50f, $"plain text was not centred at all ({plainX})");
         Assert.Equal(plainX, richX, 1);
     }

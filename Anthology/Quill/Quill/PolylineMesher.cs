@@ -264,15 +264,15 @@ internal static class PolylineMesher
     private static Float2 SlotPos(int slot)
     {
         Vertex v = Vtx[_base + slot];
-        return F(v.x, v.y);
+        return F(v.X, v.Y);
     }
 
     private static void OffsetSlot(int slot, float dx, float dy)
     {
         int a = _base + slot;
         Vertex v = Vtx[a];
-        v.x += (float)dx;
-        v.y += (float)dy;
+        v.X += (float)dx;
+        v.Y += (float)dy;
         Vtx[a] = v;
     }
 
@@ -1023,8 +1023,8 @@ internal static class PolylineMesher
         {
             Vertex src = Vtx[_base + k];
             Vertex dst = Vtx[startBase + k];
-            dst.x = src.x;
-            dst.y = src.y;
+            dst.X = src.X;
+            dst.Y = src.Y;
             Vtx[startBase + k] = dst;
         }
     }

@@ -51,7 +51,7 @@ public sealed class JsonFileFormat : IFileFormat
                 writer.Write(tag.BoolValue ? "true" : "false");
                 break;
             case EchoType.Byte:
-            case EchoType.sByte:
+            case EchoType.SByte:
             case EchoType.Short:
             case EchoType.Int:
             case EchoType.Long:

@@ -1202,7 +1202,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     }
 
     private static bool IsFinite(in Float4x4 m)
-        => float.IsFinite(m.c0.X + m.c0.Y + m.c0.Z + m.c1.X + m.c1.Y + m.c1.Z + m.c2.X + m.c2.Y + m.c2.Z + m.c3.X + m.c3.Y + m.c3.Z);
+        => float.IsFinite(m.C0.X + m.C0.Y + m.C0.Z + m.C1.X + m.C1.Y + m.C1.Z + m.C2.X + m.C2.Y + m.C2.Z + m.C3.X + m.C3.Y + m.C3.Z);
 
     private void MigrateParticles(Float4x4 previousSimToWorld)
     {
@@ -1213,9 +1213,9 @@ public class ParticleSystemComponent : Component, IRenderSync
         Quaternion delta = Quaternion.Identity;
         if (turn)
         {
-            Float3 x = Float3.NormalizeSafe(convert.c0.XYZ, Float3.UnitX);
-            Float3 y = Float3.NormalizeSafe(convert.c1.XYZ, Float3.UnitY);
-            Float3 z = Float3.NormalizeSafe(convert.c2.XYZ, Float3.UnitZ);
+            Float3 x = Float3.NormalizeSafe(convert.C0.XYZ, Float3.UnitX);
+            Float3 y = Float3.NormalizeSafe(convert.C1.XYZ, Float3.UnitY);
+            Float3 z = Float3.NormalizeSafe(convert.C2.XYZ, Float3.UnitZ);
             delta = Quaternion.FromMatrix(new Float3x3(x, y, z));
         }
 

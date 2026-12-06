@@ -108,7 +108,7 @@ internal readonly struct CachedFieldInfo
     {
         var list = new List<string>();
         foreach (FormerlySerializedAsAttribute attr in attrs)
-            list.Add(attr.oldName);
+            list.Add(attr.OldName);
         return list.ToArray();
     }
 }
@@ -247,7 +247,7 @@ public static class ReflectionUtils
             {
                 foreach (FormerlySerializedAsAttribute attr in type.GetCustomAttributes<FormerlySerializedAsAttribute>(false))
                 {
-                    if (attr.oldName == typeNameOnly || attr.oldName == shortName)
+                    if (attr.OldName == typeNameOnly || attr.OldName == shortName)
                         return type;
                 }
             }

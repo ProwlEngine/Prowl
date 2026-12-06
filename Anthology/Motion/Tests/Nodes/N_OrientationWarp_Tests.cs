@@ -25,8 +25,8 @@ public class N_OrientationWarp_Tests
         for (int i = 0; i < steps; i++)
         {
             instance.Update(dt);
-            position += rotation * instance.RootMotionDelta.position;
-            rotation *= instance.RootMotionDelta.rotation;
+            position += rotation * instance.RootMotionDelta.Position;
+            rotation *= instance.RootMotionDelta.Rotation;
         }
         return position;
     }
@@ -55,7 +55,7 @@ public class N_OrientationWarp_Tests
     }
 
     private static Transform3D Integrate(Transform3D world, Transform3D delta)
-        => new(world.position + world.rotation * delta.position, world.rotation * delta.rotation, Float3.One);
+        => new(world.Position + world.Rotation * delta.Position, world.Rotation * delta.Rotation, Float3.One);
 
     private static float YawDegrees(Quaternion q)
     {
@@ -78,7 +78,7 @@ public class N_OrientationWarp_Tests
         for (int i = 0; i < 180; i++)
         {
             instance.Update(1f / 60f);
-            facing = Quaternion.Normalize(facing * instance.RootMotionDelta.rotation);
+            facing = Quaternion.Normalize(facing * instance.RootMotionDelta.Rotation);
             if (i % 60 != 59) continue;
             Float3 forward = facing * Float3.UnitZ;
             yaws.Add(MathF.Atan2(forward.X, forward.Z) * Maths.Rad2Deg);
@@ -103,7 +103,7 @@ public class N_OrientationWarp_Tests
         for (float time = 0f; time < 1.5f; time += dt)
         {
             instance.Update(dt);
-            facing = Quaternion.Normalize(facing * instance.RootMotionDelta.rotation);
+            facing = Quaternion.Normalize(facing * instance.RootMotionDelta.Rotation);
         }
 
         Float3 forward = facing * Float3.UnitZ;
@@ -127,7 +127,7 @@ public class N_OrientationWarp_Tests
             for (int i = 0; i < frames; i++)
             {
                 instance.Update(1f / 60f);
-                facing = Quaternion.Normalize(facing * instance.RootMotionDelta.rotation);
+                facing = Quaternion.Normalize(facing * instance.RootMotionDelta.Rotation);
             }
         }
 
@@ -158,7 +158,7 @@ public class N_OrientationWarp_Tests
         instance.SetBool("Reverse", true);
         instance.Update(0.1f);
 
-        Assert.Equal(-0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(-0.1, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 
     [Fact]
@@ -193,13 +193,13 @@ public class N_OrientationWarp_Tests
         {
             instance.Update(0.1f);
             world = Integrate(world, instance.RootMotionDelta);
-            float yaw = YawDegrees(world.rotation);
+            float yaw = YawDegrees(world.Rotation);
             Assert.True(yaw > -0.5f && yaw < 90.5f, $"step {i} yaw {yaw}");
         }
 
-        Assert.Equal(90.0, (double)YawDegrees(world.rotation), 1);
-        Assert.Equal(0.5, (double)world.position.X, 2);
-        Assert.Equal(0.5, (double)world.position.Z, 2);
+        Assert.Equal(90.0, (double)YawDegrees(world.Rotation), 1);
+        Assert.Equal(0.5, (double)world.Position.X, 2);
+        Assert.Equal(0.5, (double)world.Position.Z, 2);
     }
 
     [Fact]
@@ -219,8 +219,8 @@ public class N_OrientationWarp_Tests
             world = Integrate(world, instance.RootMotionDelta);
         }
 
-        Assert.Equal(-90.0, (double)YawDegrees(world.rotation), 1);
-        Assert.Equal(-0.5, (double)world.position.X, 2);
-        Assert.Equal(0.5, (double)world.position.Z, 2);
+        Assert.Equal(-90.0, (double)YawDegrees(world.Rotation), 1);
+        Assert.Equal(-0.5, (double)world.Position.X, 2);
+        Assert.Equal(0.5, (double)world.Position.Z, 2);
     }
 }

@@ -125,19 +125,19 @@ internal sealed class HumanoidTestRig
 
     public static int Index(Avatar avatar, HumanBodyBone bone) => avatar.Humanoid!.GetSkeletonBoneIndex(bone);
 
-    public static Float3 ModelPos(Avatar avatar, Pose pose, HumanBodyBone bone) => pose.GetModelSpaceTransform(Index(avatar, bone)).position;
+    public static Float3 ModelPos(Avatar avatar, Pose pose, HumanBodyBone bone) => pose.GetModelSpaceTransform(Index(avatar, bone)).Position;
 
-    public static Quaternion ModelRot(Avatar avatar, Pose pose, HumanBodyBone bone) => pose.GetModelSpaceTransform(Index(avatar, bone)).rotation;
+    public static Quaternion ModelRot(Avatar avatar, Pose pose, HumanBodyBone bone) => pose.GetModelSpaceTransform(Index(avatar, bone)).Rotation;
 
     public static void RotateLocal(Avatar avatar, Pose pose, HumanBodyBone bone, Quaternion modelSpaceDelta)
     {
         int i = Index(avatar, bone);
         int parent = avatar.Skeleton.GetParentBoneIndex(i);
         pose.CalculateModelSpaceTransforms();
-        Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).rotation;
-        Quaternion world = modelSpaceDelta * pose.GetModelSpaceTransform(i).rotation;
+        Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).Rotation;
+        Quaternion world = modelSpaceDelta * pose.GetModelSpaceTransform(i).Rotation;
         Transform3D t = pose.GetTransform(i);
-        pose.SetTransform(i, new Transform3D(t.position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world), t.scale));
+        pose.SetTransform(i, new Transform3D(t.Position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * world), t.Scale));
         pose.CalculateModelSpaceTransforms();
     }
 }

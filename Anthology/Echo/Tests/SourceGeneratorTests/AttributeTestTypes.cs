@@ -121,21 +121,21 @@ public partial class ObjectWithAllAttributes
     private int privateField = 2;
 
     [SerializeIgnore]
-    public int ignoredField = 3;
+    public int IgnoredField = 3;
 
     [NonSerialized]
-    public int alsoIgnored = 4;
+    public int AlsoIgnored = 4;
 
     [IgnoreOnNull]
-    public string? nullableField = null;
+    public string? NullableField = null;
 
-    public bool condition = true;
+    public bool Condition = true;
 
-    [SerializeIf(nameof(condition))]
-    public int conditionalField = 5;
+    [SerializeIf(nameof(Condition))]
+    public int ConditionalField = 5;
 
     [FormerlySerializedAs("OldName")]
-    public int renamedField = 6;
+    public int RenamedField = 6;
 
     [SerializeField]
     [IgnoreOnNull]

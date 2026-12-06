@@ -19,11 +19,11 @@ public class N_LayerBlend_Tests
 
         AnimationGraphInstance i = g.CreateInstance(skeleton);
         i.Update(0.016f);
-        Assert.Equal(10.0, (double)i.Pose.GetTransform(0).position.Z, 3); // full layer
+        Assert.Equal(10.0, (double)i.Pose.GetTransform(0).Position.Z, 3); // full layer
 
         i.SetFloat("W", 0.5f);
         i.Update(0.016f);
-        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).position.Z, 3); // half blend
+        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).Position.Z, 3); // half blend
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public class N_LayerBlend_Tests
 
         AnimationGraphInstance i = g.CreateInstance(skeleton);
         i.Update(0.016f);
-        Assert.Equal(0.0, (double)i.Pose.GetTransform(0).position.Z, 3); // masked out -> base only
+        Assert.Equal(0.0, (double)i.Pose.GetTransform(0).Position.Z, 3); // masked out -> base only
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class N_LayerBlend_Tests
 
         instance.Update(0.1f);
 
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public class N_LayerBlend_Tests
 
         instance.Update(0.1f);
 
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(1.0, (double)TestClips.RootZ(instance), 3);
     }
 
@@ -87,6 +87,6 @@ public class N_LayerBlend_Tests
 
         instance.Update(0.1f);
 
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 }

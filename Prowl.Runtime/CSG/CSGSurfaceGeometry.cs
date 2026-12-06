@@ -66,11 +66,11 @@ public static class CSGSurfaceGeometry
 
         // Transposed 3x3: each component is the axis dotted with a column.
         Float3 rotated = new(
-            Float3.Dot(m.c0.XYZ, n),
-            Float3.Dot(m.c1.XYZ, n),
-            Float3.Dot(m.c2.XYZ, n));
+            Float3.Dot(m.C0.XYZ, n),
+            Float3.Dot(m.C1.XYZ, n),
+            Float3.Dot(m.C2.XYZ, n));
 
-        return new Float4(rotated.X, rotated.Y, rotated.Z, axis.W + Float3.Dot(m.c3.XYZ, n));
+        return new Float4(rotated.X, rotated.Y, rotated.Z, axis.W + Float3.Dot(m.C3.XYZ, n));
     }
 
     /// <summary>Scales the texture so it spans the surface exactly once on the chosen axes.</summary>

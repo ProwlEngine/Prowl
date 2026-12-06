@@ -280,10 +280,10 @@ public class AttributeTests
         var original = new ObjectWithAllAttributes
         {
             NormalField = 10,
-            nullableField = "not null",
-            condition = true,
-            conditionalField = 50,
-            renamedField = 60
+            NullableField = "not null",
+            Condition = true,
+            ConditionalField = 50,
+            RenamedField = 60
         };
         var tag = Serializer.Serialize(original);
         var result = RoundTrip(original);
@@ -291,17 +291,17 @@ public class AttributeTests
         Assert.NotNull(result);
         Assert.True(tag.Contains("NormalField"));
         Assert.True(tag.Contains("privateField"));
-        Assert.False(tag.Contains("ignoredField"));
-        Assert.False(tag.Contains("alsoIgnored"));
-        Assert.True(tag.Contains("nullableField"));
-        Assert.True(tag.Contains("conditionalField"));
-        Assert.True(tag.Contains("renamedField"));
+        Assert.False(tag.Contains("IgnoredField"));
+        Assert.False(tag.Contains("AlsoIgnored"));
+        Assert.True(tag.Contains("NullableField"));
+        Assert.True(tag.Contains("ConditionalField"));
+        Assert.True(tag.Contains("RenamedField"));
         Assert.True(tag.Contains("complexField"));
 
         Assert.Equal(10, result.NormalField);
-        Assert.Equal("not null", result.nullableField);
-        Assert.Equal(50, result.conditionalField);
-        Assert.Equal(60, result.renamedField);
+        Assert.Equal("not null", result.NullableField);
+        Assert.Equal(50, result.ConditionalField);
+        Assert.Equal(60, result.RenamedField);
     }
 
     [Fact]

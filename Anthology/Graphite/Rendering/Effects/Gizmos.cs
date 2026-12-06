@@ -1137,7 +1137,7 @@ public sealed class Gizmos : RenderFeature, IDisposable
         FeatureView view = context.View;
         Float4 screen = new(view.Width, view.Height, 1f / view.Width, 1f / view.Height);
         Float2 depthScale = new((float)depth.Width / view.Width, (float)depth.Height / view.Height);
-        float pixelsPerUnit = 0.5f * view.Height * block.Projection.c1.Y;
+        float pixelsPerUnit = 0.5f * view.Height * block.Projection.C1.Y;
 
         foreach (Draw draw in _frame)
         {
@@ -1170,10 +1170,10 @@ public sealed class Gizmos : RenderFeature, IDisposable
     private static Float4x4 Unjittered(in ViewBlock block)
     {
         Float4x4 projection = block.Projection;
-        if (projection.c3.W > 0.5f)
-            (projection.c3.X, projection.c3.Y) = (projection.c3.X - block.Jitter.X, projection.c3.Y - block.Jitter.Y);
+        if (projection.C3.W > 0.5f)
+            (projection.C3.X, projection.C3.Y) = (projection.C3.X - block.Jitter.X, projection.C3.Y - block.Jitter.Y);
         else
-            (projection.c2.X, projection.c2.Y) = (projection.c2.X - block.Jitter.X, projection.c2.Y - block.Jitter.Y);
+            (projection.C2.X, projection.C2.Y) = (projection.C2.X - block.Jitter.X, projection.C2.Y - block.Jitter.Y);
         return projection * block.View;
     }
 

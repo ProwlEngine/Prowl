@@ -6,10 +6,10 @@ namespace Prowl.Vector;
 public static partial class Noise
 {
     // Classic Perlin noise 2D
-    public static float CNoise(Float2 P)
+    public static float CNoise(Float2 position)
     {
-        Float4 Pi = Maths.Floor(P.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Float4 Pf = Maths.Frac(P.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Float4 Pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Float4 Pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
         Pi = Mod289(Pi); // To avoid truncation effects in permutation
         Float4 ix = Pi.XZXZ;
         Float4 iy = Pi.YYWW;
@@ -47,11 +47,11 @@ public static partial class Noise
     }
 
     // Classic Perlin noise 2D, periodic variant
-    public static float PNoise(Float2 P, Float2 rep)
+    public static float PNoise(Float2 position, Float2 period)
     {
-        Float4 Pi = Maths.Floor(P.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Float4 Pf = Maths.Frac(P.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Pi = Mod(Pi, rep.XYXY); // To create noise with explicit period
+        Float4 Pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Float4 Pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Pi = Mod(Pi, period.XYXY); // To create noise with explicit period
         Pi = Mod289(Pi);        // To avoid truncation effects in permutation
         Float4 ix = Pi.XZXZ;
         Float4 iy = Pi.YYWW;

@@ -231,13 +231,13 @@ internal sealed class AnimatorRagdoll
             int bone = _parts[i].BoneIndex;
             Transform3D animated = _shown[i];
             Transform3D physics = context.WorldToCharacter(world);
-            var target = new Transform3D(Maths.Lerp(animated.position, physics.position, blend),
-                Quaternion.Slerp(animated.rotation, physics.rotation, blend), animated.scale);
+            var target = new Transform3D(Maths.Lerp(animated.Position, physics.Position, blend),
+                Quaternion.Slerp(animated.Rotation, physics.Rotation, blend), animated.Scale);
 
             int parentBone = _skeleton.GetParentBoneIndex(bone);
             Transform3D parent = parentBone == MotionSkeleton.InvalidIndex ? Transform3D.Identity : pose.GetModelSpaceTransform(parentBone);
-            pose.SetTransform(bone, new Transform3D(parent.InverseTransformPoint(target.position),
-                Quaternion.Normalize(Quaternion.Inverse(parent.rotation) * target.rotation), pose.GetTransform(bone).scale));
+            pose.SetTransform(bone, new Transform3D(parent.InverseTransformPoint(target.Position),
+                Quaternion.Normalize(Quaternion.Inverse(parent.Rotation) * target.Rotation), pose.GetTransform(bone).Scale));
         }
     }
 
@@ -268,12 +268,12 @@ internal sealed class AnimatorRagdoll
     {
         if (_history != null)
         {
-            var character = new Transform3D(characterWorld.position, characterWorld.rotation, Float3.One);
+            var character = new Transform3D(characterWorld.Position, characterWorld.Rotation, Float3.One);
             int slot = _history.Record(FrameTime(), character);
             for (int i = 0; i < _parts.Length; i++)
             {
                 Transform3D model = target.GetModelSpaceTransform(_parts[i].BoneIndex);
-                RecordPart(slot, character, i, model.position * characterWorld.scale, model.rotation);
+                RecordPart(slot, character, i, model.Position * characterWorld.Scale, model.Rotation);
             }
         }
 
@@ -297,12 +297,12 @@ internal sealed class AnimatorRagdoll
         {
             Transform animated = _animator.Transform;
             var character = new Transform3D(animated.Position, animated.Rotation, Float3.One);
-            Quaternion toModel = Quaternion.Inverse(character.rotation);
+            Quaternion toModel = Quaternion.Inverse(character.Rotation);
             int slot = _history.Record(FrameTime(), character);
             for (int i = 0; i < _parts.Length; i++)
             {
                 Transform bone = _parts[i].Bone;
-                RecordPart(slot, character, i, toModel * (bone.Position - character.position), toModel * bone.Rotation);
+                RecordPart(slot, character, i, toModel * (bone.Position - character.Position), toModel * bone.Rotation);
             }
             muscle = pin = 1f;
             pinning = RagdollPinning.All;
@@ -312,14 +312,14 @@ internal sealed class AnimatorRagdoll
         // The accumulator still holds this step, so this is a step before its end.
         RagdollPoseHistory.Moment moment = _history.At(FrameTime() - Time.FixedAccumulator);
         Transform3D aimed = _history.Character(moment);
-        _aimCharacterRotation = aimed.rotation;
+        _aimCharacterRotation = aimed.Rotation;
         for (int i = 0; i < _parts.Length; i++)
         {
             ref Part part = ref _parts[i];
             if (!IsLive(part.Body)) continue;
             Transform3D model = _history.Part(moment, i);
-            part.Aim.Push(aimed.position + aimed.rotation * model.position, aimed.rotation * model.rotation, dt);
-            part.ModelAim.Push(model.position, model.rotation, dt);
+            part.Aim.Push(aimed.Position + aimed.Rotation * model.Position, aimed.Rotation * model.Rotation, dt);
+            part.ModelAim.Push(model.Position, model.Rotation, dt);
         }
 
         UpdateSelfCollisions(driven: muscle > 0f || pin > 0f);
@@ -344,8 +344,8 @@ internal sealed class AnimatorRagdoll
     private void RecordPart(int slot, in Transform3D character, int part, Float3 model, Quaternion modelRotation)
     {
         _history!.SetPart(slot, part, new Transform3D(model, modelRotation, Float3.One));
-        _parts[part].ShownPosition = character.position + character.rotation * model;
-        _parts[part].ShownRotation = character.rotation * modelRotation;
+        _parts[part].ShownPosition = character.Position + character.Rotation * model;
+        _parts[part].ShownRotation = character.Rotation * modelRotation;
     }
 
     private double FrameTime()

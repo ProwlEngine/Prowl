@@ -127,9 +127,9 @@ internal sealed class AnimatorBinding
         // The animator's own Transform is moved by root motion, never by the pose.
         if (bone == null || ReferenceEquals(bone, _root) || bone.GameObject.IsNotValid()) return;
 
-        bone.LocalPosition = local.position;
-        bone.LocalRotation = local.rotation;
-        bone.LocalScale = local.scale;
+        bone.LocalPosition = local.Position;
+        bone.LocalRotation = local.Rotation;
+        bone.LocalScale = local.Scale;
     }
 
     public void ApplyChannel(int index, float value)

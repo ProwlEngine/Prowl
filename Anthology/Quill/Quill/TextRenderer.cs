@@ -232,23 +232,23 @@ public class TextRenderer : IFontRenderer
             ref Vertex d = ref dst[baseVertex + i];
             if (translationOnly)
             {
-                d.x = v.Position.X + ox;
-                d.y = v.Position.Y + oy;
+                d.X = v.Position.X + ox;
+                d.Y = v.Position.Y + oy;
             }
             else
             {
                 Float2 p = _canvas.TransformPoint(new Float2(v.Position.X * invScale, v.Position.Y * invScale));
-                d.x = p.X;
-                d.y = p.Y;
+                d.X = p.X;
+                d.Y = p.Y;
             }
 
             // UV offset of 2.0 signals text mode to shader (UV >= 2 means text)
-            d.u = v.TextureCoordinate.X + FillLayer;
-            d.v = v.TextureCoordinate.Y + FillLayer;
-            d.r = r;
-            d.g = g;
-            d.b = b;
-            d.a = a;
+            d.U = v.TextureCoordinate.X + FillLayer;
+            d.V = v.TextureCoordinate.Y + FillLayer;
+            d.R = r;
+            d.G = g;
+            d.B = b;
+            d.A = a;
         }
         vbuf.Count = baseVertex + vertices.Length;
 
@@ -320,21 +320,21 @@ public class TextRenderer : IFontRenderer
                 ref Vertex d = ref dst[baseVertex + corner];
                 if (translationOnly)
                 {
-                    d.x = p.X + ox;
-                    d.y = p.Y + oy;
+                    d.X = p.X + ox;
+                    d.Y = p.Y + oy;
                 }
                 else
                 {
                     Float2 t = _canvas.TransformPoint(p * invScale);
-                    d.x = t.X;
-                    d.y = t.Y;
+                    d.X = t.X;
+                    d.Y = t.Y;
                 }
-                d.u = uv.X + layer;
-                d.v = uv.Y + layer;
-                d.r = a;
-                d.g = a;
-                d.b = a;
-                d.a = a;
+                d.U = uv.X + layer;
+                d.V = uv.Y + layer;
+                d.R = a;
+                d.G = a;
+                d.B = a;
+                d.A = a;
             }
             vbuf.Count = baseVertex + 4;
 

@@ -35,7 +35,7 @@ public static class RootMotionWarp
     /// <summary>Scales, clamps, and optionally re-headings a single per-frame root-motion delta.</summary>
     public static Transform3D Override(Transform3D delta, float deltaTime, RootMotionOverrideOptions options)
     {
-        Float3 t = delta.position * MathF.Max(0f, options.LinearSpeedScale);
+        Float3 t = delta.Position * MathF.Max(0f, options.LinearSpeedScale);
 
         if (options.OverrideHeading)
         {
@@ -53,7 +53,7 @@ public static class RootMotionWarp
                 t *= maxLength / length;
         }
 
-        Quaternion r = delta.rotation;
+        Quaternion r = delta.Rotation;
         if (options.MaxAngularSpeedDegrees > 0f && deltaTime > 0f)
         {
             float maxRad = options.MaxAngularSpeedDegrees * Maths.Deg2Rad * deltaTime;
@@ -62,7 +62,7 @@ public static class RootMotionWarp
                 r = Quaternion.Slerp(Quaternion.Identity, r, maxRad / angle);
         }
 
-        return new Transform3D(t, r, delta.scale);
+        return new Transform3D(t, r, delta.Scale);
     }
 
     /// <summary>
@@ -118,9 +118,9 @@ public static class RootMotionWarp
         if (e <= s)
             return frames;
 
-        Float3 start = frames[s].position;
-        Float3 window = frames[e].position - start;
-        Float3 tail = frames[last].position - frames[e].position;
+        Float3 start = frames[s].Position;
+        Float3 window = frames[e].Position - start;
+        Float3 tail = frames[last].Position - frames[e].Position;
         Float3 goal = desiredTotalDelta - start;
 
         Float3 windowH = Horizontal(window);
@@ -149,10 +149,10 @@ public static class RootMotionWarp
         for (int i = s + 1; i <= e; i++)
         {
             float pct = (i - s) / (float)(e - s);
-            Float3 offset = frames[i].position - start;
+            Float3 offset = frames[i].Position - start;
             Float3 offsetH = Horizontal(offset);
             Float3 warped = turn * (offsetH * scale + spread * pct);
-            output[i] = new Transform3D(start + new Float3(warped.X, offset.Y + lift * pct, warped.Z), turn * frames[i].rotation, frames[i].scale);
+            output[i] = new Transform3D(start + new Float3(warped.X, offset.Y + lift * pct, warped.Z), turn * frames[i].Rotation, frames[i].Scale);
         }
         for (int i = e + 1; i <= last; i++)
             output[i] = TransformOps.Combine(output[i - 1], TransformOps.Delta(frames[i - 1], frames[i]));
@@ -195,16 +195,16 @@ public static class RootMotionWarp
         if (e == s)
         {
             Quaternion turn = Quaternion.AxisAngle(Float3.UnitY, yawRadians);
-            Float3 pivot = frames[s].position;
+            Float3 pivot = frames[s].Position;
             for (int i = s + 1; i <= last; i++)
-                output[i] = new Transform3D(pivot + turn * (frames[i].position - pivot), turn * frames[i].rotation, frames[i].scale);
+                output[i] = new Transform3D(pivot + turn * (frames[i].Position - pivot), turn * frames[i].Rotation, frames[i].Scale);
             return output;
         }
 
         for (int i = s + 1; i <= e; i++)
         {
             Quaternion ramp = Quaternion.AxisAngle(Float3.UnitY, yawRadians * (i - s) / (e - s));
-            output[i] = new Transform3D(frames[i].position, ramp * frames[i].rotation, frames[i].scale);
+            output[i] = new Transform3D(frames[i].Position, ramp * frames[i].Rotation, frames[i].Scale);
         }
         for (int i = e + 1; i <= last; i++)
             output[i] = TransformOps.Combine(output[i - 1], TransformOps.Delta(frames[i - 1], frames[i]));
@@ -214,8 +214,8 @@ public static class RootMotionWarp
     // The horizontal travel after frame e, or the last frame's facing when there is none.
     private static Float3 PostWarpDirection(Transform3D[] frames, int e)
     {
-        Float3 travel = Horizontal(frames[^1].position - frames[e].position);
-        return Float3.Length(travel) > Epsilon ? travel : Horizontal(frames[^1].rotation * new Float3(0f, 0f, 1f));
+        Float3 travel = Horizontal(frames[^1].Position - frames[e].Position);
+        return Float3.Length(travel) > Epsilon ? travel : Horizontal(frames[^1].Rotation * new Float3(0f, 0f, 1f));
     }
 
     // The non negative scale s with |window * s + tail| == goalLength, or the closest achievable.

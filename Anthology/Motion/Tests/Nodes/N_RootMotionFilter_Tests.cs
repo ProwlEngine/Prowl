@@ -17,7 +17,7 @@ public class N_RootMotionFilter_Tests
 
         instance.Update(0.25f, Transform3D.Identity);
 
-        Assert.Equal(0f, instance.RootMotionDelta.position.Z, 5);
+        Assert.Equal(0f, instance.RootMotionDelta.Position.Z, 5);
     }
 
     [Fact]
@@ -38,8 +38,8 @@ public class N_RootMotionFilter_Tests
 
         instance.Update(0.5f, Transform3D.Identity);
 
-        Assert.Equal(0f, instance.RootMotionDelta.position.Y, 5);
-        Assert.True(instance.RootMotionDelta.position.Z > 0.5f);
+        Assert.Equal(0f, instance.RootMotionDelta.Position.Y, 5);
+        Assert.True(instance.RootMotionDelta.Position.Z > 0.5f);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class N_RootMotionFilter_Tests
 
         instance.Update(0.25f, Transform3D.Identity);
 
-        Assert.Equal(0.5f, instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.5f, instance.RootMotionDelta.Position.Z, 3);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class N_RootMotionFilter_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.5f);
 
-        Assert.Equal(0.5, (double)instance.RootMotionDelta.position.Z, 2);
-        Assert.True(MathF.Abs(Quaternion.Dot(instance.RootMotionDelta.rotation, Quaternion.Identity)) > 0.9999f);
+        Assert.Equal(0.5, (double)instance.RootMotionDelta.Position.Z, 2);
+        Assert.True(MathF.Abs(Quaternion.Dot(instance.RootMotionDelta.Rotation, Quaternion.Identity)) > 0.9999f);
     }
 }

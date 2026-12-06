@@ -292,9 +292,9 @@ internal static class ConservativeTexelMapper
     private static Float4x4 NormalMatrix(Float4x4 m)
     {
         // upper-3x3 inverse-transpose via cofactor: cheap & branchless
-        Float3 c0 = new Float3(m.c0.X, m.c0.Y, m.c0.Z);
-        Float3 c1 = new Float3(m.c1.X, m.c1.Y, m.c1.Z);
-        Float3 c2 = new Float3(m.c2.X, m.c2.Y, m.c2.Z);
+        Float3 c0 = new Float3(m.C0.X, m.C0.Y, m.C0.Z);
+        Float3 c1 = new Float3(m.C1.X, m.C1.Y, m.C1.Z);
+        Float3 c2 = new Float3(m.C2.X, m.C2.Y, m.C2.Z);
         var r0 = Float3.Cross(c1, c2);
         var r1 = Float3.Cross(c2, c0);
         var r2 = Float3.Cross(c0, c1);

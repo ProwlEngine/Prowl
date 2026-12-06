@@ -61,7 +61,7 @@ public static class CSGSelection
     {
         Float4x4 toLocal = brush.Transform.WorldToLocalMatrix;
         Float3 n = brush.Planes[plane].Normal;
-        return Float3.NormalizeSafe(new Float3(Float3.Dot(toLocal.c0.XYZ, n), Float3.Dot(toLocal.c1.XYZ, n), Float3.Dot(toLocal.c2.XYZ, n)), Float3.UnitY);
+        return Float3.NormalizeSafe(new Float3(Float3.Dot(toLocal.C0.XYZ, n), Float3.Dot(toLocal.C1.XYZ, n), Float3.Dot(toLocal.C2.XYZ, n)), Float3.UnitY);
     }
 
     /// <summary>Creates an empty CSG model at the scene root and selects it.</summary>
@@ -478,7 +478,7 @@ public static class CSGSelection
     private static void Bake(CSGBrush brush, Float4x4 change)
     {
         Float4x4 linear = change;
-        linear.c3 = new Float4(0, 0, 0, 1);
+        linear.C3 = new Float4(0, 0, 0, 1);
         if (MathF.Abs(Float4x4.Determinant(linear)) < 1e-12f) return;
 
         // The stretch goes in unrefitted so locked textures keep their density, the turn refitted so they turn with the faces

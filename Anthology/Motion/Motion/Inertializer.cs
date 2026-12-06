@@ -150,15 +150,15 @@ public sealed class Inertializer
         {
             Transform3D transform = target.GetTransform(b);
 
-            float step = AngleBetween(_previousTarget[b].rotation, transform.rotation);
-            float lastStep = AngleBetween(_beforePreviousTarget[b].rotation, _previousTarget[b].rotation);
+            float step = AngleBetween(_previousTarget[b].Rotation, transform.Rotation);
+            float lastStep = AngleBetween(_beforePreviousTarget[b].Rotation, _previousTarget[b].Rotation);
             if (step > radians && step > lastStep * JumpRatio + 1e-4f)
                 return true;
 
             if (distance > 0f)
             {
-                step = Float3.Length(_previousTarget[b].position - transform.position);
-                lastStep = Float3.Length(_beforePreviousTarget[b].position - _previousTarget[b].position);
+                step = Float3.Length(_previousTarget[b].Position - transform.Position);
+                lastStep = Float3.Length(_beforePreviousTarget[b].Position - _previousTarget[b].Position);
                 if (step > distance && step > lastStep * JumpRatio + 1e-5f)
                     return true;
             }
@@ -191,21 +191,21 @@ public sealed class Inertializer
             ref BoneState state = ref _bones[b];
 
             // Rotation: the offset as a turn about one axis, held fixed for the whole blend.
-            Quaternion offset = Quaternion.Normalize(_previous[b].rotation * Quaternion.Inverse(targetTransform.rotation));
+            Quaternion offset = Quaternion.Normalize(_previous[b].Rotation * Quaternion.Inverse(targetTransform.Rotation));
             ToAxisAngle(offset, out state.RotationAxis, out float angle);
             float previousAngle = haveVelocity
-                ? AngleAbout(Quaternion.Normalize(_beforePrevious[b].rotation * Quaternion.Inverse(targetTransform.rotation)), state.RotationAxis)
+                ? AngleAbout(Quaternion.Normalize(_beforePrevious[b].Rotation * Quaternion.Inverse(targetTransform.Rotation)), state.RotationAxis)
                 : angle;
             state.Rotation.Begin(angle, (angle - previousAngle) / dt, blendSeconds);
 
             state.PositionDirection = BeginVector(
-                _previous[b].position - targetTransform.position,
-                haveVelocity ? _beforePrevious[b].position - targetTransform.position : _previous[b].position - targetTransform.position,
+                _previous[b].Position - targetTransform.Position,
+                haveVelocity ? _beforePrevious[b].Position - targetTransform.Position : _previous[b].Position - targetTransform.Position,
                 dt, blendSeconds, ref state.Position);
 
             state.ScaleDirection = BeginVector(
-                _previous[b].scale - targetTransform.scale,
-                haveVelocity ? _beforePrevious[b].scale - targetTransform.scale : _previous[b].scale - targetTransform.scale,
+                _previous[b].Scale - targetTransform.Scale,
+                haveVelocity ? _beforePrevious[b].Scale - targetTransform.Scale : _previous[b].Scale - targetTransform.Scale,
                 dt, blendSeconds, ref state.Scale);
         }
 
@@ -239,12 +239,12 @@ public sealed class Inertializer
 
             float angle = state.Rotation.Advance(step);
             if (angle != 0f)
-                transform = new Transform3D(transform.position, Quaternion.Normalize(Quaternion.AxisAngle(state.RotationAxis, angle) * transform.rotation), transform.scale);
+                transform = new Transform3D(transform.Position, Quaternion.Normalize(Quaternion.AxisAngle(state.RotationAxis, angle) * transform.Rotation), transform.Scale);
 
             float position = state.Position.Advance(step);
             float scale = state.Scale.Advance(step);
             if (position != 0f || scale != 0f)
-                transform = new Transform3D(transform.position + state.PositionDirection * position, transform.rotation, transform.scale + state.ScaleDirection * scale);
+                transform = new Transform3D(transform.Position + state.PositionDirection * position, transform.Rotation, transform.Scale + state.ScaleDirection * scale);
 
             _beforePrevious[b] = _previous[b];
             _previous[b] = transform;

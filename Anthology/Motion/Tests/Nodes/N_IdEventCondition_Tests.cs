@@ -28,12 +28,12 @@ public class N_IdEventCondition_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
 
         instance.Update(0.2f); // t=0.2, before the event window
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         for (int i = 0; i < 4; i++)
             instance.Update(0.1f); // cross into [0.4,0.7] -> event fires -> transition
 
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]

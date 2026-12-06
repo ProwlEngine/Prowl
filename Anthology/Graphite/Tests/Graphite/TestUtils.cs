@@ -223,7 +223,7 @@ public sealed class TexelData<T> where T : unmanaged
     public ref T this[uint x, uint y, uint z] => ref Data[(z * Height + y) * Width + x];
 }
 
-public abstract class GraphicsDeviceTestBase<T> : IDisposable where T : GraphicsDeviceCreator
+public abstract class GraphicsDeviceTestBase<T> : IDisposable where T : IGraphicsDeviceCreator
 {
     private readonly IWindow _window;
     private readonly GraphicsDevice _gd;
@@ -301,12 +301,12 @@ public abstract class GraphicsDeviceTestBase<T> : IDisposable where T : Graphics
     }
 }
 
-public interface GraphicsDeviceCreator
+public interface IGraphicsDeviceCreator
 {
     void CreateGraphicsDevice(out IWindow window, out GraphicsDevice gd);
 }
 
-public class VulkanDeviceCreator : GraphicsDeviceCreator
+public class VulkanDeviceCreator : IGraphicsDeviceCreator
 {
     public void CreateGraphicsDevice(out IWindow window, out GraphicsDevice gd)
     {
@@ -315,7 +315,7 @@ public class VulkanDeviceCreator : GraphicsDeviceCreator
     }
 }
 
-public class VulkanDeviceCreatorWithMainSwapchain : GraphicsDeviceCreator
+public class VulkanDeviceCreatorWithMainSwapchain : IGraphicsDeviceCreator
 {
     public void CreateGraphicsDevice(out IWindow window, out GraphicsDevice gd)
     {

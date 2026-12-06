@@ -744,13 +744,13 @@ public partial class FontFile
                     --flagcount;
                 }
 
-                vertices[off + i].type = flags;
+                vertices[off + i].Type = flags;
             }
 
             x = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
+                flags = vertices[off + i].Type;
                 if ((flags & 2) != 0)
                 {
                     short dx = (short)points.GetAndIncrease();
@@ -765,13 +765,13 @@ public partial class FontFile
                     }
                 }
 
-                vertices[off + i].x = (short)x;
+                vertices[off + i].X = (short)x;
             }
 
             y = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
+                flags = vertices[off + i].Type;
                 if ((flags & 4) != 0)
                 {
                     short dy = (short)points.GetAndIncrease();
@@ -786,16 +786,16 @@ public partial class FontFile
                     }
                 }
 
-                vertices[off + i].y = (short)y;
+                vertices[off + i].Y = (short)y;
             }
 
             num_vertices = 0;
             sx = sy = cx = cy = scx = scy = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
-                x = vertices[off + i].x;
-                y = vertices[off + i].y;
+                flags = vertices[off + i].Type;
+                x = vertices[off + i].X;
+                y = vertices[off + i].Y;
                 if (next_move == i)
                 {
                     if (i != 0)
@@ -815,15 +815,15 @@ public partial class FontFile
                             sx = x;
                             sy = y;
                         }
-                        else if ((vertices[off + i + 1].type & 1) == 0)
+                        else if ((vertices[off + i + 1].Type & 1) == 0)
                         {
-                            sx = (x + vertices[off + i + 1].x) >> 1;
-                            sy = (y + vertices[off + i + 1].y) >> 1;
+                            sx = (x + vertices[off + i + 1].X) >> 1;
+                            sy = (y + vertices[off + i + 1].Y) >> 1;
                         }
                         else
                         {
-                            sx = vertices[off + i + 1].x;
-                            sy = vertices[off + i + 1].y;
+                            sx = vertices[off + i + 1].X;
+                            sy = vertices[off + i + 1].Y;
                             ++i;
                         }
                     }
@@ -941,14 +941,14 @@ public partial class FontFile
                     {
                         short x = 0;
                         short y = 0;
-                        x = comp_verts![i].x;
-                        y = comp_verts[i].y;
-                        comp_verts[i].x = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
-                        comp_verts[i].y = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
-                        x = comp_verts[i].cx;
-                        y = comp_verts[i].cy;
-                        comp_verts[i].cx = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
-                        comp_verts[i].cy = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
+                        x = comp_verts![i].X;
+                        y = comp_verts[i].Y;
+                        comp_verts[i].X = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
+                        comp_verts[i].Y = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
+                        x = comp_verts[i].CX;
+                        y = comp_verts[i].CY;
+                        comp_verts[i].CX = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
+                        comp_verts[i].CY = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
 
                         //v->x = (stbtt_vertex_type)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
                         //v->y = (stbtt_vertex_type)(mtx[1] * x + mtx[3] * y + mtx[5] * n);

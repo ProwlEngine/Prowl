@@ -880,10 +880,10 @@ public class PaperSurface : Component
                 {
                     ref readonly Vertex source = ref vertices[(int)first + v];
                     int at = _vertexCount + v;
-                    _positions[at] = new Float3((source.x - left) * unit, (top - source.y) * unit, 0f);
-                    _colors[at] = source.r | ((uint)source.g << 8) | ((uint)source.b << 16) | ((uint)source.a << 24);
-                    _uv0[at] = new Float2(source.u, source.v);
-                    _uv1[at] = new Float2(source.x, source.y);
+                    _positions[at] = new Float3((source.X - left) * unit, (top - source.Y) * unit, 0f);
+                    _colors[at] = source.R | ((uint)source.G << 8) | ((uint)source.B << 16) | ((uint)source.A << 24);
+                    _uv0[at] = new Float2(source.U, source.V);
+                    _uv1[at] = new Float2(source.X, source.Y);
                 }
                 for (int i = 0; i < count; i++)
                     _indices[_indexCount + i] = callIndices[i] - first;

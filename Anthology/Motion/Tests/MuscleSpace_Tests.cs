@@ -45,7 +45,7 @@ public class MuscleSpace_Tests
     private static Avatar Source() => Target(d => { d.UpperArmTwist = 0f; d.UpperLegTwist = 0f; });
 
     private static float TwistFromBind(Avatar avatar, Pose pose, HumanBodyBone bone)
-        => AngleDeg(avatar.Skeleton.GetBoneModelSpaceTransform(Index(avatar, bone)).rotation, ModelRot(avatar, pose, bone));
+        => AngleDeg(avatar.Skeleton.GetBoneModelSpaceTransform(Index(avatar, bone)).Rotation, ModelRot(avatar, pose, bone));
 
     // How far each bone turns when the upper bone's twist muscle goes from zero to the given value.
     private static float TwistTurn(Avatar avatar, HumanBodyBone muscleBone, float value, HumanBodyBone bone)
@@ -66,7 +66,7 @@ public class MuscleSpace_Tests
 
     private static float LegLength(Avatar avatar)
     {
-        Float3 Bind(HumanBodyBone bone) => avatar.Skeleton.GetBoneModelSpaceTransform(Index(avatar, bone)).position;
+        Float3 Bind(HumanBodyBone bone) => avatar.Skeleton.GetBoneModelSpaceTransform(Index(avatar, bone)).Position;
         return Float3.Distance(Bind(HumanBodyBone.LeftUpperLeg), Bind(HumanBodyBone.LeftLowerLeg)) + Float3.Distance(Bind(HumanBodyBone.LeftLowerLeg), Bind(HumanBodyBone.LeftFoot));
     }
 
@@ -77,7 +77,7 @@ public class MuscleSpace_Tests
         var human = new HumanPose();
         Retargeter.RetargetFrom(avatar, BindPose(avatar), human);
         HumanGoalState state = human.GetGoal(goal);
-        state.Transform = new Transform3D(state.Transform.position + push, state.Transform.rotation, Float3.One);
+        state.Transform = new Transform3D(state.Transform.Position + push, state.Transform.Rotation, Float3.One);
         state.PositionWeight = 1f;
         human.SetGoal(goal, state);
 
@@ -86,7 +86,7 @@ public class MuscleSpace_Tests
         result.CalculateModelSpaceTransforms();
 
         Float3 hipCenter = (ModelPos(avatar, result, HumanBodyBone.LeftUpperLeg) + ModelPos(avatar, result, HumanBodyBone.RightUpperLeg)) * 0.5f;
-        Float3 desired = hipCenter + state.Transform.position * LegLength(avatar);
+        Float3 desired = hipCenter + state.Transform.Position * LegLength(avatar);
         return Float3.Distance(desired, ModelPos(avatar, result, HumanTrait.GetGoalEndBone(goal)));
     }
 
@@ -119,8 +119,8 @@ public class MuscleSpace_Tests
         float rotation = 0f, position = 0f;
         for (int i = 0; i < a.BoneCount; i++)
         {
-            rotation = MathF.Max(rotation, AngleDeg(a.GetModelSpaceTransform(i).rotation, b.GetModelSpaceTransform(i).rotation));
-            position = MathF.Max(position, Float3.Distance(a.GetModelSpaceTransform(i).position, b.GetModelSpaceTransform(i).position));
+            rotation = MathF.Max(rotation, AngleDeg(a.GetModelSpaceTransform(i).Rotation, b.GetModelSpaceTransform(i).Rotation));
+            position = MathF.Max(position, Float3.Distance(a.GetModelSpaceTransform(i).Position, b.GetModelSpaceTransform(i).Position));
         }
         return (rotation, position);
     }
@@ -165,8 +165,8 @@ public class MuscleSpace_Tests
         Avatar splayed = Rebuilt(new HumanoidTestRig(), (d, _, local, _) =>
         {
             int left = d.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperLeg), right = d.GetSkeletonBoneIndex(HumanBodyBone.RightUpperLeg);
-            local[left] = new Transform3D(local[left].position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), -splayDegrees * Deg), Float3.One);
-            local[right] = new Transform3D(local[right].position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), splayDegrees * Deg), Float3.One);
+            local[left] = new Transform3D(local[left].Position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), -splayDegrees * Deg), Float3.One);
+            local[right] = new Transform3D(local[right].Position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), splayDegrees * Deg), Float3.One);
         });
 
         HumanPose human = Encode(splayed, BindPose(splayed));
@@ -224,8 +224,8 @@ public class MuscleSpace_Tests
         pose.RootTransform = new Transform3D(new Float3(1f, 2f, 3f), Quaternion.Identity, Float3.One);
         pose.Reset();
         Assert.Equal(0f, pose.GetMuscle(SpineTwist));
-        Assert.Equal(1.0, (double)pose.RootTransform.position.Y, 5);
-        Assert.Equal(0.0, (double)pose.RootTransform.position.Z, 5);
+        Assert.Equal(1.0, (double)pose.RootTransform.Position.Y, 5);
+        Assert.Equal(0.0, (double)pose.RootTransform.Position.Z, 5);
     }
 
     [Fact]
@@ -476,7 +476,7 @@ public class MuscleSpace_Tests
         var local = new Transform3D[skeleton.BoneCount];
         for (int i = 0; i < local.Length; i++)
             local[i] = skeleton.GetBoneParentSpaceTransform(i);
-        local[intermediate] = new Transform3D(bind.position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.scale);
+        local[intermediate] = new Transform3D(bind.Position, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.Scale);
         var ids = Enumerable.Range(0, skeleton.BoneCount).Select(skeleton.GetBoneID).ToArray();
         var parents = Enumerable.Range(0, skeleton.BoneCount).Select(skeleton.GetParentBoneIndex).ToArray();
         Avatar curled = AvatarBuilder.BuildHumanoid(new Skeleton(ids, parents, local), description);
@@ -498,7 +498,7 @@ public class MuscleSpace_Tests
         TwoBoneIK.Solve(pose, 0, 1, 2, new Float3(4f, 0f, 0f), stretch: 0f);
 
         pose.CalculateModelSpaceTransforms();
-        float reached = Float3.Distance(pose.GetModelSpaceTransform(0).position, pose.GetModelSpaceTransform(2).position);
+        float reached = Float3.Distance(pose.GetModelSpaceTransform(0).Position, pose.GetModelSpaceTransform(2).Position);
         Assert.True(reached < 2.01f, $"reached {reached} should not exceed natural reach 2");
     }
 
@@ -512,7 +512,7 @@ public class MuscleSpace_Tests
         TwoBoneIK.Solve(pose, 0, 1, 2, new Float3(2.8f, 0f, 0f), stretch: 0.5f);
 
         pose.CalculateModelSpaceTransforms();
-        Float3 end = pose.GetModelSpaceTransform(2).position;
+        Float3 end = pose.GetModelSpaceTransform(2).Position;
         Assert.True(Float3.Distance(new Float3(2.8f, 0f, 0f), end) < 1e-2f, $"end {end} should reach the stretched target");
     }
 

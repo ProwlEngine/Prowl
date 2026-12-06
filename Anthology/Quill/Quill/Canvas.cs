@@ -272,43 +272,43 @@ public struct Vertex
     public static int SizeInBytes => 20;
 
     /// <summary>Gets the position of the vertex in screen space.</summary>
-    public Float2 Position => new Float2(x, y);
+    public Float2 Position => new Float2(X, Y);
 
     /// <summary>Gets the texture/UV coordinates of the vertex.</summary>
-    public Float2 UV => new Float2(u, v);
+    public Float2 UV => new Float2(U, V);
 
     /// <summary>Gets the color of the vertex.</summary>
-    public Color32 Color => Color32.FromArgb(a, r, g, b);
+    public Color32 Color => Color32.FromArgb(A, R, G, B);
 
     // ---- Core fields (20 bytes) ----
     /// <summary>The X position in screen space.</summary>
-    public float x;
+    public float X;
     /// <summary>The Y position in screen space.</summary>
-    public float y;
+    public float Y;
     /// <summary>The U texture coordinate.</summary>
-    public float u;
+    public float U;
     /// <summary>The V texture coordinate.</summary>
-    public float v;
+    public float V;
     /// <summary>The red color component.</summary>
-    public byte r;
+    public byte R;
     /// <summary>The green color component.</summary>
-    public byte g;
+    public byte G;
     /// <summary>The blue color component.</summary>
-    public byte b;
+    public byte B;
     /// <summary>The alpha (transparency) component.</summary>
-    public byte a;
+    public byte A;
 
     /// <summary>Creates a vertex.</summary>
-    public Vertex(in Float2 position, in Float2 UV, in Color32 color)
+    public Vertex(in Float2 position, in Float2 uv, in Color32 color)
     {
-        x = (float)position.X;
-        y = (float)position.Y;
-        u = (float)UV.X;
-        v = (float)UV.Y;
-        r = color.R;
-        g = color.G;
-        b = color.B;
-        a = color.A;
+        X = position.X;
+        Y = position.Y;
+        U = uv.X;
+        V = uv.Y;
+        R = color.R;
+        G = color.G;
+        B = color.B;
+        A = color.A;
     }
 }
 
@@ -1412,14 +1412,14 @@ public partial class Canvas
     private static Vertex Premultiply(Vertex vertex, float globalAlpha)
     {
         if (globalAlpha != 1.0f)
-            vertex.a = (byte)(vertex.a * globalAlpha);
+            vertex.A = (byte)(vertex.A * globalAlpha);
 
-        if (vertex.a != 255)
+        if (vertex.A != 255)
         {
-            float alpha = vertex.a / 255f;
-            vertex.r = (byte)(vertex.r * alpha);
-            vertex.g = (byte)(vertex.g * alpha);
-            vertex.b = (byte)(vertex.b * alpha);
+            float alpha = vertex.A / 255f;
+            vertex.R = (byte)(vertex.R * alpha);
+            vertex.G = (byte)(vertex.G * alpha);
+            vertex.B = (byte)(vertex.B * alpha);
         }
 
         return vertex;
@@ -2619,14 +2619,14 @@ public partial class Canvas
         {
             float dx = (float)(px - ccx), dy = (float)(py - ccy);
             ref Vertex v = ref verts[n++];
-            v.x = c.X + ex.X * dx + ey.X * dy;
-            v.y = c.Y + ex.Y * dx + ey.Y * dy;
-            v.u = u;
-            v.v = 0f;
-            v.r = pm.R;
-            v.g = pm.G;
-            v.b = pm.B;
-            v.a = pm.A;
+            v.X = c.X + ex.X * dx + ey.X * dy;
+            v.Y = c.Y + ex.Y * dx + ey.Y * dy;
+            v.U = u;
+            v.V = 0f;
+            v.R = pm.R;
+            v.G = pm.G;
+            v.B = pm.B;
+            v.A = pm.A;
         }
 
         // Appends one corner's (inner core, outer fringe) vertex pairs and advances ringCount.

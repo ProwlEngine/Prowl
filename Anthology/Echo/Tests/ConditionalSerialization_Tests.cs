@@ -7,9 +7,9 @@ namespace Prowl.Echo.Test;
 
 public class ObjectWithFieldCondition
 {
-    public bool shouldInclude = true;
+    public bool ShouldInclude = true;
 
-    [SerializeIf("shouldInclude")]
+    [SerializeIf("ShouldInclude")]
     public string? ConditionalData;
 
     public int NormalField = 100;
@@ -17,14 +17,14 @@ public class ObjectWithFieldCondition
 
 public class ObjectWithMethodCondition
 {
-    public int threshold = 10;
+    public int Threshold = 10;
 
     [SerializeIf("ShouldSerializeValue")]
     public int Value;
 
     public bool ShouldSerializeValue()
     {
-        return Value > threshold;
+        return Value > Threshold;
     }
 }
 
@@ -40,26 +40,26 @@ public class ObjectWithPrivateFieldCondition
 
 public class ObjectWithPrivateMethodCondition
 {
-    public string state = "active";
+    public string State = "active";
 
     [SerializeIf("CheckState")]
     public int[]? Numbers;
 
     private bool CheckState()
     {
-        return state == "active";
+        return State == "active";
     }
 }
 
 public class ObjectWithMultipleConditionalFields
 {
-    public bool condition1 = true;
-    public bool condition2 = false;
+    public bool Condition1 = true;
+    public bool Condition2 = false;
 
-    [SerializeIf("condition1")]
+    [SerializeIf("Condition1")]
     public string? Field1;
 
-    [SerializeIf("condition2")]
+    [SerializeIf("Condition2")]
     public string? Field2;
 
     public string AlwaysField = "always";
@@ -126,7 +126,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithFieldCondition
         {
-            shouldInclude = true,
+            ShouldInclude = true,
             ConditionalData = "included data"
         };
 
@@ -144,7 +144,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithFieldCondition
         {
-            shouldInclude = false,
+            ShouldInclude = false,
             ConditionalData = "excluded data"
         };
 
@@ -165,7 +165,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithMethodCondition
         {
-            threshold = 10,
+            Threshold = 10,
             Value = 50 // 50 > 10, so should serialize
         };
 
@@ -174,7 +174,7 @@ public class ConditionalSerialization_Tests
 
         Assert.NotNull(deserialized);
         Assert.Equal(50, deserialized.Value);
-        Assert.Equal(10, deserialized.threshold);
+        Assert.Equal(10, deserialized.Threshold);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithMethodCondition
         {
-            threshold = 100,
+            Threshold = 100,
             Value = 50 // 50 < 100, so should not serialize
         };
 
@@ -234,7 +234,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithPrivateMethodCondition
         {
-            state = "active",
+            State = "active",
             Numbers = new[] { 1, 2, 3 }
         };
 
@@ -251,7 +251,7 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithPrivateMethodCondition
         {
-            state = "inactive",
+            State = "inactive",
             Numbers = new[] { 1, 2, 3 }
         };
 
@@ -271,8 +271,8 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithMultipleConditionalFields
         {
-            condition1 = true,
-            condition2 = false,
+            Condition1 = true,
+            Condition2 = false,
             Field1 = "field1",
             Field2 = "field2"
         };
@@ -291,8 +291,8 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithMultipleConditionalFields
         {
-            condition1 = true,
-            condition2 = true,
+            Condition1 = true,
+            Condition2 = true,
             Field1 = "field1",
             Field2 = "field2"
         };
@@ -311,8 +311,8 @@ public class ConditionalSerialization_Tests
     {
         var obj = new ObjectWithMultipleConditionalFields
         {
-            condition1 = false,
-            condition2 = false,
+            Condition1 = false,
+            Condition2 = false,
             Field1 = "field1",
             Field2 = "field2"
         };

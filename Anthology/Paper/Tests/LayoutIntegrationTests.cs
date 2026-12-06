@@ -66,15 +66,15 @@ public class LayoutIntegrationTests
         }
 
         Frame(40);
-        float previous = Frame(100)._handle.Data.LayoutWidth;
-        float next = Frame(100)._handle.Data.LayoutWidth;
+        float previous = Frame(100).Handle.Data.LayoutWidth;
+        float next = Frame(100).Handle.Data.LayoutWidth;
         Assert.True(next > previous);
         for (int i = 0; i < 15; i++)
         {
             Frame(100);
         }
 
-        Assert.Equal(100, Frame(100)._handle.Data.LayoutWidth);
+        Assert.Equal(100, Frame(100).Handle.Data.LayoutWidth);
         Assert.Equal(0, p.LayoutStatistics.ArrangedNodes);
     }
 
@@ -89,16 +89,16 @@ public class LayoutIntegrationTests
         p.BeginFrame(.01f);
         var a = Box(p, "a").Height(10);
         p.EndFrame();
-        Assert.Equal(400, a._handle.Data.LayoutWidth);
+        Assert.Equal(400, a.Handle.Data.LayoutWidth);
         p.BeginFrame(.01f);
         a = Box(p, "a").Style(template).Height(10);
         p.EndFrame();
-        Assert.Equal(70, a._handle.Data.LayoutWidth);
+        Assert.Equal(70, a.Handle.Data.LayoutWidth);
         template.Width(90);
         p.BeginFrame(.01f);
         a = Box(p, "a").Style(template).Height(10);
         p.EndFrame();
-        Assert.Equal(90, a._handle.Data.LayoutWidth);
+        Assert.Equal(90, a.Handle.Data.LayoutWidth);
         p.BeginFrame(.01f);
         a = Box(p, "a").Width(20).Width(90).Height(10);
         p.EndFrame();
@@ -113,13 +113,13 @@ public class LayoutIntegrationTests
         {
             p.BeginFrame(.01f);
             var source = Box(p, "source").Width(width).Height(10);
-            var child = Box(p, "inherited").InheritStyle(source._handle).Height(10);
+            var child = Box(p, "inherited").InheritStyle(source.Handle).Height(10);
             p.EndFrame();
             return child;
         }
 
-        Assert.Equal(40, Frame(40)._handle.Data.LayoutWidth);
-        Assert.Equal(80, Frame(80)._handle.Data.LayoutWidth);
+        Assert.Equal(40, Frame(40).Handle.Data.LayoutWidth);
+        Assert.Equal(80, Frame(80).Handle.Data.LayoutWidth);
         Frame(80);
         Assert.Equal(0, p.LayoutStatistics.ArrangedNodes);
     }
@@ -137,8 +137,8 @@ public class LayoutIntegrationTests
         }
 
         Rect(Frame(false), 0, 0, 40, 20);
-        Assert.False(Frame(true)._handle.Data.Visible);
-        Assert.False(Frame(true)._handle.Data.Visible);
+        Assert.False(Frame(true).Handle.Data.Visible);
+        Assert.False(Frame(true).Handle.Data.Visible);
         Rect(Frame(false), 0, 0, 40, 20);
     }
 
@@ -146,7 +146,7 @@ public class LayoutIntegrationTests
     private static ElementBuilder Box(Paper p, string name) => p.Box(name, lineID: 1);
     private static void Rect(ElementBuilder e, float x, float y, float w, float h)
     {
-        ref var d = ref e._handle.Data;
+        ref var d = ref e.Handle.Data;
         Assert.Equal(x, d.X, 2);
         Assert.Equal(y, d.Y, 2);
         Assert.Equal(w, d.LayoutWidth, 2);
@@ -265,7 +265,7 @@ public class LayoutIntegrationTests
             // A fresh closure every frame: the cached path keys on the revision, not the delegate.
             var b = Box(p, "measure").Width(UnitValue.Auto).Height(UnitValue.Auto)
                 .ContentSizer((_, _) => { calls++; return (20, height); }, revision);
-            id = b._handle.Data.ID;
+            id = b.Handle.Data.ID;
             p.EndFrame();
             return b;
         }
@@ -362,11 +362,11 @@ public class LayoutIntegrationTests
             return b;
         }
 
-        float width = Frame("hello", 12)._handle.Data.LayoutWidth;
+        float width = Frame("hello", 12).Handle.Data.LayoutWidth;
         Frame("hello", 12);
         Assert.Equal(0, p.LayoutStatistics.MeasuredNodes);
-        Assert.True(Frame("hello hello", 12)._handle.Data.LayoutWidth > width);
-        Assert.True(Frame("hello", 24)._handle.Data.LayoutWidth > width);
+        Assert.True(Frame("hello hello", 12).Handle.Data.LayoutWidth > width);
+        Assert.True(Frame("hello", 24).Handle.Data.LayoutWidth > width);
     }
 
     [Fact]
@@ -383,7 +383,7 @@ public class LayoutIntegrationTests
         }
 
         p.EndFrame();
-        Assert.Equal(p.RootElement.Index, popup._handle.Data.ParentIndex);
+        Assert.Equal(p.RootElement.Index, popup.Handle.Data.ParentIndex);
         Rect(popup, 310, 210, 80, 80);
         Rect(child, 310, 210, 10, 10);
     }

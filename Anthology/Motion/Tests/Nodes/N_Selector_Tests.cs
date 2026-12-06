@@ -29,7 +29,7 @@ public class N_Selector_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.SetInt("Which", 2);
         instance.Update(0.016f);
-        Assert.Equal(3.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(3.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]

@@ -76,8 +76,8 @@ internal sealed class RagdollPoseHistory
     private static Transform3D Between(in Transform3D from, in Transform3D to, float t)
     {
         Quaternion rotation = t <= 1f
-            ? Quaternion.Slerp(from.rotation, to.rotation, t)
-            : Quaternion.Normalize(Quaternion.FromRotationVector(Quaternion.ToRotationVector(to.rotation * Quaternion.Inverse(from.rotation)) * (t - 1f)) * to.rotation);
-        return new Transform3D(from.position + (to.position - from.position) * t, rotation, Float3.One);
+            ? Quaternion.Slerp(from.Rotation, to.Rotation, t)
+            : Quaternion.Normalize(Quaternion.FromRotationVector(Quaternion.ToRotationVector(to.Rotation * Quaternion.Inverse(from.Rotation)) * (t - 1f)) * to.Rotation);
+        return new Transform3D(from.Position + (to.Position - from.Position) * t, rotation, Float3.One);
     }
 }

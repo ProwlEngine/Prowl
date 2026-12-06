@@ -99,7 +99,7 @@ public static partial class PrefabUtility
 
             foreach (FieldInfo field in fields)
                 foreach (FormerlySerializedAsAttribute former in field.GetCustomAttributes<FormerlySerializedAsAttribute>())
-                    if (string.Equals(former.oldName, name, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(former.OldName, name, StringComparison.OrdinalIgnoreCase))
                         return field;
 
             return null;

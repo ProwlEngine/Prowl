@@ -139,7 +139,7 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
             float dt = float.IsFinite(context.DeltaTime) ? MathF.Abs(context.DeltaTime) : 0f;
             float weight = Math.Clamp(_weight?.GetValue(context).AsFloat() ?? 1f, 0f, 1f);
 
-            bool teleported = Float3.LengthSquared(world.position - _lastOrigin) > _def.TeleportDistance * _def.TeleportDistance;
+            bool teleported = Float3.LengthSquared(world.Position - _lastOrigin) > _def.TeleportDistance * _def.TeleportDistance;
             if (!_started || teleported)
             {
                 Snap(world);
@@ -149,14 +149,14 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
             Float3 gravity = _def.Gravity;
             float decay = MathF.Exp(-MathF.Max(_damping.Get(context), 0f) * dt);
             float maxAngle = _def.MaxAngleDegrees * MathF.PI / 180f;
-            Quaternion toModel = Quaternion.Inverse(world.rotation);
+            Quaternion toModel = Quaternion.Inverse(world.Rotation);
 
             for (int i = 0; i < _bones.Length; i++)
             {
                 int bone = _bones[i];
                 Transform3D model = ModelOf(i);
                 _chainModel[i] = model;
-                Float3 root = ToWorld(world, model.position);
+                Float3 root = ToWorld(world, model.Position);
                 Float3 target = TipWorld(world, i, model);
 
                 float length = Float3.Length(target - root);
@@ -168,7 +168,7 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
                 }
 
                 // Spring toward where the animation wants the tip, in world space, so character motion drags it.
-                Float3 acceleration = (target - _tips[i]) * _stiffness.Get(context) + world.rotation * gravity;
+                Float3 acceleration = (target - _tips[i]) * _stiffness.Get(context) + world.Rotation * gravity;
                 _velocities[i] = (_velocities[i] + acceleration * dt) * decay;
                 _tips[i] += _velocities[i] * dt;
 
@@ -193,13 +193,13 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
                     if (weight < 1f)
                         turn = Quaternion.Slerp(Quaternion.Identity, turn, weight);
 
-                    Quaternion turned = Quaternion.Normalize(turn * model.rotation);
-                    BoneWriter.SetModelRotation(Pose, bone, ParentModelOf(i).rotation, turned);
-                    _chainModel[i] = new Transform3D(model.position, turned, model.scale);
+                    Quaternion turned = Quaternion.Normalize(turn * model.Rotation);
+                    BoneWriter.SetModelRotation(Pose, bone, ParentModelOf(i).Rotation, turned);
+                    _chainModel[i] = new Transform3D(model.Position, turned, model.Scale);
                 }
             }
 
-            _lastOrigin = world.position;
+            _lastOrigin = world.Position;
         }
 
         /// <summary>Puts the simulation exactly where the animation is, with no motion left over.</summary>
@@ -213,7 +213,7 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
                 _velocities[i] = Float3.Zero;
             }
 
-            _lastOrigin = world.position;
+            _lastOrigin = world.Position;
             _started = true;
         }
 
@@ -221,8 +221,8 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
         private Float3 TipWorld(in Transform3D world, int index, in Transform3D model)
         {
             Float3 modelTip = index + 1 < _bones.Length
-                ? ChildModel(index, model).position
-                : model.position + model.rotation * new Float3(0f, _def.TipLength, 0f);
+                ? ChildModel(index, model).Position
+                : model.Position + model.Rotation * new Float3(0f, _def.TipLength, 0f);
             return ToWorld(world, modelTip);
         }
 
@@ -243,6 +243,6 @@ public sealed class SpringBonesDefinition : PoseNodeDefinition
                 ? TransformOps.Combine(model, Pose.GetTransform(_bones[index + 1]))
                 : Pose.GetModelSpaceTransform(_bones[index + 1]);
 
-        private static Float3 ToWorld(in Transform3D world, Float3 point) => world.position + world.rotation * (point * world.scale);
+        private static Float3 ToWorld(in Transform3D world, Float3 point) => world.Position + world.Rotation * (point * world.Scale);
     }
 }
