@@ -314,6 +314,7 @@ public abstract class EditorTestHarness : IDisposable
         build.Scenes.Clear();
         build.Scenes.Add(new SceneBuildEntry { Path = "Main.scene", SceneGuid = sceneGuid, Enabled = true });
         build.PackagingMode = packaging;
+        if (OperatingSystem.IsLinux()) build.GetOrCreateProfile<DesktopBuildProfile>().SelectedTargetId = "linux-x64";
 
         string outDir = Path.Combine(Path.GetTempPath(), "ProwlTestBuildOut", Guid.NewGuid().ToString("N"));
         build.OutputDirectory = outDir;
