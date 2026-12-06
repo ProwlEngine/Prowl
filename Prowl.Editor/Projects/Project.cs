@@ -58,6 +58,54 @@ public class Project
     public string EditorCsprojPath => Path.Combine(RootPath, $"{Name}.Editor.csproj");
     public string ProjectSolutionPath => Path.Combine(RootPath, $"{Name}.slnx");
 
+    /// <summary> Asset paths under the Packages folder start with this, like a drive letter: Packages:/name/file.png. </summary>
+    public const string PackagesPrefix = "Packages:";
+
+    /// <summary> A folder under Packages/ is a package only if it has a package.json or a lock marker. </summary>
+    public static bool IsPackageFolder(string absoluteFolder)
+        => File.Exists(Path.Combine(absoluteFolder, "package.json")) || File.Exists(Path.Combine(absoluteFolder, ".prowl-lock.json"));
+
+    /// <summary> The package folders under Packages/. Other files and folders there are not assets. </summary>
+    public IEnumerable<string> PackageFolders()
+    {
+        if (!Directory.Exists(PackagesPath)) yield break;
+        foreach (string dir in Directory.EnumerateDirectories(PackagesPath))
+            if (!Path.GetFileName(dir).StartsWith('.') && IsPackageFolder(dir)) yield return dir;
+    }
+
+    /// <summary> The folders that hold assets, each with the asset path prefix that names it. </summary>
+    public IEnumerable<(string Folder, string AssetPath)> AssetRoots()
+    {
+        yield return (AssetsPath, "");
+        yield return (PackagesPath, PackagesPrefix);
+    }
+
+    /// <summary> True for the Packages: root itself and anything under it. </summary>
+    public static bool IsPackagePath(string assetPath)
+        => assetPath.StartsWith(PackagesPrefix, StringComparison.Ordinal);
+
+    public string GetAbsolutePath(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return Path.Combine(AssetsPath, assetPath);
+        string rest = assetPath.Substring(PackagesPrefix.Length).TrimStart('/', '\\');
+        return rest.Length == 0 ? PackagesPath : Path.Combine(PackagesPath, rest);
+    }
+
+    /// <summary> The asset path of a file or folder, or null when it is under neither asset root. </summary>
+    public string? GetAssetPath(string absolutePath)
+    {
+        string full = Path.GetFullPath(absolutePath);
+        foreach ((string folder, string prefix) in AssetRoots())
+        {
+            string root = Path.GetFullPath(folder);
+            if (full.Equals(root, StringComparison.OrdinalIgnoreCase)) return prefix;
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+            string relative = Path.GetRelativePath(root, full).Replace('\\', '/');
+            return prefix.Length == 0 ? relative : prefix + "/" + relative;
+        }
+        return null;
+    }
+
     /// <summary> True when any segment of an asset path starts with a dot. Such paths are never assets. </summary>
     public static bool IsHidden(string assetPath)
     {
@@ -69,6 +117,7 @@ public class Project
     /// <summary> Every file (or folder) under a folder, without walking into hidden folders. </summary>
     public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
     {
+        if (!Directory.Exists(folder)) yield break;
         var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = 0 };
         var stack = new Stack<string>();
         stack.Push(folder);

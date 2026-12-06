@@ -115,21 +115,26 @@ public static class PluginScanner
     public static List<PluginInfo> ScanAll(Project project)
     {
         var result = new List<PluginInfo>();
-        if (!Directory.Exists(project.AssetsPath))
-            return result;
+        var roots = new List<string> { project.AssetsPath };
+        foreach (string package in project.PackageFolders())
+            roots.Add(package);
 
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.*", SearchOption.AllDirectories))
+        foreach (string root in roots)
         {
-            string ext = Path.GetExtension(file);
-            if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
-                continue;
+            string relativeBase = root == project.AssetsPath ? root : project.PackagesPath;
+            foreach (string file in Project.EnumerateVisible(root))
+            {
+                string ext = Path.GetExtension(file);
+                if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                    continue;
 
-            string relative = Path.GetRelativePath(project.AssetsPath, file);
-            string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
-                continue; // only files inside a Plugins/ folder are plugins
+                string relative = Path.GetRelativePath(relativeBase, file);
+                string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
+                    continue; // only files inside a Plugins/ folder are plugins
 
-            result.Add(Build(file, segments, ext));
+                result.Add(Build(file, segments, ext));
+            }
         }
 
         return result;
