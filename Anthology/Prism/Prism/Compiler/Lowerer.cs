@@ -6451,7 +6451,8 @@ public sealed partial class Lowerer
     // operand. ballotARB returns a uint64 assembled from the low two lanes of an OpSubgroupBallotKHR.
     Value LowerArbInvocation(Call call)
     {
-        Value[] a = call.Args.Select(LowerExpr).ToArray();
+        // readInvocationARB's invocation index is a uint parameter, so an int argument converts to it.
+        Value[] a = call.Args.Select((arg, i) => call.Name == "readInvocationARB" && i == 1 ? LowerCoerced(arg, Types.UInt, call.Name) : LowerExpr(arg)).ToArray();
         switch (call.Name)
         {
             case "anyInvocationARB":
