@@ -51,7 +51,7 @@ public sealed partial class Lowerer
     sealed record UserFunction(GlslType ReturnType, IReadOnlyList<FnParam> Params, bool ReturnRelaxed = false) { public uint Id; }
     // ByValue marks a `const in` parameter: nothing can write it, so glslang passes the r-value straight
     // through rather than a Function pointer to a copy.
-    sealed record FnParam(string Name, GlslType Type, bool IsIn, bool IsOut, bool ByValue = false, bool Relaxed = false);
+    sealed record FnParam(string Name, GlslType Type, bool IsIn, bool IsOut, bool ByValue = false, bool Relaxed = false, Qualifiers? Quals = null);
 
     // A compile-time-folded constant value: a scalar (F holds a float, I holds an int/uint/bool) or
     // an aggregate (vector components, matrix columns, array elements, or struct fields).
@@ -1791,7 +1791,8 @@ public sealed partial class Lowerer
                 IsIn: !p.Qualifiers.Has("out") || p.Qualifiers.Has("inout"),
                 IsOut: p.Qualifiers.Has("out") || p.Qualifiers.Has("inout"),
                 ByValue: p.Qualifiers.Has("const"),
-                Relaxed: IsOpaque(type) ? SamplerRelaxed(type, p.Qualifiers) : DeclRelaxed(type, p.Qualifiers));
+                Relaxed: IsOpaque(type) ? SamplerRelaxed(type, p.Qualifiers) : DeclRelaxed(type, p.Qualifiers),
+                Quals: p.Qualifiers);
         }).ToList();
         // Overloading a built-in name is legal GLSL, but a signature the built-in itself has is a
         // redefinition (glslang: its parameters' precision qualifiers cannot match the built-in's). Where the
@@ -1915,7 +1916,13 @@ public sealed partial class Lowerer
         // glslang names the parameters in makeFunctions (after the function name), during declaration.
         for (int i = 0; i < info.Params.Count; i++) _m.AddName(paramIds[i], info.Params[i].Name);
         for (int i = 0; i < info.Params.Count; i++)
-            if (!info.Params[i].ByValue && ReferenceIn(info.Params[i].Type) is not null) _m.Decorate(paramIds[i], Decoration.AliasedPointer);
+        {
+            if (info.Params[i].Quals is { } q)
+                foreach (Decoration memory in ParamMemoryDecorations(q))
+                    _m.Decorate(paramIds[i], memory);
+            if (!info.Params[i].ByValue && ReferenceIn(info.Params[i].Type) is not null)
+                _m.Decorate(paramIds[i], info.Params[i].Quals?.Has("restrict") == true ? Decoration.RestrictPointer : Decoration.AliasedPointer);
+        }
 
         var header = new List<Instruction> { InstrPool.Rent(Op.Function, retType, info.Id).AddEnum(FunctionControl.None).Add(fnType) };
         for (int i = 0; i < info.Params.Count; i++)
@@ -2699,6 +2706,19 @@ public sealed partial class Lowerer
         bool ext = _extensions.Contains("GL_EXT_mesh_shader");
         _m.AddCapability(ext ? Capability.MeshShadingEXT : Capability.MeshShadingNV);
         _m.AddExtension(ext ? "SPV_EXT_mesh_shader" : "SPV_NV_mesh_shader");
+    }
+
+    // glslang's TranslateMemoryDecoration for a function parameter.
+    IEnumerable<Decoration> ParamMemoryDecorations(Qualifiers q)
+    {
+        if (!_vmmPragma)
+        {
+            if (q.Has("volatile")) { yield return Decoration.Volatile; yield return Decoration.Coherent; }
+            else if (q.Has("coherent")) yield return Decoration.Coherent;
+        }
+        if (q.Has("restrict")) yield return Decoration.Restrict;
+        if (q.Has("readonly")) yield return Decoration.NonWritable;
+        if (q.Has("writeonly")) yield return Decoration.NonReadable;
     }
 
     // GLSL memory qualifiers and their SPIR-V decorations (valid on buffer blocks and images).
