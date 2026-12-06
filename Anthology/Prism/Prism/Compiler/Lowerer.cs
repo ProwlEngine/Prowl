@@ -326,6 +326,9 @@ public sealed partial class Lowerer
     // Opt-in: auto-assign a location to any in/out that omits layout(location=...), mirroring glslang's
     // --auto-map-locations. Off by default, matching glslang's default (which errors on a missing location).
     public bool AutoMapLocations;
+    // glslang --amb: a used descriptor without a binding takes the lowest free binding in its set.
+    public bool AutoMapBindings;
+    readonly Dictionary<object, int> _autoBindings = new(ReferenceEqualityComparer.Instance);
     bool _pushConstantSeen;   // at most one push_constant block per shader
     // glslang creates an UNINITIALIZED local (`vec3 c;`) lazily at its first use, not at its declaration,
     // so its result id is interleaved with whatever the intervening code allocates. We mirror that: the
@@ -371,11 +374,13 @@ public sealed partial class Lowerer
     // backing arrays are not reallocated) and every piece of scalar state reset to its default. The lazy
     // builtin-variable ids (_glPerVertex etc.) and the one-shot flags (_pushConstantSeen) MUST reset to 0/
     // false or a stale id / false rejection would leak into the next compile.
-    public Lowerer Reset(ShaderStage stage, SpirVVersion version, bool autoMapLocations)
+    public Lowerer Reset(ShaderStage stage, SpirVVersion version, bool autoMapLocations, bool autoMapBindings = false)
     {
         this.stage = stage;
         this.version = version;
         AutoMapLocations = autoMapLocations;
+        AutoMapBindings = autoMapBindings;
+        _autoBindings.Clear();
         _m.Reset((uint)version);
 
         _globals.Clear(); _globalDeclNames.Clear(); _unsizedGlobals.Clear(); _pendingGlobals.Clear(); _blockMembers.Clear();
@@ -426,7 +431,7 @@ public sealed partial class Lowerer
     /// carried (and promoted) through it. The next Reset re-arms the instance as usual.</summary>
     public void ReleaseCompileState()
     {
-        Reset(stage, version, AutoMapLocations);
+        Reset(stage, version, AutoMapLocations, AutoMapBindings);
         _preciseOps = [with(ReferenceEqualityComparer.Instance)];
     }
 
@@ -598,6 +603,7 @@ public sealed partial class Lowerer
         var mainInfo = new UserFunction(Types.Void, []) { Id = mainId };
         _userFunctions["main"] = [mainInfo];
 
+        if (AutoMapBindings) AssignAutoBindings(unit);
         foreach (QualifierRedecl redecl in unit.Declarations.OfType<QualifierRedecl>())
             ApplyQualifierRedecl(redecl);
         foreach (GlobalVar decl in unit.Declarations.OfType<GlobalVar>())
@@ -1040,6 +1046,99 @@ public sealed partial class Lowerer
     // an included library's unused helpers contribute no functions, types or constants at all
     // (TIntermediate::checkCallGraphBodies). Its call graph is keyed by mangled name, so an unused
     // OVERLOAD is dropped while its siblings are kept.
+    // glslang's default io resolver: descriptors sorted by priority (binding and set given, binding only, set
+    // only, neither; then declaration order) reserve their own binding or, when used and unbound, take the
+    // lowest free binding of their set. An unused unbound descriptor gets no slot.
+    void AssignAutoBindings(TranslationUnit unit)
+    {
+        var used = UsedIdentifiers(unit);
+        var entries = new List<(object Key, int? Binding, int Set, bool HasSet, bool Live, int Order)>();
+        int order = 0;
+        foreach (Decl decl in unit.Declarations)
+        {
+            if (decl is GlobalVar g && g.Qualifiers.Has("uniform") && IsOpaque(ResolveTypeRef(g.Type)))
+                foreach (Declarator d in g.Declarators)
+                    entries.Add((d, LayoutInt(g.Qualifiers, "binding"), LayoutInt(g.Qualifiers, "set") ?? 0,
+                        LayoutInt(g.Qualifiers, "set") is not null, used.Contains(d.Name), order++));
+            else if (decl is InterfaceBlock b && (b.Qualifiers.Has("uniform") || b.Qualifiers.Has("buffer"))
+                     && !b.Qualifiers.Layout.Any(i => i.Name is "push_constant" or "shaderRecordEXT" or "shaderRecordNV"))
+            {
+                bool live = b.InstanceName is { Length: > 0 } inst
+                    ? used.Contains(inst)
+                    : b.Members.Any(f => f.Declarators.Any(d => used.Contains(d.Name)));
+                entries.Add((b, LayoutInt(b.Qualifiers, "binding"), LayoutInt(b.Qualifiers, "set") ?? 0,
+                    LayoutInt(b.Qualifiers, "set") is not null, live, order++));
+            }
+        }
+        var slots = new Dictionary<int, SortedSet<int>>();
+        foreach (var e in entries.OrderByDescending(e => (e.Binding is null ? 0 : 2) + (e.HasSet ? 1 : 0)).ThenBy(e => e.Order))
+        {
+            if (!slots.TryGetValue(e.Set, out SortedSet<int>? taken)) slots[e.Set] = taken = [];
+            if (e.Binding is int fixedBinding)
+                taken.Add(fixedBinding);
+            else if (e.Live)
+            {
+                int slot = 0;
+                while (taken.Contains(slot)) slot++;
+                taken.Add(slot);
+                _autoBindings[e.Key] = slot;
+            }
+        }
+    }
+
+    // Every identifier read in a function reachable from main by name, plus the global initializers.
+    static HashSet<string> UsedIdentifiers(TranslationUnit unit)
+    {
+        var defs = unit.Declarations.OfType<FunctionDef>().ToList();
+        var names = new HashSet<string>();
+        var reached = new HashSet<string> { "main" };
+        var queue = new Queue<string>(["main"]);
+        foreach (GlobalVar g in unit.Declarations.OfType<GlobalVar>())
+            foreach (Declarator d in g.Declarators)
+                if (d.Init is not null) CollectIdents(d.Init, names);
+        while (queue.Count > 0)
+        {
+            string fn = queue.Dequeue();
+            foreach (FunctionDef def in defs.Where(f => f.Name == fn))
+            {
+                foreach (Expr e in StmtExprs(def.Body)) CollectIdents(e, names);
+                foreach (Call c in Calls(def.Body))
+                    if (reached.Add(c.Name)) queue.Enqueue(c.Name);
+            }
+        }
+        return names;
+    }
+
+    static void CollectIdents(Expr e, HashSet<string> names)
+    {
+        switch (e)
+        {
+            case Ident id: names.Add(id.Name); break;
+            case Call c: foreach (Expr a in c.Args) CollectIdents(a, names); break;
+            case Method m: CollectIdents(m.Target, names); foreach (Expr a in m.Args) CollectIdents(a, names); break;
+            case Unary u: CollectIdents(u.Operand, names); break;
+            case Binary b: CollectIdents(b.Left, names); CollectIdents(b.Right, names); break;
+            case Conditional c: CollectIdents(c.Cond, names); CollectIdents(c.Then, names); CollectIdents(c.Else, names); break;
+            case Index ix: CollectIdents(ix.Target, names); CollectIdents(ix.Idx, names); break;
+            case Member m: CollectIdents(m.Target, names); break;
+        }
+    }
+
+    static IEnumerable<Expr> StmtExprs(Stmt s) => s switch
+    {
+        Block b => b.Statements.SelectMany(StmtExprs),
+        VarDeclStmt d => d.Declarators.Select(x => x.Init).OfType<Expr>(),
+        ExprStmt e => [e.Expression],
+        IfStmt i => StmtExprs(i.Then).Concat(i.Else is null ? [] : StmtExprs(i.Else)).Prepend(i.Cond),
+        ForStmt f => (f.Init is null ? [] : StmtExprs(f.Init)).Concat(f.Cond is null ? [] : [f.Cond])
+                     .Concat(f.Update is null ? [] : [f.Update]).Concat(StmtExprs(f.Body)),
+        WhileStmt w => StmtExprs(w.Body).Prepend(w.Cond),
+        DoWhileStmt d => StmtExprs(d.Body).Append(d.Cond),
+        SwitchStmt sw => sw.Cases.SelectMany(c => (c.Label is null ? [] : new[] { c.Label }).Concat(c.Body.SelectMany(StmtExprs))).Prepend(sw.Value),
+        ReturnStmt r => r.Value is null ? [] : [r.Value],
+        _ => [],
+    };
+
     List<FunctionDef> ReachableFunctions(List<FunctionDef> defs, FunctionDef mainDef, IEnumerable<Expr> initializers)
     {
         // Every signature has to be in scope to resolve an overloaded call, so register them all, walk,
@@ -2301,8 +2400,9 @@ public sealed partial class Lowerer
                     type = SizedArray(ura.Element, umx + 1);
                 string name = d.Name;
                 // A descriptor with no binding cannot be bound; glslang errors rather than defaulting it.
-                if (LayoutInt(quals, "binding") is null)
+                if (LayoutInt(quals, "binding") is null && !AutoMapBindings)
                     throw new GlslParseException($"'binding' : sampler/texture/image requires layout(binding=X)");
+                Declarator declarator = d;
                 // A storage image must state its format unless it is writeonly.
                 if (baseType is ImageType { Format: ImageFormat.Unknown, Dim: not Dim.SubpassData } && !quals.Has("writeonly")
                     && !_extensions.Contains("GL_EXT_shader_image_load_formatted"))
@@ -2314,7 +2414,7 @@ public sealed partial class Lowerer
                     uint var = _m.GlobalVariable(ptr, StorageClass.UniformConstant);
                     _m.AddName(var, name);
                     _m.Decorate(var, Decoration.DescriptorSet, (uint)(LayoutInt(quals, "set") ?? 0));
-                    _m.Decorate(var, Decoration.Binding, (uint)(LayoutInt(quals, "binding") ?? 0));
+                    _m.Decorate(var, Decoration.Binding, (uint)(LayoutInt(quals, "binding") ?? _autoBindings.GetValueOrDefault(declarator)));
                     if (LayoutInt(quals, "location") is int opaqueLocation) _m.Decorate(var, Decoration.Location, (uint)opaqueLocation);
                     if (baseType is ImageType && quals.Has("writeonly")) { _m.Decorate(var, Decoration.NonReadable); _writeOnlyVars.Add(var); }
                     if (baseType is ImageType && quals.Has("readonly")) { _m.Decorate(var, Decoration.NonWritable); _readOnlyVars.Add(var); }
@@ -3942,10 +4042,10 @@ public sealed partial class Lowerer
             if (isTaskNV) _interface.Add(var);
             if (!isPushConstant && !isShared && !isShaderRecord && !isTaskNV)   // push-constant/shared/shader-record/task blocks are not descriptor-bound
             {
-                if (LayoutInt(block.Qualifiers, "binding") is null)
+                if (LayoutInt(block.Qualifiers, "binding") is null && !AutoMapBindings)
                     throw new GlslParseException($"'binding' : uniform/buffer blocks require layout(binding=X)", block.Line);
                 _m.Decorate(var, Decoration.DescriptorSet, (uint)(LayoutInt(block.Qualifiers, "set") ?? 0));
-                _m.Decorate(var, Decoration.Binding, (uint)(LayoutInt(block.Qualifiers, "binding") ?? 0));
+                _m.Decorate(var, Decoration.Binding, (uint)(LayoutInt(block.Qualifiers, "binding") ?? _autoBindings.GetValueOrDefault(block)));
             }
             // glslang applies the block's memory qualifiers (readonly/writeonly/coherent/volatile/restrict) to
             // the buffer variable itself, not just its members (GlslangToSpv TranslateMemoryDecoration).
