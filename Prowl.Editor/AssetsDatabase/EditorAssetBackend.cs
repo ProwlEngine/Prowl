@@ -203,7 +203,7 @@ public class EditorAssetBackend : AssetBackend
         if (!Directory.Exists(assetsPath)) return;
 
         foreach (string pattern in new[] { "*.meta.tmp", "*.prefab.tmp" })
-            foreach (string tmp in Directory.EnumerateFiles(assetsPath, pattern, SearchOption.AllDirectories))
+            foreach (string tmp in Project.EnumerateVisible(assetsPath, false, pattern))
             {
                 try { File.Delete(tmp); }
                 catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to delete orphaned temp file '{tmp}': {ex.Message}"); }
@@ -361,12 +361,9 @@ public class EditorAssetBackend : AssetBackend
         // Track which paths we find on disk
         var foundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string file in Directory.EnumerateFiles(assetsPath, "*", SearchOption.AllDirectories))
+        foreach (string file in Project.EnumerateVisible(assetsPath))
         {
-            // Skip .meta files and hidden files
             if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-            string fileName = Path.GetFileName(file);
-            if (fileName.StartsWith('.')) continue;
 
             string relativePath = NormalizePath(Path.GetRelativePath(assetsPath, file));
             foundPaths.Add(relativePath);
@@ -384,10 +381,8 @@ public class EditorAssetBackend : AssetBackend
         }
 
         // Also scan for directories (they need .meta files too for folder GUIDs)
-        foreach (string dir in Directory.EnumerateDirectories(assetsPath, "*", SearchOption.AllDirectories))
+        foreach (string dir in Project.EnumerateVisible(assetsPath, true))
         {
-            string dirName = Path.GetFileName(dir);
-            if (dirName.StartsWith('.')) continue;
             // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
             // folder meta must not abort the rest of the scan, same as the file loop above.
             try { MetaFile.EnsureMeta(dir, "DefaultImporter"); }
@@ -2237,6 +2232,7 @@ public class EditorAssetBackend : AssetBackend
         }
 
         string relativePath = ToRelativePath(evt.Path);
+        if (Project.IsHidden(relativePath)) return;
 
         // Skip .meta files we manage them
         if (relativePath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return;

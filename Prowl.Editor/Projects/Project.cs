@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -55,6 +57,36 @@ public class Project
     public string GameCsprojPath => Path.Combine(RootPath, $"{Name}.Game.csproj");
     public string EditorCsprojPath => Path.Combine(RootPath, $"{Name}.Editor.csproj");
     public string ProjectSolutionPath => Path.Combine(RootPath, $"{Name}.slnx");
+
+    /// <summary> True when any segment of an asset path starts with a dot. Such paths are never assets. </summary>
+    public static bool IsHidden(string assetPath)
+    {
+        foreach (string segment in assetPath.Split('/', '\\'))
+            if (segment.Length > 0 && segment[0] == '.') return true;
+        return false;
+    }
+
+    /// <summary> Every file (or folder) under a folder, without walking into hidden folders. </summary>
+    public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var stack = new Stack<string>();
+        stack.Push(folder);
+        while (stack.Count > 0)
+        {
+            string current = stack.Pop();
+            foreach (string dir in Directory.EnumerateDirectories(current, "*", options))
+            {
+                if (Path.GetFileName(dir).StartsWith('.')) continue;
+                stack.Push(dir);
+                if (directories && FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(dir))) yield return dir;
+            }
+
+            if (directories) continue;
+            foreach (string file in Directory.EnumerateFiles(current, pattern, options))
+                if (!Path.GetFileName(file).StartsWith('.')) yield return file;
+        }
+    }
 
     private Project(string rootPath, string name)
     {
