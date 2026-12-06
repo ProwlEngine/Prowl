@@ -53,6 +53,12 @@ public sealed class PluginInfo
 
     public bool IsManaged => !IsNative;
 
+    internal PluginInfo WithEditorOnly() => new()
+    {
+        AbsolutePath = AbsolutePath, IsNative = IsNative, EditorOnly = true, AutoReferenced = AutoReferenced,
+        AnyPlatform = AnyPlatform, Platforms = Platforms, Cpu = Cpu,
+    };
+
     /// <summary>Whether this plugin should be shipped when building for the given player platform.</summary>
     /// <remarks>
     /// "Any platform" is taken literally for a managed assembly and not for a native one, because a
@@ -118,6 +124,7 @@ public static class PluginScanner
         var roots = new List<string> { project.AssetsPath };
         foreach (string package in project.PackageFolders())
             roots.Add(package);
+        HashSet<string> editorOnlyPackages = EditorOnlyPackages(project);
 
         foreach (string root in roots)
         {
@@ -133,11 +140,20 @@ public static class PluginScanner
                 if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
                     continue; // only files inside a Plugins/ folder are plugins
 
-                result.Add(Build(file, segments, ext));
+                PluginInfo plugin = Build(file, segments, ext);
+                if (root != project.AssetsPath && editorOnlyPackages.Contains(segments[0]) && !plugin.EditorOnly)
+                    plugin = plugin.WithEditorOnly();
+                result.Add(plugin);
             }
         }
 
         return result;
+    }
+
+    private static HashSet<string> EditorOnlyPackages(Project project)
+    {
+        try { return new(Packages.ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).EditorOnly, StringComparer.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException) { return []; }
     }
 
     private static PluginInfo Build(string file, string[] segments, string ext)

@@ -171,7 +171,8 @@ public static partial class ScriptCompiler
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
-                nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions);
+                nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
+                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly));
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -319,9 +320,8 @@ public static partial class ScriptCompiler
             byName[unit.Name] = unit;
 
         // Classify scripts into their owning assembly.
-        if (Directory.Exists(project.AssetsPath))
         {
-            foreach (string script in Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories))
+            foreach (string script in EnumerateScripts(project))
             {
                 AsmDefFile? owner = AssemblyDefinitionDatabase.FindOwner(script, asmdefs);
                 if (owner != null)
@@ -517,6 +517,9 @@ public static partial class ScriptCompiler
             }
         }
 
+        foreach (string analyzer in Packages.PackageAnalyzers.For(project, unit.IsEditorOnly))
+            sb.AppendLine($"    <Analyzer Include=\"{Xml(analyzer)}\" />");
+
         // Managed plugin references.
         foreach (string pluginPath in unit.ManagedPluginPaths)
             AppendReference(sb, emitted, Path.GetFileNameWithoutExtension(pluginPath), pluginPath, copyLocal: true);
@@ -621,17 +624,21 @@ public static partial class ScriptCompiler
     {
         var game = new List<string>();
         var editor = new List<string>();
-        if (!Directory.Exists(project.AssetsPath)) return (game, editor);
-
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories))
+        foreach (string file in EnumerateScripts(project))
             (IsEditorPath(project, file) ? editor : game).Add(file);
 
         return (game, editor);
     }
 
+    /// <summary>Every .cs file under Assets and under the packages, hidden folders left out.</summary>
+    internal static IEnumerable<string> EnumerateScripts(Project project)
+        => project.AssetRoots().SelectMany(root => Project.EnumerateVisible(root.Folder, false, "*.cs"));
+
     private static bool IsEditorPath(Project project, string absolutePath)
     {
-        string relative = Path.GetRelativePath(project.AssetsPath, absolutePath);
+        string root = Path.GetFullPath(absolutePath).StartsWith(Path.GetFullPath(project.PackagesPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? project.PackagesPath : project.AssetsPath;
+        string relative = Path.GetRelativePath(root, absolutePath);
         return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
     }

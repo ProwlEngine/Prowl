@@ -164,8 +164,7 @@ public static class ScriptAssemblyManager
         _recompileRequested = false;
 
         Project project = Project.Current;
-        bool hasScripts = Directory.Exists(project.AssetsPath) &&
-            Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories).Any();
+        bool hasScripts = ScriptCompiler.EnumerateScripts(project).Any();
         bool hasPackages = ScriptCompiler.ProjectDeclaresPackages(project);
 
         // Nothing to build and no packages to restore, so there is nothing to do - and nothing for a

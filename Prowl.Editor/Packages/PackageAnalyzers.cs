@@ -1,0 +1,35 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+using Prowl.Editor.Projects;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>The analyzer and source generator assemblies that installed packages bring to a compile.</summary>
+public static class PackageAnalyzers
+{
+    /// <summary>Every analyzer file in the project's packages. Editor-only packages count only for an editor assembly.</summary>
+    public static IReadOnlyList<string> For(Project project, bool editorUnit)
+    {
+        if (!Directory.Exists(project.PackagesPath)) return [];
+
+        HashSet<string> editorOnly;
+        try { editorOnly = new(ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).EditorOnly, StringComparer.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException) { editorOnly = []; }
+
+        var result = new List<string>();
+        foreach (string folder in project.PackageFolders())
+        {
+            if (!editorUnit && editorOnly.Contains(Path.GetFileName(folder))) continue;
+            string analyzers = Path.Combine(folder, "Analyzers");
+            if (Directory.Exists(analyzers))
+                result.AddRange(Directory.EnumerateFiles(analyzers, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal));
+        }
+        return result;
+    }
+}
