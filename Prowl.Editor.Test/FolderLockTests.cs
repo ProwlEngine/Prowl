@@ -21,7 +21,7 @@ public class FolderLockTests : EditorTestHarness
         material.SetFloat("_Value", 5f);
         Assert.False(Assets.CanSave(material.AssetID));
         Assert.False(Assets.SaveAsset(material));
-        Assert.False(File.ReadAllText(AssetAbsolutePath("Pkg/M.mat")).Contains("_Value"));
+        Assert.DoesNotContain("_Value", File.ReadAllText(AssetAbsolutePath("Pkg/M.mat")));
 
         FolderLock.Clear(folder);
         Assert.True(Assets.CanSave(material.AssetID));
