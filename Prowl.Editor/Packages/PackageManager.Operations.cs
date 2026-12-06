@@ -1,0 +1,385 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Prowl.Editor.Packages;
+
+public sealed partial class PackageManager
+{
+    // ================================================================
+    //  Adding and changing
+    // ================================================================
+
+    /// <summary>Installs the package at <paramref name="source"/> ("git:...", "nuget:...") with its dependencies.</summary>
+    public PackageOperation Add(string source, string? version = null, bool overwriteChanges = false)
+    {
+        string title = $"Add {source}";
+        return Enqueue(title, null, async (op, cancel) =>
+        {
+            IPackageSource impl = PackageSources.For(source);
+            string spec = impl.Normalize(source);
+
+            op.Report("Looking up the package...");
+            StagedPackage probe = await _installer.StageAsync(null, spec, version, cancel);
+            string name = probe.Name;
+            _installer.Discard(probe);
+
+            if (Find(name) is { } existing)
+            {
+                if (existing.Source == PackageSource.Local || existing.State == FolderState.Local)
+                    throw new PackageException($"'{name}' is already a local package in this project.");
+                if (existing.State == FolderState.Modified && !overwriteChanges)
+                    throw new PackageException($"'{name}' has changes of its own. Review them first, or add it again to replace them.");
+            }
+
+            await InstallAsync(op, name, spec, version, writeManifest: true, cancel);
+            op.InstalledName = name;
+        });
+    }
+
+    /// <summary>Moves a package to another version, tag, branch or revision.</summary>
+    public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
+    {
+        if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0)
+            return Failed($"Change {name}", name, $"'{name}' is not a package installed from a source.");
+        if (package.State == FolderState.Modified && !overwriteChanges)
+            return Failed($"Change {name}", name, $"'{name}' has changes of its own. Review them first.");
+
+        return Enqueue($"Change {package.Title} to {reference ?? "the default"}", package.Name, async (op, cancel) =>
+        {
+            await InstallAsync(op, package.Name, PackageSources.For(package.Spec).Normalize(package.Spec), reference, writeManifest: true, cancel);
+        });
+    }
+
+    private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel)
+    {
+        op.Report($"Resolving {name}...");
+        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, cancel);
+        try
+        {
+            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+            plan = MergeWithInstalled(plan, lockFile);
+            op.Report($"Installing {name}...");
+            CommitPlan(op, plan, manifest, lockFile, writeManifest, cancel);
+        }
+        finally
+        {
+            foreach (PlannedPackage p in plan) _installer.Discard(p.Staged);
+        }
+    }
+
+    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, CancellationToken cancel)
+        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel);
+
+    private void CommitPlan(PackageOperation op, IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool writeManifest, CancellationToken cancel)
+    {
+        op.BeginCommit();
+        try
+        {
+            foreach (string note in _installer.Commit(plan, lockFile, manifest, writeManifest, cancel)) op.Note(note);
+        }
+        finally { op.EndCommit(); }
+        Reconcile(plan.Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// Checks a resolved plan against what is installed: the same repository under another name is refused, a package
+    /// already installed at an equal pin is kept as it is, and one at a different pin that cannot be combined is an error.
+    /// </summary>
+    private static IReadOnlyList<PlannedPackage> MergeWithInstalled(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile)
+    {
+        var result = new List<PlannedPackage>();
+        foreach (PlannedPackage p in plan)
+        {
+            foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
+                if (entry.Spec == p.Spec && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && entry.Spec.Length > 0)
+                    throw new PackageException($"'{p.Name}' is the same package as '{other}' ({p.Spec}), which is already installed.");
+
+            if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
+            {
+                string? combined = PackageSources.For(p.Spec).Reconcile(have.Pin, p.Pin);
+                if (combined == null)
+                    throw new PackageException($"'{p.Name}' is installed at {have.Pin ?? "the default"}, but {string.Join(", ", p.AddedFor)} needs {p.Pin ?? "the default"}.");
+                if (combined == have.Pin)
+                {
+                    if (have.AddedFor != null)
+                        have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase)];
+                    continue;
+                }
+            }
+            result.Add(p);
+        }
+        return result;
+    }
+
+    // ================================================================
+    //  Restoring
+    // ================================================================
+
+    /// <summary>Brings back packages whose folder is missing or does not match the lock. <paramref name="only"/> or <paramref name="names"/> narrow it.</summary>
+    public PackageOperation RestoreMissing(string? only = null, bool automatic = false, IReadOnlyCollection<string>? names = null)
+    {
+        List<InstalledPackage> targets = [.. _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
+            .Where(p => only == null || p.Name.Equals(only, StringComparison.OrdinalIgnoreCase))
+            .Where(p => names == null || names.Contains(p.Name, StringComparer.OrdinalIgnoreCase))];
+        string[] covered = [.. targets.Select(t => t.Name)];
+
+        return Enqueue(only != null ? $"Restore {only}" : "Restore packages", only, async (op, cancel) =>
+        {
+            var failures = new List<string>();
+            var restored = new List<string>();
+            for (int i = 0; i < targets.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                InstalledPackage target = targets[i];
+                op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
+                try
+                {
+                    if (await RestoreOneAsync(op, target, cancel)) restored.Add(target.Name);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) when (IsExpected(ex) || ex is NotNowException)
+                {
+                    failures.Add($"{target.Name}: {Describe(ex)}");
+                    op.Warn($"{target.Name} could not be restored: {Describe(ex)}");
+                }
+            }
+            if (failures.Count > 0) throw new PackageException(string.Join(Environment.NewLine, failures));
+        }, covered, stepwise: true);
+    }
+
+    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, CancellationToken cancel)
+    {
+        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+        string name = target.Name;
+        string folder = Layout.FolderOf(name);
+        IPackageSource impl = PackageSources.For(target.Spec);
+        string spec = impl.Normalize(target.Spec);
+
+        if (Directory.Exists(folder) && lockFile.Packages.TryGetValue(name, out PackageLockEntry? old) && old.ContentHash != null
+            && PackageFiles.ContentHash(folder, cancel) != old.ContentHash)
+        {
+            ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, await ChangedFilesAsync(name, cancel), cancel);
+            switch (choice)
+            {
+                case ChangedFilesChoice.Keep: SetEditableNow(name, true); return false;
+                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(name); return false;
+                case ChangedFilesChoice.Later: return false;
+            }
+        }
+
+        IReadOnlyList<PlannedPackage> plan;
+        if (lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin)
+        {
+            StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
+            plan = [new PlannedPackage(name, spec, entry.Pin, staged, entry.AddedFor ?? [])];
+        }
+        else
+        {
+            plan = MergeWithInstalled(await ResolveAsync(name, spec, target.Pin, cancel), lockFile);
+        }
+
+        try { CommitPlan(op, plan, manifest, lockFile, writeManifest: false, cancel); }
+        finally { foreach (PlannedPackage p in plan) _installer.Discard(p.Staged); }
+        return true;
+    }
+
+    /// <summary>Puts a package back as the lock has it. Its changed files are kept in the backup folder.</summary>
+    public PackageOperation DiscardChanges(string name)
+    {
+        if (Find(name) is not { Source: PackageSource.Remote } package)
+            return Failed($"Discard changes to {name}", name, $"'{name}' is not a package installed from a source.");
+
+        return Enqueue($"Discard changes to {package.Title}", package.Name, async (op, cancel) =>
+        {
+            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+            PackageLockEntry entry = lockFile.Packages.GetValueOrDefault(package.Name)
+                ?? throw new PackageException($"'{package.Name}' is not in the lock file, so there is nothing to put back.");
+            StagedPackage staged = await _installer.StageLockedAsync(package.Name, entry, cancel);
+            var plan = new[] { new PlannedPackage(package.Name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? []) };
+            try { CommitPlan(op, plan, manifest, lockFile, writeManifest: false, cancel); }
+            finally { _installer.Discard(staged); }
+        });
+    }
+
+    /// <summary>The files of a package that differ from what the lock installed, as relative paths.</summary>
+    internal async Task<IReadOnlyList<string>> ChangedFilesAsync(string name, CancellationToken cancel)
+    {
+        (_, PackageLock lockFile) = ReadState();
+        string folder = Layout.FolderOf(name);
+        if (!lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry)) return [];
+
+        StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
+        try
+        {
+            var original = PackageFiles.ContentFiles(staged.Folder).ToHashSet(StringComparer.Ordinal);
+            var current = PackageFiles.ContentFiles(folder).ToHashSet(StringComparer.Ordinal);
+            var changed = new List<string>();
+            foreach (string file in original.Union(current).Order(StringComparer.Ordinal))
+            {
+                if (!original.Contains(file) || !current.Contains(file)) { changed.Add(file); continue; }
+                if (!SameContent(Path.Combine(staged.Folder, file), Path.Combine(folder, file))) changed.Add(file);
+            }
+            return changed;
+        }
+        finally { _installer.Discard(staged); }
+    }
+
+    // Equal bytes, or equal as text once CRLF is read as LF, as the content hash does.
+    private static bool SameContent(string a, string b)
+    {
+        byte[] x = File.ReadAllBytes(a), y = File.ReadAllBytes(b);
+        if (x.AsSpan().SequenceEqual(y)) return true;
+        if (x.AsSpan(0, Math.Min(x.Length, 8000)).IndexOf((byte)0) >= 0) return false;
+        return System.Text.Encoding.UTF8.GetString(x).Replace("\r\n", "\n") == System.Text.Encoding.UTF8.GetString(y).Replace("\r\n", "\n");
+    }
+
+    // ================================================================
+    //  Removing
+    // ================================================================
+
+    /// <summary>
+    /// Removes a package, and the dependencies only it brought in. The files of a local package, or of a package with
+    /// changes of its own, are kept in the backup folder.
+    /// </summary>
+    public PackageOperation Remove(string name)
+    {
+        if (Find(name) is not { } package) return Failed($"Remove {name}", name, $"'{name}' is not installed.");
+
+        return Enqueue($"Remove {package.Title}", package.Name, (op, cancel) =>
+        {
+            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+            var remove = new List<string> { package.Name };
+            for (int i = 0; i < remove.Count; i++)
+            {
+                foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
+                {
+                    if (entry.AddedFor == null) continue;
+                    int at = entry.AddedFor.FindIndex(a => a.Equals(remove[i], StringComparison.OrdinalIgnoreCase));
+                    if (at < 0) continue;
+                    entry.AddedFor.RemoveAt(at);
+                    if (entry.AddedFor.Count == 0 && !manifest.Dependencies.ContainsKey(other) && !remove.Contains(other, StringComparer.OrdinalIgnoreCase))
+                    {
+                        remove.Add(other);
+                        op.Note($"Also removed {other}, which only {remove[i]} needed.");
+                    }
+                }
+            }
+
+            op.BeginCommit();
+            try
+            {
+                foreach (string n in remove)
+                {
+                    if (Directory.Exists(Layout.FolderOf(n)) && _installer.RemoveFolder(n, lockFile) is { } note) op.Note(note);
+                    manifest.Dependencies.Remove(n);
+                    manifest.Editable.Remove(n);
+                    manifest.EditorOnly.Remove(n);
+                    lockFile.Packages.Remove(n);
+                }
+                lockFile.Save(Layout.LockPath);
+                manifest.Save(Layout.ManifestPath);
+            }
+            finally { op.EndCommit(); }
+            Reconcile(remove);
+            return Task.CompletedTask;
+        });
+    }
+
+    // ================================================================
+    //  Looking for changes
+    // ================================================================
+
+    /// <summary>Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged.</summary>
+    public Task RefreshModifiedAsync(CancellationToken cancel = default)
+    {
+        return Task.Run(() =>
+        {
+            bool changed = false;
+            foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Ok or FolderState.Modified))
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (IsBusy || p.Folder == null || p.InstalledHash == null || !Directory.Exists(p.Folder)) continue;
+                PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+                string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
+                if (fingerprint == status.HashedFingerprint && status.HashedAgainst == p.InstalledHash) continue;
+
+                bool modified = PackageFiles.ContentHash(p.Folder, cancel) != p.InstalledHash;
+                changed |= status.Modified != modified;
+                status.Modified = modified;
+                status.HashedFingerprint = fingerprint;
+                status.HashedAgainst = p.InstalledHash;
+            }
+            if (changed) Reload();
+        }, cancel);
+    }
+
+    /// <summary>Asks each source for newer versions of the installed packages.</summary>
+    public async Task CheckForUpdatesAsync(IEnumerable<string>? names = null, CancellationToken cancel = default)
+    {
+        HashSet<string>? wanted = names == null ? null : new(names, StringComparer.OrdinalIgnoreCase);
+        foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.Spec.Length > 0 && (wanted == null || wanted.Contains(p.Name))))
+        {
+            cancel.ThrowIfCancellationRequested();
+            PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+            try
+            {
+                IPackageSource impl = PackageSources.For(p.Spec);
+                string spec = impl.Normalize(p.Spec);
+                IReadOnlyList<string> versions = await impl.ListVersionsAsync(spec, cancel);
+                status.AvailableVersions = [.. PackageVersion.NewestFirst(versions)];
+                status.LatestVersion = PackageVersion.Latest(versions);
+                if (PackageVersion.ParseOrNull(p.Pin) is { } current && PackageVersion.ParseOrNull(status.LatestVersion) is { } latest)
+                    status.UpdateAvailable = latest > current;
+                else
+                {
+                    ResolvedPackage resolved = await impl.ResolveAsync(spec, p.Pin, cancel);
+                    status.UpdateAvailable = p.Resolved != null && resolved.Resolved != p.Resolved;
+                }
+                status.UpdateCheckError = null;
+            }
+            catch (PackageRateLimitException ex)
+            {
+                status.UpdateCheckError = ex.Message;
+                status.RetryAfter = ex.ResetsAt;
+            }
+            catch (Exception ex) when (IsExpected(ex))
+            {
+                status.UpdateCheckError = Describe(ex);
+            }
+            status.LastChecked = DateTime.Now;
+        }
+    }
+
+    public bool IsCheckingForUpdates => false;
+
+    // ================================================================
+    //  Browsing
+    // ================================================================
+
+    public Task<IReadOnlyList<string>> VersionsAsync(string source, CancellationToken cancel = default)
+    {
+        IPackageSource impl = PackageSources.For(source);
+        return impl.ListVersionsAsync(impl.Normalize(source), cancel);
+    }
+
+    public Task<IReadOnlyList<CatalogEntry>> SearchAsync(string scheme, string query, bool includePreRelease, int skip, int take, CancellationToken cancel = default)
+        => PackageSources.For(scheme + ":") is IPackageCatalog catalog
+            ? catalog.SearchAsync(query, includePreRelease, skip, take, cancel)
+            : throw new PackageException($"The '{scheme}' source has no catalog to search.");
+
+    /// <summary>Starts a restore when the setting is Automatic and something needs it; null otherwise.</summary>
+    public PackageOperation? RestoreOnOpen()
+    {
+        if (RestoreMode == RestoreOnOpenMode.Manual) return null;
+        return _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
+            ? RestoreMissing(automatic: true)
+            : null;
+    }
+}
