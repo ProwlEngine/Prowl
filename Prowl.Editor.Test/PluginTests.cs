@@ -102,17 +102,18 @@ public class PluginTests : EditorTestHarness
     {
         string nativeDir = Path.Combine(Project.AssetsPath, "Plugins");
         Directory.CreateDirectory(nativeDir);
-        string nativePath = Path.Combine(nativeDir, "acme_native.dll");
+        string nativeName = OperatingSystem.IsLinux() ? "acme_native.so" : "acme_native.dll";
+        string nativePath = Path.Combine(nativeDir, nativeName);
         File.WriteAllBytes(nativePath, [0x4D, 0x5A, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05]); // not a valid managed assembly
 
-        Assert.True(PluginScanner.ScanAll(Project).Single(p => p.FileName == "acme_native.dll").IsNative,
-            "A fake native .dll should be classified as native.");
+        Assert.True(PluginScanner.ScanAll(Project).Single(p => p.FileName == nativeName).IsNative,
+            "A fake native library should be classified as native.");
 
         string outDir = RunBuild(AuthorEmptyScene());
         try
         {
-            // Default desktop profile targets win-x64.
-            string placed = Path.Combine(outDir, "runtimes", "win-x64", "native", "acme_native.dll");
+            string rid = OperatingSystem.IsLinux() ? "linux-x64" : "win-x64";
+            string placed = Path.Combine(outDir, "runtimes", rid, "native", nativeName);
             Assert.True(File.Exists(placed), $"Native plugin not placed at {placed}.");
         }
         finally { TryDeleteDir(outDir); }
