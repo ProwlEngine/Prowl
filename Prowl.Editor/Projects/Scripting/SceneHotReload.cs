@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+using Prowl.Editor.Core;
 using Prowl.Ember;
+using Prowl.OrigamiUI;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -59,11 +61,18 @@ public static class SceneHotReload
                 options.Scope.Include(previous); // user statics live on the previous assembly
         });
 
-        ReloadRequest.Builder request = ReloadRequest.Create().Roots(worlds);
+        // The dock tree is in a skipped assembly, so open user panels are walked as roots and swapped in after.
+        var previousAssemblies = assemblyPairs.Select(p => p.Previous).ToHashSet();
+        EditorApplication? editor = EditorApplication.Instance;
+        List<DockPanel> userPanels = editor == null ? [] : [.. editor.EnumerateAllPanels().Where(p => previousAssemblies.Contains(p.GetType().Assembly))];
+
+        ReloadRequest.Builder request = ReloadRequest.Create().Roots(worlds).Roots(userPanels);
         foreach ((Assembly? previous, Assembly? current) in assemblyPairs)
             request.Replace(previous, current);
 
         ReloadReport report = engine.Apply(request.Build());
+
+        if (userPanels.Count > 0) editor!.ReplacePanels(report.Replaced, report.Dropped);
 
         // Asset objects of a user type were replaced too. The walk repoints the registry with everything else,
         // and this makes sure of it, so a GUID never answers with an object nothing else still uses.

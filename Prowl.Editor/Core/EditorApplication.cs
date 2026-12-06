@@ -1518,8 +1518,35 @@ public partial class EditorApplication : Game
             walker.Visit(selected is ContentItem { Guid: var guid } && guid != Guid.Empty ? AssetDatabase.Get(guid) : selected);
     }
 
+    /// <summary>Swaps panels a hot reload replaced into the dock tree, and removes those whose type was deleted.</summary>
+    internal void ReplacePanels(IReadOnlyDictionary<object, object> replaced, IReadOnlyList<object> dropped)
+    {
+        var droppedSet = dropped.ToHashSet(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<DockNode>(ReferenceEqualityComparer.Instance);
+        ReplaceInNode(_panelMaximizer.LayoutRoot);
+        ReplaceInNode(_dockSpace.Root);
+        foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
+            ReplaceInNode(fw.Node);
+
+        void ReplaceInNode(DockNode? node)
+        {
+            if (node == null || !visited.Add(node)) return;
+            if (node.Tabs == null)
+            {
+                ReplaceInNode(node.ChildA);
+                ReplaceInNode(node.ChildB);
+                return;
+            }
+            for (int i = node.Tabs.Count - 1; i >= 0; i--)
+            {
+                if (droppedSet.Contains(node.Tabs[i])) node.RemoveTab(i);
+                else if (replaced.TryGetValue(node.Tabs[i], out object? fresh) && fresh is DockPanel panel) node.Tabs[i] = panel;
+            }
+        }
+    }
+
     /// <summary>Enumerate every open panel across the docked tree and all floating windows.</summary>
-    private IEnumerable<DockPanel> EnumerateAllPanels()
+    internal IEnumerable<DockPanel> EnumerateAllPanels()
     {
         foreach (DockPanel p in EnumerateNodePanels(_panelMaximizer.LayoutRoot))
             yield return p;
