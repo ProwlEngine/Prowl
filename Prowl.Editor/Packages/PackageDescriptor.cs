@@ -16,8 +16,8 @@ namespace Prowl.Editor.Packages;
 /// Unity's field names are used where they mean the same thing, so a package written for one reads in the other.
 /// </summary>
 /// <remarks>
-/// <c>dependencies</c> maps a package name to a GitHub spec (any form <see cref="GitHubLocator.TryParse"/> takes), and
-/// <c>nugetDependencies</c> maps a NuGet id to the lowest version the package needs.
+/// <c>dependencies</c> maps a package name to a <c>source</c> ("git:owner/repo", "nuget:Id") and a <c>version</c>, the
+/// same form as the project manifest.
 /// </remarks>
 public sealed partial class PackageDescriptor
 {
@@ -38,8 +38,7 @@ public sealed partial class PackageDescriptor
     public string License = "";
     public string DocumentationUrl = "";
     public List<string> Keywords = [];
-    public SortedDictionary<string, string> Dependencies = new(StringComparer.Ordinal);
-    public SortedDictionary<string, string> NuGetDependencies = new(StringComparer.OrdinalIgnoreCase);
+    public SortedDictionary<string, PackageDependency> Dependencies = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The name to show: the display name, or the package name when it has none.</summary>
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
@@ -162,8 +161,10 @@ public sealed partial class PackageDescriptor
         if (obj["keywords"] is JsonArray keywords)
             descriptor.Keywords.AddRange(keywords.OfType<JsonValue>().Select(k => k.TryGetValue(out string? s) ? s : null).OfType<string>());
 
-        ReadMap(obj, "dependencies", descriptor.Dependencies);
-        ReadMap(obj, "nugetDependencies", descriptor.NuGetDependencies);
+        if (obj["dependencies"] is JsonObject deps)
+            foreach ((string name, JsonNode? node) in deps)
+                if (!string.IsNullOrWhiteSpace(name))
+                    descriptor.Dependencies[name.Trim()] = ProjectManifest.ReadDependency(name, node);
         return descriptor;
     }
 
@@ -178,28 +179,12 @@ public sealed partial class PackageDescriptor
         if (!string.IsNullOrEmpty(License)) obj["license"] = License;
         if (!string.IsNullOrEmpty(DocumentationUrl)) obj["documentationUrl"] = DocumentationUrl;
         if (Keywords.Count > 0) obj["keywords"] = new JsonArray([.. Keywords.Select(k => (JsonNode)k)]);
-        if (Dependencies.Count > 0) obj["dependencies"] = ToObject(Dependencies);
-        if (NuGetDependencies.Count > 0) obj["nugetDependencies"] = ToObject(NuGetDependencies);
+        if (Dependencies.Count > 0) obj["dependencies"] = ProjectManifest.WriteDependencies(Dependencies);
         return obj.ToJsonString(PackageJson.Indented) + "\n";
-    }
-
-    private static JsonObject ToObject(IEnumerable<KeyValuePair<string, string>> map)
-    {
-        var obj = new JsonObject();
-        foreach ((string key, string value) in map) obj[key] = value;
-        return obj;
     }
 
     private static string String(JsonObject obj, string key)
         => obj[key] is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : "";
-
-    private static void ReadMap(JsonObject obj, string key, IDictionary<string, string> into)
-    {
-        if (obj[key] is not JsonObject map) return;
-        foreach ((string name, JsonNode? value) in map)
-            if (value is JsonValue v && v.TryGetValue(out string? s) && !string.IsNullOrWhiteSpace(name))
-                into[name.Trim()] = s.Trim();
-    }
 }
 
 /// <summary>Shared JSON settings for the files the package manager writes.</summary>

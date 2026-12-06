@@ -7,32 +7,23 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Prowl.Editor.Packages;
 
 /// <summary>
-/// <c>Packages/manifest.json</c>: what the project asks for. It lists the remote (GitHub) packages by spec, and which
-/// packages have had their editing lock changed from the default. It is meant to be committed and edited by hand.
+/// <c>Packages/manifest.json</c>: what the project asks for. Each dependency names its source ("git:...", "nuget:...")
+/// and a version, which is the pin. Meant to be committed and edited by hand; properties it does not know are kept.
 /// </summary>
-/// <remarks>
-/// Local packages are not listed: like Unity's embedded packages, they are whatever folder in the project's
-/// <c>Packages</c> folder or <c>Assets/Packages</c> has a <c>package.json</c> and no remote entry. NuGet packages live in
-/// <c>Directory.Build.props</c>, which MSBuild reads, so there is one place each kind of package is declared.
-/// Properties this class does not know are kept as they were.
-/// </remarks>
 public sealed class ProjectManifest
 {
-    /// <summary>Package name to GitHub spec.</summary>
-    public SortedDictionary<string, string> Dependencies { get; } = new(StringComparer.Ordinal);
+    public SortedDictionary<string, PackageDependency> Dependencies { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Package name to whether its files may be edited, for packages set apart from their default.</summary>
-    public SortedDictionary<string, bool> Editable { get; } = new(StringComparer.Ordinal);
+    /// <summary>Packages whose files may be edited.</summary>
+    public SortedSet<string> Editable { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// The GitHub packages kept in Assets/Packages rather than the project's Packages folder, so a restore elsewhere puts
-    /// them there too. A local package's place is where its committed folder is.
-    /// </summary>
-    public SortedSet<string> InAssets { get; } = new(StringComparer.Ordinal);
+    /// <summary>Packages only editor assemblies reference.</summary>
+    public SortedSet<string> EditorOnly { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     private JsonObject _extra = [];
 
@@ -48,70 +39,73 @@ public sealed class ProjectManifest
         }) as JsonObject ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
         if (root["dependencies"] is JsonObject deps)
-            foreach ((string name, JsonNode? spec) in deps)
-                if (spec is JsonValue v && v.TryGetValue(out string? s) && !string.IsNullOrWhiteSpace(s))
-                    manifest.Dependencies[name] = s.Trim();
+            foreach ((string name, JsonNode? node) in deps)
+                manifest.Dependencies[name] = ReadDependency(name, node);
 
-        if (root["editable"] is JsonObject editable)
-            foreach ((string name, JsonNode? value) in editable)
-                if (value is JsonValue v && v.TryGetValue(out bool b))
-                    manifest.Editable[name] = b;
-
-        if (root["inAssets"] is JsonArray inAssets)
-            foreach (JsonNode? value in inAssets)
-                if (value is JsonValue v && v.TryGetValue(out string? name) && !string.IsNullOrWhiteSpace(name))
-                    manifest.InAssets.Add(name.Trim());
+        ReadNames(root["editable"], manifest.Editable);
+        ReadNames(root["editorOnly"], manifest.EditorOnly);
 
         root.Remove("dependencies");
         root.Remove("editable");
-        root.Remove("inAssets");
+        root.Remove("editorOnly");
         manifest._extra = root;
         return manifest;
     }
 
+    internal static PackageDependency ReadDependency(string name, JsonNode? node)
+    {
+        if (node is not JsonObject obj || obj["source"] is not JsonValue sv || !sv.TryGetValue(out string? source) || string.IsNullOrWhiteSpace(source))
+            throw new JsonException($"Dependency '{name}' needs a \"source\", such as \"git:owner/repo\".");
+        string? version = obj["version"] is JsonValue vv && vv.TryGetValue(out string? v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+        return new PackageDependency(source.Trim(), version);
+    }
+
+    private static void ReadNames(JsonNode? node, ISet<string> into)
+    {
+        if (node is not JsonArray array) return;
+        foreach (JsonNode? value in array)
+            if (value is JsonValue v && v.TryGetValue(out string? name) && !string.IsNullOrWhiteSpace(name))
+                into.Add(name.Trim());
+    }
+
     public void Save(string path)
     {
-        var root = new JsonObject();
-        var deps = new JsonObject();
-        foreach ((string name, string spec) in Dependencies) deps[name] = spec;
-        root["dependencies"] = deps;
-
-        if (Editable.Count > 0)
-        {
-            var editable = new JsonObject();
-            foreach ((string name, bool value) in Editable) editable[name] = value;
-            root["editable"] = editable;
-        }
-
-        // Only the packages the manifest lists: a name left over from one removed says nothing.
-        List<string> inAssets = [.. InAssets.Where(Dependencies.ContainsKey)];
-        if (inAssets.Count > 0)
-        {
-            var listed = new JsonArray();
-            foreach (string name in inAssets) listed.Add(name);
-            root["inAssets"] = listed;
-        }
+        var root = new JsonObject { ["dependencies"] = WriteDependencies(Dependencies) };
+        if (Editable.Count > 0) root["editable"] = new JsonArray([.. Editable.Select(n => (JsonNode?)JsonValue.Create(n))]);
+        if (EditorOnly.Count > 0) root["editorOnly"] = new JsonArray([.. EditorOnly.Select(n => (JsonNode?)JsonValue.Create(n))]);
 
         foreach ((string key, JsonNode? value) in _extra)
             root[key] = value?.DeepClone();
 
         PackageJson.WriteAtomic(path, root.ToJsonString(PackageJson.Indented) + "\n");
     }
+
+    internal static JsonObject WriteDependencies(IEnumerable<KeyValuePair<string, PackageDependency>> dependencies)
+    {
+        var deps = new JsonObject();
+        foreach ((string name, PackageDependency dep) in dependencies)
+        {
+            var entry = new JsonObject { ["source"] = dep.Source };
+            if (dep.Version != null) entry["version"] = dep.Version;
+            deps[name] = entry;
+        }
+        return deps;
+    }
 }
 
 /// <summary>
-/// <c>Packages/packages-lock.json</c>: what was actually installed for each package, so every machine restores the
-/// same commit, and what the package manager did on its behalf so it can undo it. Written by the editor only.
+/// <c>Packages/packages-lock.json</c>: what was installed for each package, exactly, so every machine restores the
+/// same thing. Written by the editor only.
 /// </summary>
 public sealed class PackageLock
 {
-    public SortedDictionary<string, PackageLockEntry> Packages { get; } = new(StringComparer.Ordinal);
+    public SortedDictionary<string, PackageLockEntry> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions s_options = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     private sealed class FileModel
@@ -143,32 +137,31 @@ public sealed class PackageLock
 /// <summary>One package's record in the lock file.</summary>
 public sealed class PackageLockEntry
 {
-    /// <summary>The spec it was installed from (remote packages), or where a local copy was taken from.</summary>
-    public string? Spec { get; set; }
+    /// <summary>The normalized source, without the version.</summary>
+    public string Spec { get; set; } = "";
 
-    /// <summary>The commit the spec resolved to.</summary>
-    public string? Commit { get; set; }
+    /// <summary>The version the manifest asked for when this was installed.</summary>
+    public string? Pin { get; set; }
 
-    /// <summary>The package version from its package.json when it was installed.</summary>
+    /// <summary>What the pin resolved to (a commit, revision or exact version). Only its source reads it.</summary>
+    public string Resolved { get; set; } = "";
+
+    /// <summary>The version from the package's package.json.</summary>
     public string? Version { get; set; }
 
-    /// <summary>Hash of the package's files as installed (see <see cref="PackageFiles.ContentHash"/>), to tell when they have been changed.</summary>
+    /// <summary>The version of the extraction rules that made the folder.</summary>
+    public int Converter { get; set; } = 1;
+
+    public string? ArchiveHash { get; set; }
+
+    /// <summary>Hash of the package's files as installed (see <see cref="PackageFiles.ContentHash"/>).</summary>
     public string? ContentHash { get; set; }
 
-    public DateTime? InstalledAt { get; set; }
+    /// <summary>For a package installed only because others need it, those packages; it goes with the last one.</summary>
+    public List<string>? AddedFor { get; set; }
 
-    /// <summary>For a local copy, the spec of the remote package it was copied from.</summary>
+    /// <summary>For a local copy of a remote package, where it came from.</summary>
     public string? Origin { get; set; }
 
-    /// <summary>For a local copy, the commit it was copied at.</summary>
-    public string? OriginCommit { get; set; }
-
-    /// <summary>NuGet ids added to Directory.Build.props because this package needed them, removed with it.</summary>
-    public List<string>? IntroducedNuGet { get; set; }
-
-    /// <summary>
-    /// For a package installed only because others depend on it, those packages. Null when the user asked for it, so
-    /// it stays until they remove it; otherwise it goes with the last package that needed it.
-    /// </summary>
-    public List<string>? AddedFor { get; set; }
+    public string? OriginResolved { get; set; }
 }
