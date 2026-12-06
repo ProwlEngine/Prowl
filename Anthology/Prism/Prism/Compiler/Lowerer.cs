@@ -336,10 +336,11 @@ public sealed partial class Lowerer
     readonly Dictionary<string, PendingLocal> _pendingLocals = [];
     // One uninitialized local declaration; VarId is set once its OpVariable is materialized, so leaving
     // the scope that materialized it can re-bind the name to that same variable.
-    sealed class PendingLocal(GlslType type, bool relaxed)
+    sealed class PendingLocal(GlslType type, bool relaxed, bool restrict = false)
     {
         public GlslType Type { get; } = type;
         public bool Relaxed { get; } = relaxed;
+        public bool Restrict { get; } = restrict;
         public uint VarId;
     }
     readonly Dictionary<string, GlslType> _pendingPrivates = [];   // rayQuery locals: Private module-scope
@@ -4881,13 +4882,13 @@ public sealed partial class Lowerer
             if (d.Init is null)
             {
                 _locals.Remove(d.Name);
-                _pendingLocals[d.Name] = new(type, DeclRelaxed(type, decl.Qualifiers));
+                _pendingLocals[d.Name] = new(type, DeclRelaxed(type, decl.Qualifiers), decl.Qualifiers.Has("restrict"));
                 continue;
             }
             // The initializer was parsed before the name was declared, so it still sees whatever the name
             // meant outside (`float x = x + 1.0;` reads the outer x).
             bool hadOuter = _locals.TryGetValue(d.Name, out (GlslType Type, uint VarId) outer);
-            uint varId = DeclareLocal(d.Name, type, DeclRelaxed(type, decl.Qualifiers));
+            uint varId = DeclareLocal(d.Name, type, DeclRelaxed(type, decl.Qualifiers), decl.Qualifiers.Has("restrict"));
             if (hadOuter) _locals[d.Name] = outer; else _locals.Remove(d.Name);
             Value init = LowerCoerced(d.Init, type, $"initializing '{d.Name}'");
             _locals[d.Name] = (type, varId);
@@ -4905,7 +4906,7 @@ public sealed partial class Lowerer
         if (_pendingLocals.TryGetValue(name, out PendingLocal? pending))
         {
             _pendingLocals.Remove(name);
-            pending.VarId = DeclareLocal(name, pending.Type, pending.Relaxed);   // DeclareLocal records into _locals
+            pending.VarId = DeclareLocal(name, pending.Type, pending.Relaxed, pending.Restrict);   // DeclareLocal records into _locals
             return (pending.Type, pending.VarId);
         }
         if (_pendingPrivates.TryGetValue(name, out GlslType? privateType))
@@ -4954,7 +4955,7 @@ public sealed partial class Lowerer
             ? new ArrayType(element, (int)length)
             : throw new GlslParseException($"array size must be greater than zero and at most {int.MaxValue}, but is {length}");
 
-    uint DeclareLocal(string name, GlslType type, bool relaxed = false)
+    uint DeclareLocal(string name, GlslType type, bool relaxed = false, bool restrict = false)
     {
         // A buffer_reference local (or array of them) is a full type use, not a member's forward reference:
         // glslang defines the pointee struct with its names and decorations before the variable's own.
@@ -4966,8 +4967,8 @@ public sealed partial class Lowerer
         _vars.Add(InstrPool.Rent(Op.Variable, ptrType, varId).AddEnum(StorageClass.Function));
         _m.AddName(varId, name);   // glslang names user locals; the name is added at declaration order
         // A Function variable holding PhysicalStorageBuffer pointers must say whether they may alias; glslang
-        // defaults to AliasedPointer.
-        if (references.Count > 0) _m.Decorate(varId, Decoration.AliasedPointer);
+        // defaults to AliasedPointer unless the local is declared restrict.
+        if (references.Count > 0) _m.Decorate(varId, restrict ? Decoration.RestrictPointer : Decoration.AliasedPointer);
         if (relaxed) Relax(varId);
         _locals[name] = (type, varId);
         return varId;
