@@ -1,0 +1,252 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>Where a project keeps its packages and the scratch space the installer works in.</summary>
+internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder, string LibraryFolder)
+{
+    public string ManifestPath => Path.Combine(PackagesFolder, "manifest.json");
+    public string LockPath => Path.Combine(PackagesFolder, "packages-lock.json");
+    public string StagingFolder => Path.Combine(LibraryFolder, "PackageStaging");
+    public string BackupFolder => Path.Combine(LibraryFolder, "PackageBackups");
+    public string OperationLockPath => Path.Combine(LibraryFolder, "packages.lock");
+    public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
+}
+
+/// <summary>
+/// Fetches packages into the cache, extracts them into staging folders, and moves finished ones into the project.
+/// A package is built beside the project and renamed into place whole, so a failed install leaves nothing half done.
+/// </summary>
+internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
+{
+    public PackageCache Cache => cache;
+
+    /// <summary>Deletes staging folders an earlier run left behind.</summary>
+    public void CleanStaging()
+    {
+        if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
+    }
+
+    // ================================================================
+    //  Staging
+    // ================================================================
+
+    public async Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel)
+    {
+        IPackageSource source = PackageSources.For(spec);
+        ResolvedPackage resolved = await source.ResolveAsync(spec, pin, cancel);
+        return await StageResolvedAsync(name, source, resolved, null, cancel);
+    }
+
+    /// <summary>Stages exactly what the lock recorded, from the cache when it is there.</summary>
+    public Task<StagedPackage> StageLockedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
+    {
+        IPackageSource source = PackageSources.For(entry.Spec);
+        var resolved = new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
+        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel);
+    }
+
+    private async Task<StagedPackage> StageResolvedAsync(string name, IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
+    {
+        (string hash, string archivePath) = await AcquireAsync(source, resolved, expectedHash, cancel);
+        string folder = Path.Combine(layout.StagingFolder, Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (FileStream file = File.OpenRead(archivePath))
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
+                PackageFiles.ExtractMapped(zip, folder, entry => source.MapEntry(resolved, entry), cancel: cancel);
+
+            PackageMetadata meta = source.ReadManifest(folder, resolved);
+            if (!PackageDescriptor.IsValidName(meta.Name, out string nameError))
+                throw new PackageException($"The package name '{meta.Name}' is not valid: {nameError}");
+            if (!string.Equals(meta.Name, name, StringComparison.OrdinalIgnoreCase))
+                throw new PackageException($"'{name}' was asked for, but the package at {resolved.Spec} is named '{meta.Name}'.");
+
+            return new StagedPackage(name, resolved, hash, new FileInfo(archivePath).Length, folder, meta);
+        }
+        catch
+        {
+            if (Directory.Exists(folder)) PackageFiles.DeleteDirectory(folder);
+            throw;
+        }
+    }
+
+    private async Task<(string Hash, string Path)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
+    {
+        string? cached = cache.TryGet(resolved, expectedHash);
+        if (cached != null) return ("sha256:" + PackageCache.HashFile(cached), cached);
+
+        Directory.CreateDirectory(cache.Root);
+        string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");
+        try
+        {
+            await using (FileStream stream = File.Create(temp))
+                await source.FetchAsync(resolved, stream, null, cancel);
+
+            (string hash, string path) = cache.Add(resolved, temp);
+            if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                cache.TryGet(resolved, expectedHash);
+                throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
+            }
+            return (hash, path);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    public void Discard(StagedPackage package)
+    {
+        if (Directory.Exists(package.Folder)) PackageFiles.DeleteDirectory(package.Folder);
+    }
+
+    // ================================================================
+    //  Committing
+    // ================================================================
+
+    /// <summary>
+    /// Moves staged packages into the project, then writes the lock (and the manifest, when <paramref name="manifest"/> is
+    /// given). Everything that can fail does so before the first folder moves. Returns notes for the user.
+    /// </summary>
+    public IReadOnlyList<string> Commit(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile, ProjectManifest manifest, bool writeManifest, CancellationToken cancel)
+    {
+        var notes = new List<string>();
+        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (PlannedPackage p in plan)
+        {
+            cancel.ThrowIfCancellationRequested();
+            string stage = p.Staged.Folder;
+            string dest = layout.FolderOf(p.Name);
+            PackageFiles.SeedMetaFiles(stage, p.Name, Directory.Exists(dest) ? dest : null, importerFor);
+            File.WriteAllText(Path.Combine(stage, ".gitignore"), "*\n");
+            hashes[p.Name] = PackageFiles.ContentHash(stage, cancel);
+        }
+
+        CheckGuids(plan);
+
+        foreach (PlannedPackage p in plan)
+        {
+            string stage = p.Staged.Folder;
+            bool editable = manifest.Editable.Contains(p.Name);
+            FolderLock.Write(stage, !editable, $"Installed package {p.Name}. Unlock it in the Package Manager.", new JsonObject
+            {
+                ["source"] = p.Staged.Resolved.Scheme,
+                ["spec"] = p.Spec,
+                ["pin"] = p.Pin,
+                ["resolved"] = p.Staged.Resolved.Resolved,
+                ["converter"] = ConverterOf(p),
+                ["contentHash"] = hashes[p.Name],
+            });
+        }
+
+        Directory.CreateDirectory(layout.PackagesFolder);
+        foreach (PlannedPackage p in plan)
+        {
+            string dest = layout.FolderOf(p.Name);
+            if (Directory.Exists(dest))
+            {
+                string? note = RemoveOld(p.Name, dest, lockFile);
+                if (note != null) notes.Add(note);
+            }
+            PackageFiles.MoveDirectory(p.Staged.Folder, dest);
+
+            lockFile.Packages[p.Name] = new PackageLockEntry
+            {
+                Spec = p.Spec,
+                Pin = p.Pin,
+                Resolved = p.Staged.Resolved.Resolved,
+                Version = p.Staged.Metadata.Version,
+                Converter = ConverterOf(p),
+                ArchiveHash = p.Staged.ArchiveHash,
+                ContentHash = hashes[p.Name],
+                AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
+            };
+            if (writeManifest && p.AddedFor.Count == 0)
+                manifest.Dependencies[p.Name] = new PackageDependency(p.Spec, p.Pin);
+        }
+
+        lockFile.Save(layout.LockPath);
+        if (writeManifest) manifest.Save(layout.ManifestPath);
+
+        foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
+            notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
+        return notes;
+    }
+
+    private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
+
+    /// <summary>Deletes the old folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
+    private string? RemoveOld(string name, string folder, PackageLock lockFile)
+    {
+        bool keep = !lockFile.Packages.TryGetValue(name, out PackageLockEntry? old)
+            || old.ContentHash == null
+            || PackageFiles.ContentHash(folder) != old.ContentHash;
+        if (!keep)
+        {
+            PackageFiles.DeleteDirectory(folder);
+            return null;
+        }
+
+        string backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(layout.BackupFolder);
+        PackageFiles.MoveDirectory(folder, backup);
+        return $"Kept the old files of {name} in {backup}.";
+    }
+
+    /// <summary>Stops the install when a GUID in a staged package is already used by the project or by another package.</summary>
+    private void CheckGuids(IReadOnlyList<PlannedPackage> plan)
+    {
+        var used = new Dictionary<Guid, string>();
+        var replaced = plan.Select(p => layout.FolderOf(p.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string root in new[] { layout.AssetsFolder, layout.PackagesFolder })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (string meta in Directory.EnumerateFiles(root, "*.meta", SearchOption.AllDirectories))
+            {
+                string? top = TopFolder(root, meta);
+                if (top != null && replaced.Contains(top)) continue;
+                if (TryReadGuid(meta) is { } guid) used.TryAdd(guid, Path.GetRelativePath(layout.PackagesFolder, meta));
+            }
+        }
+
+        foreach (PlannedPackage p in plan)
+        {
+            foreach (string meta in Directory.EnumerateFiles(p.Staged.Folder, "*.meta", SearchOption.AllDirectories))
+            {
+                if (TryReadGuid(meta) is not { } guid) continue;
+                string here = Path.Combine(p.Name, Path.GetRelativePath(p.Staged.Folder, meta));
+                if (used.TryGetValue(guid, out string? other))
+                    throw new PackageException($"{p.Name} could not be restored: {here} has the same GUID as {other}. This usually means a copy of the package is already in Assets/. Delete the copy and restore again.");
+                used[guid] = here;
+            }
+        }
+    }
+
+    private string? TopFolder(string root, string file)
+    {
+        if (!root.Equals(layout.PackagesFolder, StringComparison.OrdinalIgnoreCase)) return null;
+        string relative = Path.GetRelativePath(root, file);
+        int sep = relative.IndexOfAny(['/', '\\']);
+        return sep < 0 ? null : Path.Combine(root, relative[..sep]);
+    }
+
+    private static Guid? TryReadGuid(string metaFile)
+    {
+        try { return MetaFile.Read(metaFile).Guid; }
+        catch (Exception) { return null; }
+    }
+}

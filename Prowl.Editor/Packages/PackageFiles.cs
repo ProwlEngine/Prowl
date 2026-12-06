@@ -102,6 +102,57 @@ public static class PackageFiles
         return files;
     }
 
+    /// <summary>
+    /// Unpacks <paramref name="archive"/> into <paramref name="destination"/> (empty or absent), putting each entry where
+    /// <paramref name="map"/> says or dropping it on null. Archive entries with a hidden segment are skipped before
+    /// mapping; a mapped name may be hidden. Returns how many files were written.
+    /// </summary>
+    public static int ExtractMapped(ZipArchive archive, string destination, Func<string, string?> map, Limits? limits = null, CancellationToken cancel = default)
+    {
+        limits ??= Limits.Default;
+        string root = Path.GetFullPath(destination);
+        if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
+            throw new IOException($"'{root}' is not empty.");
+        Directory.CreateDirectory(root);
+
+        string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        int files = 0;
+        long total = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            cancel.ThrowIfCancellationRequested();
+            string path = Normalize(entry.FullName);
+            if (path.EndsWith('/') || path.Length == 0) continue;
+            if (path.Split('/', StringSplitOptions.RemoveEmptyEntries).Any(s => s.StartsWith('.'))) continue;
+
+            string? mapped = map(path);
+            if (string.IsNullOrEmpty(mapped)) continue;
+
+            string[] segments = Normalize(mapped).Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.FirstOrDefault(s => s is "." or ".." || !IsPortableName(s)) is { } unusable)
+                throw new InvalidDataException($"The package has a file or folder named '{unusable}' ({entry.FullName}), which can't be stored on every system, so it was refused.");
+
+            string target = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)));
+            if (!target.StartsWith(rootWithSeparator, StringComparison.Ordinal))
+                throw new InvalidDataException($"The archive entry '{entry.FullName}' points outside the package and was refused.");
+
+            if (!seen.Add(string.Join('/', segments).Normalize(NormalizationForm.FormC).ToUpperInvariant()))
+                throw new InvalidDataException($"The package has two files whose names differ only in case or accents ('{mapped}'), which some systems can't store, so it was refused.");
+            if (++files > limits.MaxFiles)
+                throw new InvalidDataException($"The package has more than {limits.MaxFiles:N0} files.");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using Stream input = entry.Open();
+            using FileStream output = File.Create(target);
+            total += CopyLimited(input, output, limits.MaxFileBytes, limits.MaxTotalBytes - total, entry.FullName, cancel);
+        }
+
+        if (files == 0) throw new InvalidDataException("The archive holds no files.");
+        return files;
+    }
+
     /// <summary>Unpacks one archive entry to <paramref name="target"/>, refusing it past <paramref name="maxBytes"/>. Returns the bytes written.</summary>
     public static long ExtractFile(ZipArchiveEntry entry, string target, long maxBytes, CancellationToken cancel = default)
     {

@@ -32,7 +32,7 @@ public interface IPackageSource
     PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package);
 
     /// <summary>Where an archive entry goes in the package folder, or null to drop it. By default every entry stays.</summary>
-    string? MapEntry(string entryPath) => entryPath;
+    string? MapEntry(ResolvedPackage package, string entryPath) => entryPath;
 
     /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
     string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;
