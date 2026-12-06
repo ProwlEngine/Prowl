@@ -1033,7 +1033,7 @@ public class SceneViewPanel : DockPanel
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.EnabledInHierarchy && mr.Mesh.IsValid())
         {
-            AABB b = mr.Mesh.bounds;
+            AABB b = mr.Mesh.Bounds;
             anchor = Float4x4.TransformPoint((b.Min + b.Max) * 0.5f, go.Transform.LocalToWorldMatrix);
             return true;
         }
@@ -1041,7 +1041,7 @@ public class SceneViewPanel : DockPanel
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.EnabledInHierarchy && smr.SharedMesh.IsValid())
         {
-            AABB b = smr.SharedMesh.bounds;
+            AABB b = smr.SharedMesh.Bounds;
             anchor = Float4x4.TransformPoint((b.Min + b.Max) * 0.5f, go.Transform.LocalToWorldMatrix);
             return true;
         }
@@ -1362,12 +1362,12 @@ public class SceneViewPanel : DockPanel
         // Check MeshRenderer
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.Mesh.IsValid())
-            ExpandBounds(mr.Mesh.bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
+            ExpandBounds(mr.Mesh.Bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
 
         // Check SkinnedMeshRenderer
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.SharedMesh.IsValid())
-            ExpandBounds(smr.SharedMesh.bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
+            ExpandBounds(smr.SharedMesh.Bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
 
         // Recurse into children
         foreach (GameObject child in go.Children)

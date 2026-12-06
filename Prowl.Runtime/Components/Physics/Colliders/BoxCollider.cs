@@ -32,7 +32,7 @@ public sealed class BoxCollider : Collider
         {
             if (mesh.IsNotValid() || mesh.VertexCount == 0) return;
             // The box's own mesh is already in its space; a child's comes through in one go, so it is boxed only once
-            AABB local = owner == Transform ? mesh.bounds : mesh.bounds.TransformBy(Transform.WorldToLocalMatrix * owner.LocalToWorldMatrix);
+            AABB local = owner == Transform ? mesh.Bounds : mesh.Bounds.TransformBy(Transform.WorldToLocalMatrix * owner.LocalToWorldMatrix);
             if (bounds is AABB merged) { merged.Encapsulate(local); bounds = merged; }
             else bounds = local;
         }

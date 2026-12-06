@@ -166,7 +166,7 @@ public sealed class RectTool : SceneTool
         MeshRenderer? mesh = go.GetComponent<MeshRenderer>();
         if (mesh.IsValid() && mesh.Mesh.IsValid())
         {
-            AABB bounds = mesh.Mesh.bounds;
+            AABB bounds = mesh.Mesh.Bounds;
             min = new Float2(bounds.Min.X, bounds.Min.Y);
             max = new Float2(bounds.Max.X, bounds.Max.Y);
             return max.X - min.X > MinSize && max.Y - min.Y > MinSize;

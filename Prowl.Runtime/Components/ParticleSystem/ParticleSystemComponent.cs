@@ -1102,7 +1102,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         float reach = 0.7072f;
         if (Renderer.RenderMode == ParticleRenderMode.Mesh && Renderer.Mesh.IsValid())
         {
-            AABB mesh = Renderer.Mesh.bounds;
+            AABB mesh = Renderer.Mesh.Bounds;
             reach = Float3.Length(Maths.Max(Maths.Abs(mesh.Min), Maths.Abs(mesh.Max)));
         }
         float pivot = 1f + 2f * MathF.Max(MathF.Abs(Renderer.Pivot.X), MathF.Max(MathF.Abs(Renderer.Pivot.Y), MathF.Abs(Renderer.Pivot.Z)));

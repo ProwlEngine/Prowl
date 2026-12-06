@@ -1067,7 +1067,7 @@ public static partial class CliEditorCommands
 
     private static JsonNode? MaterialValue(Material material, MaterialProperty property)
     {
-        MaterialProperties state = material._properties;
+        MaterialProperties state = material.Properties;
         string name = property.Name.Text();
         bool set = material.IsOverridden(name);
         Float4 fallback = property.Default.Vector;

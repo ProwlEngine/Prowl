@@ -817,7 +817,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// <summary>Adds whatever a type's <see cref="RequireComponentAttribute"/> asks for and is missing.</summary>
     private void AddRequirements(Type type, HashSet<Type> pending)
     {
-        foreach (Type requiredComponentType in type.GetCustomAttributes<RequireComponentAttribute>().SelectMany(a => a.types))
+        foreach (Type requiredComponentType in type.GetCustomAttributes<RequireComponentAttribute>().SelectMany(a => a.Types))
         {
             if (!typeof(Component).IsAssignableFrom(requiredComponentType))
                 continue;
@@ -1297,7 +1297,7 @@ public partial class GameObject : EngineObject, ISerializable
         // If it is the last type on a GameObject, check if it is required by another component.
         foreach (Component component in _components)
         {
-            if (component.GetType().GetCustomAttributes<RequireComponentAttribute>().All(a => a.types.All(type => type != componentType)))
+            if (component.GetType().GetCustomAttributes<RequireComponentAttribute>().All(a => a.Types.All(type => type != componentType)))
                 continue;
 
             dependentType = component.GetType();

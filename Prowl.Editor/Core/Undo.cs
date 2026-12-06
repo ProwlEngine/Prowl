@@ -226,12 +226,12 @@ public static class Undo
     //  Events
     // ================================================================
 
-    public static event Action? undoRedoPerformed;
-    public static event Action<UndoRedoInfo>? undoRedoEvent;
-    public static event Action? willFlushUndoRecord;
+    public static event Action? UndoRedoPerformed;
+    public static event Action<UndoRedoInfo>? UndoRedoEvent;
+    public static event Action? WillFlushUndoRecord;
 
     /// <summary>A step was pushed, joined, undone, redone, dropped or cleared, or the live history changed context.</summary>
-    public static event Action? historyChanged;
+    public static event Action? HistoryChanged;
 
     /// <summary>Filters the field changes of each flush. Only the returned modifications are recorded.</summary>
     public static PostprocessModifications? PostprocessModifications { get; set; }
@@ -242,7 +242,7 @@ public static class Undo
 
     public static bool CanUndo => _undo.Count > 0 || _pending.Count > 0;
     public static bool CanRedo => _redo.Count > 0 && !OpenGroupHasStep;
-    public static bool isProcessing => _isProcessing;
+    public static bool IsProcessing => _isProcessing;
 
     /// <summary>A mouse hold that has recorded something. Its records form one step.</summary>
     public static bool InteractionActive => _mouseHeld && _interactionRecorded;
@@ -492,7 +492,7 @@ public static class Undo
             Step step = _undo[^1];
             _undo.RemoveAt(_undo.Count - 1);
             Apply(step, undo: true, mark: false);
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
     }
 
@@ -567,7 +567,7 @@ public static class Undo
         if (OpenGroupHasStep)
         {
             _undo[^1].Name = name;
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
     }
 
@@ -577,7 +577,7 @@ public static class Undo
         if (OpenGroupHasStep && _redo.Count > 0)
         {
             _redo.Clear();
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
         _groupNames.Remove(_currentGroup);
         _currentGroup = ++_lastGroup;
@@ -600,7 +600,7 @@ public static class Undo
             merged.Groups.UnionWith(_undo[i].Groups);
         }
         _undo.RemoveRange(first + 1, _undo.Count - first - 1);
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Undoes everything recorded in the current group and drops it, leaving redo as it was.</summary>
@@ -613,7 +613,7 @@ public static class Undo
             Step step = _undo[^1];
             _undo.RemoveAt(_undo.Count - 1);
             Apply(step, undo: true, mark: false);
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
         _interactionRecorded = false;
         _currentGroup = ++_lastGroup;
@@ -631,7 +631,7 @@ public static class Undo
             Apply(step, undo: true, mark: true);
             if (step.Groups.Contains(groupIndex) || step.Groups.Min() < groupIndex) break;
         }
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
         _currentGroup = ++_lastGroup;
     }
 
@@ -816,9 +816,9 @@ public static class Undo
 
     private static void Performed(Step step, bool isRedo)
     {
-        historyChanged?.Invoke();
-        undoRedoEvent?.Invoke(new UndoRedoInfo { Name = step.Name, Group = step.Groups.Min(), IsRedo = isRedo });
-        undoRedoPerformed?.Invoke();
+        HistoryChanged?.Invoke();
+        UndoRedoEvent?.Invoke(new UndoRedoInfo { Name = step.Name, Group = step.Groups.Min(), IsRedo = isRedo });
+        UndoRedoPerformed?.Invoke();
     }
 
     // ================================================================
@@ -829,7 +829,7 @@ public static class Undo
     public static void FlushUndoRecordObjects()
     {
         if (_pending.Count == 0) return;
-        willFlushUndoRecord?.Invoke();
+        WillFlushUndoRecord?.Invoke();
 
         List<Entry> entries = _pending;
         _pending = [.. entries.Where(e => e is PendingObject { Held: true })];
@@ -853,7 +853,7 @@ public static class Undo
         bool changed = false;
         foreach (Record record in records)
             changed |= Push(record);
-        if (changed) historyChanged?.Invoke();
+        if (changed) HistoryChanged?.Invoke();
     }
 
     private static List<Record> Postprocess(List<Record> records)
@@ -1125,7 +1125,7 @@ public static class Undo
         _redo.Clear();
         _contexts.Clear();
         ClearPending();
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Clears the history. Called on scene load.</summary>
@@ -1134,7 +1134,7 @@ public static class Undo
         _undo.Clear();
         _redo.Clear();
         ClearPending();
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops every step with a record keyed to the object, never part of a step.</summary>
@@ -1149,7 +1149,7 @@ public static class Undo
         _redo.RemoveAll(s => s.Records.Any(r => r.Touches(id)));
         _pending.RemoveAll(e => e.Touches(id));
         if (dropsOpen) _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     private static T Owned<T>(T record, EngineObject target) where T : Record
@@ -1166,7 +1166,7 @@ public static class Undo
         int removed = _undo.RemoveAll(s => s.Records.Any(Owned)) + _redo.RemoveAll(s => s.Records.Any(Owned));
         _pending.RemoveAll(e => e.BelongsTo(scene));
         if (dropsOpen) _currentGroup = ++_lastGroup;
-        if (removed > 0) historyChanged?.Invoke();
+        if (removed > 0) HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops every step with a record owned by the asset, and its dirty mark. For an asset changed outside the editor.</summary>
@@ -1181,7 +1181,7 @@ public static class Undo
             removed += context.Undo.RemoveAll(s => s.Records.Any(Owned)) + context.Redo.RemoveAll(s => s.Records.Any(Owned));
         _pending.RemoveAll(e => e is PendingObject po && po.Key.IsAsset && po.Key.Id == asset);
         if (dropsOpen) _currentGroup = ++_lastGroup;
-        if (removed > 0) historyChanged?.Invoke();
+        if (removed > 0) HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops edits that were captured but not yet recorded, keeping the undo and redo history.</summary>
@@ -1217,7 +1217,7 @@ public static class Undo
         _pending = [];
         ClearPending();
         _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
         return saved;
     }
 
@@ -1234,7 +1234,7 @@ public static class Undo
             _redo = saved.Redo;
         }
         _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     private static GameObject? FindGO(Guid identifier)
