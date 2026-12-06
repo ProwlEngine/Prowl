@@ -668,7 +668,10 @@ public partial class PrefabTests : EditorTestHarness
         Assert.True(Build.BuildPipeline.StripEditorOnlyPrefabData(echo));
 
         string text = echo.WriteToString();
-        Assert.DoesNotContain("Overrides", text);
+        // Matched in the Prefab blocks only: other types (Material, for one) save a field of the same name.
+        List<EchoObject> links = PrefabBlocks(echo).ToList();
+        Assert.NotEmpty(links);
+        Assert.All(links, link => Assert.False(link.Contains("Overrides")));
         Assert.DoesNotContain("SourceComponentCount", text);
         Assert.DoesNotContain("SourceChildCount", text);
         Assert.DoesNotContain("SourceIdentifier", text);
@@ -678,6 +681,22 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Contains("AssetId", text);
         // The overridden value survives as the object's own state, once rather than twice.
         Assert.Single(OverriddenValueSurvived().Matches(text));
+    }
+
+    /// <summary>Every GameObject's "Prefab" link block anywhere in a serialized tree.</summary>
+    private static IEnumerable<EchoObject> PrefabBlocks(EchoObject echo)
+    {
+        IEnumerable<EchoObject> children = echo.TagType switch
+        {
+            EchoType.Compound => echo.GetAllTags(),
+            EchoType.List => echo.List,
+            _ => [],
+        };
+        if (echo.TagType == EchoType.Compound && echo.TryGet("Prefab", out EchoObject? link) && link.TagType == EchoType.Compound)
+            yield return link;
+        foreach (EchoObject child in children)
+            foreach (EchoObject block in PrefabBlocks(child))
+                yield return block;
     }
 
     [System.Text.RegularExpressions.GeneratedRegex("12345")]

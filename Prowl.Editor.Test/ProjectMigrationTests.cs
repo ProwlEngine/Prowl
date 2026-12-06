@@ -413,7 +413,29 @@ public class ProjectMigrationTests : IDisposable
         if (surface != null) material.Surface = surface;
         set(material);
         material.Overrides.Clear();
-        return Serializer.Serialize(material);
+        return WithLegacyMaterialFieldNames(Serializer.Serialize(material));
+    }
+
+    /// <summary>Renames every material's Properties and Overrides back to the _properties and _overrides that releases before 1.0 saved.</summary>
+    private static EchoObject WithLegacyMaterialFieldNames(EchoObject echo)
+    {
+        if (echo.TagType == EchoType.List)
+        {
+            foreach (EchoObject item in echo.List) WithLegacyMaterialFieldNames(item);
+        }
+        else if (echo.TagType == EchoType.Compound)
+        {
+            bool isMaterial = echo.TryGet("$type", out EchoObject? type)
+                ? type.StringValue.StartsWith("Prowl.Runtime.Resources.Material,", StringComparison.Ordinal)
+                : echo.Contains("_shader");
+            if (isMaterial)
+            {
+                if (echo.Contains("Properties")) echo.Rename("Properties", "_properties");
+                if (echo.Contains("Overrides")) echo.Rename("Overrides", "_overrides");
+            }
+            foreach (EchoObject child in echo.GetAllTags().ToList()) WithLegacyMaterialFieldNames(child);
+        }
+        return echo;
     }
 
     // Saved by a release before Graphite: keyed dictionaries and no overrides
@@ -602,7 +624,7 @@ public class ProjectMigrationTests : IDisposable
     {
         EchoObject scene = EchoObject.ReadFromString(Scene(items));
         scene["$type"] = new EchoObject("Prowl.Runtime.Resources.Scene, Prowl.Runtime");
-        scene["Environment"] = Serializer.Serialize(environment);
+        scene["Environment"] = WithLegacyMaterialFieldNames(Serializer.Serialize(environment));
         return scene;
     }
 
