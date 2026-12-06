@@ -366,7 +366,12 @@ public class EditorAssetBackend : AssetBackend
             foreach (string dir in Project.EnumerateVisible(package, true)) yield return dir;
     }
 
-    private void ScanAssets()
+    private static bool IsUnder(string assetPath, string prefix)
+        => prefix.Length == 0
+        || assetPath.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+        || assetPath.StartsWith(prefix.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+
+    private void ScanAssets(string prefix = "")
     {
         if (!Directory.Exists(_project.AssetsPath)) return;
 
@@ -378,6 +383,7 @@ public class EditorAssetBackend : AssetBackend
             if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
 
             string relativePath = _project.GetAssetPath(file)!;
+            if (!IsUnder(relativePath, prefix)) continue;
             foundPaths.Add(relativePath);
 
             // A single broken file (bad custom importer, corrupt .meta) must not abort scanning the
@@ -395,6 +401,7 @@ public class EditorAssetBackend : AssetBackend
         // Also scan for directories (they need .meta files too for folder GUIDs)
         foreach (string dir in AssetFolders())
         {
+            if (!IsUnder(_project.GetAssetPath(dir)!, prefix)) continue;
             // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
             // folder meta must not abort the rest of the scan, same as the file loop above.
             try { MetaFile.EnsureMeta(dir, "DefaultImporter"); }
@@ -402,7 +409,7 @@ public class EditorAssetBackend : AssetBackend
         }
 
         // Remove entries for files that no longer exist
-        var toRemove = _guidToEntry.Where(kv => !foundPaths.Contains(kv.Value.Path))
+        var toRemove = _guidToEntry.Where(kv => IsUnder(kv.Value.Path, prefix) && !foundPaths.Contains(kv.Value.Path))
             .Select(kv => kv.Key).ToList();
 
         foreach (Guid guid in toRemove)
@@ -2407,6 +2414,19 @@ public class EditorAssetBackend : AssetBackend
 
         ProcessFileChanges(force: true);
         ScanAssets();
+        ImportDirty();
+        MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
+        RefreshResourcesMap();
+        InvalidateFolderIndex();
+    }
+
+    /// <summary> Imports what changed under an asset path prefix after folders were swapped on disk. Entries for files that are gone become missing. </summary>
+    public void Reconcile(string assetPathPrefix)
+    {
+        if (!AssetLoader.IsMainThread) return;
+
+        ProcessFileChanges(force: true);
+        ScanAssets(NormalizePath(assetPathPrefix));
         ImportDirty();
         MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
         RefreshResourcesMap();
