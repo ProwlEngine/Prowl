@@ -1,0 +1,493 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Prowl.Editor.Projects;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>Whether packages are restored when a project opens.</summary>
+public enum RestoreOnOpenMode { Automatic, Manual }
+
+/// <summary>
+/// The project's packages: what the manifest asks for, what the lock says was installed, and what is on disk. Every
+/// change runs as a <see cref="PackageOperation"/> on a background thread, one at a time. The installed list is an
+/// immutable snapshot replaced after each change, safe to read from the UI every frame.
+/// </summary>
+public sealed partial class PackageManager : IDisposable
+{
+    private const int KeptOperations = 30;
+
+    private static PackageManager? s_instance;
+    private static readonly object s_instanceLock = new();
+
+    /// <summary>The package manager of the open project, or null when none is open.</summary>
+    public static PackageManager? Instance => s_instance;
+
+    /// <summary>One editor preference, per user: restore on open, or leave packages missing until asked.</summary>
+    public static RestoreOnOpenMode RestoreMode { get; set; } = RestoreOnOpenMode.Automatic;
+
+    public Project? Project { get; }
+    internal PackageLayout Layout { get; }
+
+    public string ManifestPath => Layout.ManifestPath;
+    public string LockPath => Layout.LockPath;
+    public string BackupRoot => Layout.BackupFolder;
+
+    private readonly IPackageHost _host;
+    private readonly PackageInstaller _installer;
+    private readonly CancellationTokenSource _closing = new();
+    private readonly object _queueLock = new();
+    private readonly List<PackageOperation> _operations = [];
+    private Task _tail = Task.CompletedTask;
+    private int _builds;
+    private bool _disposed;
+
+    private volatile IReadOnlyList<InstalledPackage> _packages = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PackageStatus> _status = new(StringComparer.OrdinalIgnoreCase);
+    private string? _loadError;
+    private string? _loadErrorFile;
+    private long _revision;
+
+    /// <summary>For tests and headless use: a manager over a layout, without a <see cref="Projects.Project"/>.</summary>
+    internal PackageManager(PackageLayout layout, IPackageHost host, PackageCache cache, Project? project = null)
+    {
+        Layout = layout;
+        Project = project;
+        _host = host;
+        _installer = new PackageInstaller(layout, cache, host.ImporterLookup());
+    }
+
+    /// <summary>Opens the package manager of <paramref name="project"/>. <paramref name="cache"/> and <paramref name="sources"/> are for tests.</summary>
+    public static PackageManager Attach(Project project, IPackageHost host, string? cacheRoot = null, IEnumerable<IPackageSource>? sources = null)
+    {
+        foreach (IPackageSource source in sources ?? []) PackageSources.Register(source);
+        var layout = new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath);
+        var manager = new PackageManager(layout, host, new PackageCache(cacheRoot ?? PackageCache.DefaultRoot()), project);
+        lock (s_instanceLock)
+        {
+            s_instance?.Dispose();
+            s_instance = manager;
+        }
+        manager.Start();
+        return manager;
+    }
+
+    public static void Detach()
+    {
+        lock (s_instanceLock)
+        {
+            s_instance?.Dispose();
+            s_instance = null;
+        }
+    }
+
+    internal void Start()
+    {
+        try { _installer.CleanStaging(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Reload();
+        SyncMarkers();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _closing.Cancel();
+        Task tail;
+        lock (_queueLock) tail = _tail;
+        try { tail.Wait(TimeSpan.FromSeconds(30)); }
+        catch (Exception) { }
+        _closing.Dispose();
+    }
+
+    // ================================================================
+    //  Reading
+    // ================================================================
+
+    public IReadOnlyList<InstalledPackage> Packages => _packages;
+    public long Revision => Interlocked.Read(ref _revision);
+
+    /// <summary>Why the manifest or lock could not be read, or null.</summary>
+    public string? LoadError => _loadError;
+    public string? LoadErrorFile => _loadErrorFile;
+
+    public PackageBlock Block => _loadErrorFile != null ? PackageBlock.Unreadable : _builds > 0 ? PackageBlock.Busy : PackageBlock.None;
+
+    public InstalledPackage? Find(string name)
+        => _packages.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    public InstalledPackage? FindByAssetFolder(string assetFolder)
+        => _packages.FirstOrDefault(p => string.Equals(p.AssetFolder, assetFolder, StringComparison.OrdinalIgnoreCase));
+
+    public InstalledPackage? FindContaining(string assetPath)
+        => _packages.FirstOrDefault(p => p.AssetFolder != null && (assetPath.Equals(p.AssetFolder, StringComparison.OrdinalIgnoreCase)
+            || assetPath.StartsWith(p.AssetFolder + "/", StringComparison.OrdinalIgnoreCase)));
+
+    public PackageStatus StatusOf(string name) => _status.TryGetValue(name, out PackageStatus? status) ? status : PackageStatus.None;
+
+    /// <summary>The packages that list <paramref name="name"/> among their dependencies.</summary>
+    public IReadOnlyList<InstalledPackage> DependentsOf(string name)
+        => [.. _packages.Where(p => p.Dependencies.ContainsKey(name))];
+
+    /// <summary>Reads the manifest, the lock and the package folders again.</summary>
+    public void Reload()
+    {
+        ProjectManifest manifest;
+        PackageLock lockFile;
+        try
+        {
+            (manifest, lockFile) = ReadState();
+            _loadError = null;
+            _loadErrorFile = null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            string file = File.Exists(Layout.ManifestPath) && !ex.Message.Contains("packages-lock", StringComparison.OrdinalIgnoreCase) ? Layout.ManifestPath : Layout.LockPath;
+            _loadError = $"{Path.GetFileName(file)} could not be read: {ex.Message}";
+            _loadErrorFile = file;
+            Publish([]);
+            return;
+        }
+
+        var list = new List<InstalledPackage>();
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach ((string name, PackageDependency dep) in manifest.Dependencies)
+        {
+            listed.Add(name);
+            lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
+            list.Add(ReadListed(name, dep.Source, dep.Version, entry, manifest, false));
+        }
+
+        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+        {
+            if (listed.Contains(name) || entry.AddedFor is not { Count: > 0 }) continue;
+            listed.Add(name);
+            bool wanted = entry.AddedFor.Any(r => manifest.Dependencies.ContainsKey(r) || lockFile.Packages.ContainsKey(r));
+            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
+        }
+
+        if (Directory.Exists(Layout.PackagesFolder))
+        {
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                string name = Path.GetFileName(folder);
+                if (listed.Contains(name) || name.StartsWith('.')) continue;
+                InstalledPackage? other = ReadUnlisted(name, folder, lockFile);
+                if (other != null) list.Add(other);
+            }
+        }
+
+        Publish(list);
+    }
+
+    private void Publish(IReadOnlyList<InstalledPackage> list)
+    {
+        _packages = list;
+        Interlocked.Increment(ref _revision);
+    }
+
+    /// <summary>Reloads when the manifest or lock changed on disk, as after a pull.</summary>
+    public void ReloadIfChanged()
+    {
+        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}";
+        if (stamp == _stamp) return;
+        _stamp = stamp;
+        Reload();
+    }
+
+    private string? _stamp;
+    private static string Stamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks + ":" + new FileInfo(path).Length : "";
+
+    internal (ProjectManifest Manifest, PackageLock Lock) ReadState()
+    {
+        ProjectManifest manifest;
+        try { manifest = ProjectManifest.Load(Layout.ManifestPath); }
+        catch (JsonException ex) { throw new JsonException($"manifest.json: {ex.Message}", ex); }
+        PackageLock lockFile;
+        try { lockFile = PackageLock.Load(Layout.LockPath); }
+        catch (JsonException ex) { throw new JsonException($"packages-lock.json: {ex.Message}", ex); }
+        return (manifest, lockFile);
+    }
+
+    private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted)
+    {
+        string folder = Layout.FolderOf(name);
+        string scheme = PackageSources.SchemeOf(source) ?? "";
+        PackageDescriptor? descriptor = Directory.Exists(folder) ? PackageDescriptor.TryRead(folder, out _) : null;
+
+        InstalledPackage Make(FolderState state, string? problem = null) => new()
+        {
+            Name = name,
+            Source = PackageSource.Remote,
+            State = state,
+            SourceScheme = scheme,
+            Spec = source,
+            Pin = pin,
+            Resolved = entry?.Resolved,
+            Folder = folder,
+            AssetFolder = "Packages:/" + name,
+            Editable = manifest.Editable.Contains(name),
+            EditorOnly = manifest.EditorOnly.Contains(name),
+            Problem = problem,
+            InstalledHash = entry?.ContentHash,
+            AddedFor = entry?.AddedFor ?? [],
+            DisplayName = descriptor?.DisplayName ?? "",
+            Version = descriptor?.Version ?? entry?.Version ?? "",
+            Description = descriptor?.Description ?? "",
+            Author = descriptor?.Author ?? "",
+            License = descriptor?.License ?? "",
+            DocumentationUrl = descriptor?.DocumentationUrl ?? "",
+            Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
+        };
+
+        if (!PackageDescriptor.IsValidName(name, out string nameError)) return Make(FolderState.Invalid, nameError);
+        IPackageSource impl;
+        try { impl = PackageSources.For(source); }
+        catch (PackageException ex) { return Make(FolderState.Invalid, ex.Message); }
+
+        if (unlisted) return Make(FolderState.Unlisted);
+        if (!Directory.Exists(folder)) return Make(FolderState.Missing);
+        if (descriptor == null) return Make(FolderState.Invalid, "Its package.json could not be read.");
+
+        PackageMarker? marker = PackageMarker.Read(folder);
+        bool lockMatchesManifest = entry != null && entry.Spec == impl.Normalize(source) && entry.Pin == pin;
+        if (marker == null || entry == null || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
+            return Make(FolderState.NeedsRestore);
+
+        return Make(StatusOf(name).Modified == true ? FolderState.Modified : FolderState.Ok);
+    }
+
+    private InstalledPackage? ReadUnlisted(string name, string folder, PackageLock lockFile)
+    {
+        PackageMarker? marker = PackageMarker.Read(folder);
+        PackageDescriptor? descriptor = PackageDescriptor.TryRead(folder, out string? error);
+        if (marker == null && descriptor == null && !File.Exists(Path.Combine(folder, PackageDescriptor.FileName))) return null;
+
+        lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
+        return new InstalledPackage
+        {
+            Name = name,
+            Source = marker == null ? PackageSource.Local : PackageSource.Remote,
+            State = marker != null ? FolderState.Unlisted : descriptor == null ? FolderState.Invalid : FolderState.Local,
+            SourceScheme = PackageSources.SchemeOf(marker?.Spec ?? "") ?? "",
+            Spec = marker?.Spec ?? "",
+            Pin = marker?.Pin,
+            Resolved = marker?.Resolved,
+            Origin = entry?.Origin,
+            OriginResolved = entry?.OriginResolved,
+            Folder = folder,
+            AssetFolder = "Packages:/" + name,
+            Editable = marker == null || !marker.Locked,
+            Problem = descriptor == null ? error : null,
+            InstalledHash = entry?.ContentHash,
+            DisplayName = descriptor?.DisplayName ?? "",
+            Version = descriptor?.Version ?? "",
+            Description = descriptor?.Description ?? "",
+            Author = descriptor?.Author ?? "",
+            License = descriptor?.License ?? "",
+            DocumentationUrl = descriptor?.DocumentationUrl ?? "",
+            Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
+        };
+    }
+
+    /// <summary>Makes every marker's lock flag follow the manifest's <c>editable</c> list, as after a pull.</summary>
+    private void SyncMarkers()
+    {
+        foreach (InstalledPackage p in _packages)
+        {
+            if (p.Source != PackageSource.Remote || p.Folder == null || !Directory.Exists(p.Folder)) continue;
+            PackageMarker? marker = PackageMarker.Read(p.Folder);
+            if (marker == null || marker.Locked == !p.Editable) continue;
+            try { PackageMarker.SetLocked(p.Folder, !p.Editable, LockReason(p.Name)); }
+            catch (IOException) { }
+        }
+    }
+
+    internal static string LockReason(string name) => $"Installed package {name}. Unlock it in the Package Manager.";
+
+    // ================================================================
+    //  Operations
+    // ================================================================
+
+    private delegate Task Work(PackageOperation operation, CancellationToken cancel);
+
+    public IReadOnlyList<PackageOperation> Operations
+    {
+        get { lock (_operations) return [.. _operations]; }
+    }
+
+    public PackageOperation? ActiveOperation
+    {
+        get { lock (_operations) return _operations.FirstOrDefault(o => !o.IsDone); }
+    }
+
+    public bool IsBusy => ActiveOperation != null;
+
+    /// <summary>The newest operation about <paramref name="name"/> that is still running or waiting.</summary>
+    public PackageOperation? OperationFor(string name)
+    {
+        lock (_operations) return _operations.LastOrDefault(o => !o.IsDone && o.IsFor(name));
+    }
+
+    /// <summary>Stops new changes while a build reads the project. Dispose to let them go.</summary>
+    public IDisposable? HoldForBuild(out string? reason)
+    {
+        lock (_operations)
+        {
+            if (_operations.Any(o => !o.IsDone)) { reason = "Packages are being changed."; return null; }
+            _builds++;
+        }
+        reason = null;
+        return new BuildHold(this);
+    }
+
+    private sealed class BuildHold(PackageManager owner) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                lock (owner._operations) owner._builds--;
+        }
+    }
+
+    private PackageOperation Enqueue(string title, string? packageName, Work work, IReadOnlyCollection<string>? covers = null, bool stepwise = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var operation = new PackageOperation(title, packageName, covers) { Stepwise = stepwise };
+
+        if (_loadErrorFile != null) return Refuse(operation, _loadError!);
+        lock (_operations)
+        {
+            if (_builds > 0) return RefuseLocked(operation, "A build is reading the project, so packages can't be changed until it finishes.");
+            _operations.Add(operation);
+            int finished = _operations.Count(o => o.IsDone);
+            for (int i = 0; i < _operations.Count && finished > KeptOperations; i++)
+            {
+                if (!_operations[i].IsDone) continue;
+                _operations.RemoveAt(i--);
+                finished--;
+            }
+        }
+
+        operation.Report("Waiting for the previous operation...");
+        lock (_queueLock)
+        {
+            Task previous = _tail;
+            operation.Completion = _tail = Task.Run(() => RunAsync(previous, operation, work));
+        }
+        return operation;
+    }
+
+    private PackageOperation Refuse(PackageOperation operation, string message)
+    {
+        lock (_operations) return RefuseLocked(operation, message);
+    }
+
+    private PackageOperation RefuseLocked(PackageOperation operation, string message)
+    {
+        operation.Refused = true;
+        operation.SetState(PackageOperationState.Failed, message);
+        return operation;
+    }
+
+    private PackageOperation Failed(string title, string? name, string message)
+    {
+        var operation = new PackageOperation(title, name);
+        operation.SetState(PackageOperationState.Failed, message);
+        return operation;
+    }
+
+    private async Task RunAsync(Task previous, PackageOperation operation, Work work)
+    {
+        try { await previous.WaitAsync(operation.Token).ConfigureAwait(false); }
+        catch (Exception) { }
+        if (operation.Token.IsCancellationRequested)
+        {
+            operation.SetState(PackageOperationState.Cancelled, "Cancelled.");
+            try { await previous.ConfigureAwait(false); }
+            catch (Exception) { }
+            Report(operation);
+            return;
+        }
+
+        try
+        {
+            operation.SetState(PackageOperationState.Running);
+            operation.Report("Starting...");
+            using (PackageOperationLock.Acquire(Layout.OperationLockPath))
+                await work(operation, operation.Token).ConfigureAwait(false);
+            operation.SetState(PackageOperationState.Succeeded);
+        }
+        catch (OperationCanceledException) when (operation.Token.IsCancellationRequested || _disposed)
+        {
+            operation.SetState(PackageOperationState.Cancelled, "Cancelled.");
+        }
+        catch (NotNowException ex)
+        {
+            operation.Refused = true;
+            operation.SetState(PackageOperationState.Failed, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            if (!IsExpected(ex)) Runtime.Debug.LogException($"[Packages] {operation.Title} failed unexpectedly", ex);
+            operation.SetState(PackageOperationState.Failed, Describe(ex));
+        }
+        finally
+        {
+            try { Reload(); }
+            catch (Exception ex) { Runtime.Debug.LogWarning($"[Packages] Reading packages after '{operation.Title}' failed: {ex.Message}"); }
+            Report(operation);
+        }
+    }
+
+    private void Report(PackageOperation operation)
+    {
+        try { _host.OperationFinished(operation); }
+        catch (Exception ex) { Runtime.Debug.LogWarning($"[Packages] Reporting '{operation.Title}' failed: {ex.Message}"); }
+    }
+
+    private static bool IsExpected(Exception ex)
+        => ex is PackageException or IOException or UnauthorizedAccessException or HttpRequestException or JsonException
+            or InvalidDataException or TaskCanceledException;
+
+    internal static string Describe(Exception ex) => ex switch
+    {
+        PackageException or InvalidDataException => ex.Message,
+        IOException or UnauthorizedAccessException => $"{ex.Message} A file may be open in another program.",
+        HttpRequestException or TaskCanceledException => $"Could not reach the server: {ex.Message}",
+        JsonException => $"A file could not be read: {ex.Message}",
+        _ => ex.Message,
+    };
+
+    /// <summary>Waits for everything queued so far. For tests.</summary>
+    internal Task WhenIdle()
+    {
+        lock (_queueLock) return _tail;
+    }
+
+    private void Reconcile(IEnumerable<string> names)
+    {
+        foreach (string name in names)
+        {
+            try { _host.ReconcileAssets("Packages:/" + name, _closing.Token); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Runtime.Debug.LogWarning($"[Packages] Importing {name} failed: {ex.Message}");
+            }
+        }
+    }
+}
