@@ -10646,7 +10646,7 @@ public sealed partial class Lowerer
             // unsigned component constant, and only then notices the index is constant and extracts with
             // a literal instead - so the constant is created either way, even though nothing reads it.
             _m.ConstantInt(_m.TypeInt(32, signed: false), (uint)indices[0]);
-            return new Value(Emit(Op.CompositeExtract, SpvType(new ScalarType(vec.Component)), src.Id, (uint)indices[0]), new ScalarType(vec.Component), false);
+            return Relaxed(new Value(Emit(Op.CompositeExtract, SpvType(new ScalarType(vec.Component)), src.Id, (uint)indices[0]), new ScalarType(vec.Component), false), src);
         }
 
         var resultType2 = new VectorType(vec.Component, indices.Length);
