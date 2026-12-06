@@ -57,6 +57,8 @@ public enum ExecutionMode : uint
     PostDepthCoverage = 4446,
     StencilRefReplacingEXT = 5027,
     EarlyAndLateFragmentTestsAMD = 5017,
+    QuadDerivativesKHR = 5088,
+    RequireFullQuadsKHR = 5089,
     DerivativeGroupQuadsNV = 5289,
     DerivativeGroupLinearNV = 5290,
     PixelInterlockOrderedEXT = 5366,

@@ -980,6 +980,7 @@ public sealed class Parser
         "depth_any", "depth_greater", "depth_less", "depth_unchanged",
         "stencil_ref_unchanged_front_amd", "stencil_ref_greater_front_amd", "stencil_ref_less_front_amd",
         "stencil_ref_unchanged_back_amd", "stencil_ref_greater_back_amd", "stencil_ref_less_back_amd",
+        "full_quads", "quad_derivatives",
         "pixel_interlock_ordered", "pixel_interlock_unordered", "sample_interlock_ordered",
         "sample_interlock_unordered", "pixel_interlock_aggregate", "sample_interlock_aggregate",
         // row/column_major

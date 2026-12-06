@@ -720,6 +720,13 @@ public sealed partial class Lowerer
                 _m.AddExtension("SPV_EXT_fragment_shader_interlock");
                 _m.AddExecutionMode(mainId, ExecutionMode.SampleInterlockOrderedEXT);
             }
+            foreach ((string id, ExecutionMode mode) in (ReadOnlySpan<(string, ExecutionMode)>)[("quad_derivatives", ExecutionMode.QuadDerivativesKHR), ("full_quads", ExecutionMode.RequireFullQuadsKHR)])
+                if (InLayout(unit, id))
+                {
+                    _m.AddCapability(Capability.QuadControlKHR);
+                    _m.AddExtension("SPV_KHR_quad_control");
+                    _m.AddExecutionMode(mainId, mode);
+                }
         }
         // A work-group size only means something in a stage that has work groups.
         if (stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task))
