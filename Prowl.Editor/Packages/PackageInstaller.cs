@@ -64,7 +64,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         {
             using (FileStream file = File.OpenRead(archivePath))
             using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
-                PackageFiles.ExtractMapped(zip, folder, entry => source.MapEntry(resolved, entry), cancel: cancel);
+            {
+                var paths = zip.Entries.Select(e => e.FullName.Replace('\\', '/').TrimStart('/')).ToList();
+                PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths), cancel: cancel);
+            }
 
             PackageMetadata meta = source.ReadManifest(folder, resolved);
             if (!PackageDescriptor.IsValidName(meta.Name, out string nameError))

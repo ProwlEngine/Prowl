@@ -34,6 +34,12 @@ public interface IPackageSource
     /// <summary>Where an archive entry goes in the package folder, or null to drop it. By default every entry stays.</summary>
     string? MapEntry(ResolvedPackage package, string entryPath) => entryPath;
 
+    /// <summary>
+    /// The mapping for one archive, given every entry path in it. For sources whose choices depend on the whole archive
+    /// (NuGet picks one framework folder). By default each entry goes through <see cref="MapEntry"/>.
+    /// </summary>
+    Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths) => path => MapEntry(package, path);
+
     /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
     string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;
 
@@ -120,6 +126,7 @@ public static class PackageSources
         {
             if (!s_sources.ContainsKey("git")) s_sources["git"] = new GitSource();
             if (!s_sources.ContainsKey("github")) s_sources["github"] = new GitHubSource();
+            if (!s_sources.ContainsKey("nuget")) s_sources["nuget"] = new NuGetSource();
             if (!s_sources.ContainsKey("folder")) s_sources["folder"] = new FolderSource();
             if (!s_sources.ContainsKey("zip")) s_sources["zip"] = new ZipSource();
         }

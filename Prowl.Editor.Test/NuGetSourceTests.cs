@@ -1,0 +1,143 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+
+using Prowl.Editor.Packages;
+
+using Xunit;
+
+namespace Prowl.Editor.Test;
+
+[Collection("Packages")]
+public sealed class NuGetSourceTests : IDisposable
+{
+    private const string Feed = "http://feed.test";
+    private readonly PackageTestBed _bed = new();
+    private readonly FakeFeed _feed = new();
+
+    public NuGetSourceTests()
+    {
+        PackageSources.Register(new NuGetSource(new NuGetClient(new HttpClient(_feed), Feed + "/index.json")));
+    }
+
+    public void Dispose() => _bed.Dispose();
+
+    // A real, tiny managed assembly would need a compiler; any file named .dll is enough for placement.
+    private static Dictionary<string, string> Nupkg(string id, string dependencies = "", Dictionary<string, string>? extra = null)
+    {
+        var files = new Dictionary<string, string>
+        {
+            [$"{id}.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>{id}</id><version>1.0.0</version><authors>Acme</authors><description>d</description>{dependencies}</metadata></package>""",
+            ["lib/netstandard2.0/Old.dll"] = "old",
+            ["lib/net11.0/New.dll"] = "new",
+            ["lib/net11.0/New.xml"] = "<doc/>",
+            ["lib/net462/Skip.dll"] = "skip",
+            ["analyzers/dotnet/cs/Gen.dll"] = "gen",
+            ["runtimes/win-x64/native/a.dll"] = "win",
+            ["runtimes/linux-arm64/native/a.so"] = "arm",
+            ["contentFiles/cs/any/Helper.cs"] = "class Helper {}",
+            ["README.md"] = "readme",
+            ["_rels/.rels"] = "x",
+            ["[Content_Types].xml"] = "x",
+        };
+        foreach (var kv in extra ?? []) files[kv.Key] = kv.Value;
+        return files;
+    }
+
+    [Fact]
+    public void NupkgIsConvertedIntoAProwlPackage()
+    {
+        _feed.Add("acme.lib", "1.0.0", Nupkg("Acme.Lib"));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:Acme.Lib", "1.0.0"));
+
+        string Rel(string p) => _bed.FileOf("acme.lib", p);
+        Assert.True(File.Exists(Rel("Plugins/New.dll")));
+        Assert.True(File.Exists(Rel("Plugins/New.xml")));
+        Assert.False(File.Exists(Rel("Plugins/Old.dll")));
+        Assert.False(File.Exists(Rel("Plugins/Skip.dll")));
+        Assert.True(File.Exists(Rel("Analyzers/Gen.dll")));
+        Assert.True(File.Exists(Rel("Plugins/runtimes/win-x64/native/a.dll")));
+        Assert.False(Directory.Exists(Rel("Plugins/runtimes/linux-arm64")));
+        Assert.True(File.Exists(Rel("Content/Helper.cs")));
+        Assert.True(File.Exists(Rel("README.md")));
+        Assert.False(Directory.Exists(Rel("_rels")));
+        Assert.Equal("1.0.0", _bed.Manager.Find("acme.lib")!.Version);
+    }
+
+    [Fact]
+    public void DependenciesBecomeTheirOwnPackagesAddedForTheDependent()
+    {
+        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Base" version="[2.0.0, )" /></dependencies>"""));
+        _feed.Add("acme.base", "2.0.0", Nupkg("Acme.Base"));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        Assert.Equal(["acme.app"], _bed.Manager.Find("acme.base")!.AddedFor);
+        Assert.Equal("2.0.0", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.base"].Resolved);
+    }
+
+    [Fact]
+    public void PackageWithMsBuildTargetsIsRefusedAndInstallsNothing()
+    {
+        _feed.Add("acme.weave", "1.0.0", Nupkg("Acme.Weave", extra: new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
+
+        PackageOperation op = _bed.Manager.Add("nuget:acme.weave", "1.0.0");
+        op.Completion.Wait(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("MSBuild", op.Error);
+        Assert.Empty(_bed.Manager.Packages);
+    }
+
+    [Fact]
+    public void HighestMinimumVersionWinsWhenRequestsCombine()
+    {
+        var source = new NuGetSource();
+        Assert.Equal("2.1.0", source.Reconcile("2.0.0", "2.1.0"));
+        Assert.Equal("2.1.0", source.Reconcile("2.1.0", "2.0.0"));
+    }
+
+    private sealed class FakeFeed : HttpMessageHandler
+    {
+        private readonly Dictionary<string, Dictionary<string, string>> _packages = [];
+
+        public void Add(string id, string version, Dictionary<string, string> files) => _packages[$"{id}/{version}"] = files;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri!.ToString();
+            if (url == Feed + "/index.json")
+                return Json("""{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"}]}""");
+
+            string path = url[(Feed + "/flat/").Length..];
+            if (path.EndsWith("/index.json"))
+            {
+                string id = path[..^"/index.json".Length];
+                var versions = _packages.Keys.Where(k => k.StartsWith(id + "/")).Select(k => $"\"{k[(id.Length + 1)..]}\"");
+                return Json($"{{\"versions\":[{string.Join(',', versions)}]}}");
+            }
+
+            string[] parts = path.Split('/');
+            if (_packages.TryGetValue($"{parts[0]}/{parts[1]}", out var files))
+            {
+                var stream = new MemoryStream();
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+                    foreach ((string name, string text) in files)
+                    {
+                        using Stream entry = zip.CreateEntry(name).Open();
+                        entry.Write(Encoding.UTF8.GetBytes(text));
+                    }
+                stream.Position = 0;
+                return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(stream) });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        private static Task<HttpResponseMessage> Json(string body)
+            => Task.FromResult(new HttpResponseMessage { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+    }
+}

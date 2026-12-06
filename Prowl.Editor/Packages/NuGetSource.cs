@@ -1,0 +1,227 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>
+/// A NuGet package, downloaded as a .nupkg and written out as a Prowl package: managed assemblies under Plugins/,
+/// analyzers under Analyzers/, content files under Content/, and a package.json made from the nuspec. No restore.
+/// </summary>
+public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource
+{
+    private NuGetClient? _client = client;
+    private NuGetClient Client => _client ??= new NuGetClient(new HttpClient());
+
+    /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
+    internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];
+
+    /// <summary>The newest assembly version the editor already loads under a simple name, or null. Replaceable for tests.</summary>
+    internal static Func<string, Version?> ProvidedVersion { get; set; } = name =>
+        AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a => a.GetName())
+            .Where(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Select(n => n.Version).OrderByDescending(v => v).FirstOrDefault();
+
+    public string Scheme => "nuget";
+
+    public string Normalize(string spec)
+    {
+        string id = PackageSources.AddressOf(spec).Trim();
+        if (!NuGetClient.IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
+        return "nuget:" + id.ToLowerInvariant();
+    }
+
+    private static string IdOf(string spec) => PackageSources.AddressOf(spec);
+
+    public async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
+        => [.. PackageVersion.NewestFirst(await Client.GetVersionsAsync(IdOf(Normalize(spec)), cancel))];
+
+    public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
+    {
+        string normalized = Normalize(spec);
+        string id = IdOf(normalized);
+        string version;
+        if (string.IsNullOrWhiteSpace(pin))
+            version = await Client.GetLatestListedAsync(id, includePreRelease: false, cancel)
+                ?? throw new PackageException($"NuGet has no listed version of {id}. Ask for one by number.");
+        else
+        {
+            version = pin.Trim();
+            IReadOnlyList<string> known = await Client.GetVersionsAsync(id, cancel);
+            if (known.Count == 0) throw new PackageException($"NuGet has no package {id}.");
+            if (!known.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(version)))
+                throw new PackageException($"NuGet has no {id} {version}.");
+        }
+        version = NuGetClient.NormalizeVersion(version);
+        return new ResolvedPackage(Scheme, normalized, version, version);
+    }
+
+    public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
+        => Client.DownloadPackageAsync(IdOf(package.Spec), package.Resolved, archive, cancel);
+
+    public string? Reconcile(string? a, string? b)
+    {
+        if (a == null) return b;
+        if (b == null) return a;
+        return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x >= y ? a : b) : null;
+    }
+
+    public string? MapEntry(ResolvedPackage package, string entryPath) => throw new InvalidOperationException("NuGet maps whole archives.");
+
+    public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths)
+    {
+        string? lib = BestFramework(entryPaths, "lib") ?? BestFramework(entryPaths, "ref");
+        string libRoot = lib != null && entryPaths.Any(p => p.StartsWith("lib/" + lib + "/", StringComparison.OrdinalIgnoreCase)) ? "lib" : "ref";
+        string? analyzers = AnalyzerFolder(entryPaths);
+        string? content = BestContent(entryPaths);
+
+        return path =>
+        {
+            string[] parts = path.Split('/');
+            string name = parts[^1];
+            string lower = path.ToLowerInvariant();
+
+            if (parts.Length == 1)
+            {
+                if (name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase)) return ".nuspec";
+                string stem = name.ToLowerInvariant();
+                return stem.StartsWith("readme") || stem.StartsWith("license") || stem.StartsWith("notice") || stem.StartsWith("icon") && !stem.EndsWith(".nupkg") ? name : null;
+            }
+
+            if (lib != null && parts.Length == 3 && parts[0].Equals(libRoot, StringComparison.OrdinalIgnoreCase) && parts[1].Equals(lib, StringComparison.OrdinalIgnoreCase)
+                && (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                return "Plugins/" + name;
+
+            if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && parts.Length == analyzers.Count(c => c == '/') + 1 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                return "Analyzers/" + name;
+
+            if (parts.Length >= 4 && parts[0].Equals("runtimes", StringComparison.OrdinalIgnoreCase) && parts[2].Equals("native", StringComparison.OrdinalIgnoreCase)
+                && NativeRuntimes.Contains(parts[1], StringComparer.OrdinalIgnoreCase))
+                return "Plugins/runtimes/" + parts[1] + "/native/" + string.Join('/', parts[3..]);
+
+            if (content != null && lower.StartsWith(content, StringComparison.Ordinal))
+                return "Content/" + path[content.Length..];
+
+            if (parts[0].StartsWith("build", StringComparison.OrdinalIgnoreCase) && (name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)))
+                return ".build/" + string.Join('_', parts);
+
+            return null;
+        };
+    }
+
+    // The folder under lib/ (or ref/) that suits the editor's framework best, or null.
+    private static string? BestFramework(IReadOnlyList<string> entries, string root)
+    {
+        var folders = entries.Select(e => e.Split('/')).Where(p => p.Length == 3 && p[0].Equals(root, StringComparison.OrdinalIgnoreCase) && p[2].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p[1]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return NuGetFrameworks.BestMatch(folders, NuGetFrameworks.ScriptFramework);
+    }
+
+    // analyzers/dotnet[/roslynX.Y]/cs, using the newest roslyn folder the editor's compiler supports.
+    private static string? AnalyzerFolder(IReadOnlyList<string> entries)
+    {
+        Version supported = typeof(Microsoft.CodeAnalysis.Compilation).Assembly.GetName().Version ?? new Version(4, 0);
+        var candidates = new List<(Version Roslyn, string Folder)>();
+        foreach (string[] p in entries.Select(e => e.Split('/')).Where(p => p.Length >= 4 && p[0].Equals("analyzers", StringComparison.OrdinalIgnoreCase) && p[^1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (p.Length == 4 && p[1].Equals("dotnet", StringComparison.OrdinalIgnoreCase) && p[2].Equals("cs", StringComparison.OrdinalIgnoreCase))
+                candidates.Add((new Version(0, 0), "analyzers/dotnet/cs/"));
+            else if (p.Length == 5 && p[2].StartsWith("roslyn", StringComparison.OrdinalIgnoreCase) && p[3].Equals("cs", StringComparison.OrdinalIgnoreCase)
+                && Version.TryParse(p[2]["roslyn".Length..], out Version? v) && v <= supported)
+                candidates.Add((v, $"analyzers/dotnet/{p[2].ToLowerInvariant()}/cs/"));
+        }
+        return candidates.OrderByDescending(c => c.Roslyn).Select(c => c.Folder.ToLowerInvariant()).FirstOrDefault();
+    }
+
+    // contentFiles/<lang>/<tfm>/..., for any language or c#, and a framework folder that suits or is "any".
+    private static string? BestContent(IReadOnlyList<string> entries)
+    {
+        var tfms = entries.Select(e => e.Split('/')).Where(p => p.Length >= 4 && p[0].Equals("contentFiles", StringComparison.OrdinalIgnoreCase)
+                && (p[1].Equals("any", StringComparison.OrdinalIgnoreCase) || p[1].Equals("cs", StringComparison.OrdinalIgnoreCase)))
+            .Select(p => (Lang: p[1], Tfm: p[2])).Distinct().ToList();
+        if (tfms.Count == 0) return null;
+        string? best = NuGetFrameworks.BestMatch(tfms.Select(t => t.Tfm).Where(t => !t.Equals("any", StringComparison.OrdinalIgnoreCase)), NuGetFrameworks.ScriptFramework);
+        string tfm = best ?? "any";
+        string lang = tfms.Any(t => t.Tfm.Equals(tfm, StringComparison.OrdinalIgnoreCase) && t.Lang.Equals("cs", StringComparison.OrdinalIgnoreCase)) ? "cs" : "any";
+        return $"contentfiles/{lang.ToLowerInvariant()}/{tfm.ToLowerInvariant()}/";
+    }
+
+    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package)
+    {
+        string nuspecPath = Path.Combine(stagedFolder, ".nuspec");
+        if (!File.Exists(nuspecPath)) throw new PackageException($"{package.Spec} has no .nuspec, so it is not a NuGet package.");
+
+        RefuseBuildLogic(stagedFolder, package);
+        DropProvidedAssemblies(stagedFolder);
+
+        XDocument nuspec = XDocument.Load(nuspecPath);
+        string Field(string name) => nuspec.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() ?? "";
+        string id = IdOf(package.Spec);
+        string version = package.Resolved;
+
+        var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string depId, string depVersion) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
+            dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion));
+
+        string title = Field("title") is { Length: > 0 } t ? t : Field("id") is { Length: > 0 } nid ? nid : id;
+        var descriptor = new PackageDescriptor
+        {
+            Name = id,
+            DisplayName = title,
+            Version = version,
+            Description = Field("description"),
+            Author = Field("authors"),
+            License = Field("license"),
+            DocumentationUrl = Field("projectUrl"),
+            Dependencies = dependencies,
+        };
+        string packageJson = Path.Combine(stagedFolder, PackageDescriptor.FileName);
+        if (!File.Exists(packageJson)) File.WriteAllText(packageJson, descriptor.ToJson());
+
+        return new PackageMetadata(descriptor.Name, descriptor.Version, descriptor.DisplayName, descriptor.Description, descriptor.Author,
+            descriptor.License, descriptor.DocumentationUrl, descriptor.Keywords, dependencies);
+    }
+
+    // A package that runs MSBuild targets or tasks needs a build this editor does not do. Say so rather than half install it.
+    private static void RefuseBuildLogic(string folder, ResolvedPackage package)
+    {
+        string build = Path.Combine(folder, ".build");
+        if (!Directory.Exists(build)) return;
+        foreach (string file in Directory.EnumerateFiles(build))
+        {
+            string text = File.ReadAllText(file);
+            if (text.Contains("<Target ", StringComparison.OrdinalIgnoreCase) || text.Contains("<UsingTask", StringComparison.OrdinalIgnoreCase))
+                throw new PackageException($"{IdOf(package.Spec)} runs MSBuild targets or tasks when it builds, which Prowl does not support, so it was not installed.");
+        }
+        Directory.Delete(build, recursive: true);
+    }
+
+    // An assembly the editor already has at the same or a newer version must not load a second time.
+    private static void DropProvidedAssemblies(string folder)
+    {
+        string plugins = Path.Combine(folder, "Plugins");
+        if (!Directory.Exists(plugins)) return;
+        foreach (string dll in Directory.EnumerateFiles(plugins, "*.dll", SearchOption.TopDirectoryOnly))
+        {
+            Version? have, mine;
+            try { mine = AssemblyName.GetAssemblyName(dll).Version; }
+            catch (Exception ex) when (ex is BadImageFormatException or FileLoadException or IOException) { continue; }
+            have = ProvidedVersion(Path.GetFileNameWithoutExtension(dll));
+            if (have == null || mine == null || have < mine) continue;
+            File.Delete(dll);
+            string xml = Path.ChangeExtension(dll, ".xml");
+            if (File.Exists(xml)) File.Delete(xml);
+        }
+    }
+}
