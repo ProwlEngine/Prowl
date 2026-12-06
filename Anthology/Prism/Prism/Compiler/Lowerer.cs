@@ -3720,7 +3720,11 @@ public sealed partial class Lowerer
             // tessellation input array's element block the same way.
             else if (block.Qualifiers.Has("out") && block.InstanceArray.Count == 0
                      && stage is ShaderStage.Vertex or ShaderStage.Geometry or ShaderStage.TessEvaluation)
+            {
                 _perVertexOut = PerVertexMembers(block);
+                if (block.Members.Any(f => f.Qualifiers.Has("invariant") && f.Declarators.Any(d => d.Name == "gl_Position")))
+                    _invariantPosition = true;
+            }
             // A tessellation control shader's `out gl_PerVertex { ... } gl_out[];` redeclares gl_out's element.
             else if (block.Qualifiers.Has("out") && block.InstanceArray.Count == 1 && stage == ShaderStage.TessControl)
                 _perVertexOut = PerVertexMembers(block);
