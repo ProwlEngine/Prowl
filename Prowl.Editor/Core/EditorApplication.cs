@@ -2279,6 +2279,8 @@ public partial class EditorApplication : Game
 
     private static volatile bool s_closing;
 
+    internal static bool IsClosing => s_closing;
+
     /// <summary>
     /// Saves the scene tool settings and window state, then stops the main thread taking work and shuts down the
     /// CLI server. Runs first in the engine's shutdown, so the settings are saved before anything is torn down.

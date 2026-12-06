@@ -790,6 +790,27 @@ public class ScriptEditorWindow : DockPanel
         window.AskReload(tab, $"{oldName} was renamed to {tab.Name}.");
     }
 
+    /// <summary>Names of the open scripts inside <paramref name="folder"/> that have changes not saved yet.</summary>
+    internal static IReadOnlyList<string> UnsavedFilesIn(string folder)
+        => s_window == null ? [] : [.. s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name)];
+
+    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes. Returns the names of any that could not be saved.</summary>
+    internal static IReadOnlyList<string> SaveFilesIn(string folder)
+    {
+        if (s_window == null) return [];
+        var failed = new List<string>();
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty && IsInside(tab.Path, folder) && !Save(tab)) failed.Add(tab.Name);
+        return failed;
+    }
+
+    private static bool IsInside(string path, string folder)
+    {
+        if (!Path.IsPathRooted(path)) return false;
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The editor a file is open in, or null.</summary>
     internal static OrigamiUI.CodeEditor? EditorFor(string path)
         => s_window?._tabs.Find(t => SamePath(t.Path, Path.GetFullPath(path)))?.Editor;
