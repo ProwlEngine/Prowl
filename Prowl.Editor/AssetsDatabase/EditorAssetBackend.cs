@@ -1388,7 +1388,7 @@ public class EditorAssetBackend : AssetBackend
     public void CreateAsset(Asset obj, string relativePath)
     {
         relativePath = NormalizePath(relativePath);
-        if (!TryResolveAssetPath(relativePath, out string absolutePath)) return;
+        if (!TryResolveAssetPath(relativePath, out string absolutePath) || Refuse(relativePath)) return;
         Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
 
         string ext = Path.GetExtension(relativePath);
@@ -1517,8 +1517,16 @@ public class EditorAssetBackend : AssetBackend
         return SerializeForSave(owner) is { } serialized && SaveAsset(owner.AssetID, serialized);
     }
 
+    private static bool Refuse(string assetPath, bool removal = false)
+    {
+        bool blocked = removal ? FolderLock.BlocksRemoval(assetPath, out string reason) : FolderLock.IsLocked(assetPath, out reason);
+        if (blocked) Runtime.Debug.LogWarning($"Refused a change to '{assetPath}': {reason}");
+        return blocked;
+    }
+
     /// <summary>Whether edits to this asset can be saved: its source file, or its parent's, is the asset written by Echo.</summary>
-    public bool CanSave(Guid assetId) => SourceOf(OwningEntry(assetId)) != EchoSource.None;
+    public bool CanSave(Guid assetId)
+        => OwningEntry(assetId) is { } entry && SourceOf(entry) != EchoSource.None && !FolderLock.IsLocked(entry.Path, out _);
 
     private static EchoSource SourceOf(AssetEntry? entry) => entry != null && ImporterOf(entry) is { } importer ? importer.Source : EchoSource.None;
 
@@ -1575,7 +1583,7 @@ public class EditorAssetBackend : AssetBackend
     /// </summary>
     public bool SaveAsset(Guid guid, EchoObject serialized)
     {
-        if (!_guidToEntry.TryGetValue(guid, out AssetEntry? entry)) return false;
+        if (!_guidToEntry.TryGetValue(guid, out AssetEntry? entry) || Refuse(entry.Path)) return false;
 
         EchoSource source = SourceOf(entry);
         if (source == EchoSource.None)
@@ -1610,6 +1618,7 @@ public class EditorAssetBackend : AssetBackend
     public void DeleteAsset(string relativePath)
     {
         relativePath = NormalizePath(relativePath);
+        if (Refuse(relativePath, removal: true)) return;
         string absolutePath = _project.GetAbsolutePath(relativePath);
 
         if (_pathToGuid.TryGetValue(relativePath, out Guid guid))
@@ -1690,6 +1699,7 @@ public class EditorAssetBackend : AssetBackend
     public void DeleteAssetFolder(string relativePath)
     {
         relativePath = NormalizePath(relativePath);
+        if (Refuse(relativePath, removal: true)) return;
         string absolutePath = _project.GetAbsolutePath(relativePath);
         string prefix = relativePath + "/";
         var toDelete = GetAllAssetPaths()
@@ -1755,6 +1765,7 @@ public class EditorAssetBackend : AssetBackend
         newRelativePath = NormalizePath(newRelativePath);
         if (!TryResolveAssetPath(oldRelativePath, out string oldAbsolute)) return false;
         if (!TryResolveAssetPath(newRelativePath, out string newAbsolute)) return false;
+        if (Refuse(oldRelativePath, removal: true) || Refuse(newRelativePath)) return false;
 
         if (!File.Exists(oldAbsolute)) return false;
 
@@ -1825,6 +1836,7 @@ public class EditorAssetBackend : AssetBackend
 
         if (!TryResolveAssetPath(oldRelativeFolder, out string oldAbs)) return false;
         if (!TryResolveAssetPath(newRelativeFolder, out string newAbs)) return false;
+        if (Refuse(oldRelativeFolder, removal: true) || Refuse(newRelativeFolder)) return false;
 
         if (!Directory.Exists(oldAbs)) return false;
         if (Directory.Exists(newAbs) || File.Exists(newAbs))
@@ -1918,7 +1930,7 @@ public class EditorAssetBackend : AssetBackend
 
         destinationFolder = NormalizePath(destinationFolder);
         string destinationAbsolute = _project.GetAbsolutePath(destinationFolder);
-        if (!Directory.Exists(destinationAbsolute)) return moved;
+        if (!Directory.Exists(destinationAbsolute) || Refuse(destinationFolder)) return moved;
 
         int movedCount = 0;
         foreach (string rawSource in sourcePaths)
@@ -1927,6 +1939,7 @@ public class EditorAssetBackend : AssetBackend
             string source = NormalizePath(rawSource);
             string sourceName = Path.GetFileName(source);
             string sourceFolder = Path.GetDirectoryName(source)?.Replace('\\', '/') ?? "";
+            if (Refuse(source, removal: true)) continue;
 
             if (sourceFolder.Equals(destinationFolder, StringComparison.OrdinalIgnoreCase))
             {
@@ -1977,6 +1990,7 @@ public class EditorAssetBackend : AssetBackend
         {
             string source = NormalizePath(rawSource);
             string destinationFolder = NormalizePath(rawFolder);
+            if (Refuse(destinationFolder)) continue;
             bool isFolder = Directory.Exists(_project.GetAbsolutePath(source));
 
             string name = Utils.UniqueNames.ForCopy(
@@ -1997,7 +2011,7 @@ public class EditorAssetBackend : AssetBackend
     public bool CopyAsset(string sourcePath, string destinationPath)
     {
         string destination = NormalizePath(destinationPath);
-        if (!TryResolveAssetPath(destination, out string destinationAbsolute)) return false;
+        if (!TryResolveAssetPath(destination, out string destinationAbsolute) || Refuse(destination)) return false;
         if (File.Exists(destinationAbsolute) || Directory.Exists(destinationAbsolute))
         {
             Runtime.Debug.LogWarning($"Skipped: '{destination}' already exists.");
