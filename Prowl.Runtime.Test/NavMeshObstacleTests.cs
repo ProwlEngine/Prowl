@@ -526,7 +526,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
         wall.Transform.Position = new Float3(0, 2, 0);
 
         var region = new AABB(new Float3(-2, -1, -11), new Float3(2, 5, 11));
-        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources());
+        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources(), cancellation: TestContext.Current.CancellationToken);
         Assert.NotEmpty(rebuilt);
         Assert.True(surface.ApplyRebuiltTiles(rebuilt));
 
@@ -577,7 +577,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
         Assert.False(Walkable(scene, s_wallTop));
 
         var region = new AABB(new Float3(-2, -1, -11), new Float3(2, 5, 11));
-        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources());
+        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources(), cancellation: TestContext.Current.CancellationToken);
         Assert.NotEmpty(rebuilt);
 
         // A carve well off the wall, queued but not yet pumped.
@@ -608,7 +608,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
 
         WalledFloor(scene, surface, out _);
         var region = new AABB(new Float3(-2, -1, -11), new Float3(2, 5, 11));
-        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources());
+        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources(), cancellation: TestContext.Current.CancellationToken);
         Assert.NotEmpty(rebuilt);
 
         // One rebuild per frame against an obstacle that straddles four tiles and re-queues a
@@ -673,7 +673,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
 
         WalledFloor(scene, surface, out _);
         var region = new AABB(new Float3(-2, -1, -11), new Float3(2, 5, 11));
-        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources());
+        List<NavMeshTileRebuild> rebuilt = await surface.RebuildTilesAsync(region, surface.CollectSources(), cancellation: TestContext.Current.CancellationToken);
         Assert.NotEmpty(rebuilt);
 
         Carver(scene, out _);
@@ -705,7 +705,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
 
         WalledFloor(scene, surface, out GameObject wall);
         var region = new AABB(new Float3(-2, -1, -11), new Float3(2, 5, 11));
-        List<NavMeshTileRebuild> walled = await surface.RebuildTilesAsync(region, surface.CollectSources());
+        List<NavMeshTileRebuild> walled = await surface.RebuildTilesAsync(region, surface.CollectSources(), cancellation: TestContext.Current.CancellationToken);
         Assert.NotEmpty(walled);
 
         Carver(scene, out _);

@@ -61,7 +61,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     [SerializeIgnore]
     private bool _gameplayEnabled;
 
-    [SerializeIgnore]
+    [SerializeIgnore, ReloadIgnore]
     private bool? _executeAlwaysCached;
 
     [SerializeIgnore]
@@ -539,6 +539,21 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         _gameplayEnabled = false;
         try { OnDisable(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnDisable() threw", ex); }
+    }
+
+    /// <summary>Rereads [ExecuteAlways] after a hot reload, running OnEnable or OnDisable when the type gained or lost it.</summary>
+    internal void SyncGameplayAfterReload()
+    {
+        if (ShouldExecuteGameplay == _gameplayEnabled) return;
+
+        using Scene.SceneScope active = EnterOwnWorld();
+        _gameplayEnabled = !_gameplayEnabled;
+        try
+        {
+            if (_gameplayEnabled) OnEnable();
+            else OnDisable();
+        }
+        catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] {(_gameplayEnabled ? "OnEnable" : "OnDisable")}() threw", ex); }
     }
 
     /// <summary>Gated updates and physics callbacks only run in play mode or with [ExecuteAlways].</summary>

@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -1136,8 +1137,14 @@ public sealed class AssetWalker
         plan.VisitFields?.Invoke(this, value);
         if (plan.Kind != Kind.Enumerable) return;
 
-        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection
-        if (value is IList list) WalkList(list, 0, canPause, plan.VisitAt);
+        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection. Only an array
+        // of one dimension from zero has a flat index, and the base library's non-generic dictionaries box each entry they enumerate
+        if (value is IList list && (value is not Array || value.GetType().IsSZArray)) WalkList(list, 0, canPause, plan.VisitAt);
+        else if (value is IDictionary dictionary and (Hashtable or SortedList or ListDictionary or HybridDictionary or OrderedDictionary))
+        {
+            Visit(dictionary.Keys);
+            Visit(dictionary.Values);
+        }
         else WalkEnumerator(value, ((IEnumerable)value).GetEnumerator(), canPause, plan.VisitCurrent);
     }
 
@@ -1418,11 +1425,14 @@ public sealed class AssetWalker
     private static bool Decide(Type type)
     {
         if (type.IsPrimitive || type.IsEnum || type.IsPointer || type == typeof(string) || type == typeof(Type) || typeof(Delegate).IsAssignableFrom(type)) return false;
-        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object)) return true;
+        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object) || type == typeof(DictionaryEntry)) return true;
         if (type.IsArray) return CanHold(type.GetElementType()!);
 
         // Collections, pairs and tuples of the base library hold whatever their type arguments can.
-        if (Skipped(type)) return type.IsGenericType && type.GetGenericArguments().Any(CanHold);
+        // A non-generic base library collection holds objects, except BitArray, whose walk would box every bit.
+        if (Skipped(type))
+            return (type.IsGenericType && type.GetGenericArguments().Any(CanHold))
+                || (!type.IsGenericType && IsCollection(type) && type != typeof(BitArray) && ElementCanHold(type));
         if (type.IsInterface) return true;
         if (!type.IsValueType && !type.IsSealed) return true;
         return HeldFields(type).Any();

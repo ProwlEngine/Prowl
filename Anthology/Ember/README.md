@@ -56,6 +56,24 @@ Everything user code touches lives in `Prowl.Ember.Contracts`, which has no depe
 - `IReloadObserver` gives you `OnReloadPreserved` and `OnReloadDropped`, the two outcomes that are not a replacement.
 - `ReloadCache<TKey, TValue>` is a cache that empties itself across a reload, for the type keyed maps that would otherwise pin what they were derived from.
 
+## Thread Safety
+
+Run one reload at a time, and keep the rest of the program away from the objects being migrated while it runs.
+
+**Safe to call concurrently**
+
+- `ReloadCache<TKey, TValue>`: lookups, `Set` and `TryAdd` from any number of threads. When two threads miss the same key at once, the factory can run for both, and only one result is kept.
+
+**Not safe to call concurrently**
+
+- Two `Apply` calls on the same engine. The second throws `InvalidOperationException`.
+- `Apply` or `Explain` on different engines at the same time, or `Explain` while an `Apply` is running. Engines share a cache per assembly that isn't synchronized.
+- Code on other threads that reads or changes the objects being migrated (anything reachable from the roots and the watched statics) during `Apply`. Ember rewrites fields and repoints references in place, so pause those threads first.
+
+**Your own code**
+
+- Everything Ember calls back runs on the thread that called `Apply` or `Explain`: `AssemblyBytes`, the diagnostics sink, migrators, `IReloadAware` and `IReloadObserver` hooks, and `[ReloadInitializer]` methods.
+
 ## License
 
 MIT - part of the [Prowl Anthology](https://github.com/ProwlEngine/Prowl/tree/main/Anthology).

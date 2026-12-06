@@ -515,6 +515,10 @@ public class FrameStatsPanelTests
     [Fact]
     public void ShowingTheOtherRowOfAHiddenGroupShowsOnlyItsOwnTime()
     {
+        // The Editor group's children are registered when EditorFrameStats is first touched; without them it is not a group.
+        _ = EditorFrameStats.UI;
+        Assert.NotEmpty(FrameStats.Editor.Children);
+
         var panel = new FrameStatsPanel();
         Assert.True(panel.IsOtherHidden(FrameStats.Editor));
 

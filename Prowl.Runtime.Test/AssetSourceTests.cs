@@ -188,7 +188,7 @@ public class AssetSourceTests : RuntimeTestBase
         Texture2D paint = AssetDatabase.FindResource<Texture2D>("Textures/Paint")!;
 
         Assert.NotNull(material);
-        Assert.Same(paint, material._properties.GetTexture("base_color_map"));
+        Assert.Same(paint, material.Properties.GetTexture("base_color_map"));
     }
 
     [Fact]

@@ -20,9 +20,9 @@ public class MeshTests
         var m = new Mesh { Vertices = [new Float3(200000, 200000, 200000), new Float3(200001, 200002, 200003)] };
         m.RecalculateBounds();
 
-        Assert.Equal(200000f, m.bounds.Min.X, 1);
-        Assert.Equal(200001f, m.bounds.Max.X, 1);
-        Assert.Equal(200003f, m.bounds.Max.Z, 1);
+        Assert.Equal(200000f, m.Bounds.Min.X, 1);
+        Assert.Equal(200001f, m.Bounds.Max.X, 1);
+        Assert.Equal(200003f, m.Bounds.Max.Z, 1);
     }
 
     // Serializing a vertex-less mesh must not throw.

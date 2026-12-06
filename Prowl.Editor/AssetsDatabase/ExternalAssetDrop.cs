@@ -65,8 +65,8 @@ public static class ExternalAssetDrop
             return;
         }
 
-        // One batch at a time: GLFW moves the cursor to the drop point before raising the drop,
-        // so holding a few frames lets the panel's hover callbacks resolve the folder under it.
+        // One batch at a time: the cursor position is sampled from the OS each frame, so it is at the
+        // drop point, and holding a few frames lets the panel's hover callbacks resolve the folder under it.
         if (_resolving == null)
         {
             if (!_pending.TryDequeue(out _resolving)) return;

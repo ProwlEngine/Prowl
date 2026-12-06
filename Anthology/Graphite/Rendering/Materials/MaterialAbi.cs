@@ -87,10 +87,10 @@ internal static class GraphiteBindings
     /// The texture table every material program declares as set 0: the renderer's bindless textures, one table shared by
     /// every world and view, written only at slots no frame in flight reads.
     /// </summary>
-    public static ResourceLayoutDescription FrameTable(uint textures2D, uint otherTextures) => new(FrameSet,
+    public static ResourceLayoutDescription FrameTable(uint textures2D, uint textures3D, uint otherTextures) => new(FrameSet,
         new ResourceLayoutElementDescription("Graphite_Textures2D", ResourceKind.TextureReadOnly, Graphics, Texture2DTable) { ArrayCount = textures2D },
         new ResourceLayoutElementDescription("Graphite_Textures2DArray", ResourceKind.TextureReadOnly, Graphics, Texture2DArrayTable) { ArrayCount = otherTextures },
-        new ResourceLayoutElementDescription("Graphite_Textures3D", ResourceKind.TextureReadOnly, Graphics, Texture3DTable) { ArrayCount = otherTextures },
+        new ResourceLayoutElementDescription("Graphite_Textures3D", ResourceKind.TextureReadOnly, Graphics, Texture3DTable) { ArrayCount = textures3D },
         new ResourceLayoutElementDescription("Graphite_TexturesCube", ResourceKind.TextureReadOnly, Graphics, TextureCubeTable) { ArrayCount = otherTextures },
         new ResourceLayoutElementDescription("Graphite_TexturesCubeArray", ResourceKind.TextureReadOnly, Graphics, TextureCubeArrayTable) { ArrayCount = otherTextures },
         new ResourceLayoutElementDescription("Graphite_ShadowTextures2D", ResourceKind.TextureReadOnly, Graphics, ShadowTexture2DTable) { ArrayCount = textures2D })
@@ -225,7 +225,7 @@ internal static class MaterialLayout
             (GraphiteBindings.MaterialsName, $"layout(set = {GraphiteBindings.PassSet}, binding = {GraphiteBindings.Materials}, std430) readonly buffer {GraphiteBindings.MaterialsName} {{ Graphite_MaterialRecord graphite_MaterialRecords[]; }};"),
             ("Graphite_Textures2D", Table("texture2D", "Graphite_Textures2D", GraphiteBindings.Texture2DTable, RendererTextures.Textures2D)),
             ("Graphite_Textures2DArray", Table("texture2DArray", "Graphite_Textures2DArray", GraphiteBindings.Texture2DArrayTable, RendererTextures.OtherTextures)),
-            ("Graphite_Textures3D", Table("texture3D", "Graphite_Textures3D", GraphiteBindings.Texture3DTable, RendererTextures.OtherTextures)),
+            ("Graphite_Textures3D", Table("texture3D", "Graphite_Textures3D", GraphiteBindings.Texture3DTable, RendererTextures.Textures3D)),
             ("Graphite_TexturesCube", Table("textureCube", "Graphite_TexturesCube", GraphiteBindings.TextureCubeTable, RendererTextures.OtherTextures)),
             ("Graphite_TexturesCubeArray", Table("textureCubeArray", "Graphite_TexturesCubeArray", GraphiteBindings.TextureCubeArrayTable, RendererTextures.OtherTextures)),
             ("Graphite_ShadowTextures2D", Table("texture2D", "Graphite_ShadowTextures2D", GraphiteBindings.ShadowTexture2DTable, RendererTextures.Textures2D)),

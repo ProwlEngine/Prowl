@@ -43,7 +43,7 @@ public class ProjectSettingsPanel : DockPanel
 
     private static Snapshot? s_snapshot;
 
-    static ProjectSettingsPanel() => Undo.undoRedoPerformed += () => s_snapshot = null;
+    static ProjectSettingsPanel() => Undo.UndoRedoPerformed += () => s_snapshot = null;
 
     /// <summary>
     /// Records the change the last frame made to the entry it drew, then captures <paramref name="entry"/> for the next frame.

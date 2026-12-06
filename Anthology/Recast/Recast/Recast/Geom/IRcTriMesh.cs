@@ -24,32 +24,11 @@ using Prowl.Recast.Core.Numerics;
 
 namespace Prowl.Recast.Geom;
 
-public class RcTriMesh
+public interface IRcTriMesh
 {
-    private readonly float[] vertices;
-    private readonly int[] faces;
-    public readonly RcChunkyTriMesh chunkyTriMesh;
+    int[] GetTris();
 
-    public RcTriMesh(float[] vertices, int[] faces)
-    {
-        this.vertices = vertices;
-        this.faces = faces;
-        chunkyTriMesh = new RcChunkyTriMesh();
-        RcChunkyTriMeshs.CreateChunkyTriMesh(vertices, faces, faces.Length / 3, 32, chunkyTriMesh);
-    }
+    float[] GetVerts();
 
-    public int[] GetTris()
-    {
-        return faces;
-    }
-
-    public float[] GetVerts()
-    {
-        return vertices;
-    }
-
-    public List<RcChunkyTriMeshNode> GetChunksOverlappingRect(RcVec2f bmin, RcVec2f bmax)
-    {
-        return RcChunkyTriMeshs.GetChunksOverlappingRect(chunkyTriMesh, bmin, bmax);
-    }
+    List<int[]> GetChunksOverlappingRect(RcVec2f bmin, RcVec2f bmax);
 }

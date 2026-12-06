@@ -115,6 +115,7 @@ internal sealed class TableRing : IDisposable
 public sealed class RendererTextures : IMaterialResources, IDisposable
 {
     internal const uint Textures2D = 16384;
+    internal const uint Textures3D = 16384;
     internal const uint OtherTextures = 2048;
     internal const uint Samplers = 64;
 
@@ -156,7 +157,10 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
     /// <summary>Slots in the 2D texture table.</summary>
     public static uint Texture2DCapacity => Textures2D;
 
-    /// <summary>Slots in each of the 2D array, 3D, cube and cube array tables.</summary>
+    /// <summary>Slots in the 3D texture table, which holds every mesh's signed distance field.</summary>
+    public static uint Texture3DCapacity => Textures3D;
+
+    /// <summary>Slots in each of the 2D array, cube and cube array tables.</summary>
     public static uint OtherTextureCapacity => OtherTextures;
 
     /// <summary>Slots in the sampler table.</summary>
@@ -318,7 +322,7 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
         if (_slots[table].TryGetValue(texture, out uint slot))
             return slot;
 
-        uint capacity = table == 0 ? Textures2D : OtherTextures;
+        uint capacity = table == 0 ? Textures2D : table == GraphiteBindings.TextureTable(MaterialPropertyType.Texture3D) ? Textures3D : OtherTextures;
         if (_freeSlots[table].Count > 0)
             slot = _freeSlots[table].Pop();
         else if (_nextSlot[table] < capacity)

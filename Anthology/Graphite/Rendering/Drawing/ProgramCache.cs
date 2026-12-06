@@ -83,7 +83,7 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     /// <summary>The hardware constant and slope offsets shadow casters draw with.</summary>
     public (float Constant, float Slope) ShadowBias { get; set; } = (0, 1.5f);
 
-    public static readonly ResourceLayoutDescription FrameLayout = GraphiteBindings.FrameTable(RendererTextures.Textures2D, RendererTextures.OtherTextures);
+    public static readonly ResourceLayoutDescription FrameLayout = GraphiteBindings.FrameTable(RendererTextures.Textures2D, RendererTextures.Textures3D, RendererTextures.OtherTextures);
     public static readonly ResourceLayoutDescription ViewLayout = GraphiteBindings.ViewTable(RendererTextures.Samplers);
 
     /// <summary>Lets go of every program a freed draw program id used, before the id is reused for another program.</summary>

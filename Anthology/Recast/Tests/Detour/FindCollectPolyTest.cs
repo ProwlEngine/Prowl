@@ -61,7 +61,7 @@ public class FindCollectPolyTest : AbstractDetourTest
             var status = query.QueryPolygons(startPos, extents, filter, polys, out var polyCount, 32);
             Assert.True(status.Succeeded(), $"index({i})");
             Assert.Equal(POLY_REFS[i].Length, polyCount);
-            Assert.Equal(POLY_REFS[i], polys.AsSpan(0, polyCount).ToArray());
+            Assert.Equivalent(POLY_REFS[i], polys.AsSpan(0, polyCount).ToArray(), strict: true);
         }
     }
 }

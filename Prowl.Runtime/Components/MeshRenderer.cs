@@ -136,6 +136,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         _renderable.Sync(world, new RenderableState.Desc
         {
             Mesh = mesh.GpuIfLoaded,
+            Lods = mesh.GpuLods,
             Materials = RenderableState.MaterialsFor(materials, mesh.SubMeshCount, ref _gpuMaterials),
             Transform = (Double4x4)matrix,
             TransformVersion = Transform.WorldVersion,
@@ -167,7 +168,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         Float3 localDir = Float3.Normalize(localDirRaw);
         var localRay = new Ray(localOrigin, localDir);
 
-        if (!localRay.Intersects(mesh.bounds, out _, out _))
+        if (!localRay.Intersects(mesh.Bounds, out _, out _))
             return false;
 
         if (!mesh.Raycast(localRay, out float localDist))

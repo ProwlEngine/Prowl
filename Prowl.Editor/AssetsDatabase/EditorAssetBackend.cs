@@ -467,6 +467,11 @@ public class EditorAssetBackend : AssetBackend
                 || (importer != null && entry.ImporterVersion != importer.Version))
                 entry.NeedsReimport = true;
 
+            // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
+            // best-effort). Zero ticks means a failed import cleared them, not that the file changed.
+            if (entry.LastModifiedTicks != 0 && entry.LastModifiedTicks != currentTicks)
+                entry.SourceChangedOnDisk = true;
+
             // Update GUID if meta was regenerated with different GUID
             if (meta.Guid != existingGuid)
             {
@@ -624,6 +629,12 @@ public class EditorAssetBackend : AssetBackend
         {
             bool ok = RunImport(entry);
 
+            if (entry.SourceChangedOnDisk)
+            {
+                entry.SourceChangedOnDisk = false;
+                DropUndoSteps(entry);
+            }
+
             if (ok)
                 succeeded.Add(entry.Path);
 
@@ -724,15 +735,9 @@ public class EditorAssetBackend : AssetBackend
             if (defaults != null)
             {
                 if (settings == null)
-                {
                     settings = defaults.Clone();
-                }
                 else
-                {
-                    foreach (KeyValuePair<string, EchoObject> kvp in defaults.Tags)
-                        if (!settings.TryGet(kvp.Key, out _))
-                            settings[kvp.Key] = kvp.Value.Clone();
-                }
+                    MetaFile.MergeMissingDefaults(settings, defaults);
             }
 
             // Create context with entry GUID so sub-assets get correct deterministic IDs
@@ -2222,8 +2227,16 @@ public class EditorAssetBackend : AssetBackend
     {
         RunImport(entry);
         imported.Add(entry.Path);
+        entry.SourceChangedOnDisk = false;
+        DropUndoSteps(entry);
+    }
 
-        // Changed outside the editor, so undoing an earlier edit would refill the old state over the change.
+    /// <summary>
+    /// Forget the undo steps of an asset and its sub-assets after its file changed outside the editor,
+    /// since undoing an earlier edit would refill the old state over the change.
+    /// </summary>
+    private static void DropUndoSteps(AssetEntry entry)
+    {
         Core.Undo.DropAsset(entry.Guid);
         if (entry.SubAssets != null)
             foreach (SubAssetEntry sub in entry.SubAssets) Core.Undo.DropAsset(sub.Guid);

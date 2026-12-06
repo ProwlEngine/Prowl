@@ -230,7 +230,7 @@ public static class PrefabEditingMode
                 PrefabUtility.RaisePrefabSaved(Guid);
                 EditorAssetBackend.Instance?.Reimport(Guid);
 
-                IsDirty = false;
+                IsolatedWorld.MarkSaved(this);
                 Debug.Log($"[Prefab] Saved prefab: {Path}");
                 return true;
             }

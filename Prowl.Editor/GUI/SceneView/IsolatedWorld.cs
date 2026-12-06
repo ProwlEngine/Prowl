@@ -54,6 +54,14 @@ public static class IsolatedWorld
 {
     private static object? _savedSceneUndo;
 
+    internal static event Action<IsolatedSession>? SessionSaved;
+
+    internal static void MarkSaved(IsolatedSession session)
+    {
+        session.IsDirty = false;
+        SessionSaved?.Invoke(session);
+    }
+
     public static IsolatedSession? Current { get; private set; }
 
     public static bool IsOpen => Current != null;

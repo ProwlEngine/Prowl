@@ -1,3 +1,22 @@
+/*
+recast4j copyright (c) 2021-2026 Piotr Piastucki piotr@recast4j.org
+Prowl.Recast Copyright (c) 2023-2026 Choi Ikpil ikpil@naver.com
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+1. The origin of this software must not be misrepresented; you must not
+ claim that you wrote the original software. If you use this software
+ in a product, an acknowledgment in the product documentation would be
+ appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+ misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+*/
+
 using System;
 
 using Prowl.Recast.Core.Numerics;
@@ -65,18 +84,30 @@ public class DtStrictDtPolygonByCircleConstraint : IDtPolygonByCircleConstraint
         Span<float> qCircle = stackalloc float[UnitCircle.Length];
         ScaleCircle(UnitCircle, center, radius, qCircle);
 
-        int maxIntersection = DtConvexConvexIntersections.CalculateIntersectionBufferSize(verts.Length / 3, qCircle.Length / 3);
-        Span<float> intersection = stackalloc float[maxIntersection];
-        bool result = DtConvexConvexIntersections.Intersect(verts, qCircle, intersection, out int nverts);
+        bool result = DtConvexPolygonIntersector.Intersect(verts, qCircle, constrainedVerts, out int nverts);
         if (!result && DtUtils.PointInPolygon(center, verts, verts.Length / 3))
         {
-            // circle inside polygon
-            qCircle.CopyTo(constrainedVerts);
-            constrainedVertCount = qCircle.Length;
-            return true;
+            // A rejected thin intersection does not imply circle containment.
+            // Check every circle vertex before using the containment fallback.
+            bool circleInsidePolygon = true;
+            for (int i = 0; i < qCircle.Length; i += 3)
+            {
+                RcVec3f vertex = new RcVec3f(qCircle[i], qCircle[i + 1], qCircle[i + 2]);
+                if (!DtUtils.PointInPolygon(vertex, verts, verts.Length / 3))
+                {
+                    circleInsidePolygon = false;
+                    break;
+                }
+            }
+            if (circleInsidePolygon)
+            {
+                // circle inside polygon
+                qCircle.CopyTo(constrainedVerts);
+                constrainedVertCount = qCircle.Length;
+                return true;
+            }
         }
 
-        intersection.Slice(0, nverts).CopyTo(constrainedVerts);
         constrainedVertCount = nverts;
         return true;
     }

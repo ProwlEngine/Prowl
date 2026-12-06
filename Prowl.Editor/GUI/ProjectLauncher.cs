@@ -689,7 +689,7 @@ public static class ProjectLauncher
     {
         if (string.IsNullOrWhiteSpace(_newProjectName))
         {
-            Toasts.Show(Loc.Get("launcher.invalid_name"), Loc.Get("launcher.name_empty"), ToastType.Warning, 3f);
+            Toasts.Show(Loc.Get("launcher.invalid_name"), Loc.Get("launcher.name_empty"), ToastType.Warning);
             return;
         }
 
@@ -700,7 +700,7 @@ public static class ProjectLauncher
         string targetPath = Path.Combine(_newProjectPath, name);
         if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
         {
-            Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error, 5f);
+            Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
             return;
         }
 
@@ -712,7 +712,7 @@ public static class ProjectLauncher
         }
         catch (Exception ex)
         {
-            Toasts.Show(Loc.Get("launcher.create_failed"), ex.Message, ToastType.Error, 5f);
+            Toasts.Show(Loc.Get("launcher.create_failed"), ex.Message, ToastType.Error);
         }
     }
 

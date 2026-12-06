@@ -952,7 +952,7 @@ public class NavMeshComponentTests : RuntimeTestBase
         int[] indices = [0, 1, 2, 0, 2, 3];
         var spawn = new NavMeshGeometrySource(verts, indices, Float4x4.Identity);
         NavMeshData? data = NavMeshBuilder.Build(surface.ResolveBuildSettings(), [spawn],
-            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(100, 1, 100)));
+            worldBounds: new AABB(new Float3(0, -1, 0), new Float3(100, 1, 100)), cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         surface.ApplyNavMeshData(data!);
 

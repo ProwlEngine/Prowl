@@ -1,0 +1,7 @@
+# Native interop bindings mirror C names.
+# Pointer fields are declarations of native layout, never migrated by hot reload,
+# so EMBA002 has nothing actionable to say about them.
+
+[*.cs]
+dotnet_diagnostic.IDE1006.severity = none
+dotnet_diagnostic.EMBA002.severity = none

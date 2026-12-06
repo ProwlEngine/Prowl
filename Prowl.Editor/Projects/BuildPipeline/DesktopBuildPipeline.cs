@@ -338,8 +338,9 @@ public class DesktopBuildPipeline : BuildPipeline
 
     private static string PlatformOf(PlatformTarget target) => target.AssemblyPlatform ?? BuildPlatforms.Windows;
 
-    // GLFW ignores a window icon on macOS, which takes the bundle's icon instead.
-    private static bool HasWindowIcon(string platform) => platform != BuildPlatforms.MacOS;
+    // A Mac app takes its icon from the bundle; a window icon would replace it in the Dock. A Windows window takes the
+    // exe's icon at every size, where a window icon would be one image Windows has to shrink.
+    private static bool HasWindowIcon(string platform) => platform != BuildPlatforms.MacOS && platform != BuildPlatforms.Windows;
 
     private static bool TargetsHostOS(PlatformTarget target) => PlatformOf(target) switch
     {
@@ -575,8 +576,8 @@ public class DesktopBuildPipeline : BuildPipeline
     }
 
     /// <summary>
-    /// Writes the icon files the generated project and the bundle pick up from the build folder: the window icon
-    /// and, on Windows, the exe icon, or on macOS the app icon alone.
+    /// Writes the icon files the generated project and the bundle pick up from the build folder: the exe icon on
+    /// Windows, the app icon on macOS, or the window icon elsewhere.
     /// </summary>
     internal static void GenerateIconFiles(IBuildContext context, DesktopPlan plan)
     {
@@ -589,7 +590,8 @@ public class DesktopBuildPipeline : BuildPipeline
         }
 
         List<GameIcon.IconImage> windows = GameIcon.WindowsImages(source);
-        File.WriteAllBytes(Path.Combine(plan.BuildTempDir, GameIcon.WindowResourceFile), GameIcon.ToWindowResource(windows));
+        if (HasWindowIcon(plan.TargetPlatform))
+            File.WriteAllBytes(Path.Combine(plan.BuildTempDir, GameIcon.WindowResourceFile), GameIcon.ToWindowResource(windows));
 
         if (plan.TargetPlatform != BuildPlatforms.Windows) return;
 
@@ -599,8 +601,8 @@ public class DesktopBuildPipeline : BuildPipeline
             {
                 Severity = BuildSeverity.Warning,
                 Code = "PB2004",
-                Message = "The exe will have no icon: the .NET SDK only writes an exe icon when it builds on Windows. " +
-                          "The window icon still works.",
+                Message = "The game will have no icon: the .NET SDK only writes an exe icon when it builds on Windows, " +
+                          "and the window takes its icon from the exe.",
                 Stage = BuildStage.GeneratePlayer,
             });
     }
@@ -760,7 +762,7 @@ public class DesktopBuildPipeline : BuildPipeline
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
 
         // Engine-custom natives (e.g. miniaudioex) that NuGet does not provide. The NuGet ones
-        // (glfw3, soft_oal) are already handled by dotnet publish.
+        // (SDL2, soft_oal) are already handled by dotnet publish.
         context.Log("Copying native libraries...");
         CopyEngineNatives(plan.OutputDirectory, plan.Profile.Target, ct);
 

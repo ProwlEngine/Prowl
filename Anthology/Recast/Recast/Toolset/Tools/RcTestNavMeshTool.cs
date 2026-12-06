@@ -398,18 +398,20 @@ public class RcTestNavMeshTool : IRcToolable
             : DtNoOpDtPolygonByCircleConstraint.Shared;
 
         var frand = new RcRand();
-        int prevCnt = points.Count;
 
         points = [];
-        while (0 < count && points.Count < prevCnt + count)
+        for (int i = 0; i < count; ++i)
         {
             DtStatus status = navQuery.FindRandomPointAroundCircle(startRef, spos, dist, filter, frand, constraint,
                 out long randomRef, out RcVec3f randomPt);
 
-            if (status.Succeeded())
+            if (!status.Succeeded())
             {
-                points.Add(randomPt);
+                // Retrying unchanged query inputs cannot create a missing overlap.
+                return status;
             }
+
+            points.Add(randomPt);
         }
 
         return DtStatus.DT_SUCCESS;

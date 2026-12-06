@@ -44,7 +44,8 @@ internal sealed partial class FramePipeline
             LayerCount = 6,
             Target = scratch.All,
             CullingMask = 0,
-            ClearColor = CaptureClear(world),
+            ClearColor = reflections.SkyBlank ? Float4.Zero : CaptureClear(world),
+            Sky = !reflections.SkyBlank,
             Near = 0.05f,
             EV100 = world.World.Lighting.Environment.CaptureEV100,
         };

@@ -315,6 +315,21 @@ in a lambda, or used inside an `async` method. Pass it by `ref`.
 - `TokenRule<TKind>` and `CharPredicate`
 - `UnexpectedTokenException`
 
+## Thread Safety
+
+**Safe to call concurrently**
+
+- Tokenizing on any number of threads at once, each with its own `Tokenizer`, all sharing one `TokenizerRules` and even the same source string. Rules are compiled once, on first use or when you call `Compile`, and are read-only from then on. Two threads compiling the same rules at once is fine.
+
+**Not safe to call concurrently**
+
+- Adding rules to a `TokenizerRules` while another thread compiles it or tokenizes with it. Finish building it first.
+- A `Tokenizer` belongs to one thread. As a `ref struct` it can't be shared anyway.
+
+**Your own code**
+
+- Custom rules and the whitespace and identifier predicates run on whichever thread is tokenizing, and when `TokenizerRules` are shared, on several threads at once. Keep them free of shared mutable state.
+
 ## License
 
 See [LICENSE](LICENSE).

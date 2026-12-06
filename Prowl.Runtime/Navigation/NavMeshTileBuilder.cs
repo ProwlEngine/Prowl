@@ -89,17 +89,17 @@ internal static class NavMeshTileBuilder
     /// <see cref="ProwlInputGeomProvider.AreaMeshes"/>, null for areas that miss it), or null when
     /// nothing overlaps. The XZ extent test comes first because on bounded bakes most tiles miss
     /// every area, and GetChunksOverlappingRect allocates its list even when empty.</summary>
-    private static List<RcChunkyTriMeshNode>?[]? CollectOverlappingChunks(ProwlInputGeomProvider geom, RcBuilderConfig builderCfg)
+    private static List<int[]>?[]? CollectOverlappingChunks(ProwlInputGeomProvider geom, RcBuilderConfig builderCfg)
     {
         var tileMin = new RcVec2f(builderCfg.bmin.X, builderCfg.bmin.Z);
         var tileMax = new RcVec2f(builderCfg.bmax.X, builderCfg.bmax.Z);
 
-        List<RcChunkyTriMeshNode>?[]? chunks = null;
+        List<int[]>?[]? chunks = null;
         bool any = false;
         for (int i = 0; i < geom.AreaMeshes.Count; i++)
         {
             if (!geom.AreaMeshes[i].Bounds.Overlaps(tileMin.X, tileMin.Y, tileMax.X, tileMax.Y)) continue;
-            chunks ??= new List<RcChunkyTriMeshNode>?[geom.AreaMeshes.Count];
+            chunks ??= new List<int[]>?[geom.AreaMeshes.Count];
             chunks[i] = geom.AreaMeshes[i].Mesh.GetChunksOverlappingRect(tileMin, tileMax);
             any |= chunks[i]!.Count > 0;
         }
@@ -107,7 +107,7 @@ internal static class NavMeshTileBuilder
     }
 
     private static RcHeightfield BuildHeightfieldPooled(ProwlInputGeomProvider geom, RcBuilderConfig builderCfg,
-        List<RcChunkyTriMeshNode>?[] overlappingChunks, TileBuildScratch scratch)
+        List<int[]>?[] overlappingChunks, TileBuildScratch scratch)
     {
         RcConfig cfg = builderCfg.cfg;
         var solid = new RcHeightfield(builderCfg.width, builderCfg.height, builderCfg.bmin, builderCfg.bmax, cfg.Cs, cfg.Ch, cfg.BorderSize);
@@ -120,14 +120,14 @@ internal static class NavMeshTileBuilder
         float walkableSlopeCos = MathF.Cos(cfg.WalkableSlopeAngle / 180.0f * MathF.PI);
         for (int i = 0; i < geom.AreaMeshes.Count; i++)
         {
-            List<RcChunkyTriMeshNode>? nodes = overlappingChunks[i];
-            if (nodes == null) continue;
+            List<int[]>? chunks = overlappingChunks[i];
+            if (chunks == null) continue;
             ProwlInputGeomProvider.AreaMesh areaMesh = geom.AreaMeshes[i];
             float[] verts = areaMesh.Mesh.GetVerts();
-            // Chunky-mesh culling: only triangles overlapping this tile (plus border) rasterize.
-            foreach (RcChunkyTriMeshNode node in nodes)
+            // Partitioned-mesh culling: only triangles overlapping this tile (plus border) rasterize.
+            foreach (int[] tris in chunks)
             {
-                RcRasterizations.RasterizeTriangles(scratch.Context, verts, node.tris, node.tris.Length / 3,
+                RcRasterizations.RasterizeTriangles(scratch.Context, verts, tris, tris.Length / 3,
                     walkableSlopeCos, areaMesh.DetourArea, solid, cfg.WalkableClimb);
             }
         }
@@ -154,7 +154,7 @@ internal static class NavMeshTileBuilder
     {
         var builderCfg = new RcBuilderConfig(cfg, bmin, bmax, tileX, tileZ);
 
-        List<RcChunkyTriMeshNode>?[]? overlappingChunks = CollectOverlappingChunks(geom, builderCfg);
+        List<int[]>?[]? overlappingChunks = CollectOverlappingChunks(geom, builderCfg);
         if (overlappingChunks == null)
             return [];
 

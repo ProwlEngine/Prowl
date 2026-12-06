@@ -13,7 +13,7 @@ public enum SkyCaptureMode : byte
     OnChange,
     EveryFrame,
 
-    /// <summary>Once, when the world first draws.</summary>
+    /// <summary>Never: the sky probe holds no light, so the sky neither reflects nor lights as ambient.</summary>
     Never,
 }
 
@@ -299,7 +299,7 @@ internal sealed class WorldReflections : IDisposable
     private ReflectionSettings _settings;
     private readonly RenderStore _store;
     private int _worldId;
-    private bool _skyCaptured;
+    private bool _skyCaptured, _capturedBlank;
     private int _capturedFrame;
     private Material? _capturedSky;
     private uint _capturedVersion;
@@ -377,6 +377,9 @@ internal sealed class WorldReflections : IDisposable
 
     /// <summary>Whether the sky is captured this frame. Decided before the frame's records are written.</summary>
     public bool CaptureDue { get; private set; }
+
+    /// <summary>Whether the sky capture due clears the sky probe instead of drawing the sky.</summary>
+    public bool SkyBlank { get; private set; }
 
     /// <summary>The sky's capture cube this frame.</summary>
     public Scratch? SkyScratch { get; private set; }
@@ -648,11 +651,12 @@ internal sealed class WorldReflections : IDisposable
     {
         EnvironmentDesc environment = lighting.Environment;
         Material? sky = environment.Sky is { IsDisposed: false } live ? live : null;
-        bool changed = !_skyCaptured || sky != _capturedSky || lighting.SkyVersion != _capturedVersion || lighting.SkyInputs != _capturedInputs;
+        bool blank = environment.SkyCapture == SkyCaptureMode.Never;
+        bool changed = !_skyCaptured || blank != _capturedBlank || sky != _capturedSky || lighting.SkyVersion != _capturedVersion || lighting.SkyInputs != _capturedInputs;
         CaptureDue = environment.SkyCapture switch
         {
             SkyCaptureMode.EveryFrame => true,
-            SkyCaptureMode.Never => !_skyCaptured,
+            SkyCaptureMode.Never => !_skyCaptured || !_capturedBlank,
             _ => changed && (!_skyCaptured || frame - _capturedFrame >= Math.Max(environment.SkyCaptureInterval, 1)),
         };
         if (!CaptureDue)
@@ -664,6 +668,8 @@ internal sealed class WorldReflections : IDisposable
         SkyScratch = RentScratch(Sky!.Resolution);
         _scratchUsed.Add(SkyScratch);
         _skyCaptured = true;
+        _capturedBlank = blank;
+        SkyBlank = blank;
         _capturedFrame = frame;
         _capturedSky = sky;
         _capturedVersion = lighting.SkyVersion;

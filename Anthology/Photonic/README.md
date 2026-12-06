@@ -61,6 +61,26 @@ baker.Cancel();
 byte[] ldr = target.ReadLDR(exposure: 1f, gamma: 1f / 2.2f);
 ```
 
+## Thread Safety
+
+A bake runs on a background task and spreads its work across cores. You drive it from your own thread through its `Job`.
+
+**Safe to call concurrently**
+
+- `Job.Poll`, `Wait`, `RunIterations`, `Cancel`, `IterationCount`, `Activity` and `Status`, and `LightmapBaker.Cancel`, from any thread while the bake runs.
+- Separate bakers running at the same time.
+
+**Not safe to call concurrently**
+
+- Reading a target's pixels (`Pixels`, `ReadHDR`, `ReadLDR`, `ReadRGBM` and the like) while a continuous bake is running. Each iteration is copied into the same buffer, so a read that overlaps the copy gets part of two iterations. Read them inside `OnIterationComplete`, which runs after an iteration has been copied and before the next one is, or once the job has ended.
+- Changing the scene, its meshes, materials and lights, the targets or `Options` once the bake has started. The bake reads them as it goes.
+- Subscribing to or unsubscribing from `OnIterationComplete` from two threads at once.
+
+**Threads and your own code**
+
+- `OnIterationComplete` runs on the bake's worker thread. Marshal to your UI thread before touching UI.
+- `LightmapBaker.Warning` is static, so it fires for every baker, on the thread building the scene or on a bake's worker thread. With several bakes running, it can fire on several threads at once.
+
 ## License
 
 MIT. See `LICENSE`.

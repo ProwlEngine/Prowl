@@ -20,7 +20,7 @@ description: How Prowl assets work for scripts. Use when a script references tex
 | --- | --- | --- |
 | Saved as | the GUID | the GUID |
 | Keeps the asset loaded | yes, while the object holding it is reachable | no |
-| Loaded with the scene | yes | no, call `Load()` or `LoadAsync()` |
+| Loaded with the scene | yes | no, call `LoadImmediate()` or `LoadAsync()` |
 | Shipped in builds | yes | yes |
 
 Use a plain field for almost everything. Use `AssetRef<T>` only for things needed maybe later, such as a list of levels or an optional high resolution texture.
@@ -86,8 +86,7 @@ Builds only ship the scenes in the build, everything they reference (plain field
 
 ## Gotchas
 
-- Never use `?.`, `??`, `??=`, `== null`, `!= null`, `is null` or `is not null` on an asset or any `EngineObject`. They are compile errors (PROWLEO001, PROWLEO002, PROWLEO003). Use `x.IsValid()` and `x.IsNotValid()`.
-- A scene field on a component is `AssetRef<SceneAsset>`. A plain `SceneAsset` field loads the scene and everything it uses with the component (warning PROWLSC002).
-- Never block on a task in a script with `.Result`, `.Wait()` or `GetAwaiter().GetResult()` (PROWLTH001). Loads finish on the main thread, so the wait never returns. `await` instead, or call the blocking `Load()`.
+- Use `x.IsValid()` / `x.IsNotValid()` instead of `null` checks on any `EngineObject` (enforced at compile time), and use `AssetRef<SceneAsset>` on components so scenes are not eagerly loaded with the component.
+- Never block on a task in a script with `.Result`, `.Wait()` or `GetAwaiter().GetResult()`: loads finish on the main thread, so blocking deadlocks. `await` instead, or call `LoadImmediate()` / `AssetDatabase.Load<T>()`.
 - Blocking loads hitch the frame. Use the async calls or `LoadGroup` for large content.
 - `Material.LoadDefault(...)` returns a new copy you own. The other built in `LoadDefault` calls return a shared asset.

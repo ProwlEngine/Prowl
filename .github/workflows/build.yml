@@ -20,6 +20,13 @@ jobs:
       - name: Build
         run: dotnet build Prowl.slnx -c Debug
 
+      - name: Test Runtime
+        run: dotnet test --project Prowl.Runtime.Test/Prowl.Runtime.Test.csproj -c Debug --no-build
+
+      # Build category tests target win-x64 by default (no HostTarget()) and NativeAotBuild requires C++ tools.
+      - name: Test Editor
+        run: dotnet test --project Prowl.Editor.Test/Prowl.Editor.Test.csproj -c Debug --no-build --filter-not-trait "Category=Build"
+
   libraries:
     runs-on: ubuntu-latest
     steps:

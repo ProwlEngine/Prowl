@@ -243,7 +243,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(["validate", "pack:from-validate"], order);
@@ -274,7 +274,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.False(laterRan);
@@ -296,7 +296,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.Equal(10, outcome.Issues.Count(i => i.Severity == BuildSeverity.Error));
@@ -328,7 +328,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor(new ExecutionLimits { CpuBound = 4 }).RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor(new ExecutionLimits { CpuBound = 4 }).RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.True(peak > 1, $"expected overlap, peak concurrency was {peak}");
@@ -352,7 +352,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.False(File.Exists(destination));
@@ -377,7 +377,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal("hello", File.ReadAllText(destination));
@@ -475,7 +475,7 @@ public class BuildSystemTests : IDisposable
             [BuildStage.Finalize] = () => lastRan = true,
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(lastRan, "A collected asset error stopped the stages that follow it.");
         Assert.False(outcome.Succeeded);
@@ -550,7 +550,7 @@ public class BuildSystemTests : IDisposable
         try
         {
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await new BuildExecutor().RunAsync(pipeline, context));
+                await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken));
 
             // Everything that started also finished, rather than being abandoned mid-flight.
             Assert.Equal(pipeline.Started, pipeline.Finished);
@@ -583,11 +583,11 @@ public class BuildSystemTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
             cache.WriteAsync(key, new MemoryStream(payload)).AsTask()));
 
-        Assert.True(await cache.ExistsAsync(key));
+        Assert.True(await cache.ExistsAsync(key, TestContext.Current.CancellationToken));
 
-        await using Stream? stored = await cache.OpenAsync(key);
+        await using Stream? stored = await cache.OpenAsync(key, TestContext.Current.CancellationToken);
         using var buffer = new MemoryStream();
-        await stored!.CopyToAsync(buffer);
+        await stored!.CopyToAsync(buffer, TestContext.Current.CancellationToken);
 
         // A shared temporary name would have let one writer truncate what another was serving.
         Assert.Equal(payload.Length, buffer.Length);
@@ -602,7 +602,7 @@ public class BuildSystemTests : IDisposable
         var pipeline = new ScriptedWrites(graph, Path.Combine(_root, "out"), 16);
         var context = new BuildContext(Request());
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(16, Directory.GetFiles(Path.Combine(_root, "out")).Length);
@@ -637,7 +637,7 @@ public class BuildSystemTests : IDisposable
             Interlocked.Decrement(ref running);
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.True(peak > 1, $"independent stages did not overlap, peak was {peak}");
@@ -668,7 +668,7 @@ public class BuildSystemTests : IDisposable
             Interlocked.Decrement(ref running);
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(1, peak);
@@ -1057,11 +1057,11 @@ public class BuildSystemTests : IDisposable
     {
         var cache = new LocalVariantCache(Path.Combine(_root, "cache"), maxBytes: 20);
 
-        await cache.WriteAsync(Key("aaaa"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("bbbb"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("cccc"), Bytes("0123456789"));
+        await cache.WriteAsync(Key("aaaa"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("bbbb"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("cccc"), Bytes("0123456789"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, await cache.PruneAsync());
+        Assert.Equal(1, await cache.PruneAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(_root, "cache"), "*", SearchOption.AllDirectories).Length);
     }
 
@@ -1073,20 +1073,20 @@ public class BuildSystemTests : IDisposable
         string root = Path.Combine(_root, "cache");
         var cache = new LocalVariantCache(root, maxBytes: 10);
 
-        await cache.WriteAsync(Key("keep"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("drop"), Bytes("0123456789"));
+        await cache.WriteAsync(Key("keep"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("drop"), Bytes("0123456789"), TestContext.Current.CancellationToken);
 
         // Both aged deliberately rather than by waiting, so the only thing separating them is the read
         // below and the test does not depend on how coarse the filesystem's timestamps are.
         foreach (string file in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
 
-        Assert.True(await cache.ExistsAsync(Key("keep")));
+        Assert.True(await cache.ExistsAsync(Key("keep"), TestContext.Current.CancellationToken));
 
-        await cache.PruneAsync();
+        await cache.PruneAsync(TestContext.Current.CancellationToken);
 
-        Assert.True(await cache.ExistsAsync(Key("keep")));
-        Assert.False(await cache.ExistsAsync(Key("drop")));
+        Assert.True(await cache.ExistsAsync(Key("keep"), TestContext.Current.CancellationToken));
+        Assert.False(await cache.ExistsAsync(Key("drop"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -1094,22 +1094,22 @@ public class BuildSystemTests : IDisposable
     {
         var cache = new LocalVariantCache(Path.Combine(_root, "cache"), maxAge: TimeSpan.Zero);
 
-        await cache.WriteAsync(Key(), Bytes("payload"));
+        await cache.WriteAsync(Key(), Bytes("payload"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, await cache.PruneAsync());
-        Assert.False(await cache.ExistsAsync(Key()));
+        Assert.Equal(1, await cache.PruneAsync(TestContext.Current.CancellationToken));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Prune_OnAnEmptyCache_DoesNothing()
-        => Assert.Equal(0, await Cache().PruneAsync());
+        => Assert.Equal(0, await Cache().PruneAsync(TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task Miss_ReturnsNull()
     {
         LocalVariantCache cache = Cache();
-        Assert.False(await cache.ExistsAsync(Key()));
-        Assert.Null(await cache.OpenAsync(Key()));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
+        Assert.Null(await cache.OpenAsync(Key(), TestContext.Current.CancellationToken));
     }
 
     // Every part of the key has to actually discriminate, or a stale entry ships.
@@ -1120,9 +1120,9 @@ public class BuildSystemTests : IDisposable
     public async Task ChangingAnyPartOfTheKey_Misses(string hash, string target, int version)
     {
         LocalVariantCache cache = Cache();
-        await cache.WriteAsync(Key(), Bytes("original"));
+        await cache.WriteAsync(Key(), Bytes("original"), TestContext.Current.CancellationToken);
 
-        Assert.False(await cache.ExistsAsync(Key(hash, target, version)));
+        Assert.False(await cache.ExistsAsync(Key(hash, target, version), TestContext.Current.CancellationToken));
     }
 
     // Two targets must not evict each other, so several platforms can be built without a full rebuild.
@@ -1130,11 +1130,11 @@ public class BuildSystemTests : IDisposable
     public async Task TwoTargets_Coexist()
     {
         LocalVariantCache cache = Cache();
-        await cache.WriteAsync(Key(target: "windows-x64"), Bytes("windows"));
-        await cache.WriteAsync(Key(target: "android-arm64"), Bytes("android"));
+        await cache.WriteAsync(Key(target: "windows-x64"), Bytes("windows"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key(target: "android-arm64"), Bytes("android"), TestContext.Current.CancellationToken);
 
-        await using Stream? windows = await cache.OpenAsync(Key(target: "windows-x64"));
-        await using Stream? android = await cache.OpenAsync(Key(target: "android-arm64"));
+        await using Stream? windows = await cache.OpenAsync(Key(target: "windows-x64"), TestContext.Current.CancellationToken);
+        await using Stream? android = await cache.OpenAsync(Key(target: "android-arm64"), TestContext.Current.CancellationToken);
 
         Assert.Equal("windows", new StreamReader(windows!).ReadToEnd());
         Assert.Equal("android", new StreamReader(android!).ReadToEnd());
@@ -1147,9 +1147,9 @@ public class BuildSystemTests : IDisposable
         LocalVariantCache cache = Cache();
 
         await Assert.ThrowsAsync<IOException>(async () =>
-            await cache.WriteAsync(Key(), new ThrowingStream()));
+            await cache.WriteAsync(Key(), new ThrowingStream(), TestContext.Current.CancellationToken));
 
-        Assert.False(await cache.ExistsAsync(Key()));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
         Assert.Empty(Directory.Exists(Path.Combine(_root, "cache"))
             ? Directory.GetFiles(Path.Combine(_root, "cache"), "*.partial", SearchOption.AllDirectories)
             : []);
@@ -1164,8 +1164,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([processor], new LocalVariantCache(Path.Combine(_root, "cache")));
         PlatformTarget target = TargetPreferring("bc7");
 
-        ResolvedVariant first = await resolver.ResolveAsync(Asset("Textures/A.png"), WriteAsset("A.png", "same pixels"), target);
-        ResolvedVariant second = await resolver.ResolveAsync(Asset("Textures/B.png"), WriteAsset("B.png", "same pixels"), target);
+        ResolvedVariant first = await resolver.ResolveAsync(Asset("Textures/A.png"), WriteAsset("A.png", "same pixels"), target, TestContext.Current.CancellationToken);
+        ResolvedVariant second = await resolver.ResolveAsync(Asset("Textures/B.png"), WriteAsset("B.png", "same pixels"), target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, first.Origin);
         Assert.Equal(VariantOrigin.Cached, second.Origin);
@@ -1235,7 +1235,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
         Assert.Null(resolved.Key);
@@ -1250,8 +1250,8 @@ public class BuildSystemTests : IDisposable
         string path = WriteAsset("Grass.png", "pixels");
         PlatformTarget target = TargetPreferring("bc7");
 
-        ResolvedVariant first = await resolver.ResolveAsync(Asset(), path, target);
-        ResolvedVariant second = await resolver.ResolveAsync(Asset(), path, target);
+        ResolvedVariant first = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
+        ResolvedVariant second = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, first.Origin);
         Assert.Equal(VariantOrigin.Cached, second.Origin);
@@ -1266,9 +1266,9 @@ public class BuildSystemTests : IDisposable
         string path = WriteAsset("Grass.png", "pixels");
         PlatformTarget target = TargetPreferring("bc7");
 
-        await resolver.ResolveAsync(Asset(), path, target);
+        await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
         File.WriteAllText(path, "different pixels");
-        ResolvedVariant again = await resolver.ResolveAsync(Asset(), path, target);
+        ResolvedVariant again = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, again.Origin);
         Assert.Equal(2, processor.Calls);
@@ -1283,10 +1283,10 @@ public class BuildSystemTests : IDisposable
         PlatformTarget target = TargetPreferring("bc7");
 
         var v1 = new CountingProcessor("bc7", version: 1);
-        await new AssetVariantResolver([v1], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target);
+        await new AssetVariantResolver([v1], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         var v2 = new CountingProcessor("bc7", version: 2);
-        ResolvedVariant resolved = await new AssetVariantResolver([v2], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target);
+        ResolvedVariant resolved = await new AssetVariantResolver([v2], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, resolved.Origin);
         Assert.Equal(1, v2.Calls);
@@ -1315,7 +1315,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("etc2"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("etc2"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
     }
@@ -1326,7 +1326,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Level.scene", "not a texture");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset("Scenes/Level.scene"), path, TargetPreferring("bc7"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset("Scenes/Level.scene"), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
     }
@@ -1337,8 +1337,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"));
-        await using Stream stream = await resolver.OpenAsync(resolved);
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
+        await using Stream stream = await resolver.OpenAsync(resolved, TestContext.Current.CancellationToken);
 
         Assert.Equal("bc7:pixels", new StreamReader(stream).ReadToEnd());
     }
@@ -1351,8 +1351,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([processor], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "windows-x64" });
-        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "linux-x64" });
+        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "windows-x64" }, TestContext.Current.CancellationToken);
+        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "linux-x64" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, processor.Calls);
     }
@@ -1673,14 +1673,14 @@ public class BuildSystemTests : IDisposable
         var pipeline = new HandheldPipeline(_root);
 
         var context = new BuildContext(Request(Guid.NewGuid()));
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(["validate", "process", "sign"], pipeline.Ran);
 
         // Its own stage ran, its manifest was written, and its project used the plural identifier form.
-        Assert.Equal("cartridge", await File.ReadAllTextAsync(Path.Combine(_root, "cartridge.manifest")));
-        string csproj = await File.ReadAllTextAsync(Path.Combine(_root, "Game.csproj"));
+        Assert.Equal("cartridge", await File.ReadAllTextAsync(Path.Combine(_root, "cartridge.manifest"), TestContext.Current.CancellationToken));
+        string csproj = await File.ReadAllTextAsync(Path.Combine(_root, "Game.csproj"), TestContext.Current.CancellationToken);
         Assert.Contains("<RuntimeIdentifiers>handheld-arm64;handheld-arm</RuntimeIdentifiers>", csproj);
         Assert.Contains("net11.0-handheld", csproj);
 
@@ -1696,7 +1696,7 @@ public class BuildSystemTests : IDisposable
         var pipeline = new HandheldPipeline(_root);
         var context = new BuildContext(RequestWithoutScenes());
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.Contains(outcome.Issues, i => i.Message.Contains("at least one scene"));
@@ -1807,7 +1807,7 @@ public class BuildSystemTests : IDisposable
     [InlineData(PlayerSettingsFiles.Graphics)]
     public void EveryFileThePlayerReads_IsExportedByATypeOfThatName(string expected)
     {
-        EditorRegistries.SettingsEntry entry = Assert.Single(EditorRegistries.SettingsEntries.Where(e => e.Type.Name == expected));
+        EditorRegistries.SettingsEntry entry = Assert.Single(EditorRegistries.SettingsEntries, e => e.Type.Name == expected);
 
         Assert.True(entry.ExportToBuild, $"'{expected}' is read by the player but is not exported to builds.");
     }

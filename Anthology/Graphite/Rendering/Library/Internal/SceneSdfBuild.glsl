@@ -12,7 +12,7 @@ Compute
     layout(local_size_x = 64) in;
     #include "Graphite/SceneSdfInstance.glsl"
 
-    layout(set = 0, binding = 2) uniform texture3D Graphite_Textures3D[2048];
+    layout(set = 0, binding = 2) uniform texture3D Graphite_Textures3D[16384];
 
     struct SceneSdf_Work { ivec4 cascadeBrick; vec4 origin; uvec4 range; };
     layout(std430) readonly buffer SceneSdf_Works { SceneSdf_Work works[]; };

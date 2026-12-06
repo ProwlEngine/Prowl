@@ -73,8 +73,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
-            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
+            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
             Assert.True(first.Success, first.Errors);
             Assert.True(second.Success, second.Errors);
@@ -457,7 +457,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         {
             // 7. Build.
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string exe = pipeline.GetExecutablePath(result.OutputPath, build);
@@ -595,7 +595,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 60);
@@ -638,7 +638,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         try
         {
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             // The framework is what a self contained publish put in the root, so if any of it is here
@@ -722,7 +722,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
             Assert.False(File.Exists(Path.Combine(result.OutputPath, "Prowl.Runtime.dll")), "A NativeAOT build shipped managed assemblies.");
 
@@ -906,7 +906,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         BuildSettings build = SettingsFor(BuiltInTargets.MacOSUniversal);
 
         BuildResult result = new DesktopBuildPipeline()
-            .BuildAsync(Project.RootPath, build, build.OutputDirectory).GetAwaiter().GetResult();
+            .BuildAsync(Project.RootPath, build, build.OutputDirectory, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
         Assert.False(result.Success);
         Assert.Contains("osx-x64", result.Errors);
@@ -932,8 +932,9 @@ public class BuildSystemProjectTests : EditorTestHarness
     }
 
     [Fact]
-    public void WindowsPlayerProject_SetsTheExeIconAndEmbedsTheWindowIcon()
+    public void WindowsPlayerProject_SetsTheExeIconButNoWindowIcon()
     {
+        // The window takes the exe's icon on Windows, so there is no window icon to embed.
         string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
 
         // The project's own Directory.Build.props is imported first, and an icon or resource file it sets wins.
@@ -941,11 +942,20 @@ public class BuildSystemProjectTests : EditorTestHarness
             "<ApplicationIcon Condition=\"&apos;$(ApplicationIcon)&apos; == &apos;&apos; and &apos;$(Win32Resource)&apos; == &apos;&apos;\">" +
             "icon.ico</ApplicationIcon>",
             csproj);
+        Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void LinuxPlayerProject_EmbedsTheWindowIconButNoExeIcon()
+    {
+        string csproj = PlayerCsprojFor(BuiltInTargets.LinuxX64);
+
+        Assert.DoesNotContain("ApplicationIcon", csproj);
         Assert.Contains("<EmbeddedResource Include=\"prowl-icon.rgba\">", csproj);
         Assert.Contains("<LogicalName>Game.prowl-icon.rgba</LogicalName>", csproj);
     }
 
-    // A Mac app takes its icon from the bundle, and GLFW ignores a window icon there.
+    // A Mac app takes its icon from the bundle; a window icon would replace it in the Dock.
     [Fact]
     public void MacPlayerProject_HasNeitherAnExeIconNorAWindowIcon()
     {
@@ -980,7 +990,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     }
 
     [Theory]
-    [InlineData(BuildPlatforms.Windows, new[] { "icon.ico", "prowl-icon.rgba" }, new[] { "icon.icns" })]
+    [InlineData(BuildPlatforms.Windows, new[] { "icon.ico" }, new[] { "icon.icns", "prowl-icon.rgba" })]
     [InlineData(BuildPlatforms.Linux, new[] { "prowl-icon.rgba" }, new[] { "icon.ico", "icon.icns" })]
     [InlineData(BuildPlatforms.MacOS, new[] { "icon.icns" }, new[] { "icon.ico", "prowl-icon.rgba" })]
     public void GenerateIconFiles_WritesOnlyTheFilesThePlatformReads(string platform, string[] written, string[] absent)
