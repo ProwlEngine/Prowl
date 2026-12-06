@@ -85,7 +85,7 @@ internal static class PackageDialogs
     /// </summary>
     public static void Unlock(PackageManager manager, InstalledPackage package, Action unlock)
     {
-        if (package.Source != PackageSource.GitHub)
+        if (package.Source != PackageSource.Remote)
         {
             unlock();
             return;
@@ -177,11 +177,26 @@ internal sealed class DialogEnter
     }
 }
 
-/// <summary>Add a package from a git repository (GitHub or any other): a URL in, a preview of exactly what will be installed out.</summary>
+/// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
 internal static class AddFromGitHubDialog
 {
+    private static readonly string[] s_explicit = ["nuget", "folder", "zip", "git", "github"];
+
+    /// <summary>
+    /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
+    /// <c>github:</c> while that source is on, and any other repository address gets <c>git:</c>.
+    /// </summary>
+    internal static string ToSpec(string text)
+    {
+        string trimmed = text.Trim();
+        if (trimmed.Length == 0) return trimmed;
+        if (PackageSources.SchemeOf(trimmed) is { } scheme && s_explicit.Contains(scheme, StringComparer.OrdinalIgnoreCase)) return trimmed;
+        bool github = PackageSources.IsEnabled("github") && GitHubLocator.TryParse(trimmed, out GitHubLocator locator) && locator.IsGitHub;
+        return (github ? "github:" : "git:") + trimmed;
+    }
+
     /// <param name="switchTo">
-    /// Moves a package the project already has from that repository to the ref typed, through the same checks as the
+    /// Moves a package the project already has from that source to the version typed, through the same checks as the
     /// version picker, so edits in it are asked about rather than refused after the download.
     /// </param>
     public static void Open(PackageManager manager, Action<PackageOperation> started, Action<InstalledPackage, string?> switchTo)
@@ -191,44 +206,58 @@ internal static class AddFromGitHubDialog
         DialogModal? dialog = null;
         DialogEnter enter = new();
 
-        // What the project already has of that repository: installed, copied into the project, or left on this
-        // computer after the manifest dropped it. Each has its own next step, rather than a download that then fails.
-        (InstalledPackage? Installed, InstalledPackage? Copy, InstalledPackage? Orphan) Existing(GitHubLocator locator)
+        // What the pasted address means, or why it does not: a source that is off or an address it can't read says so.
+        static (string Spec, string Normalized, string? Version, string? Identity, string? Error) Read(string text)
         {
-            InstalledPackage? installed = null, copy = null, orphan = null;
-            foreach (InstalledPackage p in manager.Packages)
+            string spec = ToSpec(text);
+            if (spec.Length == 0) return (spec, "", null, null, null);
+            try
             {
-                if (p.Source == PackageSource.GitHub && p.GitHub is { } g && g.SamePackageAs(locator)) installed ??= p;
-                else if (p.IsLocalCopy && GitHubLocator.TryParse(p.Origin, out GitHubLocator from) && from.SamePackageAs(locator)) copy ??= p;
-                else if (p.Orphaned && GitHubLocator.TryParse(p.Spec, out GitHubLocator was) && was.SamePackageAs(locator)) orphan ??= p;
+                IPackageSource source = PackageSources.For(spec);
+                return (spec, source.Normalize(spec), source.VersionIn(spec), source.Identity(spec), null);
             }
-            return (installed, copy, orphan);
+            catch (Exception ex) when (ex is PackageException or ArgumentException)
+            {
+                return (spec, "", null, null, ex.Message);
+            }
         }
 
-        // For a package already there, what the ref typed does: nothing at the tag or commit it is on, an update on the
-        // branch it follows, a switch to anything else.
-        static bool Pinned(string? reference) => reference != null && (GitHubLocator.IsCommitHash(reference) || PackageVersion.TryParse(reference, out _));
-        static bool SameRef(InstalledPackage installed, GitHubLocator locator) => string.Equals(locator.Ref, installed.GitHub!.Value.Ref, StringComparison.Ordinal);
-        static string RefLabel(string? reference) => reference == null ? Loc.Get("pkg.default_branch_plain")
-            : GitHubLocator.IsCommitHash(reference) && reference.Length > 7 ? reference[..7] : reference;
+        // What the project already has of that package: installed, copied into the project, or left on this computer
+        // after the manifest dropped it. Each has its own next step, rather than a download that then fails.
+        (InstalledPackage? Installed, InstalledPackage? Copy, InstalledPackage? Unlisted) Existing(string identity)
+        {
+            InstalledPackage? installed = null, copy = null, unlisted = null;
+            foreach (InstalledPackage p in manager.Packages)
+            {
+                if (p.Spec.Length > 0 && PackageManagerPanel.IdentityOf(p.Spec) == identity)
+                {
+                    if (p.State == FolderState.Unlisted) unlisted ??= p;
+                    else installed ??= p;
+                }
+                else if (p.IsLocalCopy && p.Origin != null && PackageManagerPanel.IdentityOf(p.Origin) == identity) copy ??= p;
+            }
+            return (installed, copy, unlisted);
+        }
 
-        // Already there at the tag or commit typed: the main button shows it, rather than standing disabled.
-        static bool AlreadyAt(InstalledPackage installed, GitHubLocator locator) => SameRef(installed, locator) && Pinned(locator.Ref);
+        // For a package already there, what the version typed does: nothing at the tag or commit it is on, an update on
+        // the branch it follows, a switch to anything else.
+        static bool Pinned(string? version) => version != null && (GitHubLocator.IsCommitHash(version) || PackageVersion.TryParse(version, out _));
+        static string VersionLabel(string? version) => version == null ? Loc.Get("pkg.default_branch_plain")
+            : GitHubLocator.IsCommitHash(version) && version.Length > 7 ? version[..7] : version;
 
-        bool Valid() => GitHubLocator.TryParse(text, out _, out _);
+        bool Valid() => Read(text) is { Identity: not null };
 
         void Submit()
         {
             attempted = true;
-            if (!Valid()) return;
-            GitHubLocator.TryParse(text, out GitHubLocator locator, out _);
-            (InstalledPackage? installed, InstalledPackage? copy, InstalledPackage? orphan) = Existing(locator);
+            (string spec, _, string? version, string? identity, _) = Read(text);
+            if (identity == null) return;
+            (InstalledPackage? installed, InstalledPackage? copy, _) = Existing(identity);
             Modal.Remove(dialog!);
-            if (installed != null && AlreadyAt(installed, locator)) PackageManagerPanel.Reveal(installed.Name);
-            else if (installed != null) switchTo(installed, locator.Ref);
+            if (installed != null && string.Equals(version, installed.Pin, StringComparison.Ordinal) && Pinned(version)) PackageManagerPanel.Reveal(installed.Name);
+            else if (installed != null) switchTo(installed, version);
             else if (copy != null) PackageManagerPanel.Reveal(copy.Name);
-            else if (orphan != null) started(manager.AddBack(orphan.Name));
-            else started(manager.AddFromGitHub(text.Trim()));
+            else started(manager.Add(spec));
         }
 
         // The footer's main button says what it will do.
@@ -239,7 +268,8 @@ internal static class AddFromGitHubDialog
 
         dialog = Origami.Dialog(Loc.Get("pkg.add_github_title"), paper =>
         {
-            bool valid = GitHubLocator.TryParse(text, out GitHubLocator locator, out string error);
+            (string spec, string normalized, string? version, string? identity, string? error) = Read(text);
+            bool valid = identity != null;
             string trimmed = text.Trim();
             bool clickOnly = false;
             // Calling "acm" a broken address helps nobody: the error waits until the text looks like one, or Add is pressed.
@@ -255,32 +285,31 @@ internal static class AddFromGitHubDialog
 
             if (valid)
             {
+                string scheme = PackageSources.SchemeOf(spec) ?? "";
+                (InstalledPackage? installed, InstalledPackage? copy, InstalledPackage? unlisted) = Existing(identity!);
                 using (PackageDialogs.PreviewCard(paper, "pkd_gh_prev"))
                 {
-                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_repo", Loc.Get("pkg.preview_repository"), locator.Slug, mono: true);
+                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.preview_source"), SchemeText(scheme));
+                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_repo", Loc.Get("pkg.preview_repository"), PackageSources.AddressOf(normalized), mono: true);
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_ref", Loc.Get("pkg.preview_version"),
-                        locator.Ref ?? Loc.Get("pkg.preview_default_branch"), mono: locator.Ref != null);
-                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_path", Loc.Get("pkg.preview_folder"),
-                        locator.SubPath ?? Loc.Get("pkg.preview_repo_root"), mono: locator.SubPath != null);
-                    if (Existing(locator) is (null, null, null))
-                        PackageDialogs.PreviewLine(paper, "pkd_gh_p_into", Loc.Get("pkg.preview_into"), $"{PackageManager.InstallFolderName}/…", mono: true);
+                        version ?? Loc.Get("pkg.preview_default_branch"), mono: version != null);
+                    if (installed == null && copy == null && unlisted == null)
+                        PackageDialogs.PreviewLine(paper, "pkd_gh_p_into", Loc.Get("pkg.preview_into"), "Packages/...", mono: true);
                 }
 
-                (InstalledPackage? installed, InstalledPackage? copy, InstalledPackage? orphan) = Existing(locator);
                 if (installed != null)
                 {
-                    // Says from where to where, so a pasted address without a ref is seen to move a pinned package.
-                    string? current = installed.GitHub!.Value.Ref;
-                    var names = new { name = installed.Title, current = RefLabel(current), target = RefLabel(locator.Ref) };
+                    // Says from where to where, so a pasted address without a version is seen to move a pinned package.
+                    var names = new { name = installed.Title, current = VersionLabel(installed.Pin), target = VersionLabel(version) };
                     string note;
-                    if (!SameRef(installed, locator))
+                    if (!string.Equals(version, installed.Pin, StringComparison.Ordinal))
                     {
                         note = Loc.Get("pkg.github_switch_note", names);
                         Action(Loc.Get("pkg.install_version"));
                         // Off a pinned version onto a moving branch takes a click, not a paste and Enter.
-                        clickOnly = locator.Ref == null && Pinned(current);
+                        clickOnly = version == null && Pinned(installed.Pin);
                     }
-                    else if (Pinned(current))
+                    else if (Pinned(installed.Pin))
                     {
                         note = Loc.Get("pkg.github_already_at", names);
                         Action(Loc.Get("pkg.show_package"));
@@ -299,28 +328,25 @@ internal static class AddFromGitHubDialog
                         Loc.Get("pkg.github_has_copy", new { name = copy.Title }));
                     Action(Loc.Get("pkg.show_copy"));
                 }
-                else if (orphan != null)
+                else
                 {
-                    PackageDialogs.Note(paper, "pkd_gh_orphan", EditorIcons.CircleInfo, EditorTheme.AccentText,
-                        Loc.Get("pkg.github_orphan", new { name = orphan.Title }));
-                    Action(Loc.Get("pkg.add_back"));
+                    if (unlisted != null)
+                        PackageDialogs.Note(paper, "pkd_gh_orphan", EditorIcons.CircleInfo, EditorTheme.AccentText,
+                            Loc.Get("pkg.github_orphan", new { name = unlisted.Title }));
+                    Action(Loc.Get("pkg.add"));
                 }
-                else Action(Loc.Get("pkg.add"));
+
+                // How signing in works depends on what fetches it: git signs in as it does for itself, GitHub's API takes a token.
+                if (scheme.Equals("git", StringComparison.OrdinalIgnoreCase))
+                    PackageDialogs.Hint(paper, "pkd_gh_git", Loc.Get("pkg.git_hint"));
+                else if (scheme.Equals("github", StringComparison.OrdinalIgnoreCase) && GitHubClient.TokenFromEnvironment() == null)
+                    PackageDialogs.Hint(paper, "pkd_gh_tok", Loc.Get("pkg.github_token_hint"));
             }
             else
             {
                 Action(Loc.Get("pkg.add"));
                 if (trimmed.Length == 0) PackageDialogs.Hint(paper, "pkd_gh_ex", Loc.Get("pkg.github_examples"));
             }
-
-            // How signing in works depends on what fetches it: git signs in as it does for itself (github.com's too, once
-            // git is installed), GitHub's API takes a token.
-            if (valid && !locator.IsGitHub)
-                PackageDialogs.Hint(paper, "pkd_gh_git", Loc.Get("pkg.git_hint"));
-            else if (manager.GitHubThroughGit)
-                PackageDialogs.Hint(paper, "pkd_gh_git", Loc.Get("pkg.github_git_hint"));
-            else if (GitHubClient.TokenFromEnvironment() == null)
-                PackageDialogs.Hint(paper, "pkd_gh_tok", Loc.Get("pkg.github_token_hint"));
 
             if (enter.Pressed(paper, dialog) && !clickOnly) Submit();
         }, 500);
@@ -330,6 +356,16 @@ internal static class AddFromGitHubDialog
         dialog.CloseOnEscape = true;
         dialog.Icon = EditorIcons.CodeBranch_I;
     }
+
+    private static string SchemeText(string scheme) => scheme.ToLowerInvariant() switch
+    {
+        "git" => Loc.Get("pkg.source_git"),
+        "github" => Loc.Get("pkg.source_github"),
+        "nuget" => Loc.Get("pkg.source_nuget"),
+        "folder" => Loc.Get("pkg.source_folder"),
+        "zip" => Loc.Get("pkg.source_zip"),
+        _ => scheme,
+    };
 }
 
 /// <summary>Start a new package in the project, with the files a package needs and, if wanted, its own assemblies.</summary>
@@ -353,7 +389,7 @@ internal static class CreatePackageDialog
         {
             if (name.Length == 0) return null;
             if (!PackageDescriptor.IsValidName(name, out string error)) return error;
-            if (manager.Find(name) is { IsSourcePackage: true } || Directory.Exists(Path.Combine(manager.InstallRoot, name)))
+            if (manager.Find(name) != null || Directory.Exists(Path.Combine(manager.Project!.PackagesPath, name)))
                 return Loc.Get("pkg.name_taken", new { name });
             return null;
         }
@@ -365,7 +401,7 @@ internal static class CreatePackageDialog
             if (!Valid()) return;
             Modal.Remove(dialog!);
             string title = display.Trim().Length > 0 ? display.Trim() : name;
-            started(manager.CreateLocal(new PackageManager.NewPackageOptions(name, title, description.Trim(), author.Trim(), assemblies)));
+            started(manager.CreateLocal(new NewPackageOptions(name, title, description.Trim(), author.Trim(), assemblies)));
         }
 
         dialog = Origami.Dialog(Loc.Get("pkg.create_title"), paper =>
@@ -390,18 +426,17 @@ internal static class CreatePackageDialog
             Origami.TextField(paper, "pkd_np_desc", description, v => description = v)
                 .Placeholder(Loc.Get("pkg.description_placeholder")).Width(UnitValue.Stretch()).Show();
 
-            string assembly = name.Length > 0 && problem == null ? PackageManager.AssemblyNameFor(name) : "My.Tool";
             Origami.Checkbox(paper, "pkd_np_asm", assemblies, v => assemblies = v)
                 .LabelRight(Loc.Get("pkg.with_assemblies"))
-                .Description(Loc.Get("pkg.with_assemblies_body", new { runtime = assembly, editor = assembly + ".Editor" }))
+                .Description(Loc.Get("pkg.with_assemblies_body"))
                 .Show();
 
             if (name.Length > 0 && problem == null)
                 using (PackageDialogs.PreviewCard(paper, "pkd_np_prev"))
                 {
-                    PackageDialogs.PreviewLine(paper, "pkd_np_p_folder", Loc.Get("pkg.preview_into"), $"{PackageManager.InstallFolderName}/{name}/", mono: true);
+                    PackageDialogs.PreviewLine(paper, "pkd_np_p_folder", Loc.Get("pkg.preview_into"), $"Packages/{name}/", mono: true);
                     PackageDialogs.PreviewLine(paper, "pkd_np_p_files", Loc.Get("pkg.preview_files"),
-                        assemblies ? $"package.json, README.md, Runtime/{assembly}.asmdef, Editor/{assembly}.Editor.asmdef" : "package.json, README.md", mono: true);
+                        assemblies ? "package.json, README.md, Runtime/, Editor/" : "package.json, README.md", mono: true);
                 }
 
             if (enter.Pressed(paper, dialog)) Submit();

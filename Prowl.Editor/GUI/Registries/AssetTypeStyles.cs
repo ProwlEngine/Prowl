@@ -36,6 +36,8 @@ public static class AssetTypeStyles
     public static AssetTypeStyle Folder => new() { Icon = EditorIcons.Folder_I, Color = Amber, Bare = true };
     /// <summary> Style for an empty folder in the asset browser. </summary>
     public static AssetTypeStyle EmptyFolder => new() { Icon = EditorIcons.FolderOpen_I, Color = Amber, Bare = true };
+    /// <summary> Style for the folder of an unlocked package from a source, whose edits stay on this computer. </summary>
+    public static AssetTypeStyle UnlockedGitHubPackage => new() { Icon = EditorIcons.BoxOpen_I, Color = Orange, Bare = true };
     /// <summary> Style for a sub-asset (a child of a main asset file). </summary>
     public static AssetTypeStyle SubAsset => new() { Icon = EditorIcons.Cube_I, Color = Purple };
 

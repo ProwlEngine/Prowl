@@ -33,13 +33,13 @@ public sealed partial class PackageManagerPanel
     // A switch the user just flipped shows its new state while the change runs, rather than snapping back until it lands.
     private readonly Dictionary<string, (bool Value, PackageOperation Operation)> _pendingSwitch = new(StringComparer.OrdinalIgnoreCase);
 
-    // NuGet versions fetched for the picker when the update check has not brought them yet.
-    private readonly Dictionary<string, Task<IReadOnlyList<string>>> _nugetVersions = new(StringComparer.OrdinalIgnoreCase);
+    // Versions fetched for the picker when the update check has not brought them yet.
+    private readonly Dictionary<string, Task<IReadOnlyList<string>>> _versionFetches = new(StringComparer.OrdinalIgnoreCase);
 
-    // Stands for "follow the default branch" in a GitHub package's version list.
+    // Stands for "follow the default branch" in a repository package's version list.
     private const string DefaultBranchChoice = "\u0000default";
     private const string OtherRefChoice = "\u0000other";
-    // The picker's only item while a NuGet package with no version has none to offer (loading, or the fetch failed).
+    // The picker's only item while a package has no versions to offer (loading, or the fetch failed).
     private const string NoChoice = "\u0000none";
 
     private void DrawInstalledDetail(Paper paper, FontFile font, PackageManager manager, float width, float height)
@@ -66,15 +66,15 @@ public sealed partial class PackageManagerPanel
                 DrawHeader(paper, font, manager, package, status, busy, narrow || !HeaderFits(paper, font, package, status, width));
 
                 if (op != null) DrawOperationCard(paper, font, op);
-                if (package.IsMissing) DrawMissingCard(paper, manager, package, busy);
-                else if (package.OutOfSync || package.Orphaned) DrawOutOfLineCard(paper, manager, package, busy);
-                // A missing version is said where it matters, in the Version section, with the file and the picker.
-                else if (package.Problem != null && !HasNoVersion(package))
+                if (package.State == FolderState.Missing) DrawMissingCard(paper, manager, package, busy);
+                else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted) DrawOutOfLineCard(paper, manager, package, busy);
+                else if (package.State == FolderState.Modified) DrawChangedCard(paper, manager, package, busy);
+                else if (package.Problem != null)
                 {
                     (string glyph, Color tint) = ProblemGlyph(package);
                     // A broken entry is fixed in its file, so the file is a click away: the manifest, or the package's own package.json.
                     string? descriptor = package is { Source: PackageSource.Local, Folder: { } folder } ? Path.Combine(folder, PackageDescriptor.FileName) : null;
-                    string? file = package.Unusable && package.Source == PackageSource.GitHub ? manager.ManifestPath
+                    string? file = package.State == FolderState.Invalid && package.Source == PackageSource.Remote ? manager.ManifestPath
                         : descriptor != null && File.Exists(descriptor) ? descriptor : null;
                     Callout(paper, "pm_d_problem", glyph, tint, package.Problem, file != null
                         ? () => Origami.Button(paper, "pm_d_problem_open", Loc.Get("pkg.open_file", new { file = Path.GetFileName(file) }), () => EditorUtils.OpenFileSystemPath(file))
@@ -102,20 +102,14 @@ public sealed partial class PackageManagerPanel
                 DrawLinks(paper, font, package);
 
                 // The version first, as it is what is looked for most; owning a copy, the rare change, after editing.
-                if (package.Source != PackageSource.Local && !package.Unusable) DrawVersionSection(paper, font, manager, package, status, busy);
+                if (package.Source != PackageSource.Local && package.State is not (FolderState.Invalid or FolderState.Unlisted)) DrawVersionSection(paper, font, manager, package, status, busy);
 
-                // An orphan is neither the project's own nor managed, and an unusable entry can only be removed or fixed
-                // in its file: their cards say what to do, and nothing else applies.
-                if (!package.IsMissing && !package.Orphaned && !package.Unusable)
+                // An unlisted package is neither the project's own nor managed, and an unusable entry can only be removed
+                // or fixed in its file: their cards say what to do, and nothing else applies.
+                if (package.State is not (FolderState.Missing or FolderState.Unlisted or FolderState.Invalid))
                 {
-                    // A NuGet package is referenced, never copied: its DLLs alone would lose its analyzers, native
-                    // libraries and build files. A local feed keeps one in the project whole.
-                    if (package.IsSourcePackage)
-                    {
-                        DrawEditingSection(paper, font, manager, package, status, busy);
-                        DrawLocalCopySection(paper, font, manager, package, busy);
-                    }
-                    else DrawNuGetScopeSection(paper, manager, package, busy);
+                    DrawEditingSection(paper, font, manager, package, status, busy);
+                    DrawLocalCopySection(paper, font, manager, package, busy);
                 }
 
                 DrawInfoSection(paper, font, manager, package);
@@ -211,19 +205,19 @@ public sealed partial class PackageManagerPanel
             .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
     }
 
-    // A GitHub package following a branch updates to the branch's newest commit, not to the newest tag.
+    // A package following a branch updates to the branch's newest commit, not to the newest tag.
     private static string UpdateTarget(InstalledPackage package, PackageStatus status)
         => FollowsBranch(package) ? Loc.Get("pkg.latest_commit") : status.LatestVersion ?? "";
 
+    // Whether the package comes from a repository (git or GitHub), where a pin is a tag, a branch or a commit.
+    private static bool IsRepository(InstalledPackage package) => package is { Source: PackageSource.Remote, SourceScheme: "git" or "github" };
+
     private static bool FollowsBranch(InstalledPackage package)
-        => package is { Source: PackageSource.GitHub, GitHub: { } locator } && (locator.Ref == null || !PackageVersion.TryParse(locator.Ref, out _));
+        => IsRepository(package) && (package.Pin == null || !PackageVersion.TryParse(package.Pin, out _));
 
-    // A NuGet package whose version can't be changed here: central package management sets it above the project. One
-    // with no version anywhere the project owns gets one from the picker.
-    private static bool IsCentrallyVersioned(InstalledPackage package) => package is { Source: PackageSource.NuGet, VersionSetAbove: true };
-
-    // A NuGet package with no version the Package Manager can see, so nothing exact to copy or keep.
-    private static bool HasNoVersion(InstalledPackage package) => package is { Source: PackageSource.NuGet, Version.Length: 0 };
+    // The repository's address, read from the spec; null for a source that is not a repository.
+    private static GitHubLocator? RepositoryOf(InstalledPackage package)
+        => IsRepository(package) && GitHubLocator.TryParse(PackageSources.AddressOf(package.Spec), out GitHubLocator locator) ? locator : null;
 
     private void OpenPackageMenu(Paper paper, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
@@ -232,42 +226,36 @@ public sealed partial class PackageManagerPanel
             // An unusable entry has nothing to copy or export, and one that moved on elsewhere has no install to go back to.
             // A disabled item says why on hover, as a disabled button does.
             string busyTip = BusyTooltip(manager, package, busy);
-            string missingTip = package.IsMissing ? Loc.Get("pkg.not_installed") : "";
-            if (package.Source == PackageSource.GitHub && !package.Unusable)
-                menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), () => ConfirmGitHubLocalCopy(manager, package),
-                    enabled: !busy && !package.IsMissing, icon: EditorIcons.CodeFork,
-                    tooltip: busy ? busyTip : package.IsMissing ? missingTip : "");
-            if (package.Source == PackageSource.GitHub && !package.Unusable && !package.OutOfSync)
-                menu.Item(Loc.Get("pkg.discard_changes_ellipsis"), () => ConfirmDiscard(manager, package), enabled: !busy && status.Modified == true, icon: EditorIcons.RotateLeft,
-                    tooltip: busy ? busyTip : status.Modified switch { true => "", false => Loc.Get("pkg.no_changes_to_discard"), null => UnknownChanges(manager, package).Text });
+            string missingTip = package.State == FolderState.Missing ? Loc.Get("pkg.not_installed") : "";
+            if (package.Source == PackageSource.Remote && package.State is not (FolderState.Invalid or FolderState.Unlisted))
+                menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), () => ConfirmLocalCopy(manager, package),
+                    enabled: !busy && package.State != FolderState.Missing, icon: EditorIcons.CodeFork,
+                    tooltip: busy ? busyTip : package.State == FolderState.Missing ? missingTip : "");
+            if (package.State == FolderState.Modified)
+                menu.Item(Loc.Get("pkg.review_changes_ellipsis"), () => manager.ReviewChanges(package.Name), enabled: !busy, icon: EditorIcons.PenToSquare, tooltip: busyTip);
             if (PackageManager.CanRevert(package))
                 menu.Item(Loc.Get("pkg.revert_to_origin_ellipsis"), () => ConfirmRevert(manager, package), enabled: !busy, icon: EditorIcons.RotateLeft, tooltip: busyTip);
-            if (package.IsSourcePackage && !package.Unusable)
-                menu.Item(Loc.Get("pkg.export_copy"), () => ExportCopy(manager, package), enabled: !busy && !package.IsMissing, icon: EditorIcons.FileExport,
+            if (package.State != FolderState.Invalid)
+                menu.Item(Loc.Get("pkg.export_copy"), () => ExportCopy(manager, package), enabled: !busy && package.State != FolderState.Missing, icon: EditorIcons.FileExport,
                     tooltip: busy ? busyTip : missingTip);
-            if (package.IsSourcePackage && !package.Unusable)
-                menu.Item(Loc.Get(package.InAssets ? "pkg.move_out_of_assets" : "pkg.move_into_assets"), () => MovePackage(package),
-                    enabled: !busy && !package.IsMissing,
-                    icon: package.InAssets ? EditorIcons.ArrowRightFromBracket : EditorIcons.ArrowRightToBracket,
-                    tooltip: busy ? busyTip : package.IsMissing ? missingTip : Loc.Get(package.InAssets ? "pkg.move_out_of_assets_tooltip" : "pkg.move_into_assets_tooltip"));
 
             menu.Separator();
             if (package.AssetFolder != null)
-                menu.Item(Loc.Get("pkg.reveal_in_project"), () => RevealInProject(package), enabled: !package.IsMissing, icon: EditorIcons.FolderOpen, tooltip: missingTip);
+                menu.Item(Loc.Get("pkg.reveal_in_project"), () => RevealInProject(package), enabled: package.State != FolderState.Missing, icon: EditorIcons.FolderOpen, tooltip: missingTip);
             if (package.Folder != null)
             {
                 bool there = Directory.Exists(package.Folder);
                 menu.Item(Loc.Get("pkg.show_in_explorer"), () => EditorUtils.OpenFileSystemPath(package.Folder), enabled: there, icon: EditorIcons.FolderTree,
                     tooltip: there ? "" : Loc.Get("pkg.not_installed"));
             }
-            if (package.IsSourcePackage)
+            if (package.State != FolderState.Invalid)
             {
                 bool backups = Directory.Exists(manager.BackupRoot);
                 menu.Item(Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), enabled: backups, icon: EditorIcons.BoxArchive,
                     tooltip: backups ? "" : Loc.Get("pkg.no_backups_yet"));
             }
             menu.Item(Loc.Get("pkg.copy_name"), () => CopyToClipboard(paper, package.Name), icon: EditorIcons.Copy);
-            if (package.Source == PackageSource.GitHub && package.Spec.Length > 0)
+            if (package.Source == PackageSource.Remote && package.Spec.Length > 0)
                 menu.Item(Loc.Get("pkg.copy_spec"), () => CopyToClipboard(paper, package.Spec), icon: EditorIcons.Link);
 
             if (package.Source == PackageSource.Local && !package.IsLocalCopy)
@@ -313,29 +301,38 @@ public sealed partial class PackageManagerPanel
     private static string BusyTooltip(PackageManager manager, InstalledPackage package, bool busy)
         => !busy ? "" : manager.OperationFor(package.Name) != null ? Loc.Get("pkg.busy_op") : BlockedShort(manager);
 
-    // Only a GitHub package can be missing: a local one is its folder.
+    // Only a package from a source can be missing: a local one is its folder.
     private static void DrawMissingCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
-        // Nothing on disk, so nothing to lose: restoring just this package needs no asking.
+        // Nothing on disk, so nothing to lose: restoring just this package needs no asking. After a failed try it says Retry.
         => Callout(paper, "pm_d_missing", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.missing_body"),
-            () => Origami.Button(paper, "pm_d_restore", Loc.Get("pkg.restore"), () => manager.RestoreMissing(package.Name))
+            () => Origami.Button(paper, "pm_d_restore", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => Restore(manager, package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
+
+    // Restores the packages that need it (just one, when named). Nothing is asked: a package with edits of its own is asked about by the restore itself.
+    private static void Restore(PackageManager manager, string? only) => manager.RestoreMissing(only);
+
+    // Its files were changed on this computer: Review asks whether to keep the changes, discard them or make a local copy.
+    private static void DrawChangedCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
+        => Callout(paper, "pm_d_changed", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.changed_card_body"),
+            () => Origami.Button(paper, "pm_d_review", Loc.Get("pkg.review_changes"), () => manager.ReviewChanges(package.Name))
+                .Primary().Small().LeadingIcon(EditorIcons.PenToSquare).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
     // The project's files and this computer's disagree, as after a pull: one step puts them back in line.
     private static void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
     {
-        if (package.OutOfSync)
-            Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, package.Problem ?? "",
-                () => Origami.Button(paper, "pm_d_sync_b", Loc.Get("pkg.restore"), () => ConfirmRestore(manager, [package], package.Name))
+        if (package.State == FolderState.NeedsRestore)
+            Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package),
+                () => Origami.Button(paper, "pm_d_sync_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => Restore(manager, package.Name))
                     .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
         else
-            Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, package.Problem ?? "", () =>
+            Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package), () =>
             {
                 using (paper.Column("pm_d_orphan_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
                 {
                     // Most often a teammate removed it on purpose, so neither way is pushed.
-                    Origami.Button(paper, "pm_d_orphan_add", Loc.Get("pkg.add_back"), () => manager.AddBack(package.Name))
-                        .Outline().Small().LeadingIcon(EditorIcons.Plus).Disabled(busy)
-                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.add_back_tooltip")).Show();
+                    Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
+                        .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
+                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
                     Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => ConfirmRemove(manager, package))
                         .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
                 }
@@ -365,13 +362,13 @@ public sealed partial class PackageManagerPanel
     {
         var links = new List<(string Id, string Icon, string Label, Action Click)>();
         // A repository reached over SSH or on disk has no page to open.
-        if (package.GitHub is { WebUrl: { } page } locator)
+        if (RepositoryOf(package) is { WebUrl: { } page } locator)
             links.Add(("gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get(locator.IsGitHub ? "pkg.view_on_github" : "pkg.open_repository"), () => EditorUtils.OpenUrl(page)));
-        if (package.Source == PackageSource.NuGet)
+        if (package.Source == PackageSource.Remote && package.SourceScheme == "nuget")
             links.Add(("ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"), () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(package.Name, package.Version))));
         if (IsWebUrl(package.DocumentationUrl))
             links.Add(("doc", EditorIcons.Book, Loc.Get("pkg.documentation"), () => EditorUtils.OpenUrl(package.DocumentationUrl)));
-        if (package.AssetFolder != null && !package.IsMissing)
+        if (package.AssetFolder != null && package.State != FolderState.Missing)
             links.Add(("rev", EditorIcons.FolderOpen, Loc.Get("pkg.reveal_in_project"), () => RevealInProject(package)));
         if (links.Count == 0) return;
 
@@ -402,19 +399,19 @@ public sealed partial class PackageManagerPanel
             bool editable = SwitchValue(package.Name, package.Editable);
             string body = (editable, package.Source) switch
             {
-                (true, PackageSource.GitHub) => Loc.Get("pkg.editable_body_github"),
+                (true, PackageSource.Remote) => Loc.Get("pkg.editable_body_github"),
                 (true, _) => Loc.Get("pkg.editable_body"),
-                (false, PackageSource.GitHub) => Loc.Get("pkg.locked_body"),
+                (false, PackageSource.Remote) => Loc.Get("pkg.locked_body"),
                 (false, _) => Loc.Get("pkg.locked_body_local"),
             };
             SwitchRow(paper, "pm_d_edit_sw", editable ? EditorIcons.LockOpen : EditorIcons.Lock, Loc.Get("pkg.allow_editing"), body,
                 editable, v => SetEditable(manager, package, v), busy, font,
-                onColor: package.Source == PackageSource.GitHub ? UnlockedGitHubColor : EditorTheme.Green400, disabledTip: BusyTooltip(manager, package, busy));
+                onColor: package.Source == PackageSource.Remote ? UnlockedGitHubColor : EditorTheme.Green400, disabledTip: BusyTooltip(manager, package, busy));
             EditorGUI.Note(paper, "pm_d_edit_shared", Loc.Get("pkg.editing_shared_hint"));
 
             // Editing a downloaded package in place is allowed, but the next update or restore puts its files back. The
             // Local Copy section is where to act on that, so this only says it.
-            if (package.Editable && package.Source == PackageSource.GitHub)
+            if (package.Editable && package.Source == PackageSource.Remote)
                 Callout(paper, "pm_d_edit_warn", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.edit_in_place_warning"), null);
 
             if (TracksChanges(package))
@@ -432,26 +429,13 @@ public sealed partial class PackageManagerPanel
                     using (paper.Row("pm_d_edit_mod_r").Height(UnitValue.Auto).Gap(8).Enter())
                     {
                         ValueText(paper, "pm_d_edit_mod_t", $"{icon}  {text}", color: color);
-                        // Out of line with the lock file, there is no install to go back to; its card offers Restore instead.
-                        if (status.Modified == true && package.Source == PackageSource.GitHub && !package.OutOfSync)
-                            Origami.Button(paper, "pm_d_edit_discard", Loc.Get("pkg.discard_changes_ellipsis"), () => ConfirmDiscard(manager, package))
+                        if (package.State == FolderState.Modified)
+                            Origami.Button(paper, "pm_d_edit_review", Loc.Get("pkg.review_changes_ellipsis"), () => manager.ReviewChanges(package.Name))
                                 .Small().Ghost().Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
                     }
                 });
             }
         }, EditorIcons.PenToSquare);
-    }
-
-    private void DrawNuGetScopeSection(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
-    {
-        EditorGUI.Group(paper, "pm_d_scope", Loc.Get("pkg.section_scope"), () =>
-        {
-            bool editorOnly = SwitchValue(package.Name, package.EditorOnly);
-            SwitchRow(paper, "pm_d_scope_sw", EditorIcons.PenRuler, Loc.Get("pkg.editor_only_title"),
-                editorOnly ? Loc.Get("pkg.editor_only_on") : Loc.Get("pkg.editor_only_off"),
-                editorOnly, v => ConfirmEditorOnly(manager, package, v), busy || package.Version.Length == 0, EditorTheme.DefaultFont!,
-                disabledTip: busy ? BusyTooltip(manager, package, busy) : package.Version.Length == 0 ? NeedsVersionTip(manager, package) : null);
-        }, EditorIcons.Sitemap);
     }
 
     // Who owns the package's files: a downloaded package can be copied into the project, and a copy put back.
@@ -471,7 +455,7 @@ public sealed partial class PackageManagerPanel
                 { Source: PackageSource.Local } => (Loc.Get("pkg.copy_is_local"),
                     Loc.Get("pkg.export_copy"), EditorIcons.FileExport, (Action)(() => ExportCopy(manager, package))),
                 _ => (Loc.Get("pkg.copy_github_body"),
-                    Loc.Get("pkg.make_local_copy_ellipsis"), EditorIcons.CodeFork, (Action)(() => ConfirmGitHubLocalCopy(manager, package))),
+                    Loc.Get("pkg.make_local_copy_ellipsis"), EditorIcons.CodeFork, (Action)(() => ConfirmLocalCopy(manager, package))),
             };
 
             OrigamiMetrics m = Origami.Current.Metrics;
@@ -516,19 +500,9 @@ public sealed partial class PackageManagerPanel
         if (PackageManager.Instance is { } manager) ConfirmLock(manager, package, null);
     }
 
-    /// <summary>A package's folder as the project has it: Packages/&lt;name&gt;, or Assets/Packages/&lt;name&gt; when it's kept in Assets.</summary>
+    /// <summary>A package's folder as the project has it: Packages/&lt;name&gt;.</summary>
     internal static string FolderShown(InstalledPackage package)
-        => package.InAssets ? $"Assets/{package.AssetFolder}" : package.AssetFolder ?? package.Name;
-
-    /// <summary>
-    /// Moves a package's folder into Assets/Packages, or out to the project's Packages folder, after saving its open
-    /// scripts: a script open on a file that moves follows it, but unsaved edits are written first, where they were.
-    /// </summary>
-    internal static void MovePackage(InstalledPackage package)
-    {
-        if (PackageManager.Instance is not { } manager || manager.OperationFor(package.Name) != null) return;
-        WithScriptsSaved(package, () => manager.MoveIntoAssets(package.Name, !package.InAssets));
-    }
+        => (package.AssetFolder ?? package.Name).Replace(":/", "/");
 
     // Locking makes the files read-only, so scripts open on them with unsaved changes are saved first, after asking.
     private static void ConfirmLock(PackageManager manager, InstalledPackage package, Action<PackageOperation>? started)
@@ -621,94 +595,41 @@ public sealed partial class PackageManagerPanel
     {
         EditorGUI.Group(paper, "pm_d_ver_g", Loc.Get("pkg.section_version"), () =>
         {
-            bool cpm = IsCentrallyVersioned(package);
-            bool unseen = HasNoVersion(package);
-            string installed = package.IsMissing ? Loc.Get("pkg.not_installed")
-                : unseen ? Loc.Get("pkg.version_cpm")
-                : package.Commit is { Length: >= 7 } commit && package.Source == PackageSource.GitHub
-                    ? (package.Version.Length > 0 ? $"{package.Version}  ·  {commit[..7]}" : commit[..7])
-                    : package.Version;
-            InfoRow(paper, "pm_d_ver_inst", Loc.Get("pkg.installed"), installed, mono: !unseen, tooltip: package.Commit);
+            string installed = package.State == FolderState.Missing ? Loc.Get("pkg.not_installed") : InstalledText(package);
+            InfoRow(paper, "pm_d_ver_inst", Loc.Get("pkg.installed"), installed, mono: package.State != FolderState.Missing, tooltip: package.Resolved);
 
-            if (package.GitHub is { } locator)
-                InfoRow(paper, "pm_d_ver_ref", Loc.Get("pkg.follows"), FollowsText(locator), tooltip: Loc.Get("pkg.follows_tooltip"));
-
-            string? file = manager.NuGetVersions.CentralFile;
-            if (unseen)
-            {
-                // No version it can see: as the row's flag says, it won't restore as it is. The file is a click away, and
-                // one the project owns gets a version from the picker, said here as "below".
-                (string glyph, Color tint) = ProblemGlyph(package);
-                string open = file ?? manager.PropsPath;
-                string text = cpm ? package.Problem ?? Loc.Get("pkg.cpm_note")
-                    : file != null ? Loc.Get("pkg.no_version_below_file", new { file = CentralFileLabel(manager) })
-                    : Loc.Get("pkg.no_version_below");
-                Callout(paper, "pm_d_ver_cpm", glyph, tint, text, () => OpenFileButton(paper, "pm_d_ver_cpm_open", open));
-                if (cpm)
-                {
-                    // The version to add there: the newest, said plainly.
-                    LatestRow(paper, status);
-                    return;
-                }
-            }
-            // Set above the project, it's changed there: what's newest is still said, for raising it there.
-            else if (cpm)
-            {
-                Callout(paper, "pm_d_ver_cpm", EditorIcons.CircleInfo, EditorTheme.Ink300, Loc.Get("pkg.cpm_note_above", new { file = CentralFileLabel(manager) }),
-                    file != null ? () => OpenFileButton(paper, "pm_d_ver_cpm_open", file) : null);
-                LatestRow(paper, status);
-                return;
-            }
+            if (IsRepository(package))
+                InfoRow(paper, "pm_d_ver_ref", Loc.Get("pkg.follows"), FollowsText(package), tooltip: Loc.Get("pkg.follows_tooltip"));
 
             // Out of line with the project, the version is the project's to say: restoring it comes first, as the note
-            // above the details offers. (An orphan has no Version section: it isn't the project's to version.)
-            if (package.OutOfSync)
+            // above the details offers.
+            if (package.State == FolderState.NeedsRestore)
             {
                 EditorGUI.Note(paper, "pm_d_ver_first", Loc.Get("pkg.version_restore_first"));
                 return;
             }
 
-            // With no version yet, or one that isn't exact (a range, a floating version), there is nothing to be up to
-            // date with that the Package Manager can tell: what's newest is only said.
-            if (NoExactVersion(package)) LatestRow(paper, status);
-            else EditorGUI.Row(paper, "pm_d_ver_latest", Loc.Get("pkg.latest"), () => DrawUpdateStatus(paper, manager, package, status));
+            EditorGUI.Row(paper, "pm_d_ver_latest", Loc.Get("pkg.latest"), () => DrawUpdateStatus(paper, manager, package, status));
 
-            if (!package.IsMissing) DrawVersionPicker(paper, manager, package, status, busy);
+            if (package.State != FolderState.Missing) DrawVersionPicker(paper, manager, package, status, busy);
         }, EditorIcons.Tag);
     }
 
-    // The newest release, said plainly for a version the Package Manager doesn't compare against.
-    private static void LatestRow(Paper paper, PackageStatus status)
+    // The version, and the exact id it resolved to when that tells something more (a commit).
+    private static string InstalledText(InstalledPackage package)
     {
-        string latest = status.UpdateCheckError != null ? Loc.Get("pkg.update_check_failed") : status.LatestVersion ?? Loc.Get("pkg.not_checked");
-        InfoRow(paper, "pm_d_ver_latest", Loc.Get("pkg.latest"), latest, mono: status is { UpdateCheckError: null, LatestVersion: not null }, tooltip: status.UpdateCheckError);
+        string resolved = ShortResolved(package.Resolved);
+        if (package.Version.Length == 0) return resolved;
+        return resolved.Length == 0 || resolved == package.Version ? package.Version : $"{package.Version}  -  {resolved}";
     }
-
-    // Why something needing an exact version is off for a package with none: it's picked under Version, or set above the project.
-    private static string NeedsVersionTip(PackageManager manager, InstalledPackage package)
-        => package.VersionSetAbove ? Loc.Get("pkg.needs_version_above", new { file = CentralFileLabel(manager) }) : Loc.Get("pkg.needs_version_first");
-
-    // A NuGet package without one exact version to copy: none, or a range, a floating version or a property.
-    private static bool NoExactVersion(InstalledPackage package)
-        => package.Source == PackageSource.NuGet && !PackageVersion.TryParse(package.Version, out _);
-
-    private static void OpenFileButton(Paper paper, string id, string file)
-        => Origami.Button(paper, id, Loc.Get("pkg.open_file", new { file = Path.GetFileName(file) }), () => EditorUtils.OpenFileSystemPath(file))
-            .Small().Outline().Show();
-
-    /// <summary>Where the project's central NuGet versions are set, as a path from the project, for saying so.</summary>
-    internal static string CentralFileLabel(PackageManager manager)
-        => manager.NuGetVersions.CentralFile is { } file
-            ? Path.GetRelativePath(Path.GetDirectoryName(manager.PropsPath)!, file).Replace('\\', '/')
-            : NuGetPropsFile.CentralFileName;
 
     // Whether a package's files were changed isn't known: being looked for, or not looked for, and why.
     private static (string Icon, Color Color, string Text) UnknownChanges(PackageManager manager, InstalledPackage package)
         => package.InstalledHash == null ? (EditorIcons.CircleQuestion, EditorTheme.Ink300, Loc.Get("pkg.changes_unknown"))
-            : !manager.OwnsPackages || ChangesStopped(manager.Block) ? (EditorIcons.CirclePause, EditorTheme.Ink300, Loc.Get("pkg.changes_not_checked"))
+            : ChangesStopped(manager.Block) ? (EditorIcons.CirclePause, EditorTheme.Ink300, Loc.Get("pkg.changes_not_checked"))
             : (EditorIcons.Clock, EditorTheme.Ink300, Loc.Get("pkg.checking_changes"));
 
-    private static string FollowsText(GitHubLocator locator) => locator.Ref switch
+    private static string FollowsText(InstalledPackage package) => package.Pin switch
     {
         null => Loc.Get("pkg.follows_default"),
         { } r when GitHubLocator.IsCommitHash(r) => Loc.Get("pkg.follows_commit", new { commit = r[..Math.Min(7, r.Length)] }),
@@ -756,39 +677,33 @@ public sealed partial class PackageManagerPanel
 
     private void DrawVersionPicker(Paper paper, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
     {
-        bool github = package.Source == PackageSource.GitHub;
-        // A NuGet package with no version has none to mark as current: any one picked sets it.
-        string? current = github ? package.GitHub?.Ref : package.Version is { Length: > 0 } version ? version : null;
-        bool noVersion = !github && current == null;
+        bool repo = IsRepository(package);
+        string? current = repo ? package.Pin : package.Pin ?? (package.Version.Length > 0 ? package.Version : null);
 
-        // A NuGet package's versions come with the update check; until then they are fetched for the picker alone.
+        // Versions come with the update check; until then they are fetched for the picker alone.
         IReadOnlyList<string> available = status.AvailableVersions;
         bool loading = false;
         string? fetchError = null;
-        if (!github && available.Count == 0)
+        if (available.Count == 0 && package.Spec.Length > 0)
         {
-            if (!_nugetVersions.TryGetValue(package.Name, out Task<IReadOnlyList<string>>? fetch))
-                _nugetVersions[package.Name] = fetch = manager.NuGetVersionsAsync(package.Name, CancellationToken.None);
+            if (!_versionFetches.TryGetValue(package.Name, out Task<IReadOnlyList<string>>? fetch))
+                _versionFetches[package.Name] = fetch = FetchVersions(manager, package.Spec);
             if (fetch.IsCompletedSuccessfully) available = fetch.Result;
             else if (fetch.IsCompleted) fetchError = fetch.Exception?.GetBaseException().Message ?? "";
             else loading = true;
         }
 
-        // Choices: newest first, with the default branch and a free-form ref for GitHub packages.
+        // Choices: newest first, with the default branch and a free-form ref for repository packages.
         var choices = new List<string>();
-        if (github) choices.Add(DefaultBranchChoice);
+        if (repo) choices.Add(DefaultBranchChoice);
         choices.AddRange(available);
-        if (current != null && !choices.Contains(current, StringComparer.OrdinalIgnoreCase)) choices.Insert(github ? 1 : 0, current);
-        if (github) choices.Add(OtherRefChoice);
+        if (current != null && !choices.Contains(current, StringComparer.OrdinalIgnoreCase)) choices.Insert(repo ? 1 : 0, current);
+        if (repo) choices.Add(OtherRefChoice);
         if (choices.Count == 0) choices.Add(NoChoice);
 
-        // With no version yet, the newest stable release is picked to start with, so one click sets it.
-        string? startWith = !noVersion ? null
-            : status.LatestVersion is { } latest && available.Contains(latest, StringComparer.OrdinalIgnoreCase) ? latest
-            : PackageVersion.Latest(available) ?? available.FirstOrDefault();
-        string selfChoice = current ?? (github ? DefaultBranchChoice : NoChoice);
+        string selfChoice = current ?? (repo ? DefaultBranchChoice : NoChoice);
         _versionChoice.TryGetValue(package.Name, out string? picked);
-        picked ??= startWith ?? selfChoice;
+        picked ??= selfChoice;
         int index = Math.Max(0, choices.FindIndex(c => c.Equals(picked, StringComparison.OrdinalIgnoreCase)));
         bool changed = picked != NoChoice && !picked.Equals(selfChoice, StringComparison.OrdinalIgnoreCase);
 
@@ -811,15 +726,15 @@ public sealed partial class PackageManagerPanel
                 }
 
                 using (paper.Box("pm_d_ver_go_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.Button(paper, "pm_d_ver_go", changed ? Loc.Get(noVersion ? "pkg.use_version" : "pkg.switch_to", new { version = ButtonLabel(picked) })
-                        : Loc.Get(noVersion ? "pkg.use" : "pkg.install_version"), () =>
+                    Origami.Button(paper, "pm_d_ver_go", changed ? Loc.Get("pkg.switch_to", new { version = ButtonLabel(picked) })
+                        : Loc.Get("pkg.install_version"), () =>
                     {
                         string? target = picked == DefaultBranchChoice ? null : picked;
                         _versionChoice.Remove(package.Name);
                         ConfirmChangeVersion(manager, package, status, target);
                     }).Small().Primary().Disabled(busy || !changed)
                     .Tooltip(busy ? BusyTooltip(manager, package, busy)
-                        : changed ? Loc.Get(noVersion ? "pkg.use_version_tooltip" : "pkg.install_version_tooltip", new { version = ButtonLabel(picked) })
+                        : changed ? Loc.Get("pkg.install_version_tooltip", new { version = ButtonLabel(picked) })
                         : loading ? Loc.Get("pkg.loading_versions")
                         : fetchError != null ? Loc.Get("pkg.versions_failed")
                         : Loc.Get("pkg.pick_a_version")).Show();
@@ -836,10 +751,17 @@ public sealed partial class PackageManagerPanel
                     .Text($"{CheckFailedIcon}  {Loc.Get("pkg.versions_failed")}", EditorTheme.DefaultFont!).TextColor(CheckFailedColor)
                     .FontSize(EditorTheme.FontSizeSmall).Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
                 using (paper.Box("pm_d_ver_err_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _nugetVersions.Remove(package.Name)).Small().Ghost().Show();
+                    Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Name)).Small().Ghost().Show();
             }
-        else if (available.Count == 0 && status.LastChecked != null && status.UpdateCheckError == null && github)
+        else if (available.Count == 0 && repo)
             EditorGUI.Note(paper, "pm_d_ver_notags", Loc.Get("pkg.no_tags"));
+    }
+
+    // A source that is switched off throws on lookup; the picker shows that as a failed fetch.
+    internal static Task<IReadOnlyList<string>> FetchVersions(PackageManager manager, string spec)
+    {
+        try { return manager.VersionsAsync(spec); }
+        catch (PackageException ex) { return Task.FromException<IReadOnlyList<string>>(ex); }
     }
 
     private static string ChoiceLabel(string choice, bool current)
@@ -861,7 +783,7 @@ public sealed partial class PackageManagerPanel
         => choice == DefaultBranchChoice ? Loc.Get("pkg.default_branch_short") : ChoiceLabel(choice, false);
 
     private void PromptForRef(PackageManager manager, InstalledPackage package)
-        => TextPromptDialog.Open(Loc.Get("pkg.other_ref_title"), Loc.Get("pkg.other_ref_label"), package.GitHub?.Ref ?? "", "main, v2.0.0, 1a2b3c4…",
+        => TextPromptDialog.Open(Loc.Get("pkg.other_ref_title"), Loc.Get("pkg.other_ref_label"), package.Pin ?? "", "main, v2.0.0, 1a2b3c4...",
             text => GitHubLocator.IsValidRef(text.Trim()) ? null : Loc.Get("pkg.other_ref_invalid"),
             Loc.Get("pkg.install_version"),
             text => ConfirmChangeVersion(manager, package, manager.StatusOf(package.Name), text.Trim()));
@@ -876,47 +798,42 @@ public sealed partial class PackageManagerPanel
             if (package.Spec.Length > 0) InfoRow(paper, "pm_d_i_spec", Loc.Get("pkg.spec"), package.Spec, mono: true);
             if (package.Origin != null) InfoRow(paper, "pm_d_i_origin", Loc.Get("pkg.copied_from"), OriginText(package), mono: true);
             if (package.AssetFolder != null)
-                InfoRow(paper, "pm_d_i_folder", Loc.Get("pkg.folder"), FolderShown(package), mono: true,
-                    tooltip: Loc.Get(package.InAssets ? "pkg.folder_in_assets_tooltip" : "pkg.folder_outside_tooltip"));
-            // The reference is in Directory.Build.props; under central package management its version is where that is set.
-            if (package.Source == PackageSource.NuGet)
-                InfoRow(paper, "pm_d_i_props", Loc.Get("pkg.declared_in"), manager.NuGetVersions.CentralFile != null
-                    ? $"Directory.Build.props, {CentralFileLabel(manager)}" : "Directory.Build.props", mono: true);
+                InfoRow(paper, "pm_d_i_folder", Loc.Get("pkg.folder"), FolderShown(package), mono: true, tooltip: Loc.Get("pkg.folder_outside_tooltip"));
         }, EditorIcons.CircleInfo);
     }
 
     private static string OriginText(InstalledPackage package)
     {
         string origin = package.Origin ?? "";
-        if (package.OriginCommit is { Length: >= 7 } commit) return $"{origin}  ·  {commit[..7]}";
+        if (package.OriginResolved is { Length: > 0 } resolved) return $"{origin}  -  {ShortResolved(resolved)}";
         return origin;
     }
 
     private void DrawDependencySection(Paper paper, FontFile font, PackageManager manager, InstalledPackage package)
     {
         IReadOnlyList<InstalledPackage> usedBy = manager.DependentsOf(package.Name);
-        List<InstalledPackage> addedBy = package.Source == PackageSource.NuGet
-            ? [.. manager.Packages.Where(p => p.IntroducedNuGet.Contains(package.Name, StringComparer.OrdinalIgnoreCase))]
-            : [];
-        if (package.Dependencies.Count == 0 && package.NuGetDependencies.Count == 0 && usedBy.Count == 0 && addedBy.Count == 0) return;
+        if (package.Dependencies.Count == 0 && package.AddedFor.Count == 0 && usedBy.Count == 0) return;
 
         EditorGUI.Group(paper, "pm_d_deps", Loc.Get("pkg.section_dependencies"), () =>
         {
-            foreach ((string name, string spec) in package.Dependencies)
+            foreach ((string name, PackageDependency dependency) in package.Dependencies)
             {
                 InstalledPackage? dep = manager.Find(name);
-                DependencyRow(paper, $"pm_d_dep_{name}", dep?.Title ?? name, spec, dep is { IsMissing: false }, dep != null ? () => GoToInstalled(dep.Name) : null, font);
-            }
-            foreach ((string id, string version) in package.NuGetDependencies)
-            {
-                InstalledPackage? dep = manager.Find(id);
-                DependencyRow(paper, $"pm_d_ndep_{id}", id, $"NuGet {version}", dep != null, dep != null ? () => GoToInstalled(dep.Name) : null, font);
+                string detail = dependency.Version is { Length: > 0 } version ? $"{dependency.Source}  {version}" : dependency.Source;
+                DependencyRow(paper, $"pm_d_dep_{name}", dep?.Title ?? name, detail, dep != null && dep.State != FolderState.Missing, dep != null ? () => GoToInstalled(dep.Name) : null, font);
             }
 
-            if (usedBy.Count > 0 || addedBy.Count > 0)
+            // A dependency lists who it was installed for, which is also who removing it would affect.
+            foreach (string name in package.AddedFor)
             {
-                if (package.Dependencies.Count + package.NuGetDependencies.Count > 0) EditorGUI.Divider(paper, "pm_d_deps_div", 6f);
-                foreach (InstalledPackage user in usedBy.Concat(addedBy).DistinctBy(p => p.Name))
+                InstalledPackage? owner = manager.Find(name);
+                DependencyRow(paper, $"pm_d_for_{name}", owner?.Title ?? name, Loc.Get("pkg.added_for_row"), installed: null, owner != null ? () => GoToInstalled(owner.Name) : null, font);
+            }
+
+            if (usedBy.Count > 0)
+            {
+                if (package.Dependencies.Count + package.AddedFor.Count > 0) EditorGUI.Divider(paper, "pm_d_deps_div", 6f);
+                foreach (InstalledPackage user in usedBy.DistinctBy(p => p.Name))
                     DependencyRow(paper, $"pm_d_used_{user.Name}", user.Title, Loc.Get("pkg.depends_on_this"), installed: null, () => GoToInstalled(user.Name), font);
             }
         }, EditorIcons.Sitemap);
@@ -997,92 +914,41 @@ public sealed partial class PackageManagerPanel
         string folder = FolderShown(package);
         string body = package switch
         {
-            { IsMissing: true } => Loc.Get("pkg.remove_missing_body"),
-            { Orphaned: true } => Loc.Get("pkg.remove_orphan_body", new { folder }),
+            { State: FolderState.Missing } => Loc.Get("pkg.remove_missing_body"),
+            { State: FolderState.Unlisted } => Loc.Get("pkg.remove_orphan_body", new { folder }),
             { IsLocalCopy: true } => Loc.Get("pkg.remove_local_copy_body", new { folder }),
             { Source: PackageSource.Local } => Loc.Get("pkg.remove_local_body", new { folder }),
-            { Source: PackageSource.GitHub } => Loc.Get("pkg.remove_github_body", new { folder }),
-            _ => Loc.Get("pkg.remove_nuget_body"),
+            _ => Loc.Get("pkg.remove_github_body", new { folder }),
         };
 
         var notes = new List<string>();
         var info = new List<string>();
         bool unsaved = UnsavedScripts(package).Count > 0;
-        bool hasEdits = package.Source == PackageSource.GitHub && !package.IsMissing
-            && (status.Modified == true || package.Editable && status.Modified == null || unsaved);
-        if (package.IsSourcePackage && !package.IsMissing && (package.Source == PackageSource.Local || hasEdits))
+        bool hasEdits = package.Source == PackageSource.Remote && package.State != FolderState.Missing
+            && (package.State == FolderState.Modified || package.Editable && status.Modified == null || unsaved);
+        if (package.State is not (FolderState.Invalid or FolderState.Missing) && (package.Source == PackageSource.Local || hasEdits))
             info.Add(Loc.Get("pkg.remove_keeps_backup", new { folder = BackupFolder(manager) }));
         AddUnsavedNote(info, package);
 
-        IReadOnlyList<string> packages = manager.PackagesRemovedWith(package.Name);
-        if (packages.Count > 0) notes.Add(Loc.Get("pkg.remove_takes_packages", new { list = string.Join(", ", packages.Select(n => manager.Find(n)?.Title ?? n)) }));
-
-        IReadOnlyList<string> nuget = manager.NuGetRemovedWith(package.Name);
-        if (nuget.Count > 0) notes.Add(Loc.Get("pkg.remove_takes_nuget", new { list = string.Join(", ", nuget) }));
-
+        // Packages only this one needed go with it; the notes of the finished operation list them.
         IReadOnlyList<InstalledPackage> dependents = manager.DependentsOf(package.Name);
         if (dependents.Count > 0) notes.Add(Loc.Get("pkg.remove_breaks", new { list = string.Join(", ", dependents.Select(d => d.Title)) }));
 
-        // The safer way out, where there is one: keep edits by owning the package, keep using a copied package by
-        // putting the original back, or keep the project's own work by exporting it.
+        // The safer way out, where there is one: keep an unlisted package as the project's own, keep edits by owning
+        // the package, keep using a copied package by putting the original back, or keep the project's own work by exporting it.
         (string, Action)? alternative = package switch
         {
-            { IsLocalCopy: true, IsMissing: false } when PackageManager.CanRevert(package) =>
+            { State: FolderState.Unlisted } => (Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name)),
+            { IsLocalCopy: true } when package.State != FolderState.Missing && PackageManager.CanRevert(package) =>
                 (Loc.Get("pkg.revert_instead"), () => ConfirmRevert(manager, package)),
-            { Source: PackageSource.Local, IsLocalCopy: false, IsMissing: false, Orphaned: false } =>
+            { Source: PackageSource.Local, IsLocalCopy: false } =>
                 (Loc.Get("pkg.export_first"), () => WithScriptsSaved(package, () => ExportCopy(manager, package, then: () => ConfirmRemove(manager, package)))),
             _ when hasEdits => LocalCopyInstead(manager, package, info),
             _ => null,
         };
 
         PackageDialogs.Confirm(Loc.Get("pkg.remove_title", new { name = package.Title }), body, notes,
-            Loc.Get("pkg.remove"), danger: true, () => WithScriptsSaved(package, () => manager.Remove(package.Name, packages, nuget)), alternative: alternative, info: info);
-    }
-
-    // A GitHub package that may hold edits: changed since it was installed, unlocked and not looked at yet, or with
-    // scripts open on it that have unsaved changes.
-    private static bool MayHaveEdits(PackageManager manager, InstalledPackage package)
-    {
-        PackageStatus status = manager.StatusOf(package.Name);
-        return package.Source == PackageSource.GitHub && !package.IsMissing
-            && (status.Modified == true || package.Editable && status.Modified == null || UnsavedScripts(package).Count > 0);
-    }
-
-    /// <summary>
-    /// Restores <paramref name="packages"/> (just <paramref name="only"/>, when given). One whose folder is there and
-    /// may hold edits is replaced, so that asks first, as an update does; the rest go ahead.
-    /// </summary>
-    private static void ConfirmRestore(PackageManager manager, IReadOnlyList<InstalledPackage> packages, string? only)
-    {
-        // Just the packages shown, by name: one that came to need restoring since, or was left out while it was busy,
-        // isn't replaced unasked.
-        List<string> shown = [.. packages.Select(p => p.Name)];
-        List<InstalledPackage> atRisk = [.. packages.Where(p => p.OutOfSync && MayHaveEdits(manager, p))];
-        if (atRisk.Count == 0)
-        {
-            manager.RestoreMissing(only, names: shown);
-            return;
-        }
-
-        var info = new List<string> { Loc.Get(atRisk.Count > 1 ? "pkg.update_keeps_backup_many" : "pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
-        foreach (InstalledPackage package in atRisk) AddUnsavedNote(info, package);
-
-        // Restoring them all, the others are the point: the way out of overwriting these restores just those, by
-        // name, so none that came to need restoring meanwhile is restored unasked.
-        List<InstalledPackage> rest = only == null ? [.. packages.Except(atRisk)] : [];
-        (string, Action)? alternative;
-        if (rest.Count > 0)
-        {
-            List<string> restNames = [.. rest.Select(p => p.Name)];
-            info.Add(Loc.GetPlural("pkg.restore_others_note", rest.Count,
-                new { names = string.Join(", ", rest.Select(p => p.Title)), risky = string.Join(", ", atRisk.Select(p => p.Title)) }));
-            alternative = (Loc.GetPlural("pkg.restore_others", rest.Count, new { name = rest[0].Title }),
-                () => manager.RestoreMissing(automatic: true, names: restNames));
-        }
-        else alternative = atRisk.Count == 1 ? LocalCopyInstead(manager, atRisk[0], info) : null;
-        string title = only != null ? Loc.Get("pkg.restore_title", new { name = atRisk[0].Title }) : Loc.Get("pkg.restore_all_title");
-        PackageDialogs.Confirm(title, Loc.Get("pkg.restore_modified_body", new { list = string.Join(", ", atRisk.Select(p => p.Title)) }), [],
-            Loc.Get("pkg.restore_anyway"), danger: true, () => WithScriptsSaved(atRisk, () => manager.RestoreMissing(only, names: shown)), alternative: alternative, info: info);
+            Loc.Get("pkg.remove"), danger: true, () => WithScriptsSaved(package, () => manager.Remove(package.Name)), alternative: alternative, info: info);
     }
 
     // Owning the package keeps its edits, but that is a change for the whole project, so the dialog says what it means.
@@ -1095,10 +961,7 @@ public sealed partial class PackageManagerPanel
     private static void ConfirmUpdate(PackageManager manager, InstalledPackage package, PackageStatus status, string? latest)
     {
         // A branch follows its newest commit; a pinned release moves to the newest release.
-        string? target = package is { Source: PackageSource.GitHub, GitHub: { } locator } && (locator.Ref == null || !PackageVersion.TryParse(locator.Ref, out _))
-            ? locator.Ref
-            : latest;
-        ConfirmChangeVersion(manager, package, status, target);
+        ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : latest);
     }
 
     private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target)
@@ -1106,11 +969,10 @@ public sealed partial class PackageManagerPanel
         // An unlocked package whose changes are not known yet is treated as changed: finding out after is too late.
         // So are scripts open on it with unsaved edits, which the new files would leave nowhere to save to.
         bool unsaved = UnsavedScripts(package).Count > 0;
-        bool mayHaveEdits = package.Source == PackageSource.GitHub && (status.Modified == true || package.Editable && status.Modified == null || unsaved);
+        bool mayHaveEdits = package.Source == PackageSource.Remote && (package.State == FolderState.Modified || package.Editable && status.Modified == null || unsaved);
         if (!mayHaveEdits)
         {
-            if (package.Source == PackageSource.NuGet) manager.AddNuGet(package.Name, target, package.EditorOnly);
-            else manager.ChangeVersion(package.Name, target);
+            manager.ChangeVersion(package.Name, target);
             return;
         }
 
@@ -1118,17 +980,9 @@ public sealed partial class PackageManagerPanel
         AddUnsavedNote(info, package);
         (string, Action) alternative = LocalCopyInstead(manager, package, info);
         PackageDialogs.Confirm(Loc.Get("pkg.update_modified_title", new { name = package.Title }),
-            status.Modified == true || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"), [],
+            package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"), [],
             Loc.Get("pkg.update_anyway"), danger: true,
             () => WithScriptsSaved(package, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true)), alternative: alternative, info: info);
-    }
-
-    private static void ConfirmDiscard(PackageManager manager, InstalledPackage package)
-    {
-        var info = new List<string> { Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
-        AddUnsavedNote(info, package);
-        PackageDialogs.Confirm(Loc.Get("pkg.discard_title", new { name = package.Title }), Loc.Get("pkg.discard_body"), [],
-            Loc.Get("pkg.discard_changes"), danger: true, () => WithScriptsSaved(package, () => manager.DiscardChanges(package.Name)), info: info);
     }
 
     private static void ConfirmRevert(PackageManager manager, InstalledPackage package)
@@ -1143,27 +997,14 @@ public sealed partial class PackageManagerPanel
     /// <summary>The Make Local Copy confirmation for a GitHub package, from elsewhere in the editor (the Project panel's chip).</summary>
     internal static void MakeLocalCopy(InstalledPackage package)
     {
-        if (PackageManager.Instance is { } manager && package.Source == PackageSource.GitHub) ConfirmGitHubLocalCopy(manager, package);
+        if (PackageManager.Instance is { } manager && package.Source == PackageSource.Remote) ConfirmLocalCopy(manager, package);
     }
 
-    private static void ConfirmGitHubLocalCopy(PackageManager manager, InstalledPackage package)
+    private static void ConfirmLocalCopy(PackageManager manager, InstalledPackage package)
     {
         var info = new List<string>();
         AddUnsavedNote(info, package);
         PackageDialogs.Confirm(Loc.Get("pkg.local_copy_title", new { name = package.Title }), Loc.Get("pkg.local_copy_body"), [],
             Loc.Get("pkg.make_local_copy"), danger: false, () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)), info: info);
-    }
-
-    // Making a package editor only stops runtime scripts that use it from compiling, so that direction asks first.
-    private void ConfirmEditorOnly(PackageManager manager, InstalledPackage package, bool editorOnly)
-    {
-        if (!editorOnly)
-        {
-            FlipSwitch(package.Name, false, manager.SetNuGetEditorOnly(package.Name, false));
-            return;
-        }
-
-        PackageDialogs.Confirm(Loc.Get("pkg.editor_only_confirm_title", new { name = package.Name }), Loc.Get("pkg.editor_only_confirm_body"), [],
-            Loc.Get("pkg.editor_only_confirm"), danger: false, () => FlipSwitch(package.Name, true, manager.SetNuGetEditorOnly(package.Name, true)));
     }
 }

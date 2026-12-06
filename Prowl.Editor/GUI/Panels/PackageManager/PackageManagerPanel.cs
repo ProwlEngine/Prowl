@@ -67,10 +67,13 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private enum Scope { Project, Gallery }
 
+    // The list's groups: packages from a repository, from NuGet, and the project's own.
+    private enum Group { Repository, NuGet, Local }
+
     private Scope _scope;
     private string _filter = "";
     private string? _selected;
-    private readonly HashSet<PackageSource> _collapsed = [];
+    private readonly HashSet<Group> _collapsed = [];
     private DateTime _nextReload, _nextModifiedScan;
 
     // Keyboard: whether the window has the pointer or the focus, whether the search box or the list has the focus,
@@ -210,8 +213,8 @@ public sealed partial class PackageManagerPanel : DockPanel
     // Changes are refused while the package files couldn't be read: the list may be showing the wrong thing.
     private static bool CanChange(PackageManager manager) => manager.Block == PackageBlock.None;
 
-    /// <summary>Whether package changes are stopped until something is put right or let go, rather than for a build.</summary>
-    internal static bool ChangesStopped(PackageBlock block) => block is PackageBlock.Paused or PackageBlock.Unfinished or PackageBlock.Unreadable;
+    /// <summary>Whether package changes are stopped until something is put right, rather than only for a build.</summary>
+    internal static bool ChangesStopped(PackageBlock block) => block == PackageBlock.Unreadable;
 
     /// <summary>
     /// Why a package's lock can't be changed now, as the Unlock buttons elsewhere in the editor say: a change to it is
@@ -230,36 +233,33 @@ public sealed partial class PackageManagerPanel : DockPanel
     /// package's own lock, or by why package changes are stopped, when that is why.
     /// </summary>
     internal static (string Icon, string Label) ProtectionLabel(PackageBlock block) => ChangesStopped(block)
-        ? (BlockIcon(block), Loc.Get(block == PackageBlock.Paused ? "project.paused_chip" : "project.protected_chip"))
+        ? (BlockIcon(block), Loc.Get("project.protected_chip"))
         : (EditorIcons.Lock, Loc.Get("project.locked_chip"));
 
     /// <summary>The glyph for why package changes are blocked, as the window and the status bar show it.</summary>
     internal static string BlockIcon(PackageBlock block) => block switch
     {
         PackageBlock.None => EditorIcons.Cubes,
-        PackageBlock.Paused => EditorIcons.CirclePause,
-        PackageBlock.Unfinished => EditorIcons.TriangleExclamation,
-        PackageBlock.Building => EditorIcons.Clock,
+        PackageBlock.Busy => EditorIcons.Clock,
         _ => EditorIcons.CircleXmark,
     };
 
-    // Paused and waiting on a roll back are states to wait out or retry, not breakage: amber. A build is routine.
+    // A build is routine; a file that can't be read is not.
     internal static Color BlockColor(PackageBlock block) => block switch
     {
-        PackageBlock.None or PackageBlock.Building => EditorTheme.Ink300,
-        PackageBlock.Unreadable => EditorTheme.Red400,
-        _ => EditorTheme.Amber400,
+        PackageBlock.None or PackageBlock.Busy => EditorTheme.Ink300,
+        _ => EditorTheme.Red400,
     };
 
-    // An update is offered only for a package in line with the project: one to restore or add back first would have
+    // An update is offered only for a package in line with the project: one to restore or keep first would have
     // what the project asks for written over.
     internal static bool OffersUpdate(InstalledPackage package, PackageStatus status)
-        => status.UpdateAvailable && !package.IsMissing && !package.OutOfSync && !package.Orphaned;
+        => status.UpdateAvailable && package.State is FolderState.Ok or FolderState.Modified;
 
     // The details' Update button: to the newest release, or for a package following a branch (which a repository
-    // without tags has no release for), to that branch's newest commit. A version set above the project is changed there.
+    // without tags has no release for), to that branch's newest commit.
     internal static bool ShowsUpdateButton(InstalledPackage package, PackageStatus status)
-        => OffersUpdate(package, status) && !IsCentrallyVersioned(package) && (FollowsBranch(package) || status.LatestVersion != null);
+        => OffersUpdate(package, status) && (FollowsBranch(package) || status.LatestVersion != null);
 
     // ================================================================
     //  Keyboard
@@ -274,7 +274,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
         // As the header does, a local package (the project's own work) is not removed from a key press.
         if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && manager.OperationFor(package.Name) == null
-            && !(package.Source == PackageSource.Local && !package.IsLocalCopy && !package.Orphaned)
+            && !(package.Source == PackageSource.Local && !package.IsLocalCopy)
             && CanChange(manager) && ShortcutManager.IsPressed("PackageManager/Remove"))
             ConfirmRemove(manager, package);
     }
@@ -359,6 +359,10 @@ public sealed partial class PackageManagerPanel : DockPanel
                     .Small().Ghost().Loading(checking).Disabled(checking)
                     .Tooltip(checking ? Loc.Get("pkg.checking_updates") : $"{Loc.Get("pkg.check_updates")}  ({refreshKey})").Show();
 
+            using (paper.Box("pm_src_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                Origami.IconButton(paper, "pm_src", EditorIcons.Plug, () => OpenSourcesMenu(paper))
+                    .Small().Ghost().Tooltip(Loc.Get("pkg.sources_tooltip")).Show();
+
             using (paper.Box("pm_more_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 Origami.IconButton(paper, "pm_more", EditorIcons.EllipsisVertical, () => OpenMoreMenu(paper, manager))
                     .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
@@ -376,27 +380,50 @@ public sealed partial class PackageManagerPanel : DockPanel
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             menu.Item(Loc.Get("pkg.add_github"), () => AddFromGitHubDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)), icon: EditorIcons.CodeBranch);
-            menu.Item(Loc.Get("pkg.add_nuget"), () => SetScope(Scope.Gallery), icon: EditorIcons.Globe);
+            if (PackageSources.IsEnabled(GalleryScheme))
+                menu.Item(Loc.Get("pkg.add_nuget"), () => SetScope(Scope.Gallery), icon: EditorIcons.Globe);
             menu.Item(Loc.Get("pkg.add_disk"), () => AddFromDisk(manager), icon: EditorIcons.HardDrive);
             menu.Separator();
             menu.Item(Loc.Get("pkg.create_new"), () => CreatePackageDialog.Open(manager, SelectWhenDone), icon: EditorIcons.FolderPlus);
         });
 
+    // Which sources may be contacted, offered or restored from. Packages already installed stay on disk and in the lock.
+    private static void OpenSourcesMenu(Paper paper)
+        => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
+        {
+            menu.Header(Loc.Get("pkg.sources_title"));
+            foreach (IPackageSource source in PackageSources.Switchable())
+            {
+                string scheme = source.Scheme;
+                menu.Toggle(SchemeLabel(scheme), () => PackagePreferences.SetSourceEnabled(scheme, !PackageSources.IsEnabled(scheme)),
+                    () => PackageSources.IsEnabled(scheme));
+            }
+        });
+
+    private static string SchemeLabel(string scheme) => scheme switch
+    {
+        "git" => Loc.Get("pkg.source_git"),
+        "github" => Loc.Get("pkg.source_github"),
+        "nuget" => Loc.Get("pkg.source_nuget"),
+        _ => scheme,
+    };
+
     private void OpenMoreMenu(Paper paper, PackageManager manager)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             // A disabled item says why on hover, as a disabled button does.
-            List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => p.NeedsRestore && manager.OperationFor(p.Name) == null)];
-            menu.Item(Loc.Get("pkg.restore_missing"), () => ConfirmRestore(manager, toRestore, null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
+            List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null)];
+            menu.Item(Loc.Get("pkg.restore_missing"), () => Restore(manager, null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
                 tooltip: !CanChange(manager) ? BlockedTooltip(manager) : toRestore.Count == 0 ? Loc.Get("pkg.nothing_to_restore") : "");
             menu.Item(Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), enabled: !manager.IsCheckingForUpdates,
                 shortcut: ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")), icon: EditorIcons.ArrowsRotate,
                 tooltip: manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : "");
             menu.Separator();
-            bool hasManifest = System.IO.File.Exists(manager.ManifestPath), hasFolder = System.IO.Directory.Exists(manager.InstallRoot), hasBackups = System.IO.Directory.Exists(manager.BackupRoot);
+            string packagesFolder = manager.Project!.PackagesPath;
+            bool hasManifest = System.IO.File.Exists(manager.ManifestPath), hasFolder = System.IO.Directory.Exists(packagesFolder), hasBackups = System.IO.Directory.Exists(manager.BackupRoot);
             menu.Item(Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFileSystemPath(manager.ManifestPath),
                 enabled: hasManifest, icon: EditorIcons.FileCode, tooltip: hasManifest ? "" : Loc.Get("pkg.no_manifest_yet"));
-            menu.Item(Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(manager.InstallRoot),
+            menu.Item(Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(packagesFolder),
                 enabled: hasFolder, icon: EditorIcons.FolderOpen, tooltip: hasFolder ? "" : Loc.Get("pkg.no_folder_yet"));
             menu.Item(Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot),
                 enabled: hasBackups, icon: EditorIcons.BoxArchive, tooltip: hasBackups ? "" : Loc.Get("pkg.no_backups_yet"));
@@ -428,11 +455,11 @@ public sealed partial class PackageManagerPanel : DockPanel
     //  Installed list
     // ================================================================
 
-    private static readonly PackageSource[] s_groupOrder = [PackageSource.GitHub, PackageSource.Local, PackageSource.NuGet];
+    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet];
 
-    // A package the manifest dropped came from GitHub and still looks it, so it is listed there rather than with the
-    // project's own packages.
-    private static PackageSource GroupOf(InstalledPackage package) => package.Orphaned ? PackageSource.GitHub : package.Source;
+    // An unlisted package still has the marker of the source it came from, so it stays in that source's group.
+    private static Group GroupOf(InstalledPackage package)
+        => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme == "nuget" ? Group.NuGet : Group.Repository;
 
     // A problem's glyph says how much it matters: something to know, something off, or something broken.
     internal static (string Icon, Color Color) ProblemGlyph(InstalledPackage package) => package.ProblemLevel switch
@@ -446,21 +473,17 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static string GalleryBusyTip(PackageOperation? op, bool busy)
         => !busy ? "" : op != null ? Loc.Get("pkg.busy_op") : BlockedShort(PackageManager.Instance);
 
-    // Why nothing can be changed now, for a disabled button's tooltip: paused, waiting on a roll back, or unreadable.
+    // Why nothing can be changed now, for a disabled button's tooltip: a build is reading the project, or the files can't be read.
     internal static string BlockedShort(PackageManager? manager) => manager?.Block switch
     {
-        PackageBlock.Paused => Loc.Get("pkg.busy_paused"),
-        PackageBlock.Unfinished => Loc.Get("pkg.busy_unfinished"),
-        PackageBlock.Building => Loc.Get("pkg.busy_building"),
+        PackageBlock.Busy => Loc.Get("pkg.busy_building"),
         _ => Loc.Get("pkg.busy_load"),
     };
 
     // The same, at more length, for the toolbar's Add.
     private static string BlockedTooltip(PackageManager manager) => manager.Block switch
     {
-        PackageBlock.Paused => Loc.Get("pkg.blocked_paused"),
-        PackageBlock.Unfinished => Loc.Get("pkg.blocked_unfinished"),
-        PackageBlock.Building => Loc.Get("pkg.blocked_building"),
+        PackageBlock.Busy => Loc.Get("pkg.blocked_building"),
         _ => Loc.Get("pkg.blocked_by_load_error"),
     };
 
@@ -476,7 +499,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private List<InstalledPackage> VisiblePackages(PackageManager manager)
         => [.. manager.Packages.Where(p => Matches(p, _filter))
-            .OrderBy(p => Array.IndexOf(s_groupOrder, p.Source)).ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)];
+            .OrderBy(p => Array.IndexOf(s_groupOrder, GroupOf(p))).ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)];
 
     private void DrawInstalledList(Paper paper, FontFile font, PackageManager manager, float width, float height)
     {
@@ -488,8 +511,9 @@ public sealed partial class PackageManagerPanel : DockPanel
         // Notes above the list: the package files can't be read (above everything, since the list can't be trusted),
         // or several packages need restoring after a pull. Their height is measured, so one that wraps never pushes
         // the last rows out of reach.
-        int toRestore = manager.Packages.Count(p => p.NeedsRestore);
-        bool restoreNote = toRestore > 1 && manager.LoadError == null;
+        int toRestore = manager.Packages.Count(p => p.Source == PackageSource.Remote && p.State is FolderState.NeedsRestore or FolderState.Missing);
+        bool manual = PackageManager.RestoreMode == RestoreOnOpenMode.Manual;
+        bool restoreNote = toRestore > (manual ? 0 : 1) && manager.LoadError == null;
         if (manager.LoadError != null || restoreNote)
         {
             using (paper.Column("pm_banners").Height(UnitValue.Auto).Padding(0, 0, 8, 0).Gap(8)
@@ -498,12 +522,20 @@ public sealed partial class PackageManagerPanel : DockPanel
                 if (manager.LoadError is { } loadError) DrawLoadError(paper, manager, loadError);
                 if (restoreNote)
                 {
-                    bool restoring = manager.Packages.Any(p => p.NeedsRestore && manager.OperationFor(p.Name) != null);
-                    Callout(paper, "pm_restore_all", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.GetPlural("pkg.need_restore", toRestore),
-                        () => Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"),
-                                () => ConfirmRestore(manager, [.. manager.Packages.Where(p => p.NeedsRestore)], null))
-                            .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring || !CanChange(manager)).Loading(restoring)
-                            .Tooltip(restoring ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort(manager) : "").Show());
+                    PackageOperation? restoring = manager.Operations.FirstOrDefault(o => !o.IsDone && o.Stepwise);
+                    string text = manual ? Loc.GetPlural("pkg.need_restore_manual", toRestore) : Loc.GetPlural("pkg.need_restore", toRestore);
+                    Callout(paper, "pm_restore_all", EditorIcons.TriangleExclamation, EditorTheme.Amber400, text, () =>
+                    {
+                        using (paper.Column("pm_restore_all_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
+                        {
+                            Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => Restore(manager, null))
+                                .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
+                                .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort(manager) : "").Show();
+                            if (restoring != null)
+                                Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
+                                    .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();
+                        }
+                    });
                 }
             }
             height = Math.Max(0f, height - _bannerH);
@@ -527,7 +559,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         // Rows in the order they're drawn, with where each one sits, so the keyboard can bring the selection into view.
         var rows = new List<(string Name, float Top)>();
         float y = ListPad;
-        foreach (PackageSource source in s_groupOrder)
+        foreach (Group source in s_groupOrder)
         {
             int count = visible.Count(p => GroupOf(p) == source);
             if (count == 0) continue;
@@ -553,7 +585,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         {
             using (paper.Column("pm_list_rows").Height(UnitValue.Auto).Padding(ListPad, ListPad, ListPad, ListPad).Enter())
             {
-                foreach (PackageSource source in s_groupOrder)
+                foreach (Group source in s_groupOrder)
                 {
                     List<InstalledPackage> group = [.. visible.Where(p => GroupOf(p) == source)];
                     if (group.Count == 0) continue;
@@ -568,21 +600,10 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     private static void DrawLoadError(Paper paper, PackageManager manager, string error)
-        => Callout(paper, "pm_lerr", BlockIcon(manager.Block), BlockColor(manager.Block), LoadErrorText(manager, error), () =>
+        => Callout(paper, "pm_lerr", BlockIcon(manager.Block), BlockColor(manager.Block), error, () =>
             {
                 using (paper.Column("pm_lerr_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
                 {
-                    // Half a change that could not be rolled back, or packages another editor has: trying again is the
-                    // way out, once whatever held them lets go. Paused, they're taken back on their own too, so the
-                    // button only does sooner what would happen anyway.
-                    if (manager.NeedsRecovery)
-                    {
-                        bool trying = manager.IsRetrying;
-                        // Resume happens on its own, so pressing it is a nudge, not the way forward; Try Again is.
-                        var retry = Origami.Button(paper, "pm_lerr_retry", Loc.Get(manager.OwnsPackages ? "pkg.try_again" : "pkg.resume"), () => manager.RetryRecovery())
-                            .Small().LeadingIcon(EditorIcons.ArrowsRotate).Disabled(trying).Loading(trying);
-                        (manager.OwnsPackages ? retry.Primary() : retry.Outline()).Show();
-                    }
                     // The file that couldn't be read, so it can be fixed by hand.
                     if (manager.LoadErrorFile is { } file)
                     {
@@ -591,17 +612,12 @@ public sealed partial class PackageManagerPanel : DockPanel
                                 () => EditorUtils.OpenFileSystemPath(file))
                             .Small().Outline().Disabled(gone).Tooltip(gone ? Loc.Get("pkg.file_gone", new { file = System.IO.Path.GetFileName(file) }) : "").Show();
                     }
-                    // Reading again is what fixes a file put right by hand; a pause or roll back has its own button.
-                    if (!manager.NeedsRecovery || manager.LoadErrorFile != null)
-                        Origami.Button(paper, "pm_lerr_reload", Loc.Get("pkg.reload"), manager.Reload).Small().Ghost().LeadingIcon(EditorIcons.ArrowsRotate).Show();
+                    // Reading again is what picks up a file put right by hand; restoring then goes ahead on its own.
+                    Origami.Button(paper, "pm_lerr_reload", Loc.Get("pkg.reload"), manager.Reload).Small().Ghost().LeadingIcon(EditorIcons.ArrowsRotate).Show();
                 }
             });
 
-    // A file that can't be read comes first; why changes are paused, or a change unfinished, as well, follows it.
-    private static string LoadErrorText(PackageManager manager, string error)
-        => manager.LoadErrorFile != null && manager.BlockReason is { } reason && reason != error ? $"{error}\n\n{reason}" : error;
-
-    private void DrawGroupHeader(Paper paper, FontFile font, PackageManager manager, PackageSource source, List<InstalledPackage> group)
+    private void DrawGroupHeader(Paper paper, FontFile font, PackageManager manager, Group source, List<InstalledPackage> group)
     {
         bool collapsed = _collapsed.Contains(source);
         FontFile semi = EditorTheme.FontSemiBold ?? font;
@@ -647,7 +663,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             .Hovered.BackgroundColor(selected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .Cursor(PaperCursor.Pointer)
             .OnClick(package.Name, (n, _) => _selected = n)
-            // The same menu as the detail pane's ⋯ button, for the package under the pointer.
+            // The same menu as the detail pane's more button, for the package under the pointer.
             .OnRightClick(_ =>
             {
                 _selected = package.Name;
@@ -661,7 +677,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
             {
                 paper.Box($"{id}_t").Height(18).IsNotInteractable()
-                    .Text(package.Title, semi).TextColor(package.IsMissing ? EditorTheme.Ink300 : EditorTheme.Ink500)
+                    .Text(package.Title, semi).TextColor((package.State == FolderState.Missing) ? EditorTheme.Ink300 : EditorTheme.Ink500)
                     .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
                 paper.Box($"{id}_n").Height(15).IsNotInteractable()
                     .Text(package.Name, mono).TextColor(EditorTheme.Ink300)
@@ -688,10 +704,10 @@ public sealed partial class PackageManagerPanel : DockPanel
                         if (LastFailure(manager, package) is { } failure)
                             Flag(paper, $"{id}_f_fail", EditorIcons.CircleXmark, EditorTheme.Red400,
                                 Loc.Get("pkg.op_failed", new { title = failure.Title, error = failure.Error ?? "" }));
-                        else if (package.IsMissing)
+                        else if (package.State == FolderState.Missing)
                             Flag(paper, $"{id}_f_miss", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.flag_missing"));
-                        else if (package.OutOfSync || package.Orphaned)
-                            Flag(paper, $"{id}_f_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, package.Problem ?? "");
+                        else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted)
+                            Flag(paper, $"{id}_f_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package));
                         else if (package.Problem != null)
                         {
                             (string glyph, Color tint) = ProblemGlyph(package);
@@ -701,16 +717,18 @@ public sealed partial class PackageManagerPanel : DockPanel
                             Flag(paper, $"{id}_f_up", EditorIcons.CircleArrowUp, UpdateColor, Loc.Get("pkg.flag_update", new { version = UpdateTarget(package, status) }));
                         else if (status.UpdateCheckError != null)
                             Flag(paper, $"{id}_f_chk", CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.flag_check_failed", new { error = status.UpdateCheckError }));
-                        if (status.Modified == true && TracksChanges(package))
+                        if (package.State == FolderState.Modified)
                             Flag(paper, $"{id}_f_mod", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.flag_modified"));
-                        // Only a lock that isn't the usual for its kind is flagged: an editable GitHub package, a locked local one.
-                        if (package.IsSourcePackage && !package.IsMissing && !package.Orphaned && package.IsLocked == (package.Source == PackageSource.Local))
+                        // Only a lock that isn't the usual for its kind is flagged: an editable repository package, a locked local one.
+                        if (package.State is not (FolderState.Invalid or FolderState.Missing or FolderState.Unlisted) && package.IsLocked == (package.Source == PackageSource.Local))
                             Flag(paper, $"{id}_f_lock", package.IsLocked ? EditorIcons.Lock : EditorIcons.LockOpen,
                                 package.IsLocked ? EditorTheme.Ink300 : EditableColor(package),
                                 package.IsLocked ? Loc.Get("pkg.flag_locked")
-                                : package.Source == PackageSource.GitHub ? Loc.Get("pkg.flag_editable_github") : Loc.Get("pkg.flag_editable"));
-                        if (package.Source == PackageSource.NuGet && package.EditorOnly)
+                                : package.Source == PackageSource.Remote ? Loc.Get("pkg.flag_editable_github") : Loc.Get("pkg.flag_editable"));
+                        if (package.EditorOnly)
                             Flag(paper, $"{id}_f_ed", EditorIcons.PenRuler, EditorTheme.Ink300, Loc.Get("pkg.flag_editor_only"));
+                        if (package.AddedFor.Count > 0)
+                            Flag(paper, $"{id}_f_for", EditorIcons.Sitemap, EditorTheme.Ink300, AddedForText(manager, package));
                     }
                 }
             }
@@ -718,11 +736,18 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     // A package whose files the lock file remembers, so editing them is something to point out.
-    private static bool TracksChanges(InstalledPackage package) => package.Source == PackageSource.GitHub || package.IsLocalCopy;
+    private static bool TracksChanges(InstalledPackage package) => package.Source == PackageSource.Remote || package.IsLocalCopy;
+
+    // Why a package listed as out of line is: not restored yet, or no longer listed.
+    private static string OutOfLineText(InstalledPackage package)
+        => package.Problem ?? Loc.Get(package.State == FolderState.Unlisted ? "pkg.unlisted_body" : "pkg.needs_restore_body");
+
+    private static string AddedForText(PackageManager manager, InstalledPackage package)
+        => Loc.Get("pkg.added_for", new { list = string.Join(", ", package.AddedFor.Select(n => manager.Find(n)?.Title ?? n)) });
 
     // Unlocked is the risky state for a downloaded package (its edits get replaced), and the normal one for your own.
     private static Color EditableColor(InstalledPackage package)
-        => package.Source == PackageSource.GitHub ? UnlockedGitHubColor : EditorTheme.Ink400;
+        => package.Source == PackageSource.Remote ? UnlockedGitHubColor : EditorTheme.Ink400;
 
     /// <summary>An unlocked GitHub package, whose edits stay on this computer: the same color wherever it is shown.</summary>
     internal static Color UnlockedGitHubColor => Prowl.Editor.GUI.Registries.AssetTypeStyles.UnlockedGitHubPackage.Color;
@@ -735,8 +760,9 @@ public sealed partial class PackageManagerPanel : DockPanel
             string why = can ? "" : BlockedTooltip(manager);
             Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromGitHubDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
-            Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
-                .Small().Outline().LeadingIcon(EditorIcons.Globe).Show();
+            if (PackageSources.IsEnabled(GalleryScheme))
+                Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
+                    .Small().Outline().LeadingIcon(EditorIcons.Globe).Show();
             Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new_short"), () => CreatePackageDialog.Open(manager, SelectWhenDone))
                 .Small().Ghost().LeadingIcon(EditorIcons.FolderPlus).Disabled(!can).Tooltip(why).Show();
         });
@@ -760,18 +786,12 @@ public sealed partial class PackageManagerPanel : DockPanel
             .OrderByDescending(o => o.State == PackageOperationState.Failed)];
 
     // A change to a package is put right by a later one to the same package that worked. One to the packages as a
-    // whole (restoring them all, recovering them) by a later one of its kind that worked, and recovering also by the
-    // packages being fine again, however that came about (resumed on their own, say).
+    // whole (restoring them all) by a later one of its kind that worked.
     private static bool PutRight(PackageManager manager, PackageOperation failed, IEnumerable<PackageOperation> later)
     {
         if (failed.PackageName is { } name) return later.Any(l => l.State == PackageOperationState.Succeeded && l.IsFor(name));
-        string family = Family(failed.Title);
-        return later.Any(l => l.State == PackageOperationState.Succeeded && l.PackageName == null && Family(l.Title) == family)
-            || family == PackageManager.RecoverTitle && manager.Block == PackageBlock.None;
+        return later.Any(l => l.State == PackageOperationState.Succeeded && l.PackageName == null && l.Title == failed.Title);
     }
-
-    // Resuming is recovering, from the other editor's hold rather than a roll back.
-    private static string Family(string title) => title == PackageManager.ResumeTitle ? PackageManager.RecoverTitle : title;
 
     private void DrawStatusBar(Paper paper, FontFile font, PackageManager manager, float width)
     {
@@ -829,7 +849,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 int total = manager.Packages.Count;
                 int updates = manager.Packages.Count(p => OffersUpdate(p, manager.StatusOf(p.Name)));
                 string summary = Loc.GetPlural("pkg.count", total);
-                if (updates > 0) summary += "  ·  " + Loc.GetPlural("pkg.updates_count", updates);
+                if (updates > 0) summary += "  -  " + Loc.GetPlural("pkg.updates_count", updates);
                 PackageBlock block = manager.Block;
                 if (block != PackageBlock.None) summary = EditorPackageHost.BlockLabel(block);
                 StatusIcon(paper, "pm_st_i", BlockIcon(block), BlockColor(block), font);
@@ -889,13 +909,13 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     internal static string OperationLine(PackageOperation op)
         => op.State == PackageOperationState.Queued ? Loc.Get("pkg.op_waiting", new { title = op.Title })
-            : string.IsNullOrEmpty(op.Status) ? op.Title : $"{op.Title}  ·  {op.Status}";
+            : string.IsNullOrEmpty(op.Status) ? op.Title : $"{op.Title}  -  {op.Status}";
 
     private static string Describe(PackageOperation operation)
     {
         var lines = new List<string>();
         if (operation.Error != null) lines.Add(operation.Error);
-        lines.AddRange(operation.Warnings.Select(w => "• " + w));
+        lines.AddRange(operation.Warnings.Select(w => "- " + w));
         lines.AddRange(operation.Notes);
         return string.Join("\n\n", lines);
     }
@@ -927,7 +947,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             };
             string line = $"{o.Started.ToLocalTime().ToShortTimeString()}  {o.Title} ({state})";
             if (o.Error != null) line += $"\n{o.Error}";
-            foreach (string warning in o.Warnings) line += $"\n• {warning}";
+            foreach (string warning in o.Warnings) line += $"\n- {warning}";
             foreach (string note in o.Notes) line += $"\n{note}";
             return line;
         });
@@ -981,30 +1001,30 @@ public sealed partial class PackageManagerPanel : DockPanel
     // ================================================================
 
     // The repositories' group is "GitHub" while every package in it is from there, and "Git" once any isn't.
-    private static string SourceGroupLabel(PackageSource source, IEnumerable<InstalledPackage> group) => source switch
+    private static string SourceGroupLabel(Group group, IEnumerable<InstalledPackage> packages) => group switch
     {
-        PackageSource.GitHub => Loc.Get(group.All(p => p.GitHub is not { IsGitHub: false }) ? "pkg.group_github" : "pkg.group_git"),
-        PackageSource.Local => Loc.Get("pkg.group_local"),
+        Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.group_github" : "pkg.group_git"),
+        Group.Local => Loc.Get("pkg.group_local"),
         _ => Loc.Get("pkg.group_nuget"),
     };
 
     internal static string SourceLabel(InstalledPackage package) => package switch
     {
-        { Source: PackageSource.GitHub, GitHub.IsGitHub: false } => Loc.Get("pkg.source_git"),
-        { Source: PackageSource.GitHub } => Loc.Get("pkg.source_github"),
-        // Installed from GitHub, but the project no longer lists it: neither the project's own nor a managed package.
-        { Orphaned: true } => Loc.Get("pkg.source_orphaned"),
+        // Installed from a source, but the project no longer lists it: neither the project's own nor a managed package.
+        { State: FolderState.Unlisted } => Loc.Get("pkg.source_orphaned"),
+        { Source: PackageSource.Remote, SourceScheme: "nuget" } => Loc.Get("pkg.source_nuget"),
+        { Source: PackageSource.Remote, SourceScheme: "github" } => Loc.Get("pkg.source_github"),
+        { Source: PackageSource.Remote } => Loc.Get("pkg.source_git"),
         { IsLocalCopy: true } => Loc.Get("pkg.source_local_copy"),
-        { Source: PackageSource.Local } => Loc.Get("pkg.source_local"),
-        _ => Loc.Get("pkg.source_nuget"),
+        _ => Loc.Get("pkg.source_local"),
     };
 
     private static (string Icon, Color Color) SourceGlyph(InstalledPackage package) => package switch
     {
-        { Source: PackageSource.GitHub } or { Orphaned: true } => (EditorIcons.CodeBranch, GitHubColor),
+        { Source: PackageSource.Remote, SourceScheme: "nuget" } => (EditorIcons.Cube, NuGetColor),
+        { Source: PackageSource.Remote } => (EditorIcons.CodeBranch, GitHubColor),
         { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalCopyColor),
-        { Source: PackageSource.Local } => (EditorIcons.HardDrive, LocalColor),
-        _ => (EditorIcons.Cube, NuGetColor),
+        _ => (EditorIcons.HardDrive, LocalColor),
     };
 
     // The tinted square that says at a glance where a package comes from.
@@ -1025,12 +1045,14 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private static string ShortVersion(InstalledPackage package)
     {
-        if (package.IsMissing) return Loc.Get("pkg.not_installed");
+        if (package.State == FolderState.Missing) return Loc.Get("pkg.not_installed");
         if (!string.IsNullOrEmpty(package.Version)) return package.Version;
-        if (package.Commit is { Length: >= 7 } commit) return commit[..7];
-        if (package is { Source: PackageSource.NuGet }) return Loc.Get("pkg.no_version"); // none found where central package management sets them
-        return "—";
+        return ShortResolved(package.Resolved) is { Length: > 0 } resolved ? resolved : "-";
     }
+
+    /// <summary>An exact id as shown: a commit in seven characters, a version or anything else as it is.</summary>
+    internal static string ShortResolved(string? resolved)
+        => resolved != null && GitHubLocator.IsCommitHash(resolved) ? resolved[..7] : resolved ?? "";
 
     private static void Flag(Paper paper, string id, string icon, Color color, string tooltip)
         => paper.Box(id).Width(13).Height(14).Tooltip(tooltip)
