@@ -1,11 +1,9 @@
 using System;
 using System.IO;
-using System.Linq;
 
 using Prowl.Echo;
 using Prowl.Editor.Core;
 using Prowl.Editor.Core.Tasks;
-using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.Popups;
 using Prowl.Editor.Prefabs;
@@ -14,7 +12,6 @@ using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.Rosetta;
 using Prowl.Runtime;
-using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor;
 
@@ -24,29 +21,17 @@ public static class AssetCreateMenu
     [MenuItem("Assets/Create/Folder", priority: 0, Icon = EditorIcons.Folder)]
     static void CreateFolderItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Folder", "", WriteFolder, isFolder: true);
 
-    [MenuItem("Assets/Create/Prefab From Selection", priority: 100, Icon = EditorIcons.Cubes, Separator = true)]
-    static void CreatePrefabFromSelectionItem()
-    {
-        var selected = Selection.GetSelected<GameObject>().ToList();
-        if (selected.Count == 0)
-        {
-            Runtime.Debug.LogWarning("[Prefab] Select a GameObject in the scene to make a prefab from it.");
-            return;
-        }
-
-        // Roots only, so a prefab of a parent is not immediately torn apart by making one of its child.
-        foreach (GameObject go in GameObjectClipboard.FilterToRoots(selected))
-            CreatePrefabIn(go, GetCurrentFolder());
-    }
-
     /// <summary>
     /// Save a GameObject as a new prefab in a project folder, named so it does not collide with what
     /// is already there.
     /// <para/>
-    /// Shared by the three places that offer this, which each worked out the same name and path and
-    /// each threw away the result. A refused write reached the console and nowhere else, so the user
-    /// saw a menu item do nothing at all.
+    /// Shared by the places that offer this (the hierarchy's Create Prefab and dropping objects on
+    /// the project panel), which each worked out the same name and path and each threw away the
+    /// result. A refused write reached the console and nowhere else, so the user saw nothing happen.
     /// </summary>
+    /// <param name="go">The GameObject to save.</param>
+    /// <param name="relativeFolder">The project folder to save it in, relative to the assets folder.</param>
+    /// <returns><c>true</c> if the prefab was saved; otherwise <c>false</c>, after telling the user why.</returns>
     internal static bool CreatePrefabIn(GameObject go, string relativeFolder)
     {
         string absoluteFolder = GetAbsoluteFolder(relativeFolder);
@@ -62,7 +47,7 @@ public static class AssetCreateMenu
         return false;
     }
 
-    [MenuItem("Assets/Create/Model", priority: 101, Icon = EditorIcons.Shapes)]
+    [MenuItem("Assets/Create/Model", priority: 101, Icon = EditorIcons.Shapes, Separator = true)]
     static void CreateModelItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Model", Modeling.PMeshDocument.Extension, WriteModel);
 
     private static bool WriteModel(string path, string name)
