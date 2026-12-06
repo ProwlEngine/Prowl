@@ -125,6 +125,23 @@ before anything is written.
 - Creating the tree, growing capacity and your own delegates and contexts allocate; steady-state
   layout does not. `Reserve` preallocates node storage.
 
+## Thread Safety
+
+A `LayoutTree` is single-threaded. Separate trees can be used on separate threads.
+
+**Safe to call concurrently**
+
+- Separate trees on separate threads.
+- Reading results (`GetRect`, `GetContentRect`, `GetWorldRect`, `CopyWorldRects`, `GetStyle` and the other getters) from several threads after `Layout` has returned, as long as nothing changes the tree.
+
+**Not safe to call concurrently**
+
+- Changing a tree (`Create`, `Remove`, `SetStyle`, `SetMeasure`, `MarkDirty` and the rest) or calling `Layout` while another thread uses the same tree.
+
+**Your own code**
+
+- Measure callbacks run on the thread that calls `Layout`.
+
 ## Verification
 
 ```sh

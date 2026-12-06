@@ -248,6 +248,13 @@ public class ModelAssetEditor : ImportSettingsEditor
         EditorGUI.SettingsToggle(paper, $"{id}_lightmapUVs", "Generate Lightmap UVs (slow)", Bool(settings, "generateLightmapUVs", false),
             v => settings["generateLightmapUVs"] = new EchoObject(v), separator: false);
 
+        EditorGUI.SettingsToggle(paper, $"{id}_lods", "Generate LODs", Bool(settings, "generateLods", true),
+            v => settings["generateLods"] = new EchoObject(v), separator: false);
+        if (Bool(settings, "generateLods", true))
+            EditorGUI.Row(paper, $"{id}_lodError", "LOD Pixel Error", () =>
+                Origami.NumericField<float>(paper, $"{id}_lodError_v", Float(settings, "lodPixelError", 4f),
+                    v => settings["lodPixelError"] = new EchoObject(MathF.Max(0.1f, v))).Min(0.1f).Show());
+
         EditorGUI.SectionHeader(paper, $"{id}_h_scene", "Scene");
 
         EditorGUI.SettingsToggle(paper, $"{id}_impCameras", "Import Cameras", Bool(settings, "importCameras", true),
@@ -326,9 +333,8 @@ public class ModelAssetEditor : ImportSettingsEditor
         EditorGUI.SectionHeader(paper, $"{id}_h_rig", "Rig", first: true);
 
         // Humanoid maps the bones to the human body, which is what lets a clip play on another rig.
-        EditorGUI.Row(paper, $"{id}_rigType", "Rig Type", () =>
-            Origami.EnumDropdown(paper, $"{id}_rigType_v", rigType,
-                v => settings["rigType"] = new EchoObject((int)v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_rigType", "Rig Type", rigType,
+            v => settings["rigType"] = new EchoObject((int)v));
 
         if (rigType == ModelRigType.None)
         {

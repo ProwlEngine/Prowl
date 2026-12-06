@@ -25,12 +25,6 @@ public readonly record struct PassType(string Name)
     /// <summary>Writes a surface's material into an impostor bake's albedo, normal and depth, and material targets.</summary>
     public static readonly PassType Impostor = new("Impostor");
 
-    /// <summary>
-    /// A surface's albedo and emission written into the world's voxel volume, drawn once along each axis with culling,
-    /// depth and colour off. See Graphite/VoxelData.glsl.
-    /// </summary>
-    public static readonly PassType Voxelize = new("Voxelize");
-
     /// <summary>A world's sky, a fullscreen triangle drawn after the opaque surfaces where nothing was drawn. See Graphite/Sky.glsl.</summary>
     public static readonly PassType Sky = new("Sky");
 
@@ -623,7 +617,6 @@ public sealed partial class Shader
         TransmissiveAxis = FindAttributeAxis("Transmissive");
     }
 
-
     /// <summary>
     /// Expands a Surface block into the passes of its model, the library shader Graphite/Standard/{Model}.shader or a
     /// ShadingModel document of that name: each
@@ -704,7 +697,6 @@ public sealed partial class Shader
         definition.Properties = [.. properties];
         definition.Surface = null;
     }
-
 
     // The shader a surface model's passes and properties come from: the library shader of its name, or for a
     // ShadingModel document, the renderer's or the library's, the model it is based on with the document applied

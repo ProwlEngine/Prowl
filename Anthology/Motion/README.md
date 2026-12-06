@@ -135,6 +135,28 @@ Motion/              main library
 Tests/               xUnit test suite
 ```
 
+## Thread Safety
+
+Motion is built to animate many characters at once on different threads. Definitions are shared, and each character has its own instance.
+
+**Safe to call concurrently**
+
+- Sharing skeletons, clips (including compressed and humanoid clips), avatars and graph definitions between any number of characters on any threads. None of them change once built.
+- `AnimationGraph.CreateInstance` on the same graph from several threads at once.
+- Updating different graph instances and animators on different threads.
+- The static helpers, such as `Retargeter`, `PoseMirror`, `AvatarBuilder`, `HumanoidClip.Bake` and `MotionBinary`, as long as concurrent calls don't share an output object. Their scratch memory is per thread.
+
+**Not safe to call concurrently**
+
+- Using one graph instance or animator from two threads at once, including reading its pose, events or parameters while it updates.
+- Building a graph (adding nodes and parameters, `SetRoot` and so on) while other threads create instances from it. Finish building first.
+- Passing the same output object, such as a `Pose` or `HumanPose`, to calls that run at the same time.
+
+**Your own code**
+
+- Overrides such as `ApplyBoneTransform`, and the nodes you write, run on the thread that updates the instance. Keep per-character state in the node instance, not in the shared node definition.
+- Events you attach to a clip are shared by every character playing it, on whatever threads they update. Keep them immutable.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.

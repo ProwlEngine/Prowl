@@ -210,35 +210,6 @@ Shader "Graphite/Foliage"
 
     Pass
     {
-        Name "Voxelize"
-        Tags { "LightMode" = "Voxelize" }
-        Cull Off
-        GLSLPROGRAM
-        Shared
-        {
-            #define GRAPHITE_STANDARD_VOXEL
-            #define GRAPHITE_STANDARD_INPUTS Foliage_Inputs
-            #include "Graphite/Standard/PBRSurface.glsl"
-            #include "Graphite/Wind.glsl"
-        }
-        Vertex
-        {
-            #pragma surface_vertex
-            #include "Graphite/Standard/StandardVertex.glsl"
-            void main() { Graphite_StandardVertex(); }
-        }
-        Fragment
-        {
-            #include "Graphite/Foliage/Foliage.glsl"
-            #pragma surface
-            #include "Graphite/Standard/StandardFragment.glsl"
-            void main() { Graphite_StandardFragment(); }
-        }
-        ENDGLSL
-    }
-
-    Pass
-    {
         Name "Impostor"
         Tags { "LightMode" = "Impostor" }
         Cull Off

@@ -25,6 +25,9 @@ public class TerrainLayer
     public Texture2D? Albedo;
     public Texture2D? NormalMap;
 
+    /// <summary>Occlusion in red and roughness in green, the roughness scaled by <see cref="Roughness"/>. Optional.</summary>
+    public Texture2D? MaskMap;
+
     /// <summary>The metres one tile of the textures spans.</summary>
     public float Tiling = 10f;
     public float Roughness = 1f;
@@ -369,6 +372,23 @@ public sealed class TerrainData : Asset, ISerializable
         Build(export.Heights, With(export.Settings, values.Select(v => new TerrainWeightMap(_resolution, _resolution, v)).ToArray(), null));
     }
 
+    /// <summary>Replaces every detail prototype's density at every sample, 0 to 1, one array a prototype, row by row from z 0.</summary>
+    public void SetDetailDensities(float[][] densities)
+    {
+        EnsureLoaded();
+        int samples = _resolution * _resolution;
+        if (densities.Length != _detailPrototypes.Count)
+            throw new ArgumentException($"The terrain has {_detailPrototypes.Count} detail prototypes, {densities.Length} density arrays were given.", nameof(densities));
+        foreach (float[] density in densities)
+            if (density.Length != samples)
+                throw new ArgumentException($"A {_resolution} heightmap takes {samples} densities a prototype.", nameof(densities));
+
+        TerrainWeightMap[] maps = densities.Select(d => new TerrainWeightMap(_resolution, _resolution,
+            Array.ConvertAll(d, v => (byte)MathF.Round(Math.Clamp(v, 0f, 1f) * 255f)))).ToArray();
+        TerrainExport export = Terrain.Export();
+        Build(export.Heights, With(export.Settings, null, maps));
+    }
+
     #endregion
 
     #region Trees
@@ -683,6 +703,7 @@ public sealed class TerrainData : Asset, ISerializable
             EchoObject o = EchoObject.NewCompound();
             o.Add("Albedo", Serializer.Serialize(l.Albedo, ctx));
             o.Add("NormalMap", Serializer.Serialize(l.NormalMap, ctx));
+            o.Add("MaskMap", Serializer.Serialize(l.MaskMap, ctx));
             o.Add("Tiling", new EchoObject(l.Tiling));
             o.Add("Roughness", new EchoObject(l.Roughness));
             o.Add("HeightBlend", new EchoObject(l.HeightBlend));
@@ -761,6 +782,7 @@ public sealed class TerrainData : Asset, ISerializable
                 {
                     Albedo = Serializer.Deserialize<Texture2D>(o.Get("Albedo"), ctx),
                     NormalMap = Serializer.Deserialize<Texture2D>(o.Get("NormalMap"), ctx),
+                    MaskMap = o.Get("MaskMap") is { } mask ? Serializer.Deserialize<Texture2D>(mask, ctx) : null,
                     Tiling = o.Get("Tiling")?.FloatValue ?? 10f,
                     Roughness = o.Get("Roughness")?.FloatValue ?? 1f,
                     HeightBlend = o.Get("HeightBlend")?.FloatValue ?? 0.5f,

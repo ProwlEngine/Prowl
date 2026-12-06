@@ -28,7 +28,7 @@ Shader "Graphite/Lit"
         base_diffuse_roughness("Base Diffuse Roughness", Float) = 0.0 [Range(0, 1)]
         specular_weight("Specular Weight", Float) = 1.0 [Range(0, 1)] [Header("Specular")]
         specular_color("Specular Color", Color) = (1.0, 1.0, 1.0, 1.0)
-        specular_roughness("Specular Roughness", Float) = 0.3 [Range(0, 1)]
+        specular_roughness("Specular Roughness", Float) = 0.5 [Range(0, 1)]
         specular_ior("Specular IOR", Float) = 1.5 [Range(1, 3)]
         transmission_weight("Transmission Weight", Float) = 0.0 [Range(0, 1)] [Header("Transmission")] [Toggle(PBR_TRANSMISSION)] [Transmissive]
         transmission_color("Transmission Color", Color) = (1.0, 1.0, 1.0, 1.0)
@@ -212,31 +212,6 @@ Shader "Graphite/Lit"
             #define GRAPHITE_STANDARD_SHADOW
             #pragma variant PBR_THIN_WALLED
             #pragma variant PBR_TRANSMISSION
-            #include "Graphite/Standard/PBRSurface.glsl"
-        }
-        Vertex
-        {
-            #pragma surface_vertex
-            #include "Graphite/Standard/StandardVertex.glsl"
-            void main() { Graphite_StandardVertex(); }
-        }
-        Fragment
-        {
-            #pragma surface
-            #include "Graphite/Standard/StandardFragment.glsl"
-            void main() { Graphite_StandardFragment(); }
-        }
-        ENDGLSL
-    }
-
-    Pass
-    {
-        Name "Voxelize"
-        Tags { "LightMode" = "Voxelize" }
-        GLSLPROGRAM
-        Shared
-        {
-            #define GRAPHITE_STANDARD_VOXEL
             #include "Graphite/Standard/PBRSurface.glsl"
         }
         Vertex

@@ -373,8 +373,7 @@ public class TerrainEditor : CustomEditor
             DetailPrototype dp = data.DetailPrototypes[ActiveDetailIndex];
             EditorGUI.SectionHeader(paper, $"{id}_sh", "Detail Settings");
 
-            EditorGUI.Row(paper, $"{id}_mode", "Render Mode", () =>
-                Origami.EnumDropdown(paper, $"{id}_mode_v", dp.RenderMode, v => { dp.RenderMode = v; MarkDetailsDirty(); }).Show());
+            EditorGUI.EnumRow(paper, $"{id}_mode", "Render Mode", dp.RenderMode, v => { dp.RenderMode = v; MarkDetailsDirty(); });
 
             if (dp.RenderMode == DetailRenderMode.Mesh)
             {
@@ -524,8 +523,7 @@ public class TerrainEditor : CustomEditor
                 v => { Undo.RecordObject(terrain, "Tree View Distance"); terrain.TreeDistance = MathF.Max(1f, v); }, 50f, 2000f).Format("F0").Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_shh", "Shadows");
-        EditorGUI.Row(paper, $"{id}_cast", "Shadow Casting", () =>
-            Origami.EnumDropdown(paper, $"{id}_cast_v", terrain.ShadowCasting, v => { Undo.RecordObject(terrain, "Shadow Casting"); terrain.ShadowCasting = v; }).Show());
+        EditorGUI.EnumRow(paper, $"{id}_cast", "Shadow Casting", terrain.ShadowCasting, v => { Undo.RecordObject(terrain, "Shadow Casting"); terrain.ShadowCasting = v; });
         EditorGUI.Row(paper, $"{id}_recv", "Receive Shadows", () =>
             Origami.Checkbox(paper, $"{id}_recv_v", terrain.ReceiveShadows, v => { Undo.RecordObject(terrain, "Receive Shadows"); terrain.ReceiveShadows = v; }).Show());
     }

@@ -371,6 +371,13 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
 		</tr>
 		<tr>
             <td align="center">
+                <a href="https://github.com/jaydenbgn">
+                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
+                    <br />
+                    <sub><b>jaydenbgn</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/MiniMe453">
                     <img src="https://avatars.githubusercontent.com/u/25212675?v=4" width="100;" alt="MiniMe453"/>
                     <br />
@@ -403,13 +410,6 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                     <img src="https://avatars.githubusercontent.com/u/33398353?v=4" width="100;" alt="keithwill"/>
                     <br />
                     <sub><b>Keith Williams</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/jaydenbgn">
-                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
-                    <br />
-                    <sub><b>jaydenbgn</b></sub>
                 </a>
             </td>
 		</tr>

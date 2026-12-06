@@ -61,13 +61,13 @@ public struct CameraRenderOptions
     /// A view of the caller's own, for a preview of the camera such as the editor's. The render draws the whole of
     /// <see cref="FallbackTarget"/> at its aspect, even when the camera has a <see cref="Camera.Target"/>, and keeps its
     /// history in this view. The camera's screen size, aspect and own views stay as its last real render left them.
-    /// It always draws through the forward path, whatever <see cref="Graphics.CameraPipeline"/> is.
+    /// It always draws through <see cref="StandardCameraPipeline"/>, whatever <see cref="Graphics.CameraPipeline"/> is.
     /// </summary>
     public RenderView? View;
 }
 
 /// <summary>
-/// How cameras become views of a frame. Prowl's own, <see cref="ForwardCameraPipeline"/>, draws each camera as a Graphite
+/// How cameras become views of a frame. Prowl's own, <see cref="StandardCameraPipeline"/>, draws each camera as a Graphite
 /// view running the world's features and the camera's effects. A pipeline of another design builds each camera's view
 /// with <see cref="Camera.BuildView"/> and adds it with features of its own. Set it on <see cref="Graphics.CameraPipeline"/>.
 /// </summary>
@@ -77,10 +77,10 @@ public abstract class CameraPipeline
     public abstract void Render(Camera camera, in CameraRenderOptions options);
 }
 
-/// <summary>Prowl's forward pipeline: each camera a Graphite view with the world's features and the camera's effects.</summary>
-public sealed class ForwardCameraPipeline : CameraPipeline
+/// <summary>Prowl's standard pipeline: each camera a Graphite view on its own rendering path, with the world's features and the camera's effects.</summary>
+public sealed class StandardCameraPipeline : CameraPipeline
 {
-    public override void Render(Camera camera, in CameraRenderOptions options) => camera.RenderForward(options);
+    public override void Render(Camera camera, in CameraRenderOptions options) => camera.RenderStandard(options);
 }
 
 [AddComponentMenu("Rendering/Camera")]
@@ -390,9 +390,9 @@ public class Camera : Component
     {
         using Scene.SceneScope active = EnterOwnWorld();
         using Diagnostics.FrameStatScope stats = Diagnostics.FrameStats.Render.Scope();
-        // A preview always draws through the forward path: a custom pipeline knows nothing of the caller's view, and
+        // A preview always draws through the standard pipeline: a custom pipeline knows nothing of the caller's view, and
         // would overwrite the camera's screen size and history with the preview's.
-        if (options.View != null) RenderForward(options);
+        if (options.View != null) RenderStandard(options);
         else Graphics.CameraPipeline.Render(this, options);
     }
 
@@ -432,13 +432,15 @@ public class Camera : Component
         _stereoView = null;
     }
 
-    internal void RenderForward(in CameraRenderOptions options)
+    internal void RenderStandard(in CameraRenderOptions options)
     {
         if (Graphics.Renderer == null || !GameObject.IsValid() || !GameObject.Scene.IsValid()) return;
         Scene scene = GameObject.Scene;
         scene.Rendering.Sync();
         RenderWorld? world = scene.Rendering.World;
         if (world == null) return;
+        if ((options.Kind == ViewKind.SceneView || ReferenceEquals(this, Main)) && Volumes.ReadsSceneSdf)
+            scene.Rendering.RequestSceneSdf(Transform.Position, options.Kind == ViewKind.SceneView);
 
         if (options.View != null)
         {
@@ -479,7 +481,7 @@ public class Camera : Component
         RenderView view = BuildView(world, framebuffer, options.Kind);
         XR.CoverMirror(framebuffer, view.Viewport);
         if (options.DependsOn != null) view.DependsOn.AddRange(options.DependsOn);
-        bool gizmos = options.DisplayGizmos && Application.IsEditor;
+        bool gizmos = options.DisplayGizmos && Debug.GizmosEnabled;
         view.Features = BuildFeatures(gizmos ? WithGizmos(options.Features) : options.Features);
         view.Keywords = options.Keywords;
         if (gizmos)
@@ -663,8 +665,8 @@ public class Camera : Component
         RenderTexture? camTarget = Target;
         if (camTarget.IsNotValid()) camTarget = fallbackTarget;
 
-        int width = camTarget.IsValid() ? camTarget.Width : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.X : 1;
-        int height = camTarget.IsValid() ? camTarget.Height : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.Y : 1;
+        int width = camTarget.IsValid() ? camTarget.Width : Window.IsCreated ? Window.FramebufferSize.X : 1;
+        int height = camTarget.IsValid() ? camTarget.Height : Window.IsCreated ? Window.FramebufferSize.Y : 1;
         Float4 rect = ClampViewport(ViewportRect);
         width = Maths.Max(1, (int)(width * rect.Z));
         height = Maths.Max(1, (int)(height * rect.W));
@@ -673,7 +675,7 @@ public class Camera : Component
         // target (the editor's Game view included), window coordinates when drawing to the window.
         _screenSize = camTarget.IsValid()
             ? new Float2(camTarget.Width, camTarget.Height)
-            : Window.InternalWindow != null ? new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y) : Float2.One;
+            : Window.IsCreated ? new Float2(Window.Size.X, Window.Size.Y) : Float2.One;
 
         float renderScale = Maths.Clamp(RenderScale, 0.1f, 2.0f);
         PixelWidth = (uint)Maths.Max(1, (int)(width * renderScale));
@@ -712,7 +714,7 @@ public class Camera : Component
         get
         {
             if (_screenSize.X > 0 && _screenSize.Y > 0) return _screenSize;
-            if (Window.InternalWindow != null) return new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y);
+            if (Window.IsCreated) return new Float2(Window.Size.X, Window.Size.Y);
             return Float2.One;
         }
     }

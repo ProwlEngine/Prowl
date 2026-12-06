@@ -10,13 +10,19 @@ public struct SdfOptions
     /// <summary>Edge length of a voxel in mesh units. Small meshes use smaller voxels to keep a usable grid.</summary>
     public float VoxelSize;
 
-    /// <summary>Most voxels along any axis, padding included. Large meshes use larger voxels to stay within it.</summary>
+    /// <summary>
+    /// The voxel budget, as many voxels as a cube this many on a side holds, padding included. Large meshes use larger
+    /// voxels to stay within it, flat ones spend it along their long axes.
+    /// </summary>
     public int MaxResolution;
 
     public static SdfOptions Default => new() { VoxelSize = 0.25f, MaxResolution = 128 };
 
     /// <summary>Fewest voxels along the longest axis, padding included.</summary>
     public const int MinResolution = 8;
+
+    /// <summary>Most voxels along any one axis, which a 3D texture can hold everywhere.</summary>
+    public const int MaxAxisResolution = 1024;
 
     /// <summary>Voxels of margin on every side of the mesh bounds.</summary>
     public const int PaddingVoxels = 2;
@@ -32,22 +38,28 @@ public readonly struct SdfSource(ReadOnlyMemory<Float3> positions, ReadOnlyMemor
     public ReadOnlyMemory<uint> Indices { get; } = indices;
     public SubMesh[]? SubMeshes { get; } = subMeshes;
 
-    /// <summary>Calls <paramref name="visit"/> with the corners of every triangle that has an area.</summary>
-    internal void ForEachTriangle(Action<Float3, Float3, Float3> visit)
+    /// <summary>Calls <paramref name="visit"/> with the corners and sub mesh of every triangle that has an area.</summary>
+    internal void ForEachTriangle(Action<Float3, Float3, Float3, int> visit)
     {
         ReadOnlySpan<Float3> positions = Positions.Span;
         ReadOnlySpan<uint> indices = Indices.Span;
         if (SubMeshes is not { Length: > 0 } subMeshes)
         {
-            Visit(positions, indices, 0, indices.Length, visit);
+            Visit(positions, indices, 0, indices.Length, 0, visit);
             return;
         }
-        foreach (SubMesh sub in subMeshes)
+        for (int s = 0; s < subMeshes.Length; s++)
+        {
+            SubMesh sub = subMeshes[s];
             if (sub.Topology == PrimitiveTopology.TriangleList)
-                Visit(positions, indices, (int)sub.IndexStart, (int)Math.Min(sub.IndexStart + sub.IndexCount, (uint)indices.Length), visit);
+                Visit(positions, indices, (int)sub.IndexStart, (int)Math.Min(sub.IndexStart + sub.IndexCount, (uint)indices.Length), s, visit);
+        }
     }
 
-    private static void Visit(ReadOnlySpan<Float3> positions, ReadOnlySpan<uint> indices, int start, int end, Action<Float3, Float3, Float3> visit)
+    /// <summary>Whether the triangles come from more than one sub mesh, so the field records which each voxel is nearest.</summary>
+    internal bool HasSubMeshes => SubMeshes is { Length: > 1 };
+
+    private static void Visit(ReadOnlySpan<Float3> positions, ReadOnlySpan<uint> indices, int start, int end, int subMesh, Action<Float3, Float3, Float3, int> visit)
     {
         for (int i = start; i + 2 < end; i += 3)
         {
@@ -55,7 +67,7 @@ public readonly struct SdfSource(ReadOnlyMemory<Float3> positions, ReadOnlyMemor
             if (ia >= positions.Length || ib >= positions.Length || ic >= positions.Length) continue;
             Float3 a = positions[(int)ia], b = positions[(int)ib], c = positions[(int)ic];
             if (Float3.LengthSquared(Float3.Cross(b - a, c - a)) < 1e-20f) continue;
-            visit(a, b, c);
+            visit(a, b, c, subMesh);
         }
     }
 }
@@ -74,10 +86,16 @@ public sealed class SdfVolume
     /// <summary>Edge length of every voxel in mesh units.</summary>
     public float VoxelSize;
 
-    /// <summary>The distance a stored value of one stands for, the diagonal of <see cref="Bounds"/>.</summary>
+    /// <summary>The distance a stored value of one stands for, the longest side of <see cref="Bounds"/>. Farther distances clamp to it.</summary>
     public float MaxDistance;
 
     public short[] Values = [];
+
+    /// <summary>
+    /// The sub mesh of the triangle nearest each voxel, laid out as <see cref="Values"/>. Empty for a mesh of one sub mesh,
+    /// whose voxels are all its first.
+    /// </summary>
+    public byte[] SubMeshes = [];
 
     public int Count => Resolution.X * Resolution.Y * Resolution.Z;
 
@@ -92,13 +110,17 @@ public sealed class SdfVolume
 /// </summary>
 public sealed class GpuSdf : IDisposable
 {
-    internal GpuSdf(Texture texture, SdfVolume volume)
+    internal GpuSdf(Texture texture, Texture? subMeshes, SdfVolume volume)
     {
         Texture = texture;
+        SubMeshes = subMeshes;
         Volume = volume;
     }
 
     public Texture Texture { get; }
+
+    /// <summary>The sub mesh nearest each voxel as an 8 bit normalized 3D texture, its index over 255. Null for a mesh of one sub mesh.</summary>
+    public Texture? SubMeshes { get; }
 
     /// <summary>The volume the texture holds. Its values are empty when it was generated without reading back.</summary>
     public SdfVolume Volume { get; }
@@ -110,5 +132,6 @@ public sealed class GpuSdf : IDisposable
         if (IsDisposed) return;
         IsDisposed = true;
         Texture.Dispose();
+        SubMeshes?.Dispose();
     }
 }

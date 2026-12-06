@@ -18,4 +18,8 @@
     <OutputPath>../Build/Cli/Release/</OutputPath>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
+
 </Project>

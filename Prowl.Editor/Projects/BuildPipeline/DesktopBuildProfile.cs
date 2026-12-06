@@ -166,7 +166,7 @@ public sealed class DesktopBuildProfileDrawer : IBuildProfileDrawer
         EditorGUI.SectionHeader(paper, "bld_window_h", "Window");
 
         EditorGUI.SettingsRow(paper, "bld_winmode", "Mode", () =>
-            Origami.EnumDropdown(paper, "bld_winmode_v", desktop.WindowMode,
+            EditorGUI.EnumDropdown(paper, "bld_winmode_v", desktop.WindowMode,
                 v => { Record("Change Window Mode"); desktop.WindowMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
         if (desktop.WindowMode == DesktopWindowMode.Windowed)

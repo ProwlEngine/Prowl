@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Prowl.Vector.Geometry;
 
@@ -82,19 +83,25 @@ public sealed class MeshBvh
 
     private readonly GeometryData.Face[] _faces;
     private readonly GeometryData.Vertex[] _a, _b, _c;
-    private readonly List<Node> _nodes = [];
+    // Never changed once published: a refit builds a new array and swaps it in, so a raycast on another thread
+    // walks one consistent set of boxes instead of boxes being rewritten under it.
+    private volatile Node[] _nodes;
     private readonly int _version;
     private ulong _stamp;
 
     private static readonly ConditionalWeakTable<GeometryData, MeshBvh> s_trees = [];
 
-    /// <summary>The tree of a mesh, fitted again when points moved and built again when faces changed since the last.</summary>
+    /// <summary>
+    /// The tree of a mesh, fitted again when points moved and built again when faces changed since the last.
+    /// </summary>
+    /// <param name="mesh">The mesh to get the tree of.</param>
+    /// <returns>The mesh's tree, up to date with its points and faces.</returns>
     public static MeshBvh For(GeometryData mesh)
     {
         ulong stamp = Stamp(mesh);
         if (s_trees.TryGetValue(mesh, out MeshBvh? tree) && tree._version == mesh.Version && tree._faces.Length == Triangles(mesh))
         {
-            if (tree._stamp != stamp) tree.Refit(stamp);
+            if (Volatile.Read(ref tree._stamp) != stamp) tree.Refit(stamp);
             return tree;
         }
         tree = new MeshBvh(mesh, stamp);
@@ -157,7 +164,9 @@ public sealed class MeshBvh
             centres[1][i] = centre.Y;
             centres[2][i] = centre.Z;
         }
-        if (order.Length > 0) Build(order, centres, mins, maxs, 0, order.Length);
+        var nodes = new List<Node>();
+        if (order.Length > 0) Build(nodes, order, centres, mins, maxs, 0, order.Length);
+        _nodes = nodes.ToArray();
 
         // Triangles in tree order, so a leaf's are side by side
         _faces = new GeometryData.Face[order.Length];
@@ -173,7 +182,8 @@ public sealed class MeshBvh
         }
     }
 
-    private int Build(int[] order, float[][] centres, Float3[] mins, Float3[] maxs, int start, int count)
+    /// <summary>Adds the nodes over a range of triangles to <paramref name="nodes"/>, splitting it at the median centre.</summary>
+    private static int Build(List<Node> nodes, int[] order, float[][] centres, Float3[] mins, Float3[] maxs, int start, int count)
     {
         Float3 min = new(float.MaxValue), max = new(float.MinValue), centreMin = new(float.MaxValue), centreMax = new(float.MinValue);
         for (int i = start; i < start + count; i++)
@@ -185,17 +195,17 @@ public sealed class MeshBvh
             centreMin = Maths.Min(centreMin, centre);
             centreMax = Maths.Max(centreMax, centre);
         }
-        int index = _nodes.Count;
-        _nodes.Add(new Node { Min = min, Max = max, Start = start, Count = count });
+        int index = nodes.Count;
+        nodes.Add(new Node { Min = min, Max = max, Start = start, Count = count });
         if (count <= LeafSize) return index;
 
         Float3 extent = centreMax - centreMin;
         int axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
         int half = count / 2;
         Select(order, centres[axis], start, start + count - 1, start + half);
-        Build(order, centres, mins, maxs, start, half);
-        int second = Build(order, centres, mins, maxs, start + half, count - half);
-        _nodes[index] = new Node { Min = min, Max = max, Start = second, Count = 0 };
+        Build(nodes, order, centres, mins, maxs, start, half);
+        int second = Build(nodes, order, centres, mins, maxs, start + half, count - half);
+        nodes[index] = new Node { Min = min, Max = max, Start = second, Count = 0 };
         return index;
     }
 
@@ -221,13 +231,13 @@ public sealed class MeshBvh
         }
     }
 
-    // Fits every box round the triangles' points as they are now, children before their parents
+    /// <summary>Fits every box round the triangles' points as they are now, children before their parents, into a new array.</summary>
     private void Refit(ulong stamp)
     {
-        _stamp = stamp;
-        for (int at = _nodes.Count - 1; at >= 0; at--)
+        Node[] nodes = (Node[])_nodes.Clone();
+        for (int at = nodes.Length - 1; at >= 0; at--)
         {
-            Node node = _nodes[at];
+            Node node = nodes[at];
             if (node.Count > 0)
             {
                 Float3 min = new(float.MaxValue), max = new(float.MinValue);
@@ -241,12 +251,14 @@ public sealed class MeshBvh
             }
             else
             {
-                Node first = _nodes[at + 1], second = _nodes[node.Start];
+                Node first = nodes[at + 1], second = nodes[node.Start];
                 node.Min = Maths.Min(first.Min, second.Min);
                 node.Max = Maths.Max(first.Max, second.Max);
             }
-            _nodes[at] = node;
+            nodes[at] = node;
         }
+        _nodes = nodes;
+        Volatile.Write(ref _stamp, stamp);
     }
 
     /// <summary>The nearest face a world ray meets, as <see cref="MeshPicking.Raycast"/> finds it.</summary>
@@ -254,7 +266,8 @@ public sealed class MeshBvh
     {
         hit = null;
         distance = float.MaxValue;
-        if (_nodes.Count == 0) return false;
+        Node[] nodes = _nodes;
+        if (nodes.Length == 0) return false;
         Float4x4 toLocal = toWorld.Invert();
         Float3 origin = Float4x4.TransformPoint(ray.Origin, toLocal);
         Float3 direction = Float3.NormalizeSafe(Float4x4.TransformNormal(ray.Direction, toLocal), Float3.UnitZ);
@@ -267,7 +280,7 @@ public sealed class MeshBvh
         while (depth > 0)
         {
             int at = stack[--depth];
-            Node node = _nodes[at];
+            Node node = nodes[at];
             if (!Meets(node.Min, node.Max, origin, inverse, nearestLocal)) continue;
             if (node.Count > 0)
             {

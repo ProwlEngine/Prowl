@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 
 using Prowl.Echo;
 using Prowl.Graphite.Rendering;
+using Prowl.Graphite.Rendering.Tools;
 using Prowl.Runtime.Rendering;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
@@ -26,6 +27,23 @@ public enum IndexFormat : byte
 }
 
 /// <summary>Defines a portion of a Mesh's index buffer as a submesh.</summary>
+/// <summary>A coarser level of a <see cref="Mesh"/>, drawn in its place once the mesh is small on screen.</summary>
+public sealed class MeshLod
+{
+    public Mesh Mesh;
+
+    /// <summary>The mesh's projected diameter over the view height, 0 to 1, below which this level draws.</summary>
+    public float ScreenSize;
+    public bool CastShadows;
+
+    public MeshLod(Mesh mesh, float screenSize, bool castShadows = true)
+    {
+        Mesh = mesh;
+        ScreenSize = screenSize;
+        CastShadows = castShadows;
+    }
+}
+
 public struct SubMeshDescriptor
 {
     public int IndexStart;
@@ -236,24 +254,33 @@ public class Mesh : Asset, ISerializable
 
     /// <summary>
     /// Builds the signed distance field of every mesh, together on the GPU when a device is open. <paramref name="readBack"/>
-    /// also brings each to <see cref="SDF"/> so it saves with the mesh. Blocks until done.
+    /// also brings each to <see cref="SDF"/> so it saves with the mesh. <paramref name="worldScales"/> holds how much each
+    /// mesh is scaled in the world, so its voxels come out <see cref="SdfOptions.VoxelSize"/> across in world units. Blocks
+    /// until done.
     /// </summary>
-    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false)
+    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false, IReadOnlyList<float>? worldScales = null)
     {
         var sources = new SdfSource[meshes.Count];
+        var perMesh = new SdfOptions[meshes.Count];
         for (int i = 0; i < meshes.Count; i++)
+        {
             sources[i] = meshes[i].SdfSource();
+            perMesh[i] = options;
+            if (worldScales != null && worldScales[i] > 0f)
+                perMesh[i].VoxelSize = options.VoxelSize / worldScales[i];
+        }
 
         if (Graphics.Renderer is { } renderer)
         {
             try
             {
-                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, options, readBack);
+                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, perMesh, readBack);
                 for (int i = 0; i < meshes.Count; i++)
                 {
                     Mesh mesh = meshes[i];
                     mesh.SDF = readBack ? sdfs[i]?.Volume : null;
                     mesh._gpuSdf = sdfs[i];
+                    if (mesh._gpuMesh != null) mesh._gpuMesh.Sdf = sdfs[i];
                 }
                 return;
             }
@@ -264,7 +291,7 @@ public class Mesh : Asset, ISerializable
         }
 
         var volumes = new SdfVolume?[sources.Length];
-        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], options));
+        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], perMesh[i]));
         for (int i = 0; i < meshes.Count; i++)
             meshes[i].SDF = volumes[i];
     }
@@ -291,6 +318,7 @@ public class Mesh : Asset, ISerializable
     {
         Graphics.DeferDispose(_gpuSdf);
         _gpuSdf = null;
+        if (_gpuMesh != null) _gpuMesh.Sdf = null;
     }
 
     public bool HasNormals { get { EnsureLoaded(); return (normals?.Length ?? 0) > 0; } }
@@ -443,6 +471,11 @@ public class Mesh : Asset, ISerializable
     [SerializeIgnore] private SdfVolume? _sdf;
     [SerializeIgnore, NotContent, NotHeld] private GpuSdf? _gpuSdf;
 
+    [SerializeIgnore] private List<MeshLod> _lods = [];
+    [SerializeIgnore] private float _lodCullScreenSize;
+    [SerializeIgnore, NotContent, NotHeld] private LodSet? _lodSet;
+    [SerializeIgnore, NotContent] private bool _lodsChanged;
+
     /// <summary>Cached physics bake (see <see cref="PhysicsWorld.BakeMesh"/>).</summary>
     internal BakedPhysicsMesh? BakedPhysics;
 
@@ -476,6 +509,114 @@ public class Mesh : Asset, ISerializable
     public void Upload()
     {
         EnsureLoaded();
+        UploadGeometry();
+        UploadLods();
+    }
+
+    /// <summary>The coarser levels drawn in this mesh's place as it shrinks on screen, finest first.</summary>
+    public IReadOnlyList<MeshLod> Lods { get { EnsureLoaded(); return _lods; } }
+
+    /// <summary>The screen size below which nothing draws, 0 to keep drawing the coarsest level.</summary>
+    public float LodCullScreenSize
+    {
+        get { EnsureLoaded(); return _lodCullScreenSize; }
+        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); _lodsChanged = true; }
+    }
+
+    /// <summary>Replaces the coarser levels. Their screen sizes must fall from level to level.</summary>
+    public void SetLods(IEnumerable<MeshLod> lods)
+    {
+        EnsureLoaded();
+        _lods = [.. lods];
+        _lodsChanged = true;
+    }
+
+    /// <summary>Simplifies the mesh into coarser levels, replacing any it has. Skinned and blend shape meshes are left without.</summary>
+    public void GenerateLods(LodBuildOptions? options = null)
+    {
+        EnsureLoaded();
+        if (boneIndices is { Length: > 0 } || _blendShapes.Length > 0 || vertices is not { Length: > 0 } || indices is not { Length: > 0 })
+        {
+            SetLods([]);
+            return;
+        }
+        LodChain chain = LodBuilder.Build(BuildMeshData(), options);
+        List<MeshLod> lods = [];
+        for (int i = 0; i < chain.Levels.Count; i++)
+        {
+            if (lods.Count > 0 && chain.ScreenSizes[i] >= lods[^1].ScreenSize)
+                break;
+            lods.Add(new MeshLod(FromMeshData(chain.Levels[i], $"{Name}_LOD{i + 1}"), chain.ScreenSizes[i]));
+        }
+        SetLods(lods);
+    }
+
+    /// <summary>The levels as Graphite draws them, null while the mesh has none or they have not uploaded.</summary>
+    public LodSet? GpuLods { get { EnsureLoaded(); return _lodSet; } }
+
+    private void UploadLods()
+    {
+        if (!_lodsChanged && (_lodSet != null || _lods.Count == 0))
+            return;
+        _lodsChanged = false;
+        _lodSet = null;
+        if (_lods.Count == 0 || Graphics.Renderer == null)
+            return;
+
+        LodLevel[] levels = new LodLevel[Math.Min(_lods.Count, LodSet.MaxLevels)];
+        for (int i = 0; i < levels.Length; i++)
+        {
+            MeshLod lod = _lods[i];
+            lod.Mesh.Upload();
+            if (lod.Mesh._gpuMesh is not { } gpu)
+            {
+                _lodsChanged = true;
+                return;
+            }
+            levels[i] = new LodLevel(gpu, lod.ScreenSize, lod.CastShadows);
+        }
+        try
+        {
+            _lodSet = new LodSet(levels, Math.Min(_lodCullScreenSize, levels[^1].ScreenSize * 0.5f));
+        }
+        catch (ArgumentException e)
+        {
+            Debug.LogWarning($"[Mesh] LODs of {Name ?? "unnamed"} skipped: {e.Message}");
+        }
+    }
+
+    // A mesh from Graphite geometry, one stream an attribute, triangle list submeshes
+    private static Mesh FromMeshData(MeshData data, string name)
+    {
+        int count = (int)data.VertexCount;
+        Mesh mesh = new() { Name = name };
+        foreach (VertexStream stream in data.Streams)
+        {
+            switch (stream.Semantic)
+            {
+                case GVertexSemantic.Position: mesh.vertices = MemoryMarshal.Cast<byte, Float3>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Normal: mesh.normals = MemoryMarshal.Cast<byte, Float3>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Tangent: mesh.tangents = MemoryMarshal.Cast<byte, Float4>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.UV0: mesh.uv = MemoryMarshal.Cast<byte, Float2>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.UV1: mesh.uv2 = MemoryMarshal.Cast<byte, Float2>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Color when stream.Format == Graphite.VertexElementFormat.Byte4_Norm:
+                    mesh.colors32 = MemoryMarshal.Cast<byte, Color32>(stream.Data.Span).ToArray();
+                    break;
+                case GVertexSemantic.Color: mesh.colors = MemoryMarshal.Cast<byte, Color>(stream.Data.Span).ToArray(); break;
+            }
+        }
+        mesh.indices = data.Indices.ToArray();
+        mesh.indexFormat = count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+        mesh.meshTopology = Topology.Triangles;
+        for (int s = 0; s < data.SubMeshes.Length; s++)
+            mesh._subMeshes.Add(new SubMeshDescriptor((int)data.SubMeshes[s].IndexStart, (int)data.SubMeshes[s].IndexCount));
+        mesh.RecalculateBounds();
+        mesh.changed = true;
+        return mesh;
+    }
+
+    private void UploadGeometry()
+    {
         if (!changed && _gpuMesh != null)
             return;
         changed = false;
@@ -506,6 +647,7 @@ public class Mesh : Asset, ISerializable
                 _gpuMesh = Graphics.Renderer.CreateMesh(data);
             else
                 _gpuMesh.SetData(data);
+            _gpuMesh.Sdf = GpuSDF;
         }
         catch (Exception e)
         {
@@ -1410,7 +1552,40 @@ public class Mesh : Asset, ISerializable
             compoundTag.Add("BoundsMaxY", new EchoObject(bounds.Max.Y));
             compoundTag.Add("BoundsMaxZ", new EchoObject(bounds.Max.Z));
             if (_sdf != null) compoundTag.Add("SDF", SerializeSdf(_sdf));
+            if (_lods.Count > 0) compoundTag.Add("Lods", SerializeLods(ctx));
         }
+    }
+
+    private EchoObject SerializeLods(SerializationContext ctx)
+    {
+        EchoObject list = EchoObject.NewList();
+        foreach (MeshLod lod in _lods)
+        {
+            EchoObject level = EchoObject.NewCompound();
+            EchoObject mesh = EchoObject.NewCompound();
+            lod.Mesh.Serialize(ref mesh, ctx);
+            level.Add("Mesh", mesh);
+            level.Add("ScreenSize", new EchoObject(lod.ScreenSize));
+            level.Add("CastShadows", new EchoObject(lod.CastShadows));
+            list.ListAdd(level);
+        }
+        EchoObject tag = EchoObject.NewCompound();
+        tag.Add("Levels", list);
+        tag.Add("CullScreenSize", new EchoObject(_lodCullScreenSize));
+        return tag;
+    }
+
+    private void DeserializeLods(EchoObject tag, SerializationContext ctx)
+    {
+        _lods = [];
+        foreach (EchoObject level in tag["Levels"].List)
+        {
+            Mesh mesh = new();
+            mesh.Deserialize(level["Mesh"], ctx);
+            _lods.Add(new MeshLod(mesh, level["ScreenSize"].FloatValue, level.TryGet("CastShadows", out EchoObject? shadows) ? shadows.BoolValue : true));
+        }
+        _lodCullScreenSize = tag.TryGet("CullScreenSize", out EchoObject? cull) ? cull.FloatValue : 0f;
+        _lodsChanged = true;
     }
 
     private static EchoObject SerializeSdf(SdfVolume sdf)
@@ -1421,6 +1596,7 @@ public class Mesh : Asset, ISerializable
         tag.Add("VoxelSize", new EchoObject(sdf.VoxelSize));
         tag.Add("MaxDistance", new EchoObject(sdf.MaxDistance));
         tag.Add("Values", new EchoObject(MemoryMarshal.AsBytes(sdf.Values.AsSpan()).ToArray()));
+        if (sdf.SubMeshes.Length > 0) tag.Add("SubMeshes", new EchoObject(sdf.SubMeshes));
         return tag;
     }
 
@@ -1434,6 +1610,7 @@ public class Mesh : Asset, ISerializable
             VoxelSize = tag["VoxelSize"].FloatValue,
             MaxDistance = tag["MaxDistance"].FloatValue,
             Values = MemoryMarshal.Cast<byte, short>(tag["Values"].ByteArrayValue).ToArray(),
+            SubMeshes = tag.TryGet("SubMeshes", out EchoObject? subMeshes) ? subMeshes.ByteArrayValue : [],
         };
     }
 
@@ -1442,6 +1619,8 @@ public class Mesh : Asset, ISerializable
         DeserializeHeader(value);
 
         _sdf = value.TryGet("SDF", out EchoObject? sdfTag) ? DeserializeSdf(sdfTag) : null;
+        if (value.TryGet("Lods", out EchoObject? lodsTag)) DeserializeLods(lodsTag, ctx);
+        else { _lods = []; _lodsChanged = true; }
         meshTopology = (Topology)value["MeshType"].IntValue;
         indexFormat = (IndexFormat)value["MeshIndexFormat"].IntValue;
         bounds = new AABB(

@@ -215,3 +215,25 @@ and against reference renderings shipped with the upstream conformance suites.
 
 The corpus runs to hundreds of megabytes of photos and may not be redistributed, so it lives
 outside this repository along with the test and benchmark projects that read it.
+
+## Thread Safety
+
+Aperture is safe to use from several threads at once, as long as concurrent calls don't share an `Image`, a stream, or an options object that one of them changes.
+
+**Safe to call concurrently**
+
+- All public static methods: `Image.Load`, `TryLoad`, `Identify`, `DetectFormat` and `FromPixels`, and the `TextureEncoder`, `TextureDecoder`, `PixelConverter`, `FormatDetector` and `TextureData` statics. The built-in decoders and encoders keep no state between calls.
+- `ImageDecoderRegistry` and `ImageEncoderRegistry`, including `Register` and `Unregister` while other threads are loading. A load that has already looked up its decoder finishes with that one.
+- Reading, saving or encoding the same `Image` from any number of threads, as long as none of them writes to its pixels or disposes it.
+
+**Not safe to call concurrently**
+
+- Disposing an `Image` while another thread still uses its pixels. Pooled pixel memory goes back to the pool and can be handed straight to another image.
+- Writing to a frame's pixels (the spans from `Pixels`, `GetRow` and the like are writable) while another thread reads, saves or encodes them.
+- Sharing one `Stream` between calls that run at the same time.
+
+**Global settings and your own code**
+
+- `DecodeOptions.Default`, `EncodeOptions.Default` and `TextureEncodeOptions.Default` are shared objects, and they are what a call uses when you pass no options. Don't change their properties: that changes the settings of every caller, including calls already running on other threads. Create your own options object instead.
+- A decoder or encoder you register is a single instance that every thread uses, possibly several at once, so it must be thread-safe.
+- `TextureEncoder` already spreads one encode across cores. `TextureEncodeOptions.MaxDegreeOfParallelism` limits how many it uses.

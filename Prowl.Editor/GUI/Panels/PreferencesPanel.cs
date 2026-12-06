@@ -743,8 +743,7 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SectionHeader(paper, "pref_ty_render", Loc.Get("pref.text_rendering"), compact: true);
         EditorGUI.SettingsSlider(paper, "pref_ty_letter", Loc.Get("pref.letter_spacing"), theme.LetterSpacing, -1, 3, v => { theme.LetterSpacing = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_ty_line", Loc.Get("pref.line_height"), theme.LineHeightScale, 0.8f, 1.6f, v => { theme.LineHeightScale = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
-        EditorGUI.Row(paper, "pref_ty_quality", Loc.Get("pref.text_quality"), () =>
-            Origami.EnumDropdown(paper, "pref_ty_quality_v", theme.TextQuality, v => { theme.TextQuality = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
+        EditorGUI.EnumRow(paper, "pref_ty_quality", Loc.Get("pref.text_quality"), theme.TextQuality, v => { theme.TextQuality = v; s.ApplyTheme(); s.Save(); }, compact: true);
         EditorGUI.SettingsToggle(paper, "pref_ty_liga", Loc.Get("pref.ligatures"), theme.Ligatures, v => { theme.Ligatures = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);
     }
 
@@ -762,10 +761,8 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SettingsSlider(paper, "pref_sp_dock", Loc.Get("pref.dock_spacing"), theme.DockSpacing, 0, 24, v => { theme.DockSpacing = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_tabh", Loc.Get("pref.tab_bar_height"), theme.TabBarHeight, 18, 40, v => { theme.TabBarHeight = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SectionHeader(paper, "pref_sp_tabs", Loc.Get("pref.tabs_scrollbars"), compact: true);
-        EditorGUI.Row(paper, "pref_sp_tabstyle", Loc.Get("pref.tab_style"), () =>
-            Origami.EnumDropdown(paper, "pref_sp_tabstyle_v", theme.TabStyle, v => { theme.TabStyle = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
-        EditorGUI.Row(paper, "pref_sp_tabclose", Loc.Get("pref.tab_close"), () =>
-            Origami.EnumDropdown(paper, "pref_sp_tabclose_v", theme.TabCloseButtons, v => { theme.TabCloseButtons = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
+        EditorGUI.EnumRow(paper, "pref_sp_tabstyle", Loc.Get("pref.tab_style"), theme.TabStyle, v => { theme.TabStyle = v; s.ApplyTheme(); s.Save(); }, compact: true);
+        EditorGUI.EnumRow(paper, "pref_sp_tabclose", Loc.Get("pref.tab_close"), theme.TabCloseButtons, v => { theme.TabCloseButtons = v; s.ApplyTheme(); s.Save(); }, compact: true);
         EditorGUI.SettingsToggle(paper, "pref_sp_focus", Loc.Get("pref.highlight_focused"), theme.HighlightFocusedPanel, v => { theme.HighlightFocusedPanel = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_scroll", Loc.Get("pref.scrollbar_size"), theme.ScrollbarSize, 2, 16, v => { theme.ScrollbarSize = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsToggle(paper, "pref_sp_autohide", Loc.Get("pref.autohide_scrollbars"), theme.AutoHideScrollbars, v => { theme.AutoHideScrollbars = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);
@@ -817,9 +814,8 @@ public class PreferencesPanel : DockPanel
         }
         else
         {
-            EditorGUI.Row(paper, "pref_fx_style", Loc.Get("pref.style"), () =>
-                Origami.EnumDropdown(paper, "pref_fx_style_v", theme.BackgroundStyle,
-                    v => { theme.BackgroundStyle = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
+            EditorGUI.EnumRow(paper, "pref_fx_style", Loc.Get("pref.style"), theme.BackgroundStyle,
+                v => { theme.BackgroundStyle = v; s.ApplyTheme(); s.Save(); }, compact: true);
 
             if (theme.BackgroundStyle == EditorBackgroundStyle.Gradient)
             {
@@ -833,9 +829,8 @@ public class PreferencesPanel : DockPanel
             else if (theme.BackgroundStyle == EditorBackgroundStyle.Image)
             {
                 DrawBackgroundImagePicker(paper, s, theme);
-                EditorGUI.Row(paper, "pref_fx_fit", Loc.Get("pref.bg_fit"), () =>
-                    Origami.EnumDropdown(paper, "pref_fx_fit_v", theme.BackgroundImageFit,
-                        v => { theme.BackgroundImageFit = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
+                EditorGUI.EnumRow(paper, "pref_fx_fit", Loc.Get("pref.bg_fit"), theme.BackgroundImageFit,
+                    v => { theme.BackgroundImageFit = v; s.ApplyTheme(); s.Save(); }, compact: true);
                 EditorGUI.SettingsSlider(paper, "pref_fx_dim", Loc.Get("pref.bg_dim"), theme.BackgroundImageDim, 0, 1, v => { theme.BackgroundImageDim = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
                 EditorGUI.SettingsSlider(paper, "pref_fx_blur_img", Loc.Get("pref.bg_blur"), theme.BackgroundImageBlur, 0, 40, v => { theme.BackgroundImageBlur = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
                 EditorGUI.SettingsColorField(paper, "pref_fx_ca", Loc.Get("pref.bg_fill"), () => theme.BackgroundColorA, v => { theme.BackgroundColorA = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);
@@ -843,8 +838,7 @@ public class PreferencesPanel : DockPanel
         }
 
         EditorGUI.SectionHeader(paper, "pref_fx_motion", Loc.Get("pref.motion"), compact: true);
-        EditorGUI.Row(paper, "pref_fx_anim_speed", Loc.Get("pref.ui_animations"), () =>
-            Origami.EnumDropdown(paper, "pref_fx_anim_speed_v", theme.UiAnimations, v => { theme.UiAnimations = v; s.ApplyTheme(); s.Save(); }).Show(), compact: true);
+        EditorGUI.EnumRow(paper, "pref_fx_anim_speed", Loc.Get("pref.ui_animations"), theme.UiAnimations, v => { theme.UiAnimations = v; s.ApplyTheme(); s.Save(); }, compact: true);
 
         EditorGUI.SectionHeader(paper, "pref_fx_render", Loc.Get("pref.rendering"), compact: true);
         EditorGUI.SettingsToggle(paper, "pref_fx_aa", Loc.Get("pref.anti_aliasing"), theme.AntiAliasing, v => { theme.AntiAliasing = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);

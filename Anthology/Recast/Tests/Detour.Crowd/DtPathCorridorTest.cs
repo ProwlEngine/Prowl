@@ -1,5 +1,5 @@
 /*
-recast4j copyright (c) 2021 Piotr Piastucki piotr@jtilia.org
+recast4j copyright (c) 2021-2026 Piotr Piastucki piotr@jtilia.org
 Prowl.Recast Copyright (c) 2023-2024 Choi Ikpil ikpil@naver.com
 
 This software is provided 'as-is', without any express or implied
@@ -67,5 +67,105 @@ public class DtPathCorridorTest
         int npath = corridor.FindCorners(path, 8, query, filter);
         Assert.Equal(2, npath);
         Assert.Equal(new DtStraightPath[] { straightPath[2], straightPath[3] }, path.Slice(0, npath).ToArray());
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedEmptyInput()
+    {
+        long[] path = Array.Empty<long>();
+        long[] visited = Array.Empty<long>();
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 0, 0, visited, 0);
+
+        Assert.Equal(0, npath);
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedEmptyVisited()
+    {
+        long[] path = { 1L };
+        long[] visited = Array.Empty<long>();
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 1, path.Length, visited, 0);
+
+        Assert.Equal(1, npath);
+        Assert.Equal(new long[] { 1L }, path.AsSpan(0, npath).ToArray());
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedEmptyPath()
+    {
+        long[] path = Array.Empty<long>();
+        long[] visited = { 1L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 0, 0, visited, visited.Length);
+
+        Assert.Equal(0, npath);
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedStripVisitedPointsFromPath()
+    {
+        long[] path = { 1L, 2L };
+        long[] visited = { 1L, 2L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 2, path.Length, visited, visited.Length);
+
+        Assert.Equal(1, npath);
+        Assert.Equal(new long[] { 2L }, path.AsSpan(0, npath).ToArray());
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedAddVisitedPointsNotInPath()
+    {
+        long[] path = new long[4];
+        path[0] = 1L;
+        path[1] = 2L;
+        long[] visited = { 1L, 2L, 3L, 4L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 2, path.Length, visited, visited.Length);
+
+        Assert.Equal(3, npath);
+        Assert.Equal(new long[] { 4L, 3L, 2L }, path.AsSpan(0, npath).ToArray());
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedAddVisitedPointsUpToCapacity()
+    {
+        long[] path = new long[4];
+        path[0] = 1L;
+        path[1] = 2L;
+        long[] visited = { 1L, 2L, 3L, 4L, 5L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 2, path.Length, visited, visited.Length);
+
+        Assert.Equal(path.Length, npath);
+        Assert.Equal(new long[] { 5L, 4L, 3L, 2L }, path);
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedNoIntersectionWithVisited()
+    {
+        long[] path = { 1L, 2L };
+        long[] visited = { 3L, 4L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 2, path.Length, visited, visited.Length);
+
+        Assert.Equal(2, npath);
+        Assert.Equal(new long[] { 1L, 2L }, path.AsSpan(0, npath).ToArray());
+    }
+
+    [Fact]
+    public void TestMergeCorridorStartMovedSaveUnvisitedPathPoints()
+    {
+        long[] path = new long[3];
+        path[0] = 1L;
+        path[1] = 2L;
+        long[] visited = { 1L, 3L };
+
+        int npath = DtPathUtils.MergeCorridorStartMoved(path, 2, path.Length, visited, visited.Length);
+
+        Assert.Equal(3, npath);
+        Assert.Equal(new long[] { 3L, 1L, 2L }, path);
     }
 }

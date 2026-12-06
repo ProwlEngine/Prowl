@@ -1335,7 +1335,7 @@ public class AudioTests : RuntimeTestBase
             await Task.Delay(20);
             Volatile.Write(ref released, true);
             effect.ReleaseEvent.Set();
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Called here rather than queued, so it is certain to start while the block is still held.
         bool idle = chain.WaitForIdle();
@@ -1366,7 +1366,7 @@ public class AudioTests : RuntimeTestBase
         {
             RunChain(chain, new float[Channels * 4], 4);
             RunChain(chain, new float[Channels * 4], 4);
-        });
+        }, TestContext.Current.CancellationToken);
 
         Assert.True(await CompletesWithin(first.Entered, TimeSpan.FromSeconds(5)), "the first block never started");
 
@@ -1379,7 +1379,7 @@ public class AudioTests : RuntimeTestBase
         {
             await Task.Delay(20);
             first.ReleaseEvent.Set();
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Called here rather than queued, so it has read the state before the first block is let go.
         bool idle = chain.WaitForIdle();
@@ -1416,7 +1416,7 @@ public class AudioTests : RuntimeTestBase
         source.RemoveEffect(effect);
 
         Assert.Equal(1, effect.Destroyed);
-        Assert.Equal(0, source.Effects.Count);
+        Assert.Empty(source.Effects);
     }
 
     // The linear volume used to read the field without loading the group first, where every sibling
@@ -2110,7 +2110,7 @@ public class AudioTests : RuntimeTestBase
         source.Enabled = true;
 
         Assert.Equal(0, effect.Destroyed);
-        Assert.Equal(1, source.Effects.Count);
+        Assert.Single(source.Effects);
     }
 
     // The inspector replaces the whole list rather than editing it, so an effect deleted there never
@@ -2132,12 +2132,12 @@ public class AudioTests : RuntimeTestBase
 
         Assert.Equal(1, dropped.Destroyed);
         Assert.Equal(0, kept.Destroyed);
-        Assert.Equal(1, source.Effects.Count);
+        Assert.Single(source.Effects);
 
         // And it is genuinely let go, so it can be put somewhere else afterwards.
         AudioSource other = CreateSource();
         other.AddEffect(dropped);
-        Assert.Equal(1, other.Effects.Count);
+        Assert.Single(other.Effects);
     }
 
     // An effect carries its own filter and delay state, so one instance in two chains is two audio
@@ -2152,8 +2152,8 @@ public class AudioTests : RuntimeTestBase
         first.AddEffect(effect);
         second.AddEffect(effect);
 
-        Assert.Equal(1, first.Effects.Count);
-        Assert.Equal(0, second.Effects.Count);
+        Assert.Single(first.Effects);
+        Assert.Empty(second.Effects);
 
         // A mixer group is the other kind of chain, and it has to refuse for the same reason.
         var mixer = new AudioMixer();
@@ -2163,7 +2163,7 @@ public class AudioTests : RuntimeTestBase
         // Once its owner is done with it, it is free.
         first.RemoveEffect(effect);
         second.AddEffect(effect);
-        Assert.Equal(1, second.Effects.Count);
+        Assert.Single(second.Effects);
     }
 
     // The same, for an effect that arrives in the list rather than through AddEffect, which is what
@@ -2182,8 +2182,8 @@ public class AudioTests : RuntimeTestBase
 
         second.OnValidate();
 
-        Assert.Equal(0, second.Effects.Count);
-        Assert.Equal(1, first.Effects.Count);
+        Assert.Empty(second.Effects);
+        Assert.Single(first.Effects);
 
         // Refused, not destroyed. It still belongs to the source that had it.
         Assert.Equal(0, effect.Destroyed);
@@ -2207,8 +2207,8 @@ public class AudioTests : RuntimeTestBase
 
         cloned.OnValidate();
 
-        Assert.Equal(1, cloned.Effects.Count);
-        Assert.Equal(1, source.Effects.Count);
+        Assert.Single(cloned.Effects);
+        Assert.Single(source.Effects);
         Assert.NotSame(source.Effects[0], cloned.Effects[0]);
 
         FilterEffect filter = Assert.IsType<FilterEffect>(cloned.Effects[0]);
@@ -2231,12 +2231,12 @@ public class AudioTests : RuntimeTestBase
 
         Assert.Equal(1, removed.Destroyed);
         Assert.Equal(0, cleared.Destroyed);
-        Assert.Equal(1, source.Effects.Count);
+        Assert.Single(source.Effects);
 
         source.ClearEffects();
 
         Assert.Equal(1, cleared.Destroyed);
-        Assert.Equal(0, source.Effects.Count);
+        Assert.Empty(source.Effects);
     }
 
     // Removing an effect that was never attached must not destroy it.

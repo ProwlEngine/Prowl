@@ -225,34 +225,5 @@ Shader "Graphite/Terrain"
         ENDGLSL
     }
 
-    Pass
-    {
-        Name "Voxelize"
-        Tags { "LightMode" = "Voxelize" }
-        GLSLPROGRAM
-        Shared
-        {
-            #define GRAPHITE_STANDARD_VOXEL
-            #define GRAPHITE_STANDARD_INPUTS Terrain_Inputs
-            #pragma variant TERRAIN_HOLES
-            #include "Graphite/Standard/PBRSurface.glsl"
-            #include "Graphite/Terrain/Terrain.glsl"
-        }
-        Vertex
-        {
-            #pragma surface_vertex
-            #include "Graphite/Terrain/TerrainVertex.glsl"
-            void main() { Terrain_Vertex(); }
-        }
-        Fragment
-        {
-            #include "Graphite/Terrain/TerrainFragment.glsl"
-            #pragma surface
-            #include "Graphite/Standard/StandardFragment.glsl"
-            void main() { Terrain_ClipHoles(); Graphite_StandardFragment(); }
-        }
-        ENDGLSL
-    }
-
     Fallback "Graphite/Fallback"
 }

@@ -149,6 +149,24 @@ if (result.DegenerateTriangleIndices is { } skipped)
 - The unwrapper minimises distortion, not seam length. For artist-facing UVs you may want a different tool.
 - `Projection` has no overlap validation pass. Every triangle in a chart faces its projection plane so charts cannot fold, but a connected surface that spirals back over itself without leaving one direction bucket can still self-overlap. Use `Conformal` if that shape appears in your content.
 
+## Thread Safety
+
+**Safe to call concurrently**
+
+- Unwrapping different meshes on different threads.
+- Passing the same input arrays to unwraps running at the same time. They are only read; the pipeline works on copies.
+
+**Not safe to call concurrently**
+
+- Using one `UnwrapMesh` from two threads. Its `With...` methods change it.
+- Changing an input array, or an `UnwrapOptions` object, while an unwrap that was given it is running.
+- `GeometryUnwrap.Unwrap` writes the UVs into the `GeometryData` it is given, so nothing else may read or change that mesh until it returns.
+
+**Threads Unwrapper uses, and your own code**
+
+- One unwrap already spreads its chart work across cores. `UnwrapOptions.MaxDegreeOfParallelism` limits how many.
+- The progress callback can be called from those worker threads, but never from two at once.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.

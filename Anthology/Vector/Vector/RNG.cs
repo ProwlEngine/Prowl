@@ -19,8 +19,15 @@ public class RNG
 
     #endregion
 
-    /// <summary>Shared static instance for convenient access.</summary>
-    public static RNG Shared { get; } = new RNG();
+    [ThreadStatic] private static RNG? t_shared;
+    private static long s_sharedSeeds;
+
+    /// <summary>
+    /// A generator for convenient access, one per thread so it can be used from any thread. Each thread's is seeded
+    /// differently, so threads started together still get different sequences.
+    /// </summary>
+    public static RNG Shared => t_shared ??= new RNG(
+        (ulong)DateTime.UtcNow.Ticks ^ ((ulong)System.Threading.Interlocked.Increment(ref s_sharedSeeds) * 0x9E3779B97F4A7C15UL));
     private float _nextGaussian = float.NaN;
 
 

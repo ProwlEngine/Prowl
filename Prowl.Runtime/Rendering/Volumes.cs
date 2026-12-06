@@ -130,6 +130,9 @@ public abstract class VolumeComponent
     /// <summary>Whether the blended values call for the effect at all, such as a bloom intensity above 0.</summary>
     public virtual bool IsActive => true;
 
+    /// <summary>Whether the effect traces the scene SDF, so the scene keeps one only while an active component does.</summary>
+    public virtual bool ReadsSceneSdf => false;
+
     /// <summary>The parameter fields of a component type, in declaration order.</summary>
     public static FieldInfo[] ParameterFields(Type type) => s_parameterFields[type];
 
@@ -428,6 +431,17 @@ public sealed class VolumeStack : IDisposable
         {
             foreach (Entry entry in _order)
                 if (entry.Active) yield return entry.Blended.GetType();
+        }
+    }
+
+    /// <summary>Whether any effect that runs after the last resolve traces the scene SDF.</summary>
+    public bool ReadsSceneSdf
+    {
+        get
+        {
+            foreach (Entry entry in _order)
+                if (entry.Active && entry.Blended.ReadsSceneSdf) return true;
+            return false;
         }
     }
 

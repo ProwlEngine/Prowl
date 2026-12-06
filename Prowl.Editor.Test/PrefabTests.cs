@@ -1846,7 +1846,7 @@ public partial class PrefabTests : EditorTestHarness
         PrefabUtility.ReconcileInstance(instance);
 
         // One name override, the child's. Naming the instance is placing it, not editing the prefab.
-        Assert.Single(instance.PrefabOverrides.Where(o => o.Path.EndsWith("/$/Name")));
+        Assert.Single(instance.PrefabOverrides, o => o.Path.EndsWith("/$/Name"));
 
         PrefabUtility.RefreshAllInstances(g);
         GameObject live = EditorSceneManager.EditedWorld.Roots.First();
@@ -2036,7 +2036,7 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Empty(PrefabUtility.DescribeAdditions(live));
 
         PrefabUtility.RefreshAllInstances(g);
-        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children.Where(c => c.Name == "Extra"));
+        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children, c => c.Name == "Extra");
     }
 
     [Fact]

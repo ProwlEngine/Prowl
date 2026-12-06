@@ -1,7 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 using Echo.Logging;
 
@@ -19,7 +19,12 @@ public static class Serializer
     /// <summary>Consulted by every context. Null writes every object by value.</summary>
     public static IReferenceRule? ReferenceRule { get; set; }
 
-    private static readonly ConcurrentDictionary<Type, ISerializationFormat> _formatCache = new();
+    // Generational so a lookup that read the old format list can't leave its choice cached after
+    // RegisterFormat, UnregisterFormat or ClearCache.
+    private static readonly GenerationalCache<Type, ISerializationFormat> _formatCache = new();
+
+    // Taken by RegisterFormat and UnregisterFormat so concurrent calls can't overwrite each other's change.
+    private static readonly object _formatsLock = new();
 
     // CLR type each primitive EchoType stores, indexed by EchoType.
     internal static readonly Type?[] PrimitiveTypes =
@@ -70,25 +75,38 @@ public static class Serializer
         TypeNameRegistry.ClearCache();
     }
 
+    /// <summary>
+    /// Registers a format ahead of every existing one, so it is consulted first.
+    /// </summary>
+    /// <param name="format">The format to register.</param>
     public static void RegisterFormat(ISerializationFormat format)
     {
-        // Clear the cache when registering new formats
-        _formatCache.Clear();
+        lock (_formatsLock)
+        {
+            // Create a new list with the new format
+            var newFormats = new List<ISerializationFormat> { format };
+            newFormats.AddRange(_formats.Where(f => !(f is AnyObjectFormat)));
+            newFormats.Add(_formats[^1]); // Add AnyObjectFormat back at the end
+            _formats = newFormats.AsReadOnly();
 
-        // Create a new list with the new format
-        var newFormats = new List<ISerializationFormat> { format };
-        newFormats.AddRange(_formats.Where(f => !(f is AnyObjectFormat)));
-        newFormats.Add(_formats[^1]); // Add AnyObjectFormat back at the end
-        _formats = newFormats.AsReadOnly();
+            // Cleared after the new list is published, so lookups that read the old list are discarded.
+            _formatCache.Clear();
+        }
     }
 
     /// <summary>
     /// Removes a previously registered format. Has no effect if it was not registered.
     /// </summary>
+    /// <param name="format">The format to remove.</param>
     public static void UnregisterFormat(ISerializationFormat format)
     {
-        _formatCache.Clear();
-        _formats = _formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
+        lock (_formatsLock)
+        {
+            _formats = _formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
+
+            // Cleared after the new list is published, so lookups that read the old list are discarded.
+            _formatCache.Clear();
+        }
     }
 
     #region Public API
@@ -116,15 +134,16 @@ public static class Serializer
     {
         if (value == null) return new EchoObject(EchoType.Null, null);
 
-        // EchoObject fields are already serialized data. One still attached to another tree (e.g. kept from
-        // a loaded file) is copied, since a tag can only have one parent.
-        if (value is EchoObject echo) return echo.Parent == null ? echo : echo.Clone();
+        // EchoObject fields are already serialized data. Always copied: attaching the caller's own instance to
+        // the output would change it (its Parent, plus any $type added by the envelope), and two threads
+        // serializing the same object would race to attach it.
+        if (value is EchoObject echo) return echo.Clone();
 
         // Fast path: primitives, string, enum — skip entire pipeline
         if (targetType != null)
         {
             if (targetType.IsEnum)
-                return Formatters.EnumFormat.SerializeEnum((Enum)value);
+                return EnumFormat.SerializeEnum((Enum)value);
 
             if (targetType.IsValueType || targetType == typeof(string) || targetType == typeof(byte[]))
             {
@@ -132,6 +151,10 @@ public static class Serializer
                 if (result != null) return result;
             }
         }
+
+        // Deeply nested graphs carry on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return SerializeOnNewStack(targetType, value, context);
 
         Type actualType = value.GetType();
         context.EnterSerialize(value);
@@ -146,6 +169,11 @@ public static class Serializer
             context.ExitSerialize();
         }
     }
+
+    /// <summary>Continues a serialize on a new thread with a large stack (see <see cref="StackGuard"/>).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static EchoObject SerializeOnNewStack(Type? targetType, object value, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Serialize(targetType, value, context));
 
     private static EchoObject SerializeReference(Type? targetType, Type actualType, object value, SerializationContext context)
     {
@@ -245,7 +273,7 @@ public static class Serializer
         {
             EchoObject data = ExtractTypeEnvelope(value, target.GetType(), out _, out _);
             ISerializationFormat format = GetFormatForType(target.GetType());
-            if (format is Formatters.AnyObjectFormat)
+            if (format is AnyObjectFormat)
                 AnyObjectFormat.DeserializeInto(data, target, context);
         }
         finally
@@ -260,6 +288,10 @@ public static class Serializer
 
     public static object? Deserialize(EchoObject? value, Type targetType, SerializationContext context)
     {
+        // Deeply nested data carries on with a fresh stack rather than overflowing this one.
+        if (StackGuard.IsStackLow())
+            return DeserializeOnNewStack(value, targetType, context);
+
         // Every deserialize call (top-level or nested field) funnels through here, so depth tracking lets
         // the context fire its deferred back-patches exactly when the OUTERMOST call unwinds - regardless of
         // which entry overload or context (e.g. the editor's asset-dependency-tracking context) was used.
@@ -273,6 +305,11 @@ public static class Serializer
             context.ExitDeserialize();
         }
     }
+
+    /// <summary>Continues a deserialize on a new thread with a large stack (see <see cref="StackGuard"/>).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static object? DeserializeOnNewStack(EchoObject? value, Type targetType, SerializationContext context)
+        => StackGuard.RunOnNewStack(() => Deserialize(value, targetType, context));
 
     private static object? DeserializeCore(EchoObject? value, Type targetType, SerializationContext context)
     {
@@ -318,7 +355,7 @@ public static class Serializer
     }
 
     // Kept out of DeserializeCore so its stack frame stays small for deeply nested graphs.
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void RecordUnresolvedDefinition(EchoObject data, SerializationContext context)
     {
         if (data.TagType != EchoType.Compound || !data.TryGet("$id", out EchoObject? id)) return;
@@ -486,25 +523,18 @@ public static class Serializer
     #region Format Management
 
     internal static ISerializationFormat GetFormatForType(Type type)
-    {
-        if (_formatCache.TryGetValue(type, out ISerializationFormat? cached))
-            return cached;
+        => _formatCache.GetOrAdd(type, static t => FindFormat(t));
 
-        ISerializationFormat? format = null;
+    /// <summary>Returns the first registered format that can handle the type.</summary>
+    private static ISerializationFormat FindFormat(Type type)
+    {
         foreach (ISerializationFormat f in _formats)
         {
             if (f.CanHandle(type))
-            {
-                format = f;
-                break;
-            }
+                return f;
         }
 
-        if (format == null)
-            throw new NotSupportedException($"No format handler found for type {type}");
-
-        _formatCache.TryAdd(type, format);
-        return format;
+        throw new NotSupportedException($"No format handler found for type {type}");
     }
 
     #endregion

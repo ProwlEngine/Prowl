@@ -136,6 +136,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         _renderable.Sync(world, new RenderableState.Desc
         {
             Mesh = mesh.GpuIfLoaded,
+            Lods = mesh.GpuLods,
             Materials = RenderableState.MaterialsFor(materials, mesh.SubMeshCount, ref _gpuMaterials),
             Transform = (Double4x4)matrix,
             TransformVersion = Transform.WorldVersion,

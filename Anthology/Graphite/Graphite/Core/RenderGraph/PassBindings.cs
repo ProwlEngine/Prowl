@@ -21,6 +21,12 @@ internal sealed class PassBindings
         _ops.Clear();
     }
 
+    public void Clear()
+    {
+        Reset("");
+        Known.Clear();
+    }
+
     public void Declare(RenderTexture texture)
     {
         foreach (Texture color in texture.ColorTextures)

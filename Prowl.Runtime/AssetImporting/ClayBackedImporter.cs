@@ -242,6 +242,8 @@ internal static class ClayBackedImporter
             DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
         }
 
+        BuildLods(meshes, rootGO, settings);
+
         // 5b. Cameras, spot and directional lights aim down their node's -Z, so each goes on a child turned to face +Z.
         if (settings.ImportCameras)
             for (int i = 0; i < clayModel.Nodes.Count; i++)
@@ -283,6 +285,62 @@ internal static class ClayBackedImporter
             Animations = animations,
             Avatar = avatar,
         };
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex s_lodName = new(@"^(.*?)[_\-\s]?LOD(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The screen size of the first authored level, each after it half the one before.</summary>
+    private const float AuthoredLodScreenSize = 0.5f;
+
+    // Sibling renderers named Name_LOD0, Name_LOD1 become one renderer whose mesh holds the rest as levels,
+    // every other static mesh is simplified into levels when the import asks for them
+    private static void BuildLods(List<PMesh> meshes, GameObject root, ModelImporterSettings settings)
+    {
+        HashSet<PMesh> authored = [];
+        var groups = new Dictionary<(GameObject?, string), List<(int Level, MeshRenderer Renderer)>>();
+        foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>())
+        {
+            System.Text.RegularExpressions.Match match = s_lodName.Match(renderer.GameObject.Name);
+            if (!match.Success || renderer.Mesh.IsNotValid()) continue;
+            var key = (renderer.GameObject.Parent, match.Groups[1].Value);
+            if (!groups.TryGetValue(key, out var group))
+                groups[key] = group = [];
+            group.Add((int.Parse(match.Groups[2].Value), renderer));
+        }
+
+        foreach (((GameObject? _, string name), var group) in groups)
+        {
+            if (group.Count < 2) continue;
+            group.Sort((a, b) => a.Level.CompareTo(b.Level));
+            MeshRenderer main = group[0].Renderer;
+            PMesh mesh = main.Mesh!;
+            List<MeshLod> levels = [];
+            float size = AuthoredLodScreenSize;
+            for (int i = 1; i < group.Count && levels.Count < Graphite.Rendering.LodSet.MaxLevels; i++, size *= 0.5f)
+            {
+                PMesh level = group[i].Renderer.Mesh!;
+                levels.Add(new MeshLod(level, size));
+                meshes.Remove(level);
+                group[i].Renderer.GameObject.SetParent(null, false);
+            }
+            mesh.SetLods(levels);
+            if (!string.IsNullOrEmpty(name)) main.GameObject.Name = name;
+            authored.Add(mesh);
+        }
+
+        if (!settings.GenerateLods) return;
+        foreach (PMesh mesh in meshes)
+        {
+            if (authored.Contains(mesh) || mesh.HasBlendShapes || mesh.BoneIndices.Length > 0) continue;
+            try
+            {
+                mesh.GenerateLods(new Graphite.Rendering.Tools.LodBuildOptions { PixelError = settings.LodPixelError });
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Model] LODs not generated for '{mesh.Name}': {e.Message}");
+            }
+        }
     }
 
     /// <summary>No node has claimed this mesh for a skin yet.</summary>

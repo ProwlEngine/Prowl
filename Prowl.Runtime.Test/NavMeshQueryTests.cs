@@ -105,7 +105,7 @@ public class NavMeshQueryTests
         [
             Quad(10, 10, Float3.Zero),
             Quad(10, 10, new Float3(30, 0, 0)),  // 20-unit gap: unreachable
-        ]);
+        ], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         world.AddNavMeshData(data!);
 
@@ -124,7 +124,7 @@ public class NavMeshQueryTests
     public void SamplePosition_SnapsToFloor_AndRespectsMaxDistance()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         world.AddNavMeshData(data!);
 
         // 1.5 units above the floor: inside a 2-unit radius, outside a 0.5-unit radius.
@@ -140,7 +140,7 @@ public class NavMeshQueryTests
     public void Raycast_AcrossFloor_ClearAndBlocked()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         world.AddNavMeshData(data!);
 
         // Within the floor: unobstructed.
@@ -160,7 +160,7 @@ public class NavMeshQueryTests
     public void FindClosestEdge_DefaultDistance_SpansAMeshWiderThanTheOldFixedRadius()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(400, 400, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(400, 400, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         world.AddNavMeshData(data!);
 
@@ -175,7 +175,7 @@ public class NavMeshQueryTests
     public void FindClosestEdge_NoWallWithinMaxDistance_ReturnsFalse()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(40, 40, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(40, 40, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         world.AddNavMeshData(data!);
 
@@ -187,7 +187,7 @@ public class NavMeshQueryTests
     public void Query_WhileHoldingALeaseOnTheSameThread_DoesNotThrow()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         world.AddNavMeshData(data!);
 
@@ -214,7 +214,7 @@ public class NavMeshQueryTests
         Debug.ClearReportedOnce();
 
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         NavMeshInstance? first = world.AddNavMeshData(data!);
         Assert.NotNull(first);
@@ -251,7 +251,7 @@ public class NavMeshQueryTests
     public void AreaMask_ExcludingArea_BlocksPath()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], defaultArea: 3);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], defaultArea: 3, cancellation: TestContext.Current.CancellationToken);
         world.AddNavMeshData(data!);
 
         var path = new NavMeshPath();
@@ -305,7 +305,7 @@ public class NavMeshQueryTests
     public void RemovingANavMesh_DisposesItsLockOnceTheLastQueryIsDone()
     {
         var world = new NavMeshWorld();
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)]);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [Quad(10, 10, Float3.Zero)], cancellation: TestContext.Current.CancellationToken);
         NavMeshInstance instance = world.AddNavMeshData(data!)!;
 
         Assert.True(instance.TryAcquire()); // stands in for a query in flight on another thread

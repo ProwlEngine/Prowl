@@ -116,6 +116,27 @@ DiffDebugger/        CLI sample, structural diff of two models
 test-models/         files used by the test suite
 ```
 
+## Thread Safety
+
+Clay is safe to use from several threads at once. Each import works on its own data.
+
+**Safe to call concurrently**
+
+- `ModelImporter.Load` and `LoadAsync`, for any number of models at once. The same `ModelImporterSettings` can be passed to all of them, since settings are immutable records.
+- `ModelImporter.Register`, even while other threads are importing. An import that has already picked its format finishes with that one.
+- `GltfWriter.WriteGlb`, as long as each call writes to its own stream.
+- Reading the same `Model` from any number of threads, as long as none of them changes it.
+
+**Not safe to call concurrently**
+
+- Changing a `Model`, or the meshes, nodes and clips in it, while another thread reads or changes it. The same goes for an `ExportModel` while it is being written.
+
+**Threads Clay uses, and your own code**
+
+- A single import spreads its mesh work across cores, so even one `Load` runs part of its work on thread-pool threads. `LoadAsync` runs the whole import on the thread pool.
+- `OnLog` can be called from those worker threads, but never from two at once within one import. If imports running at the same time share a settings object that has an `OnLog`, it can be called from several threads at once.
+- A format you register is a single instance that every import uses, possibly several at once, so it must be thread-safe. Your `IFileResolver` is called on the thread running the import.
+
 ## License
 
 This component is part of the Prowl Game Engine and is licensed under the MIT License. See the LICENSE file in the project root for details.

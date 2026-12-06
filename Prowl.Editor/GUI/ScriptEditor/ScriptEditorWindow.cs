@@ -30,7 +30,7 @@ namespace Prowl.Editor.GUI.ScriptEditor;
 /// <summary>Whether a double clicked script opens in the editor's own code editor or the system's default app.</summary>
 public enum ScriptEditorMode
 {
-    BuiltIn,
+    [InspectorName("Built-in")] BuiltIn,
     External,
 }
 

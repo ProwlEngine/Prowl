@@ -12,8 +12,6 @@ using Prowl.Graphite.ShaderDef.Compiler;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using Silk.NET.Windowing;
-
 using GShader = Prowl.Graphite.Rendering.Shader;
 using GTexture = Prowl.Graphite.Texture;
 using Material = Prowl.Runtime.Resources.Material;
@@ -53,6 +51,9 @@ public static class Graphics
     public static Swapchain? Swapchain => Device?.MainSwapchain;
 
     /// <summary>How cameras sort transparent renderers unless they override it. Set from the project's Graphics settings.</summary>
+    /// <summary>Whether scenes keep a signed distance field of their renderables around the main camera, for tracing.</summary>
+    public static bool SceneSdf { get; set; } = true;
+
     public static TransparencySort TransparencySort { get; set; }
 
     /// <summary>
@@ -140,8 +141,8 @@ public static class Graphics
     /// </summary>
     public static Func<string, string, string?>? ResolveInclude { get; set; }
 
-    /// <summary>How cameras become views of a frame, Prowl's forward pipeline unless replaced.</summary>
-    public static CameraPipeline CameraPipeline { get; set; } = new ForwardCameraPipeline();
+    /// <summary>How cameras become views of a frame, Prowl's standard pipeline unless replaced.</summary>
+    public static CameraPipeline CameraPipeline { get; set; } = new StandardCameraPipeline();
 
     /// <summary>
     /// Asked on the main thread as each frame is submitted for the profilers its execution reports to, or null for none.
@@ -217,7 +218,7 @@ public static class Graphics
     }
 
     /// <summary>Opens the device on the window's Vulkan surface and starts the renderer.</summary>
-    internal static void Initialize(IWindow window, VSyncMode vsync)
+    internal static void Initialize(Silk.NET.Windowing.IWindow window, Int2 framebufferSize, VSyncMode vsync)
     {
         if (window.VkSurface == null)
             throw new InvalidOperationException("The window has no Vulkan surface.");
@@ -229,23 +230,12 @@ public static class Graphics
         SwapchainDescription swapchain = new()
         {
             Source = SwapchainSource.CreateVulkan(window.VkSurface),
-            Width = (uint)Math.Max(1, window.FramebufferSize.X),
-            Height = (uint)Math.Max(1, window.FramebufferSize.Y),
+            Width = (uint)Math.Max(1, framebufferSize.X),
+            Height = (uint)Math.Max(1, framebufferSize.Y),
             VSync = (Graphite.VSyncMode)vsync,
         };
         Device = GraphicsDevice.CreateVulkan(options, swapchain, XR.VulkanOptions());
         CreateRenderer();
-    }
-
-    /// <summary>Clears and presents the main swapchain once so a newly shown window starts black rather than unpainted.</summary>
-    internal static void PresentInitialClear()
-    {
-        if (Device?.MainSwapchain?.Framebuffer is not { } framebuffer) return;
-        using FrameGraph clear = new(Device, "Initial Clear");
-        TextureHandle target = clear.ImportTarget(framebuffer);
-        clear.AddPass("Clear", pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)), static _ => { });
-        clear.Execute();
-        Device.WaitForIdle();
     }
 
     /// <summary>Opens a device without a window, for tools and tests that draw offscreen.</summary>
@@ -303,8 +293,8 @@ public static class Graphics
             // same way a resize does.
             Renderer.WaitForRenderThread();
             Device.VSync = (Graphite.VSyncMode)value;
-            if (Window.InternalWindow is { } window)
-                Resize(window.FramebufferSize.X, window.FramebufferSize.Y);
+            if (Window.IsCreated)
+                Resize(Window.FramebufferSize.X, Window.FramebufferSize.Y);
         }
     }
 

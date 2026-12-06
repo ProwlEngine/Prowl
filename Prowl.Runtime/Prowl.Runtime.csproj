@@ -48,12 +48,13 @@
     <ProjectReference Include="..\Anthology\Graphite\ShaderDef\Core\Prowl.Graphite.ShaderDef.csproj" />
     <ProjectReference Include="..\Anthology\Graphite\ShaderDef\Compiler\Prowl.Graphite.ShaderDef.Compiler.csproj" />
     <ProjectReference Include="..\Anthology\Graphite\Rendering\Prowl.Graphite.Rendering.csproj" />
+    <ProjectReference Include="..\Anthology\Graphite\Rendering.Tools\Prowl.Graphite.Rendering.Tools.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Jitter2" Version="2.15.0" />
-    <PackageReference Include="Silk.NET.Windowing.Glfw" Version="2.23.0" />
-    <PackageReference Include="Silk.NET.Input.Glfw" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Windowing.Sdl" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Input.Sdl" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenXR" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenXR.Extensions.KHR" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenXR.Extensions.EXT" Version="2.23.0" />

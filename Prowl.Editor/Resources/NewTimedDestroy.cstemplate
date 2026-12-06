@@ -10,9 +10,6 @@ public class {[className]} : Component
     {
         _elapsed += Time.DeltaTime;
         if (_elapsed >= Lifetime)
-        {
-            Scene?.Remove(GameObject);
             GameObject.Destroy();
-        }
     }
 }

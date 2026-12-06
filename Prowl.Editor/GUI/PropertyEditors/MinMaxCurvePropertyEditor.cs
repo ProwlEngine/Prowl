@@ -21,9 +21,8 @@ public class MinMaxCurvePropertyEditor : PropertyEditor
 
         using (paper.Column(id).Height(UnitValue.Auto).Enter())
         {
-            EditorGUI.Row(paper, $"{id}_mode", label, () =>
-                Origami.EnumDropdown(paper, $"{id}_mode_v", curve.Mode,
-                    v => { curve.Mode = v; onChange(curve); }).Show());
+            EditorGUI.EnumRow(paper, $"{id}_mode", label, curve.Mode,
+                v => { curve.Mode = v; onChange(curve); });
 
             switch (curve.Mode)
             {

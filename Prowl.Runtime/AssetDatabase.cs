@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -987,11 +988,15 @@ public sealed class AssetWalker
     private sealed class Plan
     {
         public Kind Kind;
-        public Func<object, object?>[] Fields = [];
+        public Action<AssetWalker, object>? VisitFields;
+        // Set for a collection of structs, whose elements are read through its typed interfaces and never boxed
+        public Action<AssetWalker, object, int>? VisitAt;
+        public Action<AssetWalker, IEnumerator>? VisitCurrent;
     }
 
     private static readonly ReloadCache<Type, Plan> s_plans = new(BuildPlan);
     private static readonly ReloadCache<Type, bool> s_canHold = new();
+    private static readonly MethodInfo s_visitField = ((Action<AssetWalker, object?>)VisitField).Method;
     private static readonly string[] s_skippedAssemblies =
         ["System", "Microsoft", "Silk.NET", "Jitter2", "Prowl.Motion", "Prowl.Vector", "Prowl.Recast", "Prowl.Paper", "Prowl.Scribe", "Prowl.Echo", "Prowl.Quill", "Prowl.Ember", "Prowl.Graphite"];
 
@@ -1129,22 +1134,27 @@ public sealed class AssetWalker
         Plan plan = s_plans[value.GetType()];
         if (plan.Kind == Kind.Skip) return;
 
-        foreach (Func<object, object?> field in plan.Fields)
-            if (field(value) is { } member) VisitMember(member);
-
+        plan.VisitFields?.Invoke(this, value);
         if (plan.Kind != Kind.Enumerable) return;
 
-        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection
-        if (value is IList list) WalkList(list, 0, canPause);
-        else WalkEnumerator(value, ((IEnumerable)value).GetEnumerator(), canPause);
+        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection. Only an array
+        // of one dimension from zero has a flat index, and the base library's non-generic dictionaries box each entry they enumerate
+        if (value is IList list && (value is not Array || value.GetType().IsSZArray)) WalkList(list, 0, canPause, plan.VisitAt);
+        else if (value is IDictionary dictionary and (Hashtable or SortedList or ListDictionary or HybridDictionary or OrderedDictionary))
+        {
+            Visit(dictionary.Keys);
+            Visit(dictionary.Values);
+        }
+        else WalkEnumerator(value, ((IEnumerable)value).GetEnumerator(), canPause, plan.VisitCurrent);
     }
 
-    private void WalkList(IList list, int from, bool canPause)
+    private void WalkList(IList list, int from, bool canPause, Action<AssetWalker, object, int>? visitAt)
     {
         int count = list.Count;
         for (int i = from; i < list.Count; i++)
         {
-            if (list[i] is { } item) VisitMember(item);
+            if (visitAt != null) visitAt(this, list, i);
+            else if (list[i] is { } item) VisitMember(item);
             if (!canPause || !OutOfBudget()) continue;
 
             _pausedOwner = list;
@@ -1155,11 +1165,12 @@ public sealed class AssetWalker
         }
     }
 
-    private void WalkEnumerator(object owner, IEnumerator enumerator, bool canPause)
+    private void WalkEnumerator(object owner, IEnumerator enumerator, bool canPause, Action<AssetWalker, IEnumerator>? visitCurrent)
     {
         while (enumerator.MoveNext())
         {
-            if (enumerator.Current is { } item) VisitMember(item);
+            if (visitCurrent != null) visitCurrent(this, enumerator);
+            else if (enumerator.Current is { } item) VisitMember(item);
             if (!canPause || !OutOfBudget()) continue;
 
             _pausedOwner = owner;
@@ -1183,15 +1194,16 @@ public sealed class AssetWalker
 
         if (list != null)
         {
-            WalkList(list, changed ? 0 : index, canPause: !changed);
+            WalkList(list, changed ? 0 : index, canPause: !changed, s_plans[list.GetType()].VisitAt);
             return;
         }
 
-        try { WalkEnumerator(owner, enumerator!, canPause: true); }
+        Action<AssetWalker, IEnumerator>? visitCurrent = s_plans[owner.GetType()].VisitCurrent;
+        try { WalkEnumerator(owner, enumerator!, canPause: true, visitCurrent); }
         catch (InvalidOperationException)
         {
             (enumerator as IDisposable)?.Dispose();
-            WalkEnumerator(owner, ((IEnumerable)owner).GetEnumerator(), canPause: false);
+            WalkEnumerator(owner, ((IEnumerable)owner).GetEnumerator(), canPause: false, visitCurrent);
         }
     }
 
@@ -1200,6 +1212,11 @@ public sealed class AssetWalker
     {
         if (member.GetType().IsValueType) Expand(member, canPause: false);
         else Visit(member);
+    }
+
+    private static void VisitField(AssetWalker walker, object? member)
+    {
+        if (member != null) walker.VisitMember(member);
     }
 
     /// <summary>The chain of objects the last walk followed to reach <paramref name="target"/>, when paths were recorded.</summary>
@@ -1284,14 +1301,46 @@ public sealed class AssetWalker
     private static Plan BuildPlan(Type type)
     {
         if (!CanHold(type)) return new Plan { Kind = Kind.Skip };
-        if (type.IsArray) return new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
+        if (type.IsArray) return ElementPlan(type);
 
         bool collection = type != typeof(string) && !typeof(EngineObject).IsAssignableFrom(type) && IsCollection(type);
-        if (collection && Skipped(type)) return new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
+        if (collection && Skipped(type)) return ElementPlan(type);
 
-        Func<object, object?>[] fields = [.. HeldFields(type).Select(Getter)];
-        Kind kind = collection && ElementCanHold(type) ? Kind.Enumerable : typeof(Asset).IsAssignableFrom(type) ? Kind.Asset : Kind.Object;
-        return new Plan { Kind = kind, Fields = fields };
+        Plan plan = collection ? ElementPlan(type) : new Plan { Kind = Kind.Object };
+        plan.VisitFields = FieldVisitor(type);
+        if (plan.Kind == Kind.Skip && plan.VisitFields != null) plan.Kind = Kind.Object;
+        if (plan.Kind == Kind.Object && typeof(Asset).IsAssignableFrom(type)) plan.Kind = Kind.Asset;
+        return plan;
+    }
+
+    // A collection of structs that compiles gets typed element reads, so its elements are walked where they sit
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "The indexer and Current are members of the generic collection interfaces the type implements.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
+        Justification = "The indexer and Current are members of the generic collection interfaces the type implements.")]
+    private static Plan ElementPlan(Type type)
+    {
+        var plan = new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
+        if (plan.Kind == Kind.Skip || ElementType(type) is not { } element || !InPlace(element) || !Compiles(element)) return plan;
+        if (!HeldFields(element).Any()) return new Plan { Kind = Kind.Skip };
+
+        ParameterExpression walker = Expression.Parameter(typeof(AssetWalker)), collection = Expression.Parameter(typeof(object));
+        if (typeof(IList).IsAssignableFrom(type) && (!type.IsArray || type.IsSZArray)
+            && Interface(type, typeof(IList<>), element) is { } list)
+        {
+            ParameterExpression index = Expression.Parameter(typeof(int));
+            plan.VisitAt = Expression.Lambda<Action<AssetWalker, object, int>>(
+                VisitFieldsOf(walker, Expression.Property(Expression.Convert(collection, list), "Item", index)), walker, collection, index).Compile();
+            return plan;
+        }
+
+        if (Interface(type, typeof(IEnumerable<>), element)?.GetMethod(nameof(IEnumerable.GetEnumerator))?.ReturnType is not { } typed) return plan;
+        // An enumerator without the typed Current is read boxed
+        ParameterExpression enumerator = Expression.Parameter(typeof(IEnumerator));
+        plan.VisitCurrent = Expression.Lambda<Action<AssetWalker, IEnumerator>>(Expression.IfThenElse(Expression.TypeIs(enumerator, typed),
+            VisitFieldsOf(walker, Expression.Property(Expression.Convert(enumerator, typed), "Current")),
+            Expression.Call(s_visitField, walker, Expression.Property(enumerator, "Current"))), walker, enumerator).Compile();
+        return plan;
     }
 
     // The instance fields of a type and its bases that can lead to an asset.
@@ -1307,34 +1356,61 @@ public sealed class AssetWalker
                     yield return field;
     }
 
-    // A compiled read is many times faster than reflection. Types a hot reload can unload keep the reflection read,
-    // so no generated code holds on to them.
-    private static Func<object, object?> Getter(FieldInfo field)
+    private static Action<AssetWalker, object>? FieldVisitor(Type type)
     {
-        Type owner = field.DeclaringType!;
-        if (!RuntimeFeature.IsDynamicCodeCompiled || owner.Assembly.IsCollectible || field.FieldType.Assembly.IsCollectible)
-            return field.GetValue;
+        FieldInfo[] fields = [.. HeldFields(type)];
+        if (fields.Length == 0) return null;
+        if (!Compiles(type)) return (walker, value) => { foreach (FieldInfo field in fields) VisitField(walker, field.GetValue(value)); };
 
-        ParameterExpression target = Expression.Parameter(typeof(object));
-        Expression read = Expression.Field(Expression.Convert(target, owner), field);
-        return Expression.Lambda<Func<object, object?>>(Expression.Convert(read, typeof(object)), target).Compile();
+        ParameterExpression walkerParameter = Expression.Parameter(typeof(AssetWalker)), valueParameter = Expression.Parameter(typeof(object));
+        return Expression.Lambda<Action<AssetWalker, object>>(VisitFieldsOf(walkerParameter, Expression.Convert(valueParameter, type)),
+            walkerParameter, valueParameter).Compile();
     }
+
+    // A compiled walk is many times faster than reflection and reads structs where they sit. Types a hot reload can
+    // unload keep the reflection read, so no generated code holds on to them.
+    private static bool Compiles(Type type) => RuntimeFeature.IsDynamicCodeCompiled && !type.IsCollectible;
+
+    // Reads the value into a local once, so an indexer or Current runs once for all its fields
+    private static Expression VisitFieldsOf(ParameterExpression walker, Expression value)
+    {
+        ParameterExpression local = Expression.Variable(value.Type);
+        var body = new List<Expression> { Expression.Assign(local, value) };
+        AddFieldVisits(body, walker, local);
+        return Expression.Block(typeof(void), [local], body);
+    }
+
+    private static void AddFieldVisits(List<Expression> body, ParameterExpression walker, Expression owner)
+    {
+        foreach (FieldInfo field in HeldFields(owner.Type))
+        {
+            Expression read = Expression.Field(owner, field);
+            if (InPlace(field.FieldType)) AddFieldVisits(body, walker, read);
+            else body.Add(Expression.Call(s_visitField, walker, Expression.Convert(read, typeof(object))));
+        }
+    }
+
+    // A struct read field by field walks as its box would, except a nullable, whose empty value boxes to nothing.
+    // One that is walkable or a collection is boxed, since walking it runs more than its fields.
+    private static bool InPlace(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) == null
+        && !typeof(IAssetWalkable).IsAssignableFrom(type) && !IsCollection(type);
 
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
     private static bool IsCollection(Type type) => typeof(ICollection).IsAssignableFrom(type) || type.GetInterfaces().Any(iface => iface.IsGenericType
         && (iface.GetGenericTypeDefinition() == typeof(ICollection<>) || iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)));
 
+    private static bool ElementCanHold(Type type) => ElementType(type) is not { } element || CanHold(element);
+
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    private static bool ElementCanHold(Type type)
-    {
-        if (type.IsArray) return CanHold(type.GetElementType()!);
-        foreach (Type iface in type.GetInterfaces())
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return CanHold(iface.GetGenericArguments()[0]);
-        return true;
-    }
+    private static Type? ElementType(Type type) => type.IsArray ? type.GetElementType()
+        : type.GetInterfaces().FirstOrDefault(iface => iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GenericTypeArguments[0];
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
+        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
+    private static Type? Interface(Type type, Type definition, Type element) => type.GetInterfaces()
+        .FirstOrDefault(iface => iface.IsGenericType && iface.GetGenericTypeDefinition() == definition && iface.GenericTypeArguments[0] == element);
 
     /// <summary>Whether a value of this static type can lead to an asset.</summary>
     private static bool CanHold(Type type)
@@ -1349,11 +1425,14 @@ public sealed class AssetWalker
     private static bool Decide(Type type)
     {
         if (type.IsPrimitive || type.IsEnum || type.IsPointer || type == typeof(string) || type == typeof(Type) || typeof(Delegate).IsAssignableFrom(type)) return false;
-        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object)) return true;
+        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object) || type == typeof(DictionaryEntry)) return true;
         if (type.IsArray) return CanHold(type.GetElementType()!);
 
         // Collections, pairs and tuples of the base library hold whatever their type arguments can.
-        if (Skipped(type)) return type.IsGenericType && type.GetGenericArguments().Any(CanHold);
+        // A non-generic base library collection holds objects, except BitArray, whose walk would box every bit.
+        if (Skipped(type))
+            return (type.IsGenericType && type.GetGenericArguments().Any(CanHold))
+                || (!type.IsGenericType && IsCollection(type) && type != typeof(BitArray) && ElementCanHold(type));
         if (type.IsInterface) return true;
         if (!type.IsValueType && !type.IsSealed) return true;
         return HeldFields(type).Any();

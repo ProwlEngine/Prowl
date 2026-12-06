@@ -75,9 +75,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         // Top up with any key the importer has gained since this meta was written.
         EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
         if (defaults != null)
-            foreach (KeyValuePair<string, EchoObject> kvp in defaults.Tags)
-                if (!settings.TryGet(kvp.Key, out _))
-                    settings[kvp.Key] = kvp.Value.Clone();
+            MetaFile.MergeMissingDefaults(settings, defaults);
 
         return settings;
     }

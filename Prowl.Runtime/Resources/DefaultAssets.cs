@@ -77,7 +77,6 @@ public enum DefaultTexture
     White,
     Gray18, // Also accessible as Gray
     Normal,
-    Surface,
     Emission,
     Grid,
     Noise,

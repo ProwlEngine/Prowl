@@ -647,8 +647,9 @@ public static class EditorGUI
     /// <param name="label">The row label.</param>
     /// <param name="value">The current value.</param>
     /// <param name="setter">Called with the newly picked value.</param>
-    public static void EnumRow<T>(Paper paper, string id, string label, T value, Action<T> setter) where T : struct, Enum
-        => Row(paper, id, label, () => EnumDropdown(paper, $"{id}_v", value, setter).Show());
+    /// <param name="compact">Whether to draw a compact row: no padding or bottom gap, and a smaller, dimmer label.</param>
+    public static void EnumRow<T>(Paper paper, string id, string label, T value, Action<T> setter, bool compact = false) where T : struct, Enum
+        => Row(paper, id, label, () => EnumDropdown(paper, $"{id}_v", value, setter).Show(), compact: compact);
 
     /// <summary>The labels an enum dropdown shows, in item order: declaration order, with aliases of an earlier value left out.</summary>
     internal static IReadOnlyList<string> GetEnumDropdownLabels<T>() where T : struct, Enum

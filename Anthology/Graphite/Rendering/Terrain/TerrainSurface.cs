@@ -54,7 +54,7 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
     private int _drawn;
 
     public TerrainSurface(Renderer renderer, TerrainData data, Material? material = null, int poolPages = 512)
-        : base(ViewKinds.Cameras | ViewKinds.Captures | ViewKinds.Shadow | ViewKinds.Voxelization)
+        : base(ViewKinds.Cameras | ViewKinds.Captures | ViewKinds.Shadow)
     {
         _renderer = renderer;
         Data = data;

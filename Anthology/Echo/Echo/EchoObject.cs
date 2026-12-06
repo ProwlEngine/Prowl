@@ -26,6 +26,13 @@ public enum EchoType
     Compound,
 }
 
+/// <summary>
+/// A node in a tree of serialized data: a primitive value, a list or a compound of named tags.
+/// </summary>
+/// <remarks>
+/// Not thread-safe for writes. Any number of threads may read the same tree at once, but nothing may read
+/// or write a tree while another thread changes it.
+/// </remarks>
 public sealed partial class EchoObject : IEquatable<EchoObject>
 {
     // String, byte[], decimal, List and Compound values. Other primitives live unboxed in _bits, with _ref caching their box.

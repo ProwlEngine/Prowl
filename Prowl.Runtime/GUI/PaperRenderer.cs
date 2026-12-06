@@ -315,6 +315,9 @@ public sealed class PaperRenderer : ICanvasRenderer
         private readonly PropertySet _properties = new();
         private readonly PropertySet _blurProperties = new();
 
+        // Rebound to each frame's transient buffers; the recorded draws read it as they are issued
+        private readonly VertexSource _source = new();
+
         private readonly GTexture?[] _blurTex = new GTexture?[MaxBlurLevels];
         private readonly Framebuffer?[] _blurFB = new Framebuffer?[MaxBlurLevels];
         private GTexture? _capture;
@@ -391,6 +394,7 @@ public sealed class PaperRenderer : ICanvasRenderer
 
             Framebuffer target = draw.Framebuffer;
             if (!hasGeometry) return;
+            _source.SetBuffer("aPosition", vertices!).SetIndexBuffer(indices!, IndexFormat.UInt32, (uint)view.IndexCount);
 
             // Presented targets hold their bottom row first, a view's own colour its top row
             // A view of another shape than the canvas shows all of it, centred, with the spare room left clear
@@ -452,13 +456,10 @@ public sealed class PaperRenderer : ICanvasRenderer
 
                 if (call.ElementCount > 0)
                 {
-                    VertexSource source = new VertexSource()
-                        .SetBuffer("aPosition", vertices!)
-                        .SetIndexBuffer(indices!, IndexFormat.UInt32, (uint)call.ElementCount);
                     cmd.SetShader(s_canvas!);
-                    cmd.SetVertexSource(source);
+                    cmd.SetVertexSource(_source);
                     cmd.SetProperties(_properties);
-                    cmd.DrawIndexed(1, (uint)indexOffset, 0, 0);
+                    cmd.DrawIndexed((uint)call.ElementCount, 1, (uint)indexOffset, 0, 0);
                     backdropDirty = true;
                 }
                 indexOffset += call.ElementCount;
