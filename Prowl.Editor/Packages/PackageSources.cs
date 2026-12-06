@@ -120,6 +120,8 @@ public static class PackageSources
         {
             if (!s_sources.ContainsKey("git")) s_sources["git"] = new GitSource();
             if (!s_sources.ContainsKey("github")) s_sources["github"] = new GitHubSource();
+            if (!s_sources.ContainsKey("folder")) s_sources["folder"] = new FolderSource();
+            if (!s_sources.ContainsKey("zip")) s_sources["zip"] = new ZipSource();
         }
     }
 

@@ -1,0 +1,137 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>Reads package.json from a staged folder, for the sources that ship a plain package.</summary>
+internal static class StagedDescriptor
+{
+    public static PackageMetadata Read(string folder, string spec)
+    {
+        PackageDescriptor d = PackageDescriptor.TryRead(folder, out string? error)
+            ?? throw new PackageException($"{spec} is not a package: {error}");
+        return new PackageMetadata(d.Name, d.Version, d.DisplayName, d.Description, d.Author, d.License, d.DocumentationUrl, d.Keywords, d.Dependencies);
+    }
+}
+
+/// <summary>A package in a folder on this computer. It is pinned by a hash of the folder, so a change in it is an update.</summary>
+public sealed class FolderSource : IPackageSource
+{
+    public string Scheme => "folder";
+
+    public string Normalize(string spec)
+    {
+        string path = PackageSources.AddressOf(spec).Trim();
+        if (path.Length == 0) throw new PackageException("Name a folder, such as folder:C:/packages/tool.");
+        return "folder:" + Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+    }
+
+    private static string FolderOf(string spec) => PackageSources.AddressOf(spec);
+
+    public Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel) => Task.FromResult<IReadOnlyList<string>>([]);
+
+    public Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
+    {
+        string folder = FolderOf(Normalize(spec));
+        if (!Directory.Exists(folder)) throw new PackageException($"The folder '{folder}' does not exist.");
+        string hash = PackageFiles.ContentHash(folder, cancel);
+        PackageDescriptor? d = PackageDescriptor.TryRead(folder, out _);
+        return Task.FromResult(new ResolvedPackage(Scheme, Normalize(spec), hash, d?.Version));
+    }
+
+    public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
+    {
+        string folder = FolderOf(package.Spec);
+        using var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true);
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            cancel.ThrowIfCancellationRequested();
+            string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
+            if (relative.Split('/').Any(s => s.StartsWith('.'))) continue;
+            zip.CreateEntryFromFile(file, relative, CompressionLevel.Fastest);
+        }
+        return Task.CompletedTask;
+    }
+
+    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
+}
+
+/// <summary>
+/// A package in a zip file, on this computer or at an http(s) address. It is pinned by the zip's SHA-256; a single
+/// wrapper folder around everything is looked through, and recorded in the resolved id after a bar.
+/// </summary>
+public sealed class ZipSource(HttpClient? http = null) : IPackageSource
+{
+    private readonly HttpClient _http = http ?? new HttpClient();
+    private readonly Dictionary<string, string> _downloads = new(StringComparer.Ordinal);
+
+    public string Scheme => "zip";
+
+    public string Normalize(string spec)
+    {
+        string address = PackageSources.AddressOf(spec).Trim();
+        if (address.Length == 0) throw new PackageException("Name a zip file or address, such as zip:https://example.test/tool.zip.");
+        return "zip:" + (IsUrl(address) ? address : Path.GetFullPath(address).Replace('\\', '/'));
+    }
+
+    private static bool IsUrl(string address) => address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+
+    public Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel) => Task.FromResult<IReadOnlyList<string>>([]);
+
+    public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
+    {
+        string normalized = Normalize(spec);
+        string file = await GetFileAsync(PackageSources.AddressOf(normalized), cancel);
+        string hash = PackageCache.HashFile(file);
+
+        using var zip = ZipFile.OpenRead(file);
+        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => e.FullName.Replace('\\', '/')));
+        return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
+    }
+
+    public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
+    {
+        string file = await GetFileAsync(PackageSources.AddressOf(package.Spec), cancel);
+        await using FileStream source = File.OpenRead(file);
+        await source.CopyToAsync(archive, cancel);
+    }
+
+    public string? MapEntry(ResolvedPackage package, string entryPath)
+    {
+        int bar = package.Resolved.IndexOf('|');
+        if (bar < 0) return entryPath;
+        string wrapper = package.Resolved[(bar + 1)..];
+        return entryPath.StartsWith(wrapper, StringComparison.Ordinal) ? entryPath[wrapper.Length..] : null;
+    }
+
+    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
+
+    private async Task<string> GetFileAsync(string address, CancellationToken cancel)
+    {
+        if (!IsUrl(address))
+            return File.Exists(address) ? address : throw new PackageException($"The zip file '{address}' does not exist.");
+
+        lock (_downloads)
+            if (_downloads.TryGetValue(address, out string? done) && File.Exists(done)) return done;
+
+        string temp = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N") + ".zip");
+        using HttpResponseMessage response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, cancel);
+        if (!response.IsSuccessStatusCode)
+            throw new PackageException($"{address} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
+        await using (FileStream output = File.Create(temp))
+            await GitHubClient.CopyLimitedAsync(response, output, GitHubClient.MaxArchiveBytes, address, null, cancel, cancel);
+
+        lock (_downloads) _downloads[address] = temp;
+        return temp;
+    }
+}
