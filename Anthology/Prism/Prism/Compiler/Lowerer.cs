@@ -10120,8 +10120,10 @@ public sealed partial class Lowerer
             return ConvertScalar(scalar.Kind, a);
         }
 
-        if (type is SamplerType combined && args.Length == 2)   // sampler2D(texture, sampler)
-            return new Value(Emit(Op.SampledImage, SpvType(combined), args[0].Id, args[1].Id), combined, false);
+        // sampler2D(texture, sampler) takes the highest precision of its operands; an unqualified texture has none.
+        if (type is SamplerType combined && args.Length == 2)
+            return new Value(Emit(Op.SampledImage, SpvType(combined), args[0].Id, args[1].Id), combined, false,
+                Relaxed: args.Any(a => a.Relaxed) && args.All(a => a.Relaxed || !_isEs || IsOpaque(a.Type)));
 
         if (type is VectorType vec)
         {
