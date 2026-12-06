@@ -2287,7 +2287,8 @@ public sealed partial class Lowerer
         }
         // in/out/uniform/buffer/shared variables are interface- or resource-bound and cannot be initialized.
         if ((decl.Qualifiers.Has("in") || decl.Qualifiers.Has("out") || decl.Qualifiers.Has("uniform")
-                || decl.Qualifiers.Has("buffer") || decl.Qualifiers.Has("shared")) && decl.Declarators.Any(d => d.Init is not null))
+                || decl.Qualifiers.Has("buffer") || decl.Qualifiers.Has("shared"))
+            && decl.Declarators.Any(d => d.Init is not null && !(decl.Qualifiers.Has("shared") && IsNullInit(d.Init, decl.Type))))
             throw new GlslParseException("cannot initialize this type of qualifier");
         if (decl.Qualifiers.Has("const"))
         {
@@ -2383,10 +2384,12 @@ public sealed partial class Lowerer
                 && MaxConstIndexOf(_currentBody, d.Name) is int mx)
                 type = SizedArray(lra.Element, mx + 1);
                 string name = d.Name;
+                bool nullInit = d.Init is not null;
                 _pendingGlobals[name] = (type, () =>
                 {
+                    uint? init = nullInit ? _m.ConstantNull(SpvType(type)) : null;
                     uint ptr = _m.TypePointer(StorageClass.Workgroup, SpvType(type));
-                    uint var = _m.GlobalVariable(ptr, StorageClass.Workgroup);
+                    uint var = init is uint i ? _m.GlobalVariable(ptr, StorageClass.Workgroup, i) : _m.GlobalVariable(ptr, StorageClass.Workgroup);
                     _m.AddName(var, name);
                     // Under the Vulkan memory model shared memory is implicitly workgroup-coherent.
                     return new Global(type, StorageClass.Workgroup, var, _vmmPragma ? MemQual.Shared : MemQual.None);
@@ -4943,6 +4946,9 @@ public sealed partial class Lowerer
         }
         return null;
     }
+
+    // A GL_EXT_null_initializer `= {}`, which parses as an argumentless constructor of the declared type.
+    static bool IsNullInit(Expr init, TypeRef type) => init is Call { Args.Count: 0 } c && c.Name == type.Name;
 
     bool LocalExists(string name) => _locals.ContainsKey(name) || _pendingLocals.ContainsKey(name) || _pendingPrivates.ContainsKey(name);
 

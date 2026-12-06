@@ -220,6 +220,12 @@ public sealed class Module
     // array compare on collision -- no string key. A big const array indexed repeatedly (glslang
     // re-materializes it per access) would otherwise rebuild a long joined-string key every time.
     readonly Dictionary<int, List<(uint Type, uint[] Comps, uint Id)>> _compositeCache = [];
+    public uint ConstantNull(uint type)
+    {
+        var k = new NKey(46, type, 0, 0);
+        return _cacheN.TryGetValue(k, out uint hit) ? hit : _cacheN[k] = Emit(_globals, InstrPool.Rent(Op.ConstantNull, type, AllocId()));
+    }
+
     public uint ConstantComposite(uint type, params uint[] components)
     {
         if (components.Length is >= 2 and <= 4)
