@@ -73,6 +73,9 @@ public sealed class Module
     public void AddExecutionMode(uint entryPoint, ExecutionMode mode, params uint[] operands) =>
         _executionModes.Add(InstrPool.Rent(Op.ExecutionMode).Add(entryPoint).AddEnum(mode).Add(operands));
 
+    public void AddExecutionModeId(uint entryPoint, ExecutionMode mode, params uint[] operands) =>
+        _executionModes.Add(InstrPool.Rent(Op.ExecutionModeId).Add(entryPoint).AddEnum(mode).Add(operands));
+
     public uint StringConstant(string value) =>
         Cache($"str:{value}", () => Emit(_strings, InstrPool.Rent(Op.String, resultId: AllocId()).AddString(value)));
 
@@ -90,6 +93,23 @@ public sealed class Module
 
     public void Decorate(uint target, Decoration decoration, params uint[] operands) =>
         _decorations.Add(InstrPool.Rent(Op.Decorate).Add(target).AddEnum(decoration).Add(operands));
+
+    public void DecorateId(uint target, Decoration decoration, params uint[] operands) =>
+        _decorations.Add(InstrPool.Rent(Op.DecorateId).Add(target).AddEnum(decoration).Add(operands));
+
+    public void DecorateString(uint target, Decoration decoration, IEnumerable<string> strings)
+    {
+        Instruction inst = InstrPool.Rent(Op.DecorateString).Add(target).AddEnum(decoration);
+        foreach (string s in strings) inst.AddString(s);
+        _decorations.Add(inst);
+    }
+
+    public void MemberDecorateString(uint structType, int member, Decoration decoration, IEnumerable<string> strings)
+    {
+        Instruction inst = InstrPool.Rent(Op.MemberDecorateString).Add(structType, (uint)member).AddEnum(decoration);
+        foreach (string s in strings) inst.AddString(s);
+        _decorations.Add(inst);
+    }
 
     // ---- types ----
 
@@ -172,6 +192,16 @@ public sealed class Module
 
     public uint TypeRayQuery() =>
         Cache("rayquery", () => Emit(_globals, InstrPool.Rent(Op.TypeRayQueryKHR, resultId: AllocId())));
+
+    // A type named by its raw opcode and operands. Opcodes with a dedicated constructor share its cache, so an
+    // identical type is still one id.
+    public uint TypeGeneric(Op op, uint[] operands) => op switch
+    {
+        Op.TypePointer when operands.Length == 2 => TypePointer((StorageClass)operands[0], operands[1]),
+        Op.TypeRayQueryKHR when operands.Length == 0 => TypeRayQuery(),
+        Op.TypeAccelerationStructureKHR when operands.Length == 0 => TypeAccelerationStructure(),
+        _ => Cache($"generic{(uint)op}:{string.Join(',', operands)}", () => Emit(_globals, InstrPool.Rent(op, resultId: AllocId()).Add(operands))),
+    };
 
     public void MemberDecorate(uint structType, int member, Decoration decoration, params uint[] operands) =>
         _decorations.Add(InstrPool.Rent(Op.MemberDecorate).Add(structType, (uint)member).AddEnum(decoration).Add(operands));

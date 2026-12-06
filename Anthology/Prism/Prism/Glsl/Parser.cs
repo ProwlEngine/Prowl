@@ -33,6 +33,9 @@ public sealed class Parser
     readonly HashSet<string> _structNames = [];
     readonly List<Dictionary<string, string>> _typeScopes = [];
     int _shadowCount;
+    readonly SortedSet<string> _spirvExtensions = new(StringComparer.Ordinal);
+    readonly SortedSet<int> _spirvCapabilities = [];
+    readonly Dictionary<string, SpirvTypeSpec> _spirvTypes = [];
     int _i;
     int _invariantAllFrom = -1;   // token index of `#pragma STDGL invariant(all)`: later outputs are invariant
     // Recursion depth guard. Expression/statement handling is recursive descent in the parser and recursive
@@ -104,7 +107,12 @@ public sealed class Parser
             for (int i = first; i < decls.Count; i++)
                 (decls[i].FloatRelaxed, decls[i].IntRelaxed) = (defaultFloatRelaxed, intRelaxed);
         }
-        return new TranslationUnit(_version, decls, _extensions, _pragmas, _isEs);
+        return new TranslationUnit(_version, decls, _extensions, _pragmas, _isEs)
+        {
+            SpirvExtensions = _spirvExtensions,
+            SpirvCapabilities = _spirvCapabilities,
+            SpirvTypes = _spirvTypes,
+        };
     }
 
     // `precision <qualifier> <type>;` sets a type's default precision. It has no required semantics on a
@@ -138,6 +146,8 @@ public sealed class Parser
     Decl ParseExternalDeclaration()
     {
         if (IsText("struct")) return ParseStructDef();
+        if (SpirvIntrinsics && (IsText("spirv_execution_mode") || IsText("spirv_execution_mode_id"))) return ParseSpirvExecutionMode();
+        SpirvInstruction? instruction = SpirvIntrinsics && IsText("spirv_instruction") ? ParseSpirvInstructionQualifier() : null;
 
         int declStart = _i;
         Qualifiers quals = ParseQualifiers();
@@ -154,21 +164,28 @@ public sealed class Parser
             return new GlobalVar(quals, qt, ParseDeclaratorList(qt));
         }
 
-        string name = Expect(TokenKind.Identifier, "declaration").Text;      // a type name or a block name
-        if (IsKind(TokenKind.LBrace)) return ParseInterfaceBlock(quals, name);
-        // A qualifier applied to an already-declared variable, e.g. `invariant gl_Position;`.
-        if (AcceptKind(TokenKind.Semicolon)) return new QualifierRedecl(quals, name);
+        TypeRef type;
+        if (SpirvIntrinsics && IsText("spirv_type")) type = ParseType();
+        else
+        {
+            string name = Expect(TokenKind.Identifier, "declaration").Text;      // a type name or a block name
+            if (IsKind(TokenKind.LBrace)) return ParseInterfaceBlock(quals, name);
+            // A qualifier applied to an already-declared variable, e.g. `invariant gl_Position;`.
+            if (AcceptKind(TokenKind.Semicolon)) return new QualifierRedecl(quals, name);
 
-        IReadOnlyList<Expr>? templateArgs = name == "coopmat" && IsOp("<") ? ParseTemplateArgs() : null;
-        var type = new TypeRef(name, ParseArrayDims(), templateArgs);   // `float[4] f(...)` / `float[4] v;`
+            IReadOnlyList<Expr>? templateArgs = name == "coopmat" && IsOp("<") ? ParseTemplateArgs() : null;
+            type = new TypeRef(name, ParseArrayDims(), templateArgs);   // `float[4] f(...)` / `float[4] v;`
+        }
         Token name2Tok = ExpectName();
         string name2 = name2Tok.Text;
         if (IsKind(TokenKind.LParen))
         {
             List<Param> parameters = ParseParams();
-            if (AcceptKind(TokenKind.Semicolon)) return new FunctionProto(quals, type, name2, parameters);   // prototype
+            if (AcceptKind(TokenKind.Semicolon)) return new FunctionProto(quals, type, name2, parameters) { Spirv = instruction };   // prototype
+            if (instruction is not null) throw Error("'spirv_instruction' : only applies to a function prototype");
             return new FunctionDef(quals, type, name2, parameters, ParseBlock());
         }
+        if (instruction is not null) throw Error("'spirv_instruction' : only applies to a function prototype");
 
         var declarators = new List<Declarator> { ParseDeclaratorTail(name2, type, name2Tok.Line) };
         while (AcceptKind(TokenKind.Comma))
@@ -291,14 +308,179 @@ public sealed class Parser
     {
         var words = new List<string>();
         var layout = new List<LayoutItem>();
+        var decorations = new List<SpirvDecoration>();
+        int? storageClass = null;
         while (true)
         {
             if (IsText("layout")) ParseLayout(layout);
+            else if (SpirvIntrinsics && IsText("spirv_storage_class"))
+            {
+                Advance();
+                Expect(TokenKind.LParen);
+                ParseSpirvRequirements();
+                storageClass = ExpectSpirvInt();
+                Expect(TokenKind.RParen);
+            }
+            else if (SpirvIntrinsics && Cur.Text is "spirv_decorate" or "spirv_decorate_id" or "spirv_decorate_string" && IsKind(TokenKind.Identifier))
+                decorations.Add(ParseSpirvDecorate());
+            else if (SpirvIntrinsics && Cur.Text is "spirv_by_reference" or "spirv_literal" && IsKind(TokenKind.Identifier)) words.Add(Advance().Text);
             else if (IsKind(TokenKind.Identifier) && IsQualifierWord(Cur.Text)) words.Add(Advance().Text);
             else break;
         }
+        if (decorations.Count > 0 || storageClass is not null)
+            return new Qualifiers(words, layout) { SpirvStorageClass = storageClass, SpirvDecorations = decorations };
         return words.Count == 0 && layout.Count == 0 ? Qualifiers.None : new Qualifiers(words, layout);
     }
+
+    // ---- GL_EXT_spirv_intrinsics ----
+
+    bool SpirvIntrinsics => _extensions.Contains("GL_EXT_spirv_intrinsics");
+
+    // The optional `extensions = [...], capabilities = [...],` that leads a spirv_* qualifier. They are module requirements.
+    void ParseSpirvRequirements()
+    {
+        bool sawExtensions = false, sawCapabilities = false;
+        while (IsKind(TokenKind.Identifier) && Peek() is { Kind: TokenKind.Operator, Text: "=" } && _i + 2 < _t.Count && _t[_i + 2].Kind == TokenKind.LBracket)
+        {
+            Token name = Advance();
+            Advance();
+            Advance();
+            bool strings = IsKind(TokenKind.StringConst);
+            var extensions = new List<string>();
+            var capabilities = new List<int>();
+            do
+            {
+                if (strings) extensions.Add(Expect(TokenKind.StringConst, "extension name").Text);
+                else capabilities.Add(ExpectSpirvInt());
+            } while (AcceptKind(TokenKind.Comma));
+            Expect(TokenKind.RBracket);
+            if (name.Text == "extensions")
+            {
+                if (!strings) throw new GlslParseException("'extensions' : requires a list of extension name strings", name.Line);
+                if (sawExtensions) throw new GlslParseException("'extensions' : too many SPIR-V requirements", name.Line);
+                sawExtensions = true;
+                _spirvExtensions.UnionWith(extensions);
+            }
+            else if (name.Text == "capabilities")
+            {
+                if (strings) throw new GlslParseException("'capabilities' : requires a list of integer capabilities", name.Line);
+                if (sawCapabilities) throw new GlslParseException("'capabilities' : too many SPIR-V requirements", name.Line);
+                sawCapabilities = true;
+                _spirvCapabilities.UnionWith(capabilities);
+            }
+            else throw new GlslParseException($"'{name.Text}' : unknown SPIR-V requirement", name.Line);
+            Expect(TokenKind.Comma);
+        }
+    }
+
+    int ExpectSpirvInt()
+    {
+        Token t = Expect(TokenKind.IntConst, "integer constant");
+        if (!TryParseIntLiteral(t.Text, out uint v)) throw new GlslParseException($"'{t.Text}' : integer constant out of range", t.Line);
+        return unchecked((int)v);
+    }
+
+    Literal ExpectSpirvLiteral(bool allowString)
+    {
+        if (IsKind(TokenKind.IntConst) || IsKind(TokenKind.UintConst) || IsKind(TokenKind.FloatConst) || IsKind(TokenKind.BoolConst)
+            || (allowString && IsKind(TokenKind.StringConst)))
+        {
+            Token t = Advance();
+            return new Literal(t.Kind, t.Text) { Line = t.Line };
+        }
+        throw Error($"expected a literal but found '{Cur.Text}'");
+    }
+
+    Decl ParseSpirvExecutionMode()
+    {
+        bool isId = Advance().Text == "spirv_execution_mode_id";
+        Expect(TokenKind.LParen);
+        ParseSpirvRequirements();
+        int mode = ExpectSpirvInt();
+        var operands = new List<Expr>();
+        while (AcceptKind(TokenKind.Comma)) operands.Add(isId ? ParseConditional() : ExpectSpirvLiteral(allowString: true));
+        if (isId && operands.Count == 0) throw Error($"expected ',' but found '{Cur.Text}'");
+        Expect(TokenKind.RParen);
+        Expect(TokenKind.Semicolon);
+        return new SpirvExecutionModeDecl(mode, operands, isId);
+    }
+
+    SpirvDecoration ParseSpirvDecorate()
+    {
+        string word = Advance().Text;
+        Expect(TokenKind.LParen);
+        ParseSpirvRequirements();
+        int decoration = ExpectSpirvInt();
+        var operands = new List<Expr>();
+        while (AcceptKind(TokenKind.Comma))
+            operands.Add(word switch
+            {
+                "spirv_decorate_string" => ExpectSpirvLiteral(allowString: true) is { Kind: TokenKind.StringConst } str ? str : throw Error("expected a string literal"),
+                "spirv_decorate_id" when IsKind(TokenKind.Identifier) => new Ident(Advance().Text),
+                _ => ExpectSpirvLiteral(allowString: false),
+            });
+        if (word != "spirv_decorate" && operands.Count == 0) throw Error($"expected ',' but found '{Cur.Text}'");
+        Expect(TokenKind.RParen);
+        SpirvDecorationKind kind = word switch { "spirv_decorate_id" => SpirvDecorationKind.Id, "spirv_decorate_string" => SpirvDecorationKind.String, _ => SpirvDecorationKind.Literal };
+        return new SpirvDecoration(kind, decoration, operands);
+    }
+
+    SpirvInstruction ParseSpirvInstructionQualifier()
+    {
+        Advance();
+        Expect(TokenKind.LParen);
+        ParseSpirvRequirements();
+        SpirvInstruction inst = ParseSpirvInstructionList();
+        Expect(TokenKind.RParen);
+        return inst;
+    }
+
+    // `id = N` and `set = "name"`, in either order.
+    SpirvInstruction ParseSpirvInstructionList()
+    {
+        string set = "";
+        int id = -1;
+        do
+        {
+            Token name = Expect(TokenKind.Identifier, "SPIR-V instruction qualifier");
+            if (!AcceptOp("=")) throw Error($"expected '=' but found '{Cur.Text}'");
+            if (name.Text == "set" && IsKind(TokenKind.StringConst))
+            {
+                if (set.Length > 0) throw new GlslParseException("'spirv_instruction' : too many SPIR-V instruction qualifiers (set)", name.Line);
+                set = Advance().Text;
+            }
+            else if (name.Text == "id" && IsKind(TokenKind.IntConst))
+            {
+                if (id != -1) throw new GlslParseException("'spirv_instruction' : too many SPIR-V instruction qualifiers (id)", name.Line);
+                id = ExpectSpirvInt();
+            }
+            else throw new GlslParseException($"'{name.Text}' : unknown SPIR-V instruction qualifier", name.Line);
+        } while (IsKind(TokenKind.Comma) && Peek().Kind == TokenKind.Identifier && _i + 2 < _t.Count && _t[_i + 2] is { Kind: TokenKind.Operator, Text: "=" } && AcceptKind(TokenKind.Comma));
+        return new SpirvInstruction(set, id);
+    }
+
+    // `spirv_type(...)` names a SPIR-V type directly. Identical specifiers share one name, so they are one type.
+    string ParseSpirvType()
+    {
+        int line = Cur.Line;
+        Advance();
+        int start = _i;
+        Expect(TokenKind.LParen);
+        ParseSpirvRequirements();
+        SpirvInstruction inst = ParseSpirvInstructionList();
+        var parameters = new List<object>();
+        while (AcceptKind(TokenKind.Comma))
+            parameters.Add(IsSpirvTypeParameter() ? IsText("spirv_type") ? new TypeRef(ParseSpirvType()) : new TypeRef(MapTypeName(Advance().Text)) : ParseConditional());
+        Expect(TokenKind.RParen);
+        if (inst.Id < 0) throw new GlslParseException("'spirv_type' : requires an id", line);
+        if (inst.Set.Length > 0) throw new GlslParseException("'spirv_type' : an instruction set is not allowed", line);
+        string name = "spirv_type" + string.Concat(_t.Skip(start).Take(_i - start).Select(t => t.Kind == TokenKind.StringConst ? $"\"{t.Text}\"" : t.Text));
+        _spirvTypes.TryAdd(name, new SpirvTypeSpec(inst.Id, parameters));
+        return name;
+    }
+
+    bool IsSpirvTypeParameter() =>
+        IsKind(TokenKind.Identifier) && (Cur.Text == "spirv_type" || Types.Resolve(Cur.Text) is not null || _structNames.Contains(Cur.Text));
 
     void ParseLayout(List<LayoutItem> layout)
     {
@@ -325,6 +507,7 @@ public sealed class Parser
     // A cooperative-matrix type carries angle-bracketed template arguments: coopmat<T, scope, rows, cols, use>.
     TypeRef ParseType()
     {
+        if (SpirvIntrinsics && IsText("spirv_type")) return new TypeRef(ParseSpirvType(), ParseArrayDims());
         string name = MapTypeName(Expect(TokenKind.Identifier, "type").Text);
         IReadOnlyList<Expr>? templateArgs = IsOp("<") ? ParseTemplateArgs() : null;
         return new TypeRef(name, ParseArrayDims(), templateArgs);
@@ -607,6 +790,7 @@ public sealed class Parser
         if (!IsKind(TokenKind.Identifier)) return false;
         if (IsQualifierWord(Cur.Text)) return true;
         if (Cur.Text == "struct") return true;   // an inline struct definition declaring variables
+        if (SpirvIntrinsics && Cur.Text is "spirv_type" or "spirv_storage_class" or "spirv_decorate" or "spirv_decorate_id" or "spirv_decorate_string") return true;
         // A cooperative-matrix type begins with `coopmat<`.
         if (Cur.Text == "coopmat" && Peek() is { Kind: TokenKind.Operator, Text: "<" }) return true;
         if (Peek().Kind == TokenKind.Identifier) return true;   // "type name" begins a declaration

@@ -48,7 +48,11 @@ public sealed partial class Lowerer
     readonly record struct BlockMember(Func<uint> Var, int Index, GlslType Type, StorageClass Storage, BlockLayout? Layout = null, bool TrivialSymbol = false, MemQual Mem = MemQual.None, int Prec = 0);
     // Id is assigned when the function is emitted (glslang allocates the function id after its
     // parameter type/ids), so it is mutable rather than a positional record field.
-    sealed record UserFunction(GlslType ReturnType, IReadOnlyList<FnParam> Params, bool ReturnRelaxed = false) { public uint Id; }
+    sealed record UserFunction(GlslType ReturnType, IReadOnlyList<FnParam> Params, bool ReturnRelaxed = false)
+    {
+        public uint Id;
+        public SpirvInstruction? Spirv { get; init; }
+    }
     // ByValue marks a `const in` parameter: nothing can write it, so glslang passes the r-value straight
     // through rather than a Function pointer to a copy.
     sealed record FnParam(string Name, GlslType Type, bool IsIn, bool IsOut, bool ByValue = false, bool Relaxed = false, Qualifiers? Quals = null);
@@ -341,6 +345,7 @@ public sealed partial class Lowerer
         public GlslType Type { get; } = type;
         public bool Relaxed { get; } = relaxed;
         public bool Restrict { get; } = restrict;
+        public IReadOnlyList<SpirvDecoration> SpirvDecorations { get; init; } = [];
         public uint VarId;
     }
     readonly Dictionary<string, GlslType> _pendingPrivates = [];   // rayQuery locals: Private module-scope
@@ -558,6 +563,7 @@ public sealed partial class Lowerer
                 throw new GlslParseException($"'{ext}' : not supported for current targeted SPIR-V version");
         foreach (string? ext in exts.OrderBy(e => e, StringComparer.Ordinal)) _m.AddSourceExtension(ext);
         _requestedExts = exts;
+        BeginSpirvIntrinsics(unit, exts);
         _glslVersion = unit.Version;
 
         ComputeVertexCounts(unit);
@@ -599,6 +605,10 @@ public sealed partial class Lowerer
                     throw new GlslParseException($"'{s.Name}' : struct redefinition");
                 var fields = s.Members.SelectMany(f => f.Declarators.Select(d => (d.Name, Type: ApplyArrayDims(ResolveTypeRef(f.Type), d.Array)))).ToList();
                 _structMemberRelaxed[s.Name] = FieldFlags(s.Members);
+                if (s.Members.Any(f => f.Qualifiers.SpirvStorageClass is not null))
+                    throw new GlslParseException("member cannot have a spirv_storage_class qualifier");
+                if (s.Members.Any(f => f.Qualifiers.SpirvDecorations.Count > 0))
+                    _structMemberSpirv[s.Name] = [.. s.Members.SelectMany(f => f.Declarators.Select(_ => f.Qualifiers.SpirvDecorations))];
                 // glslang reports a duplicate member at the DUPLICATE's line, not the struct's.
                 var seen = new HashSet<string>();
                 foreach (Field f in s.Members)
@@ -609,6 +619,7 @@ public sealed partial class Lowerer
             });
         }
         ResolveBufferReferenceFields();
+        ValidateSpirvTypes();
 
         ComputeXfb(unit);   // after the structs: a captured output's size may need a user struct's
 
@@ -627,6 +638,8 @@ public sealed partial class Lowerer
         ValidateDeclarations(unit);
 
         CheckFunctionDeclarations(unit);
+        foreach (FunctionProto proto in unit.Declarations.OfType<FunctionProto>().Where(p => p.Spirv is not null))
+            AtDecl(proto, () => RegisterSpirvFunction(proto));
         // Pruning needs the structs, globals and blocks in scope so a call's arguments can be typed.
         List<FunctionDef> defs = ReachableFunctions(allDefs, mainDef, GlobalInitializers(unit));
         SkippedUncalledFunctions = defs.Count < allDefs.Count;
@@ -768,6 +781,7 @@ public sealed partial class Lowerer
         }
         if (stage == ShaderStage.Mesh) EmitMeshModes(unit, mainId);
         EmitStageModes(unit, mainId);
+        EmitSpirvExecutionModes(unit, mainId);
         _m.PostProcessNarrowTypes((uint)version);
         _m.PostProcessImageSignExtension();
 
@@ -924,7 +938,7 @@ public sealed partial class Lowerer
             if (_isEs && format is not ("r32f" or "r32i" or "r32ui") && !q.Has("readonly") && !q.Has("writeonly"))
                 throw new GlslParseException($"'{format}' : format requires readonly or writeonly memory qualifier");
         }
-        if (LayoutInt(q, "binding") is not null && !IsOpaque(elem) && elem is not RayQueryType)
+        if (LayoutInt(q, "binding") is not null && !IsOpaque(elem) && elem is not (RayQueryType or SpirvType))
             throw new GlslParseException("'binding' : requires block, or sampler/image, or atomic-counter type");
         if (elem is ImageType { Dim: Dim.SubpassData } && LayoutInt(q, "input_attachment_index") is null)
             throw new GlslParseException("'subpass' : requires an input_attachment_index layout qualifier");
@@ -1796,6 +1810,9 @@ public sealed partial class Lowerer
     {
         RejectReservedName(f.Name);
         foreach (Param p in f.Parameters) RejectReservedName(p.Name ?? "");
+        for (int i = 0; i < f.Parameters.Count; i++)
+            if (f.Parameters[i].Qualifiers.Has("spirv_literal"))
+                throw new GlslParseException($"'spirv_literal' can only be used on functions defined with 'spirv_instruction' for argument '{f.Name}' {i + 1}", f.Line);
         // glslang's parameter_declarator runs arraySizeRequiredCheck: a parameter array must be sized.
         foreach (Param p in f.Parameters)
             if (p.Array.Any(d => d is null) || p.Type.Array?.Any(d => d is null) == true)
@@ -1880,6 +1897,7 @@ public sealed partial class Lowerer
             case PureSamplerType ps: sb.Append(ps.Shadow ? "pS1" : "p1"); break;   // glslang: pure, shadow flag, no dim
             case BufferReferenceType: sb.Append('1'); break;
             case RayQueryType: sb.Append("rq1"); break;
+            case SpirvType: sb.Append("spv-t1"); break;
             case CoopMatType cm: sb.Append(ScalarMangle(cm.Component)).Append($"1<{cm.Scope}><{cm.Rows}><{cm.Cols}><{cm.Use}>"); break;   // glslang has no letter for a reference, only the size
             default: throw new GlslParseException($"cannot mangle parameter type '{t}'");
         }
@@ -2263,7 +2281,9 @@ public sealed partial class Lowerer
         if (_pendingGlobals.TryGetValue(name, out (GlslType Type, Func<Global> Build) pending))
         {
             _pendingGlobals.Remove(name);
-            return _globals[name] = pending.Build();
+            Global built = _globals[name] = pending.Build();
+            ApplyRecordedSpirvDecorations(name, built.VarId);
+            return built;
         }
         return null;
     }
@@ -2309,6 +2329,12 @@ public sealed partial class Lowerer
                 || decl.Qualifiers.Has("buffer") || decl.Qualifiers.Has("shared"))
             && decl.Declarators.Any(d => d.Init is not null && !(decl.Qualifiers.Has("shared") && IsNullInit(d.Init, decl.Type))))
             throw new GlslParseException("cannot initialize this type of qualifier");
+        foreach (string word in (string[])["spirv_by_reference", "spirv_literal"])
+            if (decl.Qualifiers.Has(word))
+                throw new GlslParseException($"'{word}' : can only apply to parameter");
+        RejectDuplicateSpirvDecorations(decl.Qualifiers, decl.Line);
+        if (!decl.Qualifiers.Has("const"))
+            foreach (Declarator d in decl.Declarators) RecordSpirvDecorations(d.Name, decl.Qualifiers);
         if (decl.Qualifiers.Has("const"))
         {
             GlslType baseType = ResolveTypeRef(decl.Type);
@@ -2381,6 +2407,48 @@ public sealed partial class Lowerer
                     uint var = _m.GlobalVariable(ptr, StorageClass.TaskPayloadWorkgroupEXT);
                     _m.AddName(var, name);
                     return new Global(type, StorageClass.TaskPayloadWorkgroupEXT, var);
+                });
+            }
+            return;
+        }
+
+        if (decl.Qualifiers.SpirvStorageClass is int spirvStorage)
+        {
+            GlslType scBase = ResolveTypeRef(decl.Type);
+            int? scLocation = LayoutInt(decl.Qualifiers, "location");
+            var sc = (StorageClass)spirvStorage;
+            foreach (Declarator d in decl.Declarators)
+            {
+                GlslType type = ApplyArrayDims(scBase, d.Array);
+                string name = d.Name;
+                _pendingGlobals[name] = (type, () =>
+                {
+                    uint var = _m.GlobalVariable(_m.TypePointer(sc, SpvType(type)), sc);
+                    _m.AddName(var, name);
+                    if (scLocation is int l) _m.Decorate(var, Decoration.Location, (uint)l);
+                    if (sc is StorageClass.Input or StorageClass.Output) _interface.Add(var);
+                    return new Global(type, sc, var);
+                });
+            }
+            return;
+        }
+
+        // A uniform of a spirv_type is a UniformConstant variable, decorated only with the set/binding it names.
+        if (decl.Qualifiers.Has("uniform") && ResolveTypeRef(decl.Type) is SpirvType)
+        {
+            GlslType stBase = ResolveTypeRef(decl.Type);
+            Qualifiers quals = decl.Qualifiers;
+            foreach (Declarator d in decl.Declarators)
+            {
+                GlslType type = ApplyArrayDims(stBase, d.Array);
+                string name = d.Name;
+                _pendingGlobals[name] = (type, () =>
+                {
+                    uint var = _m.GlobalVariable(_m.TypePointer(StorageClass.UniformConstant, SpvType(type)), StorageClass.UniformConstant);
+                    _m.AddName(var, name);
+                    if (LayoutInt(quals, "set") is int set) _m.Decorate(var, Decoration.DescriptorSet, (uint)set);
+                    if (LayoutInt(quals, "binding") is int binding) _m.Decorate(var, Decoration.Binding, (uint)binding);
+                    return new Global(type, StorageClass.UniformConstant, var);
                 });
             }
             return;
@@ -2519,8 +2587,17 @@ public sealed partial class Lowerer
                 string name = d.Name;
                 // Like a local, a mediump/lowp (or mediump-by-default) global is RelaxedPrecision.
                 bool relaxed = DeclRelaxed(t, quals);
+                // A spirv_decorate qualifier leaves the declaration without global storage, so glslang makes it
+                // a Function variable of the function that first uses it (main, through its initializer).
+                bool temporary = _spirvIntrinsics && quals.SpirvDecorations.Count > 0;
                 _pendingGlobals[name] = (t, () =>
                 {
+                    if (temporary)
+                    {
+                        uint local = FunctionTemp(name, t);
+                        if (relaxed) Relax(local);
+                        return new Global(t, StorageClass.Function, local);
+                    }
                     uint pointer = _m.TypePointer(StorageClass.Private, SpvType(t));
                     // Any initializer is a store at the top of main, not an OpVariable initializer.
                     uint variable = _m.GlobalVariable(pointer, StorageClass.Private);
@@ -2548,7 +2625,8 @@ public sealed partial class Lowerer
             // A gl_-prefixed name is a reserved built-in; `out float gl_FragDepth;` (optionally with a
             // conservative-depth layout) and similar redeclarations are handled by the built-in access
             // paths, so we only honor any execution-mode qualifier here rather than emit a user variable.
-            if (d.Name.StartsWith("gl_", StringComparison.Ordinal))
+            bool spirvDecorated = _spirvIntrinsics && decl.Qualifiers.SpirvDecorations.Count > 0;
+            if (d.Name.StartsWith("gl_", StringComparison.Ordinal) && !spirvDecorated)
             {
                 // `in float gl_ClipDistance[4];` redeclares the built-in array's size.
                 if (d.Name is "gl_ClipDistance" or "gl_CullDistance" && ApplyArrayDims(ResolveTypeRef(decl.Type), d.Array) is ArrayType { Length: > 0 } sized)
@@ -2596,13 +2674,15 @@ public sealed partial class Lowerer
                     if (decl.Qualifiers.Has(w))
                         throw new GlslParseException($"'{w}' cannot be used on a fragment shader output");
             GlslType locType = perVertexArray ? ((ArrayType)type).Element : type;
+            // A variable carrying spirv decorations needs no location (it is typically a built-in of its own).
             if (LayoutInt(decl.Qualifiers, "location") is not int location)
             {
-                if (!AutoMapLocations)
+                if (spirvDecorated) location = -1;
+                else if (!AutoMapLocations)
                     throw new GlslParseException($"'{d.Name}' : SPIR-V requires location for user input/output", decl.Line);
-                location = FreeLocation(storage.Value, decl.Qualifiers, locType, storage == StorageClass.Input && stage == ShaderStage.Vertex);
+                else location = FreeLocation(storage.Value, decl.Qualifiers, locType, storage == StorageClass.Input && stage == ShaderStage.Vertex);
             }
-            ReserveLocations(storage.Value, decl.Qualifiers, location, locType, d.Name);
+            if (location >= 0) ReserveLocations(storage.Value, decl.Qualifiers, location, locType, d.Name);
             StorageClass storageValue = storage.Value;
             Qualifiers quals = decl.Qualifiers;
             OutLayout outLayout = _outLayouts.GetValueOrDefault(decl, DefaultOutLayout);
@@ -2621,7 +2701,7 @@ public sealed partial class Lowerer
                 // glslang emits Component and Index before Location.
                 if (LayoutInt(quals, "component") is int comp) _m.Decorate(var, Decoration.Component, (uint)comp);
                 if (LayoutInt(quals, "index") is int idx) _m.Decorate(var, Decoration.Index, (uint)idx);
-                _m.Decorate(var, Decoration.Location, (uint)location);
+                if (location >= 0) _m.Decorate(var, Decoration.Location, (uint)location);
                 // glslang decorates any set/binding the declaration names, even on a pipeline input/output.
                 if (LayoutInt(quals, "set") is int ioSet) _m.Decorate(var, Decoration.DescriptorSet, (uint)ioSet);
                 if (LayoutInt(quals, "binding") is int ioBinding) _m.Decorate(var, Decoration.Binding, (uint)ioBinding);
@@ -4057,6 +4137,10 @@ public sealed partial class Lowerer
             DecorateLayout(st, structType, memberIds, layout, memberQuals, explicitOffsets, rowMajor, aligns, memberMemory, offsetTypes: offsetTypes);
             for (int i = 0; i < memberRelaxed.Length; i++)
                 if (memberRelaxed[i]) _m.MemberDecorate(structType, i, Decoration.RelaxedPrecision);
+            int spirvMember = 0;
+            foreach (Field f in block.Members)
+                foreach (Declarator _ in f.Declarators)
+                    ApplySpirvDecorations(structType, f.Qualifiers.SpirvDecorations, spirvMember++);
             _m.Decorate(structType, isBuffer && !nativeStorageBuffer && !isShaderRecord ? Decoration.BufferBlock : Decoration.Block);
             if (isShared)
             {
@@ -4123,13 +4207,20 @@ public sealed partial class Lowerer
 
         if (block.InstanceName is not null)
         {
+            RecordSpirvDecorations(block.InstanceName, block.Qualifiers);
             _pendingGlobals[block.InstanceName] = (globalType, BuildBlock);
             return;
         }
         // An anonymous block exposes its members by bare name, but the block itself still materializes
         // lazily at the first member reference, exactly like a named one.
         uint built = 0;
-        uint Var() => built == 0 ? built = BuildBlock().VarId : built;
+        uint Var()
+        {
+            if (built != 0) return built;
+            built = BuildBlock().VarId;
+            ApplySpirvDecorations(built, block.Qualifiers.SpirvDecorations, null);
+            return built;
+        }
         RegisterAnonymousMembers(st, Var, storage, trivialSymbol: !isBuffer, mem: blockMem);
         _pendingBlockBuilds[block] = Var;
     }
@@ -4269,6 +4360,7 @@ public sealed partial class Lowerer
                 if (!memberLocationInvalid && memberLocations[i] is int mloc) _m.MemberDecorate(structType, i, Decoration.Location, (uint)mloc);
                 if (memberComponents[i] is int mcomp) _m.MemberDecorate(structType, i, Decoration.Component, (uint)mcomp);
                 if (_xfbMode && outLayout.MemberXfbOffsets?[i] is int xfbOffset) _m.MemberDecorate(structType, i, Decoration.Offset, (uint)xfbOffset);
+                ApplySpirvDecorations(structType, members[i].Field.Qualifiers.SpirvDecorations, i);
             }
             _m.Decorate(structType, Decoration.Block);
 
@@ -4299,11 +4391,18 @@ public sealed partial class Lowerer
 
         if (block.InstanceName is not null)
         {
+            RecordSpirvDecorations(block.InstanceName, block.Qualifiers);
             _pendingGlobals[block.InstanceName] = (instType, BuildBlock);
             return;
         }
         uint built = 0;
-        uint Var() => built == 0 ? built = BuildBlock().VarId : built;
+        uint Var()
+        {
+            if (built != 0) return built;
+            built = BuildBlock().VarId;
+            ApplySpirvDecorations(built, block.Qualifiers.SpirvDecorations, null);
+            return built;
+        }
         RegisterAnonymousMembers(st, Var, storage);
         _pendingBlockBuilds[block] = Var;
     }
@@ -4924,13 +5023,14 @@ public sealed partial class Lowerer
             if (d.Init is null)
             {
                 _locals.Remove(d.Name);
-                _pendingLocals[d.Name] = new(type, DeclRelaxed(type, decl.Qualifiers), decl.Qualifiers.Has("restrict"));
+                _pendingLocals[d.Name] = new(type, DeclRelaxed(type, decl.Qualifiers), decl.Qualifiers.Has("restrict")) { SpirvDecorations = decl.Qualifiers.SpirvDecorations };
                 continue;
             }
             // The initializer was parsed before the name was declared, so it still sees whatever the name
             // meant outside (`float x = x + 1.0;` reads the outer x).
             bool hadOuter = _locals.TryGetValue(d.Name, out (GlslType Type, uint VarId) outer);
             uint varId = DeclareLocal(d.Name, type, DeclRelaxed(type, decl.Qualifiers), decl.Qualifiers.Has("restrict"));
+            ApplySpirvDecorations(varId, decl.Qualifiers.SpirvDecorations, null);
             if (hadOuter) _locals[d.Name] = outer; else _locals.Remove(d.Name);
             Value init = LowerCoerced(d.Init, type, $"initializing '{d.Name}'");
             _locals[d.Name] = (type, varId);
@@ -4949,6 +5049,7 @@ public sealed partial class Lowerer
         {
             _pendingLocals.Remove(name);
             pending.VarId = DeclareLocal(name, pending.Type, pending.Relaxed, pending.Restrict);   // DeclareLocal records into _locals
+            ApplySpirvDecorations(pending.VarId, pending.SpirvDecorations, null);
             return (pending.Type, pending.VarId);
         }
         if (_pendingPrivates.TryGetValue(name, out GlslType? privateType))
@@ -5481,6 +5582,7 @@ public sealed partial class Lowerer
     Value LowerUserCall(Call call)
     {
         UserFunction fn = ResolveOverload(_userFunctions[call.Name], call.Args);
+        if (fn.Spirv is not null) return LowerSpirvCall(call, fn);
         int n = fn.Params.Count;
         // An out/inout argument must also accept the parameter's value back (findFunction400).
         for (int i = 0; i < n; i++)
@@ -5691,6 +5793,8 @@ public sealed partial class Lowerer
     bool CallsUserFunction(Call c)
     {
         if (!_userFunctions.TryGetValue(c.Name, out List<UserFunction>? overloads)) return false;
+        // A spirv_instruction declaration always replaces the built-in of its name.
+        if (overloads.Any(o => o.Spirv is not null)) return true;
         if (!BuiltinFunctionNames.Contains(c.Name) && !BuiltinProtos.ContainsKey(c.Name)) return true;
         List<GlslType> argTypes;
         try { argTypes = [.. c.Args.Select(InferType)]; }
@@ -9843,9 +9947,10 @@ public sealed partial class Lowerer
 
     // Any gl_-prefixed variable, function, or parameter a user declares is reserved unless it redeclares
     // a built-in. Struct type and member names are exempt: glslang accepts those.
-    static void RejectReservedName(string name)
+    // GL_EXT_spirv_intrinsics lifts the reservation, so gl_ names can declare built-ins of its own.
+    void RejectReservedName(string name)
     {
-        if (name.StartsWith("gl_", StringComparison.Ordinal) && !IsGlBuiltinName(name))
+        if (!_spirvIntrinsics && name.StartsWith("gl_", StringComparison.Ordinal) && !IsGlBuiltinName(name))
             throw new GlslParseException($"'{name}' : identifiers starting with 'gl_' are reserved");
     }
 
@@ -11029,6 +11134,7 @@ public sealed partial class Lowerer
         AccelStructType => AccelStructSpvType(),
         RayQueryType => RayQuerySpvType(),
         BufferReferenceType r => BufferRefPtr(r.Name),
+        SpirvType st => SpirvSpvType(st),
         _ => throw new GlslParseException($"type '{type}' has no SPIR-V mapping yet"),
     };
 
@@ -11373,9 +11479,13 @@ public sealed partial class Lowerer
         {
             _m.AddName(id, SourceStructName(st.Name));
             for (int i = 0; i < st.Fields.Count; i++) _m.AddMemberName(id, i, st.Fields[i].Name);
-            if (_structMemberRelaxed.TryGetValue(st.Name, out bool[]? flags))
-                for (int i = 0; i < flags.Length && i < st.Fields.Count; i++)
-                    if (flags[i]) _m.MemberDecorate(id, i, Decoration.RelaxedPrecision);
+            bool[]? flags = _structMemberRelaxed.GetValueOrDefault(st.Name);
+            IReadOnlyList<SpirvDecoration>[]? spirv = _structMemberSpirv.GetValueOrDefault(st.Name);
+            for (int i = 0; i < st.Fields.Count; i++)
+            {
+                if (flags is not null && i < flags.Length && flags[i]) _m.MemberDecorate(id, i, Decoration.RelaxedPrecision);
+                if (spirv is not null && i < spirv.Length) ApplySpirvDecorations(id, spirv[i], i);
+            }
         }
         return id;
     }
@@ -11383,6 +11493,7 @@ public sealed partial class Lowerer
     GlslType Resolve(string name) =>
         Types.Resolve(name) ?? (_structs.TryGetValue(name, out StructType? s) ? s
             : _bufferRefs.ContainsKey(name) ? new BufferReferenceType(name)
+            : _spirvTypeSpecs.ContainsKey(name) ? new SpirvType(name)
             : throw new GlslParseException($"unknown type '{name}'"));
 
     // A `layout(buffer_reference) buffer Name { ... };` declares a pointer TYPE, not a variable. Register

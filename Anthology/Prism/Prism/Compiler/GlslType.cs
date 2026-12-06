@@ -29,6 +29,7 @@ public sealed record StructType(string Name, IReadOnlyList<(string Name, GlslTyp
 public sealed record CoopMatType(Scalar Component, uint Scope, uint Rows, uint Cols, uint Use) : GlslType;
 // A GL_EXT_buffer_reference type: a 64-bit pointer to a Block-decorated struct in PhysicalStorageBuffer.
 public sealed record BufferReferenceType(string Name) : GlslType;
+public sealed record SpirvType(string Name) : GlslType;                   // a GL_EXT_spirv_intrinsics spirv_type
 
 /// <summary>Resolves built-in GLSL type names to <see cref="GlslType"/>.</summary>
 public static class Types
