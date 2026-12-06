@@ -577,7 +577,17 @@ public sealed partial class Lowerer
         foreach ((string? name, int limit) in BuiltinLimits) _constValues[name] = new CScalar(Scalar.Int, 0, limit);
 
         _structs["gl_TextureFootprint2DNV"] = FootprintStruct;
-        foreach (StructDef s in unit.Declarations.OfType<StructDef>())
+        // Consts lower in source order with the structs, since a member's array size may name one.
+        var earlyConsts = new HashSet<GlobalVar>(ReferenceEqualityComparer.Instance);
+        foreach (Decl decl in unit.Declarations)
+        {
+            if (decl is GlobalVar { Qualifiers: var cq } g && cq.Has("const"))
+            {
+                earlyConsts.Add(g);
+                AtDecl(g, () => EmitGlobal(g));
+            }
+            if (decl is not StructDef s)
+                continue;
             AtDecl(s, () =>
             {
                 if (s.Members.Count == 0)
@@ -597,6 +607,7 @@ public sealed partial class Lowerer
                             throw new GlslParseException($"struct '{s.Name}' has duplicate member names", d.Line);
                 _structs[s.Name] = new StructType(s.Name, fields);
             });
+        }
         ResolveBufferReferenceFields();
 
         ComputeXfb(unit);   // after the structs: a captured output's size may need a user struct's
@@ -608,7 +619,8 @@ public sealed partial class Lowerer
         foreach (QualifierRedecl redecl in unit.Declarations.OfType<QualifierRedecl>())
             ApplyQualifierRedecl(redecl);
         foreach (GlobalVar decl in unit.Declarations.OfType<GlobalVar>())
-            AtDecl(decl, () => EmitGlobal(decl));
+            if (!earlyConsts.Contains(decl))
+                AtDecl(decl, () => EmitGlobal(decl));
         foreach (InterfaceBlock block in unit.Declarations.OfType<InterfaceBlock>())
             AtDecl(block, () => EmitBlock(block));
         // After the globals are registered: the checks resolve types, whose array sizes may name consts.
