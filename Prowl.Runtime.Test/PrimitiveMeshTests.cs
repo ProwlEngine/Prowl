@@ -128,8 +128,8 @@ public class PrimitiveMeshTests
         foreach ((DefaultModel model, Float3 min, Float3 max) in expected)
         {
             Mesh mesh = DefaultModels.Generate(model);
-            AssertNear(min, mesh.bounds.Min, (int)model, 0.01f);
-            AssertNear(max, mesh.bounds.Max, (int)model, 0.01f);
+            AssertNear(min, mesh.Bounds.Min, (int)model, 0.01f);
+            AssertNear(max, mesh.Bounds.Max, (int)model, 0.01f);
             Assert.Equal(mesh.Vertices.Length, mesh.UV2.Length);
         }
     }

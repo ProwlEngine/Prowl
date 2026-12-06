@@ -962,7 +962,7 @@ public class UndoTests : EditorTestHarness
         Scene scene = OpenScene();
         UndoComp comp = Add(scene, "GO").AddComponent<UndoComp>();
         int changes = 0;
-        Undo.historyChanged += Count;
+        Undo.HistoryChanged += Count;
         try
         {
             for (int i = 1; i <= 3; i++)
@@ -981,7 +981,7 @@ public class UndoTests : EditorTestHarness
             Undo.PerformRedoTo(Undo.RedoSteps[1].Id);
             Assert.Equal(2, comp.Value);
         }
-        finally { Undo.historyChanged -= Count; }
+        finally { Undo.HistoryChanged -= Count; }
 
         void Count() => changes++;
     }

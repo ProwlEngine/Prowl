@@ -168,7 +168,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
         Float3 localDir = Float3.Normalize(localDirRaw);
         var localRay = new Ray(localOrigin, localDir);
 
-        if (!localRay.Intersects(mesh.bounds, out _, out _))
+        if (!localRay.Intersects(mesh.Bounds, out _, out _))
             return false;
 
         if (!mesh.Raycast(localRay, out float localDist))

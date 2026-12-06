@@ -137,7 +137,7 @@ public static class ModelExport
     private static bool SetsCutoff(Material material)
     {
         for (Material? at = material; at.IsValid(); at = at!.Parent)
-            if (at!._properties.HasFloat("alpha_cutoff")) return true;
+            if (at!.Properties.HasFloat("alpha_cutoff")) return true;
         return false;
     }
 

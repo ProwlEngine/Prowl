@@ -832,7 +832,7 @@ public class EditorCamera
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.Mesh.IsValid())
         {
-            AABB wb = mr.Mesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            AABB wb = mr.Mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
             min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
             max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
             any = true;
@@ -840,7 +840,7 @@ public class EditorCamera
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.SharedMesh.IsValid())
         {
-            AABB wb = smr.SharedMesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            AABB wb = smr.SharedMesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
             min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
             max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
             any = true;

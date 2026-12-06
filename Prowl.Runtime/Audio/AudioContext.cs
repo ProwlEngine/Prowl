@@ -686,13 +686,13 @@ public enum AudioSampleFormat
 public struct DeviceDataFormat
 {
     /// <summary>Sample format, or Unknown when every format is supported.</summary>
-    public AudioSampleFormat format;
+    public AudioSampleFormat Format;
     /// <summary>Channel count, or 0 when every count is supported.</summary>
-    public uint channels;
+    public uint Channels;
     /// <summary>Sample rate, or 0 when every rate is supported.</summary>
-    public uint sampleRate;
+    public uint SampleRate;
     /// <summary>Device specific flags reported alongside the format.</summary>
-    public uint flags;
+    public uint Flags;
 }
 
 /// <summary>Describes an audio output device, as reported by the audio backend.</summary>
@@ -732,10 +732,10 @@ public sealed class DeviceInfo
                 ma_ex_native_data_format f = Marshal.PtrToStructure<ma_ex_native_data_format>(elementPtr);
                 formats[i] = new DeviceDataFormat
                 {
-                    channels = f.channels,
-                    flags = f.flags,
-                    format = (AudioSampleFormat)f.format,
-                    sampleRate = f.sampleRate
+                    Channels = f.channels,
+                    Flags = f.flags,
+                    Format = (AudioSampleFormat)f.format,
+                    SampleRate = f.sampleRate
                 };
             }
         }

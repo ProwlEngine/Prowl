@@ -1430,8 +1430,8 @@ public static class OrigamiGlyphs
     public static readonly IOrigamiIcon IceCream_I = new OrigamiGlyphIcon(IceCream);
     public const string Icicles = "\uf7ad";
     public static readonly IOrigamiIcon Icicles_I = new OrigamiGlyphIcon(Icicles);
-    public const string _Icons = "\uf86d";
-    public static readonly IOrigamiIcon _Icons_I = new OrigamiGlyphIcon(_Icons);
+    public const string Icons = "\uf86d";
+    public static readonly IOrigamiIcon Icons_I = new OrigamiGlyphIcon(Icons);
     public const string IdBadge = "\uf2c1";
     public static readonly IOrigamiIcon IdBadge_I = new OrigamiGlyphIcon(IdBadge);
     public const string IdCard = "\uf2c2";

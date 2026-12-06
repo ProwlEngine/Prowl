@@ -166,7 +166,7 @@ public static class SceneDrop
         switch (Runtime.AssetDatabase.Get(guid))
         {
             case Mesh mesh when mesh.IsValid():
-                (min, max) = (mesh.bounds.Min, mesh.bounds.Max);
+                (min, max) = (mesh.Bounds.Min, mesh.Bounds.Max);
                 return true;
             case PrefabAsset prefab when prefab.IsValid():
                 GameObject? go = GameObject.InstantiateDetached(prefab);

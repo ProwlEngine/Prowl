@@ -279,12 +279,12 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         }
 
         // Pad by the mesh's max extent so vertices attached to edge bones aren't clipped.
-        _cachedBounds = anyBone ? Padded(mesh, new AABB(new Float3(minX, minY, minZ), new Float3(maxX, maxY, maxZ))) : mesh.bounds;
+        _cachedBounds = anyBone ? Padded(mesh, new AABB(new Float3(minX, minY, minZ), new Float3(maxX, maxY, maxZ))) : mesh.Bounds;
     }
 
     private static AABB Padded(Mesh mesh, AABB bounds)
     {
-        float padding = MathF.Max(MathF.Max(mesh.bounds.Size.X, mesh.bounds.Size.Y), mesh.bounds.Size.Z) * 0.5f;
+        float padding = MathF.Max(MathF.Max(mesh.Bounds.Size.X, mesh.Bounds.Size.Y), mesh.Bounds.Size.Z) * 0.5f;
         Float3 pad = new(padding);
         return new AABB(bounds.Min - pad, bounds.Max + pad);
     }
@@ -346,7 +346,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
             }
         }
 
-        AABB? bounds = skinned ? _cachedBounds : mesh.HasBlendShapes ? Padded(mesh, mesh.bounds) : null;
+        AABB? bounds = skinned ? _cachedBounds : mesh.HasBlendShapes ? Padded(mesh, mesh.Bounds) : null;
 
         _renderable.Sync(world, new RenderableState.Desc
         {

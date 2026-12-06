@@ -326,7 +326,7 @@ public static class NavMeshGeometryCollector
     private static void AddMesh(Mesh? mesh, Float4x4 world, int area, List<NavMeshGeometrySource> results, AABB? bounds)
     {
         if (mesh.IsNotValid()) return;
-        if (bounds is AABB filter && !TransformedBoundsIntersect(mesh.bounds.Min, mesh.bounds.Max, world, filter)) return;
+        if (bounds is AABB filter && !TransformedBoundsIntersect(mesh.Bounds.Min, mesh.Bounds.Max, world, filter)) return;
 
         Float3[] vertices = mesh.Vertices;
         uint[] indices = mesh.Indices;

@@ -1,0 +1,5 @@
+# Prowl.Recast is a fork of DotRecast (https://github.com/ikpil/DotRecast). Naming rules are not
+# enforced here so its names keep matching upstream, which keeps the fork easy to sync with DotRecast.
+
+[*.cs]
+dotnet_diagnostic.IDE1006.severity = none

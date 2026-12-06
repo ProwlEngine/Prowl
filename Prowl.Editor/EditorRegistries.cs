@@ -149,7 +149,7 @@ public static class EditorRegistries
 
         foreach (Action<OpenScene> del in _sceneSavedCallbacks) EditorSceneManager.SceneSaved -= del;
         _sceneSavedCallbacks.Clear();
-        foreach (Action del in _undoRedoCallbacks) Undo.undoRedoPerformed -= del;
+        foreach (Action del in _undoRedoCallbacks) Undo.UndoRedoPerformed -= del;
         _undoRedoCallbacks.Clear();
 
         _initOnLoadMethods.Clear();
@@ -223,7 +223,7 @@ public static class EditorRegistries
         _settingsEntries.Sort((a, b) => a.Order.CompareTo(b.Order));
 
         foreach (Action<OpenScene> del in _sceneSavedCallbacks) EditorSceneManager.SceneSaved += del;
-        foreach (Action del in _undoRedoCallbacks) Undo.undoRedoPerformed += del;
+        foreach (Action del in _undoRedoCallbacks) Undo.UndoRedoPerformed += del;
 
         foreach (MethodInfo m in _initOnLoadMethods)
         {
