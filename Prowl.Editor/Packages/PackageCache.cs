@@ -1,0 +1,150 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>
+/// Per-user store of package archives exactly as downloaded, named by SHA-256, with an index from
+/// (scheme, spec, resolved) to that hash. Not the source of truth: the lock file and its hashes are.
+/// </summary>
+internal sealed class PackageCache
+{
+    public const string EnvironmentVariable = "PROWL_PACKAGE_CACHE";
+
+    private readonly string _archives;
+    private readonly string _index;
+
+    public PackageCache(string root)
+    {
+        Root = root;
+        _archives = Path.Combine(root, "archives");
+        _index = Path.Combine(root, "index");
+    }
+
+    public string Root { get; }
+
+    public static string DefaultRoot()
+    {
+        string? overridden = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(overridden)) return overridden;
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prowl", "PackageCache");
+        if (OperatingSystem.IsMacOS())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "Prowl", "PackageCache");
+        string? xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        string baseDir = string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg;
+        return Path.Combine(baseDir, "prowl", "package-cache");
+    }
+
+    /// <summary>The cached archive for a resolved package, or null. With <paramref name="expectedHash"/>, a different archive is dropped.</summary>
+    public string? TryGet(ResolvedPackage package, string? expectedHash = null)
+    {
+        string indexFile = IndexFile(package);
+        if (!File.Exists(indexFile)) return null;
+
+        string hash;
+        try { hash = File.ReadAllText(indexFile).Trim(); }
+        catch (IOException) { return null; }
+
+        string path = ArchivePath(hash);
+        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)))
+        {
+            if (File.Exists(path) && expectedHash != null) TryDelete(path);
+            TryDelete(indexFile);
+            return null;
+        }
+
+        try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); }
+        catch (IOException) { }
+        return path;
+    }
+
+    /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
+    public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile)
+    {
+        string hex = HashFile(downloadedFile);
+        Directory.CreateDirectory(_archives);
+        Directory.CreateDirectory(_index);
+
+        string path = ArchivePath(hex);
+        if (File.Exists(path)) File.Delete(downloadedFile);
+        else
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.Move(downloadedFile, temp);
+            try { File.Move(temp, path, overwrite: true); }
+            catch { TryDelete(temp); throw; }
+        }
+
+        string indexFile = IndexFile(package);
+        string tempIndex = indexFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(tempIndex, hex);
+        File.Move(tempIndex, indexFile, overwrite: true);
+        return ("sha256:" + hex, path);
+    }
+
+    /// <summary>Removes least recently used archives until the cache fits, never one in <paramref name="keep"/>.</summary>
+    public void Evict(long maxBytes, ISet<string>? keep = null)
+    {
+        if (!Directory.Exists(_archives)) return;
+        var files = new DirectoryInfo(_archives).GetFiles("*.zip").OrderBy(f => f.LastAccessTimeUtc).ToList();
+        long total = files.Sum(f => f.Length);
+        foreach (FileInfo file in files)
+        {
+            if (total <= maxBytes) break;
+            string hash = Path.GetFileNameWithoutExtension(file.Name);
+            if (keep != null && keep.Any(k => HashEquals(hash, k))) continue;
+            total -= file.Length;
+            TryDelete(file.FullName);
+        }
+        DropDanglingIndex();
+    }
+
+    public void Clear()
+    {
+        if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+    }
+
+    public static string HashFile(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
+    private void DropDanglingIndex()
+    {
+        if (!Directory.Exists(_index)) return;
+        foreach (string file in Directory.GetFiles(_index, "*.idx"))
+        {
+            try
+            {
+                if (!File.Exists(ArchivePath(File.ReadAllText(file).Trim()))) File.Delete(file);
+            }
+            catch (IOException) { }
+        }
+    }
+
+    private string ArchivePath(string hash) => Path.Combine(_archives, StripPrefix(hash) + ".zip");
+
+    private string IndexFile(ResolvedPackage p)
+    {
+        string key = $"{p.Scheme}\n{p.Spec}\n{p.Resolved}";
+        return Path.Combine(_index, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".idx");
+    }
+
+    private static string StripPrefix(string hash) => hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? hash[7..] : hash;
+    private static bool HashEquals(string a, string b) => string.Equals(StripPrefix(a), StripPrefix(b), StringComparison.OrdinalIgnoreCase);
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (IOException) { }
+    }
+}
