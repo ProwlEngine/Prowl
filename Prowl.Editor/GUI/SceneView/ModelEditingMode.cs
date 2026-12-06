@@ -53,7 +53,7 @@ public static class ModelEditingMode
             return;
         }
 
-        string file = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string file = Project.Current.GetAbsolutePath(entry.Path);
         string name = Path.GetFileNameWithoutExtension(entry.Path);
         if (PendingRecovery(modelGuid) is { } recovery)
         {
@@ -106,7 +106,7 @@ public static class ModelEditingMode
     {
         if (RecoveryPath(modelGuid) is not { } recovery || !File.Exists(recovery)) return null;
         if (EditorAssetBackend.Instance?.GetEntry(modelGuid) is not { } entry || Project.Current == null) return null;
-        string file = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string file = Project.Current.GetAbsolutePath(entry.Path);
         return !File.Exists(file) || File.GetLastWriteTimeUtc(recovery) > File.GetLastWriteTimeUtc(file) ? recovery : null;
     }
 
@@ -428,7 +428,7 @@ public static class ModelEditingMode
     private static byte[]? SourcePng(Texture2D texture)
     {
         if (Project.Current == null || EditorAssetBackend.Instance?.GetEntry(texture.AssetID) is not { } entry) return null;
-        string file = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string file = Project.Current.GetAbsolutePath(entry.Path);
         try
         {
             using Aperture.Image image = Aperture.Image.Load(file, new Aperture.DecodeOptions { TargetPixelFormat = Aperture.PixelFormat.Rgba8 });
@@ -601,7 +601,7 @@ public static class ModelEditingMode
         private byte[]? FileHash()
         {
             if (Path == null || Project.Current == null) return null;
-            string file = System.IO.Path.Combine(Project.Current.AssetsPath, Path);
+            string file = Project.Current.GetAbsolutePath(Path);
             return File.Exists(file) ? System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)) : null;
         }
 
@@ -617,7 +617,7 @@ public static class ModelEditingMode
             if (Path == null || !ReferenceEquals(IsolatedWorld.Current, this) || !Array.Exists(paths, p => string.Equals(p, Path, StringComparison.OrdinalIgnoreCase))) return;
             if (!ChangedOnDisk()) return;
             _known = FileHash();
-            string file = System.IO.Path.Combine(Project.Current!.AssetsPath, Path);
+            string file = Project.Current!.GetAbsolutePath(Path);
             OrigamiUI.Origami.Confirm(Loc.Get("model.changed_title"), Loc.Get("model.changed_body", new { name = Name }),
                 onYes: () =>
                 {
@@ -667,7 +667,7 @@ public static class ModelEditingMode
         private void PromptSaveAs(System.Action? after)
         {
             if (Project.Current == null) return;
-            string folder = System.IO.Path.Combine(Project.Current.AssetsPath, "Models");
+            string folder = Project.Current.GetAbsolutePath("Models");
             Directory.CreateDirectory(folder);
             EditorApplication.OpenFileDialog(OrigamiUI.FileDialogMode.Save, chosen =>
             {
@@ -685,7 +685,7 @@ public static class ModelEditingMode
 
             SceneToolManager.Get<ModelMeshTool>()?.CancelPending();
             PMeshDocument document = Gather(world);
-            string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, relativePath);
+            string absolutePath = Project.Current.GetAbsolutePath(relativePath);
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);

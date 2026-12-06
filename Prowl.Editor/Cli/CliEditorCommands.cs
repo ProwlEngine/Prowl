@@ -769,7 +769,7 @@ public static partial class CliEditorCommands
             case AssetAction.Create:
                 {
                     string relative = CliRefs.AssetPath(Require(path, "path"));
-                    string absolute = Path.Combine(Project.Current!.AssetsPath, relative);
+                    string absolute = Project.Current!.GetAbsolutePath(relative);
 
                     if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
                     {
@@ -785,7 +785,7 @@ public static partial class CliEditorCommands
                         throw new CliException($"No creatable asset type '{type}'. Run 'asset --action types' to list them.");
                     if (!string.IsNullOrEmpty(entry.Extension) && !relative.EndsWith(entry.Extension, StringComparison.OrdinalIgnoreCase))
                         relative += entry.Extension;
-                    absolute = Path.Combine(Project.Current!.AssetsPath, relative);
+                    absolute = Project.Current!.GetAbsolutePath(relative);
                     if (File.Exists(absolute) && !overwrite) throw new CliException($"'{relative}' already exists. Pass --overwrite to replace it.");
 
                     Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
@@ -824,7 +824,7 @@ public static partial class CliEditorCommands
                 {
                     string from = CliRefs.AssetPath(Require(path, "path"));
                     string target = CliRefs.AssetPath(Require(to, "to"));
-                    bool isFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, from));
+                    bool isFolder = Directory.Exists(Project.Current!.GetAbsolutePath(from));
                     bool moved = isFolder ? assets.MoveFolder(from, target) : assets.MoveAsset(from, target);
                     if (!moved) throw new CliException($"Could not move '{from}' to '{target}'. See the logs.");
                     return new { moved = from, to = target };
@@ -833,7 +833,7 @@ public static partial class CliEditorCommands
             case AssetAction.Copy:
                 {
                     string from = CliRefs.AssetPath(Require(path, "path"));
-                    bool isFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, from));
+                    bool isFolder = Directory.Exists(Project.Current!.GetAbsolutePath(from));
                     Guid source = isFolder ? Guid.Empty : CliRefs.ResolveAssetGuid(path);
                     AssetEntry? entry = isFolder ? null : assets.GetEntry(source);
                     bool isSubAsset = !isFolder && entry == null;
@@ -841,7 +841,7 @@ public static partial class CliEditorCommands
                     if (entry != null) from = entry.Path;
 
                     string target = CliRefs.AssetPath(Require(to, "to"));
-                    if (Directory.Exists(Path.Combine(Project.Current!.AssetsPath, target))) throw new CliException($"'{target}' already exists.");
+                    if (Directory.Exists(Project.Current!.GetAbsolutePath(target))) throw new CliException($"'{target}' already exists.");
                     string? extension = isFolder ? null
                         : isSubAsset ? EditorRegistries.AssetMenuEntries.FirstOrDefault(e => e.Type == AssetDatabase.GetAssetType(source)).Extension
                         : Path.GetExtension(from);
@@ -851,7 +851,7 @@ public static partial class CliEditorCommands
                         else if (!Path.GetExtension(target).Equals(extension, StringComparison.OrdinalIgnoreCase))
                             throw new CliException($"'{target}' needs the {extension} extension.");
                     }
-                    string targetAbsolute = Path.Combine(Project.Current!.AssetsPath, target);
+                    string targetAbsolute = Project.Current!.GetAbsolutePath(target);
                     if (File.Exists(targetAbsolute) || Directory.Exists(targetAbsolute)) throw new CliException($"'{target}' already exists.");
 
                     if (!isSubAsset)
@@ -862,7 +862,7 @@ public static partial class CliEditorCommands
                     {
                         // ExtractSubAsset only takes a folder and picks its own name, so the copy is renamed after
                         string folder = Path.GetDirectoryName(target)?.Replace('\\', '/') ?? "";
-                        Directory.CreateDirectory(Path.Combine(Project.Current!.AssetsPath, folder));
+                        Directory.CreateDirectory(Project.Current!.GetAbsolutePath(folder));
                         string copied = assets.ExtractSubAsset(source, folder) ?? throw new CliException($"Could not copy '{from}' to '{target}'. See the logs.");
                         if (!copied.Equals(target, StringComparison.Ordinal) && !assets.MoveAsset(copied, target))
                             throw new CliException($"Copied '{from}' to '{copied}' but could not rename it to '{target}'. See the logs.");
@@ -896,7 +896,7 @@ public static partial class CliEditorCommands
 
         string relative = CliRefs.AssetPath(Require(path, "path"));
         if (!relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) relative += ".cs";
-        string absolute = Path.Combine(Project.Current!.AssetsPath, relative);
+        string absolute = Project.Current!.GetAbsolutePath(relative);
         if (File.Exists(absolute)) throw new CliException($"'{relative}' already exists. Edit it directly instead.");
 
         ScriptTemplate tpl = EditorRegistries.ScriptTemplates.FirstOrDefault(t => t.Name.Equals(template, StringComparison.OrdinalIgnoreCase)
@@ -937,7 +937,7 @@ public static partial class CliEditorCommands
                 {
                     string relative = CliRefs.AssetPath(Require(path, "path"));
                     if (!relative.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) relative += ".prefab";
-                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Project.Current!.AssetsPath, relative))!);
+                    Directory.CreateDirectory(Path.GetDirectoryName(Project.Current!.GetAbsolutePath(relative))!);
                     bool saved = CliEdit.Run("Create Prefab", () => PrefabUtility.SaveAsPrefabAssetAndConnect(go, relative, overwrite));
                     if (!saved) throw new CliException($"Could not save '{relative}'. It may exist already (pass --overwrite), see the logs.");
                     Guid guid = CliRefs.Assets.ImportFile(relative);
@@ -1376,7 +1376,7 @@ public static partial class CliEditorCommands
         await CliEdit.WaitForEditor();
         Guid guid = CliRefs.ResolveAssetGuid(target);
         AssetEntry entry = CliRefs.Assets.GetEntry(guid) ?? throw new CliException($"'{target}' is a sub asset. Import settings belong to the file it came from.");
-        string metaPath = MetaFile.GetMetaPath(Path.Combine(Project.Current!.AssetsPath, entry.Path));
+        string metaPath = MetaFile.GetMetaPath(Project.Current!.GetAbsolutePath(entry.Path));
         if (!File.Exists(metaPath)) throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
 
         MetaFileData meta = MetaFile.Read(metaPath);
@@ -1411,7 +1411,7 @@ public static partial class CliEditorCommands
     {
         if (EditorAssetBackend.Instance is not EditorAssetBackend assets || Project.Current == null) return;
         if (assets.GetEntry(guid) is not AssetEntry entry) return;
-        string metaPath = MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        string metaPath = MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
         if (!File.Exists(metaPath)) return;
 
         MetaFileData meta = MetaFile.Read(metaPath);

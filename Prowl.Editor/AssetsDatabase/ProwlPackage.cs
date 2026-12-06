@@ -66,7 +66,7 @@ public static partial class ProwlPackage
     {
         Project? project = Project.Current;
         if (project == null) return false;
-        string absPath = Path.Combine(project.AssetsPath, relativePath);
+        string absPath = project.GetAbsolutePath(relativePath);
         if (File.Exists(absPath))
             PackageImportDialog.Open(absPath);
         return true;
@@ -124,7 +124,7 @@ public static partial class ProwlPackage
 
         foreach (string relPath in allPaths)
         {
-            string absPath = Path.Combine(project.AssetsPath, relPath);
+            string absPath = project.GetAbsolutePath(relPath);
             if (!File.Exists(absPath)) continue;
 
             AssetEntry? entry = db.GetEntry(relPath);

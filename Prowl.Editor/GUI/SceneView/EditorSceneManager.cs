@@ -592,7 +592,7 @@ public static class EditorSceneManager
             return false;
         }
 
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, relativePath);
+        string absolutePath = Project.Current.GetAbsolutePath(relativePath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);
 
         try
@@ -701,7 +701,7 @@ public static class EditorSceneManager
     {
         string? path = EditorAssetBackend.Instance?.GetEntry(scene.AssetID)?.Path;
         if (path == null || Project.Current == null) throw new InvalidOperationException($"'{scene.Name}' has no file in the project.");
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, path);
+        string absolutePath = Project.Current.GetAbsolutePath(path);
         if (!File.Exists(absolutePath)) throw new InvalidOperationException($"Scene file not found: {absolutePath}");
 
         var echo = EchoObject.ReadFromString(File.ReadAllText(absolutePath));

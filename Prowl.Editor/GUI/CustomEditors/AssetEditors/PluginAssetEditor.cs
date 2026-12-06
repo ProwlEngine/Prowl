@@ -43,7 +43,7 @@ public class PluginAssetEditor : ImportSettingsEditor
     {
         if (Project.Current == null) return;
 
-        string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absPath = Project.Current.GetAbsolutePath(entry.Path);
         string metaPath = MetaFile.GetMetaPath(absPath);
         if (!File.Exists(metaPath) || !File.Exists(absPath)) return;
 

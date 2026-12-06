@@ -393,7 +393,7 @@ public class ScriptEditorWindow : DockPanel
     private static bool OnDoubleClick(string relativePath, Guid guid)
     {
         if (Project.Current is not { } project) return false;
-        string path = Path.Combine(project.AssetsPath, relativePath);
+        string path = project.GetAbsolutePath(relativePath);
         if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn)
             return ExternalTools.OpenScript(path);
         OpenFor(path);
@@ -699,7 +699,7 @@ public class ScriptEditorWindow : DockPanel
         string? relative = tab.Guid != Guid.Empty ? backend?.GuidToPath(tab.Guid) : null;
         if (relative != null && Project.Current is { } project)
         {
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (SamePath(path, tab.Path)) return;
             string oldName = tab.Name;
             Retarget(tab, path);
@@ -778,11 +778,11 @@ public class ScriptEditorWindow : DockPanel
     {
         if (s_window is not { } window || Project.Current is not { } project) return;
         Guid guid = EditorAssetBackend.Instance?.PathToGuid(newRelative) ?? Guid.Empty;
-        string oldPath = Path.GetFullPath(Path.Combine(project.AssetsPath, oldRelative));
+        string oldPath = Path.GetFullPath(project.GetAbsolutePath(oldRelative));
         ScriptTab? tab = window._tabs.Find(t => (guid != Guid.Empty && t.Guid == guid) || SamePath(t.Path, oldPath));
         if (tab == null) return;
 
-        string newPath = Path.GetFullPath(Path.Combine(project.AssetsPath, newRelative));
+        string newPath = Path.GetFullPath(project.GetAbsolutePath(newRelative));
         if (tab.Path == newPath) return;
         string oldName = tab.Name;
         tab.Guid = guid;
@@ -952,7 +952,7 @@ public class ScriptEditorWindow : DockPanel
         foreach (JsonNode? node in scripts)
         {
             if (node?.GetValue<string>() is not { } relative) continue;
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (File.Exists(path) && Load(path) is { } tab) _tabs.Add(tab);
         }
         _active = state["active"]?.GetValue<int>() ?? 0;

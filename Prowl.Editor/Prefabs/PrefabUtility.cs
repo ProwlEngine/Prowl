@@ -75,7 +75,7 @@ public static partial class PrefabUtility
             return false;
         }
 
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, relativeSavePath);
+        string absolutePath = Project.Current.GetAbsolutePath(relativeSavePath);
         if (!overwrite && File.Exists(absolutePath))
         {
             Runtime.Debug.LogWarning($"[Prefab] '{relativeSavePath}' already exists; pass overwrite to replace it.");
@@ -273,7 +273,7 @@ public static partial class PrefabUtility
         }
 
         // Capture old prefab file for undo
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = File.Exists(absolutePath) ? File.ReadAllText(absolutePath) : null;
         var oldOverrides = instanceRoot.PrefabOverrides.ToList();
         Guid prefabGuid = instanceRoot.PrefabAssetId;
@@ -455,7 +455,7 @@ public static partial class PrefabUtility
         if (prefab.IsNotValid() || prefab.GameObjectData == null) return;
 
         // Capture old prefab file content for undo
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = System.IO.File.Exists(absolutePath) ? System.IO.File.ReadAllText(absolutePath) : null;
         // Copied, because the entries themselves are about to be taken off the instance's list.
         var applied = overrides.Select(o => new PropertyOverride { Path = o.Path, Value = o.Value }).ToList();
@@ -831,7 +831,7 @@ public static partial class PrefabUtility
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
         GameObject root = prefabRoot.IsValid() ? prefabRoot! : instanceGO;
 
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = File.Exists(absolutePath) ? File.ReadAllText(absolutePath) : null;
 
         GameObject? source = GameObject.InstantiateDetached(prefab);

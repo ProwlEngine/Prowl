@@ -154,7 +154,7 @@ public static class AssetCreateMenu
         if (Project.Current == null) return "";
         return string.IsNullOrEmpty(relativeFolder)
             ? Project.Current.AssetsPath
-            : Path.Combine(Project.Current.AssetsPath, relativeFolder);
+            : Project.Current.GetAbsolutePath(relativeFolder);
     }
 
     /// <summary> Returns a unique file name in the given folder by appending a number suffix if the base name already exists. </summary>
