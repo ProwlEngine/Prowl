@@ -407,7 +407,7 @@ public class Project
 
         """;
 
-    private const string DirectoryBuildPropsTemplate =
+    internal const string DirectoryBuildPropsTemplate =
         """
         <Project>
 
