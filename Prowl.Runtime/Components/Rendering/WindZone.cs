@@ -13,7 +13,7 @@ namespace Prowl.Runtime;
 /// Spherical zone of wind shaped like a downwash: air comes down through the middle, spreads out
 /// across the ground and dies at the rim. The middle is calm, not the strongest point, which is what
 /// makes it read as something hovering rather than a starburst.
-/// Foliage and grass blend the nearest <see cref="kMaxShaderZones"/> zones to the main camera each frame,
+/// Foliage and grass blend the nearest <see cref="MaxShaderZones"/> zones to the main camera each frame,
 /// particle systems take the single nearest one.
 /// </summary>
 [AddComponentMenu("Effects/Wind Zone")]
@@ -22,7 +22,7 @@ namespace Prowl.Runtime;
 public sealed class WindZone : Component
 {
     /// <summary>How many zones one shader can blend at once.</summary>
-    public const int kMaxShaderZones = 4;
+    public const int MaxShaderZones = 4;
 
     /// <summary>Radius of influence in world units. Wind is zero at and beyond this distance.</summary>
     public float Radius = 10f;
@@ -168,10 +168,10 @@ public sealed class WindZone : Component
     /// <summary>Upload zones as _WindZone uniforms. Slots past <paramref name="count"/> are zeroed out.</summary>
     public static void SetMaterialUniforms(Material material, ReadOnlySpan<WindZone?> zones, int count)
     {
-        int used = Math.Min(count, Math.Min(zones.Length, kMaxShaderZones));
+        int used = Math.Min(count, Math.Min(zones.Length, MaxShaderZones));
         material.SetInt("_WindZoneCount", used);
 
-        for (int i = 0; i < kMaxShaderZones; i++)
+        for (int i = 0; i < MaxShaderZones; i++)
         {
             Float4 sphere = Float4.Zero;
             Float4 parameters = Float4.Zero;

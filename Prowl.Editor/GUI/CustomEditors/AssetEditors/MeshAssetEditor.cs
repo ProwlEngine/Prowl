@@ -86,7 +86,7 @@ public class MeshAssetEditor : AssetImporterEditor
     {
         int verts = mesh.Vertices?.Length ?? 0;
         int tris = (mesh.Indices?.Length ?? 0) / 3;
-        Float3 size = mesh.bounds.Max - mesh.bounds.Min;
+        Float3 size = mesh.Bounds.Max - mesh.Bounds.Min;
 
         using (paper.Row($"{id}_stats").Height(UnitValue.Auto)
             .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())

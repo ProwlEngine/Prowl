@@ -116,7 +116,7 @@ public static class CSGSelection
     static CSGSelection()
     {
         Selection.OnSelectionChanged += () => _single = null;
-        Undo.undoRedoPerformed += ForgetSeen;
+        Undo.UndoRedoPerformed += ForgetSeen;
     }
 
     /// <summary>The brush when exactly one is selected, else null. Kept until the selection changes or the brush goes.</summary>

@@ -704,6 +704,7 @@ namespace Shared
         public const string HeartCirclePlus = "\ue500";
         public const string HeartCircleXmark = "\ue501";
         public const string HeartCrack = "\uf7a9";
+        public const string HeartMusicCameraBell = "\uf86d";
         public const string HeartPulse = "\uf21e";
         public const string Helicopter = "\uf533";
         public const string HelicopterSymbol = "\ue502";
@@ -756,7 +757,6 @@ namespace Shared
         public const string ICursor = "\uf246";
         public const string IceCream = "\uf810";
         public const string Icicles = "\uf7ad";
-        public const string _Icons = "\uf86d";
         public const string IdBadge = "\uf2c1";
         public const string IdCard = "\uf2c2";
         public const string IdCardClip = "\uf47f";

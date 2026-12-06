@@ -408,7 +408,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assert.Same(material, AssetDatabase.Load<Material>(material.AssetID));
         Assert.True(material.IsLoaded);
-        Assert.Equal(3f, material._properties.GetFloat("_Value"));
+        Assert.Equal(3f, material.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -422,11 +422,11 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assert.Same(material, AssetDatabase.Get(material.AssetID));
         Assert.True(material.ContentVersion > version);
-        Assert.Equal(7f, material._properties.GetFloat("_Value"));
+        Assert.Equal(7f, material.Properties.GetFloat("_Value"));
 
         ReopenDatabase();
         AssetDatabase.ClearForTests();
-        Assert.Equal(7f, AssetDatabase.Load<Material>(material.AssetID)!._properties.GetFloat("_Value"));
+        Assert.Equal(7f, AssetDatabase.Load<Material>(material.AssetID)!.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -440,7 +440,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assert.Same(material, AssetDatabase.Get(material.AssetID));
         Assert.True(material.ContentVersion > version);
-        Assert.Equal(5f, material._properties.GetFloat("_Value"));
+        Assert.Equal(5f, material.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -456,7 +456,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assert.Equal(AssetState.Unloaded, shell.State);
         shell.Load();
-        Assert.Equal(9f, shell._properties.GetFloat("_Value"));
+        Assert.Equal(9f, shell.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -467,7 +467,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assets.RevertToSaved(material);
 
-        Assert.Equal(2f, material._properties.GetFloat("_Value"));
+        Assert.Equal(2f, material.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -501,7 +501,7 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.NotEqual(material.AssetID, copyGuid);
         Assert.True(File.Exists(AssetAbsolutePath(copy)));
         Assert.True(File.Exists(AssetAbsolutePath(copy) + ".meta"));
-        Assert.Equal(3f, Load<Material>(copyGuid)!._properties.GetFloat("_Value"));
+        Assert.Equal(3f, Load<Material>(copyGuid)!.Properties.GetFloat("_Value"));
     }
 
     [Fact]
@@ -513,7 +513,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         string copy = Assert.Single(Assets.CopyAssets([("M.mat", "")]));
 
-        Assert.Equal(5f, Load<Material>(Assets.PathToGuid(copy))!._properties.GetFloat("_Value"));
+        Assert.Equal(5f, Load<Material>(Assets.PathToGuid(copy))!.Properties.GetFloat("_Value"));
         Assert.Equal(saved, File.ReadAllText(AssetAbsolutePath("M.mat")));
     }
 
@@ -597,7 +597,7 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Equal(AssetState.Unloaded, material.State);
         material.Load();
         Assert.Same(material, AssetDatabase.Get(material.AssetID));
-        Assert.Equal(4f, material._properties.GetFloat("_Value"));
+        Assert.Equal(4f, material.Properties.GetFloat("_Value"));
     }
 
     [Fact]

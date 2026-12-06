@@ -28,7 +28,7 @@ public class RequireComponentAttribute(params Type[] types) : Attribute
     /// <summary>
     /// Gets the array of component types that are required by this component.
     /// </summary>
-    public Type[] types { get; } = types;
+    public Type[] Types { get; } = types;
 }
 
 /// <summary>

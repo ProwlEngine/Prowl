@@ -395,8 +395,8 @@ public sealed class SceneRendering : IDisposable
         env.Sun = sun.IsValid() ? sun.Handle : default;
     }
 
-    private readonly WindZone?[] _windZones = new WindZone?[WindZone.kMaxShaderZones];
-    private readonly Graphite.Rendering.WindZoneDesc[] _windScratch = new Graphite.Rendering.WindZoneDesc[WindZone.kMaxShaderZones];
+    private readonly WindZone?[] _windZones = new WindZone?[WindZone.MaxShaderZones];
+    private readonly Graphite.Rendering.WindZoneDesc[] _windScratch = new Graphite.Rendering.WindZoneDesc[WindZone.MaxShaderZones];
     private Graphite.Rendering.WindZoneDesc[] _windSent = [];
 
     // The wind zones nearest the main camera, or the scene's origin without one, the same array while they hold still

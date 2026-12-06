@@ -370,9 +370,9 @@ public sealed class PreviewRenderer : IDisposable
         // bounds directly, since there is no child hierarchy to walk and world == local at this
         // point thanks to the identity reset above.
         if (meshRenderer.IsValid() && meshRenderer.Mesh.IsValid() && subject.Children.Count == 0)
-            bounds = meshRenderer.Mesh.bounds;
+            bounds = meshRenderer.Mesh.Bounds;
         else if (skinnedRenderer.IsValid() && skinnedRenderer.SharedMesh.IsValid() && subject.Children.Count == 0)
-            bounds = skinnedRenderer.SharedMesh.bounds;
+            bounds = skinnedRenderer.SharedMesh.Bounds;
         else
         {
             // Walk the hierarchy and get the min/max of all mesh renderers.
@@ -472,7 +472,7 @@ public sealed class PreviewRenderer : IDisposable
             Mesh? mesh = mr.Mesh;
             if (mesh.IsValid())
             {
-                AABB worldBounds = mesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+                AABB worldBounds = mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
                 min = new Float3(MathF.Min(min.X, worldBounds.Min.X), MathF.Min(min.Y, worldBounds.Min.Y), MathF.Min(min.Z, worldBounds.Min.Z));
                 max = new Float3(MathF.Max(max.X, worldBounds.Max.X), MathF.Max(max.Y, worldBounds.Max.Y), MathF.Max(max.Z, worldBounds.Max.Z));
                 found = true;
@@ -486,7 +486,7 @@ public sealed class PreviewRenderer : IDisposable
             Mesh? mesh = smr.SharedMesh;
             if (mesh.IsValid())
             {
-                AABB worldBounds = mesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+                AABB worldBounds = mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
                 min = new Float3(MathF.Min(min.X, worldBounds.Min.X), MathF.Min(min.Y, worldBounds.Min.Y), MathF.Min(min.Z, worldBounds.Min.Z));
                 max = new Float3(MathF.Max(max.X, worldBounds.Max.X), MathF.Max(max.Y, worldBounds.Max.Y), MathF.Max(max.Z, worldBounds.Max.Z));
                 found = true;

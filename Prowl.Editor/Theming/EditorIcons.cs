@@ -1478,8 +1478,8 @@ public class EditorIcons
     public static readonly IOrigamiIcon IceCream_I = new EditorGlyphIcon(IceCream);
     public const string Icicles = "\uf7ad";
     public static readonly IOrigamiIcon Icicles_I = new EditorGlyphIcon(Icicles);
-    public const string _Icons = "\uf86d";
-    public static readonly IOrigamiIcon _Icons_I = new EditorGlyphIcon(_Icons);
+    public const string Icons = "\uf86d";
+    public static readonly IOrigamiIcon Icons_I = new EditorGlyphIcon(Icons);
     public const string IdBadge = "\uf2c1";
     public static readonly IOrigamiIcon IdBadge_I = new EditorGlyphIcon(IdBadge);
     public const string IdCard = "\uf2c2";

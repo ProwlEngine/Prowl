@@ -159,7 +159,7 @@ public class MaterialTests
         Assert.Equal(2200, loaded.RenderQueue);
         Assert.False(loaded.CastShadows);
         Assert.Equal(new SurfaceSettings(SurfaceType.Cutout, SurfaceBlend.Additive, SurfaceCull.Off), loaded.Surface);
-        Assert.Equal(source._overrides.OrderBy(n => n), loaded._overrides.OrderBy(n => n));
+        Assert.Equal(source.Overrides.OrderBy(n => n), loaded.Overrides.OrderBy(n => n));
     }
 
     // Materials saved before overrides were tracked count every stored value as set
@@ -167,8 +167,8 @@ public class MaterialTests
     public void LoadingAMaterialWithoutOverrides_TreatsEveryStoredValueAsSet()
     {
         Material material = Standard();
-        material._properties.SetFloat("specular_roughness", 0.2f);
-        material._overrides.Clear();
+        material.Properties.SetFloat("specular_roughness", 0.2f);
+        material.Overrides.Clear();
 
         material.OnAfterDeserialize();
 

@@ -64,14 +64,14 @@ dotnet_naming_symbols.constant_fields.required_modifiers = const
 dotnet_naming_style.pascal_case_style.capitalization = pascal_case
 
 # public fields should be PascalCase
-dotnet_naming_rule.public_fields_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.public_fields_should_be_pascal_case.severity = error
 dotnet_naming_rule.public_fields_should_be_pascal_case.symbols  = public_fields
 dotnet_naming_rule.public_fields_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_fields.applicable_kinds = field
 dotnet_naming_symbols.public_fields.applicable_accessibilities = public
 
 # public properties should be PascalCase
-dotnet_naming_rule.public_properties_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.public_properties_should_be_pascal_case.severity = error
 dotnet_naming_rule.public_properties_should_be_pascal_case.symbols  = public_properties
 dotnet_naming_rule.public_properties_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_properties.applicable_kinds = property
@@ -95,6 +95,27 @@ dotnet_naming_symbols.private_internal_fields.applicable_kinds = field
 dotnet_naming_symbols.private_internal_fields.applicable_accessibilities = private, internal
 dotnet_naming_style.camel_case_underscore_style.required_prefix = _
 dotnet_naming_style.camel_case_underscore_style.capitalization = camel_case
+
+# public interfaces should be PascalCase with an I prefix
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.severity = error
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.symbols  = public_interfaces
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.style    = interface_prefix_style
+dotnet_naming_symbols.public_interfaces.applicable_kinds = interface
+dotnet_naming_symbols.public_interfaces.applicable_accessibilities = public
+
+# public types should be PascalCase
+dotnet_naming_rule.public_types_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_types_should_be_pascal_case.symbols  = public_types
+dotnet_naming_rule.public_types_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.public_types.applicable_kinds = class, struct, enum, delegate
+dotnet_naming_symbols.public_types.applicable_accessibilities = public
+
+# public methods and events should be PascalCase
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.symbols  = public_methods_and_events
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.public_methods_and_events.applicable_kinds = method, event
+dotnet_naming_symbols.public_methods_and_events.applicable_accessibilities = public
 
 # interfaces should be PascalCase with an I prefix
 dotnet_naming_rule.interfaces_should_have_i_prefix.severity = suggestion
@@ -269,8 +290,3 @@ end_of_line = lf
 
 [*.{cmd,bat}]
 end_of_line = crlf
-
-# Native interop bindings: pointer fields are declarations of native layout, never migrated by hot reload,
-# so EMBA002 has nothing actionable to say about them.
-[Prowl.Runtime/Audio/Native/*.cs]
-dotnet_diagnostic.EMBA002.severity = none

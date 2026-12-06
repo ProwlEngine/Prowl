@@ -412,7 +412,7 @@ public class ProjectMigrationTests : IDisposable
         Material material = new(Shader.LoadDefault(shader));
         if (surface != null) material.Surface = surface;
         set(material);
-        material._overrides.Clear();
+        material.Overrides.Clear();
         return Serializer.Serialize(material);
     }
 
@@ -477,7 +477,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(Color.White, material.GetColor("emission_color"));
         Assert.False(material.IsOverridden("_Roughness"));
         Assert.False(material.IsOverridden("_Emission"));
-        Assert.False(material._properties.HasFloat("_EmissionIntensity"));
+        Assert.False(material.Properties.HasFloat("_EmissionIntensity"));
 
         Assert.Equal(grid.AssetID, material.GetTexture("base_color_map")!.AssetID);
         Assert.Equal(new Float4(2, 3, 0.5f, 0.25f), material.GetTextureScaleOffset("base_color_map"));
@@ -490,10 +490,10 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(1, material.GetTextureUVSet("base_metalness_map"));
         Assert.Equal(grid.AssetID, material.GetTexture("ambient_occlusion_map")!.AssetID);
         Assert.Equal(0.35f, material.GetFloat("ambient_occlusion_map_strength"));
-        Assert.False(material._properties.HasFloat("_OcclusionStrength"));
-        Assert.Null(material._properties.GetTexture("_MainTex"));
-        Assert.Null(material._properties.GetTexture("_SurfaceTex"));
-        Assert.False(material._properties.HasVector4("_MainTex_ST"));
+        Assert.False(material.Properties.HasFloat("_OcclusionStrength"));
+        Assert.Null(material.Properties.GetTexture("_MainTex"));
+        Assert.Null(material.Properties.GetTexture("_SurfaceTex"));
+        Assert.False(material.Properties.HasVector4("_MainTex_ST"));
 
         // A value saved before overrides were tracked stays set beside the moved ones
         Assert.True(material.IsOverridden("_Custom"));
@@ -511,7 +511,7 @@ public class ProjectMigrationTests : IDisposable
         Material oldMaterial = ReadMaterial(old);
         Assert.Equal(Release_1_0.LegacyLuminance, oldMaterial.GetFloat("emission_luminance"));
         Assert.Equal(new Color(0.1f, 0.2f, 0.3f, 1f), oldMaterial.GetColor("base_color"));
-        Assert.False(oldMaterial._properties.HasFloat("geometry_opacity"));
+        Assert.False(oldMaterial.Properties.HasFloat("geometry_opacity"));
         Assert.Equal(500f, ReadMaterial(set).GetFloat("emission_luminance"));
     }
 
@@ -543,21 +543,21 @@ public class ProjectMigrationTests : IDisposable
         ProjectMigration.Migrate(Project.Open(_root));
 
         Material material = ReadMaterial(path);
-        Assert.Null(material._properties.GetTexture("base_color_map"));
-        Assert.Null(material._properties.GetTexture("_MainTex"));
+        Assert.Null(material.Properties.GetTexture("base_color_map"));
+        Assert.Null(material.Properties.GetTexture("_MainTex"));
         Assert.Equal(grid, material.GetTexture("emission_color_map")!.AssetID.ToString());
         Assert.Equal(Release_1_0.LegacyLuminance, material.GetFloat("emission_luminance"));
-        Assert.False(material._properties.HasFloat("base_metalness"));
+        Assert.False(material.Properties.HasFloat("base_metalness"));
         float ratio = 0.7f / 1.3f;
         Assert.Equal(1f - ratio * ratio, material.GetFloat("specular_roughness_anisotropy"), 5);
-        Assert.False(material._properties.HasFloat("_Anisotropy"));
-        Assert.False(material._properties.HasFloat("tangent_rotation"));
+        Assert.False(material.Properties.HasFloat("_Anisotropy"));
+        Assert.False(material.Properties.HasFloat("tangent_rotation"));
 
         Material standard = ReadMaterial(plain);
-        Assert.False(standard._properties.HasFloat("_Anisotropy"));
-        Assert.False(standard._properties.HasFloat("specular_roughness_anisotropy"));
-        Assert.False(standard._properties.HasFloat("base_metalness"));
-        Assert.False(standard._properties.HasFloat("emission_luminance"));
+        Assert.False(standard.Properties.HasFloat("_Anisotropy"));
+        Assert.False(standard.Properties.HasFloat("specular_roughness_anisotropy"));
+        Assert.False(standard.Properties.HasFloat("base_metalness"));
+        Assert.False(standard.Properties.HasFloat("emission_luminance"));
     }
 
     [Fact]
@@ -578,8 +578,8 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(MathF.PI * 0.5f, material.GetFloat("tangent_rotation"), 5);
         Assert.Equal(grid.AssetID, material.GetTexture("geometry_tangent_map")!.AssetID);
         Assert.Equal(new Float4(2, 2, 0, 0), material.GetTextureScaleOffset("geometry_tangent_map"));
-        Assert.False(material._properties.HasFloat("_Anisotropy"));
-        Assert.Null(material._properties.GetTexture("_AnisoDirectionMap"));
+        Assert.False(material.Properties.HasFloat("_Anisotropy"));
+        Assert.Null(material.Properties.GetTexture("_AnisoDirectionMap"));
     }
 
     [Fact]
@@ -593,7 +593,7 @@ public class ProjectMigrationTests : IDisposable
 
         Material skyMaterial = ReadMaterial(sky);
         Assert.Equal(2f * Release_1_0.LegacyLuminance, skyMaterial.GetFloat("intensity"));
-        Assert.False(skyMaterial._properties.HasFloat("_Exposure"));
+        Assert.False(skyMaterial.Properties.HasFloat("_Exposure"));
         Assert.Equal(Release_1_0.LegacyLuminance, ReadMaterial(cubemap).GetFloat("intensity"));
         Assert.Equal(3f, ReadMaterial(procedural).GetFloat("intensity"));
     }
@@ -630,7 +630,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(2f * Release_1_0.LegacyLuminance, migrated.Ambient.Intensity);
         Assert.Equal(Release_1_0.LegacyLuminance, migrated.Fog.Intensity);
         Assert.Equal(1.5f, migrated.SkyMaterial!.GetFloat("intensity"));
-        Assert.False(migrated.SkyMaterial._properties.HasFloat("_Exposure"));
+        Assert.False(migrated.SkyMaterial.Properties.HasFloat("_Exposure"));
 
         SceneEnvironment skyLit = ReadEnvironment(skyScene);
         Assert.Equal(2f, skyLit.Ambient.Intensity);

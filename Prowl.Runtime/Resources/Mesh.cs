@@ -88,15 +88,15 @@ public class Mesh : Asset, ISerializable
     private readonly bool _isWritable = true;
 
     /// <summary> Whether this mesh is readable by the CPU </summary>
-    public bool isReadable { get { EnsureLoaded(); return _isReadable; } }
+    public bool IsReadable { get { EnsureLoaded(); return _isReadable; } }
 
     /// <summary> Whether this mesh is writable </summary>
-    public bool isWritable { get { EnsureLoaded(); return _isWritable; } }
+    public bool IsWritable { get { EnsureLoaded(); return _isWritable; } }
 
     private AABB _bounds;
 
     /// <summary> The bounds of the mesh </summary>
-    public AABB bounds { get { EnsureLoaded(); return _bounds; } internal set => _bounds = value; }
+    public AABB Bounds { get { EnsureLoaded(); return _bounds; } internal set => _bounds = value; }
 
     /// <summary> The format of the indices for this mesh </summary>
     public IndexFormat IndexFormat
@@ -105,7 +105,7 @@ public class Mesh : Asset, ISerializable
         set
         {
             EnsureLoaded();
-            if (isWritable == false) return;
+            if (IsWritable == false) return;
             changed = true;
             indexFormat = value;
             indices = [];
@@ -119,7 +119,7 @@ public class Mesh : Asset, ISerializable
         set
         {
             EnsureLoaded();
-            if (isWritable == false) return;
+            if (IsWritable == false) return;
             changed = true;
             meshTopology = value;
         }
@@ -138,7 +138,7 @@ public class Mesh : Asset, ISerializable
         set
         {
             EnsureLoaded();
-            if (isWritable == false)
+            if (IsWritable == false)
                 return;
             bool needsReset = vertices == null || vertices.Length != value.Length;
 
@@ -785,7 +785,7 @@ public class Mesh : Asset, ISerializable
         if (empty)
             throw new ArgumentException();
 
-        bounds = new AABB(minVec, maxVec);
+        Bounds = new AABB(minVec, maxVec);
     }
 
     public void RecalculateNormals()
@@ -1339,7 +1339,7 @@ public class Mesh : Asset, ISerializable
     private T ReadVertexData<T>(Func<T> value)
     {
         EnsureLoaded();
-        if (isReadable == false)
+        if (IsReadable == false)
             throw new InvalidOperationException("Mesh is not readable");
         return value();
     }
@@ -1347,7 +1347,7 @@ public class Mesh : Asset, ISerializable
     private void WriteVertexData<T>(ref T target, T value, int length, bool mustMatchLength = true)
     {
         EnsureLoaded();
-        if (isWritable == false)
+        if (IsWritable == false)
             throw new InvalidOperationException("Mesh is not writable");
         if (vertices?.Length == 0)
             throw new ArgumentException("Vertices data must not be empty when assigning vertex data");
@@ -1545,12 +1545,12 @@ public class Mesh : Asset, ISerializable
             compoundTag.Add("MeshData", new EchoObject(memoryStream.ToArray()));
             compoundTag.Add("MeshType", new EchoObject((int)meshTopology));
             compoundTag.Add("MeshIndexFormat", new EchoObject((int)indexFormat));
-            compoundTag.Add("BoundsMinX", new EchoObject(bounds.Min.X));
-            compoundTag.Add("BoundsMinY", new EchoObject(bounds.Min.Y));
-            compoundTag.Add("BoundsMinZ", new EchoObject(bounds.Min.Z));
-            compoundTag.Add("BoundsMaxX", new EchoObject(bounds.Max.X));
-            compoundTag.Add("BoundsMaxY", new EchoObject(bounds.Max.Y));
-            compoundTag.Add("BoundsMaxZ", new EchoObject(bounds.Max.Z));
+            compoundTag.Add("BoundsMinX", new EchoObject(Bounds.Min.X));
+            compoundTag.Add("BoundsMinY", new EchoObject(Bounds.Min.Y));
+            compoundTag.Add("BoundsMinZ", new EchoObject(Bounds.Min.Z));
+            compoundTag.Add("BoundsMaxX", new EchoObject(Bounds.Max.X));
+            compoundTag.Add("BoundsMaxY", new EchoObject(Bounds.Max.Y));
+            compoundTag.Add("BoundsMaxZ", new EchoObject(Bounds.Max.Z));
             if (_sdf != null) compoundTag.Add("SDF", SerializeSdf(_sdf));
             if (_lods.Count > 0) compoundTag.Add("Lods", SerializeLods(ctx));
         }
@@ -1623,7 +1623,7 @@ public class Mesh : Asset, ISerializable
         else { _lods = []; _lodsChanged = true; }
         meshTopology = (Topology)value["MeshType"].IntValue;
         indexFormat = (IndexFormat)value["MeshIndexFormat"].IntValue;
-        bounds = new AABB(
+        Bounds = new AABB(
             new Float3(value["BoundsMinX"].FloatValue, value["BoundsMinY"].FloatValue, value["BoundsMinZ"].FloatValue),
             new Float3(value["BoundsMaxX"].FloatValue, value["BoundsMaxY"].FloatValue, value["BoundsMaxZ"].FloatValue)
         );

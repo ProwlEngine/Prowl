@@ -266,7 +266,7 @@ public class ShapeModule : ParticleSystemModule
         direction = Float3.UnitY;
 
         Mesh? mesh = Mesh;
-        if (mesh.IsNotValid() || !mesh.isReadable) return false;
+        if (mesh.IsNotValid() || !mesh.IsReadable) return false;
 
         Float3[] vertices = mesh.Vertices;
         if (vertices.Length == 0) return false;
@@ -344,7 +344,7 @@ public class ShapeModule : ParticleSystemModule
         };
 
         AABB local = Type == ParticleShapeType.Mesh && Mesh.IsValid()
-            ? Mesh.bounds
+            ? Mesh.Bounds
             : new AABB(-extent, extent);
         local = new AABB(local.Min - new Float3(RandomizePosition), local.Max + new Float3(RandomizePosition));
         return local.TransformBy(ShapeMatrix);
@@ -475,7 +475,7 @@ public class ShapeModule : ParticleSystemModule
                 break;
             case ParticleShapeType.Mesh:
                 if (Mesh.IsValid())
-                    DrawBox(m * Float4x4.CreateTranslation(Mesh.bounds.Center), Mesh.bounds.Extents, color);
+                    DrawBox(m * Float4x4.CreateTranslation(Mesh.Bounds.Center), Mesh.Bounds.Extents, color);
                 break;
         }
     }
