@@ -508,6 +508,13 @@ public static partial class CliEditorCommands
 
     private static List<GameObject> Targets(string target) => CliRefs.ResolveGameObjects(Require(target, "target"));
 
+    // Files in a locked package are written by nothing, the CLI included.
+    private static void RequireWritable(string relative)
+    {
+        if (FolderLock.IsLocked(relative.Replace('\\', '/').Trim('/'), out string reason))
+            throw new CliException($"Can't write '{relative}': {reason}");
+    }
+
     private static string Require(string value, string name)
         => value.Length > 0 ? value : throw new CliException($"Give --{name}.");
 
@@ -769,6 +776,7 @@ public static partial class CliEditorCommands
             case AssetAction.Create:
                 {
                     string relative = CliRefs.AssetPath(Require(path, "path"));
+                    RequireWritable(relative);
                     string absolute = Project.Current!.GetAbsolutePath(relative);
 
                     if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
@@ -896,6 +904,7 @@ public static partial class CliEditorCommands
 
         string relative = CliRefs.AssetPath(Require(path, "path"));
         if (!relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) relative += ".cs";
+        RequireWritable(relative);
         string absolute = Project.Current!.GetAbsolutePath(relative);
         if (File.Exists(absolute)) throw new CliException($"'{relative}' already exists. Edit it directly instead.");
 
@@ -1388,6 +1397,7 @@ public static partial class CliEditorCommands
         List<(string Path, string Json)> changes = ParseValues(values);
         if (changes.Count > 0)
         {
+            RequireWritable(entry.Path);
             foreach ((string? key, string? json) in changes) CliRefs.SetEchoPath(settings, key, json, defaults);
             EchoObject after = settings.Clone();
             CliEdit.Run("Import Settings", () =>
