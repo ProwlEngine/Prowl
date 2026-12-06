@@ -11196,12 +11196,15 @@ public sealed partial class Lowerer
         _ => Scalar.Float,
     };
 
+    // A block-scoped struct that shadows another is registered as "T@n"; its source name is the part before '@'.
+    static string SourceStructName(string name) => name.IndexOf('@') is int at and >= 0 ? name.Substring(0, at) : name;
+
     // glslang names each user struct type (and its members) when the type is first created.
     uint NameStruct(StructType st, uint id)
     {
         if (_namedStructs.Add(id))
         {
-            _m.AddName(id, st.Name);
+            _m.AddName(id, SourceStructName(st.Name));
             for (int i = 0; i < st.Fields.Count; i++) _m.AddMemberName(id, i, st.Fields[i].Name);
             if (_structMemberRelaxed.TryGetValue(st.Name, out bool[]? flags))
                 for (int i = 0; i < flags.Length && i < st.Fields.Count; i++)

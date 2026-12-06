@@ -28,6 +28,11 @@ public sealed class Parser
     // Struct definitions produced by an inline `struct S { .. } v;`, emitted ahead of the declaration
     // that carries them (a local one is hoisted to module scope, where SPIR-V types live anyway).
     readonly List<Decl> _pendingDecls = [];
+    // Struct names seen so far, and per block the local structs that shadow one of them. A shadowing
+    // struct is hoisted under a unique internal name ("T@1"); references inside its block map to it.
+    readonly HashSet<string> _structNames = [];
+    readonly List<Dictionary<string, string>> _typeScopes = [];
+    int _shadowCount;
     int _i;
     int _invariantAllFrom = -1;   // token index of `#pragma STDGL invariant(all)`: later outputs are invariant
     // Recursion depth guard. Expression/statement handling is recursive descent in the parser and recursive
@@ -192,7 +197,23 @@ public sealed class Parser
     {
         ExpectText("struct");
         string name = ExpectName("struct name").Text;
-        return new StructDef(name, ParseFieldBlock());
+        var def = new StructDef(name, ParseFieldBlock());
+        if (_typeScopes.Count > 0 && _structNames.Contains(name))
+        {
+            string unique = $"{name}@{++_shadowCount}";
+            _typeScopes[^1][name] = unique;
+            def = def with { Name = unique };
+        }
+        _structNames.Add(name);
+        return def;
+    }
+
+    string MapTypeName(string name)
+    {
+        for (int i = _typeScopes.Count - 1; i >= 0; i--)
+            if (_typeScopes[i].TryGetValue(name, out string? mapped))
+                return mapped;
+        return name;
     }
 
     List<Declarator> ParseDeclaratorList(TypeRef type)
@@ -304,7 +325,7 @@ public sealed class Parser
     // A cooperative-matrix type carries angle-bracketed template arguments: coopmat<T, scope, rows, cols, use>.
     TypeRef ParseType()
     {
-        string name = Expect(TokenKind.Identifier, "type").Text;
+        string name = MapTypeName(Expect(TokenKind.Identifier, "type").Text);
         IReadOnlyList<Expr>? templateArgs = IsOp("<") ? ParseTemplateArgs() : null;
         return new TypeRef(name, ParseArrayDims(), templateArgs);
     }
@@ -384,11 +405,13 @@ public sealed class Parser
     {
         Expect(TokenKind.LBrace);
         var stmts = new List<Stmt>();
+        _typeScopes.Add([]);
         while (!IsKind(TokenKind.RBrace))
         {
             if (IsKind(TokenKind.End)) throw new GlslParseException("unexpected end of input in block", Cur.Line);
             stmts.Add(ParseStatement());
         }
+        _typeScopes.RemoveAt(_typeScopes.Count - 1);
         Expect(TokenKind.RBrace);
         return new Block(stmts);
     }
@@ -572,6 +595,7 @@ public sealed class Parser
             StructDef sd = ParseInlineStruct();
             _pendingDecls.Add(sd);
             var st = new TypeRef(sd.Name);
+            if (AcceptKind(TokenKind.Semicolon)) return new VarDeclStmt(quals, st, []);
             return new VarDeclStmt(quals, st, ParseDeclaratorList(st));
         }
         TypeRef type = ParseType();
@@ -819,7 +843,7 @@ public sealed class Parser
             case TokenKind.Identifier:
                 Token nameToken = Advance();
                 string name = nameToken.Text;
-                if (IsKind(TokenKind.LParen)) return Mark(new Call(name, ParseArgs()), nameToken);
+                if (IsKind(TokenKind.LParen)) return Mark(new Call(MapTypeName(name), ParseArgs()), nameToken);
                 if (name == "coopmat" && IsOp("<"))
                 {
                     List<Expr> templateArgs = ParseTemplateArgs();
@@ -838,7 +862,7 @@ public sealed class Parser
                         Expect(TokenKind.RBracket);
                     }
                     // T[N](...) / T[](...) / T[A][B](...) is an array constructor; otherwise it is indexing.
-                    if (IsKind(TokenKind.LParen)) return Mark(new Call(name, ParseArgs(), dims[0], IsArray: true, ArrayDims: dims), nameToken);
+                    if (IsKind(TokenKind.LParen)) return Mark(new Call(MapTypeName(name), ParseArgs(), dims[0], IsArray: true, ArrayDims: dims), nameToken);
                     Expr indexed = Mark(new Ident(name), nameToken);
                     foreach (Expr? d in dims) indexed = new Index(indexed, d ?? throw Error("array index expected"));
                     return indexed;
