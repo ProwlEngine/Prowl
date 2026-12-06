@@ -202,6 +202,9 @@ public partial class EditorApplication : Game
             EditorRegistries.Initialize();
             EditorRegistries.OnProjectOpened();
 
+            // Missing packages are restored in the background from the first frame, not before the project opens.
+            Packages.EditorPackageHost.AttachTo(Project.Current!);
+
             // Initialize asset database for the already-opened project
             var db = new EditorAssetBackend(Project.Current!);
             db.Initialize();
@@ -616,6 +619,9 @@ public partial class EditorApplication : Game
                 // Project settings load first, since some decide how assets import
                 EditorRegistries.Initialize();
                 EditorRegistries.OnProjectOpened();
+
+                // Missing packages are restored in the background from the first frame, not before the project opens.
+                Packages.EditorPackageHost.AttachTo(Project.Current);
 
                 // Initialize the asset database for the opened project
                 var db = new EditorAssetBackend(Project.Current);
@@ -1148,11 +1154,78 @@ public partial class EditorApplication : Game
 
                 paper.Box("sb_stats_spacer");
 
+                DrawPackagesCell();
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
 
                 Divider("sb_div3");
                 DrawGitCell();
             }
+        }
+
+        // A running package change (a restore on open, say) with its progress and a Cancel, and packages a pull left out of line.
+        void DrawPackagesCell()
+        {
+            if (Packages.PackageManager.Instance is not { } packages) return;
+
+            if (packages.ActiveOperation is { } active)
+            {
+                string line = string.IsNullOrEmpty(active.Status) ? active.Title : active.Status;
+                using (paper.Row("sb_pkg_op").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Padding(6, 6, 0, 0).Gap(6).Rounded(4).Enter())
+                {
+                    paper.Box("sb_pkg_opi").Width(14).Height(sh).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.AccentText).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                    paper.Box("sb_pkg_opt").Width(UnitValue.Auto).Height(sh).Tooltip(line)
+                        .Text(line, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                    if (active.Progress >= 0f)
+                        paper.Box("sb_pkg_opp").Width(Math.Clamp(active.Progress, 0f, 1f) * 60f + 2f).Height(3).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                            .BackgroundColor(EditorTheme.AccentText).IsNotInteractable();
+                    paper.Box("sb_pkg_opx").Width(UnitValue.Auto).Height(sh).Padding(4, 4, 0, 0).Rounded(4)
+                        .Hovered.BackgroundColor(EditorTheme.Hover).End()
+                        .Tooltip(PackageManagerPanel.CancelTooltip(active)).Cursor(PaperCursor.Pointer)
+                        .OnClick(_ => { if (active.CanCancel) active.Cancel(); })
+                        .Text(Loc.Get("common.cancel"), font).TextColor(active.CanCancel ? EditorTheme.Ink400 : EditorTheme.Ink300).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
+                }
+                Divider("sb_div_pkg_op");
+            }
+
+            Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
+            if (PackageManagerPanel.ChangesStopped(block))
+            {
+                using (paper.Row("sb_pkg_b").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                    .Tooltip(Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }))
+                    .Cursor(PaperCursor.Pointer).OnClick(_ => PackageManagerPanel.Show()).Enter())
+                {
+                    paper.Box("sb_pkg_bi").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(PackageManagerPanel.BlockIcon(block), font).TextColor(PackageManagerPanel.BlockColor(block)).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
+                    paper.Box("sb_pkg_bt").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                        .Text(Packages.EditorPackageHost.BlockLabel(block), font).TextColor(EditorTheme.Ink400).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleLeft);
+                }
+                Divider("sb_div_pkg_b");
+            }
+
+            int count = Packages.EditorPackageHost.NeedingAttention;
+            if (count == 0) return;
+            using (paper.Row("sb_pkg").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(Loc.Get("pkg.status_attention_tip")).Cursor(PaperCursor.Pointer)
+                .OnClick(_ =>
+                {
+                    if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
+                    else PackageManagerPanel.Show();
+                }).Enter())
+            {
+                paper.Box("sb_pkg_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.Amber400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                paper.Box("sb_pkg_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text(Loc.GetPlural("pkg.status_attention", count), font).TextColor(EditorTheme.Ink400).FontSize(fs)
+                    .Alignment(PaperUI.TextAlignment.MiddleLeft);
+            }
+            Divider("sb_div_pkg");
         }
 
         // Git status for the open project (branch + dirty/clean colour), far right of the footer.
@@ -2292,6 +2365,9 @@ public partial class EditorApplication : Game
 
         s_closing = true;
         CliServer.Shutdown();
+
+        // Cancels package work that has not started changing the project, and waits for any that has.
+        Packages.PackageManager.Detach();
         base.Closing();
     }
 
@@ -2301,6 +2377,7 @@ public partial class EditorApplication : Game
 
         Tasks.EditorTask.Poll();
         PreviewWidget.ReleaseUndrawn();
+        Packages.EditorPackageHost.Tick();
 
         // The engine ticks the play world. The edit and prefab worlds are the editor's to tick, where only
         // [ExecuteAlways] components run.
