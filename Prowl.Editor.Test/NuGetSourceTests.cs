@@ -15,12 +15,14 @@ namespace Prowl.Editor.Test;
 public sealed class NuGetSourceTests : IDisposable
 {
     private const string Feed = "http://feed.test";
+    // NuGet.Protocol remembers a feed's index by address, so each run uses its own.
+    private static readonly string IndexUrl = Feed + "/" + Guid.NewGuid().ToString("N") + "/index.json";
     private readonly PackageTestBed _bed = new();
     private readonly FakeFeed _feed = new();
 
     public NuGetSourceTests()
     {
-        PackageSources.Register(new NuGetSource(new NuGetClient(new HttpClient(_feed), Feed + "/index.json")));
+        PackageSources.Register(new NuGetSource(new NuGetClient(IndexUrl, _feed)));
     }
 
     public void Dispose() => _bed.Dispose();
@@ -89,18 +91,6 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     [Fact]
-    public void AnArchiveThatDoesNotMatchTheListedHashIsRefused()
-    {
-        _feed.Add("acme.bad", "1.0.0", Nupkg("Acme.Bad"));
-        _feed.WrongHash.Add("acme.bad");
-
-        Exception ex = Assert.ThrowsAny<Exception>(() => PackageTestBed.Run(_bed.Manager.Add("nuget:acme.bad", "1.0.0")));
-
-        Assert.Contains("does not match the hash", ex.Message);
-        Assert.Null(_bed.Manager.Find("acme.bad"));
-    }
-
-    [Fact]
     public void DependenciesBecomeTheirOwnPackagesAddedForTheDependent()
     {
         _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Base" version="[2.0.0, )" /></dependencies>"""));
@@ -136,22 +126,16 @@ public sealed class NuGetSourceTests : IDisposable
     private sealed class FakeFeed : HttpMessageHandler
     {
         private readonly Dictionary<string, Dictionary<string, string>> _packages = [];
-        public HashSet<string> WrongHash { get; } = [];
 
         public void Add(string id, string version, Dictionary<string, string> files) => _packages[$"{id}/{version}"] = files;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri!.ToString();
-            if (url == Feed + "/index.json")
-                return Json("""{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""");
+            if (url == IndexUrl)
+                return Json("""{"version":"3.0.0","resources":[{"@type":"SearchQueryService/Versioned","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""");
 
-            if (url.StartsWith(Feed + "/reg/"))
-            {
-                string regId = url[(Feed + "/reg/").Length..^"/index.json".Length];
-                return WrongHash.Contains(regId) ? Json("""{"items":[{"items":[{"catalogEntry":{"version":"1.0.0","packageHash":"AAAA","packageHashAlgorithm":"SHA512"}}]}]}""")
-                    : Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            }
+            if (url.StartsWith(Feed + "/reg/")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
 
             string path = url[(Feed + "/flat/").Length..];
             if (path.EndsWith("/index.json"))

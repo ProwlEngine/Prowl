@@ -5,12 +5,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+
+using NuGet.Common;
+using NuGet.Configuration;
+using NuGet.Protocol;
+using NuGet.Protocol.Core.Types;
+using NuGet.Versioning;
 
 namespace Prowl.Editor.Packages;
 
@@ -27,8 +31,8 @@ public sealed record NuGetSearchResult(
     string IconUrl = "");
 
 /// <summary>
-/// Talks to a NuGet v3 feed (nuget.org by default): search, the version list of a package, and its .nupkg. Endpoints
-/// are found through the feed's service index, as every NuGet client does, so any v3 feed works.
+/// Talks to a NuGet v3 feed (nuget.org by default) through NuGet.Protocol: search, the version list of a package, and
+/// its .nupkg. The library finds the endpoints through the feed's service index, so any v3 feed works.
 /// </summary>
 public sealed class NuGetClient
 {
@@ -40,17 +44,24 @@ public sealed class NuGetClient
     private static readonly TimeSpan s_apiTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
 
-    private readonly HttpClient _http;
-    private readonly string _serviceIndex;
-    // Swapped whole, so a reader on another thread sees both addresses or neither.
-    private sealed record Endpoints(string Search, string PackageBase);
-    private volatile Endpoints? _endpoints;
-    private readonly SemaphoreSlim _endpointLock = new(1, 1);
+    private readonly SourceRepository _repository;
+    // Our own cache holds the archives, so NuGet's is neither read nor filled.
+    private readonly SourceCacheContext _cache = new() { NoCache = true, DirectDownload = true };
+    private readonly ILogger _log = NullLogger.Instance;
 
-    public NuGetClient(HttpClient http, string serviceIndex = NuGetOrgIndex)
+    /// <summary>Uses <paramref name="handler"/> for every request, which is how tests stand in for a feed.</summary>
+    public NuGetClient(string serviceIndex = NuGetOrgIndex, HttpMessageHandler? handler = null)
     {
-        _http = http;
-        _serviceIndex = serviceIndex;
+        var providers = new List<INuGetResourceProvider>(Repository.Provider.GetCoreV3().Select(p => p.Value));
+        if (handler != null) providers.Insert(0, new HandlerProvider(handler));
+        _repository = new SourceRepository(new NuGet.Configuration.PackageSource(serviceIndex), providers);
+    }
+
+    private sealed class HandlerProvider(HttpMessageHandler handler)
+        : ResourceProvider(typeof(HttpHandlerResource), nameof(HandlerProvider), nameof(HttpHandlerResourceV3Provider))
+    {
+        public override Task<Tuple<bool, INuGetResource?>> TryCreate(SourceRepository source, CancellationToken token)
+            => Task.FromResult(Tuple.Create<bool, INuGetResource?>(true, new HttpHandlerResourceV3(new HttpClientHandler(), handler)));
     }
 
     /// <summary>The address of a package's page, for nuget.org.</summary>
@@ -59,38 +70,22 @@ public sealed class NuGetClient
 
     public async Task<IReadOnlyList<NuGetSearchResult>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel, int skip = 0)
     {
-        (string search, _) = await EndpointsAsync(cancel).ConfigureAwait(false);
-        string url = $"{search}?q={Uri.EscapeDataString(query.Trim())}&skip={Math.Max(skip, 0)}&take={Math.Clamp(take, 1, 100)}&prerelease={(includePreRelease ? "true" : "false")}&semVerLevel=2.0.0";
-
-        using JsonDocument doc = await GetJsonAsync(url, cancel).ConfigureAwait(false);
-        var results = new List<NuGetSearchResult>();
-        if (!doc.RootElement.TryGetProperty("data", out JsonElement data)) return results;
-
-        foreach (JsonElement item in data.EnumerateArray())
+        return await CallAsync(s_apiTimeout, "NuGet search", cancel, async token =>
         {
-            string id = Str(item, "id");
-            if (id.Length == 0) continue;
+            PackageSearchResource search = await _repository.GetResourceAsync<PackageSearchResource>(token).ConfigureAwait(false);
+            IEnumerable<IPackageSearchMetadata> found = await search.SearchAsync(query.Trim(), new SearchFilter(includePreRelease),
+                Math.Max(skip, 0), Math.Clamp(take, 1, 100), _log, token).ConfigureAwait(false);
 
-            List<string> versions = item.TryGetProperty("versions", out JsonElement vs) && vs.ValueKind == JsonValueKind.Array
-                ? [.. vs.EnumerateArray().Select(v => Str(v, "version")).Where(v => v.Length > 0)]
-                : [];
-
-            string authors = item.TryGetProperty("authors", out JsonElement a)
-                ? a.ValueKind == JsonValueKind.Array ? string.Join(", ", a.EnumerateArray().Select(x => x.GetString())) : a.GetString() ?? ""
-                : "";
-
-            results.Add(new NuGetSearchResult(
-                id,
-                Str(item, "version"),
-                Str(item, "description"),
-                authors,
-                item.TryGetProperty("totalDownloads", out JsonElement d) && d.TryGetInt64(out long downloads) ? downloads : 0,
-                item.TryGetProperty("verified", out JsonElement ver) && ver.ValueKind == JsonValueKind.True,
-                Str(item, "projectUrl"),
-                versions,
-                Str(item, "iconUrl")));
-        }
-        return results;
+            var results = new List<NuGetSearchResult>();
+            foreach (IPackageSearchMetadata item in found)
+            {
+                IEnumerable<VersionInfo> versions = await item.GetVersionsAsync().ConfigureAwait(false);
+                results.Add(new NuGetSearchResult(item.Identity.Id, item.Identity.Version.ToNormalizedString(), item.Description ?? "", item.Authors ?? "",
+                    item.DownloadCount ?? 0, item.PrefixReserved, item.ProjectUrl?.ToString() ?? "",
+                    [.. versions.Select(v => v.Version.ToNormalizedString())], item.IconUrl?.ToString() ?? ""));
+            }
+            return (IReadOnlyList<NuGetSearchResult>)results;
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -100,32 +95,24 @@ public sealed class NuGetClient
     public async Task<string?> GetLatestListedAsync(string id, bool includePreRelease, CancellationToken cancel)
     {
         CheckId(id);
-        (string search, _) = await EndpointsAsync(cancel).ConfigureAwait(false);
-        string url = $"{search}?q={Uri.EscapeDataString("packageid:" + id)}&take=1&prerelease={(includePreRelease ? "true" : "false")}&semVerLevel=2.0.0";
-        using JsonDocument doc = await GetJsonAsync(url, cancel).ConfigureAwait(false);
-        if (!doc.RootElement.TryGetProperty("data", out JsonElement data) || data.ValueKind != JsonValueKind.Array) return null;
-        foreach (JsonElement item in data.EnumerateArray())
-            if (Str(item, "id").Equals(id, StringComparison.OrdinalIgnoreCase) && Str(item, "version") is { Length: > 0 } version)
-                return version;
-        return null;
+        return await CallAsync(s_apiTimeout, id, cancel, async token =>
+        {
+            PackageMetadataResource resource = await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
+            IEnumerable<IPackageSearchMetadata> all = await resource.GetMetadataAsync(id, includePreRelease, includeUnlisted: false, _cache, _log, token).ConfigureAwait(false);
+            return all.Select(m => m.Identity.Version).Order().LastOrDefault()?.ToNormalizedString();
+        }).ConfigureAwait(false);
     }
 
     /// <summary>Every published version of the package, oldest first, unlisted ones included. Empty when the feed has no such package.</summary>
     public async Task<IReadOnlyList<string>> GetVersionsAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
-        (_, string packageBase) = await EndpointsAsync(cancel).ConfigureAwait(false);
-        using CancellationTokenSource timeout = GitHubClient.Timeout(s_apiTimeout, cancel);
-        using HttpResponseMessage response = await SendAsync(() => _http.GetAsync($"{packageBase}{id.ToLowerInvariant()}/index.json", timeout.Token), cancel).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound) return [];
-        EnsureSuccess(response, id);
-
-        // The body counts against the same time limit as the request: a server that stalls part way fails, not hangs.
-        await using Stream body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using JsonDocument doc = await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token).ConfigureAwait(false);
-        return doc.RootElement.TryGetProperty("versions", out JsonElement versions)
-            ? [.. versions.EnumerateArray().Select(v => v.GetString() ?? "").Where(v => v.Length > 0)]
-            : [];
+        return await CallAsync(s_apiTimeout, id, cancel, async token =>
+        {
+            FindPackageByIdResource resource = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
+            IEnumerable<NuGetVersion> versions = await resource.GetAllVersionsAsync(id, _cache, _log, token).ConfigureAwait(false);
+            return (IReadOnlyList<string>)[.. (versions ?? []).Order().Select(v => v.ToNormalizedString())];
+        }).ConfigureAwait(false);
     }
 
     /// <summary>Whether <paramref name="id"/> is a NuGet package id: letters, digits, '.', '-' and '_', at most 100 characters.</summary>
@@ -139,21 +126,43 @@ public sealed class NuGetClient
         if (!IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
     }
 
-    /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>.</summary>
-    public async Task DownloadPackageAsync(string id, string version, Stream destination, CancellationToken cancel,
-        IProgress<(long Received, long? Total)>? progress = null)
+    /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>, refusing one over <see cref="MaxPackageBytes"/>.</summary>
+    public async Task DownloadPackageAsync(string id, string version, Stream destination, CancellationToken cancel)
     {
         CheckId(id);
-        (_, string packageBase) = await EndpointsAsync(cancel).ConfigureAwait(false);
-        string lowerId = id.ToLowerInvariant();
-        string lowerVersion = NormalizeVersion(version);
-        using CancellationTokenSource timeout = GitHubClient.Timeout(s_downloadTimeout, cancel);
-        using HttpResponseMessage response = await SendAsync(() => _http.GetAsync($"{packageBase}{lowerId}/{lowerVersion}/{lowerId}.{lowerVersion}.nupkg",
-            HttpCompletionOption.ResponseHeadersRead, timeout.Token), cancel).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new PackageException($"NuGet has no {id} {version}.");
-        EnsureSuccess(response, id);
-        await GitHubClient.CopyLimitedAsync(response, destination, MaxPackageBytes, $"{id} {version}", progress, timeout.Token, cancel).ConfigureAwait(false);
+        if (!NuGetVersion.TryParse(version, out NuGetVersion? parsed))
+            throw new PackageException($"'{version}' is not a NuGet version.");
+
+        bool found = await CallAsync(s_downloadTimeout, $"{id} {version}", cancel, async token =>
+        {
+            FindPackageByIdResource resource = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
+            return await resource.CopyNupkgToStreamAsync(id, parsed, new LimitedStream(destination, MaxPackageBytes, $"{id} {version}"), _cache, _log, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        if (!found) throw new PackageException($"NuGet has no {id} {version}.");
+    }
+
+    // The library knows no size limit, so the stream it writes to refuses to grow past one.
+    private sealed class LimitedStream(Stream inner, long max, string what) : Stream
+    {
+        private long _written;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _written; set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) { Count(count); inner.Write(buffer, offset, count); }
+        public override void Write(ReadOnlySpan<byte> buffer) { Count(buffer.Length); inner.Write(buffer); }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancel = default) { Count(buffer.Length); return inner.WriteAsync(buffer, cancel); }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancel) { Count(count); return inner.WriteAsync(buffer, offset, count, cancel); }
+        private void Count(int bytes)
+        {
+            _written += bytes;
+            if (_written > max) throw new PackageException($"{what} is over the {max / (1024 * 1024):N0} MB download limit.");
+        }
     }
 
     /// <summary>
@@ -202,150 +211,51 @@ public sealed class NuGetClient
     }
 
     /// <summary>One version in the feed's registration data.</summary>
-    public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, string Notes,
-        IReadOnlyList<PackageVulnerability>? Vulnerabilities = null, string PackageHash = "", string HashAlgorithm = "");
+    public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, IReadOnlyList<PackageVulnerability>? Vulnerabilities = null);
 
-    /// <summary>Every version with its publish date, whether it is listed and its release notes, oldest first. Empty when the feed has no such package.</summary>
+    /// <summary>Every version with its publish date, whether it is listed and its known vulnerabilities, oldest first. Empty when the feed has no such package.</summary>
     public async Task<IReadOnlyList<NuGetRelease>> GetReleasesAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
-        string? registrations = await RegistrationBaseAsync(cancel).ConfigureAwait(false);
-        if (registrations == null) return [];
-
-        var releases = new List<NuGetRelease>();
-        JsonDocument index;
-        try { index = await GetJsonAsync($"{registrations}{id.ToLowerInvariant()}/index.json", cancel).ConfigureAwait(false); }
-        catch (PackageException ex) when (ex.Message.Contains("404", StringComparison.Ordinal)) { return []; }
-
-        using (index)
+        return await CallAsync(s_apiTimeout, id, cancel, async token =>
         {
-            if (!index.RootElement.TryGetProperty("items", out JsonElement pages)) return releases;
-            int fetched = 0;
-            foreach (JsonElement page in pages.EnumerateArray())
-            {
-                if (page.TryGetProperty("items", out JsonElement inline)) AddLeaves(inline, releases);
-                else if (Str(page, "@id") is { Length: > 0 } pageUrl && fetched++ < 20)
-                {
-                    using JsonDocument fetchedPage = await GetJsonAsync(pageUrl, cancel).ConfigureAwait(false);
-                    if (fetchedPage.RootElement.TryGetProperty("items", out JsonElement leaves)) AddLeaves(leaves, releases);
-                }
-            }
-        }
-        return releases;
-
-        static void AddLeaves(JsonElement leaves, List<NuGetRelease> into)
-        {
-            foreach (JsonElement leaf in leaves.EnumerateArray())
-            {
-                if (!leaf.TryGetProperty("catalogEntry", out JsonElement entry)) continue;
-                string version = Str(entry, "version");
-                if (version.Length == 0) continue;
-                bool listed = !entry.TryGetProperty("listed", out JsonElement l) || l.ValueKind != JsonValueKind.False;
-                DateTimeOffset? published = DateTimeOffset.TryParse(Str(entry, "published"), out DateTimeOffset when) ? when : null;
-                var vulnerabilities = new List<PackageVulnerability>();
-                if (entry.TryGetProperty("vulnerabilities", out JsonElement found) && found.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement v in found.EnumerateArray())
-                        vulnerabilities.Add(new PackageVulnerability(Str(v, "advisoryUrl"), SeverityName(Str(v, "severity"))));
-                into.Add(new NuGetRelease(version, listed, published, Str(entry, "releaseNotes"), vulnerabilities, Str(entry, "packageHash"), Str(entry, "packageHashAlgorithm")));
-            }
-        }
+            PackageMetadataResource resource = await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
+            IEnumerable<IPackageSearchMetadata> all = await resource.GetMetadataAsync(id, includePrerelease: true, includeUnlisted: true, _cache, _log, token).ConfigureAwait(false);
+            return (IReadOnlyList<NuGetRelease>)[.. all.OrderBy(m => m.Identity.Version).Select(m => new NuGetRelease(
+                m.Identity.Version.ToNormalizedString(), m.IsListed, m.Published,
+                [.. (m.Vulnerabilities ?? []).Select(v => new PackageVulnerability(v.AdvisoryUrl?.ToString() ?? "", SeverityName(v.Severity)))]))];
+        }).ConfigureAwait(false);
     }
 
     // NuGet gives a severity as a number: 0 low, 1 moderate, 2 high, 3 critical.
-    private static string SeverityName(string severity) => severity switch
+    private static string SeverityName(int severity) => severity switch
     {
-        "0" => "low", "1" => "moderate", "2" => "high", "3" => "critical", _ => "",
+        0 => "low", 1 => "moderate", 2 => "high", 3 => "critical", _ => "",
     };
 
-    /// <summary>The registration entry of one version, or null when the feed does not list it.</summary>
-    public async Task<NuGetRelease?> GetReleaseAsync(string id, string version, CancellationToken cancel)
+    // A request that runs out of time says so rather than looking as if the user cancelled it, and a feed that answers
+    // with a status or not at all becomes the error the panel already knows how to show.
+    private static async Task<T> CallAsync<T>(TimeSpan limit, string what, CancellationToken cancel, Func<CancellationToken, Task<T>> call)
     {
-        string wanted = NormalizeVersion(version);
-        return (await GetReleasesAsync(id, cancel).ConfigureAwait(false)).FirstOrDefault(r => NormalizeVersion(r.Version) == wanted);
-    }
-
-    private string? _registrations;
-    private bool _registrationsRead;
-
-    private async Task<string?> RegistrationBaseAsync(CancellationToken cancel)
-    {
-        if (_registrationsRead) return _registrations;
-        using JsonDocument doc = await GetJsonAsync(_serviceIndex, cancel).ConfigureAwait(false);
-        foreach (JsonElement resource in doc.RootElement.GetProperty("resources").EnumerateArray())
-        {
-            if (Str(resource, "@type").StartsWith("RegistrationsBaseUrl", StringComparison.Ordinal) && Str(resource, "@id") is { Length: > 0 } url)
-            {
-                _registrations = url.EndsWith('/') ? url : url + "/";
-                break;
-            }
-        }
-        _registrationsRead = true;
-        return _registrations;
-    }
-
-    private async Task<(string Search, string PackageBase)> EndpointsAsync(CancellationToken cancel)
-    {
-        if (_endpoints is { } known) return (known.Search, known.PackageBase);
-        await _endpointLock.WaitAsync(cancel).ConfigureAwait(false);
+        using CancellationTokenSource timeout = GitHubClient.Timeout(limit, cancel);
         try
         {
-            if (_endpoints is { } again) return (again.Search, again.PackageBase);
-            using JsonDocument doc = await GetJsonAsync(_serviceIndex, cancel).ConfigureAwait(false);
-
-            string? search = null, packageBase = null;
-            foreach (JsonElement resource in doc.RootElement.GetProperty("resources").EnumerateArray())
-            {
-                string type = Str(resource, "@type");
-                string id = Str(resource, "@id");
-                if (search == null && type.StartsWith("SearchQueryService", StringComparison.Ordinal)) search = id;
-                if (packageBase == null && type.StartsWith("PackageBaseAddress", StringComparison.Ordinal)) packageBase = id;
-            }
-
-            if (search == null || packageBase == null)
-                throw new PackageException($"The NuGet feed at {_serviceIndex} does not offer search and downloads.");
-
-            var endpoints = new Endpoints(search, packageBase.EndsWith('/') ? packageBase : packageBase + "/");
-            _endpoints = endpoints;
-            return (endpoints.Search, endpoints.PackageBase);
-        }
-        finally
-        {
-            _endpointLock.Release();
-        }
-    }
-
-    private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken cancel)
-    {
-        using CancellationTokenSource timeout = GitHubClient.Timeout(s_apiTimeout, cancel);
-        using HttpResponseMessage response = await SendAsync(() => _http.GetAsync(url, timeout.Token), cancel).ConfigureAwait(false);
-        EnsureSuccess(response, url);
-        await using Stream body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token).ConfigureAwait(false);
-    }
-
-    // A request that runs out of time says so, rather than looking as if the user cancelled it.
-    private static async Task<HttpResponseMessage> SendAsync(Func<Task<HttpResponseMessage>> send, CancellationToken cancel)
-    {
-        try
-        {
-            return await send().ConfigureAwait(false);
+            return await call(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
             throw new PackageException("The NuGet feed did not answer in time. Check the connection and try again.");
         }
+        catch (FatalProtocolException ex) when (ex.InnerException is HttpRequestException http)
+        {
+            if (http.StatusCode is { } status) throw new PackageException($"NuGet answered {(int)status} {status} for {what}.", ex);
+            throw http;
+        }
+        catch (FatalProtocolException ex)
+        {
+            throw new PackageException($"NuGet could not be read for {what}: {ex.Message}", ex);
+        }
     }
-
-    private static void EnsureSuccess(HttpResponseMessage response, string what)
-    {
-        if (!response.IsSuccessStatusCode)
-            throw new PackageException($"NuGet answered {(int)response.StatusCode} {response.ReasonPhrase} for {what}.");
-    }
-
-    private static string Str(JsonElement element, string property)
-        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out JsonElement v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() ?? ""
-            : "";
 }
 
 /// <summary>Picking the build of a package that suits the editor's target framework, the way NuGet does for the common cases.</summary>

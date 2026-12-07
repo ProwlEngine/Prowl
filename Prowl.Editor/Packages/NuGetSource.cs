@@ -23,10 +23,10 @@ namespace Prowl.Editor.Packages;
 public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
     private NuGetClient? _client = client;
-    private NuGetClient Client => _client ??= new NuGetClient(PackageHttp.Create());
+    private NuGetClient Client => _client ??= new NuGetClient();
 
     /// <summary>Reads packages from another feed's service index.</summary>
-    internal void UseFeed(string serviceIndex) => _client = new NuGetClient(PackageHttp.Create(), serviceIndex);
+    internal void UseFeed(string serviceIndex) => _client = new NuGetClient(serviceIndex);
 
     /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
     internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];
@@ -78,7 +78,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         IReadOnlyList<NuGetClient.NuGetRelease> releases = await Client.GetReleasesAsync(id, cancel);
         return [.. releases
             .OrderByDescending(r => PackageVersion.ParseOrNull(r.Version))
-            .Select(r => new ReleaseInfo(r.Version, r.Version, r.Notes, r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed, r.Vulnerabilities))];
+            .Select(r => new ReleaseInfo(r.Version, r.Version, "", r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed, r.Vulnerabilities))];
     }
 
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
@@ -91,23 +91,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     {
         string id = IdOf(package.Spec);
         await Client.DownloadPackageAsync(id, package.Resolved, archive, cancel);
-        await CheckHashAsync(id, package.Resolved, archive, cancel);
-    }
-
-    // The feed's registration says what the archive hashes to, when it lists a hash. A feed without one is not checked.
-    private async Task CheckHashAsync(string id, string version, Stream archive, CancellationToken cancel)
-    {
-        if (!archive.CanSeek || !archive.CanRead) return;
-        NuGetClient.NuGetRelease? release;
-        try { release = await Client.GetReleaseAsync(id, version, cancel); }
-        catch (Exception ex) when (ex is PackageException or HttpRequestException or System.Text.Json.JsonException) { return; }
-        if (release is not { PackageHash.Length: > 0 } || !release.HashAlgorithm.Equals("SHA512", StringComparison.OrdinalIgnoreCase)) return;
-
-        archive.Position = 0;
-        string actual = Convert.ToBase64String(await System.Security.Cryptography.SHA512.HashDataAsync(archive, cancel));
-        archive.Seek(0, SeekOrigin.End);
-        if (actual != release.PackageHash)
-            throw new PackageException($"{id} {version} does not match the hash NuGet lists for it, so it was not installed.");
     }
 
     public string? Reconcile(string? a, string? b)
