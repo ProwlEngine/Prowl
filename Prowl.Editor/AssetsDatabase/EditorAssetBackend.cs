@@ -2419,6 +2419,7 @@ public class EditorAssetBackend : AssetBackend
             return;
         }
 
+        _watcher?.WatchNewRoots();
         ProcessFileChanges(force: true);
         ScanAssets();
         ImportDirty();
@@ -2432,6 +2433,7 @@ public class EditorAssetBackend : AssetBackend
     {
         if (!AssetLoader.IsMainThread) return;
 
+        _watcher?.WatchNewRoots();
         ProcessFileChanges(force: true);
         ScanAssets(NormalizePath(assetPathPrefix));
         ImportDirty();

@@ -27,6 +27,7 @@ public struct FileEvent
 public sealed class AssetWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
+    private string[] _roots = [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
@@ -37,10 +38,16 @@ public sealed class AssetWatcher : IDisposable
     {
         // Dispose any existing watchers before creating new ones
         Stop();
+        _roots = roots;
+        WatchNewRoots();
+    }
 
-        foreach (string root in roots)
+    /// <summary> Starts watching each root given to <see cref="Start"/> that exists now and is not watched yet. </summary>
+    public void WatchNewRoots()
+    {
+        foreach (string root in _roots)
         {
-            if (!Directory.Exists(root)) continue;
+            if (!Directory.Exists(root) || _watchers.Any(w => w.Path == root)) continue;
 
             var watcher = new FileSystemWatcher(root)
             {
