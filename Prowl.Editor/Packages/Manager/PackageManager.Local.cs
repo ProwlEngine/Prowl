@@ -158,6 +158,7 @@ public sealed partial class PackageManager
             try
             {
                 PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit);
+                StripInstallMarker(staged);
                 PlaceLocal(op, name, staged, target);
             }
             finally { TryDelete(staged); }
@@ -235,6 +236,14 @@ public sealed partial class PackageManager
         return path;
     }
 
+    /// <summary>Removes the lock marker and the ignore-everything .gitignore an install puts in a package folder.</summary>
+    private static void StripInstallMarker(string folder)
+    {
+        FolderLock.Clear(folder);
+        string ignore = Path.Combine(folder, ".gitignore");
+        if (File.Exists(ignore) && File.ReadAllText(ignore).Trim() == "*") File.Delete(ignore);
+    }
+
     private static void TryDelete(string path)
     {
         try { if (Directory.Exists(path)) PackageFiles.DeleteDirectory(path); }
@@ -262,9 +271,7 @@ public sealed partial class PackageManager
             {
                 op.Report($"Copying {found.Title}...");
                 PackageFiles.CopyDirectory(found.Folder!, partial, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit);
-                FolderLock.Clear(partial);
-                string ignore = Path.Combine(partial, ".gitignore");
-                if (File.Exists(ignore) && File.ReadAllText(ignore).Trim() == "*") File.Delete(ignore);
+                StripInstallMarker(partial);
                 if (Directory.Exists(target)) Directory.Delete(target);
                 Directory.Move(partial, target);
             }
