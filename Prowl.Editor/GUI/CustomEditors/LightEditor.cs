@@ -313,14 +313,14 @@ public class LightEditor : CustomEditor
                         .Margin(1, UnitValue.Stretch(), UnitValue.Stretch(), UnitValue.Stretch())
                         .BackgroundColor(theme.Primary.C500).IsNotInteractable();
 
-            ElementBuilder labelBox = paper.Box($"{id}_l").Width(m.LabelWidth).Height(m.RowHeight)
+            ElementBuilder labelBox = paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
                 .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
                 .Text(label, EditorTheme.DefaultFont).TextColor(overridden ? theme.Primary.C700 : theme.Ink.C300)
                 .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             if (help != null) labelBox.Tooltip(help);
             else labelBox.IsNotInteractable();
 
-            ElementBuilder controls = paper.Row($"{id}_c").Height(UnitValue.Auto).Gap(m.Padding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());
+            ElementBuilder controls = paper.Row($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Gap(m.Padding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());
             if (help != null && label.Length == 0) controls.Tooltip(help);
             using (controls.Enter())
                 draw();

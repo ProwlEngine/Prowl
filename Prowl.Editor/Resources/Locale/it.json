@@ -545,7 +545,7 @@
   "pref.row_height": "Altezza riga",
   "pref.menu_bar_height": "Altezza barra menu",
   "pref.status_bar_height": "Altezza barra di stato",
-  "pref.label_width": "Larghezza etichetta",
+  "pref.label_width": "Larghezza etichetta (%)",
   "pref.dock_spacing": "Spaziatura dock",
   "pref.tab_bar_height": "Altezza barra schede",
   "pref.tab_padding": "Padding scheda",

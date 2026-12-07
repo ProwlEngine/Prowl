@@ -949,13 +949,13 @@ public sealed class WidgetPlaygroundPanel : DockPanel
                 .Padding(12, 12, 4, 4).Gap(8).Enter())
             {
                 if (font != null)
-                    paper.Box($"{id}_l").Width(m.LabelWidth).Height(m.RowHeight)
+                    paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
                         .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
                         .Text(PropertyGridRenderer.FormatFieldName(field.Name), font)
                         .TextColor(theme.Ink.C300).FontSize(m.FontSize - 1f)
                         .Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
 
-                using (paper.Row($"{id}_c").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
+                using (paper.Row($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
                     Origami.Slider(paper, $"{id}_s", val, v => onChange(v), r.Min, r.Max).Height(26).Show();
             }
             return true;

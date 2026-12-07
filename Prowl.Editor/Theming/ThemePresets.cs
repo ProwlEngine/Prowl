@@ -38,26 +38,26 @@ public readonly record struct ThemePreset(string Name, string Accent, string Acc
 
 /// <summary>A layout density: shape and sizing only, never colors or effects.</summary>
 public readonly record struct LayoutPreset(string Name, float Roundness, float Spacing, float Padding, float RowHeight,
-    float FontSize, float LabelWidth, float TabBarHeight, float TabPadding, float MenuBarHeight, float StatusBarHeight,
+    float FontSize, float LabelWidthPercent, float TabBarHeight, float TabPadding, float MenuBarHeight, float StatusBarHeight,
     float DockSpacing)
 {
     public bool Matches(EditorThemeData t) =>
         t.Roundness == Roundness && t.Spacing == Spacing && t.Padding == Padding && t.RowHeight == RowHeight &&
-        t.FontSize == FontSize && t.LabelWidth == LabelWidth && t.TabBarHeight == TabBarHeight &&
+        t.FontSize == FontSize && t.LabelWidthPercent == LabelWidthPercent && t.TabBarHeight == TabBarHeight &&
         t.TabPadding == TabPadding && t.MenuBarHeight == MenuBarHeight && t.StatusBarHeight == StatusBarHeight &&
         t.DockSpacing == DockSpacing;
 
     public void ApplyTo(EditorThemeData t)
     {
         t.Roundness = Roundness; t.Spacing = Spacing; t.Padding = Padding; t.RowHeight = RowHeight;
-        t.FontSize = FontSize; t.LabelWidth = LabelWidth; t.TabBarHeight = TabBarHeight;
+        t.FontSize = FontSize; t.LabelWidthPercent = LabelWidthPercent; t.TabBarHeight = TabBarHeight;
         t.TabPadding = TabPadding; t.MenuBarHeight = MenuBarHeight; t.StatusBarHeight = StatusBarHeight;
         t.DockSpacing = DockSpacing;
     }
 
     /// <summary>The layout values of a theme, under a new name.</summary>
     public static LayoutPreset From(string name, EditorThemeData t) => new(name, t.Roundness, t.Spacing, t.Padding, t.RowHeight,
-        t.FontSize, t.LabelWidth, t.TabBarHeight, t.TabPadding, t.MenuBarHeight, t.StatusBarHeight, t.DockSpacing);
+        t.FontSize, t.LabelWidthPercent, t.TabBarHeight, t.TabPadding, t.MenuBarHeight, t.StatusBarHeight, t.DockSpacing);
 }
 
 /// <summary>The editor's built-in color themes.</summary>
@@ -92,9 +92,9 @@ public static class ThemePresets
     /// <summary>The built-in layout densities. "Default" matches the EditorThemeData defaults.</summary>
     public static readonly LayoutPreset[] Layouts =
     [
-        new("Default",  Roundness: 6f,  Spacing: 2f, Padding: 6f, RowHeight: 24f, FontSize: 17f, LabelWidth: 150f, TabBarHeight: 32f, TabPadding: 12f, MenuBarHeight: 40f, StatusBarHeight: 26f, DockSpacing: 6f),
-        new("Compact",  Roundness: 0f,  Spacing: 1f, Padding: 4f, RowHeight: 20f, FontSize: 15f, LabelWidth: 130f, TabBarHeight: 26f, TabPadding: 8f,  MenuBarHeight: 32f, StatusBarHeight: 22f, DockSpacing: 3f),
-        new("Spacious", Roundness: 10f, Spacing: 4f, Padding: 9f, RowHeight: 28f, FontSize: 18f, LabelWidth: 170f, TabBarHeight: 36f, TabPadding: 14f, MenuBarHeight: 44f, StatusBarHeight: 28f, DockSpacing: 8f),
+        new("Default",  Roundness: 6f,  Spacing: 2f, Padding: 6f, RowHeight: 24f, FontSize: 17f, LabelWidthPercent: 40f, TabBarHeight: 32f, TabPadding: 12f, MenuBarHeight: 40f, StatusBarHeight: 26f, DockSpacing: 6f),
+        new("Compact",  Roundness: 0f,  Spacing: 1f, Padding: 4f, RowHeight: 20f, FontSize: 15f, LabelWidthPercent: 40f, TabBarHeight: 26f, TabPadding: 8f,  MenuBarHeight: 32f, StatusBarHeight: 22f, DockSpacing: 3f),
+        new("Spacious", Roundness: 10f, Spacing: 4f, Padding: 9f, RowHeight: 28f, FontSize: 18f, LabelWidthPercent: 40f, TabBarHeight: 36f, TabPadding: 14f, MenuBarHeight: 44f, StatusBarHeight: 28f, DockSpacing: 8f),
     ];
 
     /// <summary>The theme a fresh install and Reset use.</summary>

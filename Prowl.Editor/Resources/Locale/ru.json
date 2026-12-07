@@ -545,7 +545,7 @@
   "pref.row_height": "Высота строки",
   "pref.menu_bar_height": "Высота меню",
   "pref.status_bar_height": "Высота строки состояния",
-  "pref.label_width": "Ширина метки",
+  "pref.label_width": "Ширина метки (%)",
   "pref.dock_spacing": "Отступ дока",
   "pref.tab_bar_height": "Высота вкладок",
   "pref.tab_padding": "Отступ вкладки",

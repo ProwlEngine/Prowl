@@ -545,7 +545,7 @@
   "pref.row_height": "行の高さ",
   "pref.menu_bar_height": "メニューバーの高さ",
   "pref.status_bar_height": "ステータスバーの高さ",
-  "pref.label_width": "ラベル幅",
+  "pref.label_width": "ラベル幅 (%)",
   "pref.dock_spacing": "ドック間隔",
   "pref.tab_bar_height": "タブバーの高さ",
   "pref.tab_padding": "タブパディング",

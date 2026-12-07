@@ -545,7 +545,7 @@
   "pref.row_height": "Satir yuksekligi",
   "pref.menu_bar_height": "Menu cubugu yuksekligi",
   "pref.status_bar_height": "Durum cubugu yuksekligi",
-  "pref.label_width": "Etiket genisligi",
+  "pref.label_width": "Etiket genisligi (%)",
   "pref.dock_spacing": "Dock araligi",
   "pref.tab_bar_height": "Sekme cubugu yuksekligi",
   "pref.tab_padding": "Sekme dolgusu",

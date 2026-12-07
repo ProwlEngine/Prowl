@@ -27,20 +27,28 @@ public static class EditorGUI
     //  Rows
     // =====================================================================
 
-    /// <summary>
-    /// A fixed-width label on the left and the caller's control filling the remainder. When
-    /// <paramref name="separator"/> is false (the inspector default) rows are spaced with a
-    /// bottom gap; when true a 1px divider is drawn beneath the row. An
-    /// empty <paramref name="label"/> gives the control the full width.
-    /// </summary>
     /// <summary>While set, rows whose label does not contain it are skipped, and section headers and dividers are hidden. Used by the Preferences search.</summary>
     public static string? RowFilter { get; set; }
 
     /// <summary>How many rows have passed <see cref="RowFilter"/> since it was last reset.</summary>
     public static int RowFilterMatches { get; set; }
 
+    /// <summary>
+    /// A label on the left taking the theme's LabelWidthPercent of the row's width (40% by default) and
+    /// the caller's control taking the rest. When <paramref name="separator"/> is false (the inspector default) rows
+    /// are spaced with a bottom gap; when true a 1px divider is drawn beneath the row. An empty
+    /// <paramref name="label"/> gives the control the full width.
+    /// </summary>
+    /// <param name="paper">The Paper instance to draw into.</param>
+    /// <param name="id">A unique element id for the row.</param>
+    /// <param name="label">The label text; empty for no label.</param>
+    /// <param name="drawControl">Draws the row's control.</param>
+    /// <param name="separator">Whether to draw a divider beneath the row instead of a bottom gap.</param>
+    /// <param name="compact">Whether to use the compact (theme editor) style with no horizontal padding.</param>
+    /// <param name="minHeight">The minimum row height, or 0 to use the theme's row height.</param>
+    /// <param name="tooltip">An optional tooltip shown when hovering the label.</param>
     public static void Row(Paper paper, string id, string label, Action drawControl,
-        bool separator = false, float? labelWidth = null, bool compact = false, float minHeight = 0f, string? tooltip = null)
+        bool separator = false, bool compact = false, float minHeight = 0f, string? tooltip = null)
     {
         if (RowFilter != null)
         {
@@ -55,7 +63,7 @@ public static class EditorGUI
             // Inspector rhythm: the between-row gap is a Spacing-driven bottom margin (not vertical
             // padding) so hand-drawn rows line up with the reflection-drawn PropertyGrid. Compact rows
             // rely on their host column's Gap instead, so they take no bottom margin.
-            DrawRowLine(paper, id, label, drawControl, m, labelWidth, compact, minHeight,
+            DrawRowLine(paper, id, label, drawControl, m, compact, minHeight,
                 vpad: 0, bottomMargin: compact ? 0f : m.SpacingLarge, tooltip);
             return;
         }
@@ -63,14 +71,14 @@ public static class EditorGUI
         // A Spacing-driven gap after the divider, so between-setting spacing tracks the theme's Spacing.
         using (paper.Column(id).Height(UnitValue.Auto).Margin(0, 0, 0, m.Spacing).Enter())
         {
-            DrawRowLine(paper, $"{id}_r", label, drawControl, m, labelWidth, compact, minHeight,
+            DrawRowLine(paper, $"{id}_r", label, drawControl, m, compact, minHeight,
                 vpad: m.PaddingSmall, bottomMargin: 0, tooltip);
             paper.Box($"{id}_d").Height(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
         }
     }
 
     private static void DrawRowLine(Paper paper, string id, string label, Action drawControl,
-        OrigamiMetrics m, float? labelWidth, bool compact, float minHeight, float vpad, float bottomMargin, string? tooltip)
+        OrigamiMetrics m, bool compact, float minHeight, float vpad, float bottomMargin, string? tooltip)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         float rh = minHeight > 0f ? minHeight : m.RowHeight;
@@ -85,7 +93,9 @@ public static class EditorGUI
         {
             if (!string.IsNullOrEmpty(label) && font != null)
             {
-                var labelBox = paper.Box($"{id}_l").Width(labelWidth ?? m.LabelWidth).Height(rh)
+                // The label and control split the space left after the gap by the theme's
+                // LabelWidthPercent (40/60 by default).
+                var labelBox = paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(rh)
                     .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(label, font).TextColor(labelColor).FontSize(labelSize)
                     .Alignment(TextAlignment.MiddleLeft).TextTruncate();
@@ -97,7 +107,7 @@ public static class EditorGUI
 
             // The control sizes to its widget and centers via stretch margins. (A forced MinHeight here
             // used to top-align the widget while the label stayed centered, so they didn't line up.)
-            using (paper.Box($"{id}_c").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Box($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 drawControl();
         }
     }
@@ -114,21 +124,23 @@ public static class EditorGUI
         {
             if (font != null && !string.IsNullOrEmpty(label))
             {
+                // Label/control split by the theme's LabelWidthPercent, matching Row().
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelWidth).Height(m.RowHeight).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
                     .IsNotInteractable()
                     .Text(label, font).TextColor(theme.Ink.C300)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             }
 
-            drawControl();
+            using (paper.Box($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
+                drawControl();
         }
     }
 
     /// <summary>A settings-window row (label + control with a bottom divider by default).</summary>
     public static void SettingsRow(Paper paper, string id, string label, Action drawControl,
-        bool separator = true, float? labelWidth = null, bool compact = false, float minHeight = 0f, string? tooltip = null)
-        => Row(paper, id, label, drawControl, separator, labelWidth, compact, minHeight, tooltip);
+        bool separator = true, bool compact = false, string? tooltip = null)
+        => Row(paper, id, label, drawControl, separator, compact, tooltip: tooltip);
 
     /// <summary>A label + pill-toggle settings row (respects the label gutter).</summary>
     public static void SettingsToggle(Paper paper, string id, string label, bool value,
@@ -219,27 +231,31 @@ public static class EditorGUI
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         using (paper.Row(id).Height(EditorTheme.RowHeight).Gap(6).Enter())
         {
+            // Label/button-group split by the theme's LabelWidthPercent, matching Row().
             if (font != null)
                 paper.Box($"{id}_lbl")
-                    .Width(EditorTheme.LabelWidth).Height(EditorTheme.RowHeight)
+                    .Width(Origami.Current.Metrics.LabelColumnWidth).Height(EditorTheme.RowHeight)
                     .PaddingLeft(4).IsNotInteractable()
                     .Text(label, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize);
 
-            Origami.ButtonGroup(paper, $"{id}_h", TextAlignHIndex(value),
-                    idx => setter(TextAlignVFlag(TextAlignVIndex(value)) | TextAlignHFlag(idx)))
-                .Height(EditorTheme.RowHeight).FullWidth()
-                .Item("", EditorIcons.AlignLeft, "Left")
-                .Item("", EditorIcons.AlignCenter, "Center")
-                .Item("", EditorIcons.AlignRight, "Right")
-                .Show();
+            using (paper.Row($"{id}_c").Width(Origami.Current.Metrics.ControlColumnWidth).Height(EditorTheme.RowHeight).Gap(6).Enter())
+            {
+                Origami.ButtonGroup(paper, $"{id}_h", TextAlignHIndex(value),
+                        idx => setter(TextAlignVFlag(TextAlignVIndex(value)) | TextAlignHFlag(idx)))
+                    .Height(EditorTheme.RowHeight).FullWidth()
+                    .Item("", EditorIcons.AlignLeft, "Left")
+                    .Item("", EditorIcons.AlignCenter, "Center")
+                    .Item("", EditorIcons.AlignRight, "Right")
+                    .Show();
 
-            Origami.ButtonGroup(paper, $"{id}_v", TextAlignVIndex(value),
-                    idx => setter(TextAlignVFlag(idx) | TextAlignHFlag(TextAlignHIndex(value))))
-                .Height(EditorTheme.RowHeight).FullWidth()
-                .Item("Top", tooltip: "Top")
-                .Item("Mid", tooltip: "Middle")
-                .Item("Bot", tooltip: "Bottom")
-                .Show();
+                Origami.ButtonGroup(paper, $"{id}_v", TextAlignVIndex(value),
+                        idx => setter(TextAlignVFlag(idx) | TextAlignHFlag(TextAlignHIndex(value))))
+                    .Height(EditorTheme.RowHeight).FullWidth()
+                    .Item("Top", tooltip: "Top")
+                    .Item("Mid", tooltip: "Middle")
+                    .Item("Bot", tooltip: "Bottom")
+                    .Show();
+            }
         }
     }
 

@@ -136,7 +136,7 @@ public class EditorSettings
         EditorTheme.StatusBarHeight = t.StatusBarHeight;
         EditorTheme.RowHeight = t.RowHeight;
         EditorTheme.FontSize = t.FontSize;
-        EditorTheme.LabelWidth = t.LabelWidth;
+        EditorTheme.LabelWidthPercent = t.LabelWidthPercent;
         EditorTheme.Spacing = t.Spacing;
         EditorTheme.Padding = t.Padding;
         EditorTheme.SplitterSize = t.DockSpacing;

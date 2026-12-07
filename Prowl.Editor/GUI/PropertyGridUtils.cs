@@ -65,13 +65,14 @@ public static class PropertyGridUtils
         {
             if (hasLabel)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelWidth).Height(rh).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(m.LabelColumnWidth).Height(rh).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
                     .IsNotInteractable()
                     .Text(label, font).TextColor(theme.Ink.C300)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
+            // Label/field split by the theme's LabelWidthPercent, matching EditorGUI.Row(); a list element (no label) fills the row.
             ElementBuilder field = paper.Row($"{id}_field")
-                .Height(rh)
+                .Width(m.ControlColumnWidth).Height(rh)
                 .BackgroundColor(isDragTarget ? EditorTheme.WithAlpha(EditorTheme.Accent, 60) : EditorTheme.Glass)
                 .Hovered.BorderColor(EditorTheme.BorderStrong).End()
                 .Rounded(m.Rounding).Padding(m.SpacingLarge, m.PaddingSmall, 0, 0).Gap(m.SpacingLarge)

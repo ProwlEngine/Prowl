@@ -545,7 +545,7 @@
   "pref.row_height": "Hauteur de ligne",
   "pref.menu_bar_height": "Hauteur barre de menu",
   "pref.status_bar_height": "Hauteur barre d'etat",
-  "pref.label_width": "Largeur d'etiquette",
+  "pref.label_width": "Largeur d'etiquette (%)",
   "pref.dock_spacing": "Espacement du dock",
   "pref.tab_bar_height": "Hauteur barre d'onglets",
   "pref.tab_padding": "Marge d'onglet",
