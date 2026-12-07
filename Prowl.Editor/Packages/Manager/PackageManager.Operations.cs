@@ -88,6 +88,7 @@ public sealed partial class PackageManager
     {
         op.Report($"Resolving {name}...");
         IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, cancel);
+        IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
@@ -97,7 +98,7 @@ public sealed partial class PackageManager
         }
         finally
         {
-            foreach (PlannedPackage p in plan) _installer.Discard(p.Staged);
+            foreach (PlannedPackage p in staging) _installer.Discard(p.Staged);
         }
     }
 
@@ -259,20 +260,21 @@ public sealed partial class PackageManager
         }
 
         IReadOnlyList<PlannedPackage> plan;
-        bool bumped = false;
-        if (lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin)
+        bool fromLock = lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
+        if (fromLock)
         {
-            StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
-            plan = [new PlannedPackage(name, spec, entry.Pin, staged, entry.AddedFor ?? [])];
+            StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
+            plan = [new PlannedPackage(name, spec, entry!.Pin, staged, entry.AddedFor ?? [])];
         }
-        else
-        {
-            plan = await ResolveAsync(name, spec, target.Pin, cancel);
-            bumped = MergeWithInstalled(ref plan, manifest, lockFile);
-        }
+        else plan = await ResolveAsync(name, spec, target.Pin, cancel);
 
-        try { CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel); }
-        finally { foreach (PlannedPackage p in plan) _installer.Discard(p.Staged); }
+        IReadOnlyList<PlannedPackage> staging = plan;
+        try
+        {
+            bool bumped = !fromLock && MergeWithInstalled(ref plan, manifest, lockFile);
+            CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
+        }
+        finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
         return true;
     }
 
