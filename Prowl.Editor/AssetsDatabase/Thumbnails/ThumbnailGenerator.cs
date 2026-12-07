@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 
 using Prowl.Aperture;
 using Prowl.Aperture.Utilities;
@@ -34,8 +35,7 @@ public static class ThumbnailGenerator
         public string? SourceFilePath;
         // Stopwatch timestamp when this job first started waiting on dependencies (0 = not waiting yet).
         public long FirstWaitTimestamp;
-        public bool Finished;
-        public byte[]? Pixels;
+        public Task<Image>? Result;
         public bool Stale;
     }
 
@@ -72,7 +72,7 @@ public static class ThumbnailGenerator
         if (_active != null)
         {
             _capture?.Step();
-            if (_active.Finished) Finish(db);
+            if (_active.Result!.IsCompleted) Finish(db);
             return;
         }
 
@@ -107,30 +107,43 @@ public static class ThumbnailGenerator
             // Timed out waiting render best-effort below with whatever loaded.
         }
 
+        IThumbnailGenerator? gen = EditorRegistries.GetThumbnailGenerator(job.Asset.GetType());
+        if (gen == null)
+        {
+            AssetDatabase.ReleaseAll(job);
+            return;
+        }
+
         _active = job;
         try
         {
-            IThumbnailGenerator? gen = EditorRegistries.GetThumbnailGenerator(job.Asset.GetType());
-            if (gen == null) job.Finished = true;
-            else gen.Generate(job.Asset, job.SourceFilePath, pixels => { job.Pixels = pixels; job.Finished = true; });
+            job.Result = gen.Generate(job.Asset, job.SourceFilePath);
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"Thumbnail generation failed for {job.Guid}: {ex.Message}");
-            job.Finished = true;
+            job.Result = Task.FromException<Image>(ex);
         }
 
-        if (job.Finished) Finish(db);
+        if (job.Result.IsCompleted) Finish(db);
     }
 
+    /// <summary>Ends the active job, writing its thumbnail to disk if it succeeded or logging why it failed.</summary>
     private static void Finish(EditorAssetBackend db)
     {
         ThumbnailJob job = _active!;
         _active = null;
         AssetDatabase.ReleaseAll(job);
 
-        byte[]? pixels = job.Pixels;
-        if (job.Stale || pixels == null || pixels.Length == 0) return;
+        Task<Image> result = job.Result!;
+        if (!result.IsCompletedSuccessfully)
+        {
+            if (!job.Stale && result.Exception?.InnerException is { } ex)
+                Debug.LogWarning($"Thumbnail generation failed for {job.Guid}: {ex.Message}");
+            return;
+        }
+
+        using Image image = result.Result;
+        if (job.Stale) return;
 
         try
         {
@@ -138,14 +151,19 @@ public static class ThumbnailGenerator
             string thumbPath = GetThumbnailPath(job.Guid, db.ThumbnailsPath);
 
             // Write with size header: [width:int32 LE][height:int32 LE][RGBA pixels]
-            int size = ThumbnailSize;
-            byte[] fileData = new byte[8 + pixels.Length];
-            BitConverter.TryWriteBytes(fileData.AsSpan(0, 4), size);
-            BitConverter.TryWriteBytes(fileData.AsSpan(4, 4), size);
-            pixels.CopyTo(fileData, 8);
+            ImageFrame frame = image.RootFrame;
+            if (frame.PixelFormat != PixelFormat.Rgba8)
+                throw new InvalidOperationException($"Expected an Rgba8 thumbnail, got {frame.PixelFormat}.");
+            byte[] fileData = new byte[8 + frame.GetRequiredBytes(frame.Width * 4)];
+            BitConverter.TryWriteBytes(fileData.AsSpan(0, 4), frame.Width);
+            BitConverter.TryWriteBytes(fileData.AsSpan(4, 4), frame.Height);
+            frame.CopyTo(fileData.AsSpan(8), frame.Width * 4);
             File.WriteAllBytes(thumbPath, fileData);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"Saving thumbnail failed for {job.Guid}: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -245,31 +263,21 @@ public static class ThumbnailGenerator
     //  Generators all produce ThumbnailSize x ThumbnailSize RGBA, top-down
     // ================================================================
 
-    internal static byte[]? GenerateForTextureFile(string? filePath)
+    /// <summary>Decodes an image file and scales it to fit a transparent thumbnail square.</summary>
+    internal static Image GenerateForTextureFile(string filePath)
     {
-        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return null;
+        using Image image = Image.Load(filePath,
+            new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
 
-        try
-        {
-            using Aperture.Image image = Aperture.Image.Load(filePath,
-                new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
-
-            // Scaled to fit, then centred on a square of transparent padding.
-            using Aperture.Image thumbnail = ImageResize.FitAndPad(
-                image, ThumbnailSize, ThumbnailSize, stackalloc byte[] { 0, 0, 0, 0 });
-
-            return thumbnail.RootFrame.Pixels.ToArray();
-        }
-        catch { return null; }
+        // Scaled to fit, then centred on a square of transparent padding.
+        return ImageResize.FitAndPad(image, ThumbnailSize, ThumbnailSize, stackalloc byte[] { 0, 0, 0, 0 });
     }
 
-    internal static void GenerateFor3D(Action<PreviewRenderer> setup, Action<byte[]?> done)
+    /// <summary>Renders a preview of an asset into a thumbnail. The task completes frames later, once the GPU has drawn and read it back.</summary>
+    internal static Task<Image> GenerateFor3D(Action<PreviewRenderer> setup)
     {
         if (Graphics.Renderer is not { } renderer)
-        {
-            done(null);
-            return;
-        }
+            throw new InvalidOperationException("No renderer is available to draw the thumbnail.");
 
         var preview = new PreviewRenderer(ThumbnailSize, ThumbnailSize) { TransparentBackground = true };
         try
@@ -282,16 +290,22 @@ public static class ThumbnailGenerator
             throw;
         }
 
-        _capture = new PreviewCapture(preview, renderer, done);
-        _capture.Step();
+        var capture = new PreviewCapture(preview, renderer);
+        _capture = capture;
+        capture.Step();
+        return capture.Task;
     }
 
     /// <summary>
     /// Draws a preview each frame until its shaders are compiled, then reads it back after the frame that draws it.
     /// Camera.Render only adds a view to the frame, so the pixels exist once the renderer has run that frame.
     /// </summary>
-    private sealed class PreviewCapture(PreviewRenderer preview, Renderer renderer, Action<byte[]?> done)
+    private sealed class PreviewCapture(PreviewRenderer preview, Renderer renderer)
     {
+        private readonly TaskCompletionSource<Image> _completion = new();
+
+        public Task<Image> Task => _completion.Task;
+
         // A frame's draws are prepared while the next one is built, so its shader compiles show two frames later
         private const int MinFrames = 3;
 
@@ -306,7 +320,8 @@ public static class ThumbnailGenerator
             {
                 if (_result is { } result)
                 {
-                    Complete(result.Failed ? null : result.Data);
+                    if (result.Failed) Fail(new InvalidOperationException("Reading the rendered thumbnail back from the GPU failed."));
+                    else Complete(result.Data);
                     return;
                 }
                 if (_requested) return;
@@ -319,7 +334,7 @@ public static class ThumbnailGenerator
 
                 if (preview.Result.IsNotValid() || preview.Result!.MainTexture.GpuTexture is not { } texture)
                 {
-                    Complete(null);
+                    Fail(new InvalidOperationException("The preview produced no texture to read back."));
                     return;
                 }
                 renderer.Readback(texture, r => _result = r);
@@ -327,28 +342,46 @@ public static class ThumbnailGenerator
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"Thumbnail render failed: {ex.Message}");
-                Complete(null);
+                Fail(ex);
             }
         }
 
-        public void Abandon() => preview.Dispose();
+        /// <summary>Drops the capture without finishing it, cancelling its task.</summary>
+        public void Abandon()
+        {
+            preview.Dispose();
+            _completion.TrySetCanceled();
+        }
 
-        private void Complete(byte[]? pixels)
+        /// <summary>Turns the read-back pixels into the thumbnail image and completes the task.</summary>
+        private void Complete(byte[] pixels)
         {
             int w = preview.Width, h = preview.Height;
-            _capture = null;
-            preview.Dispose();
+            End();
 
-            if (pixels == null || pixels.Length != w * h * 4)
+            if (pixels.Length != w * h * 4)
             {
-                done(null);
+                _completion.TrySetException(new InvalidOperationException(
+                    $"The read-back thumbnail has {pixels.Length} bytes; expected {w * h * 4}."));
                 return;
             }
 
             // Render targets hold their bottom row first, thumbnails top first
             FlipVertical(pixels, w, h);
-            done(pixels);
+            _completion.TrySetResult(Image.FromPixels(pixels, w, h, PixelFormat.Rgba8));
+        }
+
+        /// <summary>Ends the capture and faults its task with the given exception.</summary>
+        private void Fail(Exception ex)
+        {
+            End();
+            _completion.TrySetException(ex);
+        }
+
+        private void End()
+        {
+            if (_capture == this) _capture = null;
+            preview.Dispose();
         }
     }
 
@@ -357,49 +390,55 @@ public static class ThumbnailGenerator
     /// pixels directly (sub-assets have no source file), crops the sprite rect, flips to top-down, and
     /// letterboxes it into the square with transparent padding.
     /// </summary>
-    internal static byte[]? GenerateForSprite(Sprite sprite)
+    internal static Image GenerateForSprite(Sprite sprite)
     {
-        try
+        Texture2D? tex = sprite.Texture;
+        if (tex.IsNotValid()) throw new InvalidOperationException("The sprite has no texture.");
+        return GenerateForTextureRect(tex, sprite.Rect.X, sprite.Rect.Y, sprite.Rect.Width, sprite.Rect.Height);
+    }
+
+    /// <summary>Makes a thumbnail from a texture's loaded pixels, for a texture with no source file of its own (an embedded one, for example).</summary>
+    internal static Image GenerateForTexture(Texture2D texture)
+        => GenerateForTextureRect(texture, 0, 0, (int)texture.Width, (int)texture.Height);
+
+    /// <summary>Crops a rect (bottom-left origin) of a texture's pixels, flips it top-down, and letterboxes it into a transparent thumbnail square.</summary>
+    private static Image GenerateForTextureRect(Texture2D tex, int rectX, int rectY, int rectWidth, int rectHeight)
+    {
+        int tw = (int)tex.Width, th = (int)tex.Height;
+        if (tw <= 0 || th <= 0) throw new InvalidOperationException("The texture is empty.");
+
+        byte[] src = ReadTextureRgba(tex, tw, th) // bottom-left origin
+            ?? throw new NotSupportedException($"Thumbnails of {tex.Format} textures are not supported.");
+
+        int rx = Math.Clamp(rectX, 0, tw - 1), ry = Math.Clamp(rectY, 0, th - 1);
+        int rw = Math.Clamp(rectWidth, 1, tw - rx), rh = Math.Clamp(rectHeight, 1, th - ry);
+
+        int size = ThumbnailSize;
+        byte[] dst = new byte[size * size * 4]; // transparent by default
+
+        // Letterbox the rect's aspect into the square.
+        float aspect = rw / (float)rh;
+        int dw = size, dh = size;
+        if (aspect >= 1f) dh = Math.Max(1, (int)MathF.Round(size / aspect));
+        else dw = Math.Max(1, (int)MathF.Round(size * aspect));
+        int ox = (size - dw) / 2, oy = (size - dh) / 2;
+
+        for (int y = 0; y < dh; y++)
         {
-            Texture2D? tex = sprite.Texture;
-            if (tex.IsNotValid()) return null;
-            int tw = (int)tex.Width, th = (int)tex.Height;
-            if (tw <= 0 || th <= 0) return null;
-
-            byte[]? src = ReadTextureRgba(tex, tw, th); // bottom-left origin
-            if (src == null) return null;
-
-            int rx = Math.Clamp(sprite.Rect.X, 0, tw - 1), ry = Math.Clamp(sprite.Rect.Y, 0, th - 1);
-            int rw = Math.Clamp(sprite.Rect.Width, 1, tw - rx), rh = Math.Clamp(sprite.Rect.Height, 1, th - ry);
-
-            int size = ThumbnailSize;
-            byte[] dst = new byte[size * size * 4]; // transparent by default
-
-            // Letterbox the rect's aspect into the square.
-            float aspect = rw / (float)rh;
-            int dw = size, dh = size;
-            if (aspect >= 1f) dh = Math.Max(1, (int)MathF.Round(size / aspect));
-            else dw = Math.Max(1, (int)MathF.Round(size * aspect));
-            int ox = (size - dw) / 2, oy = (size - dh) / 2;
-
-            for (int y = 0; y < dh; y++)
+            int spriteRowFromTop = Math.Min(rh - 1, (int)((y + 0.5f) / dh * rh));
+            int srcY = ry + (rh - 1 - spriteRowFromTop); // texture is bottom-up
+            for (int x = 0; x < dw; x++)
             {
-                int spriteRowFromTop = Math.Min(rh - 1, (int)((y + 0.5f) / dh * rh));
-                int srcY = ry + (rh - 1 - spriteRowFromTop); // texture is bottom-up
-                for (int x = 0; x < dw; x++)
-                {
-                    int srcX = rx + Math.Min(rw - 1, (int)((x + 0.5f) / dw * rw));
-                    int si = (srcY * tw + srcX) * 4;
-                    int di = ((oy + y) * size + (ox + x)) * 4;
-                    dst[di + 0] = src[si + 0];
-                    dst[di + 1] = src[si + 1];
-                    dst[di + 2] = src[si + 2];
-                    dst[di + 3] = src[si + 3];
-                }
+                int srcX = rx + Math.Min(rw - 1, (int)((x + 0.5f) / dw * rw));
+                int si = (srcY * tw + srcX) * 4;
+                int di = ((oy + y) * size + (ox + x)) * 4;
+                dst[di + 0] = src[si + 0];
+                dst[di + 1] = src[si + 1];
+                dst[di + 2] = src[si + 2];
+                dst[di + 3] = src[si + 3];
             }
-            return dst;
         }
-        catch { return null; }
+        return Image.FromPixels(dst, size, size, PixelFormat.Rgba8, usePooledMemory: false);
     }
 
     private static byte[]? ReadTextureRgba(Texture2D tex, int tw, int th)
@@ -413,7 +452,7 @@ public static class ThumbnailGenerator
         else if (tex.Format == Runtime.TextureFormat.RGBA16)
         {
             ushort[] s = new ushort[count * 4];
-            tex.GetData<ushort>(s.AsMemory());
+            tex.GetData(s.AsMemory());
             for (int i = 0; i < count * 4; i++) outp[i] = (byte)(s[i] >> 8);
         }
         else
