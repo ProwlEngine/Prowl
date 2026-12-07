@@ -23,13 +23,18 @@ namespace Prowl.Editor.GUI.Panels;
 internal static class PackageIcons
 {
     private const int MaxBytes = 2 * 1024 * 1024;
+    private const long MaxPixels = 1024 * 1024;
+    private const int MaxEntries = 256;
 
     private sealed class Entry
     {
         public Task<byte[]?>? Pending;
         public Texture2D? Texture;
         public bool Failed;
+        public long LastUsed;
     }
+
+    private static long s_uses;
 
     private static readonly Dictionary<string, Entry> s_entries = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (string? Path, DateTime At)> s_folders = new(StringComparer.OrdinalIgnoreCase);
@@ -43,7 +48,7 @@ internal static class PackageIcons
 
         string? found = null;
         try { found = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, ".icon.*", SearchOption.TopDirectoryOnly).FirstOrDefault() : null; }
-        catch (IOException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         s_folders[folder] = (found, DateTime.UtcNow);
         return found;
     }
@@ -57,9 +62,12 @@ internal static class PackageIcons
         string cacheKey = isUrl ? key : key + "|" + SafeStamp(key);
         if (!s_entries.TryGetValue(cacheKey, out Entry? entry))
         {
+            if (!isUrl) Drop(k => k.StartsWith(key + "|", StringComparison.Ordinal));
+            if (s_entries.Count >= MaxEntries) DropLeastUsed();
             entry = new Entry { Pending = isUrl ? Download(key) : Task.FromResult(ReadFile(key)) };
             s_entries[cacheKey] = entry;
         }
+        entry.LastUsed = ++s_uses;
         if (entry.Texture.IsValid()) return entry.Texture;
         if (entry.Failed || entry.Pending is not { IsCompleted: true } pending) return null;
 
@@ -71,16 +79,32 @@ internal static class PackageIcons
         return entry.Texture;
     }
 
+    private static void Drop(Func<string, bool> which)
+    {
+        foreach (string key in s_entries.Keys.Where(which).ToList())
+        {
+            if (s_entries[key].Texture is { } texture && texture.IsValid()) texture.Dispose();
+            s_entries.Remove(key);
+        }
+    }
+
+    // A quarter of the entries go at once, so a long scroll through results does not evict on every new icon.
+    private static void DropLeastUsed()
+    {
+        var oldest = s_entries.OrderBy(e => e.Value.LastUsed).Take(MaxEntries / 4).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        Drop(oldest.Contains);
+    }
+
     private static long SafeStamp(string path)
     {
         try { return File.GetLastWriteTimeUtc(path).Ticks; }
-        catch (IOException) { return 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
     private static byte[]? ReadFile(string path)
     {
         try { return new FileInfo(path).Length <= MaxBytes ? File.ReadAllBytes(path) : null; }
-        catch (IOException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static Task<byte[]?> Download(string url) => Task.Run(async () =>
@@ -105,12 +129,12 @@ internal static class PackageIcons
     {
         try
         {
-            using Aperture.Image image = Aperture.Image.Load(bytes, new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+            using Aperture.Image image = Aperture.Image.Load(bytes, new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8, MaxPixels = MaxPixels });
             var texture = new Texture2D((uint)image.Width, (uint)image.Height);
             texture.SetData<byte>(image.RootFrame.Pixels.ToArray());
             return texture;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception)
         {
             return null;
         }
