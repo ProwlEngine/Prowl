@@ -12,7 +12,7 @@ namespace Prowl.Quill;
 
 internal class ColorParser
 {
-    private static readonly Dictionary<string, Color> NamedColorsMap = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, Color> s_namedColorsMap = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase)
     {
         { "black", Color32.FromArgb(255, 0, 0, 0) }, // Added Alpha for consistency
         { "white", Color32.FromArgb(255, 255, 255, 255) },
@@ -101,7 +101,7 @@ internal class ColorParser
                     color = Color.Transparent;
                 }
             }
-            else if (NamedColorsMap.TryGetValue(trimmedAttribute, out Color namedColor))
+            else if (s_namedColorsMap.TryGetValue(trimmedAttribute, out Color namedColor))
             {
                 color = namedColor;
             }

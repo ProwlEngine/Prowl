@@ -165,12 +165,12 @@ namespace LibTessDotNet
 
         public static bool EdgeGoesLeft(MeshUtils.Edge e)
         {
-            return VertLeq(e._Dst, e._Org);
+            return VertLeq(e._Dst, e._org);
         }
 
         public static bool EdgeGoesRight(MeshUtils.Edge e)
         {
-            return VertLeq(e._Org, e._Dst);
+            return VertLeq(e._org, e._Dst);
         }
 
         public static Real VertL1dist(MeshUtils.Vertex u, MeshUtils.Vertex v)
@@ -181,7 +181,7 @@ namespace LibTessDotNet
         public static void AddWinding(MeshUtils.Edge eDst, MeshUtils.Edge eSrc)
         {
             eDst._winding += eSrc._winding;
-            eDst._Sym._winding += eSrc._Sym._winding;
+            eDst._sym._winding += eSrc._sym._winding;
         }
 
         public static Real Interpolate(Real a, Real x, Real b, Real y)

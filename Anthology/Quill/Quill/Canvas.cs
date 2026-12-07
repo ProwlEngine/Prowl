@@ -72,17 +72,17 @@ public struct DrawCall
     /// </summary>
     public Brush Brush;
 
-    internal Transform2D scissor;
-    internal Float2 scissorExtent;
-    internal int stateHash;
-    internal object? fontAtlas;
-    internal TextEffect textEffect;
+    internal Transform2D _scissor;
+    internal Float2 _scissorExtent;
+    internal int _stateHash;
+    internal object? _fontAtlas;
+    internal TextEffect _textEffect;
 
     // Inverses are what the shader actually wants, and they only change when the draw call is
     // built, so they are computed once here rather than on every property read by the backend.
-    internal Transform2D scissorInverse;
-    internal Transform2D brushInverse;
-    internal Transform2D textureInverse;
+    internal Transform2D _scissorInverse;
+    internal Transform2D _brushInverse;
+    internal Transform2D _textureInverse;
 
     /// <summary>
     /// Gets the texture from the brush. Returns null if no texture is set.
@@ -94,21 +94,21 @@ public struct DrawCall
     /// Backends bind this to a dedicated sampler unit; the default shader samples it for text
     /// fragments (UV >= 2) while shapes sample <see cref="Texture"/>.
     /// </summary>
-    public object? FontAtlas => fontAtlas;
+    public object? FontAtlas => _fontAtlas;
 
     /// <summary>
     /// Outline and shadow for text in this draw call, in framebuffer pixels. Text fragments come in
     /// layers flagged by their UV: 2 up the glyph fill, 6 up the outline, 10 up the shadow, so a
     /// shader draws each layer from the one distance field.
     /// </summary>
-    public TextEffect TextEffect => textEffect;
+    public TextEffect TextEffect => _textEffect;
 
     /// <summary>The text effect packed for a shader: premultiplied colours, then (outline width, shadow blur, shadow offset x, shadow offset y) in framebuffer pixels.</summary>
     public void GetTextEffect(out Float4 outlineColor, out Float4 shadowColor, out Float4 parameters)
     {
-        outlineColor = Premultiplied(textEffect.OutlineColor);
-        shadowColor = Premultiplied(textEffect.ShadowColor);
-        parameters = new Float4(textEffect.OutlineWidth, textEffect.ShadowBlur, textEffect.ShadowOffset.X, textEffect.ShadowOffset.Y);
+        outlineColor = Premultiplied(_textEffect.OutlineColor);
+        shadowColor = Premultiplied(_textEffect.ShadowColor);
+        parameters = new Float4(_textEffect.OutlineWidth, _textEffect.ShadowBlur, _textEffect.ShadowOffset.X, _textEffect.ShadowOffset.Y);
     }
 
     private static Float4 Premultiplied(Color32 c)
@@ -133,12 +133,12 @@ public struct DrawCall
     /// </summary>
     internal bool MatchesState(in ProwlCanvasState state, object? currentFontAtlas, in TextEffect currentTextEffect)
     {
-        return ReferenceEquals(fontAtlas, currentFontAtlas)
-            && textEffect.Equals(currentTextEffect)
-            && scissorExtent.X == state.scissorExtent.X
-            && scissorExtent.Y == state.scissorExtent.Y
-            && Brush.Matches(in state.brush)
-            && SameTransform(in scissor, in state.scissor);
+        return ReferenceEquals(_fontAtlas, currentFontAtlas)
+            && _textEffect.Equals(currentTextEffect)
+            && _scissorExtent.X == state._scissorExtent.X
+            && _scissorExtent.Y == state._scissorExtent.Y
+            && Brush.Matches(in state._brush)
+            && SameTransform(in _scissor, in state._scissor);
     }
 
     internal static bool SameTransform(in Transform2D a, in Transform2D b)
@@ -154,7 +154,7 @@ public struct DrawCall
     /// </remarks>
     public void GetScissor(float framebufferScale, out Float4 transform, out Float2 translation, out Float2 extent)
     {
-        if (scissorExtent.X < -0.5f || scissorExtent.Y < -0.5f)
+        if (_scissorExtent.X < -0.5f || _scissorExtent.Y < -0.5f)
         {
             transform = default;
             translation = default;
@@ -162,18 +162,18 @@ public struct DrawCall
             return;
         }
 
-        ToAffine(in scissorInverse, framebufferScale, out transform, out translation);
+        ToAffine(in _scissorInverse, framebufferScale, out transform, out translation);
         float inv = 1f / framebufferScale;
-        extent = new Float2((scissorExtent.X + 0.5f) * inv, (scissorExtent.Y + 0.5f) * inv);
+        extent = new Float2((_scissorExtent.X + 0.5f) * inv, (_scissorExtent.Y + 0.5f) * inv);
     }
 
     /// <summary>The brush gradient transform as a 2D affine with the framebuffer scale folded in.</summary>
     public void GetBrushTransform(float framebufferScale, out Float4 transform, out Float2 translation)
-        => ToAffine(in brushInverse, framebufferScale, out transform, out translation);
+        => ToAffine(in _brushInverse, framebufferScale, out transform, out translation);
 
     /// <summary>The texture transform as a 2D affine with the framebuffer scale folded in.</summary>
     public void GetTextureTransform(float framebufferScale, out Float4 transform, out Float2 translation)
-        => ToAffine(in textureInverse, framebufferScale, out transform, out translation);
+        => ToAffine(in _textureInverse, framebufferScale, out transform, out translation);
 
     /// <summary>
     /// Packs a Transform2D as (A, C, B, D) plus (E, F), so the shader evaluates it as two dot
@@ -475,54 +475,54 @@ public struct Brush
 
 internal struct ProwlCanvasState
 {
-    internal Transform2D transform;
+    internal Transform2D _transform;
 
     // Cached alongside transform so TransformPoint can take the cheap translate-only path with a
     // single flag read instead of recomputing IsIdentityOrTranslation per point. Kept in sync by
     // SetTransform, which is the only route that writes transform.
-    internal bool transformIsTranslationOnly;
+    internal bool _transformIsTranslationOnly;
 
     internal void SetTransform(Transform2D t)
     {
-        transform = t;
-        transformIsTranslationOnly = t.IsIdentityOrTranslation;
+        _transform = t;
+        _transformIsTranslationOnly = t.IsIdentityOrTranslation;
     }
 
-    internal Color32 strokeColor;
-    internal JointStyle strokeJoint;
-    internal EndCapStyle strokeStartCap;
-    internal EndCapStyle strokeEndCap;
-    internal float strokeWidth;
-    internal float strokeScale;
-    internal float miterLimit;
-    internal float tess_tol;
-    internal float roundingMinDistance;
+    internal Color32 _strokeColor;
+    internal JointStyle _strokeJoint;
+    internal EndCapStyle _strokeStartCap;
+    internal EndCapStyle _strokeEndCap;
+    internal float _strokeWidth;
+    internal float _strokeScale;
+    internal float _miterLimit;
+    internal float _tess_tol;
+    internal float _roundingMinDistance;
 
-    internal Transform2D scissor;
-    internal Float2 scissorExtent;
-    internal Brush brush;
+    internal Transform2D _scissor;
+    internal Float2 _scissorExtent;
+    internal Brush _brush;
 
 
-    internal Color32 fillColor;
-    internal WindingMode fillMode;
-    internal TextEffect textEffect;
+    internal Color32 _fillColor;
+    internal WindingMode _fillMode;
+    internal TextEffect _textEffect;
 
     internal void Reset()
     {
         SetTransform(Transform2D.Identity);
-        strokeColor = Color32.FromArgb(255, 0, 0, 0); // Default stroke color (black)
-        strokeJoint = JointStyle.Bevel; // Default joint style
-        strokeStartCap = EndCapStyle.Butt; // Default start cap style
-        strokeEndCap = EndCapStyle.Butt; // Default end cap style
-        strokeWidth = 1f; // Default stroke width
-        strokeScale = 1f; // Default stroke scale
-        miterLimit = 4; // Default miter limit
-        tess_tol = 0.5f; // Default tessellation tolerance
-        roundingMinDistance = 3; //Default _state.roundingMinDistance
-        scissor = Transform2D.Identity;
-        scissorExtent.X = -1.0f;
-        scissorExtent.Y = -1.0f;
-        brush = new Brush
+        _strokeColor = Color32.FromArgb(255, 0, 0, 0); // Default stroke color (black)
+        _strokeJoint = JointStyle.Bevel; // Default joint style
+        _strokeStartCap = EndCapStyle.Butt; // Default start cap style
+        _strokeEndCap = EndCapStyle.Butt; // Default end cap style
+        _strokeWidth = 1f; // Default stroke width
+        _strokeScale = 1f; // Default stroke scale
+        _miterLimit = 4; // Default miter limit
+        _tess_tol = 0.5f; // Default tessellation tolerance
+        _roundingMinDistance = 3; //Default _state.roundingMinDistance
+        _scissor = Transform2D.Identity;
+        _scissorExtent.X = -1.0f;
+        _scissorExtent.Y = -1.0f;
+        _brush = new Brush
         {
             Transform = Transform2D.Identity,
             TextureTransform = Transform2D.Identity,
@@ -530,9 +530,9 @@ internal struct ProwlCanvasState
             Shader = null,
             Uniforms = null
         };
-        fillColor = Color32.FromArgb(255, 0, 0, 0); // Default fill color (black)
-        fillMode = WindingMode.OddEven; // Default winding mode
-        textEffect = default;
+        _fillColor = Color32.FromArgb(255, 0, 0, 0); // Default fill color (black)
+        _fillMode = WindingMode.OddEven; // Default winding mode
+        _textEffect = default;
     }
 }
 
@@ -572,19 +572,19 @@ public partial class Canvas
     /// and the array is replaced when the canvas grows. Backends upload straight from this rather
     /// than copying the geometry out every frame.
     /// </summary>
-    public Vertex[] VertexBuffer => _vertices.Array;
+    public Vertex[] VertexBuffer => _vertices._array;
 
     /// <summary>The number of valid entries in <see cref="VertexBuffer"/>.</summary>
-    public int VertexCount => _vertices.Count;
+    public int VertexCount => _vertices._count;
 
     /// <summary>
     /// The live index backing store. Only the first <see cref="IndexCount"/> entries are valid,
     /// and the array is replaced when the canvas grows.
     /// </summary>
-    public uint[] IndexBuffer => _indices.Array;
+    public uint[] IndexBuffer => _indices._array;
 
     /// <summary>The number of valid entries in <see cref="IndexBuffer"/>.</summary>
-    public int IndexCount => _indices.Count;
+    public int IndexCount => _indices._count;
 
     /// <summary>
     /// Gets the current point of the active path, or Zero if no path is active.
@@ -771,7 +771,7 @@ public partial class Canvas
         if (!_antiAlias)
             return 0f;
 
-        Transform2D t = _state.transform;
+        Transform2D t = _state._transform;
         double det = t.A * t.D - t.B * t.C;
         double scale = Math.Sqrt(Math.Abs(det));
         return scale > 1e-6 ? _pixelHalf / (float)scale : _pixelHalf;
@@ -813,7 +813,7 @@ public partial class Canvas
         if (!_drawStateDirty)
             return _currentDrawStateHash;
 
-        _currentDrawStateHash = ComputeStateHash(in _state.scissorExtent, in _state.scissor, in _state.brush, _currentFontAtlas, in _currentTextEffect);
+        _currentDrawStateHash = ComputeStateHash(in _state._scissorExtent, in _state._scissor, in _state._brush, _currentFontAtlas, in _currentTextEffect);
         _drawStateDirty = false;
         return _currentDrawStateHash;
     }
@@ -865,13 +865,13 @@ public partial class Canvas
     /// Sets the color used for stroking paths.
     /// </summary>
     /// <param name="color">The stroke color.</param>
-    public void SetStrokeColor(Color32 color) => _state.strokeColor = color;
+    public void SetStrokeColor(Color32 color) => _state._strokeColor = color;
 
     /// <summary>
     /// Sets the joint style used when stroking paths at corners.
     /// </summary>
     /// <param name="joint">The joint style (Bevel, Miter, or Round).</param>
-    public void SetStrokeJoint(JointStyle joint) => _state.strokeJoint = joint;
+    public void SetStrokeJoint(JointStyle joint) => _state._strokeJoint = joint;
 
     /// <summary>
     /// Sets the cap style for both start and end of open paths.
@@ -879,61 +879,61 @@ public partial class Canvas
     /// <param name="cap">The cap style (Butt, Square, Round, or Bevel).</param>
     public void SetStrokeCap(EndCapStyle cap)
     {
-        _state.strokeStartCap = cap;
-        _state.strokeEndCap = cap;
+        _state._strokeStartCap = cap;
+        _state._strokeEndCap = cap;
     }
 
     /// <summary>
     /// Sets the cap style for the start of open paths.
     /// </summary>
     /// <param name="cap">The cap style (Butt, Square, Round, or Bevel).</param>
-    public void SetStrokeStartCap(EndCapStyle cap) => _state.strokeStartCap = cap;
+    public void SetStrokeStartCap(EndCapStyle cap) => _state._strokeStartCap = cap;
 
     /// <summary>
     /// Sets the cap style for the end of open paths.
     /// </summary>
     /// <param name="cap">The cap style (Butt, Square, Round, or Bevel).</param>
-    public void SetStrokeEndCap(EndCapStyle cap) => _state.strokeEndCap = cap;
+    public void SetStrokeEndCap(EndCapStyle cap) => _state._strokeEndCap = cap;
 
     /// <summary>
     /// Sets the width of stroked paths in logical units.
     /// </summary>
     /// <param name="width">The stroke width. Default is 2.</param>
-    public void SetStrokeWidth(float width = 2f) => _state.strokeWidth = width;
+    public void SetStrokeWidth(float width = 2f) => _state._strokeWidth = width;
 
     /// <summary>
     /// Sets a scale factor applied to stroke width.
     /// </summary>
     /// <param name="scale">The scale factor.</param>
-    public void SetStrokeScale(float scale) => _state.strokeScale = scale;
+    public void SetStrokeScale(float scale) => _state._strokeScale = scale;
 
 
     /// <summary>
     /// Sets the miter limit for mitered joints. When the miter length would exceed this ratio of stroke width, the joint falls back to bevel.
     /// </summary>
     /// <param name="limit">The miter limit ratio. Default is 4.</param>
-    public void SetMiterLimit(float limit = 4) => _state.miterLimit = limit;
+    public void SetMiterLimit(float limit = 4) => _state._miterLimit = limit;
 
     /// <summary>
     /// Sets the tessellation tolerance for curve approximation. Lower values produce smoother curves with more triangles.
     /// </summary>
     /// <param name="tolerance">The tessellation tolerance. Default is 0.5.</param>
-    public void SetTessellationTolerance(float tolerance = 0.5f) => _state.tess_tol = tolerance;
+    public void SetTessellationTolerance(float tolerance = 0.5f) => _state._tess_tol = tolerance;
 
     /// <summary>
     /// Sets the minimum distance between points when approximating curves and arcs.
     /// </summary>
     /// <param name="distance">The minimum distance in logical units. Default is 3.</param>
-    public void SetRoundingMinDistance(float distance = 3) => _state.roundingMinDistance = distance;
+    public void SetRoundingMinDistance(float distance = 3) => _state._roundingMinDistance = distance;
 
     /// <summary>Spacing between generated curve points in local units. The rounding distance is meant on screen, so it shrinks as the current transform scales up.</summary>
     private float CurveSpacing
     {
         get
         {
-            ref readonly Transform2D t = ref _state.transform;
+            ref readonly Transform2D t = ref _state._transform;
             float scale = MathF.Sqrt(MathF.Max(t.A * t.A + t.B * t.B, t.C * t.C + t.D * t.D));
-            return _state.roundingMinDistance / (Maths.Clamp(scale, 0.25f, 64f) * _curveDetail);
+            return _state._roundingMinDistance / (Maths.Clamp(scale, 0.25f, 64f) * _curveDetail);
         }
     }
 
@@ -947,13 +947,13 @@ public partial class Canvas
     /// <param name="texture">The texture to apply, or null to clear the brush texture.</param>
     public void SetBrushTexture(object? texture)
     {
-        _state.brush.Type = BrushType.None;
-        _state.brush.Texture = texture;
+        _state._brush.Type = BrushType.None;
+        _state._brush.Texture = texture;
         // Default texture transform: 1 pixel = 1 texel, starting at origin
-        if (texture != null && _state.brush.TextureTransform == Transform2D.Identity)
+        if (texture != null && _state._brush.TextureTransform == Transform2D.Identity)
         {
             Int2 size = _renderer.GetTextureSize(texture);
-            _state.brush.TextureTransform = Transform2D.CreateScale(1.0f / size.X, 1.0f / size.Y);
+            _state._brush.TextureTransform = Transform2D.CreateScale(1.0f / size.X, 1.0f / size.Y);
             _anchorVersion++;
         }
         InvalidateDrawState();
@@ -966,7 +966,7 @@ public partial class Canvas
     /// <param name="transform">The transformation to apply. Use scale to control texture size, rotation to rotate texture, translation to offset it.</param>
     public void SetBrushTextureTransform(Transform2D transform)
     {
-        _state.brush.TextureTransform = _state.transform * transform;
+        _state._brush.TextureTransform = _state._transform * transform;
         InvalidateDrawState();
     }
 
@@ -975,9 +975,9 @@ public partial class Canvas
     /// </summary>
     public void ClearBrushTexture()
     {
-        _state.brush.Type = BrushType.None;
-        _state.brush.Texture = null;
-        _state.brush.TextureTransform = Transform2D.Identity;
+        _state._brush.Type = BrushType.None;
+        _state._brush.Texture = null;
+        _state._brush.TextureTransform = Transform2D.Identity;
         InvalidateDrawState();
     }
 
@@ -992,13 +992,13 @@ public partial class Canvas
     /// Sets an outline and shadow for text drawn after this, in logical units. It is part of the
     /// saved state, so RestoreState puts back the effect that was there before.
     /// </summary>
-    public void SetTextEffect(in TextEffect effect) => _state.textEffect = effect;
+    public void SetTextEffect(in TextEffect effect) => _state._textEffect = effect;
 
     /// <summary>Stops drawing text outlines and shadows.</summary>
-    public void ClearTextEffect() => _state.textEffect = default;
+    public void ClearTextEffect() => _state._textEffect = default;
 
     /// <summary>The outline and shadow text is drawn with, in logical units.</summary>
-    public TextEffect TextEffect => _state.textEffect;
+    public TextEffect TextEffect => _state._textEffect;
 
     /// <summary>How far, in atlas texels, a text outline and shadow can reach past the glyph before neighbours in the atlas would show through. Shaders clamp the effect to it.</summary>
     public float TextEffectReach => Math.Max(0, _scribeRenderer.FontEngine.Padding - 1);
@@ -1027,7 +1027,7 @@ public partial class Canvas
     /// <param name="shader">The backend-specific shader object, or null to use the default shader.</param>
     public void SetCustomShader(object? shader)
     {
-        _state.brush.Shader = shader;
+        _state._brush.Shader = shader;
         InvalidateDrawState();
     }
 
@@ -1039,8 +1039,8 @@ public partial class Canvas
     /// <param name="value">The uniform value.</param>
     public void SetShaderUniform(string name, object value)
     {
-        _state.brush.Uniforms ??= new ShaderUniforms();
-        _state.brush.Uniforms.Set(name, value);
+        _state._brush.Uniforms ??= new ShaderUniforms();
+        _state._brush.Uniforms.Set(name, value);
         InvalidateDrawState();
     }
 
@@ -1050,9 +1050,9 @@ public partial class Canvas
     /// <param name="uniforms">Dictionary of uniform names to values.</param>
     public void SetShaderUniforms(Dictionary<string, object> uniforms)
     {
-        _state.brush.Uniforms ??= new ShaderUniforms();
+        _state._brush.Uniforms ??= new ShaderUniforms();
         foreach (KeyValuePair<string, object> kvp in uniforms)
-            _state.brush.Uniforms.Set(kvp.Key, kvp.Value);
+            _state._brush.Uniforms.Set(kvp.Key, kvp.Value);
         InvalidateDrawState();
     }
 
@@ -1061,8 +1061,8 @@ public partial class Canvas
     /// </summary>
     public void ClearCustomShader()
     {
-        _state.brush.Shader = null;
-        _state.brush.Uniforms = null;
+        _state._brush.Shader = null;
+        _state._brush.Uniforms = null;
         InvalidateDrawState();
     }
 
@@ -1080,13 +1080,13 @@ public partial class Canvas
         color1 = PremultiplyColor(color1);
         color2 = PremultiplyColor(color2);
 
-        _state.brush.Type = BrushType.Linear;
-        _state.brush.Color1 = color1;
-        _state.brush.Color2 = color2;
-        _state.brush.Point1 = new Float2(x1, y1);
-        _state.brush.Point2 = new Float2(x2, y2);
+        _state._brush.Type = BrushType.Linear;
+        _state._brush.Color1 = color1;
+        _state._brush.Color2 = color2;
+        _state._brush.Point1 = new Float2(x1, y1);
+        _state._brush.Point2 = new Float2(x2, y2);
 
-        _state.brush.Transform = _state.transform;
+        _state._brush.Transform = _state._transform;
         InvalidateDrawState();
     }
 
@@ -1104,13 +1104,13 @@ public partial class Canvas
         innerColor = PremultiplyColor(innerColor);
         outerColor = PremultiplyColor(outerColor);
 
-        _state.brush.Type = BrushType.Radial;
-        _state.brush.Color1 = innerColor;
-        _state.brush.Color2 = outerColor;
-        _state.brush.Point1 = new Float2(centerX, centerY);
-        _state.brush.Point2 = new Float2(innerRadius, outerRadius); // Store radius
+        _state._brush.Type = BrushType.Radial;
+        _state._brush.Color1 = innerColor;
+        _state._brush.Color2 = outerColor;
+        _state._brush.Point1 = new Float2(centerX, centerY);
+        _state._brush.Point2 = new Float2(innerRadius, outerRadius); // Store radius
 
-        _state.brush.Transform = _state.transform;
+        _state._brush.Transform = _state._transform;
         InvalidateDrawState();
     }
 
@@ -1130,15 +1130,15 @@ public partial class Canvas
         innerColor = PremultiplyColor(innerColor);
         outerColor = PremultiplyColor(outerColor);
 
-        _state.brush.Type = BrushType.Box;
-        _state.brush.Color1 = innerColor;
-        _state.brush.Color2 = outerColor;
-        _state.brush.Point1 = new Float2(centerX, centerY);
-        _state.brush.Point2 = new Float2(width / 2, height / 2); // Store half-size
-        _state.brush.CornerRadii = radi;
-        _state.brush.Feather = feather;
+        _state._brush.Type = BrushType.Box;
+        _state._brush.Color1 = innerColor;
+        _state._brush.Color2 = outerColor;
+        _state._brush.Point1 = new Float2(centerX, centerY);
+        _state._brush.Point2 = new Float2(width / 2, height / 2); // Store half-size
+        _state._brush.CornerRadii = radi;
+        _state._brush.Feather = feather;
 
-        _state.brush.Transform = _state.transform;
+        _state._brush.Transform = _state._transform;
         InvalidateDrawState();
     }
 
@@ -1147,7 +1147,7 @@ public partial class Canvas
     /// </summary>
     public void ClearBrush()
     {
-        _state.brush.Type = BrushType.None;
+        _state._brush.Type = BrushType.None;
         InvalidateDrawState();
     }
 
@@ -1162,7 +1162,7 @@ public partial class Canvas
     /// <param name="radius">The blur radius in pixels. Zero disables backdrop blur.</param>
     public void SetBackdropBlur(float radius)
     {
-        _state.brush.BackdropBlur = radius;
+        _state._brush.BackdropBlur = radius;
         InvalidateDrawState();
     }
 
@@ -1171,7 +1171,7 @@ public partial class Canvas
     /// </summary>
     public void ClearBackdropBlur()
     {
-        _state.brush.BackdropBlur = 0f;
+        _state._brush.BackdropBlur = 0f;
         InvalidateDrawState();
     }
 
@@ -1179,7 +1179,7 @@ public partial class Canvas
     /// Sets the color used for filling shapes.
     /// </summary>
     /// <param name="color">The fill color.</param>
-    public void SetFillColor(Color32 color) => _state.fillColor = color;
+    public void SetFillColor(Color32 color) => _state._fillColor = color;
 
 
     #region Scissor Methods
@@ -1191,9 +1191,9 @@ public partial class Canvas
         w = Maths.Max(0.0f, w);
         h = Maths.Max(0.0f, h);
         // Work in logical space - conversion to pixels happens in TransformPoint
-        _state.scissor = _state.transform * Transform2D.CreateTranslation(x + w * 0.5f, y + h * 0.5f);
-        _state.scissorExtent.X = (w * 0.5f) * _framebufferScale;
-        _state.scissorExtent.Y = (h * 0.5f) * _framebufferScale;
+        _state._scissor = _state._transform * Transform2D.CreateTranslation(x + w * 0.5f, y + h * 0.5f);
+        _state._scissorExtent.X = (w * 0.5f) * _framebufferScale;
+        _state._scissorExtent.Y = (h * 0.5f) * _framebufferScale;
         _anchorVersion++;
         InvalidateDrawState();
     }
@@ -1203,17 +1203,17 @@ public partial class Canvas
     /// </summary>
     public void IntersectScissor(float x, float y, float w, float h)
     {
-        if (_state.scissorExtent.X < 0)
+        if (_state._scissorExtent.X < 0)
         {
             Scissor(x, y, w, h);
             return;
         }
 
-        Transform2D pxform = _state.scissor;
+        Transform2D pxform = _state._scissor;
         // Convert extents from pixel space back to logical space for intersection math
-        float ex = _state.scissorExtent.X / _framebufferScale;
-        float ey = _state.scissorExtent.Y / _framebufferScale;
-        Transform2D invxorm = _state.transform.Inverse();
+        float ex = _state._scissorExtent.X / _framebufferScale;
+        float ey = _state._scissorExtent.Y / _framebufferScale;
+        Transform2D invxorm = _state._transform.Inverse();
         pxform = invxorm * pxform;
 
         float tex = ex * Maths.Abs(pxform.A) + ey * Maths.Abs(pxform.C);
@@ -1248,9 +1248,9 @@ public partial class Canvas
     public bool GetCurrentClipRect(out Rect rect)
     {
         rect = default;
-        Transform2D inv = _state.transform.Inverse();
+        Transform2D inv = _state._transform.Inverse();
 
-        if (_state.scissorExtent.X < 0)
+        if (_state._scissorExtent.X < 0)
         {
             // No scissor: the clip is the whole viewport. Map its screen corners into local space.
             if (_width <= 0 || _height <= 0)
@@ -1261,9 +1261,9 @@ public partial class Canvas
 
         // The scissor is an axis-aligned box in the space it was set in; bring it into the current
         // local space and take its extents (mirrors the IntersectScissor math above).
-        Transform2D pxform = inv * _state.scissor;
-        float ex = _state.scissorExtent.X / _framebufferScale;
-        float ey = _state.scissorExtent.Y / _framebufferScale;
+        Transform2D pxform = inv * _state._scissor;
+        float ex = _state._scissorExtent.X / _framebufferScale;
+        float ey = _state._scissorExtent.Y / _framebufferScale;
         float tex = ex * Maths.Abs(pxform.A) + ey * Maths.Abs(pxform.C);
         float tey = ex * Maths.Abs(pxform.B) + ey * Maths.Abs(pxform.D);
         rect = new Rect(pxform.E - tex, pxform.F - tey, pxform.E + tex, pxform.F + tey);
@@ -1289,9 +1289,9 @@ public partial class Canvas
     /// </summary>
     public void ResetScissor()
     {
-        _state.scissor = Transform2D.Identity;
-        _state.scissorExtent.X = -1.0f;
-        _state.scissorExtent.Y = -1.0f;
+        _state._scissor = Transform2D.Identity;
+        _state._scissorExtent.X = -1.0f;
+        _state._scissorExtent.Y = -1.0f;
         _anchorVersion++;
         InvalidateDrawState();
     }
@@ -1338,7 +1338,7 @@ public partial class Canvas
     /// Multiplies the current transformation matrix by the specified transform.
     /// </summary>
     /// <param name="t">The transformation to apply.</param>
-    public void TransformBy(Transform2D t) => _state.SetTransform(_state.transform * t);
+    public void TransformBy(Transform2D t) => _state.SetTransform(_state._transform * t);
 
     /// <summary>
     /// Resets the current transformation to the identity matrix.
@@ -1361,11 +1361,11 @@ public partial class Canvas
         // Cheap path when there's no rotation/scale/skew (the common UI case): the affine reduces
         // to a translate, so skip the full matrix evaluation. The flag is cached on the state, so
         // this is a single read rather than a per-point IsIdentityOrTranslation check.
-        if (_state.transformIsTranslationOnly)
-            return new Float2((unitPoint.X + _state.transform.E) * _framebufferScale, (unitPoint.Y + _state.transform.F) * _framebufferScale);
+        if (_state._transformIsTranslationOnly)
+            return new Float2((unitPoint.X + _state._transform.E) * _framebufferScale, (unitPoint.Y + _state._transform.F) * _framebufferScale);
 
         // Apply transform in logical space, then convert to pixels
-        Float2 transformedUnitPoint = _state.transform.TransformPoint(unitPoint);
+        Float2 transformedUnitPoint = _state._transform.TransformPoint(unitPoint);
         return transformedUnitPoint * _framebufferScale;
     }
 
@@ -1373,7 +1373,7 @@ public partial class Canvas
     /// Gets the current transformation matrix.
     /// </summary>
     /// <returns>The current transformation matrix.</returns>
-    public Transform2D GetTransform() => _state.transform;
+    public Transform2D GetTransform() => _state._transform;
 
     #endregion
 
@@ -1446,7 +1446,7 @@ public partial class Canvas
     /// <summary>
     /// Adds a triangle using the last three vertices added to the vertex buffer.
     /// </summary>
-    public void AddTriangle() => AddTriangle(_vertices.Count - 3, _vertices.Count - 2, _vertices.Count - 1);
+    public void AddTriangle() => AddTriangle(_vertices._count - 3, _vertices._count - 2, _vertices._count - 1);
 
     /// <summary>
     /// Adds a triangle with the specified vertex indices.
@@ -1510,7 +1510,7 @@ public partial class Canvas
 
         // The hash is the cheap rejection; the field comparison is what makes the merge correct.
         // On a collision the old code would silently fold two different brushes into one batch.
-        bool isDrawStateSame = lastDrawCall.stateHash == currentHash
+        bool isDrawStateSame = lastDrawCall._stateHash == currentHash
                             && lastDrawCall.MatchesState(in _state, _currentFontAtlas, in _currentTextEffect);
 
         if (!isDrawStateSame || _isNewDrawCallRequested)
@@ -1519,20 +1519,20 @@ public partial class Canvas
             if (lastDrawCall.ElementCount != 0)
                 lastDrawCall = ref _drawCalls.Add();
 
-            lastDrawCall.scissor = _state.scissor;
-            lastDrawCall.scissorExtent = _state.scissorExtent;
-            lastDrawCall.Brush = _state.brush;
-            lastDrawCall.fontAtlas = _currentFontAtlas;
-            lastDrawCall.textEffect = _currentTextEffect;
+            lastDrawCall._scissor = _state._scissor;
+            lastDrawCall._scissorExtent = _state._scissorExtent;
+            lastDrawCall.Brush = _state._brush;
+            lastDrawCall._fontAtlas = _currentFontAtlas;
+            lastDrawCall._textEffect = _currentTextEffect;
 
             // Invert once here rather than on every backend property read.
-            lastDrawCall.scissorInverse = _state.scissor.Inverse();
-            lastDrawCall.brushInverse = _state.brush.Transform.Inverse();
-            lastDrawCall.textureInverse = _state.brush.TextureTransform.Inverse();
+            lastDrawCall._scissorInverse = _state._scissor.Inverse();
+            lastDrawCall._brushInverse = _state._brush.Transform.Inverse();
+            lastDrawCall._textureInverse = _state._brush.TextureTransform.Inverse();
             // Clone uniforms to avoid reference sharing between draw calls
             if (lastDrawCall.Brush.Uniforms != null)
                 lastDrawCall.Brush.Uniforms = lastDrawCall.Brush.Uniforms.Clone();
-            lastDrawCall.stateHash = currentHash;
+            lastDrawCall._stateHash = currentHash;
 
             _isNewDrawCallRequested = false;
         }
@@ -1646,7 +1646,7 @@ public partial class Canvas
     /// <summary>
     /// Sets the solidity order for the currently active path.
     /// </summary>
-    public void SetSolidity(WindingMode solidity) => _state.fillMode = solidity;
+    public void SetSolidity(WindingMode solidity) => _state._fillMode = solidity;
 
     /// <summary>
     /// Adds an arc to the current path.
@@ -1946,7 +1946,7 @@ public partial class Canvas
         Float2 p3 = new Float2(cp2x, cp2y);
         Float2 p4 = new Float2(x, y);
 
-        PathBezierToCasteljau(p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y, p4.X, p4.Y, _state.tess_tol / _curveDetail, 0);
+        PathBezierToCasteljau(p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y, p4.X, p4.Y, _state._tess_tol / _curveDetail, 0);
     }
 
     private void PathBezierToCasteljau(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, float tess_tol, int level)
@@ -2039,7 +2039,7 @@ public partial class Canvas
 
         // Stroke with same color as Fill
         SaveState();
-        SetStrokeColor(_state.fillColor);
+        SetStrokeColor(_state._fillColor);
         SetStrokeWidth(1);
         SetStrokeScale(1f);
         SetStrokeJoint(JointStyle.Bevel);
@@ -2073,13 +2073,13 @@ public partial class Canvas
 
             tess.AddContour(points, ContourOrientation.Original);
         }
-        tess.Tessellate(_state.fillMode == WindingMode.OddEven ? WindingRule.EvenOdd : WindingRule.NonZero, ElementType.Polygons, 3);
+        tess.Tessellate(_state._fillMode == WindingMode.OddEven ? WindingRule.EvenOdd : WindingRule.NonZero, ElementType.Polygons, 3);
 
         int[] indices = tess.Elements;
         ContourVertex[] vertices = tess.Vertices;
 
         // Create vertices and triangles
-        uint startVertexIndex = (uint)_vertices.Count;
+        uint startVertexIndex = (uint)_vertices._count;
         _vertices.Reserve(vertices.Length);
         _indices.Reserve(indices.Length);
         for (int i = 0; i < vertices.Length; i++)
@@ -2088,7 +2088,7 @@ public partial class Canvas
             Float2 pos = new Float2(vertex.Position.X, vertex.Position.Y);
             // uv.x = 1 -> full coverage. FillComplex itself has no fringe; FillComplexAA adds a
             // fringed outline via Stroke().
-            AddVertex(new Vertex(pos, new Float2(1f, 1f), _state.fillColor));
+            AddVertex(new Vertex(pos, new Float2(1f, 1f), _state._fillColor));
         }
         // Create triangles
         for (int i = 0; i < indices.Length; i += 3)
@@ -2110,7 +2110,7 @@ public partial class Canvas
         for (int i = 0; i < subPath.Points.Count; i++)
             _fillRing.Add(TransformPoint(subPath.Points[i]));
 
-        EmitConvexFillAA(_fillRing, _state.fillColor);
+        EmitConvexFillAA(_fillRing, _state._fillColor);
     }
 
     // Reusable scratch buffers for the convex fringe-fill helper (avoid per-call allocation).
@@ -2185,7 +2185,7 @@ public partial class Canvas
             for (int i = 0; i < n; i++)
                 miters[i] = -miters[i];
 
-        uint baseIndex = (uint)_vertices.Count;
+        uint baseIndex = (uint)_vertices._count;
         Float2 coreUV = new Float2(1f, 0f);
         Float2 fringeUV = new Float2(0f, 0f);
 
@@ -2255,18 +2255,18 @@ public partial class Canvas
             _strokePoints.Add(TransformPoint(subPath.Points[i]));
 
         // Geometry is in physical pixels, so the fringe is one physical pixel wide.
-        float pixelStrokeWidth = (_state.strokeWidth * _state.strokeScale) * _framebufferScale;
+        float pixelStrokeWidth = (_state._strokeWidth * _state._strokeScale) * _framebufferScale;
         // The whole stroke mesh is one colour, so premultiply it once and append the vertices raw
         // (skips the per-vertex premultiply). Also skips meshing entirely when fully transparent.
-        Color32 pmColor = PremultiplyColor(_state.strokeColor);
+        Color32 pmColor = PremultiplyColor(_state._strokeColor);
         PolylineMesher.Create(_strokePoints, pixelStrokeWidth, _antiAlias ? 1.0f : 0.0f, pmColor,
-            _state.strokeJoint, _state.miterLimit, _state.strokeStartCap, _state.strokeEndCap,
-            _state.roundingMinDistance * _framebufferScale / _curveDetail, out List<Vertex>? verts, out List<uint>? idxs);
+            _state._strokeJoint, _state._miterLimit, _state._strokeStartCap, _state._strokeEndCap,
+            _state._roundingMinDistance * _framebufferScale / _curveDetail, out List<Vertex>? verts, out List<uint>? idxs);
 
         if (idxs.Count == 0)
             return;
 
-        uint startVertexIndex = (uint)_vertices.Count;
+        uint startVertexIndex = (uint)_vertices._count;
         AddVerticesRaw(verts);
         _indices.Reserve(idxs.Count);
         for (int i = 0; i < idxs.Count; i++)
@@ -2514,7 +2514,7 @@ public partial class Canvas
         Float2 o2 = TransformPoint(new Float2(x + width + hp, y + height + hp));
         Float2 o3 = TransformPoint(new Float2(x - hp, y + height + hp));
 
-        uint b = (uint)_vertices.Count;
+        uint b = (uint)_vertices._count;
         Float2 core = new Float2(1f, 0f);
         Float2 fringe = new Float2(0f, 0f);
         AddVertex(new Vertex(i0, core, color));
@@ -2609,8 +2609,8 @@ public partial class Canvas
         Color32 pm = PremultiplyColor(color);
         int ringMax = (tlSegments + trSegments + brSegments + blSegments) + 4;
         _vertices.Reserve(1 + ringMax * 2);
-        Vertex[] verts = _vertices.Array;
-        int first = _vertices.Count;
+        Vertex[] verts = _vertices._array;
+        int first = _vertices._count;
         int n = first;
         uint b = (uint)first;
         int ringCount = 0;
@@ -2676,11 +2676,11 @@ public partial class Canvas
         EmitCorner(x + width - trRadii, y + trRadii, trRadii, 1, trSegments, x + width, y, 1f, -1f);
         EmitCorner(x + width - brRadii, y + height - brRadii, brRadii, 2, brSegments, x + width, y + height, 1f, 1f);
         EmitCorner(x + blRadii, y + height - blRadii, blRadii, 3, blSegments, x, y + height, -1f, 1f);
-        _vertices.Count = n;
+        _vertices._count = n;
 
         _indices.Reserve(ringCount * 9);
-        uint[] idx = _indices.Array;
-        int io = _indices.Count;
+        uint[] idx = _indices._array;
+        int io = _indices._count;
         for (int k = 0; k < ringCount; k++)
         {
             int next = k + 1 == ringCount ? 0 : k + 1;
@@ -2694,7 +2694,7 @@ public partial class Canvas
             idx[io + 6] = inner0; idx[io + 7] = inner1; idx[io + 8] = outer1;
             io += 9;
         }
-        _indices.Count = io;
+        _indices._count = io;
 
         AddTriangleCount(ringCount * 3);
     }
@@ -2798,7 +2798,7 @@ public partial class Canvas
             return ((double)b.X - ox - ax) * ((double)c.Y - oy - ay) - ((double)b.Y - oy - ay) * ((double)c.X - ox - ax);
         }
 
-        uint b = (uint)_vertices.Count;
+        uint b = (uint)_vertices._count;
         Float2 uv = new Float2(1f, 1f);
         _vertices.Reserve(count * 2);
         for (int k = 0; k < count; k++)
@@ -2856,7 +2856,7 @@ public partial class Canvas
         Float2 ex = TransformPoint(new Float2(x + 1, y)) - center; // transformed +X axis (px/unit)
         Float2 ey = TransformPoint(new Float2(x, y + 1)) - center; // transformed +Y axis (px/unit)
 
-        uint b = (uint)_vertices.Count;
+        uint b = (uint)_vertices._count;
         Float2 coreUV = new Float2(1f, 0f);
         Float2 fringeUV = new Float2(0f, 0f);
 
@@ -2958,21 +2958,21 @@ public partial class Canvas
         Color32 color = tint ?? new Color32(255, 255, 255, 255);
 
         // Save current brush state
-        Brush savedBrush = _state.brush;
+        Brush savedBrush = _state._brush;
 
         // Configure brush to draw the texture mapped to this rectangle
-        _state.brush.Texture = texture;
-        _state.brush.TextureTransform = _state.transform * Transform2D.CreateTranslation(x, y) * Transform2D.CreateScale(width, height);
-        _state.brush.Type = BrushType.None;
-        _state.brush.Shader = null;
-        _state.brush.Uniforms = null;
+        _state._brush.Texture = texture;
+        _state._brush.TextureTransform = _state._transform * Transform2D.CreateTranslation(x, y) * Transform2D.CreateScale(width, height);
+        _state._brush.Type = BrushType.None;
+        _state._brush.Shader = null;
+        _state._brush.Uniforms = null;
         InvalidateDrawState();
 
         // Draw the rectangle (handles transforms, AA, scissor, etc.)
         RectFilled(x, y, width, height, color);
 
         // Restore previous brush state
-        _state.brush = savedBrush;
+        _state._brush = savedBrush;
         InvalidateDrawState();
     }
 
@@ -2987,17 +2987,17 @@ public partial class Canvas
 
         Color32 color = tint ?? new Color32(255, 255, 255, 255);
 
-        Brush savedBrush = _state.brush;
-        _state.brush.Texture = texture;
-        _state.brush.TextureTransform = _state.transform * Transform2D.CreateTranslation(x, y) * Transform2D.CreateScale(width, height);
-        _state.brush.Type = BrushType.None;
-        _state.brush.Shader = null;
-        _state.brush.Uniforms = null;
+        Brush savedBrush = _state._brush;
+        _state._brush.Texture = texture;
+        _state._brush.TextureTransform = _state._transform * Transform2D.CreateTranslation(x, y) * Transform2D.CreateScale(width, height);
+        _state._brush.Type = BrushType.None;
+        _state._brush.Shader = null;
+        _state._brush.Uniforms = null;
         InvalidateDrawState();
 
         RoundedRectFilled(x, y, width, height, radius, color);
 
-        _state.brush = savedBrush;
+        _state._brush = savedBrush;
         InvalidateDrawState();
     }
 
