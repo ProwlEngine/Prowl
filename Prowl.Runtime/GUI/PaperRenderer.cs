@@ -117,13 +117,16 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>
-    /// Whether a texture Paper draws already holds premultiplied colour. Render targets do, since what is drawn into
-    /// them is blended premultiplied; images loaded or generated as pixels hold straight alpha.
+    /// Whether a texture Paper draws already holds premultiplied colour.
     /// </summary>
     /// <param name="texture">The texture a draw samples, or <c>null</c> for none.</param>
-    /// <returns><c>true</c> if the texture is contains premultiplied colour; otherwise <c>false</c>.</returns>
-    internal static bool IsPremultiplied(GTexture? texture)
-        => texture != null && (texture.Usage & TextureUsage.RenderTarget) != 0;
+    /// <returns><c>true</c> if the texture contains premultiplied colour; otherwise <c>false</c>.</returns>
+    internal static bool IsPremultiplied(object? texture) => texture switch
+    {
+        Texture2D tex => tex.IsPremultiplied,
+        GTexture raw => (raw.Usage & TextureUsage.RenderTarget) != 0,
+        _ => false,
+    };
 
     private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
@@ -224,7 +227,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             call.Texture = texture.IsValid() ? texture.GpuIfLoaded : drawCall.Texture as GTexture;
             call.TextureView = texture.IsValid() ? texture.DisplayViewIfLoaded : null;
             call.TextureSampler = texture.IsValid() ? Graphics.GetSampler(texture.SamplerUnchecked) : null;
-            call.TexturePremultiplied = IsPremultiplied(call.Texture);
+            call.TexturePremultiplied = call.Texture != null && IsPremultiplied(texture.IsValid() ? texture : call.Texture);
             call.Font = font.IsValid() ? font.GpuIfLoaded : null;
             call.FontSampler = font.IsValid() ? Graphics.GetSampler(font.SamplerUnchecked) : null;
             drawCall.GetTextEffect(out call.TextOutlineColor, out call.TextShadowColor, out call.TextEffect);

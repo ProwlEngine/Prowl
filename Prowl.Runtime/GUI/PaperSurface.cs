@@ -9,13 +9,11 @@ using Prowl.Echo;
 using Prowl.Graphite;
 using Prowl.Graphite.Rendering;
 using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Runtime.GUI.Designs;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
-using Prowl.Vector.Geometry;
 
 using GMaterial = Prowl.Graphite.Rendering.Material;
 using GTexture = Prowl.Graphite.Texture;
@@ -1051,12 +1049,12 @@ public class PaperSurface : Component
             SamplerDescription clamp = SamplerDescription.Linear with { AddressModeU = SamplerAddressMode.Clamp, AddressModeV = SamplerAddressMode.Clamp, AddressModeW = SamplerAddressMode.Clamp };
 
             GMaterial made = parent.CreateChild();
-            GTexture? sampled = null;
+            object? sampled = null;
             switch (key.Texture)
             {
                 case Texture2D texture when texture.IsValid() && texture.GpuTexture is { } gpu:
                     made.SetTexture("_MainTex", gpu, texture.Sampler);
-                    sampled = gpu;
+                    sampled = texture;
                     break;
                 case GTexture raw:
                     made.SetTexture("_MainTex", raw, clamp);

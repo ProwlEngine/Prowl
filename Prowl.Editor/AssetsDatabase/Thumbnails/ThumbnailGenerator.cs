@@ -175,7 +175,7 @@ public static class ThumbnailGenerator
         {
             _active = null;
             if (!job.Stale && result.Exception?.InnerException is { } ex)
-                Debug.LogWarning($"Thumbnail generation failed for {job.Guid}: {ex.Message}");
+                Debug.LogExceptionOnce($"Thumbnail.Generate.{job.Guid}", $"Thumbnail generation failed for {job.Guid}:", ex);
             return;
         }
 
@@ -210,7 +210,7 @@ public static class ThumbnailGenerator
         if (!encoded.IsCompletedSuccessfully)
         {
             if (encoded.Exception?.InnerException is { } ex)
-                Debug.LogWarning($"Compressing thumbnail failed for {job.Guid}: {ex.Message}");
+                Debug.LogExceptionOnce($"Thumbnail.Compress.{job.Guid}", $"Compressing thumbnail failed for {job.Guid}:", ex);
             return;
         }
 
@@ -229,7 +229,7 @@ public static class ThumbnailGenerator
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"Saving thumbnail failed for {job.Guid}: {ex.Message}");
+            Debug.LogExceptionOnce($"Thumbnail.Save.{job.Guid}", $"Saving thumbnail failed for {job.Guid}:", ex);
         }
     }
 
@@ -251,7 +251,7 @@ public static class ThumbnailGenerator
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"Thumbnail dependency check failed for {job.Guid}: {ex.Message}");
+            Debug.LogExceptionOnce($"Thumbnail.Dependencies.{job.Guid}", $"Thumbnail dependency check failed for {job.Guid}:", ex);
         }
         return ready;
     }
