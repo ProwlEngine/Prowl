@@ -1325,12 +1325,14 @@ public class EditorAssetBackend : AssetBackend
     /// <summary> Absolute path to the folder where thumbnail cache files are stored. </summary>
     public string ThumbnailsPath => _project.ThumbnailsPath;
 
-    /// <summary>Load a cached thumbnail for an asset. Returns (width, height, pixels) or null.</summary>
-    public (int width, int height, byte[] pixels)? LoadThumbnail(Guid guid) => ThumbnailGenerator.LoadThumbnail(guid, _project.ThumbnailsPath);
+    /// <summary>Loads an asset's cached thumbnail as BC7 compressed blocks.</summary>
+    /// <param name="guid">The asset whose thumbnail to load.</param>
+    /// <returns>The thumbnail's size in pixels and its BC7 blocks, or <c>null</c> if there is no valid thumbnail.</returns>
+    public (int width, int height, byte[] blocks)? LoadThumbnail(Guid guid) => ThumbnailGenerator.LoadThumbnail(guid, _project.ThumbnailsPath, out _);
 
     /// <summary>
     /// Resolve an asset GUID to its cached GPU thumbnail texture, building it from the on-disk
-    /// pixel cache (<see cref="LoadThumbnail"/>) on first use. Returns null when no thumbnail
+    /// BC7 cache (<see cref="LoadThumbnail"/>) on first use. Returns null when no thumbnail
     /// exists yet. Shared by every UI that shows asset thumbnails (Project panel, asset pickers,
     /// Terrain layer tiles, etc.) so there's one GPU copy per asset, invalidated automatically
     /// whenever this database reimports or deletes that asset.
@@ -1342,14 +1344,21 @@ public class EditorAssetBackend : AssetBackend
         if (_thumbnailTextures.TryGetValue(guid, out Texture2D? cached))
             return cached;
 
-        (int width, int height, byte[] pixels)? thumb = LoadThumbnail(guid);
-        if (thumb == null) return null;
+        (int width, int height, byte[] blocks)? thumb = ThumbnailGenerator.LoadThumbnail(guid, _project.ThumbnailsPath, out bool discarded);
+        if (thumb == null)
+        {
+            // An outdated file (such as one from before thumbnails were BC7) was deleted: make a new one now rather
+            // than waiting for the asset to be loaded for some other reason.
+            if (discarded && AssetDatabase.Get(guid) is { } asset)
+                EnqueueThumbnail(asset);
+            return null;
+        }
 
         try
         {
-            (int w, int h, byte[]? pixels) = thumb.Value;
-            var tex = new Runtime.Resources.Texture2D((uint)w, (uint)h);
-            tex.SetData<byte>(pixels);
+            (int w, int h, byte[] blocks) = thumb.Value;
+            var tex = new Runtime.Resources.Texture2D((uint)w, (uint)h, Runtime.TextureFormat.BC7);
+            tex.SetMipChain([blocks]);
             _thumbnailTextures[guid] = tex;
             return tex;
         }

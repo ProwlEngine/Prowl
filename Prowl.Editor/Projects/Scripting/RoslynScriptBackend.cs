@@ -268,7 +268,7 @@ internal static class RoslynScriptBackend
             .WithPlatform(Platform.AnyCpu)
             .WithOptimizationLevel(optimization)
             .WithAllowUnsafe(allowUnsafe)
-            .WithNullableContextOptions(NullableContextOptions.Annotations)
+            .WithNullableContextOptions(NullableContextOptions.Enable)
             .WithConcurrentBuild(true)
             // Referencing runtime implementation assemblies (from the TPA list) instead of ref
             // assemblies produces harmless version mismatch noise. Silence it.

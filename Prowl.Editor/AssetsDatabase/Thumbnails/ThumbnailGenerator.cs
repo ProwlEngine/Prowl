@@ -16,12 +16,19 @@ namespace Prowl.Editor.Thumbnails;
 
 /// <summary>
 /// Lazily generates small thumbnail images for assets. Queues work and generates one thumbnail at a
-/// time, a rendered one finishing frames later once its readback arrives. Thumbnails stored as raw RGBA bytes (top-down).
+/// time, a rendered one finishing frames later once its readback arrives. Thumbnails are stored BC7 compressed (top-down),
+/// so they are a quarter the size of raw RGBA on disk and on the GPU.
 /// </summary>
 public static class ThumbnailGenerator
 {
     /// <summary> Size in pixels of the square thumbnails generated and stored by this system. </summary>
     public static int ThumbnailSize => EditorSettings.Instance.ThumbnailSize;
+
+    // Identifies a BC7 thumbnail file. Files without it (such as the older raw RGBA format) are deleted and regenerated.
+    private static ReadOnlySpan<byte> FileMagic => "PTB7"u8;
+    private const int HeaderSize = 12; // [magic:4][width:int32 LE][height:int32 LE]
+
+    private static readonly TextureEncodeOptions s_encodeOptions = new() { Quality = TextureEncodeQuality.Fast };
 
     private static readonly Queue<ThumbnailJob> _queue = new();
     private static readonly HashSet<Guid> _queued = [];
@@ -36,6 +43,9 @@ public static class ThumbnailGenerator
         // Stopwatch timestamp when this job first started waiting on dependencies (0 = not waiting yet).
         public long FirstWaitTimestamp;
         public Task<Image>? Result;
+        // BC7 blocks being encoded on a worker thread once Result has its image.
+        public Task<byte[]>? Encoded;
+        public int Width, Height;
         public bool Stale;
     }
 
@@ -79,10 +89,14 @@ public static class ThumbnailGenerator
             {
                 TryStart(db);
             }
+            else if (_active.Encoded != null)
+            {
+                if (_active.Encoded.IsCompleted) Save(db);
+            }
             else
             {
                 _capture?.Step();
-                if (_active.Result.IsCompleted) Finish(db);
+                if (_active.Result.IsCompleted) Finish();
             }
             return;
         }
@@ -144,41 +158,74 @@ public static class ThumbnailGenerator
             job.Result = Task.FromException<Image>(ex);
         }
 
-        if (job.Result.IsCompleted) Finish(db);
+        if (job.Result.IsCompleted) Finish();
     }
 
-    /// <summary>Ends the active job, writing its thumbnail to disk if it succeeded or logging why it failed.</summary>
-    private static void Finish(EditorAssetBackend db)
+    /// <summary>
+    /// Releases the active job's assets once its image is ready and starts compressing the image to BC7 on a worker
+    /// thread, which takes tens of milliseconds. Ends the job instead if generating the image failed.
+    /// </summary>
+    private static void Finish()
     {
         ThumbnailJob job = _active!;
-        _active = null;
         AssetDatabase.ReleaseAll(job);
 
         Task<Image> result = job.Result!;
         if (!result.IsCompletedSuccessfully)
         {
+            _active = null;
             if (!job.Stale && result.Exception?.InnerException is { } ex)
                 Debug.LogWarning($"Thumbnail generation failed for {job.Guid}: {ex.Message}");
             return;
         }
 
-        using Image image = result.Result;
+        Image image = result.Result;
+        job.Width = image.RootFrame.Width;
+        job.Height = image.RootFrame.Height;
+        if (job.Stale)
+        {
+            _active = null;
+            image.Dispose();
+            return;
+        }
+
+        job.Encoded = Task.Run(() =>
+        {
+            using (image)
+                return TextureEncoder.Encode(image.RootFrame, Aperture.TextureFormat.Bc7Unorm, s_encodeOptions);
+        });
+    }
+
+    /// <summary>
+    /// Ends the active job, writing its BC7 thumbnail to disk. Runs on the main thread so a thumbnail deleted while it
+    /// was encoding is never written.
+    /// </summary>
+    private static void Save(EditorAssetBackend db)
+    {
+        ThumbnailJob job = _active!;
+        _active = null;
         if (job.Stale) return;
+
+        Task<byte[]> encoded = job.Encoded!;
+        if (!encoded.IsCompletedSuccessfully)
+        {
+            if (encoded.Exception?.InnerException is { } ex)
+                Debug.LogWarning($"Compressing thumbnail failed for {job.Guid}: {ex.Message}");
+            return;
+        }
 
         try
         {
             Directory.CreateDirectory(db.ThumbnailsPath);
-            string thumbPath = GetThumbnailPath(job.Guid, db.ThumbnailsPath);
 
-            // Write with size header: [width:int32 LE][height:int32 LE][RGBA pixels]
-            ImageFrame frame = image.RootFrame;
-            if (frame.PixelFormat != PixelFormat.Rgba8)
-                throw new InvalidOperationException($"Expected an Rgba8 thumbnail, got {frame.PixelFormat}.");
-            byte[] fileData = new byte[8 + frame.GetRequiredBytes(frame.Width * 4)];
-            BitConverter.TryWriteBytes(fileData.AsSpan(0, 4), frame.Width);
-            BitConverter.TryWriteBytes(fileData.AsSpan(4, 4), frame.Height);
-            frame.CopyTo(fileData.AsSpan(8), frame.Width * 4);
-            File.WriteAllBytes(thumbPath, fileData);
+            // [magic][width:int32 LE][height:int32 LE][BC7 blocks]
+            byte[] blocks = encoded.Result;
+            byte[] fileData = new byte[HeaderSize + blocks.Length];
+            FileMagic.CopyTo(fileData);
+            BitConverter.TryWriteBytes(fileData.AsSpan(4, 4), job.Width);
+            BitConverter.TryWriteBytes(fileData.AsSpan(8, 4), job.Height);
+            blocks.CopyTo(fileData, HeaderSize);
+            File.WriteAllBytes(GetThumbnailPath(job.Guid, db.ThumbnailsPath), fileData);
         }
         catch (Exception ex)
         {
@@ -210,33 +257,35 @@ public static class ThumbnailGenerator
     }
 
     /// <summary>
-    /// Load a thumbnail from disk. Returns (width, height, RGBA pixels) or null.
-    /// The on-disk format is: [width:int32 LE][height:int32 LE][RGBA pixel data].
-    /// Legacy files without the header are discarded (they will regenerate).
+    /// Loads a thumbnail from disk as BC7 compressed blocks, ready to upload to a <see cref="Runtime.TextureFormat.BC7"/>
+    /// texture. The file holds a magic tag, the width and height as little-endian int32s, then the blocks. A file in an
+    /// older format or a corrupt one is deleted so it regenerates.
     /// </summary>
-    public static (int width, int height, byte[] pixels)? LoadThumbnail(Guid guid, string thumbnailsPath)
+    /// <param name="guid">The asset whose thumbnail to load.</param>
+    /// <param name="thumbnailsPath">The folder thumbnails are stored in.</param>
+    /// <param name="discarded">Set to <c>true</c> when a file existed but was outdated or corrupt and has been deleted,
+    /// so the caller can queue the thumbnail to be generated again.</param>
+    /// <returns>The thumbnail's size in pixels and its BC7 blocks, or <c>null</c> if there is no valid thumbnail.</returns>
+    public static (int width, int height, byte[] blocks)? LoadThumbnail(Guid guid, string thumbnailsPath, out bool discarded)
     {
+        discarded = false;
         string path = GetThumbnailPath(guid, thumbnailsPath);
         if (!File.Exists(path)) return null;
         try
         {
             byte[] data = File.ReadAllBytes(path);
-            if (data.Length <= 8) return null; // Too small to have header + any pixels
+            int w = data.Length >= HeaderSize ? BitConverter.ToInt32(data, 4) : 0;
+            int h = data.Length >= HeaderSize ? BitConverter.ToInt32(data, 8) : 0;
 
-            int w = BitConverter.ToInt32(data, 0);
-            int h = BitConverter.ToInt32(data, 4);
-
-            // Sanity check: dimensions must be positive and pixel data must match
-            if (w <= 0 || h <= 0 || data.Length != 8 + w * h * 4)
+            if (!data.AsSpan().StartsWith(FileMagic) || w <= 0 || h <= 0
+                || data.Length != HeaderSize + TextureEncoder.GetEncodedSize(Aperture.TextureFormat.Bc7Unorm, w, h))
             {
-                // Legacy or corrupt file - delete so it regenerates
-                try { File.Delete(path); } catch { }
+                // Older format or corrupt: delete so it regenerates.
+                try { File.Delete(path); discarded = true; } catch { }
                 return null;
             }
 
-            byte[] pixels = new byte[data.Length - 8];
-            Buffer.BlockCopy(data, 8, pixels, 0, pixels.Length);
-            return (w, h, pixels);
+            return (w, h, data[HeaderSize..]);
         }
         catch { return null; }
     }
