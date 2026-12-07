@@ -18,6 +18,9 @@ internal sealed class PackageCache
 {
     public const string EnvironmentVariable = "PROWL_PACKAGE_CACHE";
 
+    /// <summary>The most the cache keeps. Older archives go first, never ones the open project's lock names.</summary>
+    public const long DefaultMaxBytes = 50L * 1024 * 1024 * 1024;
+
     private readonly string _archives;
     private readonly string _index;
 

@@ -100,6 +100,9 @@ public sealed partial class PackageManager
         }
         finally { op.EndCommit(); }
         Reconcile(plan.Select(p => p.Name));
+
+        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet()); }
+        catch (IOException) { }
     }
 
     /// <summary>
