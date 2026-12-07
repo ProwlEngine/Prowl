@@ -27,7 +27,7 @@ namespace Prowl.Editor.GUI.Panels;
 
 public sealed partial class PackageManagerPanel
 {
-    // The version picked in the detail pane's dropdown, per package, until it is installed or the package changes.
+    // The version picked in the detail pane's dropdown, per package source, until it is installed or the package changes.
     private readonly Dictionary<string, string?> _versionChoice = new(StringComparer.OrdinalIgnoreCase);
 
     // A switch the user just flipped shows its new state while the change runs, rather than snapping back until it lands.
@@ -688,8 +688,8 @@ public sealed partial class PackageManagerPanel
         string? fetchError = null;
         if (available.Count == 0 && package.Spec.Length > 0)
         {
-            if (!_versionFetches.TryGetValue(package.Name, out Task<IReadOnlyList<string>>? fetch))
-                _versionFetches[package.Name] = fetch = FetchVersions(manager, package.Spec);
+            if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch))
+                _versionFetches[package.Spec] = fetch = FetchVersions(manager, package.Spec);
             if (fetch.IsCompletedSuccessfully) available = fetch.Result;
             else if (fetch.IsCompleted) fetchError = fetch.Exception?.GetBaseException().Message ?? "";
             else loading = true;
@@ -705,7 +705,7 @@ public sealed partial class PackageManagerPanel
 
         IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem);
         string selfChoice = current ?? (repo ? DefaultBranchChoice : NoChoice);
-        _versionChoice.TryGetValue(package.Name, out string? picked);
+        _versionChoice.TryGetValue(package.Spec, out string? picked);
         picked ??= selfChoice;
         int index = Math.Max(0, choices.FindIndex(c => c.Equals(picked, StringComparison.OrdinalIgnoreCase)));
         bool changed = picked != NoChoice && !picked.Equals(selfChoice, StringComparison.OrdinalIgnoreCase);
@@ -720,7 +720,7 @@ public sealed partial class PackageManagerPanel
                     {
                         string choice = choices[i];
                         if (choice == OtherRefChoice) PromptForRef(manager, package);
-                        else if (choice != NoChoice) _versionChoice[package.Name] = choice;
+                        else if (choice != NoChoice) _versionChoice[package.Spec] = choice;
                     }, [.. choices.Select(c => ChoiceLabel(c, c != NoChoice && c.Equals(selfChoice, StringComparison.OrdinalIgnoreCase), ReleaseOf(releases, c)))]);
                     if (choices.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
                     if (busy || loading) Origami.BeginReadOnly();
@@ -733,7 +733,7 @@ public sealed partial class PackageManagerPanel
                         : Loc.Get("pkg.install_version"), () =>
                     {
                         string? target = picked == DefaultBranchChoice ? null : picked;
-                        _versionChoice.Remove(package.Name);
+                        _versionChoice.Remove(package.Spec);
                         ConfirmChangeVersion(manager, package, status, target);
                     }).Small().Primary().Disabled(busy || !changed)
                     .Tooltip(busy ? BusyTooltip(manager, package, busy)
@@ -756,7 +756,7 @@ public sealed partial class PackageManagerPanel
                     .Text($"{CheckFailedIcon}  {Loc.Get("pkg.versions_failed")}", EditorTheme.DefaultFont!).TextColor(CheckFailedColor)
                     .FontSize(EditorTheme.FontSizeSmall).Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
                 using (paper.Box("pm_d_ver_err_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Name)).Small().Ghost().Show();
+                    Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Spec)).Small().Ghost().Show();
             }
         else if (available.Count == 0 && repo)
             EditorGUI.Note(paper, "pm_d_ver_notags", Loc.Get("pkg.no_tags"));
