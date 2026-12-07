@@ -42,7 +42,7 @@ public partial class Paper
     private readonly List<NavRequest> _navRequests = [];
     private readonly List<NavCandidate> _navCandidates = [];
     private readonly List<NavCandidate> _navOrder = [];
-    private readonly bool[] _navConsumedKeys = new bool[KeyCount];
+    private readonly bool[] _navConsumedKeys = new bool[s_keyCount];
     private bool _tabConsumedFrame;
     private bool _navigationActive;
     private int _navAnchorId;

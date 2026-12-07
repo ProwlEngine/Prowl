@@ -38,32 +38,32 @@ public static partial class SystemInformation
         public readonly Lazy<Int2> DragThreshold = new(b.GetDragThreshold);
         public readonly Lazy<Float2> WheelDeltaPixelMultiplier = new(b.GetWheelDeltaPixelMultiplier);
     }
-    private static volatile Cache _cache = new(CreateBackend());
+    private static volatile Cache s_cache = new(CreateBackend());
 
     /// <summary>The maximum delay between two clicks that form a double-click, in seconds.</summary>
-    public static float DoubleClickTime => _cache.DoubleClickTime.Value;
+    public static float DoubleClickTime => s_cache.DoubleClickTime.Value;
 
     /// <summary>A double-click is performed if the pointer moves no more than this many pixels (between each click),
     /// on both the X and Y axes.</summary>
-    public static Int2 DoubleClickDistance => _cache.DoubleClickDistance.Value;
+    public static Int2 DoubleClickDistance => s_cache.DoubleClickDistance.Value;
 
     /// <summary>The hover time before a submenu opens, in seconds.</summary>
-    public static float MenuShowDelay => _cache.MenuShowDelay.Value;
+    public static float MenuShowDelay => s_cache.MenuShowDelay.Value;
 
     /// <summary>The hover time before a tooltip appears, in seconds.</summary>
-    public static float ToolTipDelay => _cache.ToolTipDelay.Value;
+    public static float ToolTipDelay => s_cache.ToolTipDelay.Value;
 
     /// <summary>How long a key is held before it starts repeating, in seconds.</summary>
-    public static float KeyRepeatDelay => _cache.KeyRepeatDelay.Value;
+    public static float KeyRepeatDelay => s_cache.KeyRepeatDelay.Value;
 
     /// <summary>Time between repeats once repeating has started, in seconds.</summary>
-    public static float KeyRepeatInterval => _cache.KeyRepeatInterval.Value;
+    public static float KeyRepeatInterval => s_cache.KeyRepeatInterval.Value;
 
     /// <summary>The side that submenus should open (left or right).</summary>
-    public static SubmenuSide SubmenuSide => _cache.SubmenuSide.Value;
+    public static SubmenuSide SubmenuSide => s_cache.SubmenuSide.Value;
 
     /// <summary>A drag is performed if the mouse moves more than this distance, in pixels (on either axis).</summary>
-    public static Int2 DragThreshold => _cache.DragThreshold.Value;
+    public static Int2 DragThreshold => s_cache.DragThreshold.Value;
 
     /// <summary>
     /// A multiplier that converts a horizontal or vertical mouse wheel delta (which is in detents) into a logical
@@ -73,10 +73,10 @@ public static partial class SystemInformation
     /// also 120px). Note: MacOS also has a wheel speed setting, but it's baked into the detent count and so is
     /// ignored by this property.
     /// </summary>
-    public static Float2 WheelDeltaPixelMultiplier => _cache.WheelDeltaPixelMultiplier.Value;
+    public static Float2 WheelDeltaPixelMultiplier => s_cache.WheelDeltaPixelMultiplier.Value;
 
     /// <summary>Discards all cached values. Call this when the OS reports a settings change.</summary>
-    public static void Refresh() => _cache = new Cache(CreateBackend());
+    public static void Refresh() => s_cache = new Cache(CreateBackend());
 
     /// <summary>Creates a <see cref="Backend"/> instance that retrieves the values for the current platform.</summary>
     private static Backend CreateBackend()
