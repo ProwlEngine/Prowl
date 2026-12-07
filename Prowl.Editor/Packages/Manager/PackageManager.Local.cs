@@ -148,6 +148,7 @@ public sealed partial class PackageManager
         string source = Path.GetFullPath(sourceFolder);
         PackageDescriptor? descriptor = PackageDescriptor.TryRead(source, out string? error);
         if (descriptor == null) return Failed("Add from disk", null, error ?? $"'{source}' has no package.json.");
+        if (!PackageDescriptor.IsValidName(descriptor.Name, out string nameError)) return Failed("Add from disk", null, nameError);
 
         return Enqueue($"Add {descriptor.Title}", descriptor.Name, (op, cancel) =>
         {

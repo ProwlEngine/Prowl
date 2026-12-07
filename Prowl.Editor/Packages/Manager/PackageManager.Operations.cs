@@ -327,7 +327,7 @@ public sealed partial class PackageManager
             {
                 foreach (string n in remove)
                 {
-                    if (Directory.Exists(Layout.FolderOf(n)) && _installer.RemoveFolder(n, lockFile) is { } note) op.Note(note);
+                    if (PackageDescriptor.IsValidName(n) && Directory.Exists(Layout.FolderOf(n)) && _installer.RemoveFolder(n, lockFile) is { } note) op.Note(note);
                     manifest.Dependencies.Remove(n);
                     manifest.Editable.Remove(n);
                     manifest.EditorOnly.Remove(n);
