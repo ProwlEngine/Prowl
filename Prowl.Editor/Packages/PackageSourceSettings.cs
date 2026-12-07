@@ -3,8 +3,6 @@
 
 using System;
 
-using Prowl.Runtime;
-
 namespace Prowl.Editor.Packages;
 
 /// <summary>
@@ -22,13 +20,12 @@ public sealed class PackageSourceAttribute(string name) : Attribute
 }
 
 /// <summary>
-/// A package source as the user has it set up: whether it is on, and its own options as public fields, which the
-/// preferences draw under the source. Subclasses carry <see cref="PackageSourceAttribute"/> and make the source.
+/// A package source as the user has it set up, with its own options as public fields, which the preferences draw under
+/// the source. A source that is in the list is on; removing it turns it off. Subclasses carry
+/// <see cref="PackageSourceAttribute"/> and make the source.
 /// </summary>
 public abstract class PackageSourceSettings
 {
-    [HideInInspector] public bool Enabled = true;
-
     /// <summary>The source these settings are for. Called once, when the editor starts.</summary>
     public abstract IPackageSource CreateSource();
 

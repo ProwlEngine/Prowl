@@ -45,14 +45,13 @@ public sealed class PackagePreferencesTests : IDisposable
         var prefs = (PackagePreferences)section.Instance;
         prefs.Sources.RemoveAll(s => s is GitHubSourceSettings);
         prefs.Sources.OfType<NuGetSourceSettings>().Single().Feed = "https://feed.example.test/v3/index.json";
-        prefs.Sources.OfType<GitSourceSettings>().Single().Enabled = false;
+        prefs.Sources.RemoveAll(s => s is GitSourceSettings);
         Preferences.Changed(section);
 
         var loaded = (PackagePreferences)Preferences.Create(typeof(PackagePreferences)).Instance;
 
-        Assert.Equal([typeof(GitSourceSettings), typeof(NuGetSourceSettings)], loaded.Sources.Select(s => s.GetType()));
+        Assert.Equal([typeof(NuGetSourceSettings)], loaded.Sources.Select(s => s.GetType()));
         Assert.Equal("https://feed.example.test/v3/index.json", loaded.Sources.OfType<NuGetSourceSettings>().Single().Feed);
-        Assert.False(loaded.Sources.OfType<GitSourceSettings>().Single().Enabled);
         Assert.False(PackageSources.IsEnabled("github"));
         Assert.False(PackageSources.IsEnabled("git"));
         Assert.True(PackageSources.IsEnabled("nuget"));
