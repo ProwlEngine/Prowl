@@ -360,6 +360,8 @@ public sealed partial class PackageManagerPanel
         // A repository package with no pin is on the default branch, written "".
         bool onDefaultBranch = installed != null && IsRepository(installed) && installed.Pin == null;
         string have = installed == null ? "" : onDefaultBranch ? "" : installed.Pin ?? installed.Version;
+        // A branch, commit or range it is pinned to is offered too, so the picker shows where the package is.
+        if (have.Length > 0 && !versions.Contains(have, StringComparer.OrdinalIgnoreCase)) versions.Insert(0, have);
         string fallback = have.Length > 0 || onDefaultBranch ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
         string chosen = _galleryVersion.TryGetValue(result.Spec, out string? v) && versions.Contains(v) ? v : fallback;
 
