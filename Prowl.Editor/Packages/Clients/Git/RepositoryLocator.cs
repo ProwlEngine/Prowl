@@ -265,9 +265,10 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 return false;
             }
             // A password in the manifest would be committed for everyone to read: git asks for it, or its credential manager has it.
-            if (uri.UserInfo.Contains(':'))
+            // Over ssh the user name is the login (git@host), elsewhere it is usually a token.
+            if (uri.UserInfo.Contains(':') || (uri.UserInfo.Length > 0 && !uri.Scheme.Equals("ssh", StringComparison.OrdinalIgnoreCase)))
             {
-                error = "Leave the password out of the address: git asks for it, or uses your credential manager or SSH key.";
+                error = "Leave passwords and tokens out of the address: git asks for them, or uses your credential manager or SSH key.";
                 return false;
             }
             if (!uri.IsFile && uri.Host.Length == 0) { error = "The address has no server in it."; return false; }
