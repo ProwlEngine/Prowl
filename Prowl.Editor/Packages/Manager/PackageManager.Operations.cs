@@ -233,8 +233,8 @@ public sealed partial class PackageManager
         IPackageSource impl = PackageSources.For(target.Spec);
         string spec = impl.Normalize(target.Spec);
 
-        if (Directory.Exists(folder) && lockFile.Packages.TryGetValue(name, out PackageLockEntry? old) && old.ContentHash != null
-            && PackageFiles.ContentHash(folder, cancel) != old.ContentHash)
+        if (Directory.Exists(folder) && PackageInstaller.InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is { } installedHash
+            && PackageFiles.ContentHash(folder, cancel) != installedHash)
         {
             ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, await ChangedFilesAsync(name, cancel), cancel);
             switch (choice)

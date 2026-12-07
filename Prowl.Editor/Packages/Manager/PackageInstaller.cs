@@ -252,9 +252,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     private static bool KeepsOld(string name, string folder, PackageLock lockFile)
-        => !lockFile.Packages.TryGetValue(name, out PackageLockEntry? old)
-            || old.ContentHash == null
-            || PackageFiles.ContentHash(folder) != old.ContentHash;
+        => InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is not { } hash || PackageFiles.ContentHash(folder) != hash;
+
+    /// <summary>The content hash a folder was installed with: its marker's, else the lock entry's.</summary>
+    internal static string? InstalledHash(string folder, PackageLockEntry? entry)
+        => PackageMarker.Read(folder)?.ContentHash ?? entry?.ContentHash;
 
     private string? Retire(string name, string folder, bool keep)
     {
