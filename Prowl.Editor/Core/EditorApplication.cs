@@ -262,6 +262,7 @@ public partial class EditorApplication : Game
                 EngineObjectPropertyEditor.SetFieldType(fieldType);
             InspectorNameEnumDrawer.EnsureRegistered(PropertyGridConfig.Drawers, fieldType);
         };
+        PropertyGridConfig.TypeDisplayName = type => type.GetCustomAttribute<Packages.PackageSourceAttribute>()?.Name;
         PropertyGridConfig.DrawTypePicker = (paper, id, baseType, currentValue, onChange) =>
         {
             Type[] types = [.. EditorUtils.GetAllTypes()
@@ -272,7 +273,7 @@ public partial class EditorApplication : Game
 
             Type? currentType = currentValue?.GetType();
             int selectedIndex = currentType != null ? Array.IndexOf(types, currentType) + 1 : 0;
-            string[] names = [.. types.Select(t => t.Name).Prepend("(null)")];
+            string[] names = [.. types.Select(t => PropertyGridConfig.TypeDisplayName!(t) ?? t.Name).Prepend("(null)")];
 
             OrigamiUI.Origami.Dropdown(paper, $"{id}_dd", selectedIndex,
                 idx =>

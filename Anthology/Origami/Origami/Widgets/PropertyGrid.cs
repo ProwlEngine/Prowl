@@ -191,6 +191,9 @@ public sealed class PropertyGridConfig
     /// </summary>
     public Action<Paper, string, Type, object?, Action<object?>>? DrawTypePicker;
 
+    /// <summary>The name a list element's type is shown under, or null for the type's own name.</summary>
+    public Func<Type, string?>? TypeDisplayName;
+
     /// <summary>
     /// Fallback for drawing a field when no FieldDrawer is registered.
     /// The host can route to its own editor registry (e.g., PropertyEditorRegistry).
@@ -284,6 +287,8 @@ public sealed class PropertyGridBuilder
 /// <summary>Rendering logic for the PropertyGrid builder.</summary>
 public static class PropertyGridRenderer
 {
+    private static string DisplayName(PropertyGridConfig config, Type type) => config.TypeDisplayName?.Invoke(type) ?? type.Name;
+
     [ThreadStatic] private static object? _rootTarget;
     [ThreadStatic] private static PropertyGridConfig? _activeConfig;
 
@@ -916,7 +921,7 @@ public static class PropertyGridRenderer
 
                     // Show the element's actual concrete type, not the list's (base) element type.
                     paper.Box($"{id}_nt_{sk}").Width(ST).Height(rowH).IsNotInteractable()
-                        .Text(list[i]?.GetType().Name ?? elementType.Name, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                        .Text(DisplayName(config, list[i]?.GetType() ?? elementType), semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
                     paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, ST, ST)
                         .Hovered.BackgroundColor(redBg).End()
