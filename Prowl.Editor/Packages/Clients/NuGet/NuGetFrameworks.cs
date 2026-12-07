@@ -53,10 +53,11 @@ public static class NuGetFrameworks
         return best;
     }
 
-    /// <summary>A nuspec framework name (<c>.NETStandard2.0</c>, <c>.NETCoreApp3.1</c>, <c>net8.0</c>) in folder form, lowercase.</summary>
+    /// <summary>A nuspec framework name (<c>.NETStandard2.0</c>, <c>.NETStandard,Version=v2.0</c>, <c>net8.0</c>) in folder form, lowercase.</summary>
     public static string Normalize(string framework)
     {
         string f = framework.Trim().ToLowerInvariant();
+        if (f.Contains(',') && NuGet.Frameworks.NuGetFramework.Parse(f) is { IsUnsupported: false } parsed) return parsed.GetShortFolderName();
         if (f.StartsWith(".netstandard", StringComparison.Ordinal)) return "netstandard" + f[".netstandard".Length..];
         if (f.StartsWith(".netcoreapp", StringComparison.Ordinal)) return "netcoreapp" + f[".netcoreapp".Length..];
         return f.TrimStart('.');
