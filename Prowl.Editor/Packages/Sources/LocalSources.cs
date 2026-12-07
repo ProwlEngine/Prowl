@@ -44,7 +44,7 @@ public sealed class FolderSource : IPackageSource
     {
         string folder = FolderOf(Normalize(spec));
         if (!Directory.Exists(folder)) throw new PackageException($"The folder '{folder}' does not exist.");
-        string hash = PackageFiles.ContentHash(folder, cancel);
+        string hash = PackageFiles.ContentHash(folder, Shipped(folder), cancel);
         PackageDescriptor? d = PackageDescriptor.TryRead(folder, out _);
         return Task.FromResult(new ResolvedPackage(Scheme, Normalize(spec), hash, d?.Version));
     }
@@ -53,15 +53,16 @@ public sealed class FolderSource : IPackageSource
     {
         string folder = FolderOf(package.Spec);
         using var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true);
-        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (string relative in Shipped(folder).Order(StringComparer.Ordinal))
         {
             cancel.ThrowIfCancellationRequested();
-            string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
-            if (relative.Split('/').Any(s => s.StartsWith('.'))) continue;
-            zip.CreateEntryFromFile(file, relative, CompressionLevel.Fastest);
+            zip.CreateEntryFromFile(Path.Combine(folder, relative), relative, CompressionLevel.Fastest);
         }
         return Task.CompletedTask;
     }
+
+    // What a folder package ships, .meta files included, and so what its version hash covers.
+    private static IEnumerable<string> Shipped(string folder) => PackageFiles.ContentFiles(folder, includeHidden: false, includeMeta: true);
 
     public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 }

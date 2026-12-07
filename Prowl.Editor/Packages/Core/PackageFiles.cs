@@ -215,13 +215,13 @@ public static class PackageFiles
     /// is a clone's .git, which is git's, not walked at all; a hidden file the user added is kept unless
     /// <paramref name="includeHidden"/> is false, so a change to it counts as an edit.
     /// </summary>
-    public static IEnumerable<string> ContentFiles(string folder, bool includeHidden = true)
+    public static IEnumerable<string> ContentFiles(string folder, bool includeHidden = true, bool includeMeta = false)
     {
         if (!Directory.Exists(folder)) yield break;
         foreach (string file in FilesOutsideGit(folder))
         {
             string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
-            if (IsBookkeeping(relative)) continue;
+            if (IsBookkeeping(relative) && !(includeMeta && relative.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))) continue;
             if (!includeHidden && relative.Split('/').Any(s => s.StartsWith('.'))) continue;
             yield return relative;
         }
@@ -276,10 +276,14 @@ public static class PackageFiles
     /// not count as a change. Two folders with the same hash hold the same package content.
     /// </summary>
     public static string ContentHash(string folder, CancellationToken cancel = default)
+        => ContentHash(folder, ContentFiles(folder), cancel);
+
+    /// <summary>The content hash of <paramref name="files"/>, paths relative to <paramref name="folder"/>.</summary>
+    public static string ContentHash(string folder, IEnumerable<string> files, CancellationToken cancel = default)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[81920];
-        foreach (string relative in ContentFiles(folder).Order(StringComparer.Ordinal))
+        foreach (string relative in files.Order(StringComparer.Ordinal))
         {
             cancel.ThrowIfCancellationRequested();
             hash.AppendData(Encoding.UTF8.GetBytes(relative));
