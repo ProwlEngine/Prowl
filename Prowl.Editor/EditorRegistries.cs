@@ -15,6 +15,7 @@ using Prowl.Editor.Importers;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Settings;
+using Prowl.Editor.Packages;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
@@ -187,6 +188,7 @@ public static class EditorRegistries
                 Preferences.Scan(type);
                 ScanAssetMenuEntry(type);
                 ScanBuildTargetProvider(type);
+                PackageSources.RegisterScanned(type);
 
                 foreach (MethodInfo method in type.GetMethods(methodFlags))
                 {
@@ -205,6 +207,8 @@ public static class EditorRegistries
             }
         }
         Preferences.EndScan();
+        // Sources an editor script provides are known only now, so the saved settings are applied again.
+        PackagePreferences.ApplyCurrent();
 
         // Anything creatable from the Assets menu has to be readable again. Extensions with their own
         // importer keep it; the rest would otherwise fall through to DefaultImporter, which tracks the

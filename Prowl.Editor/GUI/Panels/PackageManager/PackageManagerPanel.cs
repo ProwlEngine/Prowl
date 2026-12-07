@@ -376,10 +376,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                     .Small().Ghost().Loading(checking).Disabled(checking)
                     .Tooltip(checking ? Loc.Get("pkg.checking_updates") : $"{Loc.Get("pkg.check_updates")}  ({refreshKey})").Show();
 
-            using (paper.Box("pm_src_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                Origami.IconButton(paper, "pm_src", EditorIcons.Plug, () => OpenSourcesMenu(paper))
-                    .Small().Ghost().Tooltip(Loc.Get("pkg.sources_tooltip")).Show();
-
             using (paper.Box("pm_more_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 Origami.IconButton(paper, "pm_more", EditorIcons.EllipsisVertical, () => OpenMoreMenu(paper, manager))
                     .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
@@ -404,20 +400,10 @@ public sealed partial class PackageManagerPanel : DockPanel
             menu.Item(Loc.Get("pkg.create_new"), () => CreatePackageDialog.Open(manager, SelectWhenDone), icon: EditorIcons.FolderPlus);
         });
 
-    // Which sources may be contacted, offered or restored from. Packages already installed stay on disk and in the lock.
-    private static void OpenSourcesMenu(Paper paper)
-        => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
-        {
-            menu.Header(Loc.Get("pkg.sources_title"));
-            foreach (IPackageSource source in PackageSources.Switchable())
-            {
-                string scheme = source.Scheme;
-                menu.Toggle(SchemeLabel(scheme), () => PackagePreferences.SetSourceEnabled(scheme, !PackageSources.IsEnabled(scheme)),
-                    () => PackageSources.IsEnabled(scheme));
-            }
-        });
+    private static string SchemeLabel(string scheme)
+        => PackageSources.Descriptors.FirstOrDefault(d => d.Scheme.Equals(scheme, StringComparison.OrdinalIgnoreCase))?.Name ?? BuiltInLabel(scheme);
 
-    private static string SchemeLabel(string scheme) => scheme switch
+    private static string BuiltInLabel(string scheme) => scheme switch
     {
         "git" => Loc.Get("pkg.source_git"),
         "github" => Loc.Get("pkg.source_github"),

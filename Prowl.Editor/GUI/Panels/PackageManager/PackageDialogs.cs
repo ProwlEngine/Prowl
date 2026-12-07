@@ -182,8 +182,6 @@ internal sealed class DialogEnter
 /// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
 internal static class AddFromGitHubDialog
 {
-    private static readonly string[] s_explicit = ["nuget", "folder", "zip", "git", "github"];
-
     /// <summary>
     /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
     /// <c>github:</c> while that source is on, and any other repository address gets <c>git:</c>.
@@ -192,7 +190,7 @@ internal static class AddFromGitHubDialog
     {
         string trimmed = text.Trim();
         if (trimmed.Length == 0) return trimmed;
-        if (PackageSources.SchemeOf(trimmed) is { } scheme && s_explicit.Contains(scheme, StringComparer.OrdinalIgnoreCase)) return trimmed;
+        if (PackageSources.SchemeOf(trimmed) is { } scheme && PackageSources.Find(scheme) != null) return trimmed;
         bool github = PackageSources.IsEnabled("github") && GitHubLocator.TryParse(trimmed, out GitHubLocator locator) && locator.IsGitHub;
         return (github ? "github:" : "git:") + trimmed;
     }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -122,14 +123,51 @@ public static class PackageSources
     /// <summary>Registers the built-in sources that nobody has registered yet.</summary>
     public static void EnsureDefaults()
     {
+        RegisterScanned(typeof(GitSourceSettings));
+        RegisterScanned(typeof(GitHubSourceSettings));
+        RegisterScanned(typeof(NuGetSourceSettings));
         lock (s_lock)
         {
-            if (!s_sources.ContainsKey("git")) s_sources["git"] = new GitSource();
-            if (!s_sources.ContainsKey("github")) s_sources["github"] = new GitHubSource();
-            if (!s_sources.ContainsKey("nuget")) s_sources["nuget"] = new NuGetSource();
             if (!s_sources.ContainsKey("folder")) s_sources["folder"] = new FolderSource();
             if (!s_sources.ContainsKey("zip")) s_sources["zip"] = new ZipSource();
         }
+    }
+
+    /// <summary>A source an editor class provides: its settings type, its name, and the scheme it reads.</summary>
+    public sealed record SourceDescriptor(Type SettingsType, string Name, int Order, string Scheme);
+
+    private static readonly List<SourceDescriptor> s_descriptors = [];
+
+    /// <summary>Every source declared with <see cref="PackageSourceAttribute"/>, in listing order.</summary>
+    public static IReadOnlyList<SourceDescriptor> Descriptors
+    {
+        get { lock (s_lock) return [.. s_descriptors.OrderBy(d => d.Order).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)]; }
+    }
+
+    /// <summary>
+    /// Takes a class found by the type scan: one with <see cref="PackageSourceAttribute"/> that derives from
+    /// <see cref="PackageSourceSettings"/> registers its source, unless one of that kind is already there.
+    /// </summary>
+    public static void RegisterScanned(Type type)
+    {
+        if (type.IsAbstract || !typeof(PackageSourceSettings).IsAssignableFrom(type)) return;
+        if (type.GetCustomAttribute<PackageSourceAttribute>() is not { } attribute) return;
+
+        var settings = (PackageSourceSettings)Activator.CreateInstance(type)!;
+        IPackageSource source = settings.CreateSource();
+        lock (s_lock)
+        {
+            if (!s_sources.TryGetValue(source.Scheme, out IPackageSource? known) || known.GetType() != source.GetType())
+                s_sources[source.Scheme] = source;
+            s_descriptors.RemoveAll(d => d.SettingsType == type);
+            s_descriptors.Add(new SourceDescriptor(type, attribute.Name, attribute.Order, source.Scheme));
+        }
+    }
+
+    /// <summary>The registered source for a scheme, whether or not it is switched on, or null.</summary>
+    public static IPackageSource? Find(string scheme)
+    {
+        lock (s_lock) return s_sources.GetValueOrDefault(scheme);
     }
 
     /// <summary>Every registered source that has a switch, enabled or not.</summary>

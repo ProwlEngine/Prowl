@@ -9,6 +9,8 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Prowl.Runtime;
+
 namespace Prowl.Editor.Packages;
 
 /// <summary>
@@ -70,7 +72,10 @@ public abstract class GitFamilySource : IPackageSource
 /// <summary>Any git repository, reached with the git program. Never calls the GitHub API, even for a github.com address.</summary>
 public sealed class GitSource(GitClient? git = null) : GitFamilySource
 {
-    private readonly GitClient _git = git ?? new GitClient();
+    private GitClient _git = git ?? new GitClient();
+
+    /// <summary>Runs git from another program path or name.</summary>
+    internal void UseGit(GitClient client) => _git = client;
 
     public override string Scheme => "git";
 
@@ -116,7 +121,13 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
 public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource, IReleaseBrowser, IRepositoryIndex, IPackageCatalog
 {
     private GitHubClient? _github = github;
-    private readonly GitClient _git = git ?? new GitClient();
+    private GitClient _git = git ?? new GitClient();
+
+    /// <summary>Runs git from another program path or name, for the fallback.</summary>
+    internal void UseGit(GitClient client) => _git = client;
+
+    /// <summary>Whether a private repository, or the API's limit, is retried through git.</summary>
+    internal bool FallBackToGit { get; set; } = true;
 
     public override string Scheme => "github";
 
@@ -145,7 +156,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     protected override string? SubPathOf(string spec) => Parse(spec).SubPath;
 
     // A private repository, or the API's limit, still works through git and its credential helpers.
-    private static bool ShouldFallBack(Exception ex) => ex is GitHubAccessException or PackageRateLimitException;
+    private bool ShouldFallBack(Exception ex) => FallBackToGit && ex is GitHubAccessException or PackageRateLimitException;
 
     public override async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
@@ -227,5 +238,37 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
             archive.SetLength(0);
             await new GitSource(_git).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + (string.IsNullOrEmpty(l.SubPath) ? "" : "?path=" + l.SubPath) }, archive, progress, cancel);
         }
+    }
+}
+
+/// <summary>Options of the generic git source.</summary>
+[PackageSource("Git", Order = 10)]
+public sealed class GitSourceSettings : PackageSourceSettings
+{
+    [Tooltip("The git program to run: its name when it is on the PATH, or the full path to it.")]
+    public string Executable = "git";
+
+    public override IPackageSource CreateSource() => new GitSource();
+
+    public override void Apply(IPackageSource source)
+    {
+        var client = new GitClient(string.IsNullOrWhiteSpace(Executable) ? "git" : Executable.Trim());
+        if (source is GitSource git) git.UseGit(client);
+        if (PackageSources.Find("github") is GitHubSource github) github.UseGit(client);
+    }
+}
+
+/// <summary>Options of the GitHub source.</summary>
+[PackageSource("GitHub", Order = 20)]
+public sealed class GitHubSourceSettings : PackageSourceSettings
+{
+    [Tooltip("When GitHub's API says no (a private repository, or its rate limit), try again with git, which can use your own sign-in.")]
+    public bool FallBackToGit = true;
+
+    public override IPackageSource CreateSource() => new GitHubSource();
+
+    public override void Apply(IPackageSource source)
+    {
+        if (source is GitHubSource github) github.FallBackToGit = FallBackToGit;
     }
 }

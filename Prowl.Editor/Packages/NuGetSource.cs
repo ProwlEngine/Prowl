@@ -12,6 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using Prowl.Runtime;
+
 namespace Prowl.Editor.Packages;
 
 /// <summary>
@@ -22,6 +24,9 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 {
     private NuGetClient? _client = client;
     private NuGetClient Client => _client ??= new NuGetClient(PackageHttp.Create());
+
+    /// <summary>Reads packages from another feed's service index.</summary>
+    internal void UseFeed(string serviceIndex) => _client = new NuGetClient(PackageHttp.Create(), serviceIndex);
 
     /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
     internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];
@@ -238,5 +243,21 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             string xml = Path.ChangeExtension(dll, ".xml");
             if (File.Exists(xml)) File.Delete(xml);
         }
+    }
+}
+
+/// <summary>Options of the NuGet source.</summary>
+[PackageSource("NuGet", Order = 30)]
+public sealed class NuGetSourceSettings : PackageSourceSettings
+{
+    [Tooltip("The feed's service index, a v3 address ending in index.json. Only feeds that need no sign-in work.")]
+    public string Feed = NuGetClient.NuGetOrgIndex;
+
+    public override IPackageSource CreateSource() => new NuGetSource();
+
+    public override void Apply(IPackageSource source)
+    {
+        if (source is NuGetSource nuget && Uri.TryCreate(Feed?.Trim(), UriKind.Absolute, out Uri? uri) && uri.Scheme is "https" or "http")
+            nuget.UseFeed(uri.ToString());
     }
 }

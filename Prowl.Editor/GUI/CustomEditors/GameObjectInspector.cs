@@ -74,7 +74,7 @@ public static partial class GameObjectInspector
         return s_menuSection == id;
     }
 
-    private static bool SectionHeader(Paper paper, Prowl.Scribe.FontFile font, string id,
+    internal static bool SectionHeader(Paper paper, Prowl.Scribe.FontFile font, string id,
         string glyph, string title, Color titleColor, Action? trailing = null, Action? onDragStart = null,
         Action<ContextBuilder>? contextMenu = null)
     {
