@@ -565,4 +565,20 @@ public class PackageManagerFacadeTests : IDisposable
         }
         finally { PackageSources.Providers.Enable("fake"); }
     }
+
+    [Fact]
+    public async Task ChangedFilesSeesAnEditToANonUtf8TextFile()
+    {
+        PackageSources.Register(new FolderSource());
+        string folder = Path.Combine(_root, "Latin");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), """{"name":"com.a.latin","version":"1.0.0"}""");
+        File.WriteAllBytes(Path.Combine(folder, "readme.txt"), "caf"u8.ToArray().Append((byte)0xE9).ToArray());
+        Run(_manager.Add("folder:" + folder));
+        File.WriteAllBytes(Path.Combine(_layout.FolderOf("com.a.latin"), "readme.txt"), "caf"u8.ToArray().Append((byte)0xE8).ToArray());
+
+        IReadOnlyList<string> changed = await _manager.ChangedFilesAsync("com.a.latin", TestContext.Current.CancellationToken);
+
+        Assert.Equal(["readme.txt"], changed);
+    }
 }

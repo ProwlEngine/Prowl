@@ -325,7 +325,15 @@ public sealed partial class PackageManager
         byte[] x = File.ReadAllBytes(a), y = File.ReadAllBytes(b);
         if (x.AsSpan().SequenceEqual(y)) return true;
         if (x.AsSpan(0, Math.Min(x.Length, 8000)).IndexOf((byte)0) >= 0) return false;
-        return System.Text.Encoding.UTF8.GetString(x).Replace("\r\n", "\n") == System.Text.Encoding.UTF8.GetString(y).Replace("\r\n", "\n");
+        return WithoutCrlf(x).AsSpan().SequenceEqual(WithoutCrlf(y));
+    }
+
+    private static byte[] WithoutCrlf(byte[] bytes)
+    {
+        var result = new List<byte>(bytes.Length);
+        for (int i = 0; i < bytes.Length; i++)
+            if (bytes[i] != (byte)'\r' || i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n') result.Add(bytes[i]);
+        return [.. result];
     }
 
     // ================================================================
