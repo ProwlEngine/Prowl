@@ -53,14 +53,14 @@ jobs:
             10.0.x
             11.0.x
 
-      # Samples are left out, and so are the test projects CI cannot run: Graphite needs a GPU, Clay needs
-      # model assets that are not committed and Slang needs native binaries that are fetched separately.
+      # Samples are left out, and so are the test projects CI cannot run: Graphite needs a GPU,
+      # and Slang needs native binaries that are fetched separately.
       - name: Trim solution
         if: steps.changes.outputs.libraries == 'true'
         working-directory: Anthology
         run: |
           cp Anthology.slnx Tested.slnx
-          excluded=$(dotnet sln Tested.slnx list | tr '\\' '/' | grep -Ei '^Graphite/Tests/|^Clay/Tests/|^Slang/Tests/|(^|/)Samples?/|Sample[^/]*\.csproj$')
+          excluded=$(dotnet sln Tested.slnx list | tr '\\' '/' | grep -Ei '^Graphite/Tests/|^Slang/Tests/|(^|/)Samples?/|Sample[^/]*\.csproj$')
           dotnet sln Tested.slnx remove $excluded
 
       - name: Build
