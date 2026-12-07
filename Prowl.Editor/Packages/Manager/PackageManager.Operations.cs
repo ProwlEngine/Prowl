@@ -431,6 +431,8 @@ public sealed partial class PackageManager
                 if (fingerprint == status.HashedFingerprint && status.HashedAgainst == p.InstalledHash) continue;
 
                 bool modified = PackageFiles.ContentHash(p.Folder, cancel) != p.InstalledHash;
+                // An operation that started meanwhile may have replaced the folder, so its answer is stale.
+                if (IsBusy) break;
                 changed |= status.Modified != modified;
                 status.Modified = modified;
                 status.HashedFingerprint = fingerprint;

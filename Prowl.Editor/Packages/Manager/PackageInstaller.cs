@@ -282,7 +282,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 string old = Path.Combine(layout.PackagesFolder, $".{name}.old");
                 bool keep = KeepsOld(name, dest, lockFile);
                 if (Directory.Exists(old)) Retire(name, old, keep: true);
-                Directory.Move(dest, old);
+                PackageFiles.MoveDirectory(dest, old);
                 aside.Add(new SetAside(name, dest, old, keep));
             }
         }
