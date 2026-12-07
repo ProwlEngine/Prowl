@@ -206,6 +206,13 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     // Background work reports through the manager's state; a failure here has nowhere better to go than the log.
+    // A task whose failure is shown another way, or not at all: its exception is read so it never reaches the crash reporter.
+    private static T Observed<T>(T task) where T : Task
+    {
+        task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        return task;
+    }
+
     private static void Forget(Task task)
         => task.ContinueWith(t => Runtime.Debug.LogWarning($"[Packages] {t.Exception?.GetBaseException().Message}"),
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);

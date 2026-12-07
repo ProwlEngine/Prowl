@@ -69,7 +69,7 @@ public sealed partial class PackageManagerPanel
         {
             if (_entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry) && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > FailedRetry))
                 return entry.Task;
-            Task<T> task = start();
+            Task<T> task = Observed(start());
             _entries[key] = (task, DateTime.UtcNow);
             return task;
         }
