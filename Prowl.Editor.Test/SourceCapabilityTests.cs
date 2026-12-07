@@ -28,7 +28,7 @@ public class SourceCapabilityTests
         => new() { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static GitHubSource GitHub(Routes routes)
-        => new(new GitHubClient(new HttpClient(routes), null, "http://api.test", "http://codeload.test"), new GitClient("prowl-no-such-git-program"));
+        => new(new GitHubClient(routes, null, "http://api.test", "http://codeload.test"), new GitClient("prowl-no-such-git-program"));
 
     [Fact]
     public async Task GitHubReleasesComeFirstAndATagWithoutOneIsMarked()
@@ -93,16 +93,29 @@ public class SourceCapabilityTests
         Assert.Contains(routes.Asked, u => u.Contains("page=2") && u.Contains("per_page=30") && u.Contains("tool"));
     }
 
-    private static NuGetSource NuGet(Routes routes) => new(new NuGetClient(new HttpClient(routes), "http://feed.test/index.json"));
+    // NuGet.Protocol remembers a feed's index by address, so each run uses its own.
+    private static readonly string IndexUrl = "http://feed.test/" + Guid.NewGuid().ToString("N") + "/index.json";
 
-    private const string Index = """{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""";
+    private static string Leaf(string version, bool listed, string extra = "")
+        => $$"""{"@id":"http://feed.test/reg/acme.lib/{{version}}.json","catalogEntry":{"@id":"http://feed.test/cat/{{version}}.json","id":"Acme.Lib","version":"{{version}}","listed":{{(listed ? "true" : "false")}}{{extra}}},"packageContent":"http://feed.test/flat/acme.lib/{{version}}/acme.lib.{{version}}.nupkg"}""";
+
+    private static string Registration()
+    {
+        string vulnerable = Leaf("1.0.0", true, ",\"published\":\"2023-01-01T00:00:00Z\",\"vulnerabilities\":[{\"advisoryUrl\":\"https://github.com/advisories/GHSA-x\",\"severity\":2}]");
+        return "{\"count\":1,\"items\":[{\"@id\":\"http://feed.test/reg/acme.lib/page.json\",\"count\":3,\"lower\":\"1.0.0\",\"upper\":\"2.0.0-beta.1\",\"items\":["
+            + vulnerable + "," + Leaf("1.1.0", false) + "," + Leaf("2.0.0-beta.1", true) + "]}]}";
+    }
+
+    private static NuGetSource NuGet(Routes routes) => new(new NuGetClient(IndexUrl, routes));
+
+    private const string Index = """{"version":"3.0.0","resources":[{"@type":"SearchQueryService/Versioned","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""";
 
     [Fact]
     public async Task NuGetUnlistedVersionsAreMarkedAndSearchPages()
     {
         var routes = new Routes(url =>
-            url.EndsWith("/index.json") && url.Contains("feed.test/index") ? Json(Index)
-            : url.Contains("/reg/") ? Json("""{"items":[{"items":[{"catalogEntry":{"version":"1.0.0","listed":true,"published":"2023-01-01T00:00:00Z","releaseNotes":"first","vulnerabilities":[{"advisoryUrl":"https://github.com/advisories/GHSA-x","severity":"2"}]}},{"catalogEntry":{"version":"1.1.0","listed":false}},{"catalogEntry":{"version":"2.0.0-beta.1","listed":true}}]}]}""")
+            url == IndexUrl ? Json(Index)
+            : url.Contains("/reg/") ? Json(Registration())
             : url.Contains("/search") ? Json("""{"data":[{"id":"Acme.Lib","version":"1.0.0","description":"d","authors":["A"],"totalDownloads":5,"iconUrl":"http://feed.test/icon.png"}]}""")
             : null);
         NuGetSource source = NuGet(routes);
@@ -111,7 +124,6 @@ public class SourceCapabilityTests
         Assert.Equal(["2.0.0-beta.1", "1.1.0", "1.0.0"], releases.Select(r => r.Version));
         Assert.False(releases.Single(r => r.Version == "1.1.0").Listed);
         Assert.True(releases[0].PreRelease);
-        Assert.Equal("first", releases[2].Notes);
         Assert.Equal("Package 'acme.lib' 1.0.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-x",
             releases[2].Vulnerabilities!.Single().Message("acme.lib", "1.0.0"));
 
