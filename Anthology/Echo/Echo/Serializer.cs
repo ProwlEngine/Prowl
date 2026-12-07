@@ -21,18 +21,18 @@ public static class Serializer
 
     // Generational so a lookup that read the old format list can't leave its choice cached after
     // RegisterFormat, UnregisterFormat or ClearCache.
-    private static readonly GenerationalCache<Type, ISerializationFormat> _formatCache = new();
+    private static readonly GenerationalCache<Type, ISerializationFormat> s_formatCache = new();
 
     // Taken by RegisterFormat and UnregisterFormat so concurrent calls can't overwrite each other's change.
-    private static readonly object _formatsLock = new();
+    private static readonly object s_formatsLock = new();
 
     // CLR type each primitive EchoType stores, indexed by EchoType.
-    internal static readonly Type?[] PrimitiveTypes =
+    internal static readonly Type?[] s_primitiveTypes =
     {
         null, typeof(byte), typeof(sbyte), typeof(short), typeof(int), typeof(long), typeof(ushort), typeof(uint),
         typeof(ulong), typeof(float), typeof(double), typeof(decimal), typeof(string), typeof(byte[]), typeof(bool)
     };
-    private static IReadOnlyList<ISerializationFormat> _formats;
+    private static IReadOnlyList<ISerializationFormat> s_formats;
 
     static Serializer()
     {
@@ -62,7 +62,7 @@ public static class Serializer
             new FixedStructureFormat(),
             new AnyObjectFormat() // Fallback format - must be last
         };
-        _formats = formatsList.AsReadOnly();
+        s_formats = formatsList.AsReadOnly();
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ public static class Serializer
     /// </summary>
     public static void ClearCache()
     {
-        _formatCache.Clear();
+        s_formatCache.Clear();
         ReflectionUtils.ClearCache();
         TypeNameRegistry.ClearCache();
     }
@@ -81,16 +81,16 @@ public static class Serializer
     /// <param name="format">The format to register.</param>
     public static void RegisterFormat(ISerializationFormat format)
     {
-        lock (_formatsLock)
+        lock (s_formatsLock)
         {
             // Create a new list with the new format
             var newFormats = new List<ISerializationFormat> { format };
-            newFormats.AddRange(_formats.Where(f => !(f is AnyObjectFormat)));
-            newFormats.Add(_formats[^1]); // Add AnyObjectFormat back at the end
-            _formats = newFormats.AsReadOnly();
+            newFormats.AddRange(s_formats.Where(f => !(f is AnyObjectFormat)));
+            newFormats.Add(s_formats[^1]); // Add AnyObjectFormat back at the end
+            s_formats = newFormats.AsReadOnly();
 
             // Cleared after the new list is published, so lookups that read the old list are discarded.
-            _formatCache.Clear();
+            s_formatCache.Clear();
         }
     }
 
@@ -100,12 +100,12 @@ public static class Serializer
     /// <param name="format">The format to remove.</param>
     public static void UnregisterFormat(ISerializationFormat format)
     {
-        lock (_formatsLock)
+        lock (s_formatsLock)
         {
-            _formats = _formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
+            s_formats = s_formats.Where(f => !ReferenceEquals(f, format)).ToList().AsReadOnly();
 
             // Cleared after the new list is published, so lookups that read the old list are discarded.
-            _formatCache.Clear();
+            s_formatCache.Clear();
         }
     }
 
@@ -124,7 +124,7 @@ public static class Serializer
         // No targetType was provided by the caller — in Auto mode, ensure the
         // root object includes its type so deserialization can work without
         // the caller needing to know the type upfront.
-        if (value != null && context.TypeMode == TypeMode.Auto)
+        if (value != null && context._typeMode == TypeMode.Auto)
             result = WrapWithTypeEnvelope(result, value.GetType(), context);
 
         return result;
@@ -317,7 +317,7 @@ public static class Serializer
 
         if (value.GetType() == targetType) return value;
 
-        if (context.OnDeserialize == null && value.TagType < EchoType.List && PrimitiveTypes[(int)value.TagType] == targetType)
+        if (context.OnDeserialize == null && value.TagType < EchoType.List && s_primitiveTypes[(int)value.TagType] == targetType)
             return value.Value;
 
         // STEP 1: Extract type information and data (centralized)
@@ -374,7 +374,7 @@ public static class Serializer
 
     private static bool ShouldPreserveType(Type? targetType, Type actualType, SerializationContext context)
     {
-        return context.TypeMode switch
+        return context._typeMode switch
         {
             TypeMode.Aggressive => true,
             TypeMode.None => false,
@@ -523,12 +523,12 @@ public static class Serializer
     #region Format Management
 
     internal static ISerializationFormat GetFormatForType(Type type)
-        => _formatCache.GetOrAdd(type, static t => FindFormat(t));
+        => s_formatCache.GetOrAdd(type, static t => FindFormat(t));
 
     /// <summary>Returns the first registered format that can handle the type.</summary>
     private static ISerializationFormat FindFormat(Type type)
     {
-        foreach (ISerializationFormat f in _formats)
+        foreach (ISerializationFormat f in s_formats)
         {
             if (f.CanHandle(type))
                 return f;

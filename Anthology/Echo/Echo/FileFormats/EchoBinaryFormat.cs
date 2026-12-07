@@ -98,7 +98,7 @@ public sealed class EchoBinaryFormat : IFileFormat
     private const int InitialDictionarySize = 256;
     private const int HashSize = 8192;
 
-    [ThreadStatic] private static LzwBuffers? _lzw;
+    [ThreadStatic] private static LzwBuffers? s_lzw;
 
     private sealed class LzwBuffers
     {
@@ -126,7 +126,7 @@ public sealed class EchoBinaryFormat : IFileFormat
         }
     }
 
-    private static LzwBuffers Lzw => _lzw ??= new LzwBuffers();
+    private static LzwBuffers Lzw => s_lzw ??= new LzwBuffers();
 
     // Compresses the UTF-8 bytes rather than the chars, so any Unicode text works with a 256 symbol dictionary.
     private static void WriteLZWCompressed(BinaryWriter writer, string input)
