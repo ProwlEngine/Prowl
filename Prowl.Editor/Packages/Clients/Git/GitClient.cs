@@ -248,8 +248,10 @@ public sealed partial class GitClient
         using (process)
         {
             process.StandardInput.Close();
-            Task<string> output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-            Task<string> error = ReadLinesAsync(process.StandardError, onErrorLine);
+            var output = new StringBuilder();
+            var error = new StringBuilder();
+            Task outputDone = ReadAllAsync(process.StandardOutput, output);
+            Task errorDone = ReadLinesAsync(process.StandardError, error, onErrorLine);
 
             using CancellationTokenSource limit = GitHubClient.Timeout(timeout, cancel);
             try { await process.WaitForExitAsync(limit.Token).ConfigureAwait(false); }
@@ -260,8 +262,22 @@ public sealed partial class GitClient
                 cancel.ThrowIfCancellationRequested();
                 throw new PackageException($"git took longer than {timeout.TotalMinutes:0} minutes and was stopped. Check the connection and try again.");
             }
-            return (process.ExitCode, await output.ConfigureAwait(false), await error.ConfigureAwait(false));
+
+            // A helper git started (an ssh master connection, a credential cache) can keep the pipes open after git exits.
+            try { await Task.WhenAll(outputDone, errorDone).WaitAsync(PipeGrace, cancel).ConfigureAwait(false); }
+            catch (TimeoutException) { }
+            lock (output) lock (error) return (process.ExitCode, output.ToString(), error.ToString());
         }
+    }
+
+    private static readonly TimeSpan PipeGrace = TimeSpan.FromSeconds(5);
+
+    private static async Task ReadAllAsync(StreamReader reader, StringBuilder all)
+    {
+        char[] buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer, CancellationToken.None).ConfigureAwait(false)) > 0)
+            lock (all) all.Append(buffer, 0, read);
     }
 
     /// <summary>Adds a setting for git to read from the environment (git 2.31 on), after any the environment already has.</summary>
@@ -274,9 +290,8 @@ public sealed partial class GitClient
     }
 
     // git's progress rewrites one line with carriage returns: each piece is passed on as it comes.
-    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string>? onLine)
+    private static async Task ReadLinesAsync(StreamReader reader, StringBuilder all, Action<string>? onLine)
     {
-        var all = new StringBuilder();
         var line = new StringBuilder();
         char[] buffer = new char[1024];
         int read;
@@ -290,7 +305,7 @@ public sealed partial class GitClient
                     if (line.Length > 0)
                     {
                         onLine?.Invoke(line.ToString());
-                        all.Append(line).Append('\n');
+                        lock (all) all.Append(line).Append('\n');
                         line.Clear();
                     }
                 }
@@ -300,9 +315,8 @@ public sealed partial class GitClient
         if (line.Length > 0)
         {
             onLine?.Invoke(line.ToString());
-            all.Append(line);
+            lock (all) all.Append(line);
         }
-        return all.ToString();
     }
 
     // What git said went wrong, kept to its own words, with what to do for the usual ones.
