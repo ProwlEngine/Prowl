@@ -43,7 +43,39 @@ public sealed partial class PackageManagerPanel
     private string? _gallerySelected;
     private readonly Dictionary<string, string> _galleryVersion = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PackageOperation> _galleryAdds = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Task<IReadOnlyList<string>>> _galleryVersions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FetchCache<IReadOnlyList<string>> _galleryVersions = new();
+    private string? _settledSpec;
+    private DateTime _settledSince;
+
+    // Whether a gallery result has stayed selected long enough to look up its versions, so moving through the list doesn't.
+    private bool Settled(string spec)
+    {
+        if (!string.Equals(_settledSpec, spec, StringComparison.OrdinalIgnoreCase))
+        {
+            _settledSpec = spec;
+            _settledSince = DateTime.UtcNow;
+        }
+        return DateTime.UtcNow - _settledSince >= SearchDelay;
+    }
+
+    /// <summary>One fetch per key. A failed one is tried again once <see cref="FailedRetry"/> has passed.</summary>
+    private sealed class FetchCache<T>
+    {
+        private readonly Dictionary<string, (Task<T> Task, DateTime Started)> _entries = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<T>? Peek(string key) => _entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry) ? entry.Task : null;
+
+        public Task<T> Get(string key, Func<Task<T>> start)
+        {
+            if (_entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry) && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > FailedRetry))
+                return entry.Task;
+            Task<T> task = start();
+            _entries[key] = (task, DateTime.UtcNow);
+            return task;
+        }
+    }
+
+    private static readonly TimeSpan FailedRetry = TimeSpan.FromSeconds(30);
 
     // Why the gallery can't be browsed, or null when it can: its source is switched off or has no catalog.
     private string? GalleryUnavailable()
@@ -314,11 +346,11 @@ public sealed partial class PackageManagerPanel
         string name = NameOf(result);
 
         // The versions come from the source's plain version list, newest first.
-        if (!_galleryVersions.TryGetValue(result.Spec, out Task<IReadOnlyList<string>>? fetch))
-            _galleryVersions[result.Spec] = fetch = FetchVersions(manager, result.Spec);
-        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(result.Spec, out string? releaseProblem);
+        bool settled = Settled(result.Spec);
+        Task<IReadOnlyList<string>>? fetch = settled ? _galleryVersions.Get(result.Spec, () => FetchVersions(manager, result.Spec)) : _galleryVersions.Peek(result.Spec);
+        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(result.Spec, out string? releaseProblem, settled);
         bool PreRelease(string v) => ReleaseOf(releases, v)?.PreRelease ?? (PackageVersion.TryParse(v, out PackageVersion pv) && pv.IsPreRelease);
-        List<string> versions = fetch.IsCompletedSuccessfully ? [.. fetch.Result.Where(v => _includePrerelease || !PreRelease(v))] : [];
+        List<string> versions = fetch is { IsCompletedSuccessfully: true } ? [.. fetch.Result.Where(v => _includePrerelease || !PreRelease(v))] : [];
         // A catalog that gives no latest version (GitHub) offers the default branch too, as the add dialog does.
         if (result.LatestVersion.Length == 0) versions.Insert(0, "");
         else if (versions.Count == 0) versions = [result.LatestVersion];
@@ -437,16 +469,16 @@ public sealed partial class PackageManagerPanel
     //  Releases: notes and marks for the version pickers, from a source that can list them
     // ================================================================
 
-    private readonly Dictionary<string, Task<IReadOnlyList<ReleaseInfo>>> _releaseFetches = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FetchCache<IReadOnlyList<ReleaseInfo>> _releaseFetches = new();
 
     // The releases of a package's source, empty until they arrive or when the source has none to give. A rate limited
     // answer is returned as the problem, so it is shown as such rather than as a missing list.
-    private IReadOnlyList<ReleaseInfo> ReleasesFor(string spec, out string? problem)
+    private IReadOnlyList<ReleaseInfo> ReleasesFor(string spec, out string? problem, bool start = true)
     {
         problem = null;
         if (spec.Length == 0) return [];
-        if (!_releaseFetches.TryGetValue(spec, out Task<IReadOnlyList<ReleaseInfo>>? fetch))
-            _releaseFetches[spec] = fetch = StartReleases(spec);
+        Task<IReadOnlyList<ReleaseInfo>>? fetch = start ? _releaseFetches.Get(spec, () => StartReleases(spec)) : _releaseFetches.Peek(spec);
+        if (fetch == null) return [];
         if (fetch.IsCompletedSuccessfully) return fetch.Result;
         if (fetch.IsFaulted && fetch.Exception?.GetBaseException() is PackageRateLimitException limited) problem = limited.Message;
         return [];
