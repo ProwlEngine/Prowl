@@ -307,7 +307,11 @@ public static partial class ProwlPackage
         {
             assetPath = assetPath.Replace('\\', '/');
             if (PackageOf(assetPath) is not { } name)
-                return Project.IsPackagePath(assetPath) ? null : Within(_project.AssetsPath, _project.GetAbsolutePath(assetPath));
+            {
+                // A drive ("C:/x") is relative on Linux and macOS, so it would land in Assets there and outside it on Windows.
+                if (Project.IsPackagePath(assetPath) || assetPath.Contains(':')) return null;
+                return Within(_project.AssetsPath, _project.GetAbsolutePath(assetPath));
+            }
             if (!PackageDescriptor.IsValidName(name)) return null;
             string? file = Within(Path.Combine(_project.PackagesPath, name), _project.GetAbsolutePath(assetPath));
             if (file == null) return null;
