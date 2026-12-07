@@ -157,7 +157,7 @@ public sealed partial class PackageManager
             string staged = NewStaging();
             try
             {
-                PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit);
+                PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit, skipFolder: ProjectInside(source));
                 StripInstallMarker(staged);
                 PlaceLocal(op, name, staged, target);
             }
@@ -227,6 +227,14 @@ public sealed partial class PackageManager
         if (Directory.Exists(target) || Find(name) != null)
             throw new PackageException($"A package named '{name}' is already in this project.");
         return target;
+    }
+
+    // This project when it sits inside folder, as a sample project in a package repository does.
+    private string? ProjectInside(string folder)
+    {
+        string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        return project.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? project : null;
     }
 
     private string NewStaging()

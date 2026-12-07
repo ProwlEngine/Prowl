@@ -581,4 +581,25 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.Equal(["readme.txt"], changed);
     }
+
+    [Fact]
+    public void AddFromDiskLeavesOutAProjectKeptInsideThePackage()
+    {
+        string repo = _root + "-repo";
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(repo).FullName, "package.json"), """{"name":"com.a.repo","version":"1.0.0"}""");
+        string project = Path.Combine(repo, "Samples", "Project");
+        var layout = new PackageLayout(Path.Combine(project, "Packages"), Path.Combine(project, "Assets"), Path.Combine(project, "Library"));
+        Directory.CreateDirectory(layout.AssetsFolder);
+        try
+        {
+            using var manager = new PackageManager(layout, _host, new PackageCache(Path.Combine(repo, "cache")));
+            manager.Start();
+
+            Run(manager.AddFromDisk(repo));
+
+            Assert.True(File.Exists(Path.Combine(layout.FolderOf("com.a.repo"), "package.json")));
+            Assert.False(Directory.Exists(Path.Combine(layout.FolderOf("com.a.repo"), "Samples", "Project")));
+        }
+        finally { PackageFiles.DeleteDirectory(repo); }
+    }
 }
