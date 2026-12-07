@@ -353,16 +353,27 @@ public sealed partial class PackageManager
             op.BeginCommit();
             try
             {
-                foreach (string n in remove)
+                List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(n => PackageDescriptor.IsValidName(n)), lockFile);
+                try
                 {
-                    if (PackageDescriptor.IsValidName(n) && Directory.Exists(Layout.FolderOf(n)) && _installer.RemoveFolder(n, lockFile) is { } note) op.Note(note);
-                    manifest.Dependencies.Remove(n);
-                    manifest.Editable.Remove(n);
-                    manifest.EditorOnly.Remove(n);
-                    lockFile.Packages.Remove(n);
+                    foreach (string n in remove)
+                    {
+                        manifest.Dependencies.Remove(n);
+                        manifest.Editable.Remove(n);
+                        manifest.EditorOnly.Remove(n);
+                        lockFile.Packages.Remove(n);
+                    }
+                    lockFile.Save(Layout.LockPath);
+                    manifest.Save(Layout.ManifestPath);
                 }
-                lockFile.Save(Layout.LockPath);
-                manifest.Save(Layout.ManifestPath);
+                catch
+                {
+                    PackageInstaller.PutBack(aside);
+                    throw;
+                }
+                var notes = new List<string>();
+                _installer.Retire(aside, notes);
+                foreach (string note in notes) op.Note(note);
             }
             finally { op.EndCommit(); }
             Reconcile(remove);

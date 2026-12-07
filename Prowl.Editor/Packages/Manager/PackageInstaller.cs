@@ -188,20 +188,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
 
         Directory.CreateDirectory(layout.PackagesFolder);
-        var aside = new List<(string Name, string Dest, string Old, bool Keep)>();
+        List<SetAside> aside = MoveAside(plan.Select(p => p.Name), lockFile);
         var placed = new List<string>();
         try
         {
-            foreach (PlannedPackage p in plan)
-            {
-                string dest = layout.FolderOf(p.Name);
-                if (!Directory.Exists(dest)) continue;
-                string old = Path.Combine(layout.PackagesFolder, $".{p.Name}.old");
-                bool keep = KeepsOld(p.Name, dest, lockFile);
-                if (Directory.Exists(old)) PackageFiles.DeleteDirectory(old);
-                Directory.Move(dest, old);
-                aside.Add((p.Name, dest, old, keep));
-            }
             foreach (PlannedPackage p in plan)
             {
                 string dest = layout.FolderOf(p.Name);
@@ -216,11 +206,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 try { PackageFiles.DeleteDirectory(dest); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-            foreach ((_, string dest, string old, _) in aside)
-            {
-                try { if (!Directory.Exists(dest)) Directory.Move(old, dest); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+            PutBack(aside);
             throw;
         }
 
@@ -243,18 +229,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
         lockFile.Save(layout.LockPath);
         if (writeManifest) manifest.Save(layout.ManifestPath);
-
-        foreach ((string name, _, string old, bool keep) in aside)
-        {
-            try
-            {
-                if (Retire(name, old, keep) is { } note) notes.Add(note);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                notes.Add($"The old files of {name} could not be removed yet and are left in {old}.");
-            }
-        }
+        Retire(aside, notes);
 
         foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
             notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
@@ -263,11 +238,57 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
     private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
 
-    /// <summary>Deletes the old folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
-    public string? RemoveFolder(string name, PackageLock lockFile)
+    /// <summary>A package folder renamed to a hidden .old folder until the change that replaces or removes it is saved.</summary>
+    public sealed record SetAside(string Name, string Dest, string Old, bool Keep);
+
+    /// <summary>Renames the folder of each of <paramref name="names"/> that exists aside. A failure puts back what moved.</summary>
+    public List<SetAside> MoveAside(IEnumerable<string> names, PackageLock lockFile)
     {
-        string folder = layout.FolderOf(name);
-        return Retire(name, folder, KeepsOld(name, folder, lockFile));
+        var aside = new List<SetAside>();
+        try
+        {
+            foreach (string name in names)
+            {
+                string dest = layout.FolderOf(name);
+                if (!Directory.Exists(dest)) continue;
+                string old = Path.Combine(layout.PackagesFolder, $".{name}.old");
+                bool keep = KeepsOld(name, dest, lockFile);
+                if (Directory.Exists(old)) PackageFiles.DeleteDirectory(old);
+                Directory.Move(dest, old);
+                aside.Add(new SetAside(name, dest, old, keep));
+            }
+        }
+        catch
+        {
+            PutBack(aside);
+            throw;
+        }
+        return aside;
+    }
+
+    public static void PutBack(IEnumerable<SetAside> aside)
+    {
+        foreach (SetAside a in aside)
+        {
+            try { if (!Directory.Exists(a.Dest)) Directory.Move(a.Old, a.Dest); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Deletes each set aside folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
+    public void Retire(IEnumerable<SetAside> aside, List<string> notes)
+    {
+        foreach (SetAside a in aside)
+        {
+            try
+            {
+                if (Retire(a.Name, a.Old, a.Keep) is { } note) notes.Add(note);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                notes.Add($"The old files of {a.Name} could not be removed yet and are left in {a.Old}.");
+            }
+        }
     }
 
     private static bool KeepsOld(string name, string folder, PackageLock lockFile)
