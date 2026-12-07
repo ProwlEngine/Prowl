@@ -84,7 +84,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
         IReadOnlyList<GitHubRelease> releases;
         try { releases = await Api.ListReleasesAsync(l.Owner, l.Repository, cancel); }
-        catch (GitHubAccessException) { releases = []; }
+        catch (Exception ex) when (ex is GitHubAccessException or PackageRateLimitException) { releases = []; }
 
         IReadOnlyList<string> tags = await ListVersionsAsync(spec, cancel);
         var result = new List<ReleaseInfo>();

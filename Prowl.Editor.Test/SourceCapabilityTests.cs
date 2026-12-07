@@ -48,8 +48,9 @@ public class SourceCapabilityTests
     }
 
     [Fact]
-    public async Task RateLimitedAnswerIsToldAndNotRetried()
+    public async Task RateLimitedReleasesFallBackToGitTagsAndAreNotRetried()
     {
+        if (!LocalGitRepository.GitIsInstalled()) return;
         var routes = new Routes(_ =>
         {
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
@@ -57,13 +58,21 @@ public class SourceCapabilityTests
             response.Headers.Add("x-ratelimit-reset", DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds().ToString());
             return response;
         });
-        GitHubSource source = GitHub(routes);
+        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        using var repo = new LocalGitRepository(Path.Combine(github, "acme", "tool.git"));
+        repo.Commit(new() { ["package.json"] = "{}" });
+        repo.Tag("v1.0.0", annotated: false);
+        var source = new GitHubSource(new GitHubClient(routes, null, "http://api.test", "http://codeload.test"),
+            new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/", GitHubToken = null });
 
-        await Assert.ThrowsAsync<PackageRateLimitException>(() => source.ListReleasesAsync("github:acme/tool", default));
-        int first = routes.Asked.Count;
-        await Assert.ThrowsAsync<PackageRateLimitException>(() => source.ListReleasesAsync("github:acme/tool", default));
-
-        Assert.Equal(first, routes.Asked.Count);
+        try
+        {
+            Assert.Equal(["v1.0.0"], (await source.ListReleasesAsync("github:acme/tool", default)).Select(r => r.Version));
+            int first = routes.Asked.Count;
+            Assert.Equal(["v1.0.0"], await source.ListVersionsAsync("github:acme/tool", default));
+            Assert.Equal(first, routes.Asked.Count);
+        }
+        finally { PackageFiles.DeleteDirectory(github); }
     }
 
     [Fact]
