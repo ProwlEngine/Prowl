@@ -75,6 +75,9 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     private readonly HttpClient _http = http ?? PackageHttp.Create();
     private readonly Dictionary<string, string> _downloads = new(StringComparer.Ordinal);
 
+    /// <summary>How long one download may take before it is given up.</summary>
+    internal TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(15);
+
     public string Scheme => "zip";
 
     public string Normalize(string spec)
@@ -130,11 +133,23 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
         if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return previous;
 
         string temp = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N") + ".zip");
-        using HttpResponseMessage response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, cancel);
-        if (!response.IsSuccessStatusCode)
-            throw new PackageException($"{address} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
-        await using (FileStream output = File.Create(temp))
-            await GitHubClient.CopyLimitedAsync(response, output, GitHubClient.MaxArchiveBytes, address, null, cancel, cancel);
+        using CancellationTokenSource timeout = GitHubClient.Timeout(DownloadTimeout, cancel);
+        try
+        {
+            using HttpResponseMessage response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new PackageException($"{address} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
+            await using (FileStream output = File.Create(temp))
+                await GitHubClient.CopyLimitedAsync(response, output, GitHubClient.MaxArchiveBytes, address, null, timeout.Token, cancel);
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(temp); }
+            catch (IOException) { }
+            if (ex is OperationCanceledException && !cancel.IsCancellationRequested)
+                throw new PackageException($"{address} did not answer in time. Check the connection and try again.");
+            throw;
+        }
 
         lock (_downloads) _downloads[address] = temp;
         if (previous != null)
