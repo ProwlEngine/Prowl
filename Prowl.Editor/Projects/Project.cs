@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Enumeration;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -85,6 +86,15 @@ public class Project
     {
         yield return (AssetsPath, "");
         yield return (PackagesPath, PackagesPrefix);
+    }
+
+    /// <summary> Whether the asset database keeps a file at this asset path: anywhere in Assets, or inside a package folder. </summary>
+    public bool KeepsAssetPath(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return !assetPath.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(assetPath);
+        string rest = assetPath[PackagesPrefix.Length..].TrimStart('/');
+        int slash = rest.IndexOf('/');
+        return slash > 0 && PackageFolders().Any(f => Path.GetFileName(f).Equals(rest[..slash], StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary> True for the Packages: root itself and anything under it. </summary>
