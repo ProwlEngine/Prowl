@@ -106,4 +106,61 @@ public class PackageCompileTests : EditorTestHarness
         Assert.DoesNotContain(ScriptCompiler.EnumerateScripts(Project), f => f.EndsWith("Stray.cs"));
     }
 
+    private string Package(string name)
+    {
+        string folder = Path.Combine(Project.PackagesPath, name);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
+        return folder;
+    }
+
+    [Fact]
+    public void SameGeneratorInTwoPackagesRunsOnce()
+    {
+        string b = Package("com.acme.B");
+        string a = Package("com.acme.a");
+        EmitGenerator(Path.Combine(b, "Analyzers", "PackageGen.dll"));
+        EmitGenerator(Path.Combine(a, "Analyzers", "PackageGen.dll"));
+        File.WriteAllText(Path.Combine(a, "Use.cs"), "public static class Use { public static int V => FromGenerator.Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, compile.Errors);
+        Assert.Equal([a, b], Project.PackageFolders());
+    }
+
+    [Fact]
+    public void UnreadableManifestFailsTheCompileAndThePlayerBuild()
+    {
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"),
+            "<<<<<<< HEAD\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"] }\n=======\n{ \"dependencies\": {} }\n>>>>>>> other\n");
+
+        ScriptCompiler.CompileResult editor = ScriptCompiler.CompileAll(Project);
+        ScriptCompiler.PlayerCompileResult player = ScriptCompiler.CompileForPlayer(Project, BuildPlatforms.Windows, ["PROWL"],
+            Projects.Settings.BuildConfiguration.Release, Path.Combine(Project.TempPath, "PlayerScripts"));
+
+        Assert.False(editor.Success);
+        Assert.Contains("manifest.json", editor.Errors);
+        Assert.False(player.Result.Success);
+        Assert.Contains("manifest.json", player.Result.Errors);
+        Assert.Contains("manifest.json", Assert.Throws<InvalidOperationException>(() => PluginScanner.ScanAll(Project)).Message);
+    }
+
+    [Fact]
+    public void RuntimeAssemblyReferencingAnEditorOnlyPackageFails()
+    {
+        string tool = Package("com.acme.tool");
+        new AssemblyDefinition { Name = "Acme.Tool" }.WriteToFile(Path.Combine(tool, "Acme.Tool" + AssemblyDefinitionDatabase.Extension));
+        File.WriteAllText(Path.Combine(tool, "ToolThing.cs"), "public static class ToolThing { public const int V = 1; }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
+        WriteAssemblyDefinition("Game", new AssemblyDefinition { Name = "Acme.Game", References = { "Acme.Tool" } });
+        WriteScript(Path.Combine("Game", "Use.cs"), "public static class Use { public static int V => ToolThing.V; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(compile.Success);
+        Assert.Contains("Acme.Tool, which is editor-only", compile.Errors);
+    }
+
 }
