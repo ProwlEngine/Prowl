@@ -135,6 +135,8 @@ public sealed partial class GitClient
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
         await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+        // Git LFS downloads from the remote the checkout came from, so the repository needs one.
+        await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "remote", "add", "origin", url).ConfigureAwait(false);
 
         status?.Report($"Fetching {what}…");
         Action<string> fetching = line =>
@@ -160,9 +162,13 @@ public sealed partial class GitClient
         // A checkout rather than git archive, so files kept in Git LFS come out whole when git-lfs is installed. Line
         // endings and symlinks are fixed so the archive has the same bytes on every machine.
         status?.Report($"Checking out {what}…");
+        // With git-lfs installed its filter is named here too, so LFS files come out whole even where it was never set up.
+        string[] lfs = (await RunAsync(repo, s_listTimeout, cancel, null, false, "lfs", "version").ConfigureAwait(false)).Exit == 0
+            ? ["-c", "filter.lfs.process=git-lfs filter-process", "-c", "filter.lfs.smudge=git-lfs smudge -- %f", "-c", "filter.lfs.required=true"]
+            : [];
         await RunOrThrowAsync(repo, s_fetchTimeout, $"check out {what}", cancel, true,
-            "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-            "-c", "core.symlinks=false", "checkout", "--quiet", "--detach", commit).ConfigureAwait(false);
+            ["-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+            "-c", "core.symlinks=false", .. lfs, "checkout", "--quiet", "--detach", commit]).ConfigureAwait(false);
         await ThrowIfLfsMissingAsync(repo, what, cancel).ConfigureAwait(false);
 
         WriteZip(repo, commit, destination, what, progress, cancel, await ExportIgnoredAsync(repo, cancel).ConfigureAwait(false));
