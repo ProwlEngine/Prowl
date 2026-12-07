@@ -231,14 +231,11 @@ public sealed class NuGetClient
             .Where(d => d.Id.Length > 0 && d.Version.Length > 0)];
     }
 
-    // "[1.2.0, 2.0.0)" or "1.2.0" -> "1.2.0": the version NuGet restores by default, the lowest it allows.
+    // "[1.2.0, 2.0.0)" or "1.2.0" -> "1.2.0". A range with no inclusive minimum stays a range, resolved against the feed.
     private static string LowerBound(string range)
-    {
-        string trimmed = range.Trim().TrimStart('[', '(');
-        int comma = trimmed.IndexOf(',');
-        if (comma >= 0) trimmed = trimmed[..comma];
-        return trimmed.TrimEnd(']', ')').Trim();
-    }
+        => VersionRange.TryParse(range, out VersionRange? parsed) && parsed.HasLowerBound && parsed.IsMinInclusive
+            ? parsed.MinVersion.ToNormalizedString()
+            : range.Trim();
 
     /// <summary>One version in the feed's registration data.</summary>
     public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, IReadOnlyList<PackageVulnerability>? Vulnerabilities = null);

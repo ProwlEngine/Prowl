@@ -108,6 +108,12 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             version = pin.Trim();
             IReadOnlyList<string>? known = await FirstAsync(async feed => NonEmpty(await feed.GetVersionsAsync(id, cancel)));
             if (known == null) throw new PackageException($"NuGet has no package {id}.");
+            if (!PackageVersion.TryParse(version, out _) && NuGet.Versioning.VersionRange.TryParse(version, out NuGet.Versioning.VersionRange? range))
+                version = known
+                    .Select(v => NuGet.Versioning.NuGetVersion.TryParse(v, out NuGet.Versioning.NuGetVersion? parsed) ? parsed : null)
+                    .Where(v => v != null && range.Satisfies(v))
+                    .Min()?.ToNormalizedString()
+                    ?? throw new PackageException($"NuGet has no {id} in {version}.");
             if (!known.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(version)))
                 throw new PackageException($"NuGet has no {id} {version}.");
         }
@@ -151,7 +157,15 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     {
         if (a == null) return b;
         if (b == null) return a;
-        return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x >= y ? a : b) : null;
+        bool aVersion = PackageVersion.TryParse(a, out PackageVersion x);
+        bool bVersion = PackageVersion.TryParse(b, out PackageVersion y);
+        // A range is checked against the result on its own, so an exact version or the first range stands in for it.
+        return (aVersion, bVersion) switch
+        {
+            (true, true) => x >= y ? a : b,
+            (false, true) => b,
+            _ => a,
+        };
     }
 
     public bool Satisfies(string resolved, string range)
