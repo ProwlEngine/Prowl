@@ -241,7 +241,7 @@ public sealed class GitSourceTests : IDisposable
         LocalGitRepository repo = NewRepo(Path.Combine(github, "acme", "tool.git"));
         string commit = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// private" });
 
-        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.NotFound)), null, "http://api.test", "http://codeload.test");
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.NotFound), null, "http://api.test", "http://codeload.test");
         PackageSources.Register(new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" }));
 
         Run(_bed.Manager.Add("github:acme/tool"));
@@ -254,7 +254,7 @@ public sealed class GitSourceTests : IDisposable
     [Fact]
     public void GitHubDownloadsThroughTheApiWhenItAnswers()
     {
-        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.OK)), null, "http://api.test", "http://codeload.test");
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.OK), null, "http://api.test", "http://codeload.test");
         PackageSources.Register(new GitHubSource(api, new GitClient("prowl-no-such-git-program")));
 
         Run(_bed.Manager.Add("github:acme/tool@v1"));
@@ -273,7 +273,7 @@ public sealed class GitSourceTests : IDisposable
     [Fact]
     public void AddingTheSameRepositoryUnderAnotherSourceIsRefused()
     {
-        var api = new GitHubClient(new HttpClient(new FakeGitHub(HttpStatusCode.OK)), null, "http://api.test", "http://codeload.test");
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.OK), null, "http://api.test", "http://codeload.test");
         PackageSources.Register(new GitHubSource(api, new GitClient("prowl-no-such-git-program")));
         Run(_bed.Manager.Add("github:acme/tool", "v1"));
 

@@ -516,8 +516,7 @@ public class PackageModelTests
     [Fact]
     public async Task TagListingReadsPastThreeHundredTags()
     {
-        using var http = new HttpClient(new TagPages(350));
-        var client = new GitHubClient(http, apiBase: "https://api.test");
+        var client = new GitHubClient(new TagPages(350), apiBase: "https://api.test");
 
         IReadOnlyList<GitHubTag> tags = await client.ListTagsAsync("acme", "tool", CancellationToken.None);
 
@@ -529,10 +528,12 @@ public class PackageModelTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"]!);
+            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"] ?? "1");
             var items = Enumerable.Range((page - 1) * 100, 100).Where(n => n < total)
                 .Select(n => $"{{\"name\":\"v0.0.{n}\",\"commit\":{{\"sha\":\"{n:x40}\"}}}}");
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[" + string.Join(",", items) + "]") });
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[" + string.Join(",", items) + "]", System.Text.Encoding.UTF8, "application/json") };
+            if (page * 100 < total) response.Headers.Add("Link", $"<https://api.test/repos/acme/tool/tags?per_page=100&page={page + 1}>; rel=\"next\"");
+            return Task.FromResult(response);
         }
     }
 }

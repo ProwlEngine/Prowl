@@ -59,7 +59,7 @@ public sealed partial class PackageManager
         if (source is not IRepositoryIndex index || spec.Contains("?path=", StringComparison.Ordinal)) return;
         IReadOnlyList<string> folders;
         try { folders = await index.FindPackageFoldersAsync(spec, version, cancel); }
-        catch (Exception ex) when (ex is PackageException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException) { return; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return; }
         if (folders.Count == 0)
             throw new PackageException("This repo is not a Prowl package: it has no package.json.");
     }

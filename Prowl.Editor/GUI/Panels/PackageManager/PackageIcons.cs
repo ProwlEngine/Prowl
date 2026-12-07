@@ -33,7 +33,7 @@ internal static class PackageIcons
 
     private static readonly Dictionary<string, Entry> s_entries = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (string? Path, DateTime At)> s_folders = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Lazy<HttpClient> s_http = new(PackageHttp.Create);
+    private static readonly Lazy<HttpClient> s_http = new(() => PackageHttp.Create());
 
     /// <summary>The icon file in a package folder, or null. Looked up at most every few seconds.</summary>
     public static string? OnDisk(string? folder)
