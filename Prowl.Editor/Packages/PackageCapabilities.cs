@@ -29,4 +29,4 @@ public interface IPackageCatalog
     Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel);
 }
 
-public sealed record CatalogEntry(string Spec, string Title, string Description, string LatestVersion, string Author, long? Downloads, string? IconUrl);
+public sealed record CatalogEntry(string Spec, string Title, string Description, string LatestVersion, string Author, long? Downloads, string? IconUrl, long? Stars = null);

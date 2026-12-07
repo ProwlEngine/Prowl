@@ -113,7 +113,7 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
 }
 
 /// <summary>A repository on github.com, through GitHub's API and downloads, falling back to git for private repositories and rate limits.</summary>
-public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource, IReleaseBrowser, IRepositoryIndex
+public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource, IReleaseBrowser, IRepositoryIndex, IPackageCatalog
 {
     private GitHubClient? _github = github;
     private readonly GitClient _git = git ?? new GitClient();
@@ -192,6 +192,14 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
         lock (_releases) _releases[key] = result;
         return result;
+    }
+
+    /// <summary>Searches GitHub repositories by text, most starred first. An empty query lists the popular ones that mention Prowl.</summary>
+    public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
+    {
+        string q = string.IsNullOrWhiteSpace(query) ? "prowl in:name,description,topics" : query.Trim();
+        IReadOnlyList<GitHubRepository> found = await Api.SearchRepositoriesAsync(q + " archived:false", skip, take, cancel);
+        return [.. found.Select(r => new CatalogEntry($"github:{r.Owner}/{r.Name}", r.Name, r.Description, "", r.Owner, null, r.AvatarUrl, r.Stars))];
     }
 
     /// <summary>The folders of the repository that hold a package.json, for picking one in a monorepo.</summary>

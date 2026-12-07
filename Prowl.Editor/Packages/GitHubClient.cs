@@ -17,6 +17,9 @@ namespace Prowl.Editor.Packages;
 /// <summary>A tag of a GitHub repository and the commit it points at.</summary>
 public readonly record struct GitHubTag(string Name, string Commit);
 
+/// <summary>A repository from a GitHub search.</summary>
+public sealed record GitHubRepository(string Owner, string Name, string Description, long Stars, string? AvatarUrl, string? DefaultBranch);
+
 /// <summary>A published GitHub release: the tag it is on, its title and notes.</summary>
 public sealed record GitHubRelease(string Tag, string Name, string Body, DateTimeOffset? Published, bool PreRelease);
 
@@ -146,6 +149,28 @@ public sealed class GitHubClient
             folders.Add(folder);
         }
         return [.. folders.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Searches repositories, most starred first. <paramref name="skip"/> should be a multiple of <paramref name="take"/> (at most 100).</summary>
+    public async Task<IReadOnlyList<GitHubRepository>> SearchRepositoriesAsync(string query, int skip, int take, CancellationToken cancel)
+    {
+        take = Math.Clamp(take, 1, 100);
+        int page = Math.Max(skip, 0) / take + 1;
+        string path = $"/search/repositories?q={Uri.EscapeDataString(query)}&sort=stars&order=desc&per_page={take}&page={page}";
+        using JsonDocument doc = await GetApiJsonAsync(path, "GitHub search", cancel).ConfigureAwait(false);
+        var found = new List<GitHubRepository>();
+        if (!doc.RootElement.TryGetProperty("items", out JsonElement items)) return found;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            string Text(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string name = Text(item, "name");
+            string owner = item.TryGetProperty("owner", out JsonElement o) ? Text(o, "login") : "";
+            if (name.Length == 0 || owner.Length == 0) continue;
+            long stars = item.TryGetProperty("stargazers_count", out JsonElement st) && st.TryGetInt64(out long n) ? n : 0;
+            found.Add(new GitHubRepository(owner, name, Text(item, "description"), stars,
+                item.TryGetProperty("owner", out JsonElement ow) ? Text(ow, "avatar_url") : null, Text(item, "default_branch")));
+        }
+        return found;
     }
 
     private async Task<JsonDocument> GetApiJsonAsync(string path, string repo, CancellationToken cancel)

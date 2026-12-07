@@ -78,6 +78,21 @@ public class SourceCapabilityTests
         Assert.Equal(["", "Packages/a"], folders);
     }
 
+    [Fact]
+    public async Task GitHubSearchListsRepositoriesAsSpecsAndPages()
+    {
+        var routes = new Routes(url => url.Contains("/search/repositories")
+            ? Json("""{"items":[{"name":"tool","owner":{"login":"acme","avatar_url":"http://a/x.png"},"description":"d","stargazers_count":42,"default_branch":"main"}]}""")
+            : null);
+
+        IReadOnlyList<CatalogEntry> page = await GitHub(routes).SearchAsync("tool", false, 30, 30, default);
+
+        CatalogEntry entry = Assert.Single(page);
+        Assert.Equal("github:acme/tool", entry.Spec);
+        Assert.Equal(42, entry.Stars);
+        Assert.Contains(routes.Asked, u => u.Contains("page=2") && u.Contains("per_page=30") && u.Contains("tool"));
+    }
+
     private static NuGetSource NuGet(Routes routes) => new(new NuGetClient(new HttpClient(routes), "http://feed.test/index.json"));
 
     private const string Index = """{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""";
