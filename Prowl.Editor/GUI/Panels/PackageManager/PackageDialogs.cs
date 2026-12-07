@@ -258,7 +258,8 @@ internal static class AddFromAddressDialog
         Task<IReadOnlyList<string>>? FoldersOf(string spec, string normalized, string? version)
         {
             if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
-            if (folderFetches.TryGetValue(normalized, out Task<IReadOnlyList<string>>? known)) return known;
+            string key = normalized + "#" + version;
+            if (folderFetches.TryGetValue(key, out Task<IReadOnlyList<string>>? known)) return known;
             if (DateTime.UtcNow - edited < TypingPause) return null;
             try
             {
@@ -267,7 +268,7 @@ internal static class AddFromAddressDialog
                 foreach (string stale in folderFetches.Where(f => !f.Value.IsCompleted || f.Value.IsCanceled).Select(f => f.Key).ToList())
                     folderFetches.Remove(stale);
                 lookup = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-                return folderFetches[normalized] = PackageManagerPanel.Observed(index.FindPackageFoldersAsync(normalized, version, lookup.Token));
+                return folderFetches[key] = PackageManagerPanel.Observed(index.FindPackageFoldersAsync(normalized, version, lookup.Token));
             }
             catch (PackageException) { return null; }
         }
