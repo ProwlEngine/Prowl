@@ -373,6 +373,13 @@ public sealed partial class PackageManager
     /// <summary>Asks each source for newer versions of the installed packages.</summary>
     public async Task CheckForUpdatesAsync(IEnumerable<string>? names = null, CancellationToken cancel = default)
     {
+        Interlocked.Increment(ref _updateChecks);
+        try { await CheckEachForUpdatesAsync(names, cancel); }
+        finally { Interlocked.Decrement(ref _updateChecks); }
+    }
+
+    private async Task CheckEachForUpdatesAsync(IEnumerable<string>? names, CancellationToken cancel)
+    {
         HashSet<string>? wanted = names == null ? null : new(names, StringComparer.OrdinalIgnoreCase);
         foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.Spec.Length > 0 && (wanted == null || wanted.Contains(p.Name))))
         {
@@ -409,7 +416,9 @@ public sealed partial class PackageManager
         }
     }
 
-    public bool IsCheckingForUpdates => false;
+    private int _updateChecks;
+
+    public bool IsCheckingForUpdates => Volatile.Read(ref _updateChecks) > 0;
 
     // ================================================================
     //  Browsing
