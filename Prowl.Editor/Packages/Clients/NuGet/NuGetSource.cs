@@ -262,8 +262,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             XElement? e = nuspec.Descendants().FirstOrDefault(x => x.Name.LocalName == element && (type == null || (string?)x.Attribute("type") == type));
             string path = e?.Value.Trim().Replace('\\', '/').TrimStart('/') ?? "";
             string? entry = path.Length == 0 ? null : entries.FirstOrDefault(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (entry != null) named[entry.ToLowerInvariant()] = target(entry);
+            if (entry != null && target(entry) is var name && !IsReserved(name)) named[entry.ToLowerInvariant()] = name;
         }
+
+        // Files the package manager writes or reads at the root, which a named file must not replace.
+        static bool IsReserved(string name)
+            => name is ".nuspec" or ".gitignore" || name.Equals(FolderLock.FileName, StringComparison.OrdinalIgnoreCase)
+                || name.Equals(PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase)
+                || name.Equals(PackageWeavers.FileName, StringComparison.OrdinalIgnoreCase);
 
         Name("icon", IconName);
         Name("readme", p => Path.GetFileName(p));
