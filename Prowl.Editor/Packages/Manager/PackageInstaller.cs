@@ -71,7 +71,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
             Discard(staged);
             if (!cached) throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
-            cache.TryGet(resolved, expectedHash);
+            cache.TryGet(resolved, expectedHash, source.CacheScope);
         }
     }
 
@@ -114,7 +114,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash,
         CancellationToken cancel, bool freshOnly = false)
     {
-        string? cached = freshOnly ? null : cache.TryGet(resolved, expectedHash);
+        string? cached = freshOnly ? null : cache.TryGet(resolved, expectedHash, source.CacheScope);
         if (cached != null) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
 
         Directory.CreateDirectory(cache.Root);
@@ -124,10 +124,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             await using (FileStream stream = File.Create(temp))
                 await source.FetchAsync(resolved, stream, null, cancel);
 
-            (string hash, string path) = cache.Add(resolved, temp);
+            (string hash, string path) = cache.Add(resolved, temp, source.CacheScope);
             if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
-                cache.TryGet(resolved, expectedHash);
+                cache.TryGet(resolved, expectedHash, source.CacheScope);
                 throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
             }
             return (hash, path, false);

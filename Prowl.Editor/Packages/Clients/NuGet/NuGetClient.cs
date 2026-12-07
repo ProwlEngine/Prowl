@@ -48,6 +48,7 @@ public sealed class NuGetClient
     private readonly string _host;
 
     internal string Host => _host;
+    internal string ServiceIndex { get; }
     private readonly string? _setupProblem;
     // Our own cache holds the archives, so NuGet's is neither read nor filled.
     private readonly SourceCacheContext _cache = new() { NoCache = true, DirectDownload = true };
@@ -62,6 +63,7 @@ public sealed class NuGetClient
     {
         var uri = new Uri(serviceIndex);
         _host = uri.Host;
+        ServiceIndex = serviceIndex;
         _setupProblem = setupProblem;
         bool signedIn = !string.IsNullOrEmpty(password);
         if (signedIn && uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)

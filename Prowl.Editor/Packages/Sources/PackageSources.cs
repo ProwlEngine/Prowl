@@ -32,6 +32,12 @@ public interface IPackageSource
     /// <summary>Reads the metadata of a package already extracted into a staging folder.</summary>
     PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package);
 
+    /// <summary>
+    /// Where this source's archives come from when the spec alone does not say, such as the feeds it asks. Part of the
+    /// cache key, so an archive from one place is never served for another.
+    /// </summary>
+    string CacheScope => "";
+
     /// <summary>Where an archive entry goes in the package folder, or null to drop it. By default every entry stays.</summary>
     string? MapEntry(ResolvedPackage package, string entryPath) => entryPath;
 

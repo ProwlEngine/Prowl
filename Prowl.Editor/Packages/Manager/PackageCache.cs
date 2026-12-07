@@ -50,9 +50,9 @@ internal sealed class PackageCache
     /// The cached archive for a resolved package, or null. An archive whose bytes no longer match its hash is dropped, and
     /// so is a different archive than <paramref name="expectedHash"/>.
     /// </summary>
-    public string? TryGet(ResolvedPackage package, string? expectedHash = null)
+    public string? TryGet(ResolvedPackage package, string? expectedHash = null, string scope = "")
     {
-        string indexFile = IndexFile(package);
+        string indexFile = IndexFile(package, scope);
         if (!File.Exists(indexFile)) return null;
 
         string hash;
@@ -73,7 +73,7 @@ internal sealed class PackageCache
     }
 
     /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
-    public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile)
+    public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile, string scope = "")
     {
         string hex = HashFile(downloadedFile);
         Directory.CreateDirectory(_archives);
@@ -89,7 +89,7 @@ internal sealed class PackageCache
             catch { TryDelete(temp); throw; }
         }
 
-        string indexFile = IndexFile(package);
+        string indexFile = IndexFile(package, scope);
         string tempIndex = indexFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(tempIndex, hex);
         File.Move(tempIndex, indexFile, overwrite: true);
@@ -139,9 +139,10 @@ internal sealed class PackageCache
 
     private string ArchivePath(string hash) => Path.Combine(_archives, StripPrefix(hash) + ".zip");
 
-    private string IndexFile(ResolvedPackage p)
+    // The scope, such as the feeds a package was taken from, is part of the key only when there is one.
+    private string IndexFile(ResolvedPackage p, string scope)
     {
-        string key = $"{p.Scheme}\n{p.Spec}\n{p.Resolved}";
+        string key = scope.Length == 0 ? $"{p.Scheme}\n{p.Spec}\n{p.Resolved}" : $"{p.Scheme}\n{p.Spec}\n{p.Resolved}\n{scope}";
         return Path.Combine(_index, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".idx");
     }
 

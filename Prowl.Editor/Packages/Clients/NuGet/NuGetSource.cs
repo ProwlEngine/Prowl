@@ -29,6 +29,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     internal IReadOnlyList<string> FeedHosts => [.. Clients.Select(c => c.Host)];
 
+    public string CacheScope => string.Join('\n', Clients.Select(c => c.ServiceIndex));
+
     /// <summary>Reads packages from these feeds, in this order.</summary>
     internal void UseFeeds(IReadOnlyList<NuGetClient> clients) => _clients = clients;
 
