@@ -602,4 +602,21 @@ public class PackageManagerFacadeTests : IDisposable
         }
         finally { PackageFiles.DeleteDirectory(repo); }
     }
+
+    [Theory]
+    [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
+    [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
+    public void AnUnreadableManifestRefusesChanges(string manifest)
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.ManifestPath, manifest);
+        _manager.Reload();
+
+        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+    }
 }
