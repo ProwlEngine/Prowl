@@ -45,7 +45,14 @@ public static class ThumbnailGenerator
     // dependency can't keep a job cycling forever.
     private const double MaxDependencyWaitSeconds = 10.0;
 
-    /// <summary> Queues a thumbnail generation job for the given asset. No-op if the guid is empty, the asset is null, the guid is already queued, or a thumbnail file already exists on disk. </summary>
+    /// <summary>
+    /// Queues a thumbnail generation job for the given asset. The asset need not be loaded: it is loaded in the
+    /// background when its job starts, one job at a time, and released once the thumbnail is done.
+    /// </summary>
+    /// <param name="guid">The GUID the thumbnail is stored under.</param>
+    /// <param name="asset">The asset to generate a thumbnail for, loaded or not.</param>
+    /// <param name="sourceFilePath">The absolute path of the asset's source file, or <c>null</c> if it has none.</param>
+    /// <remarks>No-op if the guid is empty, the asset is null, the guid is already queued, or a thumbnail file already exists on disk.</remarks>
     public static void Enqueue(Guid guid, Asset asset, string? sourceFilePath = null)
     {
         if (guid == Guid.Empty || asset.IsNotValid()) return;
@@ -56,11 +63,8 @@ public static class ThumbnailGenerator
 
         if (File.Exists(GetThumbnailPath(guid, db.ThumbnailsPath))) return;
 
-        // The job holds what it renders until it is done, since nothing else may.
-        var job = new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath };
-        AssetDatabase.Hold(asset, job);
         _queued.Add(guid);
-        _queue.Enqueue(job);
+        _queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath });
     }
 
     /// <summary> Advances thumbnail generation by one frame. Finishes the job in flight once its pixels arrive, otherwise starts the next queued job, waiting for its asset dependencies to load (up to a time budget). Call once per frame. </summary>
@@ -71,8 +75,15 @@ public static class ThumbnailGenerator
 
         if (_active != null)
         {
-            _capture?.Step();
-            if (_active.Result!.IsCompleted) Finish(db);
+            if (_active.Result == null)
+            {
+                TryStart(db);
+            }
+            else
+            {
+                _capture?.Step();
+                if (_active.Result.IsCompleted) Finish(db);
+            }
             return;
         }
 
@@ -81,40 +92,49 @@ public static class ThumbnailGenerator
         ThumbnailJob job = _queue.Dequeue();
         _queued.Remove(job.Guid);
 
-        if (job.Asset.IsDisposed || File.Exists(GetThumbnailPath(job.Guid, db.ThumbnailsPath)))
+        if (job.Asset.IsDisposed || File.Exists(GetThumbnailPath(job.Guid, db.ThumbnailsPath))) return;
+
+        // The job holds what it renders until it is done, since nothing else may. Holding starts the
+        // load, so only the active job holds anything and a long queue doesn't load everything at once.
+        AssetDatabase.Hold(job.Asset, job);
+        _active = job;
+        TryStart(db);
+    }
+
+    /// <summary>Starts generating the active job's thumbnail once its dependencies have loaded, or the wait for them has timed out.</summary>
+    private static void TryStart(EditorAssetBackend db)
+    {
+        ThumbnailJob job = _active!;
+        if (job.Stale || job.Asset.IsDisposed)
         {
+            _active = null;
             AssetDatabase.ReleaseAll(job);
             return;
         }
 
-        // A thumbnail is a one-shot render + readback. With async asset loading on, the asset's
-        // dependencies (a material's shader/textures, a model's materials, etc.) may not be loaded
-        // yet, and we'd cache a blank thumbnail. Rather than block the main thread loading them,
-        // request the missing ones in the background and re-queue this job for a later frame; only
-        // render once everything is cached. Give up after a time budget so a broken dependency can't loop forever.
+        // A thumbnail is a one-shot render + readback. With async asset loading on, the asset and its
+        // dependencies (a material's shader/textures, a model's materials, etc.) may not be loaded yet,
+        // and we'd cache a blank thumbnail. Rather than block the main thread loading them, request the
+        // missing ones in the background and check again next frame; only render once everything is
+        // cached. Give up after a time budget so a broken dependency can't hold up the queue forever.
         if (!RequestDependencies(db, job))
         {
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if (job.FirstWaitTimestamp == 0) job.FirstWaitTimestamp = now;
             double waitedSeconds = (now - job.FirstWaitTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency;
 
-            if (waitedSeconds < MaxDependencyWaitSeconds)
-            {
-                _queued.Add(job.Guid);
-                _queue.Enqueue(job);
-                return;
-            }
+            if (waitedSeconds < MaxDependencyWaitSeconds) return;
             // Timed out waiting render best-effort below with whatever loaded.
         }
 
         IThumbnailGenerator? gen = EditorRegistries.GetThumbnailGenerator(job.Asset.GetType());
         if (gen == null)
         {
+            _active = null;
             AssetDatabase.ReleaseAll(job);
             return;
         }
 
-        _active = job;
         try
         {
             job.Result = gen.Generate(job.Asset, job.SourceFilePath);
@@ -231,18 +251,33 @@ public static class ThumbnailGenerator
         if (_active != null && _active.Guid == guid) _active.Stale = true;
     }
 
-    /// <summary>Delete all thumbnail files on disk and clear the queue.</summary>
-    public static void DeleteAll()
+    /// <summary>Deletes all thumbnail files on disk and clears the queue, abandoning the job in flight.</summary>
+    /// <returns>
+    /// The GUIDs that had a thumbnail file or a queued or in-flight job, so the caller can queue them again.
+    /// Empty if no project is open.
+    /// </returns>
+    public static HashSet<Guid> DeleteAll()
     {
+        var removed = new HashSet<Guid>();
         Project? project = Project.Current;
-        if (project == null) return;
+        if (project == null) return removed;
 
         try
         {
             foreach (string file in Directory.GetFiles(project.ThumbnailsPath, "*.thumb"))
+            {
                 File.Delete(file);
+                if (Guid.TryParse(Path.GetFileNameWithoutExtension(file), out Guid guid)) removed.Add(guid);
+            }
         }
-        catch { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"Deleting thumbnails failed: {ex.Message}");
+        }
+
+        foreach (ThumbnailJob job in _queue) removed.Add(job.Guid);
+        if (_active != null) removed.Add(_active.Guid);
 
         _queue.Clear();
         _queued.Clear();
@@ -250,6 +285,7 @@ public static class ThumbnailGenerator
         _capture = null;
         if (_active != null) AssetDatabase.ReleaseAll(_active);
         _active = null;
+        return removed;
     }
 
     /// <summary> Returns the full file path for a thumbnail with the given guid, using the .thumb extension. </summary>

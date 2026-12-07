@@ -343,10 +343,31 @@ public class EditorAssetBackend : AssetBackend
         if (File.Exists(ThumbnailGenerator.GetThumbnailPath(asset.AssetID, _project.ThumbnailsPath)))
             return;
 
+        EnqueueThumbnail(asset);
+    }
+
+    /// <summary>Queues a thumbnail for an asset, passing a main texture asset its source file to decode.</summary>
+    private void EnqueueThumbnail(Asset asset)
+    {
         string? sourceFile = asset is Runtime.Resources.Texture2D && !_subAssetIndex.ContainsKey(asset.AssetID)
             ? Path.Combine(_project.AssetsPath, asset.AssetPath)
             : null;
         ThumbnailGenerator.Enqueue(asset.AssetID, asset, sourceFile);
+    }
+
+    /// <summary>
+    /// Deletes every cached thumbnail and queues each asset that had one to be generated again, for when the
+    /// thumbnail size changes or the editor cache is cleared. Assets that aren't loaded are loaded in the
+    /// background, one at a time, as their turn comes.
+    /// </summary>
+    public void RegenerateThumbnails()
+    {
+        HashSet<Guid> guids = ThumbnailGenerator.DeleteAll();
+        ClearThumbnailTextureCache();
+
+        foreach (Guid guid in guids)
+            if (AssetDatabase.Get(guid) is { } asset)
+                EnqueueThumbnail(asset);
     }
 
     // ================================================================
