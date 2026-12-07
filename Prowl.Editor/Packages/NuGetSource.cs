@@ -43,12 +43,34 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
     internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];
 
-    /// <summary>The newest assembly version the editor already loads under a simple name, or null. Replaceable for tests.</summary>
+    /// <summary>
+    /// The newest assembly version the editor already has under a simple name, loaded or in the framework and editor
+    /// folders it can load from, or null. Replaceable for tests.
+    /// </summary>
     internal static Func<string, Version?> ProvidedVersion { get; set; } = name =>
-        AppDomain.CurrentDomain.GetAssemblies()
+    {
+        Version? loaded = AppDomain.CurrentDomain.GetAssemblies()
             .Select(a => a.GetName())
             .Where(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
             .Select(n => n.Version).OrderByDescending(v => v).FirstOrDefault();
+        if (loaded != null) return loaded;
+        try { return s_trusted.Value.TryGetValue(name, out string? path) ? AssemblyName.GetAssemblyName(path).Version : null; }
+        catch (Exception ex) when (ex is BadImageFormatException or FileLoadException or IOException) { return null; }
+    };
+
+    private static readonly Lazy<Dictionary<string, string>> s_trusted = new(() =>
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            map.TryAdd(Path.GetFileNameWithoutExtension(path), path);
+        return map;
+    });
+
+    // A dependency whose assembly the editor already has at that version or newer. Old packages list the framework's own
+    // assemblies (System.IO, System.Globalization) this way, and installing them would only add empty packages.
+    private static bool IsProvidedByEditor(string id, string version)
+        => NuGet.Versioning.NuGetVersion.TryParse(version, out NuGet.Versioning.NuGetVersion? wanted)
+            && ProvidedVersion(id) is { } have && have >= wanted.Version;
 
     public string Scheme => "nuget";
 
@@ -257,7 +279,10 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
         foreach ((string depId, string depVersion) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
+        {
+            if (IsProvidedByEditor(depId, depVersion)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion));
+        }
 
         string title = Field("title") is { Length: > 0 } t ? t : Field("id") is { Length: > 0 } nid ? nid : id;
         var descriptor = new PackageDescriptor

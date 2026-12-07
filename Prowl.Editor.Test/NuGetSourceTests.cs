@@ -103,6 +103,29 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     [Fact]
+    public void DependenciesTheEditorAlreadyHasAreNotInstalled_ButOthersAre()
+    {
+        Func<string, Version?> real = NuGetSource.ProvidedVersion;
+        NuGetSource.ProvidedVersion = name => name == "System.Globalization" ? new Version(11, 0, 0, 0) : null;
+        try
+        {
+            _feed.Add("acme.old", "1.0.0", Nupkg("Acme.Old",
+                """<dependencies><dependency id="System.Globalization" version="4.3.0" /><dependency id="Acme.Base" version="2.0.0" /></dependencies>"""));
+            _feed.Add("acme.base", "2.0.0", Nupkg("Acme.Base"));
+
+            PackageTestBed.Run(_bed.Manager.Add("nuget:acme.old", "1.0.0"));
+        }
+        finally { NuGetSource.ProvidedVersion = real; }
+
+        Assert.Null(_bed.Manager.Find("system.globalization"));
+        Assert.NotNull(_bed.Manager.Find("acme.base"));
+    }
+
+    [Fact]
+    public void FrameworkAssembliesCountAsProvided_EvenBeforeTheyAreLoaded()
+        => Assert.NotNull(NuGetSource.ProvidedVersion("System.Globalization"));
+
+    [Fact]
     public void PackageWithMsBuildTargetsIsRefusedAndInstallsNothing()
     {
         _feed.Add("acme.weave", "1.0.0", Nupkg("Acme.Weave", extra: new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
