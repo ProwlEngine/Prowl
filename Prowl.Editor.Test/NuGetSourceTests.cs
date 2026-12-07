@@ -215,16 +215,16 @@ public sealed class NuGetSourceTests : IDisposable
         _feed.Add(id, "1.0.0", Nupkg(id, dependencies, extra));
         PackageTestBed.Run(_bed.Manager.Add("nuget:" + id, "1.0.0"));
         string file = Path.Combine(_bed.Manager.Find(id)!.Folder, "weavers.json");
-        return File.Exists(file) ? [.. System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["weavers"]!.AsArray().Select(w => string.Join(' ', w!["run"]!.AsArray().Select(a => (string)a!)))] : [];
+        return File.Exists(file) ? [.. System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["weavers"]!.AsArray().Select(w => w!["fody"] is { } fody ? "fody " + (string)fody! : string.Join(' ', w!["run"]!.AsArray().Select(a => (string)a!)))] : [];
     }
 
     [Fact]
-    public void FodyWeaverPackage_GetsACommandForTheHostAndDoesNotInstallFody()
+    public void FodyWeaverPackage_IsListedAsAFodyWeaverAndDoesNotInstallFody()
     {
         string[] commands = InstallAndReadWeavers("acme.weave.fody", new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" },
             """<dependencies><dependency id="Fody" version="6.0.0" /></dependencies>""");
 
-        Assert.Equal(["dotnet {tools}/Prowl.Weaver.dll {assembly} {package}/.tools/fody/Acme.Weave.Fody.dll"], commands);
+        Assert.Equal(["fody {package}/.tools/fody/Acme.Weave.Fody.dll"], commands);
         Assert.Null(_bed.Manager.Find("fody"));
     }
 

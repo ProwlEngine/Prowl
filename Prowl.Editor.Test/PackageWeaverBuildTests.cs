@@ -19,7 +19,7 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// Weaved scripts through the real compile paths. "fody" runs a ModuleWeaver through Prowl.Weaver, and "tool" runs a plain
+/// Weaved scripts through the real compile paths. "fody" runs a ModuleWeaver through Prowl.FodyWeaver, and "tool" runs a plain
 /// command line tool the way Prowl.Wicked is run. Both do what Wicked does to a method: move its body into a __UserCode_ helper.
 /// </summary>
 [Trait("Category", "Build")]
@@ -78,7 +78,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
             Directory.CreateDirectory(Path.Combine(tools, "fody"));
             File.WriteAllBytes(Path.Combine(tools, "fody", "Acme.Fody.dll"), PackageWeaverTests.Emit("Acme.Fody", Weaver, cecil));
             File.WriteAllText(Path.Combine(package, "weavers.json"),
-                """{ "weavers": [ { "run": ["dotnet", "{tools}/Prowl.Weaver.dll", "{assembly}", "{package}/.tools/fody/Acme.Fody.dll"] } ] }""");
+                """{ "weavers": [ { "fody": "{package}/.tools/fody/Acme.Fody.dll" } ] }""");
             return;
         }
 

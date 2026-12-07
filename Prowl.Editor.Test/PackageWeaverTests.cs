@@ -34,8 +34,12 @@ public class PackageWeaverTests : EditorTestHarness
     internal static string[] Trusted => ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
 
     internal static byte[] Emit(string name, string source, params System.Reflection.Assembly[] extra)
+        => Emit(name, source, extra.Select(a => a.Location));
+
+    internal static byte[] Emit(string name, string source, IEnumerable<string> extra)
     {
-        var refs = Trusted.Concat(extra.Select(a => a.Location)).Select(p => MetadataReference.CreateFromFile(p));
+        string[] given = [.. extra];
+        var refs = Trusted.Where(t => !given.Any(g => Path.GetFileName(g) == Path.GetFileName(t))).Concat(given).Select(p => MetadataReference.CreateFromFile(p));
         var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText("global using System.Linq;\n" + source)], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream();
@@ -54,7 +58,7 @@ public class PackageWeaverTests : EditorTestHarness
         return package;
     }
 
-    private const string FodyCommand = """{ "weavers": [ { "run": ["dotnet", "{tools}/Prowl.Weaver.dll", "{assembly}", "{package}/.tools/fody/Acme.Fody.dll"] } ] }""";
+    private const string FodyCommand = """{ "weavers": [ { "fody": "{package}/.tools/fody/Acme.Fody.dll" } ] }""";
 
     [Fact]
     public void CommandFromThePackageRewritesTheAssembly()
@@ -169,6 +173,51 @@ public class PackageWeaverTests : EditorTestHarness
         WritePackage(FodyCommand, "com.acme.a");
         WritePackage(FodyCommand, "com.acme.b");
 
-        Assert.Single(PackageWeavers.For(Project, editorUnit: false, []));
+        Assert.Single(Assert.Single(PackageWeavers.For(Project, editorUnit: false, [])), a => a.EndsWith("Acme.Fody.dll"));
+    }
+
+    private const string FodyWeaver = """
+        using System.Collections.Generic;
+        using Fody;
+        using Mono.Cecil;
+        using Mono.Cecil.Cil;
+        public class ModuleWeaver : BaseModuleWeaver
+        {
+            public override void Execute()
+            {
+                MethodDefinition method = ModuleDefinition.Types.First(t => t.Name == "Use").Methods.First(m => m.Name == "Value");
+                if (method.ReturnType.FullName != TypeSystem.Int32Reference.FullName || FindTypeDefinition("System.Object") == null)
+                    throw new WeavingException("no type system");
+                method.Body.Instructions.Clear();
+                method.Body.Instructions.Add(Instruction.Create(OpCodes.Ldc_I4, int.Parse(Config.Attribute("Value")!.Value)));
+                method.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+            }
+
+            public override void AfterWeaving()
+                => ModuleDefinition.Types.Add(new TypeDefinition("", "Woven", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed, TypeSystem.ObjectReference));
+
+            public override IEnumerable<string> GetAssembliesForScanning() => ["netstandard", "System.Runtime"];
+        }
+        """;
+
+    [Fact]
+    public void FodyWeaversXmlPicksAndConfiguresBaseModuleWeavers()
+    {
+        string package = WritePackage("""{ "weavers": [ { "fody": "{package}/.tools/fody/Acme.Fody.dll" }, { "fody": "{package}/.tools/fody/Other.Fody.dll" } ] }""");
+        string[] fody = [.. new[] { "FodyHelpers.dll", "Mono.Cecil.dll" }.Select(f => Path.Combine(AppContext.BaseDirectory, "FodyWeaver", f))];
+        File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Acme.Fody.dll"), Emit("Acme.Fody", FodyWeaver, fody));
+        File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Other.Fody.dll"),
+            Emit("Other.Fody", "public class ModuleWeaver : Fody.BaseModuleWeaver { public override void Execute() => throw new System.Exception(\"not listed\"); public override System.Collections.Generic.IEnumerable<string> GetAssembliesForScanning() => []; }", fody));
+        File.WriteAllText(Path.Combine(Project.RootPath, PackageWeavers.FodyConfig), """<Weavers><Acme Value="7" /></Weavers>""");
+
+        AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public static class Use { public static int Value() => 1; }"), "Target",
+            PackageWeavers.For(Project, editorUnit: false, [], Project.RootPath), Trusted);
+
+        Assert.True(result.Errors.Count == 0, string.Join("\n", result.Errors));
+        var context = new System.Runtime.Loader.AssemblyLoadContext("woven", isCollectible: true);
+        System.Reflection.Assembly woven = context.LoadFromStream(new MemoryStream(result.Image));
+        Assert.Equal(7, woven.GetType("Use")!.GetMethod("Value")!.Invoke(null, null));
+        Assert.NotNull(woven.GetType("Woven"));
+        context.Unload();
     }
 }

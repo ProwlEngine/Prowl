@@ -85,7 +85,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public string Scheme => "nuget";
 
     // 2: weaver commands and the tools they run are kept (see WriteWeavers).
-    public int ConverterVersion => 2;
+    public int ConverterVersion => 3;
 
     public string Normalize(string spec)
     {
@@ -387,7 +387,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
         foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
         {
-            // Fody only runs weavers through MSBuild, and Prowl.Weaver stands in for it, so its package is never installed.
+            // Fody only runs weavers through MSBuild, and Prowl.FodyWeaver stands in for it, so its package is never installed.
             if (IsProvidedByEditor(depId, depRange) || depId.Equals("Fody", StringComparison.OrdinalIgnoreCase)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);
         }
@@ -420,7 +420,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string fody = Path.Combine(folder, ".tools", "fody");
         if (Directory.Exists(fody))
             foreach (string dll in Directory.EnumerateFiles(fody, "*.Fody.dll").Order(StringComparer.Ordinal))
-                commands.Add(new { name = Path.GetFileNameWithoutExtension(dll), run = new[] { "dotnet", "{tools}/Prowl.Weaver.dll", "{assembly}", "{package}/.tools/fody/" + Path.GetFileName(dll) } });
+                commands.Add(new { name = Path.GetFileNameWithoutExtension(dll), fody = "{package}/.tools/fody/" + Path.GetFileName(dll) });
 
         string build = Path.Combine(folder, ".build");
         if (Directory.Exists(build))
