@@ -72,10 +72,22 @@
     <ProjectReference Include="..\Prowl.Cli\Prowl.Cli.csproj" />
   </ItemGroup>
 
-  <!-- The host that runs Fody style weavers from a command, shipped next to the editor. -->
+  <!-- The host that runs Fody weavers. It runs on Fody's own Mono.Cecil, another assembly than the editor's, so it ships in a folder of its own. -->
   <ItemGroup>
-    <ProjectReference Include="..\Prowl.FodyWeaver\Prowl.FodyWeaver.csproj" />
+    <ProjectReference Include="..\Prowl.FodyWeaver\Prowl.FodyWeaver.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <Target Name="IncludeFodyWeaver" BeforeTargets="GetCopyToOutputDirectoryItems;_CopyOutOfDateSourceItemsToOutputDirectory" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="..\Prowl.FodyWeaver\Prowl.FodyWeaver.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_FodyWeaverTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_FodyWeaverDir>@(_FodyWeaverTarget->'%(RootDir)%(Directory)')</_FodyWeaverDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FodyWeaverFile Include="$(_FodyWeaverDir)**\*" />
+      <ContentWithTargetPath Include="@(_FodyWeaverFile)" TargetPath="FodyWeaver\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />

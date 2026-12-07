@@ -5,13 +5,13 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>Prowl.Weaver</AssemblyName>
-    <RootNamespace>Prowl.Weaver</RootNamespace>
+    <AssemblyName>Prowl.FodyWeaver</AssemblyName>
+    <RootNamespace>Prowl.FodyWeaver</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Mono.Cecil" Version="0.11.5" />
+    <PackageReference Include="FodyHelpers" Version="6.9.3" />
   </ItemGroup>
 
 </Project>
