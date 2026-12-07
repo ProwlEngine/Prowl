@@ -217,11 +217,11 @@ public sealed partial class PackageManager
         {
             var failures = new List<string>();
             var restored = new List<string>();
-            Reload();
             for (int i = 0; i < targets.Count; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                // Operations queued before this one may have removed or changed the package since it was asked for.
+                // Operations queued before this one, or an earlier restore in this one, may have changed the package.
+                Reload();
                 if (Find(targets[i].Name) is not { Source: PackageSource.Remote, State: FolderState.Missing or FolderState.NeedsRestore } target) continue;
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
                 try
@@ -266,7 +266,13 @@ public sealed partial class PackageManager
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
             plan = [new PlannedPackage(name, spec, entry!.Pin, staged, entry.AddedFor ?? [])];
         }
-        else plan = await ResolveAsync(name, spec, target.Pin, cancel);
+        else
+        {
+            plan = await ResolveAsync(name, spec, target.Pin, cancel);
+            // A dependency resolved again is still one, needed by the same packages.
+            if (!manifest.Dependencies.ContainsKey(name) && entry?.AddedFor is { Count: > 0 } neededBy)
+                plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
+        }
 
         IReadOnlyList<PlannedPackage> staging = plan;
         try
