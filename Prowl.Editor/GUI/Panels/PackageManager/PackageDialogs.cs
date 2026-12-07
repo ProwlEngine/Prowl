@@ -180,7 +180,7 @@ internal sealed class DialogEnter
 }
 
 /// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
-internal static class AddFromGitHubDialog
+internal static class AddFromAddressDialog
 {
     /// <summary>
     /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
