@@ -50,9 +50,6 @@ public sealed partial class GitClient
     public string GitHubUrl(string owner, string repository)
         => $"{GitHubBase ?? throw new InvalidOperationException("github.com repositories aren't fetched with git.")}{owner}/{repository}.git";
 
-    /// <summary>Whether <paramref name="reference"/> looks like a shortened commit hash, which git can't look up on a server.</summary>
-    public static bool LooksLikeShortCommit(string? reference) => reference != null && ShortHash().IsMatch(reference);
-
     /// <summary>
     /// Whether a download first asks for its one commit alone. Off, it goes straight to fetching branches and tags, as
     /// it does with a server that refuses: for tests, since a repository on disk hands out any commit.

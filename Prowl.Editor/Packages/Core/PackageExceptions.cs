@@ -8,9 +8,6 @@ namespace Prowl.Editor.Packages;
 /// <summary>A package operation failed for a reason worth showing the user as it is.</summary>
 public class PackageException(string message, Exception? inner = null) : Exception(message, inner);
 
-/// <summary>A package wasn't replaced because its files have changes of their own.</summary>
-public sealed class LocalChangesException(string message) : PackageException(message);
-
 /// <summary>
 /// Packages can't be changed just now (a build is reading the project, another editor still has them): nothing about
 /// the package went wrong, and trying again later works.

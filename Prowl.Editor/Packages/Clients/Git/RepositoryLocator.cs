@@ -102,8 +102,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         }
     }
 
-    public RepositoryLocator WithRef(string? reference) => this with { Ref = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim() };
-
     /// <summary>True when the two point at the same package, whatever ref each names.</summary>
     public bool SamePackageAs(RepositoryLocator other)
         => IsGitHub == other.IsGitHub

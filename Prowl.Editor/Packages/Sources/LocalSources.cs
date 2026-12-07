@@ -16,10 +16,10 @@ namespace Prowl.Editor.Packages;
 /// <summary>Reads package.json from a staged folder, for the sources that ship a plain package.</summary>
 internal static class StagedDescriptor
 {
-    public static PackageMetadata Read(string folder, string spec)
+    public static PackageMetadata Read(string folder, string what)
     {
         PackageDescriptor d = PackageDescriptor.TryRead(folder, out string? error)
-            ?? throw new PackageException($"{spec} is not a package: {error}");
+            ?? throw new PackageException($"{what} is not a Prowl package: {error}");
         return new PackageMetadata(d.Name, d.Version, d.DisplayName, d.Description, d.Author, d.License, d.DocumentationUrl, d.Keywords, d.Dependencies);
     }
 }

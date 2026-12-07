@@ -128,9 +128,6 @@ public sealed partial class PackageManager : IDisposable
     public InstalledPackage? Find(string name)
         => _packages.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-    public InstalledPackage? FindByAssetFolder(string assetFolder)
-        => _packages.FirstOrDefault(p => string.Equals(p.AssetFolder, assetFolder, StringComparison.OrdinalIgnoreCase));
-
     public InstalledPackage? FindContaining(string assetPath)
         => _packages.FirstOrDefault(p => p.AssetFolder != null && (assetPath.Equals(p.AssetFolder, StringComparison.OrdinalIgnoreCase)
             || assetPath.StartsWith(p.AssetFolder + "/", StringComparison.OrdinalIgnoreCase)));
@@ -473,12 +470,6 @@ public sealed partial class PackageManager : IDisposable
         JsonException => $"A file could not be read: {ex.Message}",
         _ => ex.Message,
     };
-
-    /// <summary>Waits for everything queued so far. For tests.</summary>
-    internal Task WhenIdle()
-    {
-        lock (_queueLock) return _tail;
-    }
 
     private void Reconcile(IEnumerable<string> names)
     {

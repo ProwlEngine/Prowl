@@ -239,16 +239,6 @@ public static class PackageFiles
 
     private const string GitName = ".git";
 
-    /// <summary>
-    /// Whether <paramref name="folder"/> is a git working copy: it has a .git folder, or the .git file of a worktree or
-    /// submodule. An install never leaves one, as no .git is unpacked, so it's a clone someone works in.
-    /// </summary>
-    public static bool IsGitClone(string folder)
-    {
-        string git = Path.Combine(folder, GitName);
-        return Directory.Exists(git) || File.Exists(git);
-    }
-
     private static readonly HashSet<string> s_reservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
