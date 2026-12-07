@@ -38,8 +38,8 @@ public class EditorSettings
     public bool AutoSave { get; set; } = true;
     public bool ReimportOnFocusOnly { get; set; } = true;
 
-    /// <summary> Gets or sets the thumbnail size in pixels for asset previews. Defaults to 32. </summary>
-    public int ThumbnailSize { get; set; } = 32;
+    /// <summary> Gets or sets the thumbnail size in pixels for asset previews. Defaults to 64. </summary>
+    public int ThumbnailSize { get; set; } = 64;
 
     /// <summary> Gets or sets the editor window X position in screen coordinates. -1 means auto-place. </summary>
     public int WindowX { get; set; } = -1;
@@ -264,10 +264,7 @@ public class EditorSettings
         GUI.SceneView.SceneToolManager.ForgetSettings();
         EditorApplication.ApplyFramePacing();
         if (next.ThumbnailSize != current.ThumbnailSize)
-        {
-            Thumbnails.ThumbnailGenerator.DeleteAll();
-            EditorAssetBackend.Instance?.ClearThumbnailTextureCache();
-        }
+            EditorAssetBackend.Instance?.RegenerateThumbnails();
     }
 
     /// <summary> Resets the theme to the default, applies it, and saves the settings. </summary>

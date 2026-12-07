@@ -116,6 +116,18 @@ public sealed class PaperRenderer : ICanvasRenderer
         if (texture is Texture2D tex && tex.IsValid()) tex.Dispose();
     }
 
+    /// <summary>
+    /// Whether a texture Paper draws already holds premultiplied colour.
+    /// </summary>
+    /// <param name="texture">The texture a draw samples, or <c>null</c> for none.</param>
+    /// <returns><c>true</c> if the texture contains premultiplied colour; otherwise <c>false</c>.</returns>
+    internal static bool IsPremultiplied(object? texture) => texture switch
+    {
+        Texture2D tex => tex.IsPremultiplied,
+        GTexture raw => (raw.Usage & TextureUsage.RenderTarget) != 0,
+        _ => false,
+    };
+
     private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
     // One draw call's values, worked out on the main thread so the render thread reads nothing of Paper's
@@ -132,6 +144,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         public Float4 BrushColor1, BrushColor2, BrushParams;
         public Float2 BrushParams2;
         public Float4 TextureTransform; public Float2 TextureTranslation;
+        public bool TexturePremultiplied;
         public float Blur;
     }
 
@@ -214,6 +227,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             call.Texture = texture.IsValid() ? texture.GpuIfLoaded : drawCall.Texture as GTexture;
             call.TextureView = texture.IsValid() ? texture.DisplayViewIfLoaded : null;
             call.TextureSampler = texture.IsValid() ? Graphics.GetSampler(texture.SamplerUnchecked) : null;
+            call.TexturePremultiplied = call.Texture != null && IsPremultiplied(texture.IsValid() ? texture : call.Texture);
             call.Font = font.IsValid() ? font.GpuIfLoaded : null;
             call.FontSampler = font.IsValid() ? Graphics.GetSampler(font.SamplerUnchecked) : null;
             drawCall.GetTextEffect(out call.TextOutlineColor, out call.TextShadowColor, out call.TextEffect);
@@ -445,6 +459,7 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat2("brushParams2", call.BrushParams2);
                 _properties.SetFloat4("textureTransform", call.TextureTransform);
                 _properties.SetFloat2("textureTranslation", call.TextureTranslation);
+                _properties.SetInt("texturePremultiplied", call.TexturePremultiplied ? 1 : 0);
                 _properties.SetFloat2("viewportSize", extent);
                 _properties.SetFloat2("viewportOrigin", origin);
                 _properties.SetFloat("backdropBlurAmount", call.Blur);

@@ -9,13 +9,11 @@ using Prowl.Echo;
 using Prowl.Graphite;
 using Prowl.Graphite.Rendering;
 using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Runtime.GUI.Designs;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
-using Prowl.Vector.Geometry;
 
 using GMaterial = Prowl.Graphite.Rendering.Material;
 using GTexture = Prowl.Graphite.Texture;
@@ -1051,13 +1049,16 @@ public class PaperSurface : Component
             SamplerDescription clamp = SamplerDescription.Linear with { AddressModeU = SamplerAddressMode.Clamp, AddressModeV = SamplerAddressMode.Clamp, AddressModeW = SamplerAddressMode.Clamp };
 
             GMaterial made = parent.CreateChild();
+            object? sampled = null;
             switch (key.Texture)
             {
                 case Texture2D texture when texture.IsValid() && texture.GpuTexture is { } gpu:
                     made.SetTexture("_MainTex", gpu, texture.Sampler);
+                    sampled = texture;
                     break;
                 case GTexture raw:
                     made.SetTexture("_MainTex", raw, clamp);
+                    sampled = raw;
                     break;
                 default:
                     made.SetTexture("_MainTex", white, clamp);
@@ -1078,6 +1079,7 @@ public class PaperSurface : Component
             made.SetFloat4("_TextOutlineColor", key.TextOutlineColor);
             made.SetFloat4("_TextShadowColor", key.TextShadowColor);
             made.SetFloat4("_TextEffect", key.TextEffect);
+            made.SetFloat("_TexturePremultiplied", PaperRenderer.IsPremultiplied(sampled) ? 1f : 0f);
 
             _children[key] = new Child(parent, made) { LastUsed = Graphics.FrameIndex };
             return made;
