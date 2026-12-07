@@ -35,12 +35,35 @@ public class PackageCacheTests : IDisposable
     }
 
     [Fact]
+    public void AnArchiveFromAnotherFeedIsNotServed()
+    {
+        var cache = new PackageCache(Path.Combine(_root, "c"));
+        var nuget = new ResolvedPackage("nuget", "nuget:foo", "1.0.0", "1.0.0");
+        string privateFeed = new NuGetSource(new NuGetClient("https://private.test/v3/index.json")).CacheScope;
+        string publicFeed = new NuGetSource(new NuGetClient("https://api.nuget.org/v3/index.json")).CacheScope;
+        cache.Add(nuget, Download("private"), privateFeed);
+
+        Assert.Null(cache.TryGet(nuget, null, publicFeed));
+        Assert.NotNull(cache.TryGet(nuget, null, privateFeed));
+    }
+
+    [Fact]
     public void HashMismatchDropsTheEntry()
     {
         var cache = new PackageCache(Path.Combine(_root, "c"));
         cache.Add(_pkg, Download("one"));
         Assert.Null(cache.TryGet(_pkg, "sha256:" + new string('0', 64)));
         Assert.Null(cache.TryGet(_pkg));
+    }
+
+    [Fact]
+    public void ArchiveWhoseBytesChangedIsDropped()
+    {
+        var cache = new PackageCache(Path.Combine(_root, "c"));
+        (string hash, string path) = cache.Add(_pkg, Download("one"));
+        File.WriteAllText(path, "tampered");
+        Assert.Null(cache.TryGet(_pkg, hash));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]

@@ -24,8 +24,7 @@ public sealed class PackagePreferencesTests : IDisposable
     public void Dispose()
     {
         Preferences.FolderPath = _previousFolder;
-        PackageSources.Providers.Enabled.Clear();
-        foreach (string name in _enabled) PackageSources.Providers.Enabled.Add(name);
+        PackageSources.Providers.Set(_enabled);
         if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
     }
 

@@ -265,6 +265,25 @@ public class BuildSystemProjectTests : EditorTestHarness
         Assert.DoesNotContain(texGuid, collected.AllAssets);
     }
 
+    [Fact]
+    public void Collect_ExcludesResourcesOfAnEditorOnlyPackage()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.tools");
+        Directory.CreateDirectory(Path.Combine(package, "Resources"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.tools", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tools"] }""");
+        TestImages.WriteSolidPng(Path.Combine(package, "Resources", "Icon.png"), 4, 8, 9, 10, 255);
+        Guid texGuid = Assets.ImportFile("Packages:/com.acme.tools/Resources/Icon.png");
+        Assert.NotEqual(Guid.Empty, texGuid);
+
+        Guid sceneGuid = AuthorEmptyScene("Main.scene");
+
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false);
+
+        Assert.DoesNotContain(texGuid, collected.AllAssets);
+        Assert.DoesNotContain(collected.ResourcesMap, r => r.Guid == texGuid);
+    }
+
     // A HashSet does not promise an iteration order, so the same content could lay out differently on
     // every build, and a patch would then have to ship bytes that never changed. The manifest is the
     // cheapest place to observe that, since it records every shipped asset in the order it was written.

@@ -53,6 +53,8 @@ public class PackageModelTests
     [InlineData("ext::sh")]
     // A password would be committed with the manifest.
     [InlineData("https://me:secret@gitlab.com/acme/tool.git")]
+    [InlineData("https://ghp_token123@gitlab.com/acme/tool.git")]
+    [InlineData("git://token@example.com/acme/tool.git")]
     [InlineData("https://gitlab.com/")]
     public void BadGitHubSpecsAreRejectedWithAReason(string text)
     {
@@ -145,6 +147,8 @@ public class PackageModelTests
     [InlineData("1.0.0-beta", "1.0.0-rc.1")]
     [InlineData("v1.2", "1.2.1")]
     [InlineData("1.2.3", "1.2.3.1")]
+    [InlineData("1.0.0-alpha", "1.0.0-Beta")]
+    [InlineData("1.0.0-Alpha", "1.0.0-beta")]
     public void VersionsOrderAsSemVerSays(string older, string newer)
     {
         Assert.True(PackageVersion.TryParse(older, out PackageVersion a));
@@ -226,6 +230,7 @@ public class PackageModelTests
         Assert.Equal("net8.0", NuGetFrameworks.BestMatch(["net6.0", "net8.0", "netstandard2.0", "net12.0"], "net11.0"));
         Assert.Equal("netstandard2.1", NuGetFrameworks.BestMatch(["netstandard2.0", "netstandard2.1", "net48"], "net11.0"));
         Assert.Null(NuGetFrameworks.BestMatch(["net48", "net9.0-windows"], "net11.0"));
+        Assert.Equal("netstandard2.0", NuGetFrameworks.BestMatch(["net4.5", "net4.6.1", "netstandard2.0"], "net11.0"));
         Assert.Equal("netstandard2.0", NuGetFrameworks.Normalize(".NETStandard2.0"));
     }
 

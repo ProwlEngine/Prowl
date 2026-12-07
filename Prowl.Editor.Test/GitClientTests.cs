@@ -14,6 +14,15 @@ namespace Prowl.Editor.Test;
 public sealed class GitClientTests
 {
     [Fact]
+    public void TheGitHubTokenComesFromTheEnvironmentByDefault()
+    {
+        string? before = Environment.GetEnvironmentVariable("PROWL_GITHUB_TOKEN");
+        Environment.SetEnvironmentVariable("PROWL_GITHUB_TOKEN", "secret");
+        try { Assert.Equal("secret", new GitClient().GitHubToken); }
+        finally { Environment.SetEnvironmentVariable("PROWL_GITHUB_TOKEN", before); }
+    }
+
+    [Fact]
     public async Task AGitHubTokenIsSentByGitToGitHubsAddress()
     {
         if (!LocalGitRepository.GitIsInstalled()) return;
@@ -54,6 +63,106 @@ public sealed class GitClientTests
         Assert.Equal("core.longpaths", environment["GIT_CONFIG_KEY_0"]);
         Assert.Equal("http.https://github.com/.extraheader", environment["GIT_CONFIG_KEY_1"]);
         Assert.Equal("AUTHORIZATION: basic abc", environment["GIT_CONFIG_VALUE_1"]);
+    }
+
+    [Fact]
+    public void ArchivesOfOneCheckoutAreTheSameBytesWhateverTheFileTimes()
+    {
+        string repo = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(repo, "b"));
+        try
+        {
+            File.WriteAllText(Path.Combine(repo, "package.json"), "{}");
+            File.WriteAllText(Path.Combine(repo, "b", "a.cs"), "class A {}");
+
+            byte[] Zip()
+            {
+                using var stream = new MemoryStream();
+                GitClient.WriteZip(repo, "abc", stream, "test", null, CancellationToken.None);
+                return stream.ToArray();
+            }
+
+            byte[] first = Zip();
+            foreach (string file in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories))
+                File.SetLastWriteTime(file, DateTime.Now.AddDays(-3));
+            Assert.Equal(first, Zip());
+        }
+        finally { Directory.Delete(repo, true); }
+    }
+
+    [Fact]
+    public async Task ArchivesAreTheSameBytesWhateverTheUsersLineEndingSettings()
+    {
+        if (!LocalGitRepository.GitIsInstalled()) return;
+        using var repo = new LocalGitRepository();
+        string commit = repo.Commit(new() { ["package.json"] = "{}\n", ["a.cs"] = "class A {}\nclass B {}\n" });
+
+        async Task<byte[]> Archive(string autocrlf)
+        {
+            string work = Path.Combine(Path.GetTempPath(), "prowl-eol-" + Guid.NewGuid().ToString("N"));
+            Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", "1");
+            Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", "core.autocrlf");
+            Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", autocrlf);
+            try
+            {
+                using var stream = new MemoryStream();
+                await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+                return stream.ToArray();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", null);
+                Environment.SetEnvironmentVariable("GIT_CONFIG_KEY_0", null);
+                Environment.SetEnvironmentVariable("GIT_CONFIG_VALUE_0", null);
+                PackageFiles.DeleteDirectory(work);
+            }
+        }
+
+        Assert.Equal(await Archive("false"), await Archive("true"));
+    }
+
+    [Fact]
+    public async Task GitRunForAnUnattendedCheckNeverAsksToSignIn()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        string seen = script + ".txt";
+        File.WriteAllText(script, $"@echo off\r\necho %GCM_INTERACTIVE%>\"{seen}\"\r\nexit /b 0\r\n");
+        try
+        {
+            using (PackageSources.Unattended())
+                await new GitClient(script).ListTagsAsync("https://example.test/acme/tool.git", CancellationToken.None);
+
+            Assert.Equal("never", File.ReadAllText(seen).Trim());
+        }
+        finally
+        {
+            File.Delete(script);
+            if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
+
+    [Fact]
+    public async Task AnUppercaseCommitPinIsACommit()
+    {
+        string upper = new string('A', 40);
+        Assert.Equal(new string('a', 40), await new GitClient("prowl-no-such-git-program").ResolveCommitAsync("https://example.test/acme/tool.git", upper, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AHelperHoldingThePipesDoesNotHoldUpGit()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        File.WriteAllText(script, "@echo off\r\nstart /b ping -n 40 127.0.0.1 >nul\r\necho abc\r\nexit /b 0\r\n");
+        try
+        {
+            var client = new GitClient(script);
+            Task run = client.ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None, interactive: false);
+            try { await run.WaitAsync(TimeSpan.FromSeconds(20)); }
+            catch (PackageException) { }
+        }
+        finally { File.Delete(script); }
     }
 
     [Fact]

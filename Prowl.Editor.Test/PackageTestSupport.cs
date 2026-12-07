@@ -10,6 +10,8 @@ namespace Prowl.Editor.Test;
 internal sealed class TestPackageHost : IPackageHost
 {
     public ChangedFilesChoice Choice = ChangedFilesChoice.Later;
+    public string? UnsavedFolder;
+    public bool HasUnsavedEdits(string folder) => UnsavedFolder != null && Path.GetFullPath(folder) == Path.GetFullPath(UnsavedFolder);
     public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel) { }
     public void OperationFinished(PackageOperation operation) { }
     public Func<string, (string Importer, int Version)> ImporterLookup() => _ => ("DefaultImporter", 1);

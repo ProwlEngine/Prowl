@@ -14,11 +14,22 @@ internal sealed class FakePackageSource : IPackageSource
 {
     private readonly Dictionary<string, Dictionary<string, string>> _versions = new(StringComparer.OrdinalIgnoreCase);
 
-    public FakePackageSource() => PackageSources.Providers.Enabled.Add("fake");
+    public FakePackageSource() => PackageSources.Providers.Enable("fake");
 
     public string Scheme => "fake";
     public int FetchCount { get; private set; }
     public bool Offline { get; set; }
+    public bool CombinesToHighest { get; set; }
+    /// <summary>A comment written into every archive, to change its bytes but not its files.</summary>
+    public string? ArchiveComment { get; set; }
+
+    public string? Reconcile(string? a, string? b)
+    {
+        if (!CombinesToHighest) return string.Equals(a, b, StringComparison.Ordinal) ? a : null;
+        if (a == null) return b;
+        if (b == null) return a;
+        return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x >= y ? a : b) : null;
+    }
 
     /// <summary>Publishes a version of a package: <paramref name="files"/> maps entry paths to text.</summary>
     public void Publish(string name, string version, Dictionary<string, string> files)
@@ -26,20 +37,28 @@ internal sealed class FakePackageSource : IPackageSource
 
     public string Normalize(string spec) => "fake:" + PackageSources.AddressOf(spec).Trim().ToLowerInvariant();
 
-    public Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
+    /// <summary>A range is versions joined by '|'.</summary>
+    public bool Satisfies(string resolved, string range) => range.Split('|').Any(v => resolved.EndsWith("@" + v, StringComparison.Ordinal));
+
+    public TaskCompletionSource? ListGate { get; set; }
+
+    public async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
+        if (ListGate != null) await ListGate.Task;
         string name = PackageSources.AddressOf(Normalize(spec));
-        IReadOnlyList<string> versions = [.. _versions.Keys.Where(k => k.StartsWith(name + "@")).Select(k => k[(name.Length + 1)..])];
-        return Task.FromResult(versions);
+        return [.. _versions.Keys.Where(k => k.StartsWith(name + "@")).Select(k => k[(name.Length + 1)..])];
     }
 
-    public Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
+    public TaskCompletionSource? ResolveGate { get; set; }
+
+    public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
+        if (ResolveGate != null) await ResolveGate.Task.WaitAsync(cancel);
         if (Offline) throw new PackageException("offline");
         string name = PackageSources.AddressOf(Normalize(spec));
         string version = pin ?? throw new PackageException("fake packages need a version");
         if (!_versions.ContainsKey($"{name}@{version}")) throw new PackageException($"{name}@{version} does not exist");
-        return Task.FromResult(new ResolvedPackage(Scheme, Normalize(spec), $"{name}@{version}", version));
+        return new ResolvedPackage(Scheme, Normalize(spec), $"{name}@{version}", version);
     }
 
     public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
@@ -47,6 +66,7 @@ internal sealed class FakePackageSource : IPackageSource
         if (Offline) throw new PackageException("offline");
         FetchCount++;
         using var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true);
+        if (ArchiveComment != null) zip.Comment = ArchiveComment;
         foreach ((string path, string text) in _versions[package.Resolved])
         {
             using Stream entry = zip.CreateEntry(path).Open();

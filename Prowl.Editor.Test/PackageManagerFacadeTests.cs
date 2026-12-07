@@ -64,6 +64,188 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void RestoreAfterAPulledVersionBumpInstallsTheNewVersionWithoutAsking()
+    {
+        _source.Publish("com.a.lib", "3.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"3.0.0\"}",
+            ["Runtime/Code.cs"] = "class Code { int three; }",
+        });
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string old = Path.Combine(_root, "old-lib");
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), old, includeMeta: true, CancellationToken.None);
+        Run(_manager.ChangeVersion("com.a.lib", "3.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        Directory.Move(old, _layout.FolderOf("com.a.lib"));
+        _manager.Reload();
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal("class Code { int three; }", File.ReadAllText(CodeFile("com.a.lib")));
+        Assert.False(Directory.Exists(_layout.BackupFolder) && Directory.EnumerateDirectories(_layout.BackupFolder).Any());
+    }
+
+    [Fact]
+    public void ALeftoverOldFolderDoesNotBlockTheNextInstall()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), Path.Combine(_layout.PackagesFolder, ".com.a.lib.old"), includeMeta: true, CancellationToken.None);
+        Run(_manager.Remove("com.a.lib"));
+
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
+    public void RestoreAcceptsAnArchiveWithOtherBytesButTheSameFiles()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        Directory.Delete(Path.Combine(_root, "cache"), true);
+        _source.ArchiveComment = "fetched another way";
+        _manager.Reload();
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
+    public void RestoreRefusesAnArchiveWhoseFilesChanged()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        Directory.Delete(Path.Combine(_root, "cache"), true);
+        _source.Publish("com.a.lib", "2.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"2.0.0\"}",
+            ["Runtime/Code.cs"] = "class Code { int changed; }",
+        });
+        _manager.Reload();
+
+        PackageOperation op = _manager.RestoreMissing();
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("changed upstream", op.Error);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADependencyNamedLikeALocalPackageIsRefused(bool localCopy)
+    {
+        if (localCopy)
+        {
+            Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+            Run(_manager.MakeLocalCopy("com.a.lib"));
+        }
+        else Run(_manager.CreateLocal(new NewPackageOptions("com.a.lib", "Mine", WithAssemblies: false)));
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "Mine.cs"), "// mine");
+
+        PackageOperation op = _manager.Add("fake:com.a.app", "1.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("com.a.lib", op.Error);
+        Assert.Equal("// mine", File.ReadAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "Mine.cs")));
+    }
+
+    [Fact]
+    public void ARestoreQueuedBehindARemoveDoesNotBringThePackageBack()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        _manager.Reload();
+
+        PackageOperation remove = _manager.Remove("com.a.lib");
+        PackageOperation restore = _manager.RestoreMissing();
+        Run(remove);
+        Run(restore);
+        _manager.Reload();
+
+        Assert.Null(_manager.Find("com.a.lib"));
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+    }
+
+    [Fact]
+    public void RemovingAPackageWithAFileInUseLeavesItWhole()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        string held = Path.Combine(_layout.FolderOf("com.a.lib"), "package.json");
+
+        PackageOperation op;
+        using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            op = _manager.Remove("com.a.app");
+            op.Completion.GetAwaiter().GetResult();
+        }
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.True(File.Exists(CodeFile("com.a.app")));
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+        Assert.True(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.app"));
+    }
+
+    [Fact]
+    public void AnAutomaticRestoreSkipsAPackageWithUnsavedEdits()
+    {
+        _source.Publish("com.a.lib", "3.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"3.0.0\"}",
+            ["Runtime/Code.cs"] = "class Code { int three; }",
+        });
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string old = Path.Combine(_root, "old-lib");
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), old, includeMeta: true, CancellationToken.None);
+        Run(_manager.ChangeVersion("com.a.lib", "3.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        Directory.Move(old, _layout.FolderOf("com.a.lib"));
+        _manager.Reload();
+        _host.UnsavedFolder = _layout.FolderOf("com.a.lib");
+
+        Run(_manager.RestoreMissing(automatic: true));
+
+        Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void DiscardingChangesClearsTheModifiedStateAtOnce()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        File.WriteAllText(CodeFile("com.a.lib"), "class Code { int mine; }");
+        _manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.DiscardChanges("com.a.lib"));
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
+    public void PackagesKeptAsInstalledLeaveNoStagingBehind()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        Assert.False(Directory.Exists(_layout.StagingFolder) && Directory.EnumerateDirectories(_layout.StagingFolder).Any());
+    }
+
+    [Fact]
+    public void StartingWhileAnotherEditorInstallsLeavesItsStagingAlone()
+    {
+        string theirs = Path.Combine(_layout.StagingFolder, "theirs");
+        Directory.CreateDirectory(theirs);
+        using (PackageOperationLock.Acquire(_layout.OperationLockPath))
+        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
+            other.Start();
+
+        Assert.True(Directory.Exists(theirs));
+    }
+
+    [Fact]
     public void MissingPackageRestoresFromTheCacheWithoutTheNetwork()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -119,6 +301,18 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void CreatingALocalPackageDropsAStaleEditableEntry()
+    {
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Editable.Add("com.me.mine");
+        manifest.Save(_layout.ManifestPath);
+
+        Run(_manager.CreateLocal(new NewPackageOptions("com.me.mine", "Mine", WithAssemblies: false)));
+
+        Assert.DoesNotContain("com.me.mine", ProjectManifest.Load(_layout.ManifestPath).Editable);
+    }
+
+    [Fact]
     public void MakeLocalCopyThenRevertGoesBackToTheSource()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -131,6 +325,214 @@ public class PackageManagerFacadeTests : IDisposable
         Run(_manager.RevertToOrigin("com.a.lib"));
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
         Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void UpgradedSharedDependencyKeepsEveryDependent()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.lib", "1.0.0");
+        Publish("com.a.old", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"1.0.0\"}");
+        Run(_manager.Add("fake:com.a.old", "1.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        Assert.Equal(["com.a.app", "com.a.old"], _manager.Find("com.a.lib")!.AddedFor.Order());
+        Run(_manager.Remove("com.a.app"));
+        Assert.True(Directory.Exists(_layout.FolderOf("com.a.lib")));
+        Assert.Equal(["com.a.old"], _manager.Find("com.a.lib")!.AddedFor);
+    }
+
+    private static string Dep(string name, string version) => $"\"{name}\":{{\"source\":\"fake:{name}\",\"version\":\"{version}\"}}";
+
+    [Fact]
+    public void ARepinnedDependencyDropsWhatItsOlderVersionNeeded()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.y", "1.0.0");
+        Publish("com.a.x", "1.0.0", Dep("com.a.y", "1.0.0"));
+        Publish("com.a.x", "2.0.0");
+        Publish("com.a.z", "1.0.0", Dep("com.a.x", "2.0.0"));
+        Publish("com.a.top", "1.0.0", Dep("com.a.x", "1.0.0") + "," + Dep("com.a.z", "1.0.0"));
+
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+
+        Assert.Equal("2.0.0", _manager.Find("com.a.x")!.Version);
+        Assert.Null(_manager.Find("com.a.y"));
+    }
+
+    [Fact]
+    public void ANewerInstalledVersionWinsWithoutItsOlderDependencies()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.y", "1.0.0");
+        Publish("com.a.x", "1.0.0", Dep("com.a.y", "1.0.0"));
+        Publish("com.a.x", "2.0.0");
+        Publish("com.a.z", "1.0.0", Dep("com.a.x", "2.0.0"));
+        Publish("com.a.top", "1.0.0", Dep("com.a.x", "1.0.0"));
+        Run(_manager.Add("fake:com.a.z", "1.0.0"));
+
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+
+        Assert.Equal("2.0.0", _manager.Find("com.a.x")!.Version);
+        Assert.Null(_manager.Find("com.a.y"));
+    }
+
+    [Fact]
+    public void DirectPackageUpgradedByADependentStaysDirectAndInLine()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.lib", "1.0.0");
+        Run(_manager.Add("fake:com.a.lib", "1.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        InstalledPackage lib = _manager.Find("com.a.lib")!;
+        Assert.Equal(FolderState.Ok, lib.State);
+        Assert.Equal("2.0.0", lib.Version);
+        Assert.Empty(lib.AddedFor);
+        Assert.Equal("2.0.0", ProjectManifest.Load(_layout.ManifestPath).Dependencies["com.a.lib"].Version);
+    }
+
+    [Fact]
+    public void AddFromDiskRefusesANameThatIsNotAPackageName()
+    {
+        string source = Path.Combine(_root, "incoming");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "package.json"), "{\"name\":\"../Escaped\",\"version\":\"1.0.0\"}");
+
+        PackageOperation op = _manager.AddFromDisk(source);
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.NotEqual(PackageOperationState.Succeeded, op.State);
+        Assert.False(Directory.Exists(Path.Combine(_root, "Escaped")));
+    }
+
+    [Fact]
+    public void AddFromDiskOfAnInstalledCopyIsALocalPackage()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string source = Path.Combine(_root, "incoming");
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), source);
+        Run(_manager.Remove("com.a.lib"));
+
+        Run(_manager.AddFromDisk(source));
+
+        InstalledPackage local = _manager.Find("com.a.lib")!;
+        Assert.Equal(PackageSource.Local, local.Source);
+        Assert.Equal(FolderState.Local, local.State);
+        Assert.False(File.Exists(Path.Combine(_layout.FolderOf("com.a.lib"), ".gitignore")));
+    }
+
+    [Fact]
+    public void RemovingAnInvalidNameLeavesFoldersOutsidePackagesAlone()
+    {
+        File.WriteAllText(Path.Combine(_layout.AssetsFolder, "keep.txt"), "mine");
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.ManifestPath, "{\"dependencies\":{\"../Assets\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\"}}}");
+        _manager.Reload();
+
+        Run(_manager.Remove("../Assets"));
+
+        Assert.True(File.Exists(Path.Combine(_layout.AssetsFolder, "keep.txt")));
+        Assert.Empty(ProjectManifest.Load(_layout.ManifestPath).Dependencies);
+    }
+
+    [Fact]
+    public void UpdateCheckIsReportedWhileItRuns()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        _source.ListGate = new TaskCompletionSource();
+
+        Task check = _manager.CheckForUpdatesAsync();
+        Assert.True(_manager.IsCheckingForUpdates);
+
+        _source.ListGate.SetResult();
+        check.GetAwaiter().GetResult();
+        Assert.False(_manager.IsCheckingForUpdates);
+    }
+
+    [Fact]
+    public void UpdateBlockedByAFileInUseLeavesTheOldVersionWhole()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Publish("com.a.lib", "2.1.0");
+        string packageJson = Path.Combine(_layout.FolderOf("com.a.lib"), "package.json");
+
+        using (new FileStream(CodeFile("com.a.lib"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            PackageOperation op = _manager.ChangeVersion("com.a.lib", "2.1.0");
+            op.Completion.GetAwaiter().GetResult();
+            Assert.Equal(PackageOperationState.Failed, op.State);
+        }
+
+        Assert.True(File.Exists(packageJson));
+        Assert.Contains("2.0.0", File.ReadAllText(packageJson));
+        _manager.Reload();
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.ChangeVersion("com.a.lib", "2.1.0"));
+        Assert.Equal("2.1.0", _manager.Find("com.a.lib")!.Version);
+    }
+
+    [Fact]
+    public void DependencyFromAnotherSourceDoesNotReplaceTheInstalledOne()
+    {
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        _source.Publish("com.b.fork", "2.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"2.0.0\"}",
+            ["Runtime/Code.cs"] = "class Fork {}",
+        });
+        Publish("com.a.other", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.b.fork\",\"version\":\"2.0.0\"}");
+
+        PackageOperation op = _manager.Add("fake:com.a.other", "1.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal("fake:com.a.lib", _manager.Find("com.a.lib")!.Spec);
+        Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void KeptInstalledVersionMustBeInsideTheNewDependentsRange()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.lib", "1.0.0");
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Publish("com.a.old", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"1.0.0\",\"range\":\"1.0.0\"}");
+
+        PackageOperation op = _manager.Add("fake:com.a.old", "1.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Null(_manager.Find("com.a.old"));
+    }
+
+    [Fact]
+    public void ChangingAVersionOutsideAnInstalledDependentsRangeIsRefused()
+    {
+        Publish("com.a.ranged", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\",\"range\":\"2.0.0\"}");
+        Run(_manager.Add("fake:com.a.ranged", "1.0.0"));
+        Publish("com.a.lib", "3.0.0");
+
+        PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal("2.0.0", _manager.Find("com.a.lib")!.Version);
+    }
+
+    [Fact]
+    public void DisposeCancelsTheRunningOperation()
+    {
+        _source.ResolveGate = new TaskCompletionSource();
+        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
+        SpinWait.SpinUntil(() => op.State == PackageOperationState.Running, TimeSpan.FromSeconds(10));
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _manager.Dispose();
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Dispose waited {clock.Elapsed}.");
+        Assert.Equal(PackageOperationState.Cancelled, op.State);
     }
 
     [Fact]
@@ -149,7 +551,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         Directory.Delete(_layout.FolderOf("com.a.lib"), true);
-        PackageSources.Providers.Enabled.Remove("fake");
+        PackageSources.Providers.Disable("fake");
         try
         {
             var ex = Assert.Throws<PackageException>(() => PackageSources.For("fake:x"));
@@ -160,6 +562,6 @@ public class PackageManagerFacadeTests : IDisposable
             Run(_manager.RestoreMissing());
             Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
         }
-        finally { PackageSources.Providers.Enabled.Add("fake"); }
+        finally { PackageSources.Providers.Enable("fake"); }
     }
 }

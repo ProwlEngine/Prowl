@@ -62,7 +62,7 @@ public class PackageWeaverTests : EditorTestHarness
         WritePackage(FodyCommand);
 
         AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public static class Use { public static int Value() => 1; }"), "Target",
-            PackageWeavers.For(Project, editorUnit: false), Trusted);
+            PackageWeavers.For(Project, editorUnit: false, []), Trusted);
 
         Assert.Empty(result.Errors);
         var context = new System.Runtime.Loader.AssemblyLoadContext("woven", isCollectible: true);
@@ -76,9 +76,77 @@ public class PackageWeaverTests : EditorTestHarness
         WritePackage(FodyCommand);
 
         AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public static class Other { }"), "Target",
-            PackageWeavers.For(Project, editorUnit: false), Trusted);
+            PackageWeavers.For(Project, editorUnit: false, []), Trusted);
 
         Assert.Contains("failed", Assert.Single(result.Errors));
+    }
+
+    private const string ResolvingWeaver = """
+        using Mono.Cecil;
+        public class ModuleWeaver
+        {
+            public ModuleDefinition ModuleDefinition { get; set; }
+            public void Execute()
+            {
+                if (ModuleDefinition.Types.First(t => t.Name == "Comp").BaseType.Resolve() == null)
+                    throw new System.Exception("base type not found");
+            }
+        }
+        """;
+
+    [Fact]
+    public void WeaverResolvesTypesFromEngineAssemblies()
+    {
+        string package = WritePackage(FodyCommand);
+        File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Acme.Fody.dll"), Emit("Acme.Fody", ResolvingWeaver, typeof(Mono.Cecil.ModuleDefinition).Assembly));
+
+        AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public class Comp : Prowl.Runtime.Component { }"), "Target",
+            PackageWeavers.For(Project, editorUnit: false, []), Trusted);
+
+        Assert.Empty(result.Errors);
+    }
+
+    private const string SiblingWeaver = """
+        using Mono.Cecil;
+        public class ModuleWeaver
+        {
+            public ModuleDefinition ModuleDefinition { get; set; }
+            public void Execute()
+            {
+                var comp = ModuleDefinition.Types.FirstOrDefault(t => t.Name == "Comp");
+                if (comp != null && comp.BaseType.Resolve() == null)
+                    throw new System.Exception("base type not found");
+            }
+        }
+        """;
+
+    [Fact]
+    public void WeaverResolvesTypesFromOtherScriptAssemblies()
+    {
+        string package = WritePackage(FodyCommand);
+        File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Acme.Fody.dll"), Emit("Acme.Fody", SiblingWeaver, typeof(Mono.Cecil.ModuleDefinition).Assembly));
+        WriteAssemblyDefinition("Base", new AssemblyDefinition { Name = "Acme.Base" });
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "Base", "BaseThing.cs"), "public class BaseThing { }");
+        WriteAssemblyDefinition("Game", new AssemblyDefinition { Name = "Acme.Game", References = { "Acme.Base" } });
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "Game", "Comp.cs"), "public class Comp : BaseThing { }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, compile.Errors);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{ "weavers": [ { "program": "fody" } ] }""")]
+    public void BrokenWeaverConfigFailsTheCompile(string weaversJson)
+    {
+        WritePackage(weaversJson);
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(compile.Success);
+        Assert.Contains("weavers.json", compile.Errors);
     }
 
     [Fact]
@@ -88,10 +156,10 @@ public class PackageWeaverTests : EditorTestHarness
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"),
             """{ "dependencies": {}, "weavers": { "com.acme.weave": [ { "run": ["echo", "{assembly}"] } ] } }""");
 
-        Assert.Equal(["echo", "{assembly}"], Assert.Single(PackageWeavers.For(Project, editorUnit: false)));
+        Assert.Equal(["echo", "{assembly}"], Assert.Single(PackageWeavers.For(Project, editorUnit: false, [])));
 
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "weavers": { "com.acme.weave": [] } }""");
 
-        Assert.Empty(PackageWeavers.For(Project, editorUnit: false));
+        Assert.Empty(PackageWeavers.For(Project, editorUnit: false, []));
     }
 }

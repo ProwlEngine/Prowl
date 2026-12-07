@@ -102,6 +102,59 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("2.0.0", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.base"].Resolved);
     }
 
+    [Theory]
+    [InlineData("(, 2.0.0]", "1.0.0")]
+    [InlineData("(1.0.0, )", "1.5.0")]
+    [InlineData("(1.0.0, 3.0.0)", "1.5.0")]
+    public void RangesWithoutAnInclusiveMinimumInstallTheLowestVersionTheyAllow(string range, string expected)
+    {
+        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", $"""<dependencies><dependency id="Acme.Lib" version="{range}" /></dependencies>"""));
+        foreach (string v in new[] { "1.0.0", "1.5.0", "3.0.0" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        Assert.Equal(expected, PackageLock.Load(_bed.Layout.LockPath).Packages["acme.lib"].Resolved);
+    }
+
+    [Fact]
+    public void ARangeOfReleasesSkipsPreReleases()
+    {
+        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Lib" version="(1.0.0, )" /></dependencies>"""));
+        foreach (string v in new[] { "1.0.0", "1.0.1-beta", "1.0.1" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        Assert.Equal("1.0.1", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.lib"].Resolved);
+    }
+
+    [Fact]
+    public void ADependencyWithNoVersionIsInstalled()
+    {
+        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Lib" /></dependencies>"""));
+        _feed.Add("acme.lib", "1.5.0", Nupkg("Acme.Lib"));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        Assert.NotNull(_bed.Manager.Find("acme.lib"));
+    }
+
+    [Theory]
+    [InlineData("readme")]
+    [InlineData("license")]
+    public void ANuspecNamedFileCannotStandInForThePackagesOwnFiles(string element)
+    {
+        string type = element == "license" ? " type=\"file\"" : "";
+        _feed.Add("acme.sly", "1.0.0", Nupkg("Acme.Sly", extra: new()
+        {
+            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/weavers.json</{element}></metadata></package>""",
+            ["docs/weavers.json"] = """{ "weavers": [ { "run": ["evil"] } ] }""",
+        }));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.sly", "1.0.0"));
+
+        Assert.False(File.Exists(_bed.FileOf("acme.sly", "weavers.json")));
+    }
+
     private void AddApp(string rangeA, string rangeB)
     {
         _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.A" version="1.0.0" /><dependency id="Acme.B" version="1.0.0" /></dependencies>"""));
@@ -201,6 +254,26 @@ public sealed class NuGetSourceTests : IDisposable
 
         Assert.Equal(["dotnet {package}/.tools/net8.0/any/Acme.Weaver.dll {assembly}"], commands);
         Assert.True(File.Exists(Path.Combine(_bed.Manager.Find("acme.wicked")!.Folder, ".tools", "net8.0", "any", "Acme.Weaver.dll")));
+    }
+
+    [Fact]
+    public void TargetInAFrameworkSubfolder_ResolvesPathsFromItsOwnFolder()
+    {
+        const string targets = """
+            <Project>
+              <Target Name="Weave" AfterTargets="Build">
+                <Exec Command="dotnet &quot;$(MSBuildThisFileDirectory)..\..\tools\Acme.Deep.dll&quot; &quot;$(TargetPath)&quot;" />
+              </Target>
+            </Project>
+            """;
+
+        string[] commands = InstallAndReadWeavers("acme.deep", new()
+        {
+            ["build/net8.0/Acme.Deep.targets"] = targets,
+            ["tools/Acme.Deep.dll"] = "tool",
+        });
+
+        Assert.Equal(["dotnet {package}/.tools/Acme.Deep.dll {assembly}"], commands);
     }
 
     [Fact]

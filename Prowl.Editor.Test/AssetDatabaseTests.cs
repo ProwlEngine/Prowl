@@ -377,6 +377,22 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
+    public void ReconcilingARemovedPackageWithScripts_RequestsRecompile()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.gone");
+        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.gone", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(package, "Runtime", "Gone.cs"), "public class Gone { }");
+        Assets.Reconcile("Packages:/com.acme.gone");
+        Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;
+
+        Directory.Move(package, Path.Combine(Project.LibraryPath, "gone-backup"));
+        Assets.Reconcile("Packages:/com.acme.gone");
+
+        Assert.True(Projects.Scripting.ScriptAssemblyManager.RecompilePending);
+    }
+
+    [Fact]
     public void DeleteAsset_RemovesFileMetaAndIndex_AndLeavesTheObjectMissing()
     {
         Guid g = CreateScene("S.scene");

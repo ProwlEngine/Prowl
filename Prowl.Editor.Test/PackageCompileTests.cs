@@ -30,12 +30,12 @@ public class PackageCompileTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
     }
 
-    private static void EmitGenerator(string path)
+    private static void EmitGenerator(string path, string source = GeneratorSource)
     {
         string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         var refs = trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)).ToList();
         refs.Add(MetadataReference.CreateFromFile(typeof(ISourceGenerator).Assembly.Location));
-        CSharpCompilation compilation = CSharpCompilation.Create("PackageGen", [CSharpSyntaxTree.ParseText(GeneratorSource)], refs,
+        CSharpCompilation compilation = CSharpCompilation.Create("PackageGen", [CSharpSyntaxTree.ParseText(source)], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var result = compilation.Emit(path);
@@ -55,4 +55,55 @@ public class PackageCompileTests : EditorTestHarness
 
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
     }
+
+    [Fact]
+    public void GeneratorReplacedInPlaceIsPickedUp()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.gen");
+        string use = Path.Combine(package, "Runtime", "Use.cs");
+        string generator = Path.Combine(package, "Analyzers", "PackageGen.dll");
+        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.gen", "version": "1.0.0" }""");
+        File.WriteAllText(use, "public static class Use { public static int Value => FromGenerator.Value; }");
+        EmitGenerator(generator);
+        ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+        Assert.True(first.Success, $"Compile failed: {first.Errors}");
+
+        EmitGenerator(generator, GeneratorSource.Replace("FromGenerator", "FromNewGenerator"));
+        File.SetLastWriteTimeUtc(generator, DateTime.UtcNow.AddMinutes(1));
+        File.WriteAllText(use, "public static class Use { public static int Value => FromNewGenerator.Value; }");
+        ScriptCompiler.CompileResult second = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(second.Success, $"Compile failed: {second.Errors}");
+    }
+
+    [Fact]
+    public void EditorOnlyPackageScriptsCompileIntoTheEditorAssemblyWithTheirPlugins()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.tool");
+        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
+        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.tool", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(package, "Runtime", "Use.cs"), "public static class UseTool { public static int Value => ToolLib.Value; }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
+
+        string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
+        CSharpCompilation lib = CSharpCompilation.Create("ToolLib", [CSharpSyntaxTree.ParseText("public static class ToolLib { public const int Value = 3; }")],
+            trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.True(lib.Emit(Path.Combine(package, "Plugins", "ToolLib.dll")).Success);
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    }
+    [Fact]
+    public void ScriptsInAFolderThatIsNotAPackageAreNotCompiled()
+    {
+        string stray = Path.Combine(Project.PackagesPath, "stray");
+        Directory.CreateDirectory(stray);
+        File.WriteAllText(Path.Combine(stray, "Stray.cs"), "public class Stray { }");
+
+        Assert.DoesNotContain(ScriptCompiler.EnumerateScripts(Project), f => f.EndsWith("Stray.cs"));
+    }
+
 }

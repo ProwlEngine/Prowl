@@ -25,6 +25,19 @@ public class AssetRobustnessTests : EditorTestHarness
         return guid;
     }
 
+    [Fact]
+    public void DeleteEventForAFileThatIsBackKeepsTheAsset()
+    {
+        Guid guid = MakeTexture("Back.png");
+        var toImport = new List<AssetEntry>();
+        var deleted = new List<string>();
+
+        Assets.ProcessFileEvent(new FileEvent { Type = FileEventType.Deleted, Path = AssetAbsolutePath("Back.png") }, toImport, deleted);
+
+        Assert.Empty(deleted);
+        Assert.Equal(guid, Assets.PathToGuid("Back.png"));
+    }
+
     // A .meta that exists but momentarily cannot be read (antivirus, a sync client, a backup agent
     // holding it) must not be replaced with a fresh GUID - that orphans the asset and every sub-asset.
     [Fact]
@@ -96,4 +109,31 @@ public class AssetRobustnessTests : EditorTestHarness
         Assert.True(Assets.EnsureCacheUpToDate(texGuid),
             "An import whose cache write failed must still be considered stale.");
     }
+    [Fact]
+    public void AWatchedRootCreatedAfterStartIsWatchedOnceAskedAgain()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-watch-" + Guid.NewGuid().ToString("N"));
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+        Directory.CreateDirectory(root);
+        try
+        {
+            watcher.WatchNewRoots();
+            File.WriteAllText(Path.Combine(root, "a.txt"), "a");
+
+            bool seen = false;
+            for (int i = 0; i < 50 && !seen; i++)
+            {
+                Thread.Sleep(50);
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("a.txt"));
+            }
+            Assert.True(seen);
+        }
+        finally
+        {
+            watcher.Stop();
+            Directory.Delete(root, true);
+        }
+    }
+
 }

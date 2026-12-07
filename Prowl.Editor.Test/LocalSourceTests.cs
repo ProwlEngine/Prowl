@@ -46,6 +46,21 @@ public sealed class LocalSourceTests : IDisposable
     }
 
     [Fact]
+    public void FolderSourceSeesAChangedMetaFileAsAnUpdate()
+    {
+        string meta = Path.Combine(_src, "tool", "Runtime", "T.cs.meta");
+        File.WriteAllText(meta, "guid: 1");
+        string spec = "folder:" + Path.Combine(_src, "tool");
+        PackageTestBed.Run(_bed.Manager.Add(spec));
+        string first = PackageLock.Load(_bed.Layout.LockPath).Packages["com.acme.local"].Resolved;
+
+        File.WriteAllText(meta, "guid: 2");
+        PackageTestBed.Run(_bed.Manager.ChangeVersion("com.acme.local", null));
+
+        Assert.NotEqual(first, PackageLock.Load(_bed.Layout.LockPath).Packages["com.acme.local"].Resolved);
+    }
+
+    [Fact]
     public void ZipSourceLooksThroughOneWrapperFolder()
     {
         string zipPath = Path.Combine(_src, "tool.zip");
@@ -59,5 +74,70 @@ public sealed class LocalSourceTests : IDisposable
 
         Assert.Equal("// v1", File.ReadAllText(_bed.FileOf("com.acme.local", "Runtime/T.cs")));
         Assert.Equal(FolderState.Ok, _bed.Manager.Find("com.acme.local")!.State);
+    }
+    [Fact]
+    public void ZipSourceIgnoresFinderMetadata()
+    {
+        string zipPath = Path.Combine(_src, "tool.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "package.json"), "tool-main/package.json");
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "Runtime", "T.cs"), "tool-main/Runtime/T.cs");
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "package.json"), "__MACOSX/tool-main/._package.json");
+        }
+
+        PackageTestBed.Run(_bed.Manager.Add("zip:" + zipPath));
+
+        Assert.Equal("// v1", File.ReadAllText(_bed.FileOf("com.acme.local", "Runtime/T.cs")));
+        Assert.False(Directory.Exists(_bed.FileOf("com.acme.local", "__MACOSX")));
+    }
+
+    [Fact]
+    public async Task ZipAddressIsDownloadedAgainOnEachResolve()
+    {
+        var server = new ZipServer();
+        var source = new ZipSource(new HttpClient(server));
+        server.Body = ZipOf("// v1");
+        ResolvedPackage first = await source.ResolveAsync("zip:http://zip.test/tool.zip", null, CancellationToken.None);
+
+        server.Body = ZipOf("// v2");
+        ResolvedPackage second = await source.ResolveAsync("zip:http://zip.test/tool.zip", null, CancellationToken.None);
+
+        Assert.NotEqual(first.Resolved, second.Resolved);
+    }
+
+    [Fact]
+    public async Task AStalledZipDownloadTimesOut()
+    {
+        var source = new ZipSource(new HttpClient(new Stalled())) { DownloadTimeout = TimeSpan.FromMilliseconds(300) };
+
+        var ex = await Assert.ThrowsAsync<PackageException>(() => source.ResolveAsync("zip:http://zip.test/tool.zip", null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Contains("did not answer in time", ex.Message);
+    }
+
+    private sealed class Stalled : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new HttpResponseMessage();
+        }
+    }
+
+    private byte[] ZipOf(string script)
+    {
+        var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            using (var writer = new StreamWriter(zip.CreateEntry("Runtime/T.cs").Open()))
+                writer.Write(script);
+        return stream.ToArray();
+    }
+
+    private sealed class ZipServer : HttpMessageHandler
+    {
+        public byte[] Body = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(Body) });
     }
 }

@@ -177,7 +177,7 @@ public sealed class GitSourceTests : IDisposable
     [Fact]
     public void UncachedPackageStaysMissingWhileOthersRestoreFromTheCache()
     {
-        PackageSources.Providers.Enabled.Add("fake");
+        PackageSources.Providers.Enable("fake");
         var fake = new FakePackageSource();
         PackageSources.Register(fake);
         foreach (string n in new[] { "com.a.one", "com.a.two" })
@@ -231,8 +231,10 @@ public sealed class GitSourceTests : IDisposable
         Assert.Empty(_bed.Manager.Packages);
     }
 
-    [Fact]
-    public void GitHubFallsBackToGitWhenTheApiDeniesAccess()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public void GitHubFallsBackToGitWhenTheApiDeniesAccess(HttpStatusCode status)
     {
         if (!s_hasGit) return;
         string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
@@ -241,7 +243,7 @@ public sealed class GitSourceTests : IDisposable
         LocalGitRepository repo = NewRepo(Path.Combine(github, "acme", "tool.git"));
         string commit = repo.Commit(new() { ["package.json"] = Json("1.0.0"), ["Runtime/Tool.cs"] = "// private" });
 
-        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.NotFound), null, "http://api.test", "http://codeload.test");
+        var api = new GitHubClient(new FakeGitHub(status), null, "http://api.test", "http://codeload.test");
         PackageSources.Register(new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" }));
 
         Run(_bed.Manager.Add("github:acme/tool"));
@@ -282,6 +284,32 @@ public sealed class GitSourceTests : IDisposable
         op.Completion.Wait(TimeSpan.FromSeconds(60));
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("same repository", op.Error);
+    }
+
+    [Fact]
+    public async Task SearchRateLimitLeavesOtherApiCallsAlone()
+    {
+        var api = new GitHubClient(new SearchLimited(), null, "http://api.test", "http://codeload.test");
+
+        await Assert.ThrowsAsync<PackageRateLimitException>(() => api.SearchRepositoriesAsync("tool", 0, 10, CancellationToken.None));
+
+        Assert.Equal(new string('a', 40), await api.ResolveCommitAsync("acme", "tool", "v1", CancellationToken.None));
+    }
+
+    private sealed class SearchLimited : HttpMessageHandler
+    {
+        private readonly FakeGitHub _rest = new(HttpStatusCode.OK);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (!request.RequestUri!.AbsolutePath.Contains("/search/"))
+                return new HttpMessageInvoker(_rest).SendAsync(request, cancellationToken);
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{\"message\":\"API rate limit exceeded\"}", null, "application/json") };
+            response.Headers.Add("X-RateLimit-Remaining", "0");
+            response.Headers.Add("X-RateLimit-Resource", "search");
+            response.Headers.Add("X-RateLimit-Reset", DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds().ToString());
+            return Task.FromResult(response);
+        }
     }
 
     // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
