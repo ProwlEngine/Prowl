@@ -32,7 +32,30 @@ public sealed partial class GitClient
     private readonly string _git;
 
     /// <param name="git">The git program; by default the one on PATH.</param>
-    public GitClient(string git = "git") => _git = git;
+    public GitClient(string git = "git")
+    {
+        _git = git;
+        _userSsh = new Lazy<bool>(UserSetsSsh);
+    }
+
+    // Whether the user chose how git runs ssh, which is then left alone.
+    private readonly Lazy<bool> _userSsh;
+
+    private bool UserSetsSsh()
+    {
+        if (Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") != null || Environment.GetEnvironmentVariable("GIT_SSH") != null) return true;
+        try
+        {
+            using Process? config = Process.Start(new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            });
+            if (config == null) return false;
+            string output = config.StandardOutput.ReadToEnd();
+            return config.WaitForExit(5000) && config.ExitCode == 0 && output.Trim().Length > 0;
+        }
+        catch (Win32Exception) { return false; }
+    }
 
     /// <summary>
     /// Where repositories on github.com are fetched from with git, as <c>{GitHubBase}owner/repo.git</c>. Null leaves
@@ -258,6 +281,8 @@ public sealed partial class GitClient
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
+        // ssh asks for a host key or a passphrase on a terminal nobody sees, and would wait until the timeout.
+        if (!_userSsh.Value) start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
         // A look nobody asked for just now must not open a sign-in window: Git Credential Manager is told not to.
         if (!interactive || PackageSources.IsUnattended) start.Environment["GCM_INTERACTIVE"] = "never";
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
