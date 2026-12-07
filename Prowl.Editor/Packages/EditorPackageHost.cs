@@ -44,13 +44,14 @@ public sealed class EditorPackageHost : IPackageHost
     }
 
     private static string s_compileKey = "";
+    private static readonly JsonDocumentOptions s_lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     // The parts of manifest.json the compile reads: which packages are editor only, and the weaver commands.
     private static string CompileKey(string manifestPath)
     {
         try
         {
-            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath)) is JsonObject root
+            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: s_lenient) is JsonObject root
                 ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}"
                 : "";
         }
