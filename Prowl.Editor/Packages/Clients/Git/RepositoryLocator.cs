@@ -26,7 +26,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     [GeneratedRegex("^[A-Za-z0-9._-]{1,100}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepositoryPattern();
 
-    [GeneratedRegex("^[0-9a-f]{40}\\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9a-fA-F]{40}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex CommitPattern();
 
     // git's short form for SSH, user@host:path. Both start with a letter or digit, so neither can pass for an option.
