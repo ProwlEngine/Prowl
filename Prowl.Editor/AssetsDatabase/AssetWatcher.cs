@@ -28,6 +28,8 @@ public sealed class AssetWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
     private string[] _roots = [];
+    // When each watched folder was made, so one deleted and made again is watched anew.
+    private readonly Dictionary<FileSystemWatcher, DateTime> _made = [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
@@ -47,7 +49,15 @@ public sealed class AssetWatcher : IDisposable
     {
         foreach (string root in _roots)
         {
-            if (!Directory.Exists(root) || _watchers.Any(w => w.Path == root)) continue;
+            if (!Directory.Exists(root)) continue;
+            DateTime made = Directory.GetCreationTimeUtc(root);
+            if (_watchers.FirstOrDefault(w => w.Path == root) is { } existing)
+            {
+                if (_made.GetValueOrDefault(existing) == made) continue;
+                existing.Dispose();
+                _watchers.Remove(existing);
+                _made.Remove(existing);
+            }
 
             var watcher = new FileSystemWatcher(root)
             {
@@ -70,6 +80,7 @@ public sealed class AssetWatcher : IDisposable
             // Enable after all handlers attached
             watcher.EnableRaisingEvents = true;
             _watchers.Add(watcher);
+            _made[watcher] = made;
         }
     }
 
@@ -82,6 +93,7 @@ public sealed class AssetWatcher : IDisposable
             watcher.Dispose();
         }
         _watchers.Clear();
+        _made.Clear();
     }
 
     private void QueueEvent(FileEventType type, string path, string? oldPath = null)
