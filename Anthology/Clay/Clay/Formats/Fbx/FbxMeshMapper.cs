@@ -347,7 +347,7 @@ internal static class FbxMeshMapper
     /// <summary>Generic Direct/IndexToDirect + ByVertex/ByPolygonVertex/ByPolygon/AllSame resolver.</summary>
     private static T[]? ResolveLayer<T>(
         FbxNode layer, string indexKey,
-        int polyVertexCount, int _vertexCount, List<int> faceSizes, int[] unpackedVertexIndices,
+        int polyVertexCount, int vertexCount, List<int> faceSizes, int[] unpackedVertexIndices,
         T[] values, T fallback, ImportContext ctx, string elementName) where T : struct
     {
         string mapping = layer.FindChild("MappingInformationType")?.StringAt(0) ?? "ByPolygonVertex";

@@ -15,11 +15,11 @@ namespace Prowl.Aperture.Encoders.Blocks;
 /// </summary>
 internal sealed class Bc1BlockEncoder(TextureEncodeQuality quality, bool fourColour = false) : IBlockEncoder
 {
-    private static readonly byte[] Match5 = BuildSingleColourTable(31);
-    private static readonly byte[] Match6 = BuildSingleColourTable(63);
+    private static readonly byte[] s_match5 = BuildSingleColourTable(31);
+    private static readonly byte[] s_match6 = BuildSingleColourTable(63);
 
-    private static readonly Vector128<int> LaneBits = Vector128.Create(1, 2, 4, 8);
-    private static readonly Vector128<int> IndexWeights = Vector128.Create(1, 4, 16, 64);
+    private static readonly Vector128<int> s_laneBits = Vector128.Create(1, 2, 4, 8);
+    private static readonly Vector128<int> s_indexWeights = Vector128.Create(1, 4, 16, 64);
 
     private readonly int _refinements = quality switch
     {
@@ -224,7 +224,7 @@ internal sealed class Bc1BlockEncoder(TextureEncodeQuality quality, bool fourCol
             if (transparent != 0)
             {
                 // Transparent pixels cost nothing and always take index three.
-                Vector128<int> hidden = Vector128.Equals(Vector128.Create(transparent >> at) & LaneBits, LaneBits);
+                Vector128<int> hidden = Vector128.Equals(Vector128.Create(transparent >> at) & s_laneBits, s_laneBits);
                 best = Vector128.AndNot(best, hidden);
                 chosen = Vector128.ConditionalSelect(hidden, Vector128.Create(3), chosen);
             }
@@ -234,7 +234,7 @@ internal sealed class Bc1BlockEncoder(TextureEncodeQuality quality, bool fourCol
                 return int.MaxValue;
 
             // The weighted lanes occupy separate bits, so their sum packs four indices into a byte.
-            indices |= (uint)Vector128.Sum(chosen * IndexWeights) << (at * 2);
+            indices |= (uint)Vector128.Sum(chosen * s_indexWeights) << (at * 2);
         }
 
         return total;
@@ -306,8 +306,8 @@ internal sealed class Bc1BlockEncoder(TextureEncodeQuality quality, bool fourCol
         }
 
         int r = texels[0], g = texels[16], b = texels[32];
-        ushort first = (ushort)((Match5[r * 2] << 11) | (Match6[g * 2] << 5) | Match5[b * 2]);
-        ushort second = (ushort)((Match5[(r * 2) + 1] << 11) | (Match6[(g * 2) + 1] << 5) | Match5[(b * 2) + 1]);
+        ushort first = (ushort)((s_match5[r * 2] << 11) | (s_match6[g * 2] << 5) | s_match5[b * 2]);
+        ushort second = (ushort)((s_match5[(r * 2) + 1] << 11) | (s_match6[(g * 2) + 1] << 5) | s_match5[(b * 2) + 1]);
 
         // Every pixel sits a third of the way along, so the order only decides which index that is.
         uint indices = first > second ? 0xAAAAAAAAu : first < second ? 0xFFFFFFFFu : 0u;

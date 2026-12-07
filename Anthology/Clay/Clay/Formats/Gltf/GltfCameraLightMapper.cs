@@ -80,7 +80,7 @@ internal static class GltfCameraLightMapper
         GltfPunctualLights? parsed;
         try
         {
-            parsed = ext.Deserialize<GltfPunctualLights>(JsonOptions);
+            parsed = ext.Deserialize<GltfPunctualLights>(s_jsonOptions);
         }
         catch (JsonException e)
         {
@@ -147,7 +147,7 @@ internal static class GltfCameraLightMapper
         int index;
         try
         {
-            index = ext.Deserialize<GltfNodeLightRef>(JsonOptions)?.Light ?? -1;
+            index = ext.Deserialize<GltfNodeLightRef>(s_jsonOptions)?.Light ?? -1;
         }
         catch (JsonException)
         {
@@ -167,7 +167,7 @@ internal static class GltfCameraLightMapper
         return index;
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         PropertyNameCaseInsensitive = false,
         AllowTrailingCommas = true,

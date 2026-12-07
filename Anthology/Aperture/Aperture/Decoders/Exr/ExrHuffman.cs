@@ -158,7 +158,7 @@ internal static class ExrHuffman
         /// several times what the picture itself takes.
         /// </summary>
         [ThreadStatic]
-        private static DecodeTable? _spare;
+        private static DecodeTable? s_spare;
 
         public readonly int[] Length = new int[DecodeSize];
         public readonly int[] Symbol = new int[DecodeSize];
@@ -169,7 +169,7 @@ internal static class ExrHuffman
 
         public static DecodeTable Rent()
         {
-            DecodeTable table = _spare ??= new DecodeTable();
+            DecodeTable table = s_spare ??= new DecodeTable();
 
             Array.Clear(table.Length);
             Array.Clear(table.Symbol);

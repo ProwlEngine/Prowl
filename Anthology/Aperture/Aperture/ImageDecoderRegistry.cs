@@ -11,7 +11,7 @@ namespace Prowl.Aperture;
 /// </summary>
 public static class ImageDecoderRegistry
 {
-    private static readonly Dictionary<ImageFormat, IImageDecoder> Decoders = new()
+    private static readonly Dictionary<ImageFormat, IImageDecoder> s_decoders = new()
     {
         [ImageFormat.Bmp] = new BmpDecoder(),
         [ImageFormat.Dds] = new DdsDecoder(),
@@ -29,15 +29,15 @@ public static class ImageDecoderRegistry
         [ImageFormat.Raw] = new RawDecoder(),
     };
 
-    private static readonly object Gate = new();
+    private static readonly object s_gate = new();
 
     /// <summary>Every format that currently has a decoder.</summary>
     public static IReadOnlyCollection<ImageFormat> RegisteredFormats
     {
         get
         {
-            lock (Gate)
-                return Decoders.Keys.ToArray();
+            lock (s_gate)
+                return s_decoders.Keys.ToArray();
         }
     }
 
@@ -45,22 +45,22 @@ public static class ImageDecoderRegistry
     public static void Register(IImageDecoder decoder)
     {
         ArgumentNullException.ThrowIfNull(decoder);
-        lock (Gate)
-            Decoders[decoder.Format] = decoder;
+        lock (s_gate)
+            s_decoders[decoder.Format] = decoder;
     }
 
     /// <summary>Removes the decoder for a format, so loads of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
     public static bool Unregister(ImageFormat format)
     {
-        lock (Gate)
-            return Decoders.Remove(format);
+        lock (s_gate)
+            return s_decoders.Remove(format);
     }
 
     /// <summary>Looks up the decoder for a format.</summary>
     public static bool TryGet(ImageFormat format, out IImageDecoder? decoder)
     {
-        lock (Gate)
-            return Decoders.TryGetValue(format, out decoder);
+        lock (s_gate)
+            return s_decoders.TryGetValue(format, out decoder);
     }
 
     /// <summary>Looks up the decoder for a format, or null when none is registered.</summary>

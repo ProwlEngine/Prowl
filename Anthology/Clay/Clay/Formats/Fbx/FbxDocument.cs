@@ -96,7 +96,7 @@ internal sealed class FbxDocument
         string rawName = node.Properties[1].AsString();
         string subtype = node.Properties[2].AsString();
 
-        (string? cleanName, string? _namespace) = SplitBinaryName(rawName);
+        (string? cleanName, string? _) = SplitBinaryName(rawName);
 
         FbxNode? props = node.FindChild("Properties70") ?? node.FindChild("Properties60");
         FbxPropertyTable propTable = props is not null ? FbxPropertyTable.From(props) : new FbxPropertyTable();

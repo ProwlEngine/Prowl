@@ -10,10 +10,10 @@ namespace Prowl.Aperture.Decoders.Exr;
 /// </summary>
 internal static class ExrDwaTables
 {
-    private static ushort[]? _toLinear;
+    private static ushort[]? s_toLinear;
 
     /// <summary>Turns a value back from the curve it was quantised along.</summary>
-    public static ushort[] ToLinear => _toLinear ??= Build();
+    public static ushort[] ToLinear => s_toLinear ??= Build();
 
     private static ushort[] Build()
     {

@@ -55,8 +55,12 @@ csharp_style_var_elsewhere = false:suggestion
 dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
 dotnet_style_predefined_type_for_member_access = true:suggestion
 
+# Naming rule violations (IDE1006). Command-line builds ignore the per-rule severities below and
+# only report naming violations when this is set (and the project has EnforceCodeStyleInBuild on).
+dotnet_diagnostic.IDE1006.severity = warning
+
 # name all constant fields using PascalCase
-dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = warning
 dotnet_naming_rule.constant_fields_should_be_pascal_case.symbols  = constant_fields
 dotnet_naming_rule.constant_fields_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.constant_fields.applicable_kinds   = field
@@ -64,21 +68,21 @@ dotnet_naming_symbols.constant_fields.required_modifiers = const
 dotnet_naming_style.pascal_case_style.capitalization = pascal_case
 
 # public fields should be PascalCase
-dotnet_naming_rule.public_fields_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_fields_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_fields_should_be_pascal_case.symbols  = public_fields
 dotnet_naming_rule.public_fields_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_fields.applicable_kinds = field
 dotnet_naming_symbols.public_fields.applicable_accessibilities = public
 
 # public properties should be PascalCase
-dotnet_naming_rule.public_properties_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_properties_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_properties_should_be_pascal_case.symbols  = public_properties
 dotnet_naming_rule.public_properties_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_properties.applicable_kinds = property
 dotnet_naming_symbols.public_properties.applicable_accessibilities = public
 
 # static fields should have s_ prefix
-dotnet_naming_rule.static_fields_should_have_prefix.severity = suggestion
+dotnet_naming_rule.static_fields_should_have_prefix.severity = warning
 dotnet_naming_rule.static_fields_should_have_prefix.symbols  = static_fields
 dotnet_naming_rule.static_fields_should_have_prefix.style    = static_prefix_style
 dotnet_naming_symbols.static_fields.applicable_kinds   = field
@@ -88,7 +92,7 @@ dotnet_naming_style.static_prefix_style.required_prefix = s_
 dotnet_naming_style.static_prefix_style.capitalization = camel_case
 
 # internal and private fields should be _camelCase
-dotnet_naming_rule.camel_case_for_private_internal_fields.severity = suggestion
+dotnet_naming_rule.camel_case_for_private_internal_fields.severity = warning
 dotnet_naming_rule.camel_case_for_private_internal_fields.symbols  = private_internal_fields
 dotnet_naming_rule.camel_case_for_private_internal_fields.style    = camel_case_underscore_style
 dotnet_naming_symbols.private_internal_fields.applicable_kinds = field
@@ -97,28 +101,28 @@ dotnet_naming_style.camel_case_underscore_style.required_prefix = _
 dotnet_naming_style.camel_case_underscore_style.capitalization = camel_case
 
 # public interfaces should be PascalCase with an I prefix
-dotnet_naming_rule.public_interfaces_should_have_i_prefix.severity = error
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.severity = warning
 dotnet_naming_rule.public_interfaces_should_have_i_prefix.symbols  = public_interfaces
 dotnet_naming_rule.public_interfaces_should_have_i_prefix.style    = interface_prefix_style
 dotnet_naming_symbols.public_interfaces.applicable_kinds = interface
 dotnet_naming_symbols.public_interfaces.applicable_accessibilities = public
 
 # public types should be PascalCase
-dotnet_naming_rule.public_types_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_types_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_types_should_be_pascal_case.symbols  = public_types
 dotnet_naming_rule.public_types_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_types.applicable_kinds = class, struct, enum, delegate
 dotnet_naming_symbols.public_types.applicable_accessibilities = public
 
 # public methods and events should be PascalCase
-dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.severity = error
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.symbols  = public_methods_and_events
 dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_methods_and_events.applicable_kinds = method, event
 dotnet_naming_symbols.public_methods_and_events.applicable_accessibilities = public
 
 # interfaces should be PascalCase with an I prefix
-dotnet_naming_rule.interfaces_should_have_i_prefix.severity = suggestion
+dotnet_naming_rule.interfaces_should_have_i_prefix.severity = warning
 dotnet_naming_rule.interfaces_should_have_i_prefix.symbols  = interfaces
 dotnet_naming_rule.interfaces_should_have_i_prefix.style    = interface_prefix_style
 dotnet_naming_symbols.interfaces.applicable_kinds = interface
@@ -126,13 +130,13 @@ dotnet_naming_style.interface_prefix_style.required_prefix = I
 dotnet_naming_style.interface_prefix_style.capitalization = pascal_case
 
 # types and namespaces should be PascalCase
-dotnet_naming_rule.types_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.types_should_be_pascal_case.severity = warning
 dotnet_naming_rule.types_should_be_pascal_case.symbols  = types_and_namespaces
 dotnet_naming_rule.types_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.types_and_namespaces.applicable_kinds = namespace, class, struct, enum, delegate
 
 # type parameters should be PascalCase with a T prefix
-dotnet_naming_rule.type_parameters_should_have_t_prefix.severity = suggestion
+dotnet_naming_rule.type_parameters_should_have_t_prefix.severity = warning
 dotnet_naming_rule.type_parameters_should_have_t_prefix.symbols  = type_parameters
 dotnet_naming_rule.type_parameters_should_have_t_prefix.style    = type_parameter_prefix_style
 dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
@@ -140,20 +144,20 @@ dotnet_naming_style.type_parameter_prefix_style.required_prefix = T
 dotnet_naming_style.type_parameter_prefix_style.capitalization = pascal_case
 
 # methods, local functions and events should be PascalCase
-dotnet_naming_rule.methods_and_events_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.methods_and_events_should_be_pascal_case.severity = warning
 dotnet_naming_rule.methods_and_events_should_be_pascal_case.symbols  = methods_and_events
 dotnet_naming_rule.methods_and_events_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.methods_and_events.applicable_kinds = method, local_function, event
 
 # local constants should be PascalCase
-dotnet_naming_rule.local_constants_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.local_constants_should_be_pascal_case.severity = warning
 dotnet_naming_rule.local_constants_should_be_pascal_case.symbols  = local_constants
 dotnet_naming_rule.local_constants_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.local_constants.applicable_kinds   = local
 dotnet_naming_symbols.local_constants.required_modifiers = const
 
 # parameters and locals should be camelCase
-dotnet_naming_rule.parameters_and_locals_should_be_camel_case.severity = suggestion
+dotnet_naming_rule.parameters_and_locals_should_be_camel_case.severity = warning
 dotnet_naming_rule.parameters_and_locals_should_be_camel_case.symbols  = parameters_and_locals
 dotnet_naming_rule.parameters_and_locals_should_be_camel_case.style    = camel_case_style
 dotnet_naming_symbols.parameters_and_locals.applicable_kinds = parameter, local

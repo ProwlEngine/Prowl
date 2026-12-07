@@ -16,8 +16,8 @@ namespace Prowl.Clay.Importer;
 public static class ModelImporter
 {
     // Replaced, never changed, so imports can read it without a lock.
-    private static volatile IModelFormat[] _formats = [];
-    private static readonly object _formatsLock = new();
+    private static volatile IModelFormat[] s_formats = [];
+    private static readonly object s_formatsLock = new();
 
     /// <summary>Registers built-in formats.</summary>
     static ModelImporter()
@@ -37,8 +37,8 @@ public static class ModelImporter
     public static void Register<T>() where T : IModelFormat, new()
     {
         var format = new T();
-        lock (_formatsLock)
-            _formats = [.. _formats, format];
+        lock (s_formatsLock)
+            s_formats = [.. s_formats, format];
     }
 
     /// <summary>
@@ -163,7 +163,7 @@ public static class ModelImporter
         else
             extension = extension.Substring(startIndex: 1);
         extension = extension.ToLowerInvariant();
-        foreach (IModelFormat format in _formats)
+        foreach (IModelFormat format in s_formats)
         {
             if (format.CanRead(extension))
                 return format;
@@ -187,7 +187,7 @@ public static class ModelImporter
             Span<byte> head = stackalloc byte[32];
             int read = stream.Read(head);
             head = head.Slice(0, read);
-            foreach (IModelFormat format in ModelImporter._formats)
+            foreach (IModelFormat format in ModelImporter.s_formats)
             {
                 if (format.CanRead(head))
                     return format;
