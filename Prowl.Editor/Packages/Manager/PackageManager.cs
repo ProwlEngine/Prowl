@@ -105,11 +105,16 @@ public sealed partial class PackageManager : IDisposable
         if (_disposed) return;
         _disposed = true;
         _closing.Cancel();
+        lock (_operations)
+            foreach (PackageOperation operation in _operations)
+                operation.Cancel();
         Task tail;
         lock (_queueLock) tail = _tail;
-        try { tail.Wait(TimeSpan.FromSeconds(30)); }
-        catch (Exception) { }
-        _closing.Dispose();
+        bool finished;
+        try { finished = tail.Wait(TimeSpan.FromSeconds(30)); }
+        catch (Exception) { finished = true; }
+        // An operation still running past the wait keeps reading the token, so it is only let go once nothing can.
+        if (finished) _closing.Dispose();
     }
 
     // ================================================================
