@@ -134,10 +134,12 @@ public sealed partial class GitClient
             if (found != 0) throw new PackageException($"{what} has no commit {commit[..7]}: it may have been rewritten or removed from the repository.");
         }
 
-        // A checkout rather than git archive, so files kept in Git LFS come out whole when git-lfs is installed.
+        // A checkout rather than git archive, so files kept in Git LFS come out whole when git-lfs is installed. Line
+        // endings and symlinks are fixed so the archive has the same bytes on every machine.
         status?.Report($"Checking out {what}…");
         await RunOrThrowAsync(repo, s_fetchTimeout, $"check out {what}", cancel, true,
-            "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit).ConfigureAwait(false);
+            "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+            "-c", "core.symlinks=false", "checkout", "--quiet", "--detach", commit).ConfigureAwait(false);
         await ThrowIfLfsMissingAsync(repo, what, cancel).ConfigureAwait(false);
 
         WriteZip(repo, commit, destination, what, progress, cancel);
