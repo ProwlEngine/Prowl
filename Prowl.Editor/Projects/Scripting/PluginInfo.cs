@@ -150,7 +150,7 @@ public static class PluginScanner
         return result;
     }
 
-    private static HashSet<string> EditorOnlyPackages(Project project)
+    internal static HashSet<string> EditorOnlyPackages(Project project)
     {
         try { return new(Packages.ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).EditorOnly, StringComparer.OrdinalIgnoreCase); }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException) { return []; }

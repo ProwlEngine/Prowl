@@ -287,6 +287,7 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(project);
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -307,7 +308,7 @@ public static partial class ScriptCompiler
             var unit = new CompilationUnit
             {
                 Name = file.Name,
-                IsEditorOnly = file.Definition.IsEditorOnly,
+                IsEditorOnly = file.Definition.IsEditorOnly || InEditorOnlyPackage(project, file.FilePath, editorOnlyPackages),
                 AllowUnsafe = file.Definition.AllowUnsafeCode,
                 NoEngineReferences = file.Definition.NoEngineReferences,
                 Source = file,
@@ -333,7 +334,7 @@ public static partial class ScriptCompiler
                 }
                 else
                 {
-                    (IsEditorPath(project, script) ? defaultEditor : defaultGame).Scripts.Add(script);
+                    (IsEditorPath(project, script) || InEditorOnlyPackage(project, script, editorOnlyPackages) ? defaultEditor : defaultGame).Scripts.Add(script);
                 }
             }
         }
@@ -633,6 +634,14 @@ public static partial class ScriptCompiler
     /// <summary>Every .cs file under Assets and under the packages, hidden folders left out.</summary>
     internal static IEnumerable<string> EnumerateScripts(Project project)
         => project.AssetRoots().SelectMany(root => Project.EnumerateVisible(root.Folder, false, "*.cs"));
+
+    private static bool InEditorOnlyPackage(Project project, string absolutePath, HashSet<string> editorOnlyPackages)
+    {
+        if (editorOnlyPackages.Count == 0) return false;
+        string relative = Path.GetRelativePath(project.PackagesPath, absolutePath);
+        string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        return first != ".." && !Path.IsPathRooted(relative) && editorOnlyPackages.Contains(first);
+    }
 
     private static bool IsEditorPath(Project project, string absolutePath)
     {
