@@ -1503,6 +1503,8 @@
   "pkg.folder_in_repo": "Folder in the repository",
   "pkg.repo_root_choice": "(repository root)",
   "pkg.pick_folder": "Pick a package folder",
+  "pkg.gallery_placeholder_source": "Search {{source}} ({{shortcut}})",
+  "pkg.scope_source_tooltip": "Find packages on {{source}}",
   "pkg.gallery_intro_title": "Find packages",
   "pkg.gallery_placeholder": "Search nuget.org ({{shortcut}})",
   "pkg.git_hint": "Fetched with git, which must be installed. Private repositories sign in as git does: with your SSH key or Git Credential Manager.",

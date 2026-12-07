@@ -322,18 +322,35 @@ public sealed partial class PackageManagerPanel : DockPanel
                     .Disabled(!CanChange(manager))
                     .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip(manager)).Show();
 
+            // In Project, then one tab for each source that has a catalog to browse.
+            List<string> catalogs = CatalogSchemes();
+            if (_scope == Scope.Gallery && catalogs.Count == 0) _scope = Scope.Project;
+            if (_scope == Scope.Gallery && !catalogs.Contains(_galleryScheme, StringComparer.OrdinalIgnoreCase)) SelectGalleryScheme(catalogs[0]);
+            int tab = _scope == Scope.Project ? 0 : 1 + catalogs.FindIndex(c => c.Equals(_galleryScheme, StringComparison.OrdinalIgnoreCase));
             using (paper.Box("pm_scope_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                Origami.ButtonGroup(paper, "pm_scope", (int)_scope, i => SetScope((Scope)i))
+            {
+                ButtonGroupBuilder group = Origami.ButtonGroup(paper, "pm_scope", tab, i =>
+                    {
+                        if (i == 0) SetScope(Scope.Project);
+                        else
+                        {
+                            SelectGalleryScheme(catalogs[i - 1]);
+                            SetScope(Scope.Gallery);
+                        }
+                    })
                     .Height(26)
-                    .Item(Loc.Get("pkg.scope_project"), EditorIcons.Cubes, Loc.Get("pkg.scope_project_tooltip"))
-                    .Item(Loc.Get("pkg.scope_gallery"), EditorIcons.Globe, Loc.Get("pkg.scope_gallery_tooltip"))
-                    .Show();
+                    .Item(Loc.Get("pkg.scope_project"), EditorIcons.Cubes, Loc.Get("pkg.scope_project_tooltip"));
+                foreach (string scheme in catalogs)
+                    group = group.Item(SchemeLabel(scheme), EditorIcons.Globe, Loc.Get("pkg.scope_source_tooltip", new { source = SchemeLabel(scheme) }));
+                group.Show();
+            }
 
             paper.Box("pm_tb_sp").Width(UnitValue.StretchOne).Height(1).IsNotInteractable();
 
             string find = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/Find"));
             string placeholder = _scope == Scope.Project ? Loc.Get("pkg.filter_placeholder", new { shortcut = find })
-                                                         : Loc.Get("pkg.gallery_placeholder", new { shortcut = find });
+                : _galleryScheme == "nuget" ? Loc.Get("pkg.gallery_placeholder", new { shortcut = find })
+                : Loc.Get("pkg.gallery_placeholder_source", new { source = SchemeLabel(_galleryScheme), shortcut = find });
             using (paper.Row("pm_search_wrap").Width(searchW).Height(26).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
             {
                 if (_scope == Scope.Project)
@@ -380,7 +397,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             menu.Item(Loc.Get("pkg.add_github"), () => AddFromGitHubDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)), icon: EditorIcons.CodeBranch);
-            if (PackageSources.IsEnabled(GalleryScheme))
+            if (CatalogSchemes().Count > 0)
                 menu.Item(Loc.Get("pkg.add_nuget"), () => SetScope(Scope.Gallery), icon: EditorIcons.Globe);
             menu.Item(Loc.Get("pkg.add_disk"), () => AddFromDisk(manager), icon: EditorIcons.HardDrive);
             menu.Separator();

@@ -187,11 +187,6 @@ public sealed partial class PackageManagerPanel
             string caption = _resultsQuery.Length == 0 ? popular
                 : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
                 : Loc.GetPlural("pkg.results", _results.Count);
-            List<string> catalogs = CatalogSchemes();
-            if (catalogs.Count > 1)
-                foreach (string scheme in catalogs)
-                    using (paper.Box($"pm_gl_src_w_{scheme}").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                        EditorGUI.Chip(paper, $"pm_gl_src_{scheme}", SchemeLabel(scheme), scheme == _galleryScheme, () => SelectGalleryScheme(scheme));
             paper.Box("pm_gl_cap").Width(UnitValue.StretchOne).Height(headerH).IsNotInteractable()
                 .Text(caption.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
