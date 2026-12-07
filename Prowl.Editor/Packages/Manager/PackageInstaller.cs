@@ -53,12 +53,30 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         IPackageSource source = PackageSources.For(entry.Spec);
         var resolved = new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
-        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel);
+        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.ContentHash);
     }
 
-    private async Task<StagedPackage> StageResolvedAsync(string? name, IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
+    // With expectedContent, an archive whose bytes differ from expectedHash (another transport, another zip writer) is
+    // accepted when its files hash to expectedContent, and keeps the lock's archive hash.
+    private async Task<StagedPackage> StageResolvedAsync(string? name, IPackageSource source, ResolvedPackage resolved, string? expectedHash,
+        CancellationToken cancel, string? expectedContent = null)
     {
-        (string hash, string archivePath) = await AcquireAsync(source, resolved, expectedHash, cancel);
+        for (int attempt = 0; ; attempt++)
+        {
+            bool checkContent = expectedContent != null && expectedHash != null;
+            (string hash, string archivePath, bool cached) = await AcquireAsync(source, resolved, checkContent ? null : expectedHash, cancel, freshOnly: attempt > 0);
+            StagedPackage staged = Extract(name, source, resolved, hash, archivePath, cancel);
+            if (!checkContent || string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase)) return staged;
+            if (PackageFiles.ContentHash(staged.Folder, cancel) == expectedContent) return staged with { ArchiveHash = expectedHash! };
+
+            Discard(staged);
+            if (!cached) throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
+            cache.TryGet(resolved, expectedHash);
+        }
+    }
+
+    private StagedPackage Extract(string? name, IPackageSource source, ResolvedPackage resolved, string hash, string archivePath, CancellationToken cancel)
+    {
         string folder = Path.Combine(layout.StagingFolder, Guid.NewGuid().ToString("N"));
         try
         {
@@ -93,10 +111,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return reader.ReadToEnd();
     }
 
-    private async Task<(string Hash, string Path)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
+    private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash,
+        CancellationToken cancel, bool freshOnly = false)
     {
-        string? cached = cache.TryGet(resolved, expectedHash);
-        if (cached != null) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached);
+        string? cached = freshOnly ? null : cache.TryGet(resolved, expectedHash);
+        if (cached != null) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
 
         Directory.CreateDirectory(cache.Root);
         string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");
@@ -111,7 +130,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 cache.TryGet(resolved, expectedHash);
                 throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
             }
-            return (hash, path);
+            return (hash, path, false);
         }
         finally
         {
