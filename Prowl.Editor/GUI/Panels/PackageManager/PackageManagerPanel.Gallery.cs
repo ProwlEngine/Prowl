@@ -16,6 +16,7 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Rosetta;
 using Prowl.Scribe;
 
+using Color = System.Drawing.Color;
 using TextAlignment = Prowl.PaperUI.TextAlignment;
 
 namespace Prowl.Editor.GUI.Panels;
@@ -26,7 +27,8 @@ public sealed partial class PackageManagerPanel
     private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(350);
 
     // The gallery browses one source's catalog; a source without one, or switched off, shows why instead.
-    private const string GalleryScheme = "nuget";
+    private string _galleryScheme = "nuget";
+    private string GalleryScheme => _galleryScheme;
     private const int SearchPageSize = 30;
 
     private string _galleryQuery = "";
@@ -44,12 +46,32 @@ public sealed partial class PackageManagerPanel
     private readonly Dictionary<string, Task<IReadOnlyList<string>>> _galleryVersions = new(StringComparer.OrdinalIgnoreCase);
 
     // Why the gallery can't be browsed, or null when it can: its source is switched off or has no catalog.
-    private static string? GalleryUnavailable()
+    private string? GalleryUnavailable()
     {
         if (!PackageSources.IsEnabled(GalleryScheme)) return Loc.Get("pkg.gallery_off");
         try { return PackageSources.For(GalleryScheme + ":") is IPackageCatalog ? null : Loc.Get("pkg.gallery_unavailable"); }
         catch (PackageException) { return Loc.Get("pkg.gallery_unavailable"); }
     }
+
+    // The sources that have a catalog to browse, switched on.
+    private static List<string> CatalogSchemes()
+        => [.. PackageSources.Switchable().Where(s => s is IPackageCatalog && PackageSources.IsEnabled(s.Scheme)).Select(s => s.Scheme)];
+
+    private void SelectGalleryScheme(string scheme)
+    {
+        if (scheme == _galleryScheme) return;
+        _galleryScheme = scheme;
+        CancelSearch();
+        _searchTask = null;
+        _results = [];
+        _resultsQuery = "";
+        _searchError = null;
+        _gallerySelected = null;
+        _searched = null;
+        _searchDue = DateTime.MinValue;
+    }
+
+    private static Color CatalogColor(string scheme) => scheme == "nuget" ? NuGetColor : GitHubColor;
 
     // A catalog entry's package name: the spec without its scheme.
     private static string NameOf(CatalogEntry entry) => PackageSources.AddressOf(entry.Spec);
@@ -91,14 +113,18 @@ public sealed partial class PackageManagerPanel
             {
                 _searchError = done.Exception?.GetBaseException() switch
                 {
-                    System.Net.Http.HttpRequestException => Loc.Get("pkg.nuget_unreachable"),
+                    System.Net.Http.HttpRequestException => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(GalleryScheme) }),
                     { } ex => ex.Message,
-                    null => Loc.Get("pkg.nuget_unreachable"),
+                    null => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(GalleryScheme) }),
                 };
             }
         }
 
-        // An empty query lists the catalog's most downloaded packages, which is a fair place to start browsing.
+        // The chosen source is kept to one that can still be browsed.
+        List<string> schemes = CatalogSchemes();
+        if (schemes.Count > 0 && !schemes.Contains(_galleryScheme, StringComparer.OrdinalIgnoreCase)) SelectGalleryScheme(schemes[0]);
+
+        // An empty query lists the catalog's popular packages, which is a fair place to start browsing.
         if (GalleryUnavailable() != null) return;
         (string, bool) wanted = (_galleryQuery.Trim(), _includePrerelease);
         if (DateTime.UtcNow < _searchDue || _searched == wanted) return;
@@ -156,9 +182,16 @@ public sealed partial class PackageManagerPanel
         {
             // The caption describes the results on screen, which stay up while the next search runs.
             // A full page means nuget.org has more: the caption says these are the best matches, not all of them.
-            string caption = _resultsQuery.Length == 0 ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
+            string popular = GalleryScheme == "nuget" ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
+                : Loc.Get("pkg.popular_on_source", new { count = SearchPageSize, source = SchemeLabel(GalleryScheme) });
+            string caption = _resultsQuery.Length == 0 ? popular
                 : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
                 : Loc.GetPlural("pkg.results", _results.Count);
+            List<string> catalogs = CatalogSchemes();
+            if (catalogs.Count > 1)
+                foreach (string scheme in catalogs)
+                    using (paper.Box($"pm_gl_src_w_{scheme}").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                        EditorGUI.Chip(paper, $"pm_gl_src_{scheme}", SchemeLabel(scheme), scheme == _galleryScheme, () => SelectGalleryScheme(scheme));
             paper.Box("pm_gl_cap").Width(UnitValue.StretchOne).Height(headerH).IsNotInteractable()
                 .Text(caption.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
@@ -230,7 +263,7 @@ public sealed partial class PackageManagerPanel
             .OnClick(result.Spec, (r, _) => _gallerySelected = r)
             .Enter())
         {
-            Badge(paper, $"{id}_ic", EditorIcons.Cube, NuGetColor, 28f);
+            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(GalleryScheme), 28f);
 
             using (paper.Column($"{id}_txt").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
@@ -242,14 +275,17 @@ public sealed partial class PackageManagerPanel
                         .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
                 }
                 paper.Box($"{id}_a").Height(15).IsNotInteractable()
-                    .Text(result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) }) : Loc.Get("pkg.by", new { authors = result.Author }), font)
+                    .Text(result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) })
+                        : result.Stars is { } stars ? Loc.Get("pkg.by_stars", new { authors = result.Author, stars = FormatCount(stars) })
+                        : Loc.Get("pkg.by", new { authors = result.Author }), font)
                     .TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             }
 
             using (paper.Column($"{id}_meta").Width(UnitValue.Auto).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(3).Enter())
             {
-                paper.Box($"{id}_v").Width(UnitValue.Auto).Height(16).Margin(UnitValue.StretchOne, 0, 0, 0).IsNotInteractable()
+                if (result.LatestVersion.Length > 0)
+                    paper.Box($"{id}_v").Width(UnitValue.Auto).Height(16).Margin(UnitValue.StretchOne, 0, 0, 0).IsNotInteractable()
                     .Text(result.LatestVersion, mono).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleRight);
                 if (installed != null)
@@ -285,10 +321,17 @@ public sealed partial class PackageManagerPanel
         // The versions come from the source's plain version list, newest first.
         if (!_galleryVersions.TryGetValue(result.Spec, out Task<IReadOnlyList<string>>? fetch))
             _galleryVersions[result.Spec] = fetch = FetchVersions(manager, result.Spec);
-        IReadOnlyList<string> versions = fetch.IsCompletedSuccessfully ? [.. fetch.Result.Where(v => _includePrerelease || !PackageVersion.TryParse(v, out PackageVersion pv) || !pv.IsPreRelease)] : [];
-        if (versions.Count == 0) versions = [result.LatestVersion];
+        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(result.Spec, out string? releaseProblem);
+        bool PreRelease(string v) => ReleaseOf(releases, v)?.PreRelease ?? (PackageVersion.TryParse(v, out PackageVersion pv) && pv.IsPreRelease);
+        List<string> versions = fetch.IsCompletedSuccessfully ? [.. fetch.Result.Where(v => _includePrerelease || !PreRelease(v))] : [];
+        // A catalog that gives no latest version (GitHub) offers the default branch too, as the add dialog does.
+        if (result.LatestVersion.Length == 0) versions.Insert(0, "");
+        else if (versions.Count == 0) versions = [result.LatestVersion];
 
-        string fallback = installed?.Version is { Length: > 0 } have ? have : PackageVersion.Latest(versions, _includePrerelease) ?? result.LatestVersion;
+        // An unlisted version is never the default.
+        IEnumerable<string> listed = versions.Where(v => v.Length > 0 && ReleaseOf(releases, v)?.Listed != false);
+        string have = installed == null ? "" : installed.Pin ?? installed.Version;
+        string fallback = have.Length > 0 ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
         string chosen = _galleryVersion.TryGetValue(result.Spec, out string? v) && versions.Contains(v) ? v : fallback;
 
         void Actions()
@@ -297,7 +340,7 @@ public sealed partial class PackageManagerPanel
                 Origami.Button(paper, "pm_gd_add", Loc.Get("pkg.add_to_project"), () =>
                     {
                         _galleryVersion.Remove(result.Spec);
-                        PackageOperation add = manager.Add(result.Spec, chosen);
+                        PackageOperation add = manager.Add(result.Spec, chosen.Length == 0 ? null : chosen);
                         _galleryAdds[result.Spec] = add;
                         SelectWhenDone(add);
                     })
@@ -305,9 +348,9 @@ public sealed partial class PackageManagerPanel
                     .Tooltip(busy ? GalleryBusyTip(op, busy) : "").Show();
             else
             {
-                if (!chosen.Equals(installed.Version, StringComparison.OrdinalIgnoreCase))
-                    Origami.Button(paper, "pm_gd_change", Loc.Get("pkg.switch_to", new { version = chosen }),
-                            () => ConfirmChangeVersion(manager, installed, manager.StatusOf(installed.Name), chosen))
+                if (!chosen.Equals(have, StringComparison.OrdinalIgnoreCase))
+                    Origami.Button(paper, "pm_gd_change", Loc.Get("pkg.switch_to", new { version = chosen.Length == 0 ? Loc.Get("pkg.default_branch_short") : chosen }),
+                            () => ConfirmChangeVersion(manager, installed, manager.StatusOf(installed.Name), chosen.Length == 0 ? null : chosen))
                         .Primary().Small().Disabled(busy).Loading(op != null)
                         .Tooltip(GalleryBusyTip(op, busy)).Show();
                 Origami.Button(paper, "pm_gd_open", Loc.Get("pkg.go_to_installed"), () => GoToInstalled(installed.Name))
@@ -324,7 +367,7 @@ public sealed partial class PackageManagerPanel
                 {
                     using (paper.Row("pm_gd_head").Height(UnitValue.Auto).Gap(12).Enter())
                     {
-                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, NuGetColor, 40f, SchemeLabel(GalleryScheme));
+                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(GalleryScheme), 40f, SchemeLabel(GalleryScheme));
                         using (paper.Column("pm_gd_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
                             .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                         {
@@ -338,6 +381,8 @@ public sealed partial class PackageManagerPanel
                                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
                                 if (result.Downloads is { } downloads)
                                     Pill(paper, "pm_gd_dl", Loc.Get("pkg.downloads", new { downloads = FormatCount(downloads) }), EditorTheme.Ink400, font);
+                                else if (result.Stars is { } stars)
+                                    Pill(paper, "pm_gd_stars", Loc.Get("pkg.stars", new { stars = FormatCount(stars) }), EditorTheme.Ink400, font);
                             }
                         }
 
@@ -363,8 +408,12 @@ public sealed partial class PackageManagerPanel
                         .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
 
                 using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
-                    LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
-                        () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, chosen)), font);
+                    if (GalleryScheme == "nuget")
+                        LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
+                            () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, chosen)), font);
+                    else
+                        LinkButton(paper, "pm_gd_l_gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_github"),
+                            () => EditorUtils.OpenUrl("https://github.com/" + name), font);
 
                 EditorGUI.Group(paper, "pm_gd_opts", installed == null ? Loc.Get("pkg.section_add") : Loc.Get("pkg.section_version"), () =>
                 {
@@ -372,20 +421,84 @@ public sealed partial class PackageManagerPanel
                     {
                         int index = Math.Max(0, versions.ToList().FindIndex(x => x.Equals(chosen, StringComparison.OrdinalIgnoreCase)));
                         DropdownBuilder<int> dd = Origami.Dropdown(paper, "pm_gd_ver_dd", index, i => _galleryVersion[result.Spec] = versions[i],
-                            [.. versions.Select(x => installed != null && x.Equals(installed.Version, StringComparison.OrdinalIgnoreCase)
-                                ? Loc.Get("pkg.choice_current", new { label = x }) : x)]);
+                            [.. versions.Select(x => VersionLabel(x, ReleaseOf(releases, x), installed != null && x.Equals(have, StringComparison.OrdinalIgnoreCase)))]);
                         if (versions.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
                         // Not changed while a change to the package runs, as in the installed package's picker.
                         if (busy) Origami.BeginReadOnly();
                         try { dd.Show(); }
                         finally { if (busy) Origami.EndReadOnly(); }
                     });
-                    InfoRow(paper, "pm_gd_latest", Loc.Get("pkg.latest"), result.LatestVersion, mono: true);
+                    if (result.LatestVersion.Length > 0) InfoRow(paper, "pm_gd_latest", Loc.Get("pkg.latest"), result.LatestVersion, mono: true);
+                    DrawReleaseNotes(paper, "pm_gd_rel", releases, chosen, releaseProblem);
                 }, EditorIcons.Tag);
 
-                EditorGUI.Note(paper, "pm_gd_note", Loc.Get("pkg.gallery_note"));
+                EditorGUI.Note(paper, "pm_gd_note", GalleryScheme == "nuget" ? Loc.Get("pkg.gallery_note") : Loc.Get("pkg.gallery_note_repo"));
             }
         });
+    }
+
+    // ================================================================
+    //  Releases: notes and marks for the version pickers, from a source that can list them
+    // ================================================================
+
+    private readonly Dictionary<string, Task<IReadOnlyList<ReleaseInfo>>> _releaseFetches = new(StringComparer.OrdinalIgnoreCase);
+
+    // The releases of a package's source, empty until they arrive or when the source has none to give. A rate limited
+    // answer is returned as the problem, so it is shown as such rather than as a missing list.
+    private IReadOnlyList<ReleaseInfo> ReleasesFor(string spec, out string? problem)
+    {
+        problem = null;
+        if (spec.Length == 0) return [];
+        if (!_releaseFetches.TryGetValue(spec, out Task<IReadOnlyList<ReleaseInfo>>? fetch))
+            _releaseFetches[spec] = fetch = StartReleases(spec);
+        if (fetch.IsCompletedSuccessfully) return fetch.Result;
+        if (fetch.IsFaulted && fetch.Exception?.GetBaseException() is PackageRateLimitException limited) problem = limited.Message;
+        return [];
+    }
+
+    private static Task<IReadOnlyList<ReleaseInfo>> StartReleases(string spec)
+    {
+        try
+        {
+            IPackageSource source = PackageSources.For(spec);
+            return source is IReleaseBrowser browser
+                ? browser.ListReleasesAsync(source.Normalize(spec), CancellationToken.None)
+                : Task.FromResult<IReadOnlyList<ReleaseInfo>>([]);
+        }
+        catch (PackageException ex) { return Task.FromException<IReadOnlyList<ReleaseInfo>>(ex); }
+    }
+
+    private static ReleaseInfo? ReleaseOf(IReadOnlyList<ReleaseInfo> releases, string version)
+        => releases.FirstOrDefault(r => r.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
+
+    // The version as the picker lists it, with what its release says about it.
+    private static string VersionLabel(string version, ReleaseInfo? release, bool current)
+    {
+        string label = version.Length == 0 ? Loc.Get("pkg.default_branch") : version;
+        if (release != null)
+            label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";
+        return current ? Loc.Get("pkg.choice_current", new { label }) : label;
+    }
+
+    private const int NotesLimit = 700;
+
+    // What the release of the picked version says: its title, date and notes, or why they could not be had.
+    private static void DrawReleaseNotes(Paper paper, string id, IReadOnlyList<ReleaseInfo> releases, string version, string? problem)
+    {
+        if (problem != null)
+        {
+            EditorGUI.Note(paper, id + "_limit", problem);
+            return;
+        }
+        if (ReleaseOf(releases, version) is not { } release) return;
+
+        var lines = new List<string>();
+        if (release.Title.Length > 0 && !release.Title.Equals(release.Version, StringComparison.OrdinalIgnoreCase)) lines.Add(release.Title);
+        if (release.Published is { } when) lines.Add(Loc.Get("pkg.release_published", new { date = when.ToLocalTime().ToString("yyyy-MM-dd") }));
+        string notes = release.Notes.Trim();
+        if (notes.Length > NotesLimit) notes = notes[..NotesLimit].TrimEnd() + "...";
+        if (notes.Length > 0) lines.Add(notes);
+        if (lines.Count > 0) EditorGUI.Note(paper, id + "_notes", string.Join("\n", lines));
     }
 
     // Back to the project's list with the package selected, the way the gallery's "installed" note promises.

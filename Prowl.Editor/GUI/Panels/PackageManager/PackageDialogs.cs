@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Prowl.Editor.Packages;
 using Prowl.Editor.Theming;
@@ -247,6 +249,30 @@ internal static class AddFromGitHubDialog
 
         bool Valid() => Read(text) is { Identity: not null };
 
+        // The folders of a repository that hold a package, asked once per address, for a source that can list them.
+        var folderFetches = new Dictionary<string, Task<IReadOnlyList<string>>>(StringComparer.OrdinalIgnoreCase);
+        Task<IReadOnlyList<string>>? FoldersOf(string spec, string normalized, string? version)
+        {
+            if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
+            if (folderFetches.TryGetValue(normalized, out Task<IReadOnlyList<string>>? known)) return known;
+            try
+            {
+                if (PackageSources.For(spec) is not IRepositoryIndex index) return null;
+                return folderFetches[normalized] = index.FindPackageFoldersAsync(normalized, version, CancellationToken.None);
+            }
+            catch (PackageException) { return null; }
+        }
+
+        // The address with the folder in it: before a #ref, or at the end.
+        static string WithFolder(string address, string folder)
+        {
+            string trimmed = address.Trim();
+            if (folder.Length == 0) return trimmed;
+            int hash = trimmed.IndexOf('#');
+            string path = "?path=" + string.Join('/', folder.Split('/').Select(Uri.EscapeDataString));
+            return hash < 0 ? trimmed + path : trimmed[..hash] + path + trimmed[hash..];
+        }
+
         void Submit()
         {
             attempted = true;
@@ -295,6 +321,22 @@ internal static class AddFromGitHubDialog
                         version ?? Loc.Get("pkg.preview_default_branch"), mono: version != null);
                     if (installed == null && copy == null && unlisted == null)
                         PackageDialogs.PreviewLine(paper, "pkd_gh_p_into", Loc.Get("pkg.preview_into"), "Packages/...", mono: true);
+                }
+
+                if (installed == null && copy == null && FoldersOf(spec, normalized, version) is { } folderTask)
+                {
+                    if (!folderTask.IsCompleted) PackageDialogs.Hint(paper, "pkd_gh_folders_wait", Loc.Get("pkg.loading_folders"));
+                    else if (folderTask.IsFaulted && folderTask.Exception?.GetBaseException() is PackageRateLimitException limited)
+                        PackageDialogs.Hint(paper, "pkd_gh_folders_limit", limited.Message);
+                    else if (folderTask.IsCompletedSuccessfully && folderTask.Result.Count > 1 || folderTask.IsCompletedSuccessfully && folderTask.Result.Count == 1 && folderTask.Result[0].Length > 0)
+                    {
+                        // A repository with several packages: pick the folder rather than typing ?path=.
+                        List<string> folders = [.. folderTask.Result];
+                        PackageDialogs.FieldLabel(paper, "pkd_gh_folder_l", Loc.Get("pkg.folder_in_repo"));
+                        Origami.Dropdown(paper, "pkd_gh_folder", -1, i => text = WithFolder(text, folders[i]),
+                            [.. folders.Select(f => f.Length == 0 ? Loc.Get("pkg.repo_root_choice") : f)])
+                            .Placeholder(Loc.Get("pkg.pick_folder")).Show();
+                    }
                 }
 
                 if (installed != null)

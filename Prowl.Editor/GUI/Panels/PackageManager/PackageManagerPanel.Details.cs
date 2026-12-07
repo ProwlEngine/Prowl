@@ -701,6 +701,7 @@ public sealed partial class PackageManagerPanel
         if (repo) choices.Add(OtherRefChoice);
         if (choices.Count == 0) choices.Add(NoChoice);
 
+        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem);
         string selfChoice = current ?? (repo ? DefaultBranchChoice : NoChoice);
         _versionChoice.TryGetValue(package.Name, out string? picked);
         picked ??= selfChoice;
@@ -718,7 +719,7 @@ public sealed partial class PackageManagerPanel
                         string choice = choices[i];
                         if (choice == OtherRefChoice) PromptForRef(manager, package);
                         else if (choice != NoChoice) _versionChoice[package.Name] = choice;
-                    }, [.. choices.Select(c => ChoiceLabel(c, c != NoChoice && c.Equals(selfChoice, StringComparison.OrdinalIgnoreCase)))]);
+                    }, [.. choices.Select(c => ChoiceLabel(c, c != NoChoice && c.Equals(selfChoice, StringComparison.OrdinalIgnoreCase), ReleaseOf(releases, c)))]);
                     if (choices.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
                     if (busy || loading) Origami.BeginReadOnly();
                     try { dd.Show(); }
@@ -740,6 +741,8 @@ public sealed partial class PackageManagerPanel
                         : Loc.Get("pkg.pick_a_version")).Show();
             }
         });
+
+        DrawReleaseNotes(paper, "pm_d_rel", releases, picked, releaseProblem);
 
         if (loading)
             EditorGUI.Note(paper, "pm_d_ver_loading", Loc.Get("pkg.loading_versions"));
@@ -764,7 +767,7 @@ public sealed partial class PackageManagerPanel
         catch (PackageException ex) { return Task.FromException<IReadOnlyList<string>>(ex); }
     }
 
-    private static string ChoiceLabel(string choice, bool current)
+    private static string ChoiceLabel(string choice, bool current, ReleaseInfo? release = null)
     {
         string label = choice switch
         {
@@ -775,6 +778,8 @@ public sealed partial class PackageManagerPanel
             _ when GitHubLocator.IsCommitHash(choice) => choice[..7],
             _ => choice,
         };
+        if (release != null)
+            label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";
         return current ? Loc.Get("pkg.choice_current", new { label }) : label;
     }
 
