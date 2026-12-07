@@ -198,7 +198,7 @@ public sealed partial class PackageManagerPanel
 
         // A local package is the project's own work, so removing it is kept one step further away, in the menu.
         if (!(package.Source == PackageSource.Local && !package.IsLocalCopy))
-            Origami.Button(paper, "pm_d_remove", Loc.Get("pkg.remove_ellipsis"), () => ConfirmRemove(manager, package))
+            Origami.Button(paper, "pm_d_remove", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
                 .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy)
                 .Tooltip(busy ? BusyTooltip(manager, package, busy)
                     : Loc.Get("pkg.remove_tooltip", new { shortcut = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/Remove")) })).Show();
@@ -263,7 +263,7 @@ public sealed partial class PackageManagerPanel
             if (package.Source == PackageSource.Local && !package.IsLocalCopy)
             {
                 menu.Separator();
-                menu.Item(Loc.Get("pkg.remove_ellipsis"), () => ConfirmRemove(manager, package), enabled: !busy, icon: EditorIcons.Trash, tooltip: busyTip);
+                menu.Item(Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package), enabled: !busy, icon: EditorIcons.Trash, tooltip: busyTip);
             }
         });
 
@@ -914,6 +914,37 @@ public sealed partial class PackageManagerPanel
     // Where kept files go, as the user would find it from the project folder.
     private static string BackupFolder(PackageManager manager)
         => Path.GetRelativePath(manager.Project.RootPath, manager.BackupRoot).Replace('\\', '/');
+
+    // A package others need is never removed: the first try says who needs it, the next goes to the top of that chain.
+    private void RequestRemove(PackageManager manager, InstalledPackage package)
+    {
+        IReadOnlyList<InstalledPackage> dependents = manager.DependentsOf(package.Name);
+        if (dependents.Count == 0)
+        {
+            _removeRefused = null;
+            ConfirmRemove(manager, package);
+            return;
+        }
+
+        IReadOnlyList<InstalledPackage> top = manager.TopLevelDependentsOf(package.Name);
+        InstalledPackage owner = top.Count > 0 ? top[0] : dependents[0];
+        void ShowOwner()
+        {
+            _removeRefused = null;
+            _selected = owner.Name;
+            _revealSelection = true;
+        }
+
+        if (package.Name.Equals(_removeRefused, StringComparison.OrdinalIgnoreCase))
+        {
+            ShowOwner();
+            return;
+        }
+        _removeRefused = package.Name;
+        PackageDialogs.Confirm(Loc.Get("pkg.remove_needed_title", new { name = package.Title }),
+            Loc.Get("pkg.remove_needed_body", new { name = package.Title, list = string.Join(", ", dependents.Select(d => d.Title)), top = owner.Title }),
+            [], Loc.Get("pkg.remove_needed_show", new { top = owner.Title }), danger: false, ShowOwner);
+    }
 
     private static void ConfirmRemove(PackageManager manager, InstalledPackage package)
     {

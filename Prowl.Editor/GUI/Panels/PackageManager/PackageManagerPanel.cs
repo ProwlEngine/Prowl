@@ -73,6 +73,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private Scope _scope;
     private string _filter = "";
     private string? _selected;
+    private string? _removeRefused;
     private readonly HashSet<Group> _collapsed = [];
     private DateTime _nextReload, _nextModifiedScan;
 
@@ -283,7 +284,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && manager.OperationFor(package.Name) == null
             && !(package.Source == PackageSource.Local && !package.IsLocalCopy)
             && CanChange(manager) && ShortcutManager.IsPressed("PackageManager/Remove"))
-            ConfirmRemove(manager, package);
+            RequestRemove(manager, package);
     }
 
     /// <summary>
