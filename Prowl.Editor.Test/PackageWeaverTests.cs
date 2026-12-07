@@ -1,0 +1,97 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+
+using Prowl.Editor.Packages;
+using Prowl.Editor.Projects.Scripting;
+
+using Xunit;
+
+namespace Prowl.Editor.Test;
+
+/// <summary>Weaver commands from a package or the manifest rewrite the assembly the script compile emits.</summary>
+public class PackageWeaverTests : EditorTestHarness
+{
+    private const string Weaver = """
+        using Mono.Cecil;
+        using Mono.Cecil.Cil;
+        public class ModuleWeaver
+        {
+            public ModuleDefinition ModuleDefinition { get; set; }
+            public void Execute()
+            {
+                var body = ModuleDefinition.Types.First(t => t.Name == "Use").Methods.First(m => m.Name == "Value").Body;
+                body.Instructions.Clear();
+                body.Instructions.Add(Instruction.Create(OpCodes.Ldc_I4, 42));
+                body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+            }
+        }
+        """;
+
+    internal static string[] Trusted => ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+
+    internal static byte[] Emit(string name, string source, params System.Reflection.Assembly[] extra)
+    {
+        var refs = Trusted.Concat(extra.Select(a => a.Location)).Select(p => MetadataReference.CreateFromFile(p));
+        var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText("global using System.Linq;\n" + source)], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        EmitResult result = compilation.Emit(stream, options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        return stream.ToArray();
+    }
+
+    private string WritePackage(string weaversJson)
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
+        Directory.CreateDirectory(Path.Combine(package, ".tools", "fody"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
+        File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Acme.Fody.dll"), Emit("Acme.Fody", Weaver, typeof(Mono.Cecil.ModuleDefinition).Assembly));
+        File.WriteAllText(Path.Combine(package, "weavers.json"), weaversJson);
+        return package;
+    }
+
+    private const string FodyCommand = """{ "weavers": [ { "run": ["dotnet", "{tools}/Prowl.Weaver.dll", "{assembly}", "{package}/.tools/fody/Acme.Fody.dll"] } ] }""";
+
+    [Fact]
+    public void CommandFromThePackageRewritesTheAssembly()
+    {
+        WritePackage(FodyCommand);
+
+        AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public static class Use { public static int Value() => 1; }"), "Target",
+            PackageWeavers.For(Project, editorUnit: false), Trusted);
+
+        Assert.Empty(result.Errors);
+        var context = new System.Runtime.Loader.AssemblyLoadContext("woven", isCollectible: true);
+        Assert.Equal(42, context.LoadFromStream(new MemoryStream(result.Image)).GetType("Use")!.GetMethod("Value")!.Invoke(null, null));
+        context.Unload();
+    }
+
+    [Fact]
+    public void FailingCommandReportsItsOutput()
+    {
+        WritePackage(FodyCommand);
+
+        AssemblyWeaver.Result result = AssemblyWeaver.Run(Emit("Target", "public static class Other { }"), "Target",
+            PackageWeavers.For(Project, editorUnit: false), Trusted);
+
+        Assert.Contains("failed", Assert.Single(result.Errors));
+    }
+
+    [Fact]
+    public void ManifestEntryReplacesThePackagesCommands()
+    {
+        WritePackage(FodyCommand);
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"),
+            """{ "dependencies": {}, "weavers": { "com.acme.weave": [ { "run": ["echo", "{assembly}"] } ] } }""");
+
+        Assert.Equal(["echo", "{assembly}"], Assert.Single(PackageWeavers.For(Project, editorUnit: false)));
+
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "weavers": { "com.acme.weave": [] } }""");
+
+        Assert.Empty(PackageWeavers.For(Project, editorUnit: false));
+    }
+}

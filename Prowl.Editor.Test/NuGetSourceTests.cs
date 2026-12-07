@@ -158,18 +158,54 @@ public sealed class NuGetSourceTests : IDisposable
     public void FrameworkAssembliesCountAsProvided_EvenBeforeTheyAreLoaded()
         => Assert.NotNull(NuGetSource.ProvidedVersion("System.Globalization"));
 
-    [Fact]
-    public void PackageWithMsBuildTargetsIsRefusedAndInstallsNothing()
+    private string[] InstallAndReadWeavers(string id, Dictionary<string, string> extra, string dependencies = "")
     {
-        _feed.Add("acme.weave", "1.0.0", Nupkg("Acme.Weave", extra: new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
-
-        PackageOperation op = _bed.Manager.Add("nuget:acme.weave", "1.0.0");
-        op.Completion.Wait(TimeSpan.FromSeconds(60));
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.Contains("MSBuild", op.Error);
-        Assert.Empty(_bed.Manager.Packages);
+        _feed.Add(id, "1.0.0", Nupkg(id, dependencies, extra));
+        PackageTestBed.Run(_bed.Manager.Add("nuget:" + id, "1.0.0"));
+        string file = Path.Combine(_bed.Manager.Find(id)!.Folder, "weavers.json");
+        return File.Exists(file) ? [.. System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["weavers"]!.AsArray().Select(w => string.Join(' ', w!["run"]!.AsArray().Select(a => (string)a!)))] : [];
     }
+
+    [Fact]
+    public void FodyWeaverPackage_GetsACommandForTheHostAndDoesNotInstallFody()
+    {
+        string[] commands = InstallAndReadWeavers("acme.weave.fody", new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" },
+            """<dependencies><dependency id="Fody" version="6.0.0" /></dependencies>""");
+
+        Assert.Equal(["dotnet {tools}/Prowl.Weaver.dll {assembly} {package}/.tools/fody/Acme.Weave.Fody.dll"], commands);
+        Assert.Null(_bed.Manager.Find("fody"));
+    }
+
+    [Fact]
+    public void TargetThatOnlyRunsAToolOnTheAssembly_GetsThatToolAsACommand()
+    {
+        const string targets = """
+            <Project>
+              <PropertyGroup>
+                <_Dir>$(MSBuildThisFileDirectory)..\tools\net8.0\any\</_Dir>
+                <_Exe>$(_Dir)Acme.Weaver.dll</_Exe>
+              </PropertyGroup>
+              <Target Name="Weave" AfterTargets="Build">
+                <Message Importance="high" Text="weaving" />
+                <Exec Command="dotnet &quot;$(_Exe)&quot; &quot;$(TargetPath)&quot;" />
+              </Target>
+            </Project>
+            """;
+
+        string[] commands = InstallAndReadWeavers("acme.wicked", new()
+        {
+            ["build/Acme.Wicked.targets"] = targets,
+            ["buildTransitive/Acme.Wicked.targets"] = targets,
+            ["tools/net8.0/any/Acme.Weaver.dll"] = "tool",
+        });
+
+        Assert.Equal(["dotnet {package}/.tools/net8.0/any/Acme.Weaver.dll {assembly}"], commands);
+        Assert.True(File.Exists(Path.Combine(_bed.Manager.Find("acme.wicked")!.Folder, ".tools", "net8.0", "any", "Acme.Weaver.dll")));
+    }
+
+    [Fact]
+    public void PackageWithOtherMsBuildTargetsInstalls_WithNoWeaverCommand()
+        => Assert.Empty(InstallAndReadWeavers("acme.weave", new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
 
     [Fact]
     public void HighestMinimumVersionWinsWhenRequestsCombine()
