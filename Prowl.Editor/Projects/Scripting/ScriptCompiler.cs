@@ -170,9 +170,23 @@ public static partial class ScriptCompiler
         foreach (CompilationUnit? unit in compileUnits)
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
+            var weaverErrors = new List<string>();
+            IReadOnlyList<string[]> weavers = Packages.PackageWeavers.For(project, unit.IsEditorOnly, weaverErrors);
+            if (weaverErrors.Count > 0)
+            {
+                foreach (string message in weaverErrors)
+                {
+                    Runtime.Debug.LogError(message);
+                    output.AppendLine(message);
+                    errors.AppendLine(message);
+                    diagnostics.Add(new CompileDiagnostic("Error", "PROWLWEAVE002", "", 0, 0, message, unit.Name));
+                }
+                return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
+            }
+
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), Packages.PackageWeavers.For(project, unit.IsEditorOnly));
+                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), weavers);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {

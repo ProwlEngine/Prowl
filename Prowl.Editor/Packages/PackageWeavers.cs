@@ -22,8 +22,11 @@ public static class PackageWeavers
 {
     public const string FileName = "weavers.json";
 
-    /// <summary>Every weaver command for a compile, packages in folder order. Editor-only packages count only for an editor assembly.</summary>
-    public static IReadOnlyList<string[]> For(Project project, bool editorUnit)
+    /// <summary>
+    /// Every weaver command for a compile, packages in folder order. Editor-only packages count only for an editor assembly.
+    /// A manifest or weavers.json that can't be read, or an entry without a "run" list, goes in <paramref name="errors"/>.
+    /// </summary>
+    public static IReadOnlyList<string[]> For(Project project, bool editorUnit, List<string> errors)
     {
         if (!Directory.Exists(project.PackagesPath)) return [];
 
@@ -37,7 +40,10 @@ public static class PackageWeavers
                 && root["weavers"] is JsonObject weavers)
                 overrides = weavers;
         }
-        catch (Exception ex) when (ex is JsonException or IOException) { }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            errors.Add($"Packages/manifest.json could not be read for its weavers: {ex.Message}");
+        }
 
         var result = new List<string[]>();
         foreach (string folder in project.PackageFolders())
@@ -49,12 +55,20 @@ public static class PackageWeavers
             if (list == null && File.Exists(Path.Combine(folder, FileName)))
             {
                 try { list = (JsonNode.Parse(File.ReadAllText(Path.Combine(folder, FileName))) as JsonObject)?["weavers"]; }
-                catch (JsonException ex) { Runtime.Debug.LogWarning($"[Packages] {name}/{FileName} is not valid: {ex.Message}"); }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{name}/{FileName} could not be read: {ex.Message}");
+                    continue;
+                }
             }
 
             foreach (JsonNode? entry in list as JsonArray ?? [])
-                if (entry?["run"] is JsonArray run && run.Select(a => (string?)a).OfType<string>().ToArray() is { Length: > 0 } command)
-                    result.Add([.. command.Select(a => a.Replace("{package}", folder).Replace("{tools}", AppContext.BaseDirectory.TrimEnd('/', '\\')))]);
+            {
+                if (entry?["run"] is JsonArray { Count: > 0 } run && run.All(a => a is JsonValue v && v.TryGetValue(out string? _)))
+                    result.Add([.. run.Select(a => ((string)a!).Replace("{package}", folder).Replace("{tools}", AppContext.BaseDirectory.TrimEnd('/', '\\')))]);
+                else
+                    errors.Add($"A weaver of {name} in {FileName} or the manifest needs a \"run\" list of strings.");
+            }
         }
         return result;
     }
