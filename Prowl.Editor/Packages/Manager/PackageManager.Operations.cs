@@ -347,9 +347,13 @@ public sealed partial class PackageManager
     public PackageOperation Remove(string name)
     {
         if (Find(name) is not { } package) return Failed($"Remove {name}", name, $"'{name}' is not installed.");
+        if (DependentsOf(package.Name) is { Count: > 0 } dependents)
+            return Failed($"Remove {package.Title}", package.Name, NeededMessage(package.Title, dependents));
 
         return Enqueue($"Remove {package.Title}", package.Name, (op, cancel) =>
         {
+            // An operation queued before this one may have installed something that needs it.
+            if (DependentsOf(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             var remove = new List<string> { package.Name };
             for (int i = 0; i < remove.Count; i++)
@@ -398,6 +402,9 @@ public sealed partial class PackageManager
             return Task.CompletedTask;
         });
     }
+
+    private static string NeededMessage(string title, IReadOnlyList<InstalledPackage> dependents)
+        => $"{title} can't be removed: {string.Join(", ", dependents.Select(d => d.Title))} needs it.";
 
     // ================================================================
     //  Looking for changes

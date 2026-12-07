@@ -148,6 +148,22 @@ public sealed partial class PackageManager : IDisposable
     public IReadOnlyList<InstalledPackage> DependentsOf(string name)
         => [.. _packages.Where(p => p.Dependencies.ContainsKey(name))];
 
+    /// <summary>The packages at the top of every chain that needs <paramref name="name"/>: the ones no other package needs.</summary>
+    public IReadOnlyList<InstalledPackage> TopLevelDependentsOf(string name)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        var top = new List<InstalledPackage>();
+        var queue = new Queue<InstalledPackage>(DependentsOf(name));
+        while (queue.TryDequeue(out InstalledPackage? p))
+        {
+            if (!seen.Add(p.Name)) continue;
+            IReadOnlyList<InstalledPackage> above = DependentsOf(p.Name);
+            if (above.All(a => seen.Contains(a.Name))) top.Add(p);
+            foreach (InstalledPackage a in above) queue.Enqueue(a);
+        }
+        return top;
+    }
+
     /// <summary>Reads the manifest, the lock and the package folders again.</summary>
     public void Reload()
     {

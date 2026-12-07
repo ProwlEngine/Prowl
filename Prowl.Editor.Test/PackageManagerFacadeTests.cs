@@ -619,4 +619,18 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
         Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
     }
+
+    [Fact]
+    public void ANeededPackageIsNotRemovedAndTheTopOfItsChainIsNamed()
+    {
+        Publish("com.a.top", "1.0.0", "\"com.a.app\":{\"source\":\"fake:com.a.app\",\"version\":\"1.0.0\"}");
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+
+        PackageOperation op = _manager.Remove("com.a.lib");
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("com.a.app", op.Error);
+        Assert.Equal(["com.a.top"], _manager.TopLevelDependentsOf("com.a.lib").Select(p => p.Name));
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+    }
 }
