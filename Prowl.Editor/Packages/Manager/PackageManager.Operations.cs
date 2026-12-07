@@ -322,6 +322,10 @@ public sealed partial class PackageManager
         string folder = Layout.FolderOf(name);
         if (!lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry)) return [];
 
+        // The folder is compared with what it was installed as, which after a pull may not be what the lock now names.
+        if (PackageMarker.Read(folder) is { } marker && (marker.Spec != entry.Spec || marker.Resolved != entry.Resolved))
+            entry = new PackageLockEntry { Spec = marker.Spec, Pin = marker.Pin, Resolved = marker.Resolved, Converter = marker.Converter, ContentHash = marker.ContentHash };
+
         StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
         try
         {
