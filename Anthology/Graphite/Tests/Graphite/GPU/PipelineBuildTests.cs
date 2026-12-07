@@ -8,7 +8,7 @@ using Xunit;
 namespace Prowl.Graphite.Tests;
 
 // Pipelines built ahead of the first draw, from several threads, and the driver graph cache carried into a new device.
-public abstract class PipelineBuildTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class PipelineBuildTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint Size = 4;
 

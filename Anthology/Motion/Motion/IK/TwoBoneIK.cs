@@ -31,12 +31,12 @@ public static class TwoBoneIK
         Transform3D endW = pose.GetModelSpaceTransform(end);
         int upperParent = skeleton.SanitizedParentIndices[upper];
         int midParent = skeleton.SanitizedParentIndices[mid];
-        Quaternion upperParentW = upperParent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(upperParent).rotation;
-        Quaternion midParentW = pose.GetModelSpaceTransform(midParent).rotation;
+        Quaternion upperParentW = upperParent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(upperParent).Rotation;
+        Quaternion midParentW = pose.GetModelSpaceTransform(midParent).Rotation;
 
-        Float3 a = upperW.position;
-        Float3 b = midW.position;
-        Float3 c = endW.position;
+        Float3 a = upperW.Position;
+        Float3 b = midW.Position;
+        Float3 c = endW.Position;
 
         float lab = Float3.Distance(a, b);
         float lcb = Float3.Distance(c, b);
@@ -54,21 +54,21 @@ public static class TwoBoneIK
         float d = (labS * labS - lcbS * lcbS + lat * lat) / (2f * lat);
         float h = MathF.Sqrt(MathF.Max(0f, labS * labS - d * d));
 
-        Float3 bendDir = BendDirection(pose, upper, mid, end, upperW.rotation, a, b, c, axis, pole);
+        Float3 bendDir = BendDirection(pose, upper, mid, end, upperW.Rotation, a, b, c, axis, pole);
         Float3 knee = a + axis * d + bendDir * h;
 
         Quaternion qUpper = Quaternion.FromToRotation(b - a, knee - a);
         Float3 endAfterUpper = knee + qUpper * (c - b);
         Quaternion qMid = Quaternion.FromToRotation(endAfterUpper - knee, target - knee);
 
-        Quaternion newUpperW = Quaternion.Slerp(upperW.rotation, qUpper * upperW.rotation, weight);
-        Quaternion newMidW = Quaternion.Slerp(midW.rotation, qMid * qUpper * midW.rotation, weight);
-        Quaternion upperDelta = newUpperW * Quaternion.Inverse(upperW.rotation);
+        Quaternion newUpperW = Quaternion.Slerp(upperW.Rotation, qUpper * upperW.Rotation, weight);
+        Quaternion newMidW = Quaternion.Slerp(midW.Rotation, qMid * qUpper * midW.Rotation, weight);
+        Quaternion upperDelta = newUpperW * Quaternion.Inverse(upperW.Rotation);
 
         Transform3D upperL = pose.GetTransform(upper);
         Transform3D midL = pose.GetTransform(mid);
-        pose.SetTransform(upper, new Transform3D(upperL.position, Quaternion.Inverse(upperParentW) * newUpperW, upperL.scale));
-        pose.SetTransform(mid, new Transform3D(midL.position, Quaternion.Inverse(upperDelta * midParentW) * newMidW, midL.scale));
+        pose.SetTransform(upper, new Transform3D(upperL.Position, Quaternion.Inverse(upperParentW) * newUpperW, upperL.Scale));
+        pose.SetTransform(mid, new Transform3D(midL.Position, Quaternion.Inverse(upperDelta * midParentW) * newMidW, midL.Scale));
 
         float lengthScale = 1f + (stretchFactor - 1f) * weight;
         if (lengthScale > 1f)
@@ -110,12 +110,12 @@ public static class TwoBoneIK
     private static Float3 ReferenceBendNormal(Skeleton skeleton, int upper, int mid, int end, Float3 localBone)
     {
         Transform3D refUpper = skeleton.GetBoneModelSpaceTransform(upper);
-        Float3 refA = refUpper.position;
-        Float3 refB = skeleton.GetBoneModelSpaceTransform(mid).position;
-        Float3 refC = skeleton.GetBoneModelSpaceTransform(end).position;
+        Float3 refA = refUpper.Position;
+        Float3 refB = skeleton.GetBoneModelSpaceTransform(mid).Position;
+        Float3 refC = skeleton.GetBoneModelSpaceTransform(end).Position;
         Float3 normal = Float3.Cross(refB - refA, refC - refB);
         if (Float3.Length(normal) >= 1e-4f * Float3.Distance(refA, refB) * Float3.Distance(refB, refC))
-            return Quaternion.Inverse(refUpper.rotation) * normal;
+            return Quaternion.Inverse(refUpper.Rotation) * normal;
 
         Float3 bone = TransformOps.SafeNormalize(localBone);
         return Float3.Cross(TransformOps.AnyPerpendicular(bone), bone);
@@ -127,7 +127,7 @@ public static class TwoBoneIK
         for (int bone = child; bone != ancestor && bone != Skeleton.InvalidIndex; bone = pose.Skeleton.SanitizedParentIndices[bone])
         {
             Transform3D local = pose.GetTransform(bone);
-            pose.SetTransform(bone, new Transform3D(local.position * scale, local.rotation, local.scale));
+            pose.SetTransform(bone, new Transform3D(local.Position * scale, local.Rotation, local.Scale));
         }
     }
 

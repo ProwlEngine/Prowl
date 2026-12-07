@@ -6,13 +6,13 @@ namespace Prowl.Vector;
 public static partial class Noise
 {
     // Classic Perlin noise 3D
-    public static float CNoise(Float3 P)
+    public static float CNoise(Float3 position)
     {
-        Float3 Pi0 = Maths.Floor(P); // Integer part for indexing
+        Float3 Pi0 = Maths.Floor(position); // Integer part for indexing
         Float3 Pi1 = Pi0 + new Float3(1.0f); // Integer part + 1
         Pi0 = Mod289(Pi0);
         Pi1 = Mod289(Pi1);
-        Float3 Pf0 = Maths.Frac(P); // Fractional part for interpolation
+        Float3 Pf0 = Maths.Frac(position); // Fractional part for interpolation
         Float3 Pf1 = Pf0 - new Float3(1.0f); // Fractional part - 1.0
         Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
         Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);
@@ -78,13 +78,13 @@ public static partial class Noise
     }
 
     // Classic Perlin noise 3D, periodic variant
-    public static float PNoise(Float3 P, Float3 rep)
+    public static float PNoise(Float3 position, Float3 period)
     {
-        Float3 Pi0 = Mod(Maths.Floor(P), rep); // Integer part, modulo period
-        Float3 Pi1 = Mod(Pi0 + new Float3(1.0f), rep); // Integer part + 1, mod period
+        Float3 Pi0 = Mod(Maths.Floor(position), period); // Integer part, modulo period
+        Float3 Pi1 = Mod(Pi0 + new Float3(1.0f), period); // Integer part + 1, mod period
         Pi0 = Mod289(Pi0);
         Pi1 = Mod289(Pi1);
-        Float3 Pf0 = Maths.Frac(P); // Fractional part for interpolation
+        Float3 Pf0 = Maths.Frac(position); // Fractional part for interpolation
         Float3 Pf1 = Pf0 - new Float3(1.0f); // Fractional part - 1.0
         Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
         Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);

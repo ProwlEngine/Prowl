@@ -23,9 +23,9 @@ public class EnvironmentInvalidationTests
             return half;
         }
 
-        Assert.Equal(200, Frame()._handle.Data.LayoutWidth);
+        Assert.Equal(200, Frame().Handle.Data.LayoutWidth);
         p.SetResolution(800, 300);
-        Assert.Equal(400, Frame()._handle.Data.LayoutWidth);
+        Assert.Equal(400, Frame().Handle.Data.LayoutWidth);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class EnvironmentInvalidationTests
         p.BeginFrame(.01f);
         var label = p.Box("label", lineID: 1).Size(UnitValue.Auto).Text("hello", LoadFont()).FontSize(16);
         p.EndFrame();
-        Assert.True(label._handle.Data.LayoutWidth > 0);
+        Assert.True(label.Handle.Data.LayoutWidth > 0);
     }
 
     [Fact]

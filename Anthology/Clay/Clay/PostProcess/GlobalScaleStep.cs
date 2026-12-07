@@ -68,7 +68,7 @@ internal sealed class GlobalScaleStep : IPostProcess
     private static Float4x4 ScaleTranslation(Float4x4 m, float s)
     {
         // Scale only the translation column (c3.xyz), keeping rotation/scale of the basis intact.
-        var c3 = new Float4(m.c3.X * s, m.c3.Y * s, m.c3.Z * s, m.c3.W);
-        return new Float4x4(m.c0, m.c1, m.c2, c3);
+        var c3 = new Float4(m.C3.X * s, m.C3.Y * s, m.C3.Z * s, m.C3.W);
+        return new Float4x4(m.C0, m.C1, m.C2, c3);
     }
 }

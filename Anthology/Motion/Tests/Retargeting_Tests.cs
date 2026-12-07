@@ -70,9 +70,9 @@ public class Retargeting_Tests
     private static float ProximalBendDeg(Avatar avatar, Pose pose)
     {
         HumanoidRig rig = avatar.Humanoid!;
-        Float3 hand = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftHand)).position;
-        Float3 prox = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftIndexProximal)).position;
-        Float3 inter = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftIndexIntermediate)).position;
+        Float3 hand = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftHand)).Position;
+        Float3 prox = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftIndexProximal)).Position;
+        Float3 inter = pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftIndexIntermediate)).Position;
         Float3 a = Norm(new Float3(prox.X - hand.X, prox.Y - hand.Y, prox.Z - hand.Z));
         Float3 b = Norm(new Float3(inter.X - prox.X, inter.Y - prox.Y, inter.Z - prox.Z));
         return AngleBetween(a, b);
@@ -130,9 +130,9 @@ public class Retargeting_Tests
         int hips = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Hips);
         int foot = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftFoot);
         Transform3D hipsModel = pose.GetModelSpaceTransform(hips);
-        Float3 footModel = pose.GetModelSpaceTransform(foot).position;
+        Float3 footModel = pose.GetModelSpaceTransform(foot).Position;
         Float3 local = hipsModel.InverseTransformPoint(footModel);
-        Float3 Bind(HumanBodyBone bone) => avatar.Skeleton.GetBoneModelSpaceTransform(avatar.Humanoid!.GetSkeletonBoneIndex(bone)).position;
+        Float3 Bind(HumanBodyBone bone) => avatar.Skeleton.GetBoneModelSpaceTransform(avatar.Humanoid!.GetSkeletonBoneIndex(bone)).Position;
         float scale = Float3.Distance(Bind(HumanBodyBone.LeftUpperLeg), Bind(HumanBodyBone.LeftLowerLeg)) + Float3.Distance(Bind(HumanBodyBone.LeftLowerLeg), Bind(HumanBodyBone.LeftFoot));
         return new Float3(local.X / scale, local.Y / scale, local.Z / scale);
     }
@@ -147,9 +147,9 @@ public class Retargeting_Tests
                 continue;
             Transform3D local = pose.GetTransform(binding.NodeIndex);
             if (binding.Property == AnimatedProperty.Rotation)
-                pose.SetTransform(binding.NodeIndex, new Transform3D(local.position, binding.Curve.EvaluateQuaternion(time), local.scale));
+                pose.SetTransform(binding.NodeIndex, new Transform3D(local.Position, binding.Curve.EvaluateQuaternion(time), local.Scale));
             else if (binding.Property == AnimatedProperty.Position)
-                pose.SetTransform(binding.NodeIndex, new Transform3D(binding.Curve.EvaluateFloat3(time), local.rotation, local.scale));
+                pose.SetTransform(binding.NodeIndex, new Transform3D(binding.Curve.EvaluateFloat3(time), local.Rotation, local.Scale));
         }
         pose.CalculateModelSpaceTransforms();
         return pose;
@@ -180,7 +180,7 @@ public class Retargeting_Tests
             _ => HumanBodyBone.RightFoot,
         };
         int hips = Index(avatar, HumanBodyBone.Hips);
-        Quaternion body = ReflectQ(pose.GetModelSpaceTransform(hips).rotation) * Quaternion.Inverse(ReflectQ(avatar.Skeleton.GetBoneModelSpaceTransform(hips).rotation)) * rig.BodyBindRotation;
+        Quaternion body = ReflectQ(pose.GetModelSpaceTransform(hips).Rotation) * Quaternion.Inverse(ReflectQ(avatar.Skeleton.GetBoneModelSpaceTransform(hips).Rotation)) * rig.BodyBindRotation;
         return Float3.Normalize(Quaternion.Inverse(body) * Reflect(ModelPos(avatar, pose, child) - ModelPos(avatar, pose, bone)));
     }
 
@@ -192,7 +192,7 @@ public class Retargeting_Tests
             if (!avatar.Humanoid!.HasBone(bone))
                 continue;
             int i = Index(avatar, bone);
-            max = MathF.Max(max, AngleDeg(avatar.Skeleton.GetBoneParentSpaceTransform(i).rotation, pose.GetTransform(i).rotation));
+            max = MathF.Max(max, AngleDeg(avatar.Skeleton.GetBoneParentSpaceTransform(i).Rotation, pose.GetTransform(i).Rotation));
         }
         return max;
     }
@@ -208,7 +208,7 @@ public class Retargeting_Tests
         foreach (HumanBodyBone bone in bones)
         {
             int i = Index(avatar, bone);
-            max = MathF.Max(max, AngleDeg(avatar.Skeleton.GetBoneModelSpaceTransform(i).rotation, pose.GetModelSpaceTransform(i).rotation));
+            max = MathF.Max(max, AngleDeg(avatar.Skeleton.GetBoneModelSpaceTransform(i).Rotation, pose.GetModelSpaceTransform(i).Rotation));
         }
         return max;
     }
@@ -401,8 +401,8 @@ public class Retargeting_Tests
             float bend = (i / (float)(N - 1)) * 2.6f; // up to ~150 degrees of knee flexion
             var pose = new Pose(source.Skeleton);
             pose.SetToReferencePose();
-            pose.SetTransform(sUpper, new Transform3D(ub.position, ub.rotation * Quaternion.AxisAngle(new Float3(0f, 1f, 0f), 0.6f) * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f), ub.scale));
-            pose.SetTransform(sLower, new Transform3D(lb.position, lb.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -bend), lb.scale));
+            pose.SetTransform(sUpper, new Transform3D(ub.Position, ub.Rotation * Quaternion.AxisAngle(new Float3(0f, 1f, 0f), 0.6f) * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f), ub.Scale));
+            pose.SetTransform(sLower, new Transform3D(lb.Position, lb.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -bend), lb.Scale));
             pose.CalculateModelSpaceTransforms();
 
             Retargeter.RetargetFrom(source, pose, human);
@@ -410,7 +410,7 @@ public class Retargeting_Tests
             Retargeter.RetargetTo(target, human, result);
             result.CalculateModelSpaceTransforms();
 
-            Quaternion foot = result.GetModelSpaceTransform(tFoot).rotation;
+            Quaternion foot = result.GetModelSpaceTransform(tFoot).Rotation;
             if (i > 0)
                 maxJump = MathF.Max(maxJump, AngleDeg(prev, foot));
             prev = foot;
@@ -437,7 +437,7 @@ public class Retargeting_Tests
         // Curl the finger by flexing the proximal about the axis perpendicular to both the finger (-X)
         // and the hand-up; for a sideways finger that is the Z axis.
         Transform3D pb = srcSk.GetBoneParentSpaceTransform(sProx);
-        pose.SetTransform(sProx, new Transform3D(pb.position, pb.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), curl), pb.scale));
+        pose.SetTransform(sProx, new Transform3D(pb.Position, pb.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), curl), pb.Scale));
         pose.CalculateModelSpaceTransforms();
 
         var human = new HumanPose();
@@ -460,13 +460,13 @@ public class Retargeting_Tests
         Assert.True(avatar.IsHuman);
 
         int hips = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Hips);
-        float bindHeadY = skeleton.GetBoneModelSpaceTransform(head).position.Y;
+        float bindHeadY = skeleton.GetBoneModelSpaceTransform(head).Position.Y;
 
         // Source pose: drop the hips by 0.5 (a "bob"). Everything under the hips moves with it.
         var source = new Pose(skeleton);
         source.SetToReferencePose();
         Transform3D hipsLocal = source.GetTransform(hips);
-        source.SetTransform(hips, new Transform3D(new Float3(hipsLocal.position.X, hipsLocal.position.Y - 0.5f, hipsLocal.position.Z), hipsLocal.rotation, hipsLocal.scale));
+        source.SetTransform(hips, new Transform3D(new Float3(hipsLocal.Position.X, hipsLocal.Position.Y - 0.5f, hipsLocal.Position.Z), hipsLocal.Rotation, hipsLocal.Scale));
         source.CalculateModelSpaceTransforms();
 
         var human = new HumanPose();
@@ -476,7 +476,7 @@ public class Retargeting_Tests
         result.CalculateModelSpaceTransforms();
 
         // The head should have dropped with the body, not stayed locked at its bind height.
-        float resultHeadY = result.GetModelSpaceTransform(head).position.Y;
+        float resultHeadY = result.GetModelSpaceTransform(head).Position.Y;
         Assert.True(resultHeadY < bindHeadY - 0.3f, $"head did not follow the body: bind={bindHeadY}, result={resultHeadY}");
     }
 
@@ -491,14 +491,14 @@ public class Retargeting_Tests
         var source = new Pose(skeleton);
         source.SetToReferencePose();
         Transform3D bind = skeleton.GetBoneParentSpaceTransform(index);
-        source.SetTransform(index, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f), bind.scale));
+        source.SetTransform(index, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f), bind.Scale));
 
         var human = new HumanPose();
         Retargeter.RetargetFrom(avatar, source, human);
         var result = new Pose(skeleton);
         Retargeter.RetargetTo(avatar, human, result);
 
-        float dot = MathF.Abs(Quaternion.Dot(source.GetTransform(index).rotation, result.GetTransform(index).rotation));
+        float dot = MathF.Abs(Quaternion.Dot(source.GetTransform(index).Rotation, result.GetTransform(index).Rotation));
         Assert.True(dot > 0.999f);
     }
 
@@ -509,7 +509,7 @@ public class Retargeting_Tests
         Avatar disconnected = Rebuilt(new HumanoidTestRig(), (d, parents, local, s) =>
         {
             int neck = d.GetSkeletonBoneIndex(HumanBodyBone.Neck);
-            local[neck] = new Transform3D(s.GetBoneModelSpaceTransform(neck).position, Quaternion.Identity, Float3.One);
+            local[neck] = new Transform3D(s.GetBoneModelSpaceTransform(neck).Position, Quaternion.Identity, Float3.One);
             parents[neck] = 0;
         });
         Pose pose = BindPose(normal);
@@ -525,14 +525,14 @@ public class Retargeting_Tests
     public void RigWithItsOriginAtTheHips_TravelsTheSameDistance()
     {
         Avatar feet = new HumanoidTestRig().BuildAvatar();
-        Avatar hips = Rebuilt(new HumanoidTestRig(), (_, _, local, _) => local[0] = new Transform3D(new Float3(0f, -1f, 0f), local[0].rotation, local[0].scale));
+        Avatar hips = Rebuilt(new HumanoidTestRig(), (_, _, local, _) => local[0] = new Transform3D(new Float3(0f, -1f, 0f), local[0].Rotation, local[0].Scale));
 
         Float3 Travel(Avatar from, Avatar to)
         {
             Pose walk = BindPose(from);
             int index = Index(from, HumanBodyBone.Hips);
             Transform3D h = walk.GetTransform(index);
-            walk.SetTransform(index, new Transform3D(h.position + new Float3(0f, 0f, 0.5f), h.rotation, h.scale));
+            walk.SetTransform(index, new Transform3D(h.Position + new Float3(0f, 0f, 0.5f), h.Rotation, h.Scale));
             walk.CalculateModelSpaceTransforms();
             return ModelPos(to, Retarget(from, walk, to), HumanBodyBone.Hips) - ModelPos(to, BindPose(to), HumanBodyBone.Hips);
         }
@@ -552,7 +552,7 @@ public class Retargeting_Tests
         RotateLocal(full, lean, HumanBodyBone.Spine, Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.6f));
         int hips = Index(full, HumanBodyBone.Hips);
         Transform3D h = lean.GetTransform(hips);
-        lean.SetTransform(hips, new Transform3D(h.position + new Float3(0f, 0f, 1f), h.rotation, h.scale));
+        lean.SetTransform(hips, new Transform3D(h.Position + new Float3(0f, 0f, 1f), h.Rotation, h.Scale));
         lean.CalculateModelSpaceTransforms();
 
         Pose result = Retarget(full, lean, noChest);
@@ -573,7 +573,7 @@ public class Retargeting_Tests
         var src = new Pose(source.Skeleton);
         src.SetToReferencePose();
         Transform3D hipsLocal = src.GetTransform(srcHips);
-        src.SetTransform(srcHips, new Transform3D(hipsLocal.position, hipsLocal.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), MathF.PI), hipsLocal.scale));
+        src.SetTransform(srcHips, new Transform3D(hipsLocal.Position, hipsLocal.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), MathF.PI), hipsLocal.Scale));
         src.CalculateModelSpaceTransforms();
 
         var human = new HumanPose();
@@ -582,8 +582,8 @@ public class Retargeting_Tests
         Retargeter.RetargetTo(target, human, result);
         result.CalculateModelSpaceTransforms();
 
-        float headY = result.GetModelSpaceTransform(tgtHead).position.Y;
-        float hipsY = result.GetModelSpaceTransform(tgtHips).position.Y;
+        float headY = result.GetModelSpaceTransform(tgtHead).Position.Y;
+        float hipsY = result.GetModelSpaceTransform(tgtHips).Position.Y;
         Assert.True(headY < hipsY, $"body did not invert: head Y {headY} should be below hips Y {hipsY}");
     }
 
@@ -628,9 +628,9 @@ public class Retargeting_Tests
         source.SetToReferencePose();
         Transform3D bind = avatar.Skeleton.GetBoneParentSpaceTransform(armIndex);
         var rotated = new Transform3D(
-            bind.position,
-            bind.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f),
-            bind.scale);
+            bind.Position,
+            bind.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.4f),
+            bind.Scale);
         source.SetTransform(armIndex, rotated);
 
         var human = new HumanPose();
@@ -638,8 +638,8 @@ public class Retargeting_Tests
         var result = new Pose(avatar.Skeleton);
         Retargeter.RetargetTo(avatar, human, result);
 
-        Quaternion sourceRot = source.GetTransform(armIndex).rotation;
-        Quaternion resultRot = result.GetTransform(armIndex).rotation;
+        Quaternion sourceRot = source.GetTransform(armIndex).Rotation;
+        Quaternion resultRot = result.GetTransform(armIndex).Rotation;
         Assert.True(MathF.Abs(Quaternion.Dot(sourceRot, resultRot)) > 0.99f);
     }
 
@@ -653,14 +653,14 @@ public class Retargeting_Tests
         var source = new Pose(avatar.Skeleton);
         source.SetToReferencePose();
         Transform3D bind = avatar.Skeleton.GetBoneParentSpaceTransform(hipsIndex);
-        source.SetTransform(hipsIndex, new Transform3D(new Float3(1f, 2f, 3f), bind.rotation, bind.scale));
+        source.SetTransform(hipsIndex, new Transform3D(new Float3(1f, 2f, 3f), bind.Rotation, bind.Scale));
 
         var human = new HumanPose();
         Retargeter.RetargetFrom(avatar, source, human);
         var result = new Pose(avatar.Skeleton);
         Retargeter.RetargetTo(avatar, human, result);
 
-        Float3 p = result.GetTransform(hipsIndex).position;
+        Float3 p = result.GetTransform(hipsIndex).Position;
         Assert.Equal(1.0, (double)p.X, 3);
         Assert.Equal(2.0, (double)p.Y, 3);
         Assert.Equal(3.0, (double)p.Z, 3);
@@ -680,9 +680,9 @@ public class Retargeting_Tests
         var sourcePose = new Pose(source.Skeleton);
         sourcePose.SetToReferencePose();
         Transform3D ub = source.Skeleton.GetBoneParentSpaceTransform(sUpper);
-        sourcePose.SetTransform(sUpper, new Transform3D(ub.position, ub.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.7f), ub.scale));
+        sourcePose.SetTransform(sUpper, new Transform3D(ub.Position, ub.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.7f), ub.Scale));
         Transform3D lb = source.Skeleton.GetBoneParentSpaceTransform(sLower);
-        sourcePose.SetTransform(sLower, new Transform3D(lb.position, lb.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.2f), lb.scale));
+        sourcePose.SetTransform(sLower, new Transform3D(lb.Position, lb.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.2f), lb.Scale));
         sourcePose.CalculateModelSpaceTransforms();
 
         var human = new HumanPose();
@@ -799,11 +799,11 @@ public class Retargeting_Tests
         Pose pose = BindPose(source);
         int hips = Index(source, HumanBodyBone.Hips);
         Transform3D t = pose.GetTransform(hips);
-        pose.SetTransform(hips, new Transform3D(t.position + new Float3(0f, 0f, 0.5f), t.rotation, t.scale));
+        pose.SetTransform(hips, new Transform3D(t.Position + new Float3(0f, 0f, 0.5f), t.Rotation, t.Scale));
 
         Pose result = Retarget(source, pose, target);
 
-        Float3 moved = ModelPos(target, result, HumanBodyBone.Hips) - target.Skeleton.GetBoneModelSpaceTransform(Index(target, HumanBodyBone.Hips)).position;
+        Float3 moved = ModelPos(target, result, HumanBodyBone.Hips) - target.Skeleton.GetBoneModelSpaceTransform(Index(target, HumanBodyBone.Hips)).Position;
         Assert.True(moved.Z < -0.45f, $"target hips moved {moved} (expected about 0.5 along its own forward, model -Z)");
     }
 
@@ -847,7 +847,7 @@ public class Retargeting_Tests
         HumanPose rest = Encode(source, _ => { });
 
         HumanGoalState goal = rest.GetGoal(HumanGoal.LeftFoot);
-        goal.Transform = new Transform3D(goal.Transform.position, turned.GetGoal(HumanGoal.LeftFoot).Transform.rotation, Float3.One);
+        goal.Transform = new Transform3D(goal.Transform.Position, turned.GetGoal(HumanGoal.LeftFoot).Transform.Rotation, Float3.One);
         goal.RotationWeight = 1f;
         rest.SetGoal(HumanGoal.LeftFoot, goal);
 
@@ -878,8 +878,8 @@ public class Retargeting_Tests
 
         int upper = target.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         int lower = target.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftLowerArm);
-        Float3 u = result.GetModelSpaceTransform(upper).position;
-        Float3 l = result.GetModelSpaceTransform(lower).position;
+        Float3 u = result.GetModelSpaceTransform(upper).Position;
+        Float3 l = result.GetModelSpaceTransform(lower).Position;
         Float3 arm = l - u;
         float len = Float3.Length(arm);
         float upFraction = len < 1e-5f ? 0f : arm.Y / len;
@@ -903,8 +903,8 @@ public class Retargeting_Tests
         Retargeter.RetargetTo(avatar, human, result);
 
         int head = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Head);
-        Quaternion bind = avatar.Skeleton.GetBoneParentSpaceTransform(head).rotation;
-        Assert.True(MathF.Abs(Quaternion.Dot(bind, result.GetTransform(head).rotation)) < 0.999f);
+        Quaternion bind = avatar.Skeleton.GetBoneParentSpaceTransform(head).Rotation;
+        Assert.True(MathF.Abs(Quaternion.Dot(bind, result.GetTransform(head).Rotation)) < 0.999f);
     }
 
     [Fact]
@@ -945,7 +945,7 @@ public class Retargeting_Tests
         pose.SetToReferencePose();
         int srcArm = source.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D t = pose.GetTransform(srcArm);
-        pose.SetTransform(srcArm, new Transform3D(t.position, FromTo(srcArmDir, overhead), t.scale));
+        pose.SetTransform(srcArm, new Transform3D(t.Position, FromTo(srcArmDir, overhead), t.Scale));
         pose.CalculateModelSpaceTransforms();
 
         var human = new HumanPose();
@@ -956,8 +956,8 @@ public class Retargeting_Tests
 
         int tUpper = target.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         int tLower = target.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftLowerArm);
-        Float3 up = result.GetModelSpaceTransform(tUpper).position;
-        Float3 low = result.GetModelSpaceTransform(tLower).position;
+        Float3 up = result.GetModelSpaceTransform(tUpper).Position;
+        Float3 low = result.GetModelSpaceTransform(tLower).Position;
         Float3 dir = Norm(new Float3(low.X - up.X, low.Y - up.Y, low.Z - up.Z));
 
         Assert.True(dir.Y > 0.9f, $"target arm should point overhead, got ({dir.X:N2},{dir.Y:N2},{dir.Z:N2})");
@@ -978,7 +978,7 @@ public class Retargeting_Tests
 
         Assert.Equal(0.4, back.GetMuscle(HumanTrait.GetMuscleIndex(HumanBodyBone.Spine, MuscleAxis.Z)), 2);
         for (int i = 0; i < skeleton.BoneCount; i++)
-            Assert.True(float.IsFinite(mirrored.GetModelSpaceTransform(i).position.X));
+            Assert.True(float.IsFinite(mirrored.GetModelSpaceTransform(i).Position.X));
 
         Avatar automatic = AvatarBuilder.BuildAutomatic(skeleton);
         Assert.NotNull(automatic);

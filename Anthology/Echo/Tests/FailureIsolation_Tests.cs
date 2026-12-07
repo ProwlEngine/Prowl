@@ -154,7 +154,7 @@ public class FailureIsolation_Tests
 
         Serializer.Deserialize<ObjectHolder>(EchoObject.ReadFromString(text), ctx);
 
-        var definition = Assert.Single(ctx.unresolvedDefinitions).Value;
+        var definition = Assert.Single(ctx.UnresolvedDefinitions).Value;
         Assert.Equal("kept", definition["Text"].StringValue);
     }
 

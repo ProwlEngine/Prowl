@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Prowl.Graphite.Tests;
 
-public abstract partial class TextureTestBase<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract partial class TextureTestBase<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     [Theory]
     [InlineData(PixelFormat.BC1_Rgba_UNorm)]

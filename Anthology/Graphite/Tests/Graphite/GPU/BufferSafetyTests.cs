@@ -11,7 +11,7 @@ namespace Prowl.Graphite.Tests;
 // Getting a buffer genuinely in flight requires the GPU to still be busy when the CPU writes, so
 // these tests submit a deliberately slow dispatch and then verify the frame really is incomplete
 // before racing it. If the GPU wins anyway the test skips rather than reporting a false failure.
-public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     // Tuned so the dispatch takes tens of milliseconds: long enough for the CPU to win the race,
     // far short of any driver timeout.

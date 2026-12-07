@@ -17,7 +17,7 @@ internal static class IKGoalResolver
             case AnimationValueType.Target:
                 if (!value.Target.TryGetTransform(pose, out Transform3D resolved))
                     return false;
-                position = value.Target.IsBoneTarget ? resolved.position : context.WorldToCharacter(resolved.position);
+                position = value.Target.IsBoneTarget ? resolved.Position : context.WorldToCharacter(resolved.Position);
                 break;
             default:
                 return false;
@@ -40,7 +40,7 @@ internal static class IKGoalResolver
 
     /// <summary>From the wrist to the palm, midway to the knuckles, in model space.</summary>
     public static Float3 PalmOffset(Pose pose, int end, int knuckle)
-        => (pose.GetModelSpaceTransform(knuckle).position - pose.GetModelSpaceTransform(end).position) * 0.5f;
+        => (pose.GetModelSpaceTransform(knuckle).Position - pose.GetModelSpaceTransform(end).Position) * 0.5f;
 }
 
 /// <summary>
@@ -249,7 +249,7 @@ public sealed class FootGroundingDefinition : PoseNodeDefinition
 
         private FootGround FindGround(GraphContext context, HumanoidRig rig, HumanBodyBone footBone, ValueNodeInstance? height, ValueNodeInstance? normal)
         {
-            Float3 foot = Pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(footBone)).position;
+            Float3 foot = Pose.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(footBone)).Position;
             Float3 floor = context.WorldTransform.TransformPoint(new Float3(foot.X, 0f, foot.Z));
 
             Float3 hit, hitNormal;

@@ -39,7 +39,7 @@ public class N_SpringBones_Tests
     private static Float3 Tip(AnimationGraphInstance instance, Skeleton skeleton)
     {
         instance.Pose.CalculateModelSpaceTransforms();
-        return instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair2)).position;
+        return instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair2)).Position;
     }
 
     private static void Run(AnimationGraphInstance instance, int frames, Transform3D world, float step = 1f / 60f)
@@ -73,7 +73,7 @@ public class N_SpringBones_Tests
             instance.Update(1f / 60f, Transform3D.Identity);
         instance.Pose.CalculateModelSpaceTransforms();
 
-        Quaternion swung = instance.Pose.GetTransform(1).rotation;
+        Quaternion swung = instance.Pose.GetTransform(1).Rotation;
         Assert.True(HumanoidTestRig.AngleDeg(swung, Quaternion.Identity) > 1f, "gravity across the chain should have swung it");
     }
 
@@ -103,7 +103,7 @@ public class N_SpringBones_Tests
         Float3 Tip()
         {
             instance.Pose.CalculateModelSpaceTransforms();
-            return instance.Pose.GetModelSpaceTransform(2).position;
+            return instance.Pose.GetModelSpaceTransform(2).Position;
         }
 
         Float3 swinging = Tip();
@@ -184,7 +184,7 @@ public class N_SpringBones_Tests
         Run(instance, 200, Transform3D.Identity);
 
         instance.Pose.CalculateModelSpaceTransforms();
-        Float3 direction = Float3.Normalize(Tip(instance, skeleton) - instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair1)).position);
+        Float3 direction = Float3.Normalize(Tip(instance, skeleton) - instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair1)).Position);
         float angle = MathF.Acos(Math.Clamp(Float3.Dot(direction, new Float3(0f, 1f, 0f)), -1f, 1f)) * 180f / MathF.PI;
 
         Assert.InRange(angle, 0f, 20.5f);
@@ -266,7 +266,7 @@ public class N_SpringBones_Tests
         // The stiff bone holds its position, while the loose one below it turns away under gravity.
         // The last bone of a chain has no child, so its swing shows in its direction, not its position.
         Assert.Equal(0f, Tip(instance, skeleton).Z, 2);
-        Float3 aim = instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair2)).rotation * new Float3(0f, 1f, 0f);
+        Float3 aim = instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Hair2)).Rotation * new Float3(0f, 1f, 0f);
         Assert.True(aim.Z < -0.2f, $"the tip did not swing, it aims {aim}");
     }
 

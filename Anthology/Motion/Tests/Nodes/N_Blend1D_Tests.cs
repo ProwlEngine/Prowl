@@ -24,11 +24,11 @@ public class N_Blend1D_Tests
 
         instance.SetFloat("Speed", 0.5f);
         instance.Update(0.016f);
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetFloat("Speed", 1f);
         instance.Update(0.016f);
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public class N_Blend1D_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.SetFloat("Speed", -5f); // below first threshold -> clamps to a
         instance.Update(0.016f);
-        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class N_Blend1D_Tests
         for (int i = 0; i < 15; i++)
         {
             instance.Update(0.1f);
-            travel += instance.RootMotionDelta.position.Z;
+            travel += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(15.0, (double)TestClips.RootZ(instance), 2);
@@ -148,7 +148,7 @@ public class N_Blend1D_Tests
         Assert.True(aNode.NormalizedTime > 0.01f); // the shared clock actually advanced
 
         // The blended (identical) content therefore reads the shared phase.
-        Assert.Equal((double)(aNode.NormalizedTime * 10f), (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal((double)(aNode.NormalizedTime * 10f), (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class N_Blend1D_Tests
         for (int i = 0; i < 6; i++)
         {
             instance.Update(-1f / 60f);
-            travel += instance.RootMotionDelta.position.Z;
+            travel += instance.RootMotionDelta.Position.Z;
             steps += TestClips.CountId(instance.Events, "step");
         }
 
@@ -194,7 +194,7 @@ public class N_Blend1D_Tests
         for (int i = 0; i < 10; i++)
         {
             instance.Update(0.1f);
-            travel += instance.RootMotionDelta.position.Z;
+            travel += instance.RootMotionDelta.Position.Z;
             steps += TestClips.CountId(instance.Events, "step");
         }
 
@@ -216,7 +216,7 @@ public class N_Blend1D_Tests
         for (int i = 0; i < 60; i++)
         {
             instance.Update(1f / 60f);
-            travel += instance.RootMotionDelta.position.Z;
+            travel += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(100.0, (double)travel, 1);

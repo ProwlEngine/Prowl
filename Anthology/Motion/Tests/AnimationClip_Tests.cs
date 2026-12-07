@@ -48,7 +48,7 @@ public class AnimationClip_Tests
         var result = new Pose(skeleton);
         clip.GetPose(0.5f, result);
 
-        Assert.Equal(5.0, (double)result.GetTransform(0).position.Z, 4);
+        Assert.Equal(5.0, (double)result.GetTransform(0).Position.Z, 4);
     }
 
     [Fact]
@@ -67,6 +67,6 @@ public class AnimationClip_Tests
         var pose = new Pose(skeleton);
         TestClips.Ramp(skeleton).GetPose(float.NaN, pose);
 
-        Assert.True(float.IsFinite(pose.GetTransform(0).position.Z));
+        Assert.True(float.IsFinite(pose.GetTransform(0).Position.Z));
     }
 }

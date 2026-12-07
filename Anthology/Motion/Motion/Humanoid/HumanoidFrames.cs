@@ -74,7 +74,7 @@ internal readonly struct PosePositions : IBonePositions
     }
 
     public bool Has(HumanBodyBone bone) => _rig.HasBone(bone);
-    public Float3 Get(HumanBodyBone bone) => _pose.GetModelSpaceTransform(_rig.GetSkeletonBoneIndex(bone)).position;
+    public Float3 Get(HumanBodyBone bone) => _pose.GetModelSpaceTransform(_rig.GetSkeletonBoneIndex(bone)).Position;
 }
 
 /// <summary>Builds <see cref="HumanoidFrames"/> from a skeleton's reference pose and its humanoid mapping.</summary>
@@ -382,11 +382,11 @@ internal static class HumanoidFrameBuilder
         foreach (int index in skeleton.EvaluationOrder)
         {
             Transform3D bind = skeleton.GetBoneParentSpaceTransform(index);
-            var transform = new Transform3D(bind.position, local[index], bind.scale);
+            var transform = new Transform3D(bind.Position, local[index], bind.Scale);
             int parent = parents[index];
             world[index] = parent == Skeleton.InvalidIndex ? transform : TransformOps.Combine(world[parent], transform);
         }
-        return (world.Select(t => Quaternion.Normalize(t.rotation)).ToArray(), world.Select(t => t.position).ToArray());
+        return (world.Select(t => Quaternion.Normalize(t.Rotation)).ToArray(), world.Select(t => t.Position).ToArray());
     }
 
     // The reference pose with arms that hang down or bend straightened out sideways and curled fingers
@@ -395,7 +395,7 @@ internal static class HumanoidFrameBuilder
     {
         var local = new Quaternion[skeleton.BoneCount];
         for (int i = 0; i < local.Length; i++)
-            local[i] = skeleton.GetBoneParentSpaceTransform(i).rotation;
+            local[i] = skeleton.GetBoneParentSpaceTransform(i).Rotation;
 
         (Quaternion[] world, Float3[] position) = ModelSpace(skeleton, local);
         Quaternion facing = Facing(new DescriptionPositions(description, position));

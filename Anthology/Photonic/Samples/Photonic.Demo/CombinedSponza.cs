@@ -254,9 +254,9 @@ internal sealed class CombinedSponza
 
     private static Float3 Transform(Float4x4 m, Float3 v, float w)
     {
-        float x = m.c0.X * v.X + m.c1.X * v.Y + m.c2.X * v.Z + m.c3.X * w;
-        float y = m.c0.Y * v.X + m.c1.Y * v.Y + m.c2.Y * v.Z + m.c3.Y * w;
-        float z = m.c0.Z * v.X + m.c1.Z * v.Y + m.c2.Z * v.Z + m.c3.Z * w;
+        float x = m.C0.X * v.X + m.C1.X * v.Y + m.C2.X * v.Z + m.C3.X * w;
+        float y = m.C0.Y * v.X + m.C1.Y * v.Y + m.C2.Y * v.Z + m.C3.Y * w;
+        float z = m.C0.Z * v.X + m.C1.Z * v.Y + m.C2.Z * v.Z + m.C3.Z * w;
         return new Float3(x, y, z);
     }
 }

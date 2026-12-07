@@ -21,17 +21,17 @@ public class IK_Tests
         };
         var pose = new Pose(new Skeleton(ids, parents, bind));
         pose.SetToReferencePose();
-        pose.SetTransform(0, new Transform3D(bind[0].position, Quaternion.AxisAngle(XAxis, -0.4f), Float3.One));
-        pose.SetTransform(1, new Transform3D(bind[1].position, Quaternion.AxisAngle(XAxis, 0.8f), Float3.One));
+        pose.SetTransform(0, new Transform3D(bind[0].Position, Quaternion.AxisAngle(XAxis, -0.4f), Float3.One));
+        pose.SetTransform(1, new Transform3D(bind[1].Position, Quaternion.AxisAngle(XAxis, 0.8f), Float3.One));
         pose.CalculateModelSpaceTransforms();
         return pose;
     }
 
     private static Float3 BendNormal(Pose pose, int a, int b, int c)
     {
-        Float3 pa = pose.GetModelSpaceTransform(a).position;
-        Float3 pb = pose.GetModelSpaceTransform(b).position;
-        Float3 pc = pose.GetModelSpaceTransform(c).position;
+        Float3 pa = pose.GetModelSpaceTransform(a).Position;
+        Float3 pb = pose.GetModelSpaceTransform(b).Position;
+        Float3 pc = pose.GetModelSpaceTransform(c).Position;
         return Float3.Cross(pb - pa, pc - pb);
     }
 
@@ -50,28 +50,28 @@ public class IK_Tests
         int jointCount = chain.Count - 1;
         var original = new Quaternion[jointCount];
         for (int j = 0; j < jointCount; j++)
-            original[j] = pose.GetTransform(chain[j]).rotation;
+            original[j] = pose.GetTransform(chain[j]).Rotation;
 
         int endBone = chain[chain.Count - 1];
         for (int iteration = 0; iteration < iterations; iteration++)
         {
-            if (Float3.Distance(pose.GetModelSpaceTransform(endBone).position, target) <= tolerance)
+            if (Float3.Distance(pose.GetModelSpaceTransform(endBone).Position, target) <= tolerance)
                 break;
 
             for (int j = jointCount - 1; j >= 0; j--)
             {
                 int joint = chain[j];
                 Transform3D jointWorld = pose.GetModelSpaceTransform(joint);
-                Float3 toEnd = pose.GetModelSpaceTransform(endBone).position - jointWorld.position;
-                Float3 toTarget = target - jointWorld.position;
+                Float3 toEnd = pose.GetModelSpaceTransform(endBone).Position - jointWorld.Position;
+                Float3 toTarget = target - jointWorld.Position;
                 if (Float3.Length(toEnd) < 1e-5f || Float3.Length(toTarget) < 1e-5f)
                     continue;
 
-                Quaternion newWorld = FromTo(toEnd, toTarget) * jointWorld.rotation;
+                Quaternion newWorld = FromTo(toEnd, toTarget) * jointWorld.Rotation;
                 int parent = skeleton.GetParentBoneIndex(joint);
-                Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).rotation;
+                Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).Rotation;
                 Transform3D local = pose.GetTransform(joint);
-                pose.SetTransform(joint, new Transform3D(local.position, Quaternion.Inverse(parentWorld) * newWorld, local.scale));
+                pose.SetTransform(joint, new Transform3D(local.Position, Quaternion.Inverse(parentWorld) * newWorld, local.Scale));
             }
         }
 
@@ -80,7 +80,7 @@ public class IK_Tests
         for (int j = 0; j < jointCount; j++)
         {
             Transform3D local = pose.GetTransform(chain[j]);
-            pose.SetTransform(chain[j], new Transform3D(local.position, Quaternion.Slerp(original[j], local.rotation, weight), local.scale));
+            pose.SetTransform(chain[j], new Transform3D(local.Position, Quaternion.Slerp(original[j], local.Rotation, weight), local.Scale));
         }
     }
 
@@ -140,7 +140,7 @@ public class IK_Tests
         rig.Solve(pose);
 
         pose.CalculateModelSpaceTransforms();
-        Float3 end = pose.GetModelSpaceTransform(2).position;
+        Float3 end = pose.GetModelSpaceTransform(2).Position;
         Assert.True(Float3.Distance(end, arm.Target) < 1e-3f);
     }
 
@@ -165,7 +165,7 @@ public class IK_Tests
             TwoBoneIK.Solve(pose, 0, 1, 2, target);
 
             Assert.True(BendNormal(pose, 0, 1, 2).X > 0f, $"knee flipped for target z={z}");
-            Assert.True(Float3.Distance(pose.GetModelSpaceTransform(2).position, target) < 1e-3f, $"missed target z={z}");
+            Assert.True(Float3.Distance(pose.GetModelSpaceTransform(2).Position, target) < 1e-3f, $"missed target z={z}");
         }
     }
 
@@ -178,9 +178,9 @@ public class IK_Tests
         // Full stretch would be 1.4x. Half weight gives 1.2x.
         TwoBoneIK.Solve(pose, 0, 1, 2, new Float3(2.8f, 0f, 0f), weight: 0.5f, stretch: 0.5f);
 
-        Float3 a = pose.GetModelSpaceTransform(0).position;
-        Float3 b = pose.GetModelSpaceTransform(1).position;
-        Float3 c = pose.GetModelSpaceTransform(2).position;
+        Float3 a = pose.GetModelSpaceTransform(0).Position;
+        Float3 b = pose.GetModelSpaceTransform(1).Position;
+        Float3 c = pose.GetModelSpaceTransform(2).Position;
         Assert.Equal(1.2, (double)Float3.Distance(a, b), 3);
         Assert.Equal(1.2, (double)Float3.Distance(b, c), 3);
     }
@@ -243,8 +243,8 @@ public class IK_Tests
 
         for (int joint = 0; joint < 2; joint++)
         {
-            float fullAngle = Quaternion.Angle(fk.GetTransform(joint).rotation, full.GetTransform(joint).rotation);
-            float halfAngle = Quaternion.Angle(fk.GetTransform(joint).rotation, half.GetTransform(joint).rotation);
+            float fullAngle = Quaternion.Angle(fk.GetTransform(joint).Rotation, full.GetTransform(joint).Rotation);
+            float halfAngle = Quaternion.Angle(fk.GetTransform(joint).Rotation, half.GetTransform(joint).Rotation);
             Assert.Equal(fullAngle * 0.5f, halfAngle, 3);
         }
     }
@@ -264,14 +264,14 @@ public class IK_Tests
         };
         var pose = new Pose(new Skeleton(ids, parents, bind));
         pose.SetToReferencePose();
-        pose.SetTransform(2, new Transform3D(bind[2].position, Quaternion.AxisAngle(XAxis, 0.6f), Float3.One));
+        pose.SetTransform(2, new Transform3D(bind[2].Position, Quaternion.AxisAngle(XAxis, 0.6f), Float3.One));
 
         var rig = new IKRig();
         IKEffector leg = rig.AddEffector("leg", new[] { 0, 2, 3 });
         leg.Target = new Float3(0f, 0.4f, 0.3f);
         rig.Solve(pose);
 
-        Assert.True(Float3.Distance(pose.GetModelSpaceTransform(3).position, leg.Target) < 1e-2f);
+        Assert.True(Float3.Distance(pose.GetModelSpaceTransform(3).Position, leg.Target) < 1e-2f);
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public class IK_Tests
         TwoBoneIK.Solve(pose, upper: 0, mid: 1, end: 2, target);
 
         pose.CalculateModelSpaceTransforms();
-        Float3 end = pose.GetModelSpaceTransform(2).position;
+        Float3 end = pose.GetModelSpaceTransform(2).Position;
         Assert.True(Float3.Distance(end, target) < 1e-3f, $"end {end} did not reach {target}");
     }
 
@@ -296,7 +296,7 @@ public class IK_Tests
         TwoBoneIK.Solve(pose, 0, 1, 2, target);
 
         pose.CalculateModelSpaceTransforms();
-        Float3 end = pose.GetModelSpaceTransform(2).position;
+        Float3 end = pose.GetModelSpaceTransform(2).Position;
         // Fully extended toward the target => end is ~2 units up the Y axis.
         Assert.Equal(2.0, (double)end.Y, 2);
         Assert.True(Float3.Distance(new Float3(0f, 0f, 0f), end) > 1.99f);
@@ -309,9 +309,9 @@ public class IK_Tests
         TwoBoneIK.Solve(pose, 0, 1, 2, new Float3(1.2f, 0.8f, 0.3f));
 
         pose.CalculateModelSpaceTransforms();
-        Float3 a = pose.GetModelSpaceTransform(0).position;
-        Float3 b = pose.GetModelSpaceTransform(1).position;
-        Float3 c = pose.GetModelSpaceTransform(2).position;
+        Float3 a = pose.GetModelSpaceTransform(0).Position;
+        Float3 b = pose.GetModelSpaceTransform(1).Position;
+        Float3 c = pose.GetModelSpaceTransform(2).Position;
         Assert.Equal(1.0, (double)Float3.Distance(a, b), 3);
         Assert.Equal(1.0, (double)Float3.Distance(b, c), 3);
     }
@@ -325,7 +325,7 @@ public class IK_Tests
         var target = new Float3(1f, 1f, 0.5f);
         ChainIK.Solve(pose, new[] { 0, 1, 2 }, target, iterations: 20);
 
-        Float3 end = pose.GetModelSpaceTransform(2).position;
+        Float3 end = pose.GetModelSpaceTransform(2).Position;
         Assert.True(Float3.Distance(end, target) < 1e-2f, $"end {end} did not reach {target}");
     }
 
@@ -355,8 +355,8 @@ public class IK_Tests
             {
                 Transform3D a = solved.GetTransform(i);
                 Transform3D b = reference.GetTransform(i);
-                Assert.True(MathF.Abs(MathF.Abs(Quaternion.Dot(a.rotation, b.rotation)) - 1f) < 1e-5f, $"trial {trial}: bone {i} rotation differs");
-                Assert.Equal(b.position, a.position);
+                Assert.True(MathF.Abs(MathF.Abs(Quaternion.Dot(a.Rotation, b.Rotation)) - 1f) < 1e-5f, $"trial {trial}: bone {i} rotation differs");
+                Assert.Equal(b.Position, a.Position);
             }
         }
     }

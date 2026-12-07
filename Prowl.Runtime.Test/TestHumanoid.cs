@@ -88,7 +88,7 @@ internal static class TestHumanoid
     {
         int index = skeleton.GetBoneIndex(new StringID(bone));
         Transform3D rest = skeleton.GetBoneParentSpaceTransform(index);
-        pose.SetTransform(index, new Transform3D(rest.position + shift, rotation, rest.scale));
+        pose.SetTransform(index, new Transform3D(rest.Position + shift, rotation, rest.Scale));
     }
 
     /// <summary>A turn of <paramref name="degrees"/> about an axis.</summary>

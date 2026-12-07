@@ -76,7 +76,7 @@ public sealed class XmlFileFormat : IFileFormat
                 break;
 
             case EchoType.Byte:
-            case EchoType.sByte:
+            case EchoType.SByte:
             case EchoType.Short:
             case EchoType.Int:
             case EchoType.Long:
@@ -167,7 +167,7 @@ public sealed class XmlFileFormat : IFileFormat
     private static string IntegerTypeName(EchoType type) => type switch
     {
         EchoType.Byte => "byte",
-        EchoType.sByte => "sbyte",
+        EchoType.SByte => "sbyte",
         EchoType.Short => "short",
         EchoType.Int => "int",
         EchoType.Long => "long",

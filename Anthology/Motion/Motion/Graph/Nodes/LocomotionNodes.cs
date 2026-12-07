@@ -83,12 +83,12 @@ public sealed class FootLockDefinition : PoseNodeDefinition
             if (wanted && !_locked)
             {
                 Transform3D foot = Pose.GetModelSpaceTransform(_end);
-                _pinned = new Transform3D(ToWorld(world, foot.position), world.rotation * foot.rotation, foot.scale);
+                _pinned = new Transform3D(ToWorld(world, foot.Position), world.Rotation * foot.Rotation, foot.Scale);
                 _locked = true;
             }
 
-            Float3 goal = context.WorldToCharacter(_pinned.position);
-            if (_locked && _def.BreakDistance > 0f && Float3.Length(goal - Pose.GetModelSpaceTransform(_end).position) > _def.BreakDistance)
+            Float3 goal = context.WorldToCharacter(_pinned.Position);
+            if (_locked && _def.BreakDistance > 0f && Float3.Length(goal - Pose.GetModelSpaceTransform(_end).Position) > _def.BreakDistance)
                 _locked = false;
 
             if (!wanted)
@@ -103,8 +103,8 @@ public sealed class FootLockDefinition : PoseNodeDefinition
 
             if (_def.LockRotation)
             {
-                Quaternion pinned = Quaternion.Normalize(Quaternion.Inverse(world.rotation) * _pinned.rotation);
-                BoneWriter.SetModelRotation(Pose, _end, Quaternion.Slerp(Pose.GetModelSpaceTransform(_end).rotation, pinned, _weight));
+                Quaternion pinned = Quaternion.Normalize(Quaternion.Inverse(world.Rotation) * _pinned.Rotation);
+                BoneWriter.SetModelRotation(Pose, _end, Quaternion.Slerp(Pose.GetModelSpaceTransform(_end).Rotation, pinned, _weight));
             }
         }
 
@@ -118,7 +118,7 @@ public sealed class FootLockDefinition : PoseNodeDefinition
             return value < target ? MathF.Min(target, value + step) : MathF.Max(target, value - step);
         }
 
-        private static Float3 ToWorld(in Transform3D world, Float3 point) => world.position + world.rotation * (point * world.scale);
+        private static Float3 ToWorld(in Transform3D world, Float3 point) => world.Position + world.Rotation * (point * world.Scale);
     }
 }
 
@@ -276,15 +276,15 @@ public sealed class RootMotionFilterDefinition : PoseNodeDefinition
             float turn = scale * _turn.Get(context);
             Transform3D delta = RootMotionDelta;
             var position = new Float3(
-                (_def.Keep & RootMotionChannels.X) != 0 ? delta.position.X * travel : 0f,
-                (_def.Keep & RootMotionChannels.Y) != 0 ? delta.position.Y * travel : 0f,
-                (_def.Keep & RootMotionChannels.Z) != 0 ? delta.position.Z * travel : 0f);
+                (_def.Keep & RootMotionChannels.X) != 0 ? delta.Position.X * travel : 0f,
+                (_def.Keep & RootMotionChannels.Y) != 0 ? delta.Position.Y * travel : 0f,
+                (_def.Keep & RootMotionChannels.Z) != 0 ? delta.Position.Z * travel : 0f);
 
             Quaternion rotation = (_def.Keep & RootMotionChannels.Rotation) != 0
-                ? (turn == 1f ? delta.rotation : Quaternion.Slerp(Quaternion.Identity, delta.rotation, turn))
+                ? (turn == 1f ? delta.Rotation : Quaternion.Slerp(Quaternion.Identity, delta.Rotation, turn))
                 : Quaternion.Identity;
 
-            RootMotionDelta = new Transform3D(position, rotation, delta.scale);
+            RootMotionDelta = new Transform3D(position, rotation, delta.Scale);
         }
     }
 }

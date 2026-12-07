@@ -106,7 +106,7 @@ internal sealed partial class Designer
     {
         var viewport = Ui.Box("viewport").Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Clip()
             .OnPostLayout((h, r) => _viewport = r);
-        _viewportId = viewport._handle.Data.ID;
+        _viewportId = viewport.Handle.Data.ID;
 
         using (viewport.Enter())
         {
@@ -191,7 +191,7 @@ internal sealed partial class Designer
         var overlay = Ui.Box("overlay").PositionType(PositionType.SelfDirected).AnchorLeft(0).AnchorTop(0)
             .Width(UnitValue.Percentage(100)).Height(UnitValue.Percentage(100))
             .IsNotInteractable();
-        var oh = overlay._handle;
+        var oh = overlay.Handle;
         Ui.DrawForeground(ref oh, DrawOverlay);
 
         CanvasCursor();
@@ -681,7 +681,7 @@ internal sealed partial class Designer
             SetProp(node, P.Text, v);
         }).Alignment((TextAlignment)((fitsHeight ? align / 3 : 0) * 3 + (fitsWidth ? align % 3 : 0)));
         if (_textEditFocus > 0 && --_textEditFocus == 0)
-            Ui.SetFocus(box._handle);
+            Ui.SetFocus(box.Handle);
         if (Ui.IsKeyPressed(PaperKey.Escape)) EndTextEdit();
     }
 

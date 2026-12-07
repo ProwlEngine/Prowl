@@ -335,10 +335,10 @@ public class SnapshotTests
         {
             var e = expected.Vertices[i];
             var a = actual.Vertices[i];
-            Assert.Equal(e.x, a.x, 0.01f);
-            Assert.Equal(e.y, a.y, 0.01f);
-            Assert.Equal(e.u, a.u);
-            Assert.Equal(e.v, a.v);
+            Assert.Equal(e.X, a.X, 0.01f);
+            Assert.Equal(e.Y, a.Y, 0.01f);
+            Assert.Equal(e.U, a.U);
+            Assert.Equal(e.V, a.V);
             Assert.Equal(e.Color, a.Color);
         }
 

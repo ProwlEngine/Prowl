@@ -22,7 +22,7 @@ public class Pose_Tests
         pose.SetTransform(0, new Transform3D(new Float3(5f, 0f, 0f), Quaternion.Identity, Float3.One));
         pose.CalculateModelSpaceTransforms(SkeletonLOD.Low);
 
-        Assert.Equal(5.0, (double)pose.GetModelSpaceTransform(1).position.X, 4);
+        Assert.Equal(5.0, (double)pose.GetModelSpaceTransform(1).Position.X, 4);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class Pose_Tests
         p.SetToReferencePose();
         p.CalculateModelSpaceTransforms();
         Assert.True(p.HasModelSpaceTransforms);
-        Assert.Equal(2.0, (double)p.GetModelSpaceTransform(2).position.Y, 4);
+        Assert.Equal(2.0, (double)p.GetModelSpaceTransform(2).Position.Y, 4);
     }
 
     [Fact]

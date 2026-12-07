@@ -25,8 +25,8 @@ public class N_TargetWarp_Tests
         for (int i = 0; i < steps; i++)
         {
             instance.Update(dt);
-            position += rotation * instance.RootMotionDelta.position;
-            rotation *= instance.RootMotionDelta.rotation;
+            position += rotation * instance.RootMotionDelta.Position;
+            rotation *= instance.RootMotionDelta.Rotation;
         }
         return position;
     }
@@ -53,7 +53,7 @@ public class N_TargetWarp_Tests
     }
 
     private static Transform3D Integrate(Transform3D world, Transform3D delta)
-        => new(world.position + world.rotation * delta.position, world.rotation * delta.rotation, Float3.One);
+        => new(world.Position + world.Rotation * delta.Position, world.Rotation * delta.Rotation, Float3.One);
 
     [Fact]
     public void TargetWarp_WarpsOnceItsTargetIsSet()
@@ -67,11 +67,11 @@ public class N_TargetWarp_Tests
         instance.Update(1f / 60f);
         instance.SetTarget("Goal", Target.FromWorld(new Transform3D(new Float3(0f, 0f, 3f), Quaternion.Identity, Float3.One)));
 
-        float travelled = instance.RootMotionDelta.position.Z;
+        float travelled = instance.RootMotionDelta.Position.Z;
         for (int i = 0; i < 70; i++)
         {
             instance.Update(1f / 60f);
-            travelled += instance.RootMotionDelta.position.Z;
+            travelled += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(3f, travelled, 1);
@@ -91,7 +91,7 @@ public class N_TargetWarp_Tests
         for (int i = 0; i < 120; i++)
         {
             instance.Update(1f / 60f);
-            travelled += instance.RootMotionDelta.position.Z;
+            travelled += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(3f, travelled, 1);
@@ -114,7 +114,7 @@ public class N_TargetWarp_Tests
             for (int i = 0; i < frames; i++)
             {
                 instance.Update(1f / 60f, world);
-                world = new Transform3D(world.position + instance.RootMotionDelta.position, world.rotation, world.scale);
+                world = new Transform3D(world.Position + instance.RootMotionDelta.Position, world.Rotation, world.Scale);
             }
         }
 
@@ -122,7 +122,7 @@ public class N_TargetWarp_Tests
         instance.SetBool("Restart", true);
         Play(70);
 
-        Assert.Equal(2f, world.position.Z, 1);
+        Assert.Equal(2f, world.Position.Z, 1);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class N_TargetWarp_Tests
             if (i == 5)
                 instance.SetVector("Goal", new Float3(0f, 0f, 3f));
             instance.Update(0.1f);
-            travel += instance.RootMotionDelta.position.Z;
+            travel += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(3.0, (double)travel, 2);
@@ -181,9 +181,9 @@ public class N_TargetWarp_Tests
             world = Integrate(world, instance.RootMotionDelta);
         }
 
-        Assert.Equal(1.0, (double)world.position.X, 2);
-        Assert.Equal(0.0, (double)world.position.Y, 2);
-        Assert.Equal(4.0, (double)world.position.Z, 2);
+        Assert.Equal(1.0, (double)world.Position.X, 2);
+        Assert.Equal(0.0, (double)world.Position.Y, 2);
+        Assert.Equal(4.0, (double)world.Position.Z, 2);
     }
 
     [Fact]
@@ -203,9 +203,9 @@ public class N_TargetWarp_Tests
             world = Integrate(world, instance.RootMotionDelta);
         }
 
-        Assert.Equal(0.0, (double)world.position.X, 2);
-        Assert.Equal(0.5, (double)world.position.Y, 2);
-        Assert.Equal(2.0, (double)world.position.Z, 2);
+        Assert.Equal(0.0, (double)world.Position.X, 2);
+        Assert.Equal(0.5, (double)world.Position.Y, 2);
+        Assert.Equal(2.0, (double)world.Position.Z, 2);
     }
 
     [Fact]
@@ -224,14 +224,14 @@ public class N_TargetWarp_Tests
             instance.Update(0.1f);
             world = Integrate(world, instance.RootMotionDelta);
         }
-        Assert.Equal(1.0, (double)world.position.Z, 2);
+        Assert.Equal(1.0, (double)world.Position.Z, 2);
 
         for (int i = 0; i < 7; i++)
         {
             instance.Update(0.1f);
             world = Integrate(world, instance.RootMotionDelta);
         }
-        Assert.Equal(4.0, (double)world.position.Z, 2);
+        Assert.Equal(4.0, (double)world.Position.Z, 2);
     }
 
     [Fact]
@@ -258,6 +258,6 @@ public class N_TargetWarp_Tests
         instance.Update(0.1f);
 
         Assert.Equal(0.7, (double)instance.NormalizedTime, 3);
-        Assert.Equal(0.2, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.2, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 }

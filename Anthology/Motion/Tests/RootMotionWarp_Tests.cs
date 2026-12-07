@@ -33,7 +33,7 @@ public class RootMotionWarp_Tests
         var options = RootMotionOverrideOptions.Default;
         options.LinearSpeedScale = 2f;
         Transform3D result = RootMotionWarp.Override(Move(0f, 1f), 1f / 30f, options);
-        Assert.Equal(2.0, (double)result.position.Z, 4);
+        Assert.Equal(2.0, (double)result.Position.Z, 4);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class RootMotionWarp_Tests
         options.MaxLinearSpeed = 3f; // units/sec
         float dt = 0.5f;             // so max move this frame = 1.5
         Transform3D result = RootMotionWarp.Override(Move(0f, 5f), dt, options);
-        Assert.Equal(1.5, (double)result.position.Z, 3);
+        Assert.Equal(1.5, (double)result.Position.Z, 3);
     }
 
     [Fact]
@@ -53,8 +53,8 @@ public class RootMotionWarp_Tests
         options.OverrideHeading = true;
         options.DesiredHeadingForward = new Float3(1f, 0f, 0f); // want to move along +X
         Transform3D result = RootMotionWarp.Override(Move(0f, 2f), 1f / 30f, options); // was moving +Z by 2
-        Assert.Equal(2.0, (double)result.position.X, 3);
-        Assert.Equal(0.0, (double)result.position.Z, 3);
+        Assert.Equal(2.0, (double)result.Position.X, 3);
+        Assert.Equal(0.0, (double)result.Position.Z, 3);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class RootMotionWarp_Tests
         var rm = new RootMotion(new[] { Transform3D.Identity, Move(0f, 2f) }, 1f);
         Transform3D[] warped = RootMotionWarp.WarpTrajectory(rm, new Float3(3f, 0f, 0f)); // want to end at +X 3
 
-        Float3 end = warped[^1].position;
+        Float3 end = warped[^1].Position;
         Assert.Equal(3.0, (double)end.X, 3);
         Assert.Equal(0.0, (double)end.Z, 3);
     }
@@ -75,8 +75,8 @@ public class RootMotionWarp_Tests
         var rm = new RootMotion(new[] { Transform3D.Identity, Transform3D.Identity, Transform3D.Identity }, 1f);
         Transform3D[] warped = RootMotionWarp.WarpTrajectory(rm, new Float3(0f, 0f, 2f));
 
-        Assert.Equal(1.0, (double)warped[1].position.Z, 3);
-        Assert.Equal(2.0, (double)warped[2].position.Z, 3);
+        Assert.Equal(1.0, (double)warped[1].Position.Z, 3);
+        Assert.Equal(2.0, (double)warped[2].Position.Z, 3);
     }
 
     [Fact]
@@ -85,9 +85,9 @@ public class RootMotionWarp_Tests
         var rm = new RootMotion(new[] { At(0f, 0f, 0f), At(0f, 0.75f, 0.5f), At(0f, 1f, 1f), At(0f, 0.75f, 1.5f), At(0f, 0f, 2f) }, 1f);
         Transform3D[] warped = RootMotionWarp.WarpTrajectory(rm, new Float3(0f, 0f, 6f));
 
-        Assert.Equal(1.0, (double)warped[2].position.Y, 3);
-        Assert.Equal(3.0, (double)warped[2].position.Z, 3);
-        Assert.Equal(6.0, (double)warped[4].position.Z, 3);
+        Assert.Equal(1.0, (double)warped[2].Position.Y, 3);
+        Assert.Equal(3.0, (double)warped[2].Position.Z, 3);
+        Assert.Equal(6.0, (double)warped[4].Position.Z, 3);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class RootMotionWarp_Tests
     {
         Transform3D[] warped = RootMotionWarp.WarpTrajectory(StraightMotion(2f, 4), new Float3(3f, 0f, 0f));
 
-        Assert.Equal(90.0, (double)YawDegrees(warped[^1].rotation), 1);
+        Assert.Equal(90.0, (double)YawDegrees(warped[^1].Rotation), 1);
     }
 
     [Fact]
@@ -107,9 +107,9 @@ public class RootMotionWarp_Tests
 
         Transform3D result = RootMotionWarp.Override(At(0.1f, 0.02f, 0f), 1f / 30f, options);
 
-        Assert.Equal(-0.1, (double)result.position.X, 4);
-        Assert.Equal(0.02, (double)result.position.Y, 4);
-        Assert.Equal(0.0, (double)result.position.Z, 4);
+        Assert.Equal(-0.1, (double)result.Position.X, 4);
+        Assert.Equal(0.02, (double)result.Position.Y, 4);
+        Assert.Equal(0.0, (double)result.Position.Z, 4);
     }
 
     [Fact]
@@ -118,6 +118,6 @@ public class RootMotionWarp_Tests
         var options = new RootMotionOverrideOptions { MaxLinearSpeed = 10f };
         Transform3D result = RootMotionWarp.Override(At(0f, 0f, 0.1f), 1f / 30f, options);
 
-        Assert.Equal(0.1, (double)result.position.Z, 4);
+        Assert.Equal(0.1, (double)result.Position.Z, 4);
     }
 }

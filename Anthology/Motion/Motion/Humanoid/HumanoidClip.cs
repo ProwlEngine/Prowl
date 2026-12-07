@@ -249,7 +249,7 @@ public sealed class HumanoidClip
         IReadOnlyList<Transform3D> frames = RootMotion.Frames;
         var scaled = new Transform3D[frames.Count];
         for (int i = 0; i < scaled.Length; i++)
-            scaled[i] = new Transform3D(frames[i].position * ratio, frames[i].rotation, frames[i].scale);
+            scaled[i] = new Transform3D(frames[i].Position * ratio, frames[i].Rotation, frames[i].Scale);
         return new RootMotion(scaled, RootMotion.Duration);
     }
 

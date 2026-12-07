@@ -28,7 +28,7 @@ public static class PoseMirror
         for (int g = 0; g < HumanPose.GoalCount; g++)
         {
             HumanGoalState state = source.GetGoal((HumanGoal)g);
-            state.Transform = new Transform3D(Reflect(state.Transform.position), ReflectFrame(state.Transform.rotation, (HumanGoal)g), Float3.One);
+            state.Transform = new Transform3D(Reflect(state.Transform.Position), ReflectFrame(state.Transform.Rotation, (HumanGoal)g), Float3.One);
             state.Pole = Reflect(state.Pole);
             goals[(int)MirrorGoal((HumanGoal)g)] = state;
         }
@@ -79,7 +79,7 @@ public static class PoseMirror
 
         int[] parents = skeleton.SanitizedParentIndices;
         int hipsIndex = rig.GetSkeletonBoneIndex(HumanBodyBone.Hips);
-        Float3 mirroredHips = ReflectVector(source.GetModelSpaceTransform(hipsIndex).position, rig.MirrorNormal);
+        Float3 mirroredHips = ReflectVector(source.GetModelSpaceTransform(hipsIndex).Position, rig.MirrorNormal);
         result.CopyFrom(source);
         foreach (int index in skeleton.EvaluationOrder)
         {
@@ -88,8 +88,8 @@ public static class PoseMirror
             Transform3D local;
             if (index == hipsIndex)
             {
-                Quaternion rotation = rebuilt.GetModelSpaceTransform(index).rotation;
-                local = new Transform3D(parentModel.InverseTransformPoint(mirroredHips), Quaternion.Normalize(Quaternion.Inverse(parentModel.rotation) * rotation), rebuilt.GetTransform(index).scale);
+                Quaternion rotation = rebuilt.GetModelSpaceTransform(index).Rotation;
+                local = new Transform3D(parentModel.InverseTransformPoint(mirroredHips), Quaternion.Normalize(Quaternion.Inverse(parentModel.Rotation) * rotation), rebuilt.GetTransform(index).Scale);
             }
             else if (rig.TryGetHumanBone(index, out _))
             {
@@ -117,10 +117,10 @@ public static class PoseMirror
         Quaternion toParent = BindRotation(skeleton, parents[to]);
         Float3 normal = rig.MirrorNormal;
 
-        Quaternion delta = fromParent * local.rotation * Quaternion.Inverse(skeleton.GetBoneModelSpaceTransform(from).rotation);
-        Quaternion rotation = Quaternion.Inverse(toParent) * ReflectRotation(delta, normal) * skeleton.GetBoneModelSpaceTransform(to).rotation;
-        Float3 position = Quaternion.Inverse(toParent) * ReflectVector(fromParent * local.position, normal);
-        return new Transform3D(position, Quaternion.Normalize(rotation), local.scale);
+        Quaternion delta = fromParent * local.Rotation * Quaternion.Inverse(skeleton.GetBoneModelSpaceTransform(from).Rotation);
+        Quaternion rotation = Quaternion.Inverse(toParent) * ReflectRotation(delta, normal) * skeleton.GetBoneModelSpaceTransform(to).Rotation;
+        Float3 position = Quaternion.Inverse(toParent) * ReflectVector(fromParent * local.Position, normal);
+        return new Transform3D(position, Quaternion.Normalize(rotation), local.Scale);
     }
 
     /// <summary>
@@ -142,8 +142,8 @@ public static class PoseMirror
                 mirror[rig.GetSkeletonBoneIndex(bone)] = rig.GetSkeletonBoneIndex(opposite);
         }
 
-        Float3 left = skeleton.GetBoneModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperLeg)).position;
-        Float3 right = skeleton.GetBoneModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.RightUpperLeg)).position;
+        Float3 left = skeleton.GetBoneModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperLeg)).Position;
+        Float3 right = skeleton.GetBoneModelSpaceTransform(rig.GetSkeletonBoneIndex(HumanBodyBone.RightUpperLeg)).Position;
         Float3 center = (left + right) * 0.5f;
         float tolerance = 0.02f * rig.Scale;
 
@@ -168,7 +168,7 @@ public static class PoseMirror
     {
         Skeleton skeleton = rig.Skeleton;
         int[] parents = skeleton.SanitizedParentIndices;
-        Float3 reflected = center + ReflectVector(skeleton.GetBoneModelSpaceTransform(bone).position - center, rig.MirrorNormal);
+        Float3 reflected = center + ReflectVector(skeleton.GetBoneModelSpaceTransform(bone).Position - center, rig.MirrorNormal);
 
         int best = Skeleton.InvalidIndex;
         float bestDistance = tolerance;
@@ -176,7 +176,7 @@ public static class PoseMirror
         {
             if (parents[i] != parent || rig.TryGetHumanBone(i, out _))
                 continue;
-            float distance = Float3.Distance(skeleton.GetBoneModelSpaceTransform(i).position, reflected);
+            float distance = Float3.Distance(skeleton.GetBoneModelSpaceTransform(i).Position, reflected);
             if (distance <= bestDistance)
             {
                 best = i;
@@ -187,7 +187,7 @@ public static class PoseMirror
     }
 
     private static Quaternion BindRotation(Skeleton skeleton, int bone)
-        => bone == Skeleton.InvalidIndex ? Quaternion.Identity : skeleton.GetBoneModelSpaceTransform(bone).rotation;
+        => bone == Skeleton.InvalidIndex ? Quaternion.Identity : skeleton.GetBoneModelSpaceTransform(bone).Rotation;
 
     private static Float3 ReflectVector(Float3 v, Float3 normal) => v - normal * (2f * Float3.Dot(v, normal));
 
@@ -210,12 +210,12 @@ public static class PoseMirror
 
         HumanoidRig rig = avatar.Humanoid!;
         Float3 normal = rig.MirrorNormal;
-        Float3 position = delta.position - normal * (2f * Float3.Dot(delta.position, normal));
+        Float3 position = delta.Position - normal * (2f * Float3.Dot(delta.Position, normal));
 
-        Quaternion q = delta.rotation;
+        Quaternion q = delta.Rotation;
         var axis = new Float3(q.X, q.Y, q.Z);
         Float3 reflectedAxis = normal * (2f * Float3.Dot(axis, normal)) - axis;
-        return new Transform3D(position, new Quaternion(reflectedAxis.X, reflectedAxis.Y, reflectedAxis.Z, q.W), delta.scale);
+        return new Transform3D(position, new Quaternion(reflectedAxis.X, reflectedAxis.Y, reflectedAxis.Z, q.W), delta.Scale);
     }
 
     private static Pose RebuiltPose(Skeleton skeleton)

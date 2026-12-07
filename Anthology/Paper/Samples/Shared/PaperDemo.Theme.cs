@@ -67,14 +67,14 @@ namespace Shared
     public static class Themes
     {
         //Theme
-        public static Color backgroundColor;
-        public static Color cardBackground;
-        public static Color primaryColor;
-        public static Color secondaryColor;
-        public static Color textColor;
-        public static Color lightTextColor;
-        public static Color[] colorPalette;
-        public static bool isDark;
+        public static Color BackgroundColor;
+        public static Color CardBackground;
+        public static Color PrimaryColor;
+        public static Color SecondaryColor;
+        public static Color TextColor;
+        public static Color LightTextColor;
+        public static Color[] ColorPalette;
+        public static bool IsDark;
 
         public static void Initialize()
         {
@@ -83,18 +83,18 @@ namespace Shared
 
         public static void ToggleTheme()
         {
-            isDark = !isDark;
+            IsDark = !IsDark;
 
-            if (isDark)
+            if (IsDark)
             {
                 //Dark
-                backgroundColor = Color.FromArgb(255, 40, 43, 48);
-                cardBackground = Color.FromArgb(255, 30, 32, 36);
-                primaryColor = Color.FromArgb(255, 69, 135, 235);
-                secondaryColor = Color.FromArgb(255, 66, 68, 72);
-                textColor = Color.FromArgb(255, 226, 232, 240);
-                lightTextColor = Color.FromArgb(255, 148, 163, 184);
-                colorPalette = [
+                BackgroundColor = Color.FromArgb(255, 40, 43, 48);
+                CardBackground = Color.FromArgb(255, 30, 32, 36);
+                PrimaryColor = Color.FromArgb(255, 69, 135, 235);
+                SecondaryColor = Color.FromArgb(255, 66, 68, 72);
+                TextColor = Color.FromArgb(255, 226, 232, 240);
+                LightTextColor = Color.FromArgb(255, 148, 163, 184);
+                ColorPalette = [
                     Color.FromArgb(255, 94, 234, 212),   // Cyan
                     Color.FromArgb(255, 162, 155, 254),  // Purple  
                     Color.FromArgb(255, 249, 115, 22),   // Orange
@@ -105,13 +105,13 @@ namespace Shared
             else
             {
                 //Light
-                backgroundColor = Color.FromArgb(255, 240, 240, 240);
-                cardBackground = Color.FromArgb(255, 255, 255, 255);
-                primaryColor = Color.FromArgb(255, 0, 149, 255);
-                secondaryColor = Color.FromArgb(255, 218, 218, 218);
-                textColor = Color.FromArgb(255, 31, 41, 55);//4, 1, 3);
-                lightTextColor = Color.FromArgb(255, 107, 114, 128);
-                colorPalette = [
+                BackgroundColor = Color.FromArgb(255, 240, 240, 240);
+                CardBackground = Color.FromArgb(255, 255, 255, 255);
+                PrimaryColor = Color.FromArgb(255, 0, 149, 255);
+                SecondaryColor = Color.FromArgb(255, 218, 218, 218);
+                TextColor = Color.FromArgb(255, 31, 41, 55);//4, 1, 3);
+                LightTextColor = Color.FromArgb(255, 107, 114, 128);
+                ColorPalette = [
                     Color.FromArgb(255, 59, 130, 246),   // Blue
                     Color.FromArgb(255, 16, 185, 129),   // Teal  
                     Color.FromArgb(255, 239, 68, 68),    // Red
@@ -130,7 +130,7 @@ namespace Shared
             // Card styles with hover effects
             PaperDemo.Gui.CreateStyleFamily("card")
                 .Base(new StyleTemplate()
-                    .BackgroundColor(cardBackground)
+                    .BackgroundColor(CardBackground)
                     .Rounded(8)
                     .BoxShadow(0, 2, 6, 0, Color.FromArgb(100, 0, 0, 0))
                     .Transition(GuiProp.BoxShadow, 0.2f)
@@ -141,7 +141,7 @@ namespace Shared
                     .Transition(GuiProp.ScaleY, 0.2f))
                 .Hovered(new StyleTemplate()
                     .Rounded(12)
-                    .BorderColor(primaryColor)
+                    .BorderColor(PrimaryColor)
                     .BorderWidth(2)
                     .BoxShadow(0, 4, 12, 0, Color.FromArgb(160, 0, 0, 0))
                     .Scale(1.05f))
@@ -158,11 +158,11 @@ namespace Shared
                     .Transition(GuiProp.ScaleX, 0.1f)
                     .Transition(GuiProp.ScaleY, 0.1f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color.FromArgb(100, primaryColor))
+                    .BackgroundColor(Color.FromArgb(100, PrimaryColor))
                     .Rounded(12))
                 .Active(new StyleTemplate()
                     .Scale(0.95f)
-                    .BackgroundColor(Color.FromArgb(150, primaryColor)))
+                    .BackgroundColor(Color.FromArgb(150, PrimaryColor)))
                 .Register();
 
             // Primary button variant
@@ -170,19 +170,19 @@ namespace Shared
                 .Base(new StyleTemplate()
                     .Height(50)
                     .Rounded(8)
-                    .BackgroundColor(primaryColor)
-                    .BackgroundLinearGradient(0, 0, 0, 1, primaryColor, secondaryColor)
+                    .BackgroundColor(PrimaryColor)
+                    .BackgroundLinearGradient(0, 0, 0, 1, PrimaryColor, SecondaryColor)
                     .Transition(GuiProp.BackgroundGradient, 0.2f)
                     .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.ScaleX, 0.1f)
                     .Transition(GuiProp.ScaleY, 0.1f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(secondaryColor)
-                    .BackgroundLinearGradient(0, 0, 0, 1, secondaryColor, primaryColor))
+                    .BackgroundColor(SecondaryColor)
+                    .BackgroundLinearGradient(0, 0, 0, 1, SecondaryColor, PrimaryColor))
                 .Active(new StyleTemplate()
                     .Scale(0.95f)
-                    .BackgroundColor(Color.FromArgb(200, primaryColor))
-                    .BackgroundLinearGradient(0, 0, 0, 1, Color.FromArgb(200, primaryColor), Color.FromArgb(200, secondaryColor)))
+                    .BackgroundColor(Color.FromArgb(200, PrimaryColor))
+                    .BackgroundLinearGradient(0, 0, 0, 1, Color.FromArgb(200, PrimaryColor), Color.FromArgb(200, SecondaryColor)))
                 .Register();
 
             // Icon button styles
@@ -195,14 +195,14 @@ namespace Shared
                     .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.Rounded, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color.FromArgb(100, primaryColor))
+                    .BackgroundColor(Color.FromArgb(100, PrimaryColor))
                     .Rounded(20))
                 .Register();
 
             // Sidebar styles
             PaperDemo.Gui.CreateStyleFamily("sidebar")
                 .Base(new StyleTemplate()
-                    .BackgroundColor(cardBackground)
+                    .BackgroundColor(CardBackground)
                     .Rounded(8)
                     .Width(75)
                     .Transition(GuiProp.Width, 0.25f, Easing.EaseIn)
@@ -211,7 +211,7 @@ namespace Shared
                     .Transition(GuiProp.Rounded, 0.25f))
                 .Hovered(new StyleTemplate()
                     .Width(240)
-                    .BorderColor(primaryColor)
+                    .BorderColor(PrimaryColor)
                     .BorderWidth(3)
                     .Rounded(16))
                 .Register();
@@ -228,23 +228,23 @@ namespace Shared
                     .Transition(GuiProp.BorderWidth, 0.1f)
                     .Transition(GuiProp.BorderColor, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color.FromArgb(20, primaryColor))
+                    .BackgroundColor(Color.FromArgb(20, PrimaryColor))
                     .BorderWidth(2)
-                    .BorderColor(primaryColor))
+                    .BorderColor(PrimaryColor))
                 .Register();
 
             // Menu item selected state
             PaperDemo.Gui.RegisterStyle("menu-item-selected", new StyleTemplate()
-                .BorderColor(primaryColor)
+                .BorderColor(PrimaryColor)
                 .BorderWidth(2)
-                .BackgroundColor(Color.FromArgb(30, primaryColor)));
+                .BackgroundColor(Color.FromArgb(30, PrimaryColor)));
 
             // Tab styles
             PaperDemo.Gui.CreateStyleFamily("tab")
                 .Base(new StyleTemplate()
                     .Transition(GuiProp.BackgroundColor, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color.FromArgb(20, primaryColor)))
+                    .BackgroundColor(Color.FromArgb(20, PrimaryColor)))
                 .Register();
 
             // Text field styles
@@ -260,7 +260,7 @@ namespace Shared
                     .Transition(GuiProp.BorderWidth, 0.2f)
                     .Transition(GuiProp.BackgroundColor, 0.2f))
                 .Focused(new StyleTemplate()
-                    .BorderColor(primaryColor)
+                    .BorderColor(PrimaryColor)
                     .BorderWidth(2)
                     .BackgroundColor(Color.FromArgb(80, 0, 0, 0)))
                 .Register();
@@ -268,7 +268,7 @@ namespace Shared
             // Stat card styles
             PaperDemo.Gui.CreateStyleFamily("stat-card")
                 .Base(new StyleTemplate()
-                    .BackgroundColor(cardBackground)
+                    .BackgroundColor(CardBackground)
                     .Rounded(8)
                     .BoxShadow(4, 4, 5, 0, Color.FromArgb(100, 0, 0, 0))
                     .Transition(GuiProp.BoxShadow, 0.2f)
@@ -294,11 +294,11 @@ namespace Shared
                     .BackgroundColor(Color.FromArgb(50, 0, 0, 0))
                     .Transition(GuiProp.BackgroundColor, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color.FromArgb(50, primaryColor)))
+                    .BackgroundColor(Color.FromArgb(50, PrimaryColor)))
                 .Register();
 
             PaperDemo.Gui.RegisterStyle("period-button-selected", new StyleTemplate()
-                .BackgroundColor(primaryColor));
+                .BackgroundColor(PrimaryColor));
 
             // Activity icon styles
             PaperDemo.Gui.RegisterStyle("activity-icon", new StyleTemplate()
@@ -314,7 +314,7 @@ namespace Shared
 
             // Container styles
             PaperDemo.Gui.RegisterStyle("container", new StyleTemplate()
-                .BackgroundColor(cardBackground)
+                .BackgroundColor(CardBackground)
                 .Rounded(8));
 
             // Skill bar styles

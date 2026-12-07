@@ -693,7 +693,7 @@ internal sealed class ParticleBuffers
             if (view.World != _world) continue;
             ViewLayer layer = view.Camera.Layers[0];
             Float4x4 v = layer.View;
-            _views.Add(new ViewInfo(view, new Float3(v.c0.Z, v.c1.Z, v.c2.Z), layer.Projection.c1.Y, layer.Projection.c3.W > 0.5f, true));
+            _views.Add(new ViewInfo(view, new Float3(v.C0.Z, v.C1.Z, v.C2.Z), layer.Projection.C1.Y, layer.Projection.C3.W > 0.5f, true));
         }
     }
 
@@ -761,7 +761,7 @@ internal sealed class ParticleBuffers
                 if (minSize > 0f)
                 {
                     float farthest = Float3.Length((min + max) * 0.5f) + Float3.Length((max - min) * 0.5f);
-                    float pad = minSize * ScreenHeight(layer.Projection.c1.Y, layer.Projection.c3.W > 0.5f, farthest) * 0.75f;
+                    float pad = minSize * ScreenHeight(layer.Projection.C1.Y, layer.Projection.C3.W > 0.5f, farthest) * 0.75f;
                     min -= new Float3(pad);
                     max += new Float3(pad);
                 }
@@ -775,10 +775,10 @@ internal sealed class ParticleBuffers
     // The box against the clip planes of a reversed Z projection: the sides, near (z below w) and far (z above 0)
     private static bool Inside(Float4x4 m, Float3 min, Float3 max)
     {
-        Float4 r0 = new(m.c0.X, m.c1.X, m.c2.X, m.c3.X);
-        Float4 r1 = new(m.c0.Y, m.c1.Y, m.c2.Y, m.c3.Y);
-        Float4 r2 = new(m.c0.Z, m.c1.Z, m.c2.Z, m.c3.Z);
-        Float4 r3 = new(m.c0.W, m.c1.W, m.c2.W, m.c3.W);
+        Float4 r0 = new(m.C0.X, m.C1.X, m.C2.X, m.C3.X);
+        Float4 r1 = new(m.C0.Y, m.C1.Y, m.C2.Y, m.C3.Y);
+        Float4 r2 = new(m.C0.Z, m.C1.Z, m.C2.Z, m.C3.Z);
+        Float4 r3 = new(m.C0.W, m.C1.W, m.C2.W, m.C3.W);
         return !(Outside(r3 + r0, min, max) || Outside(r3 - r0, min, max) || Outside(r3 + r1, min, max)
             || Outside(r3 - r1, min, max) || Outside(r3 - r2, min, max) || Outside(r2, min, max));
     }

@@ -28,6 +28,6 @@ public class N_Layer_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.SetFloat("W", 0.25f);
         instance.Update(0.016f);
-        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).position.Z, 3); // lerp(0,8,0.25)
+        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).Position.Z, 3); // lerp(0,8,0.25)
     }
 }

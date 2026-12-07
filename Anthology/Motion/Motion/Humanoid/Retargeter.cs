@@ -37,8 +37,8 @@ public static class Retargeter
         for (int i = 0; i < count; i++)
         {
             Transform3D model = sourcePose.GetModelSpaceTransform(i);
-            world[i] = model.rotation;
-            position[i] = model.position;
+            world[i] = model.Rotation;
+            position[i] = model.Position;
         }
 
         var positions = new RigPositions(rig, position);
@@ -88,7 +88,7 @@ public static class Retargeter
         Quaternion facing = rig.Facing;
         Quaternion desired = Quaternion.Normalize(facing * humanPose.BodyRotation * Quaternion.Inverse(facing) * rig.BodyBindRotation);
         Quaternion turn = HumanoidFrameBuilder.BodyFrame(positions) is { } current ? Quaternion.Normalize(desired * Quaternion.Inverse(current)) : Quaternion.Identity;
-        Float3 hipsPosition = result.GetModelSpaceTransform(hipsIndex).position;
+        Float3 hipsPosition = result.GetModelSpaceTransform(hipsIndex).Position;
         Float3 center = rig.CenterOfMass(result);
         hipsPosition = rig.Floor + facing * humanPose.BodyPosition * rig.Scale - turn * (center - hipsPosition);
 
@@ -99,13 +99,13 @@ public static class Retargeter
             Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : world[parent];
             Quaternion turned = Quaternion.Normalize(turn * world[root]);
             Transform3D local = result.GetTransform(root);
-            result.SetTransform(root, new Transform3D(local.position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * turned), local.scale));
+            result.SetTransform(root, new Transform3D(local.Position, Quaternion.Normalize(Quaternion.Inverse(parentWorld) * turned), local.Scale));
         }
 
         int hipsParent = parents[hipsIndex];
         Transform3D parentModel = hipsParent == Skeleton.InvalidIndex ? Transform3D.Identity : result.GetModelSpaceTransform(hipsParent);
         Transform3D hipsLocal = result.GetTransform(hipsIndex);
-        result.SetTransform(hipsIndex, new Transform3D(parentModel.InverseTransformPoint(hipsPosition), hipsLocal.rotation, hipsLocal.scale));
+        result.SetTransform(hipsIndex, new Transform3D(parentModel.InverseTransformPoint(hipsPosition), hipsLocal.Rotation, hipsLocal.Scale));
         result.CalculateModelSpaceTransforms();
 
         RepositionDisconnectedBones(avatar, result);
@@ -123,7 +123,7 @@ public static class Retargeter
             Transform3D bind = skeleton.GetBoneParentSpaceTransform(index);
             int parent = parents[index];
             Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : world[parent];
-            result.WriteLocal(index, new Transform3D(bind.position, Quaternion.Normalize(Quaternion.Conjugate(parentWorld) * world[index]), bind.scale));
+            result.WriteLocal(index, new Transform3D(bind.Position, Quaternion.Normalize(Quaternion.Conjugate(parentWorld) * world[index]), bind.Scale));
         }
         result.FinishWrite(PoseState.Pose);
         result.CalculateModelSpaceTransforms();
@@ -168,14 +168,14 @@ public static class Retargeter
             Transform3D parentBind = skeleton.GetBoneModelSpaceTransform(humanParentIndex);
             Transform3D parentCurrent = result.GetModelSpaceTransform(humanParentIndex);
             Transform3D motion = TransformOps.Combine(parentCurrent, TransformOps.Inverse(parentBind));
-            Float3 desiredWorld = motion.TransformPoint(skeleton.GetBoneModelSpaceTransform(index).position);
+            Float3 desiredWorld = motion.TransformPoint(skeleton.GetBoneModelSpaceTransform(index).Position);
 
             int skelParent = parents[index];
             Transform3D skelParentCurrent = skelParent == Skeleton.InvalidIndex ? Transform3D.Identity : result.GetModelSpaceTransform(skelParent);
             Float3 localPos = skelParentCurrent.InverseTransformPoint(desiredWorld);
 
             Transform3D current = result.GetTransform(index);
-            result.SetTransform(index, new Transform3D(localPos, current.rotation, current.scale));
+            result.SetTransform(index, new Transform3D(localPos, current.Rotation, current.Scale));
         }
     }
 
@@ -202,12 +202,12 @@ public static class Retargeter
             int end = rig.GetSkeletonBoneIndex(endBone);
 
             bool isLeg = goal is HumanGoal.LeftFoot or HumanGoal.RightFoot;
-            Float3 offset = state.Transform.position;
+            Float3 offset = state.Transform.Position;
             if (isLeg)
                 offset += new Float3((goal == HumanGoal.LeftFoot ? -0.5f : 0.5f) * rig.FeetSpacing, 0f, 0f);
 
             // The retargeted world orientation of the hand or foot, captured before IK moves the chain.
-            Quaternion endWorld = result.GetModelSpaceTransform(end).rotation;
+            Quaternion endWorld = result.GetModelSpaceTransform(end).Rotation;
 
             if (state.PositionWeight > 0f)
             {
@@ -218,14 +218,14 @@ public static class Retargeter
 
             if (state.RotationWeight > 0f)
             {
-                Quaternion goalWorld = body * state.Transform.rotation * Quaternion.Inverse(rig.GetAxisFrame(endBone));
+                Quaternion goalWorld = body * state.Transform.Rotation * Quaternion.Inverse(rig.GetAxisFrame(endBone));
                 endWorld = Quaternion.Slerp(endWorld, goalWorld, MathF.Min(state.RotationWeight, 1f));
             }
 
             int endParent = skeleton.SanitizedParentIndices[end];
-            Quaternion endParentWorld = endParent == Skeleton.InvalidIndex ? Quaternion.Identity : result.GetModelSpaceTransform(endParent).rotation;
+            Quaternion endParentWorld = endParent == Skeleton.InvalidIndex ? Quaternion.Identity : result.GetModelSpaceTransform(endParent).Rotation;
             Transform3D endLocal = result.GetTransform(end);
-            result.SetTransform(end, new Transform3D(endLocal.position, Quaternion.Normalize(Quaternion.Inverse(endParentWorld) * endWorld), endLocal.scale));
+            result.SetTransform(end, new Transform3D(endLocal.Position, Quaternion.Normalize(Quaternion.Inverse(endParentWorld) * endWorld), endLocal.Scale));
         }
     }
 

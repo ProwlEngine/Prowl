@@ -395,7 +395,7 @@ public class SerializationTests : RuntimeTestBase
         Assert.NotNull(decoded);
         var sampled = new Motion.Pose(skeleton);
         decoded!.GetPose(1f, sampled);
-        Assert.Equal(3.0, sampled.GetTransform(1).position.Y, 2);
+        Assert.Equal(3.0, sampled.GetTransform(1).Position.Y, 2);
     }
 
     /// <summary>

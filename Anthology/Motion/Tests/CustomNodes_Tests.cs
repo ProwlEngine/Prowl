@@ -78,7 +78,7 @@ public class CustomNodes_Tests
         for (int i = 0; i < 35; i++)
             instance.Update(1f / 30f, Transform3D.Identity);
 
-        Assert.Equal(10f, instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(10f, instance.Pose.GetTransform(0).Position.Z, 2);
         Assert.Equal(1f, instance.NormalizedTime, 3);
     }
 
@@ -95,7 +95,7 @@ public class CustomNodes_Tests
         for (int i = 0; i < 30; i++)
         {
             instance.Update(1f / 30f, Transform3D.Identity);
-            travelled += instance.RootMotionDelta.position.Z;
+            travelled += instance.RootMotionDelta.Position.Z;
             steps += TestClips.CountId(instance.Events, "step");
         }
 
@@ -116,7 +116,7 @@ public class CustomNodes_Tests
         instance.Update(1f / 60f, Transform3D.Identity);
         instance.Update(1f / 60f, Transform3D.Identity);
 
-        Assert.Equal(8f / 3f, instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(8f / 3f, instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -134,11 +134,11 @@ public class CustomNodes_Tests
         AnimationGraphInstance instance = graph.CreateInstance(s_skeleton);
 
         instance.Update(1f / 60f, Transform3D.Identity);
-        float first = instance.Pose.GetTransform(0).position.Z;
+        float first = instance.Pose.GetTransform(0).Position.Z;
         instance.Update(1f / 60f, Transform3D.Identity);
 
         Assert.Equal(1f, first, 3);
-        Assert.Equal(2f, instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(2f, instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     // Custom nodes get the same checks as the built in ones.

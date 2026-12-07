@@ -44,7 +44,7 @@ public class N_AimConstraint_Tests
     private static Float3 AimOf(AnimationGraphInstance instance, Skeleton skeleton, StringID bone, Float3 axis)
     {
         instance.Pose.CalculateModelSpaceTransforms();
-        return Float3.Normalize(instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(bone)).rotation * axis);
+        return Float3.Normalize(instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(bone)).Rotation * axis);
     }
 
     private static float AngleDeg(Float3 a, Float3 b)
@@ -60,7 +60,7 @@ public class N_AimConstraint_Tests
             pose.SetToReferencePose();
             int index = skeleton.GetBoneIndex(bone);
             Transform3D bind = pose.GetTransform(index);
-            pose.SetTransform(index, new Transform3D(bind.position, Quaternion.AxisAngle(axis, angle * MathF.PI / 180f), bind.scale));
+            pose.SetTransform(index, new Transform3D(bind.Position, Quaternion.AxisAngle(axis, angle * MathF.PI / 180f), bind.Scale));
             return pose;
         }
         return new AnimationClip(skeleton, new[] { Frame(0f), Frame(degrees) }, 1f);

@@ -33,7 +33,7 @@ public class N_TurnWarp_Tests
         for (int i = 0; i < (int)MathF.Round(seconds / dt); i++)
         {
             instance.Update(dt, Transform3D.Identity);
-            Float3 forward = instance.RootMotionDelta.rotation * Float3.UnitZ;
+            Float3 forward = instance.RootMotionDelta.Rotation * Float3.UnitZ;
             total += MathF.Atan2(forward.X, forward.Z) * Maths.Rad2Deg;
         }
         return total;
@@ -57,7 +57,7 @@ public class N_TurnWarp_Tests
         for (int i = 0; i < 60; i++)
         {
             instance.Update(1f / 60f);
-            Float3 forward = instance.RootMotionDelta.rotation * Float3.UnitZ;
+            Float3 forward = instance.RootMotionDelta.Rotation * Float3.UnitZ;
             turned += MathF.Atan2(forward.X, forward.Z) * Maths.Rad2Deg;
         }
 

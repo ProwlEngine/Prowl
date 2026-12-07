@@ -230,11 +230,11 @@ public static class GltfWriter
             {
                 // Conjugating by the X flip negates the entries where exactly one of row and column is X
                 Float4x4 f = m;
-                f.c0 = new Float4(f.c0.X, -f.c0.Y, -f.c0.Z, -f.c0.W);
-                f.c1 = new Float4(-f.c1.X, f.c1.Y, f.c1.Z, f.c1.W);
-                f.c2 = new Float4(-f.c2.X, f.c2.Y, f.c2.Z, f.c2.W);
-                f.c3 = new Float4(-f.c3.X, f.c3.Y, f.c3.Z, f.c3.W);
-                matrices.AddRange([f.c0.X, f.c0.Y, f.c0.Z, f.c0.W, f.c1.X, f.c1.Y, f.c1.Z, f.c1.W, f.c2.X, f.c2.Y, f.c2.Z, f.c2.W, f.c3.X, f.c3.Y, f.c3.Z, f.c3.W]);
+                f.C0 = new Float4(f.C0.X, -f.C0.Y, -f.C0.Z, -f.C0.W);
+                f.C1 = new Float4(-f.C1.X, f.C1.Y, f.C1.Z, f.C1.W);
+                f.C2 = new Float4(-f.C2.X, f.C2.Y, f.C2.Z, f.C2.W);
+                f.C3 = new Float4(-f.C3.X, f.C3.Y, f.C3.Z, f.C3.W);
+                matrices.AddRange([f.C0.X, f.C0.Y, f.C0.Z, f.C0.W, f.C1.X, f.C1.Y, f.C1.Z, f.C1.W, f.C2.X, f.C2.Y, f.C2.Z, f.C2.W, f.C3.X, f.C3.Y, f.C3.Z, f.C3.W]);
             }
             return new GltfSkin
             {

@@ -157,7 +157,7 @@ internal static class ModelRigBuilder
             // is the same rule the curve applies to its own keys.
             if (hasPrevious) KeepRotationsContinuous(pose, previousRotation, skeleton.BoneCount);
             for (int b = 0; b < skeleton.BoneCount; b++)
-                previousRotation[b] = pose.GetTransform(b).rotation;
+                previousRotation[b] = pose.GetTransform(b).Rotation;
             hasPrevious = true;
 
             poses[f] = pose;
@@ -250,20 +250,20 @@ internal static class ModelRigBuilder
             body[f] = Combine(parent[f], poses[f].GetTransform(root.Bone));
         }
 
-        Float3 axis = Flatness(body[0].rotation * Float3.UnitZ) >= Flatness(body[0].rotation * Float3.UnitX)
+        Float3 axis = Flatness(body[0].Rotation * Float3.UnitZ) >= Flatness(body[0].Rotation * Float3.UnitX)
             ? Float3.UnitZ
             : Float3.UnitX;
-        float startHeading = Heading(body[0].rotation * axis);
-        Float3 start = body[0].position;
+        float startHeading = Heading(body[0].Rotation * axis);
+        Float3 start = body[0].Position;
         float[]? ground = root.Height ? Ground(poses, skeleton, root.Feet) : null;
 
         var frames = new Transform3D[count];
         for (int f = 0; f < count; f++)
         {
-            Float3 moved = body[f].position - start;
+            Float3 moved = body[f].Position - start;
             float height = ground != null ? ground[f] - ground[0] : moved.Y;
             var position = new Float3(root.Travel ? moved.X : 0f, root.Height ? height : 0f, root.Travel ? moved.Z : 0f);
-            float yaw = root.Turn ? Heading(body[f].rotation * axis) - startHeading : 0f;
+            float yaw = root.Turn ? Heading(body[f].Rotation * axis) - startHeading : 0f;
             frames[f] = new Transform3D(position, Quaternion.AxisAngle(Float3.UnitY, yaw), Float3.One);
 
             // The body keeps whatever the root does not take, in the root's frame.
@@ -285,7 +285,7 @@ internal static class ModelRigBuilder
         {
             float lowest = float.MaxValue;
             foreach (int foot in valid)
-                lowest = MathF.Min(lowest, Combine(ParentModelSpace(poses[f], skeleton, foot), poses[f].GetTransform(foot)).position.Y);
+                lowest = MathF.Min(lowest, Combine(ParentModelSpace(poses[f], skeleton, foot), poses[f].GetTransform(foot)).Position.Y);
             ground[f] = lowest;
         }
         return ground;
@@ -305,14 +305,14 @@ internal static class ModelRigBuilder
     }
 
     private static Transform3D Combine(in Transform3D parent, in Transform3D child)
-        => new(parent.position + parent.rotation * (parent.scale * child.position), parent.rotation * child.rotation, parent.scale * child.scale);
+        => new(parent.Position + parent.Rotation * (parent.Scale * child.Position), parent.Rotation * child.Rotation, parent.Scale * child.Scale);
 
     /// <summary>The transform that takes <paramref name="from"/> to <paramref name="to"/>, so Combine(from, it) is to.</summary>
     private static Transform3D Delta(in Transform3D from, in Transform3D to)
     {
-        Quaternion inverse = Quaternion.Inverse(from.rotation);
-        var invScale = new Float3(1f / from.scale.X, 1f / from.scale.Y, 1f / from.scale.Z);
-        return new Transform3D(invScale * (inverse * (to.position - from.position)), inverse * to.rotation, invScale * to.scale);
+        Quaternion inverse = Quaternion.Inverse(from.Rotation);
+        var invScale = new Float3(1f / from.Scale.X, 1f / from.Scale.Y, 1f / from.Scale.Z);
+        return new Transform3D(invScale * (inverse * (to.Position - from.Position)), inverse * to.Rotation, invScale * to.Scale);
     }
 
     private static void SampleBone(AnimationBinding binding, Pose pose, float time)
@@ -322,9 +322,9 @@ internal static class ModelRigBuilder
         Transform3D current = pose.GetTransform(binding.NodeIndex);
         Transform3D sampled = binding.Property switch
         {
-            AnimatedProperty.Position => new Transform3D(curve.EvaluateFloat3(time), current.rotation, current.scale),
-            AnimatedProperty.Rotation => new Transform3D(current.position, curve.EvaluateQuaternion(time), current.scale),
-            AnimatedProperty.Scale => new Transform3D(current.position, current.rotation, curve.EvaluateFloat3(time)),
+            AnimatedProperty.Position => new Transform3D(curve.EvaluateFloat3(time), current.Rotation, current.Scale),
+            AnimatedProperty.Rotation => new Transform3D(current.Position, curve.EvaluateQuaternion(time), current.Scale),
+            AnimatedProperty.Scale => new Transform3D(current.Position, current.Rotation, curve.EvaluateFloat3(time)),
             _ => current,
         };
         pose.SetTransform(binding.NodeIndex, sampled);
@@ -345,10 +345,10 @@ internal static class ModelRigBuilder
         for (int b = 0; b < boneCount; b++)
         {
             Transform3D current = pose.GetTransform(b);
-            if (Quaternion.Dot(previous[b], current.rotation) >= 0f) continue;
+            if (Quaternion.Dot(previous[b], current.Rotation) >= 0f) continue;
 
-            Quaternion flipped = new(-current.rotation.X, -current.rotation.Y, -current.rotation.Z, -current.rotation.W);
-            pose.SetTransform(b, new Transform3D(current.position, flipped, current.scale));
+            Quaternion flipped = new(-current.Rotation.X, -current.Rotation.Y, -current.Rotation.Z, -current.Rotation.W);
+            pose.SetTransform(b, new Transform3D(current.Position, flipped, current.Scale));
         }
     }
 }

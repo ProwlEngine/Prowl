@@ -809,7 +809,7 @@ public sealed class TargetInfoDefinition : ValueNodeDefinition
             if (!TargetSpace.TryResolve(_input.GetValue(context).Target, context, out Transform3D xform))
                 return ParameterValue.FromFloat(0f);
 
-            Float3 p = xform.position;
+            Float3 p = xform.Position;
             float r = _def.Info switch
             {
                 TargetInfo.Distance => Float3.Length(p),
@@ -817,9 +817,9 @@ public sealed class TargetInfoDefinition : ValueNodeDefinition
                 TargetInfo.DistanceVerticalOnly => MathF.Abs(p.Y),
                 TargetInfo.AngleHorizontal => HorizontalAngle(p),
                 TargetInfo.AngleVertical => VerticalAngle(p),
-                TargetInfo.DeltaOrientationX => xform.rotation.EulerAngles.X,
-                TargetInfo.DeltaOrientationY => xform.rotation.EulerAngles.Y,
-                TargetInfo.DeltaOrientationZ => xform.rotation.EulerAngles.Z,
+                TargetInfo.DeltaOrientationX => xform.Rotation.EulerAngles.X,
+                TargetInfo.DeltaOrientationY => xform.Rotation.EulerAngles.Y,
+                TargetInfo.DeltaOrientationZ => xform.Rotation.EulerAngles.Z,
                 _ => 0f
             };
             return ParameterValue.FromFloat(r);
@@ -863,7 +863,7 @@ public sealed class TargetPointDefinition : ValueNodeDefinition
         protected override ParameterValue Compute(GraphContext context)
         {
             if (TargetSpace.TryResolve(_input.GetValue(context).Target, context, out Transform3D xform))
-                return ParameterValue.FromVector(xform.position);
+                return ParameterValue.FromVector(xform.Position);
             return ParameterValue.FromVector(default);
         }
     }

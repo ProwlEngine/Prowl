@@ -83,7 +83,7 @@ internal static class PrimitiveCollections
         [typeof(bool)] = new Codec<bool>(EchoType.Bool, v => new EchoObject(v), t => t.BoolValue),
         [typeof(char)] = new Codec<char>(EchoType.UShort, v => new EchoObject((ushort)v), t => (char)t.UShortValue),
         [typeof(byte)] = new Codec<byte>(EchoType.Byte, v => new EchoObject(v), t => t.ByteValue),
-        [typeof(sbyte)] = new Codec<sbyte>(EchoType.sByte, v => new EchoObject(v), t => t.sByteValue),
+        [typeof(sbyte)] = new Codec<sbyte>(EchoType.SByte, v => new EchoObject(v), t => t.SByteValue),
         [typeof(short)] = new Codec<short>(EchoType.Short, v => new EchoObject(v), t => t.ShortValue),
         [typeof(ushort)] = new Codec<ushort>(EchoType.UShort, v => new EchoObject(v), t => t.UShortValue),
         [typeof(int)] = new Codec<int>(EchoType.Int, v => new EchoObject(v), t => t.IntValue),

@@ -239,8 +239,8 @@ internal static class SdfScanlineGenerator
         for (int i = 0; i < count; ++i)
         {
             GlyphVertex v = verts[i];
-            Double2 to = new Double2(v.x, v.y);
-            switch ((int)v.type)
+            Double2 to = new Double2(v.X, v.Y);
+            switch ((int)v.Type)
             {
                 case Common.STBTT_vmove:
                     contour = shape.AddContour();
@@ -253,12 +253,12 @@ internal static class SdfScanlineGenerator
                     break;
                 case Common.STBTT_vcurve:
                     if (contour != null)
-                        contour.AddEdge(EdgeSegment.Create(cur, new Double2(v.cx, v.cy), to));
+                        contour.AddEdge(EdgeSegment.Create(cur, new Double2(v.CX, v.CY), to));
                     cur = to;
                     break;
                 case Common.STBTT_vcubic:
                     if (contour != null)
-                        contour.AddEdge(EdgeSegment.Create(cur, new Double2(v.cx, v.cy), new Double2(v.cx1, v.cy1), to));
+                        contour.AddEdge(EdgeSegment.Create(cur, new Double2(v.CX, v.CY), new Double2(v.CX1, v.CY1), to));
                     cur = to;
                     break;
             }

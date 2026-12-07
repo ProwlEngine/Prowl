@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Unwrapper\Unwrapper.csproj" />
-    <ProjectReference Include="..\..\Prowl.Clay\Clay\Clay.csproj" />
+    <ProjectReference Include="..\..\Clay\Clay\Clay.csproj" />
   </ItemGroup>
 
 </Project>

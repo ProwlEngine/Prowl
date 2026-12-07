@@ -42,6 +42,6 @@ public class N_FloatRemap_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.SetFloat("Raw", 50f); // -> 0.5 -> blend midpoint
         instance.Update(0.016f);
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 }

@@ -58,40 +58,40 @@ public static class SVGRenderer
 
     static void SetState(Canvas canvas, SvgElement pathElement)
     {
-        switch (pathElement.strokeType)
+        switch (pathElement.StrokeType)
         {
             case SvgElement.ColorType.specific:
-                canvas.SetStrokeColor(pathElement.stroke);
+                canvas.SetStrokeColor(pathElement.Stroke);
                 break;
             case SvgElement.ColorType.currentColor:
                 canvas.SetStrokeColor(CurrentColor);
                 break;
         }
-        switch (pathElement.fillType)
+        switch (pathElement.FillType)
         {
             case SvgElement.ColorType.specific:
-                canvas.SetFillColor(pathElement.fill);
+                canvas.SetFillColor(pathElement.Fill);
                 break;
             case SvgElement.ColorType.currentColor:
                 canvas.SetFillColor(CurrentColor);
                 break;
         }
 
-        canvas.SetStrokeWidth(pathElement.strokeWidth);
+        canvas.SetStrokeWidth(pathElement.StrokeWidth);
     }
 
     static void DrawPath(Canvas canvas, Float2 position, SvgPathElement element)
     {
-        if (element.drawCommands == null)
+        if (element.DrawCommands == null)
             return;
 
-        if (element.fillType != SvgElement.ColorType.none)
+        if (element.FillType != SvgElement.ColorType.none)
         {
             DrawElement(canvas, element, position);
             canvas.FillComplexAA();
         }
 
-        if (element.strokeType != SvgElement.ColorType.none)
+        if (element.StrokeType != SvgElement.ColorType.none)
         {
             DrawElement(canvas, element, position);
             canvas.Stroke();
@@ -103,48 +103,48 @@ public static class SVGRenderer
         canvas.BeginPath();
         Float2 lastControlPoint = Float2.Zero;
 
-        for (int i = 0; i < element.drawCommands.Length; i++)
+        for (int i = 0; i < element.DrawCommands.Length; i++)
         {
-            DrawCommand cmd = element.drawCommands[i];
+            DrawCommand cmd = element.DrawCommands[i];
             Float2 currentPoint = i == 0 ? position : canvas.CurrentPoint;
-            Float2 offset = cmd.relative ? currentPoint : position;
+            Float2 offset = cmd.Relative ? currentPoint : position;
 
             Float2 cp = ReflectPoint(canvas.CurrentPoint, lastControlPoint);
             if (Debug)
                 Console.WriteLine($"[{i}]{offset} cmd:{cmd}");
 
-            switch (cmd.type)
+            switch (cmd.Type)
             {
                 case DrawType.MoveTo:
-                    canvas.MoveTo(offset.X + cmd.param[0], offset.Y + cmd.param[1]);
+                    canvas.MoveTo(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
                     break;
                 case DrawType.LineTo:
-                    canvas.LineTo(offset.X + cmd.param[0], offset.Y + cmd.param[1]);
+                    canvas.LineTo(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
                     break;
                 case DrawType.HorizontalLineTo:
-                    canvas.LineTo(offset.X + cmd.param[0], canvas.CurrentPoint.Y);
+                    canvas.LineTo(offset.X + cmd.Param[0], canvas.CurrentPoint.Y);
                     break;
                 case DrawType.VerticalLineTo:
-                    canvas.LineTo(canvas.CurrentPoint.X, offset.Y + cmd.param[0]);
+                    canvas.LineTo(canvas.CurrentPoint.X, offset.Y + cmd.Param[0]);
                     break;
                 case DrawType.QuadraticCurveTo:
-                    canvas.QuadraticCurveTo(offset.X + cmd.param[0], offset.Y + cmd.param[1], offset.X + cmd.param[2], offset.Y + cmd.param[3]);
-                    lastControlPoint = new Float2(offset.X + cmd.param[0], offset.Y + cmd.param[1]);
+                    canvas.QuadraticCurveTo(offset.X + cmd.Param[0], offset.Y + cmd.Param[1], offset.X + cmd.Param[2], offset.Y + cmd.Param[3]);
+                    lastControlPoint = new Float2(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
                     break;
                 case DrawType.SmoothQuadraticCurveTo:
-                    canvas.QuadraticCurveTo(cp.X, cp.Y, offset.X + cmd.param[0], offset.Y + cmd.param[1]);
-                    lastControlPoint = new Float2(offset.X + cmd.param[0], offset.Y + cmd.param[1]);
+                    canvas.QuadraticCurveTo(cp.X, cp.Y, offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
+                    lastControlPoint = new Float2(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
                     break;
                 case DrawType.CubicCurveTo:
-                    canvas.BezierCurveTo(offset.X + cmd.param[0], offset.Y + cmd.param[1], offset.X + cmd.param[2], offset.Y + cmd.param[3], offset.X + cmd.param[4], offset.Y + cmd.param[5]);
-                    lastControlPoint = new Float2(offset.X + cmd.param[2], offset.Y + cmd.param[3]);
+                    canvas.BezierCurveTo(offset.X + cmd.Param[0], offset.Y + cmd.Param[1], offset.X + cmd.Param[2], offset.Y + cmd.Param[3], offset.X + cmd.Param[4], offset.Y + cmd.Param[5]);
+                    lastControlPoint = new Float2(offset.X + cmd.Param[2], offset.Y + cmd.Param[3]);
                     break;
                 case DrawType.SmoothCubicCurveTo:
-                    canvas.BezierCurveTo(cp.X, cp.Y, offset.X + cmd.param[0], offset.Y + cmd.param[1], offset.X + cmd.param[2], offset.Y + cmd.param[3]);
-                    lastControlPoint = new Float2(offset.X + cmd.param[0], offset.Y + cmd.param[1]);
+                    canvas.BezierCurveTo(cp.X, cp.Y, offset.X + cmd.Param[0], offset.Y + cmd.Param[1], offset.X + cmd.Param[2], offset.Y + cmd.Param[3]);
+                    lastControlPoint = new Float2(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
                     break;
                 case DrawType.ArcTo:
-                    canvas.EllipticalArcTo(cmd.param[0], cmd.param[1], cmd.param[2], cmd.param[3] != 0, cmd.param[4] != 0, offset.X + cmd.param[5], offset.Y + cmd.param[6]);
+                    canvas.EllipticalArcTo(cmd.Param[0], cmd.Param[1], cmd.Param[2], cmd.Param[3] != 0, cmd.Param[4] != 0, offset.X + cmd.Param[5], offset.Y + cmd.Param[6]);
                     break;
                 case DrawType.ClosePath:
                     canvas.ClosePath();
@@ -160,39 +160,39 @@ public static class SVGRenderer
 
     static void DrawCircle(Canvas canvas, Float2 position, SvgCircleElement element)
     {
-        Float2 pos = position + new Float2(element.cx, element.cy);
+        Float2 pos = position + new Float2(element.Cx, element.Cy);
 
-        if (element.fillType != SvgElement.ColorType.none)
+        if (element.FillType != SvgElement.ColorType.none)
         {
-            canvas.CircleFilled(pos.X, pos.Y, element.r, element.fill);
+            canvas.CircleFilled(pos.X, pos.Y, element.R, element.Fill);
             canvas.FillComplexAA();
         }
         else
         {
-            canvas.Circle(pos.X, pos.Y, element.r);
+            canvas.Circle(pos.X, pos.Y, element.R);
             canvas.Stroke();
         }
     }
 
     static void DrawRect(Canvas canvas, Float2 position, SvgRectElement element)
     {
-        Float2 pos = position + element.pos;
-        Float2 size = element.size;
-        bool rounded = element.radius.X != 0;
+        Float2 pos = position + element.Pos;
+        Float2 size = element.Size;
+        bool rounded = element.Radius.X != 0;
 
-        if (element.fillType != SvgElement.ColorType.none)
+        if (element.FillType != SvgElement.ColorType.none)
         {
             if (rounded)
-                canvas.RoundedRect(pos.X, pos.Y, size.X, size.Y, element.radius.X);
+                canvas.RoundedRect(pos.X, pos.Y, size.X, size.Y, element.Radius.X);
             else
                 canvas.Rect(pos.X, pos.Y, size.X, size.Y);
             canvas.FillComplexAA();
         }
 
-        if (element.strokeType != SvgElement.ColorType.none)
+        if (element.StrokeType != SvgElement.ColorType.none)
         {
             if (rounded)
-                canvas.RoundedRect(pos.X, pos.Y, size.X, size.Y, element.radius.X);
+                canvas.RoundedRect(pos.X, pos.Y, size.X, size.Y, element.Radius.X);
             else
                 canvas.Rect(pos.X, pos.Y, size.X, size.Y);
             canvas.Stroke();
@@ -201,43 +201,43 @@ public static class SVGRenderer
 
     static void DrawLine(Canvas canvas, Float2 position, SvgLineElement element)
     {
-        if (element.strokeType == SvgElement.ColorType.none)
+        if (element.StrokeType == SvgElement.ColorType.none)
             return;
 
         canvas.BeginPath();
-        canvas.MoveTo(position.X + element.x1, position.Y + element.y1);
-        canvas.LineTo(position.X + element.x2, position.Y + element.y2);
+        canvas.MoveTo(position.X + element.X1, position.Y + element.Y1);
+        canvas.LineTo(position.X + element.X2, position.Y + element.Y2);
         canvas.Stroke();
     }
 
     static void DrawEllipse(Canvas canvas, Float2 position, SvgEllipseElement element)
     {
-        float cx = position.X + element.cx;
-        float cy = position.Y + element.cy;
+        float cx = position.X + element.Cx;
+        float cy = position.Y + element.Cy;
 
-        if (element.fillType != SvgElement.ColorType.none)
+        if (element.FillType != SvgElement.ColorType.none)
         {
             canvas.BeginPath();
-            canvas.Ellipse(cx, cy, element.rx, element.ry);
+            canvas.Ellipse(cx, cy, element.Rx, element.Ry);
             canvas.FillComplexAA();
         }
 
-        if (element.strokeType != SvgElement.ColorType.none)
+        if (element.StrokeType != SvgElement.ColorType.none)
         {
             canvas.BeginPath();
-            canvas.Ellipse(cx, cy, element.rx, element.ry);
+            canvas.Ellipse(cx, cy, element.Rx, element.Ry);
             canvas.Stroke();
         }
     }
 
     static void DrawPolyline(Canvas canvas, Float2 position, SvgPolylineElement element)
     {
-        DrawPoly(canvas, position, element.points, element, false);
+        DrawPoly(canvas, position, element.Points, element, false);
     }
 
     static void DrawPolygon(Canvas canvas, Float2 position, SvgPolygonElement element)
     {
-        DrawPoly(canvas, position, element.points, element, true);
+        DrawPoly(canvas, position, element.Points, element, true);
     }
 
     static void DrawPoly(Canvas canvas, Float2 position, Float2[] points, SvgElement element, bool closed)
@@ -245,7 +245,7 @@ public static class SVGRenderer
         if (points == null || points.Length == 0)
             return;
 
-        if (element.fillType != SvgElement.ColorType.none)
+        if (element.FillType != SvgElement.ColorType.none)
         {
             canvas.BeginPath();
             canvas.MoveTo(position.X + points[0].X, position.Y + points[0].Y);
@@ -256,7 +256,7 @@ public static class SVGRenderer
             canvas.FillComplexAA();
         }
 
-        if (element.strokeType != SvgElement.ColorType.none)
+        if (element.StrokeType != SvgElement.ColorType.none)
         {
             canvas.BeginPath();
             canvas.MoveTo(position.X + points[0].X, position.Y + points[0].Y);

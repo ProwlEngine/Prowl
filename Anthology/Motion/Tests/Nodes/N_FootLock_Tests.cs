@@ -30,7 +30,7 @@ public class N_FootLock_Tests
     private static Float3 FootModel(AnimationGraphInstance instance, Skeleton skeleton)
     {
         instance.Pose.CalculateModelSpaceTransforms();
-        return instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Foot)).position;
+        return instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Foot)).Position;
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class N_FootLock_Tests
         Float3 Foot()
         {
             instance.Pose.CalculateModelSpaceTransforms();
-            return instance.Pose.GetModelSpaceTransform(foot).position;
+            return instance.Pose.GetModelSpaceTransform(foot).Position;
         }
 
         // The lock takes its release time to fully take hold.

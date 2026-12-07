@@ -656,7 +656,7 @@ public static partial class CliRefs
                 if (value.TagType is not (EchoType.String or EchoType.Null))
                     throw new CliException($"Setting '{path}' expects a string, got {rawJson}.");
                 return value;
-            case EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.Int or EchoType.Long or EchoType.UShort or EchoType.UInt or EchoType.ULong:
+            case EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.Int or EchoType.Long or EchoType.UShort or EchoType.UInt or EchoType.ULong:
                 if (!IsIntegerEcho(value))
                     throw new CliException($"Setting '{path}' expects an integer, got {rawJson}.");
                 return CoerceIntegerEcho(value, expected.TagType, path, rawJson);
@@ -675,7 +675,7 @@ public static partial class CliRefs
     }
 
     private static bool IsIntegerEcho(EchoObject value) => value.TagType is
-        EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.Int or EchoType.Long or
+        EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.Int or EchoType.Long or
         EchoType.UShort or EchoType.UInt or EchoType.ULong;
 
     private static bool IsNumericEcho(EchoObject value)
@@ -689,7 +689,7 @@ public static partial class CliRefs
             return targetType switch
             {
                 EchoType.Byte => new EchoObject(checked((byte)v)),
-                EchoType.sByte => new EchoObject(checked((sbyte)v)),
+                EchoType.SByte => new EchoObject(checked((sbyte)v)),
                 EchoType.Short => new EchoObject(checked((short)v)),
                 EchoType.UShort => new EchoObject(checked((ushort)v)),
                 EchoType.Int => new EchoObject(checked((int)v)),

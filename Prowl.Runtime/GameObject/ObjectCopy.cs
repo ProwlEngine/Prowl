@@ -28,8 +28,8 @@ public sealed class CopyMap
     public bool TryGetTarget(object source, out object? target)
     {
         if (Fills.TryGetValue(source, out target) || Links.TryGetValue(source, out target)) return true;
-        if (_written != null && _read != null && _written.objectToId.TryGetValue(source, out int id))
-            return _read.idToObject.TryGetValue(id, out target);
+        if (_written != null && _read != null && _written.ObjectToId.TryGetValue(source, out int id))
+            return _read.IdToObject.TryGetValue(id, out target);
         target = null;
         return false;
     }
@@ -83,7 +83,7 @@ public static class ObjectCopy
 
         var read = new SerializationContext { ExternalReferences = links };
         foreach ((object? from, object? into) in map.Fills)
-            if (written.objectToId.TryGetValue(from, out int id))
+            if (written.ObjectToId.TryGetValue(from, out int id))
                 read.ReadInto(id, into);
 
         try

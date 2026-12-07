@@ -69,8 +69,8 @@ public class Compression_Tests
 
         Transform3D ta = a.GetTransform(1);
         Transform3D tb = b.GetTransform(1);
-        Assert.True(Float3.Distance(ta.position, tb.position) < 0.01f, $"pos {ta.position} vs {tb.position}");
-        Assert.True(MathF.Abs(Quaternion.Dot(ta.rotation, tb.rotation)) > 0.999f);
+        Assert.True(Float3.Distance(ta.Position, tb.Position) < 0.01f, $"pos {ta.Position} vs {tb.Position}");
+        Assert.True(MathF.Abs(Quaternion.Dot(ta.Rotation, tb.Rotation)) > 0.999f);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class Compression_Tests
         clip.GetPose(1f, pose);
 
         Assert.True(clip.CompressedSizeBytes > 0);
-        float degrees = 2f * MathF.Acos(Math.Clamp(MathF.Abs(pose.GetTransform(1).rotation.W), 0f, 1f)) * 180f / MathF.PI;
+        float degrees = 2f * MathF.Acos(Math.Clamp(MathF.Abs(pose.GetTransform(1).Rotation.W), 0f, 1f)) * 180f / MathF.PI;
         Assert.Equal(0.5, (double)degrees, 2);
     }
 
@@ -118,7 +118,7 @@ public class Compression_Tests
 
         instance.Update(0.1f);
 
-        Assert.Equal(0.2, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.2, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(1.0, (double)TestClips.RootZ(instance), 2);
         Assert.Equal(1, TestClips.CountId(instance.Events, "hit"));
     }

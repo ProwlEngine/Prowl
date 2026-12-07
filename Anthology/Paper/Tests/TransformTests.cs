@@ -196,14 +196,14 @@ public class TransformTests
     private static ElementBuilder Box(Paper p, string name)
     {
         var b = p.Box(name);
-        Ids[name] = b._handle.Data.ID;
+        Ids[name] = b.Handle.Data.ID;
         return b;
     }
 
     private static ElementBuilder Row(Paper p, string name)
     {
         var b = p.Row(name);
-        Ids[name] = b._handle.Data.ID;
+        Ids[name] = b.Handle.Data.ID;
         return b;
     }
 
