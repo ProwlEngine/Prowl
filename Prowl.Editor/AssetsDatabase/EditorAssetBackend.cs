@@ -1757,9 +1757,13 @@ public class EditorAssetBackend : AssetBackend
     private static bool AffectsCompilation(string path)
     {
         string ext = Path.GetExtension(path);
+        string name = Path.GetFileName(path);
+        // A package's weaver commands, and its package.json, which decides whether its scripts compile at all.
         return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(AssemblyDefinitionDatabase.Extension, StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase);
+            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(Packages.PackageWeavers.FileName, StringComparison.OrdinalIgnoreCase)
+            || name.Equals(Packages.PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ContainsCompilationInput(string directory)
@@ -2316,6 +2320,9 @@ public class EditorAssetBackend : AssetBackend
             case FileEventType.Created:
             case FileEventType.Modified:
                 RegisterFileChange(evt.Path, relativePath, toImport);
+                // Scripts, plugins and assembly definitions ask for it as they import; these files have no importer that does.
+                if (Project.IsPackagePath(relativePath) && AffectsCompilation(relativePath) && Path.GetExtension(relativePath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                    ScriptAssemblyManager.RequestRecompile();
                 break;
 
             case FileEventType.Deleted:
