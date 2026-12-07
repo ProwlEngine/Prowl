@@ -45,16 +45,44 @@ public sealed class NuGetClient
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
 
     private readonly SourceRepository _repository;
+    private readonly string _host;
+    private readonly string? _setupProblem;
     // Our own cache holds the archives, so NuGet's is neither read nor filled.
     private readonly SourceCacheContext _cache = new() { NoCache = true, DirectDownload = true };
     private readonly ILogger _log = NullLogger.Instance;
 
-    /// <summary>Uses <paramref name="handler"/> for every request, which is how tests stand in for a feed.</summary>
-    public NuGetClient(string serviceIndex = NuGetOrgIndex, HttpMessageHandler? handler = null)
+    /// <summary>
+    /// Uses <paramref name="handler"/> for every request, which is how tests stand in for a feed. A <paramref name="password"/>
+    /// is sent as basic authentication to the feed's own host only, and never over plain http except to localhost.
+    /// <paramref name="setupProblem"/> is an error to report on first use, for a feed that cannot be reached as configured.
+    /// </summary>
+    public NuGetClient(string serviceIndex = NuGetOrgIndex, HttpMessageHandler? handler = null, string? username = null, string? password = null, string? setupProblem = null)
     {
+        var uri = new Uri(serviceIndex);
+        _host = uri.Host;
+        _setupProblem = setupProblem;
+        bool signedIn = !string.IsNullOrEmpty(password);
+        if (signedIn && uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
+            _setupProblem ??= $"The feed {_host} is not https, so its sign-in would be sent unencrypted. Use an https address.";
+
         var providers = new List<INuGetResourceProvider>(Repository.Provider.GetCoreV3().Select(p => p.Value));
+        if (signedIn && _setupProblem == null)
+            handler = new BasicAuthHandler(uri.Host, username ?? "", password!) { InnerHandler = handler ?? PackageHttp.CreateHandler() };
         if (handler != null) providers.Insert(0, new HandlerProvider(handler));
         _repository = new SourceRepository(new NuGet.Configuration.PackageSource(serviceIndex), providers);
+    }
+
+    // Sends the sign-in before being asked, to the feed's own host only, so it never goes to another one a service index names.
+    private sealed class BasicAuthHandler(string host, string username, string password) : DelegatingHandler
+    {
+        private readonly string _value = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(username + ":" + password));
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            if (string.Equals(request.RequestUri?.Host, host, StringComparison.OrdinalIgnoreCase))
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", _value);
+            return base.SendAsync(request, cancel);
+        }
     }
 
     private sealed class HandlerProvider(HttpMessageHandler handler)
@@ -235,8 +263,9 @@ public sealed class NuGetClient
 
     // A request that runs out of time says so rather than looking as if the user cancelled it, and a feed that answers
     // with a status or not at all becomes the error the panel already knows how to show.
-    private static async Task<T> CallAsync<T>(TimeSpan limit, string what, CancellationToken cancel, Func<CancellationToken, Task<T>> call)
+    private async Task<T> CallAsync<T>(TimeSpan limit, string what, CancellationToken cancel, Func<CancellationToken, Task<T>> call)
     {
+        if (_setupProblem != null) throw new PackageException(_setupProblem);
         using CancellationTokenSource timeout = GitHubClient.Timeout(limit, cancel);
         try
         {
@@ -244,16 +273,16 @@ public sealed class NuGetClient
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            throw new PackageException("The NuGet feed did not answer in time. Check the connection and try again.");
+            throw new PackageException($"The NuGet feed {_host} did not answer in time. Check the connection and try again.");
         }
         catch (FatalProtocolException ex) when (ex.InnerException is HttpRequestException http)
         {
-            if (http.StatusCode is { } status) throw new PackageException($"NuGet answered {(int)status} {status} for {what}.", ex);
+            if (http.StatusCode is { } status) throw new PackageException($"NuGet feed {_host} answered {(int)status} {status} for {what}." + (status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? " Check its sign-in in Preferences, under Packages." : ""), ex);
             throw http;
         }
         catch (FatalProtocolException ex)
         {
-            throw new PackageException($"NuGet could not be read for {what}: {ex.Message}", ex);
+            throw new PackageException($"NuGet feed {_host} could not be read for {what}: {ex.Message}", ex);
         }
     }
 }

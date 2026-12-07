@@ -22,11 +22,21 @@ namespace Prowl.Editor.Packages;
 /// </summary>
 public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
-    private NuGetClient? _client = client;
-    private NuGetClient Client => _client ??= new NuGetClient();
+    // Feeds in the order they are asked. The first one that has a package supplies it, so a private feed listed
+    // before nuget.org keeps a public package of the same id from taking its place.
+    private IReadOnlyList<NuGetClient> _clients = client != null ? [client] : [];
+    private IReadOnlyList<NuGetClient> Clients => _clients.Count > 0 ? _clients : _clients = [new NuGetClient()];
 
-    /// <summary>Reads packages from another feed's service index.</summary>
-    internal void UseFeed(string serviceIndex) => _client = new NuGetClient(serviceIndex);
+    /// <summary>Reads packages from these feeds, in this order.</summary>
+    internal void UseFeeds(IReadOnlyList<NuGetClient> clients) => _clients = clients;
+
+    // The first feed whose answer is not empty. A feed that fails is an error, not a reason to ask the next one.
+    private async Task<T?> FirstAsync<T>(Func<NuGetClient, Task<T?>> ask) where T : class
+    {
+        foreach (NuGetClient feed in Clients)
+            if (await ask(feed).ConfigureAwait(false) is { } found) return found;
+        return null;
+    }
 
     /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
     internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];
@@ -50,7 +60,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     private static string IdOf(string spec) => PackageSources.AddressOf(spec);
 
     public async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
-        => [.. PackageVersion.NewestFirst(await Client.GetVersionsAsync(IdOf(Normalize(spec)), cancel))];
+    {
+        string id = IdOf(Normalize(spec));
+        IReadOnlyList<string> versions = await FirstAsync(async feed => NonEmpty(await feed.GetVersionsAsync(id, cancel))) ?? [];
+        return [.. PackageVersion.NewestFirst(versions)];
+    }
+
+    private static IReadOnlyList<T>? NonEmpty<T>(IReadOnlyList<T> list) => list.Count > 0 ? list : null;
 
     public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
@@ -58,13 +74,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string id = IdOf(normalized);
         string version;
         if (string.IsNullOrWhiteSpace(pin))
-            version = await Client.GetLatestListedAsync(id, includePreRelease: false, cancel)
+            version = await FirstAsync(feed => feed.GetLatestListedAsync(id, includePreRelease: false, cancel))
                 ?? throw new PackageException($"NuGet has no listed version of {id}. Ask for one by number.");
         else
         {
             version = pin.Trim();
-            IReadOnlyList<string> known = await Client.GetVersionsAsync(id, cancel);
-            if (known.Count == 0) throw new PackageException($"NuGet has no package {id}.");
+            IReadOnlyList<string>? known = await FirstAsync(async feed => NonEmpty(await feed.GetVersionsAsync(id, cancel)));
+            if (known == null) throw new PackageException($"NuGet has no package {id}.");
             if (!known.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(version)))
                 throw new PackageException($"NuGet has no {id} {version}.");
         }
@@ -75,7 +91,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public async Task<IReadOnlyList<ReleaseInfo>> ListReleasesAsync(string spec, CancellationToken cancel)
     {
         string id = IdOf(Normalize(spec));
-        IReadOnlyList<NuGetClient.NuGetRelease> releases = await Client.GetReleasesAsync(id, cancel);
+        IReadOnlyList<NuGetClient.NuGetRelease> releases = await FirstAsync(async feed => NonEmpty(await feed.GetReleasesAsync(id, cancel))) ?? [];
         return [.. releases
             .OrderByDescending(r => PackageVersion.ParseOrNull(r.Version))
             .Select(r => new ReleaseInfo(r.Version, r.Version, "", r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed, r.Vulnerabilities))];
@@ -83,14 +99,25 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
     {
-        IReadOnlyList<NuGetSearchResult> found = await Client.SearchAsync(query, includePreRelease, take, cancel, skip);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var found = new List<NuGetSearchResult>();
+        foreach (NuGetClient feed in Clients)
+            foreach (NuGetSearchResult result in await feed.SearchAsync(query, includePreRelease, take, cancel, skip))
+                if (seen.Add(result.Id)) found.Add(result);
         return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, r.IconUrl.Length > 0 ? r.IconUrl : null))];
     }
 
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
         string id = IdOf(package.Spec);
-        await Client.DownloadPackageAsync(id, package.Resolved, archive, cancel);
+        foreach (NuGetClient feed in Clients)
+        {
+            IReadOnlyList<string> versions = await feed.GetVersionsAsync(id, cancel);
+            if (!versions.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(package.Resolved))) continue;
+            await feed.DownloadPackageAsync(id, package.Resolved, archive, cancel);
+            return;
+        }
+        throw new PackageException($"NuGet has no {id} {package.Resolved}.");
     }
 
     public string? Reconcile(string? a, string? b)
@@ -282,18 +309,51 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     }
 }
 
+/// <summary>A feed that needs a sign-in. The secret is read from an environment variable, never saved with the preferences.</summary>
+public sealed class NuGetFeedSettings
+{
+    [Tooltip("The feed's service index, a v3 address ending in index.json.")]
+    public string Url = "";
+
+    [Tooltip("The sign-in name. Many feeds accept any name when the password is a token.")]
+    public string Username = "";
+
+    [Tooltip("The name of the environment variable that holds the password or token. Set it before the editor starts.")]
+    public string PasswordVariable = "";
+}
+
 /// <summary>Options of the NuGet source.</summary>
 [PackageSource("NuGet", Order = 30)]
 public sealed class NuGetSourceSettings : PackageSourceSettings
 {
-    [Tooltip("The feed's service index, a v3 address ending in index.json. Only feeds that need no sign-in work.")]
+    [Tooltip("The public feed's service index, a v3 address ending in index.json.")]
     public string Feed = NuGetClient.NuGetOrgIndex;
+
+    [Tooltip("Feeds that need a sign-in. They are asked first, in this order, then the public feed, and the first one with a package supplies it.")]
+    public List<NuGetFeedSettings> PrivateFeeds = [];
 
     public override IPackageSource CreateSource() => new NuGetSource();
 
     public override void Apply(IPackageSource source)
     {
-        if (source is NuGetSource nuget && Uri.TryCreate(Feed?.Trim(), UriKind.Absolute, out Uri? uri) && uri.Scheme is "https" or "http")
-            nuget.UseFeed(uri.ToString());
+        if (source is not NuGetSource nuget) return;
+        var clients = new List<NuGetClient>();
+        foreach (NuGetFeedSettings? feed in PrivateFeeds ?? [])
+        {
+            if (feed == null || !IsFeedAddress(feed.Url, out Uri? uri)) continue;
+            string? password = string.IsNullOrWhiteSpace(feed.PasswordVariable) ? null : Environment.GetEnvironmentVariable(feed.PasswordVariable.Trim());
+            string? problem = !string.IsNullOrWhiteSpace(feed.PasswordVariable) && string.IsNullOrEmpty(password)
+                ? $"The feed {uri.Host} signs in with the environment variable {feed.PasswordVariable.Trim()}, which is not set. Set it and restart the editor."
+                : null;
+            clients.Add(new NuGetClient(uri.ToString(), null, feed.Username?.Trim(), password, problem));
+        }
+        if (IsFeedAddress(Feed, out Uri? publicFeed)) clients.Add(new NuGetClient(publicFeed.ToString()));
+        nuget.UseFeeds(clients);
+    }
+
+    private static bool IsFeedAddress(string? text, out Uri uri)
+    {
+        uri = null!;
+        return Uri.TryCreate(text?.Trim(), UriKind.Absolute, out Uri? parsed) && parsed.Scheme is "https" or "http" && (uri = parsed) != null;
     }
 }
