@@ -136,7 +136,7 @@ public sealed class GitHubClient
             PerPage = take,
             Page = Math.Max(skip, 0) / take + 1,
         };
-        SearchRepositoryResult result = await CallAsync(() => _api.Search.SearchRepo(request), "GitHub search", null, cancel).ConfigureAwait(false);
+        SearchRepositoryResult result = await CallAsync(() => _api.Search.SearchRepo(request), "GitHub search", null, cancel, SearchLimit).ConfigureAwait(false);
         return [.. result.Items.Where(r => !string.IsNullOrEmpty(r.Name) && !string.IsNullOrEmpty(r.Owner?.Login))
             .Select(r => new GitHubRepository(r.Owner.Login, r.Name, r.Description ?? "", r.StargazersCount, r.Owner.AvatarUrl, r.DefaultBranch ?? ""))];
     }
@@ -151,7 +151,7 @@ public sealed class GitHubClient
     {
         // With the API limit used up, a public repository still downloads from codeload, which the limit does not cover.
         bool limited;
-        lock (_limitLock) limited = DateTimeOffset.Now < _limitedUntil;
+        lock (_limitLock) limited = _limits.TryGetValue(CoreLimit, out (DateTimeOffset Until, string Message) core) && DateTimeOffset.Now < core.Until;
         bool viaApi = _token != null && !limited;
         using var request = new HttpRequestMessage(HttpMethod.Get, viaApi
             ? $"{_apiBase}/repos/{owner}/{repo}/zipball/{EscapeRef(reference)}"
@@ -177,7 +177,7 @@ public sealed class GitHubClient
                     || response.Headers.TryGetValues("x-ratelimit-remaining", out IEnumerable<string>? remaining) && remaining.FirstOrDefault() == "0";
                 DateTimeOffset? reset = response.Headers.TryGetValues("x-ratelimit-reset", out IEnumerable<string>? resets) && long.TryParse(resets.FirstOrDefault(), out long epoch)
                     ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
-                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference);
+                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, CoreLimit);
             }
             await CopyLimitedAsync(response, destination, MaxArchiveBytes, $"{owner}/{repo}", progress, timeout.Token, cancel).ConfigureAwait(false);
         }
@@ -223,17 +223,19 @@ public sealed class GitHubClient
         return source;
     }
 
-    // Once GitHub says the API limit is used up, every API call fails the same way until it lifts, so the rest of a
-    // batch is answered here rather than spending requests to hear it again.
+    // Once GitHub says a limit is used up, every call it covers fails the same way until it lifts, so the rest of a
+    // batch is answered here rather than spending requests to hear it again. Search has a limit of its own.
+    private const string CoreLimit = "core";
+    private const string SearchLimit = "search";
     private readonly object _limitLock = new();
-    private DateTimeOffset _limitedUntil = DateTimeOffset.MinValue;
-    private string _limitMessage = "";
+    private readonly Dictionary<string, (DateTimeOffset Until, string Message)> _limits = [];
 
     // Octokit calls take no cancellation token, so a cancel abandons the call rather than stopping it.
-    private async Task<T> CallAsync<T>(Func<Task<T>> call, string repo, string? reference, CancellationToken cancel)
+    private async Task<T> CallAsync<T>(Func<Task<T>> call, string repo, string? reference, CancellationToken cancel, string limit = CoreLimit)
     {
         lock (_limitLock)
-            if (DateTimeOffset.Now < _limitedUntil) throw new PackageRateLimitException(_limitMessage, _limitedUntil);
+            if (_limits.TryGetValue(limit, out (DateTimeOffset Until, string Message) used) && DateTimeOffset.Now < used.Until)
+                throw new PackageRateLimitException(used.Message, used.Until);
 
         try
         {
@@ -251,7 +253,7 @@ public sealed class GitHubClient
                 || Header(headers, "X-RateLimit-Remaining") == "0";
             DateTimeOffset? reset = (ex as RateLimitExceededException)?.Reset
                 ?? (long.TryParse(Header(headers, "X-RateLimit-Reset"), out long seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null);
-            throw Failure(ex.StatusCode, rateLimited, reset, ex.Message, repo, reference);
+            throw Failure(ex.StatusCode, rateLimited, reset, ex.Message, repo, reference, limit);
         }
     }
 
@@ -261,7 +263,7 @@ public sealed class GitHubClient
     // A branch such as feature/x keeps its slashes; GitHub reads an escaped one as part of a single name.
     private static string EscapeRef(string reference) => string.Join('/', reference.Split('/').Select(Uri.EscapeDataString));
 
-    private PackageException Failure(HttpStatusCode status, bool rateLimited, DateTimeOffset? reset, string? detail, string repo, string? reference)
+    private PackageException Failure(HttpStatusCode status, bool rateLimited, DateTimeOffset? reset, string? detail, string repo, string? reference, string limit)
     {
         string what = reference == null ? repo : $"'{reference}' in {repo}";
         switch (status)
@@ -283,11 +285,7 @@ public sealed class GitHubClient
                     string message = reset is { } r
                         ? $"GitHub's rate limit is used up until {r.ToLocalTime():t}.{raise}"
                         : $"GitHub's rate limit is used up. Try again later.{raise}";
-                    lock (_limitLock)
-                    {
-                        _limitedUntil = reset ?? DateTimeOffset.Now.AddMinutes(1);
-                        _limitMessage = message;
-                    }
+                    lock (_limitLock) _limits[limit] = (reset ?? DateTimeOffset.Now.AddMinutes(1), message);
                     return new PackageRateLimitException(message, reset);
                 }
                 return new GitHubAccessException($"GitHub denied access to {what}. The token may be missing a scope or SSO authorization.");
