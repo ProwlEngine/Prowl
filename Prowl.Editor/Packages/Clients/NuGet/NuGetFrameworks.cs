@@ -69,7 +69,8 @@ public static class NuGetFrameworks
         int dash = t.IndexOf('-');
         if (dash >= 0) t = t[..dash];
         if (t.StartsWith("netcoreapp", StringComparison.Ordinal)) t = t["netcoreapp".Length..];
-        else if (t.StartsWith("net", StringComparison.Ordinal) && !t.StartsWith("netstandard", StringComparison.Ordinal) && t.Contains('.')) t = t[3..];
+        else if (t.StartsWith("net", StringComparison.Ordinal) && !t.StartsWith("netstandard", StringComparison.Ordinal) && t.Contains('.'))
+            return Version.TryParse(t[3..], out Version? net) && net.Major >= 5 ? net : null;
         else return null;
         return Version.TryParse(t, out Version? v) ? v : null;
     }
