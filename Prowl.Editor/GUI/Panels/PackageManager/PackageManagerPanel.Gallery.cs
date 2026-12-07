@@ -347,7 +347,7 @@ public sealed partial class PackageManagerPanel
 
         // The versions come from the source's plain version list, newest first.
         bool settled = Settled(result.Spec);
-        Task<IReadOnlyList<string>>? fetch = settled ? _galleryVersions.Get(result.Spec, () => FetchVersions(manager, result.Spec)) : _galleryVersions.Peek(result.Spec);
+        Task<IReadOnlyList<string>>? fetch = settled ? _galleryVersions.Get(result.Spec, () => GalleryVersions(manager, result.Spec)) : _galleryVersions.Peek(result.Spec);
         IReadOnlyList<ReleaseInfo> releases = ReleasesFor(result.Spec, out string? releaseProblem, settled);
         bool PreRelease(string v) => ReleaseOf(releases, v)?.PreRelease ?? (PackageVersion.TryParse(v, out PackageVersion pv) && pv.IsPreRelease);
         List<string> versions = fetch is { IsCompletedSuccessfully: true } ? [.. fetch.Result.Where(v => _includePrerelease || !PreRelease(v))] : [];
@@ -484,6 +484,19 @@ public sealed partial class PackageManagerPanel
         if (fetch.IsCompletedSuccessfully) return fetch.Result;
         if (fetch.IsFaulted && fetch.Exception?.GetBaseException() is PackageRateLimitException limited) problem = limited.Message;
         return [];
+    }
+
+    // A source that lists releases has every version in that list too, so the gallery asks it once rather than twice.
+    private Task<IReadOnlyList<string>> GalleryVersions(PackageManager manager, string spec)
+    {
+        bool browsesReleases;
+        try { browsesReleases = PackageSources.For(spec) is IReleaseBrowser; }
+        catch (PackageException) { browsesReleases = false; }
+        if (!browsesReleases) return FetchVersions(manager, spec);
+        return VersionsOf(_releaseFetches.Get(spec, () => StartReleases(spec)));
+
+        static async Task<IReadOnlyList<string>> VersionsOf(Task<IReadOnlyList<ReleaseInfo>> releases)
+            => [.. PackageVersion.NewestFirst((await releases).Select(r => r.Version))];
     }
 
     private static Task<IReadOnlyList<ReleaseInfo>> StartReleases(string spec)
