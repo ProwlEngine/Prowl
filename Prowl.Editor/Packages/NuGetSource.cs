@@ -87,8 +87,28 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, r.IconUrl.Length > 0 ? r.IconUrl : null))];
     }
 
-    public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
-        => Client.DownloadPackageAsync(IdOf(package.Spec), package.Resolved, archive, cancel);
+    public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
+    {
+        string id = IdOf(package.Spec);
+        await Client.DownloadPackageAsync(id, package.Resolved, archive, cancel);
+        await CheckHashAsync(id, package.Resolved, archive, cancel);
+    }
+
+    // The feed's registration says what the archive hashes to, when it lists a hash. A feed without one is not checked.
+    private async Task CheckHashAsync(string id, string version, Stream archive, CancellationToken cancel)
+    {
+        if (!archive.CanSeek || !archive.CanRead) return;
+        NuGetClient.NuGetRelease? release;
+        try { release = await Client.GetReleaseAsync(id, version, cancel); }
+        catch (Exception ex) when (ex is PackageException or HttpRequestException or System.Text.Json.JsonException) { return; }
+        if (release is not { PackageHash.Length: > 0 } || !release.HashAlgorithm.Equals("SHA512", StringComparison.OrdinalIgnoreCase)) return;
+
+        archive.Position = 0;
+        string actual = Convert.ToBase64String(await System.Security.Cryptography.SHA512.HashDataAsync(archive, cancel));
+        archive.Seek(0, SeekOrigin.End);
+        if (actual != release.PackageHash)
+            throw new PackageException($"{id} {version} does not match the hash NuGet lists for it, so it was not installed.");
+    }
 
     public string? Reconcile(string? a, string? b)
     {
@@ -101,6 +121,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
+        Dictionary<string, string> named = NuspecFiles(entryPaths, readText);
         string? lib = BestFramework(entryPaths, "lib") ?? BestFramework(entryPaths, "ref");
         string libRoot = lib != null && entryPaths.Any(p => p.StartsWith("lib/" + lib + "/", StringComparison.OrdinalIgnoreCase)) ? "lib" : "ref";
         string? analyzers = AnalyzerFolder(entryPaths);
@@ -111,6 +132,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             string[] parts = path.Split('/');
             string name = parts[^1];
             string lower = path.ToLowerInvariant();
+
+            if (named.TryGetValue(lower, out string? target)) return target;
 
             if (parts.Length == 1)
             {
@@ -123,7 +146,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
             if (lib != null && parts.Length == 3 && parts[0].Equals(libRoot, StringComparison.OrdinalIgnoreCase) && parts[1].Equals(lib, StringComparison.OrdinalIgnoreCase)
                 && (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
-        Dictionary<string, string> named = NuspecFiles(entryPaths, readText);
                 return "Plugins/" + name;
 
             if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && parts.Length == analyzers.Count(c => c == '/') + 1 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -135,8 +157,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
             if (content != null && lower.StartsWith(content, StringComparison.Ordinal))
                 return "Content/" + path[content.Length..];
-            if (named.TryGetValue(lower, out string? target)) return target;
-
 
             if (parts[0].StartsWith("build", StringComparison.OrdinalIgnoreCase) && (name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)))
                 return ".build/" + string.Join('_', parts);
@@ -145,26 +165,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         };
     }
 
-    // The folder under lib/ (or ref/) that suits the editor's framework best, or null.
-    private static string? BestFramework(IReadOnlyList<string> entries, string root)
-    {
-        var folders = entries.Select(e => e.Split('/')).Where(p => p.Length == 3 && p[0].Equals(root, StringComparison.OrdinalIgnoreCase) && p[2].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            .Select(p => p[1]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return NuGetFrameworks.BestMatch(folders, NuGetFrameworks.ScriptFramework);
-    }
-
-    // analyzers/dotnet[/roslynX.Y]/cs, using the newest roslyn folder the editor's compiler supports.
-    private static string? AnalyzerFolder(IReadOnlyList<string> entries)
-    {
-        Version supported = typeof(Microsoft.CodeAnalysis.Compilation).Assembly.GetName().Version ?? new Version(4, 0);
-        var candidates = new List<(Version Roslyn, string Folder)>();
-        foreach (string[] p in entries.Select(e => e.Split('/')).Where(p => p.Length >= 4 && p[0].Equals("analyzers", StringComparison.OrdinalIgnoreCase) && p[^1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (p.Length == 4 && p[1].Equals("dotnet", StringComparison.OrdinalIgnoreCase) && p[2].Equals("cs", StringComparison.OrdinalIgnoreCase))
-                candidates.Add((new Version(0, 0), "analyzers/dotnet/cs/"));
-            else if (p.Length == 5 && p[2].StartsWith("roslyn", StringComparison.OrdinalIgnoreCase) && p[3].Equals("cs", StringComparison.OrdinalIgnoreCase)
-                && Version.TryParse(p[2]["roslyn".Length..], out Version? v) && v <= supported)
-                candidates.Add((v, $"analyzers/dotnet/{p[2].ToLowerInvariant()}/cs/"));
     // The icon is kept hidden, so it is read by the Package Manager and never imported as a texture.
     private static string IconName(string file) => ".icon" + Path.GetExtension(file).ToLowerInvariant();
 
@@ -193,6 +193,26 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return named;
     }
 
+    // The folder under lib/ (or ref/) that suits the editor's framework best, or null.
+    private static string? BestFramework(IReadOnlyList<string> entries, string root)
+    {
+        var folders = entries.Select(e => e.Split('/')).Where(p => p.Length == 3 && p[0].Equals(root, StringComparison.OrdinalIgnoreCase) && p[2].EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p[1]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return NuGetFrameworks.BestMatch(folders, NuGetFrameworks.ScriptFramework);
+    }
+
+    // analyzers/dotnet[/roslynX.Y]/cs, using the newest roslyn folder the editor's compiler supports.
+    private static string? AnalyzerFolder(IReadOnlyList<string> entries)
+    {
+        Version supported = typeof(Microsoft.CodeAnalysis.Compilation).Assembly.GetName().Version ?? new Version(4, 0);
+        var candidates = new List<(Version Roslyn, string Folder)>();
+        foreach (string[] p in entries.Select(e => e.Split('/')).Where(p => p.Length >= 4 && p[0].Equals("analyzers", StringComparison.OrdinalIgnoreCase) && p[^1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (p.Length == 4 && p[1].Equals("dotnet", StringComparison.OrdinalIgnoreCase) && p[2].Equals("cs", StringComparison.OrdinalIgnoreCase))
+                candidates.Add((new Version(0, 0), "analyzers/dotnet/cs/"));
+            else if (p.Length == 5 && p[2].StartsWith("roslyn", StringComparison.OrdinalIgnoreCase) && p[3].Equals("cs", StringComparison.OrdinalIgnoreCase)
+                && Version.TryParse(p[2]["roslyn".Length..], out Version? v) && v <= supported)
+                candidates.Add((v, $"analyzers/dotnet/{p[2].ToLowerInvariant()}/cs/"));
         }
         return candidates.OrderByDescending(c => c.Roslyn).Select(c => c.Folder.ToLowerInvariant()).FirstOrDefault();
     }
