@@ -304,7 +304,9 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(project);
+        HashSet<string> editorOnlyPackages;
+        try { editorOnlyPackages = PluginScanner.EditorOnlyPackages(project); }
+        catch (InvalidOperationException ex) { return ([], ex.Message); }
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -357,7 +359,7 @@ public static partial class ScriptCompiler
         }
 
         // Resolve plugin and assembly references.
-        List<PluginInfo> plugins = PluginScanner.ScanAll(project);
+        List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnlyPackages);
         var autoManaged = plugins.Where(p => p.IsManaged && p.AutoReferenced).ToList();
         // TryAdd (not ToDictionary) so duplicate plugin file names don't throw; first one wins.
         var managedByFile = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);

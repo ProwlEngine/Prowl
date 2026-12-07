@@ -24,7 +24,8 @@ public static class AssetCollector
 
     /// <summary>
     /// Collect all assets needed for a set of scenes.
-    /// Walks dependencies transitively and includes all Resources/ folder assets.
+    /// Walks dependencies transitively and includes all Resources/ folder assets. Throws InvalidOperationException
+    /// when Packages/manifest.json can't be read, since then which packages stay out of the player is unknown.
     /// </summary>
     public static CollectionResult Collect(EditorAssetBackend db, List<Guid> sceneGuids, bool dependenciesOnly)
     {

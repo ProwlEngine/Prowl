@@ -334,7 +334,8 @@ public static class ScriptAssemblyManager
         }
         catch { }
 
-        foreach (PluginInfo plugin in PluginScanner.ScanAll(project))
+        // The editor loads every plugin, editor only or not, so it needs no manifest.
+        foreach (PluginInfo plugin in PluginScanner.ScanAll(project, editorOnlyPackages: []))
         {
             if (plugin.IsManaged)
                 s_managedPlugins[Path.GetFileNameWithoutExtension(plugin.FileName)] = plugin.AbsolutePath;
