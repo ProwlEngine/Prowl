@@ -124,13 +124,13 @@ internal static class PackageIcons
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using HttpResponseMessage response = await s_http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
-            await using Stream body = await response.Content.ReadAsStreamAsync(timeout.Token);
+            if (!response.IsSuccessStatusCode) return null;
             using var buffer = new MemoryStream();
-            await body.CopyToAsync(buffer, timeout.Token);
-            return buffer.Length <= MaxBytes ? buffer.ToArray() : null;
+            await GitHubClient.CopyLimitedAsync(response, buffer, MaxBytes, url, null, timeout.Token, CancellationToken.None);
+            return buffer.ToArray();
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or PackageException
+            or UriFormatException or InvalidOperationException or NotSupportedException)
         {
             return null;
         }

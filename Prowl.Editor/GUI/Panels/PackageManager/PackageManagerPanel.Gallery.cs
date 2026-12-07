@@ -164,7 +164,7 @@ public sealed partial class PackageManagerPanel
         _searched = wanted;
         CancelSearch();
         _searchCancel = new CancellationTokenSource();
-        try { _searchTask = manager.SearchAsync(GalleryScheme, wanted.Item1, wanted.Item2, 0, SearchPageSize, _searchCancel.Token); }
+        try { _searchTask = Observed(manager.SearchAsync(GalleryScheme, wanted.Item1, wanted.Item2, 0, SearchPageSize, _searchCancel.Token)); }
         catch (PackageException ex) { _searchTask = Task.FromException<IReadOnlyList<CatalogEntry>>(ex); }
     }
 

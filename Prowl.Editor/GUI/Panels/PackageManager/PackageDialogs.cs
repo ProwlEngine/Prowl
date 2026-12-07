@@ -267,7 +267,7 @@ internal static class AddFromAddressDialog
                 foreach (string stale in folderFetches.Where(f => !f.Value.IsCompleted || f.Value.IsCanceled).Select(f => f.Key).ToList())
                     folderFetches.Remove(stale);
                 lookup = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-                return folderFetches[normalized] = index.FindPackageFoldersAsync(normalized, version, lookup.Token);
+                return folderFetches[normalized] = PackageManagerPanel.Observed(index.FindPackageFoldersAsync(normalized, version, lookup.Token));
             }
             catch (PackageException) { return null; }
         }
