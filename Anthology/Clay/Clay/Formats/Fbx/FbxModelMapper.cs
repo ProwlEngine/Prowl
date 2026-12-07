@@ -223,17 +223,17 @@ internal static class FbxModelMapper
 
         // Compose: T * Roff * Rp * Rpre * R * Rpost^-1 * Rp^-1 * Soff * Sp * S * Sp^-1.
         // Build the rotation matrices as quaternions for stability.
-        Quaternion R = EulerToQuat(lclR, rotOrder);
-        Quaternion Rpre = EulerToQuat(preRot, 0);    // pre/post are always XYZ regardless of RotationOrder
-        Quaternion Rpost = EulerToQuat(postRot, 0);
+        Quaternion r = EulerToQuat(lclR, rotOrder);
+        Quaternion rpre = EulerToQuat(preRot, 0);    // pre/post are always XYZ regardless of RotationOrder
+        Quaternion rpost = EulerToQuat(postRot, 0);
 
         Float4x4 m = Float4x4.Identity;
         m *= Float4x4.CreateTranslation(lclT);
         m *= Float4x4.CreateTranslation(rotOff);
         m *= Float4x4.CreateTranslation(rotPiv);
-        m *= Float4x4.CreateFromQuaternion(Rpre);
-        m *= Float4x4.CreateFromQuaternion(R);
-        m *= Float4x4.CreateFromQuaternion(Quaternion.Conjugate(Rpost));
+        m *= Float4x4.CreateFromQuaternion(rpre);
+        m *= Float4x4.CreateFromQuaternion(r);
+        m *= Float4x4.CreateFromQuaternion(Quaternion.Conjugate(rpost));
         m *= Float4x4.CreateTranslation(-rotPiv);
         m *= Float4x4.CreateTranslation(scaleOff);
         m *= Float4x4.CreateTranslation(scalePiv);
@@ -244,7 +244,7 @@ internal static class FbxModelMapper
         node.LocalPosition = t;
         node.LocalRotation = rDecomposed;
         node.LocalScale = s;
-        return (Rpre, Rpost);
+        return (rpre, rpost);
     }
 
     /// <summary>

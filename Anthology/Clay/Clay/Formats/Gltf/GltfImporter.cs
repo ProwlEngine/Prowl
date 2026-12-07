@@ -19,7 +19,7 @@ internal static class GltfImporter
         GltfDom dom;
         try
         {
-            dom = JsonSerializer.Deserialize<GltfDom>(jsonBytes, JsonOptions) ??
+            dom = JsonSerializer.Deserialize<GltfDom>(jsonBytes, s_jsonOptions) ??
                   throw new ImportException("glTF JSON is empty or null.", context.SourcePath, context.Format);
         }
         catch (JsonException ex)
@@ -169,7 +169,7 @@ internal static class GltfImporter
         _ => false,
     };
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         PropertyNameCaseInsensitive = false,
         AllowTrailingCommas = true,
