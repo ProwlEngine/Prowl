@@ -120,12 +120,12 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
         IReadOnlyList<string>? analyzerPaths = null,
-        IReadOnlyList<string[]>? weaverCommands = null,
+        Packages.WeavePlan? weavePlan = null,
         IReadOnlyList<string>? peerPaths = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         string[] analyzerKeys = [.. analyzers.Select(FileKey)];
-        string[] weavers = [.. (weaverCommands ?? []).Select(c => string.Join('\0', c.Select(a => File.Exists(a) ? FileKey(a) : a)))];
+        string[] weavers = weavePlan is { IsEmpty: false } ? [.. weavePlan.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)] : [];
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
         {
@@ -240,9 +240,9 @@ internal static class RoslynScriptBackend
             MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
 
             // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
-            if (image != null && weaverCommands is { Count: > 0 })
+            if (image != null && weavePlan is { IsEmpty: false })
             {
-                AssemblyWeaver.Result woven = AssemblyWeaver.Run(image, unit.Name, weaverCommands,
+                AssemblyWeaver.Result woven = AssemblyWeaver.Run(image, unit.Name, weavePlan,
                     references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? []));
                 diagnostics.AddRange(woven.Errors.Select(m => WeaverDiagnostic(m, DiagnosticSeverity.Error)));
                 image = woven.Errors.Count > 0 ? null : woven.Image;

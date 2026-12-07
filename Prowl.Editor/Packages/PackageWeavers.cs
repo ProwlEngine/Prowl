@@ -5,104 +5,113 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Xml;
+using System.Xml.Linq;
 
 using Prowl.Editor.Projects;
 
 namespace Prowl.Editor.Packages;
 
 /// <summary>
-/// The commands that rewrite a compiled assembly (IL weavers), taken from the project's packages. Each package's commands come
-/// from the "weavers" entry for it in Packages/manifest.json if there is one, else from the weavers.json in the package.
-/// A command is a program and its arguments. {package} is the package folder, {tools} the folder the editor's own tools are
-/// in, and {assembly} the file to rewrite in place. An empty list in the manifest switches a package's weavers off.
+/// What rewrites one compiled assembly, read from the packages as they are laid out: Fody weavers, run by the Fody package's
+/// own task, and the MSBuild targets of packages that have targets of their own, run by the user's .NET SDK.
 /// </summary>
+public sealed record WeavePlan(
+    string ProjectRoot, string UnitFolder, IReadOnlyList<string> Defines,
+    string? FodyTask, IReadOnlyList<string> FodyWeavers,
+    IReadOnlyList<string> MsBuildImports, IReadOnlyList<string> MsBuildPackages)
+{
+    public bool IsEmpty => FodyWeavers.Count == 0 && MsBuildPackages.Count == 0;
+
+    /// <summary>The files and settings the result depends on, so a change to any of them weaves again.</summary>
+    public IEnumerable<string> Inputs => [.. FodyWeavers, .. MsBuildImports, .. FodyTask == null ? [] : new[] { FodyTask },
+        Path.Combine(ProjectRoot, PackageWeavers.FodyConfig), Path.Combine(UnitFolder, PackageWeavers.FodyConfig), string.Join(';', Defines)];
+}
+
 public static class PackageWeavers
 {
-    public const string FileName = "weavers.json";
-
-    /// <summary>
-    /// Every weaver command for a compile, packages in folder order. Editor-only packages count only for an editor assembly.
-    /// A manifest or weavers.json that can't be read, or an entry without a "run" list, goes in <paramref name="errors"/>.
-    /// </summary>
-    /// <param name="unitFolder">The folder of the assembly's definition, where its own FodyWeavers.xml may be.</param>
-    /// <param name="defines">The assembly's preprocessor symbols, which Fody weavers read.</param>
-    public static IReadOnlyList<string[]> For(Project project, bool editorUnit, List<string> errors, string? unitFolder = null, IEnumerable<string>? defines = null)
-    {
-        if (!Directory.Exists(project.PackagesPath)) return [];
-
-        JsonObject overrides = [];
-        HashSet<string> editorOnly = new(StringComparer.OrdinalIgnoreCase);
-        string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
-        try
-        {
-            editorOnly = new(ProjectManifest.Load(manifestPath).EditorOnly, StringComparer.OrdinalIgnoreCase);
-            if (File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
-                && root["weavers"] is JsonObject weavers)
-                overrides = weavers;
-        }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-        {
-            errors.Add($"Packages/manifest.json could not be read for its weavers: {ex.Message}");
-        }
-
-        var result = new List<string[]>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var fody = new List<string>();
-        int fodyAt = -1;
-        foreach (string folder in project.PackageFolders())
-        {
-            string name = Path.GetFileName(folder);
-            if (!editorUnit && editorOnly.Contains(name)) continue;
-
-            JsonNode? list = overrides.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
-            if (list == null && File.Exists(Path.Combine(folder, FileName)))
-            {
-                try { list = (JsonNode.Parse(File.ReadAllText(Path.Combine(folder, FileName))) as JsonObject)?["weavers"]; }
-                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-                {
-                    errors.Add($"{name}/{FileName} could not be read: {ex.Message}");
-                    continue;
-                }
-            }
-
-            foreach (JsonNode? entry in list as JsonArray ?? [])
-            {
-                if (entry?["fody"] is JsonValue fv && fv.TryGetValue(out string? weaver))
-                {
-                    string path = weaver.Replace("{package}", folder);
-                    if (fodyAt < 0) fodyAt = result.Count;
-                    if (!fody.Any(f => Path.GetFileName(f).Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))) fody.Add(path);
-                }
-                else if (entry?["run"] is JsonArray { Count: > 0 } run && run.All(a => a is JsonValue v && v.TryGetValue(out string? _)))
-                {
-                    string[] command = [.. run.Select(a => ((string)a!).Replace("{package}", folder).Replace("{tools}", AppContext.BaseDirectory.TrimEnd('/', '\\')))];
-                    // Files count by name, so one weaver shipped by two packages runs once.
-                    if (seen.Add(string.Join('\0', command.Select(a => File.Exists(a) ? Path.GetFileName(a) : a))))
-                        result.Add(command);
-                }
-                else
-                    errors.Add($"A weaver of {name} in {FileName} or the manifest needs a \"run\" list of strings.");
-            }
-        }
-        // Every Fody weaver runs in one pass, where the first one was listed, so FodyWeavers.xml can order and configure them.
-        if (fody.Count > 0)
-        {
-            var command = new List<string> { "dotnet", Path.Combine(AppContext.BaseDirectory, "FodyWeaver", "Prowl.FodyWeaver.dll"), "{assembly}", "--solution", project.RootPath };
-            command.AddRange(["--config", Path.Combine(project.RootPath, FodyConfig)]);
-            if (unitFolder != null)
-            {
-                command.AddRange(["--project", unitFolder]);
-                if (!Path.GetFullPath(unitFolder).Equals(Path.GetFullPath(project.RootPath), StringComparison.Ordinal))
-                    command.AddRange(["--config", Path.Combine(unitFolder, FodyConfig)]);
-            }
-            foreach (string define in defines ?? []) command.AddRange(["--define", define]);
-            result.Insert(fodyAt, [.. command, .. fody]);
-        }
-        return result;
-    }
+    /// <summary>Where a NuGet package keeps the folders only MSBuild reads (build/, tools/, task folders), as the package has them.</summary>
+    public const string MsBuildFolder = ".nuget";
 
     /// <summary>Fody's configuration file: in the project folder for every assembly, or beside an assembly definition for that one.</summary>
     public const string FodyConfig = "FodyWeavers.xml";
+
+    /// <summary>Where a package keeps its Fody weavers, whatever folder its nupkg had them in.</summary>
+    public const string FodyWeaverFolder = ".tools/fody";
+
+    private const string FodyPackage = "fody";
+
+    /// <summary>Where the Fody package keeps the task .NET's MSBuild runs, newest layout first (Fody 6.9, then earlier).</summary>
+    internal static readonly string[] FodyTaskPaths = ["tasks/netstandard2.0/FodyTasks.dll", "netstandardtask/Fody.dll"];
+
+    /// <summary>
+    /// The weave plan of an assembly. Editor-only packages count only for an editor assembly. A manifest that can't be read,
+    /// a broken targets file, or a Fody weaver without the Fody package goes in <paramref name="errors"/>.
+    /// </summary>
+    public static WeavePlan For(Project project, bool editorUnit, List<string> errors, string? unitFolder = null, IEnumerable<string>? defines = null)
+    {
+        var fodyWeavers = new List<string>();
+        var imports = new List<string>();
+        var needsMsBuild = new List<string>();
+        string? fodyTask = null;
+
+        HashSet<string> editorOnly = [];
+        try { editorOnly = ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json")); }
+        catch (InvalidOperationException ex) { errors.Add(ex.Message); }
+
+        foreach (string folder in Directory.Exists(project.PackagesPath) ? project.PackageFolders() : [])
+        {
+            string name = Path.GetFileName(folder);
+            if (name.Equals(FodyPackage, StringComparison.OrdinalIgnoreCase))
+            {
+                fodyTask = FodyTaskPaths.Select(p => Path.Combine(folder, MsBuildFolder, p)).FirstOrDefault(File.Exists) ?? fodyTask;
+                continue;
+            }
+            if (!editorUnit && editorOnly.Contains(name)) continue;
+
+            string weavers = Path.Combine(folder, FodyWeaverFolder);
+            if (Directory.Exists(weavers))
+                foreach (string dll in Directory.EnumerateFiles(weavers, "*.Fody.dll").Order(StringComparer.Ordinal))
+                    if (!fodyWeavers.Any(w => Path.GetFileName(w).Equals(Path.GetFileName(dll), StringComparison.OrdinalIgnoreCase)))
+                        fodyWeavers.Add(dll);
+
+            foreach (string file in BuildFiles(folder, name))
+            {
+                imports.Add(file);
+                try
+                {
+                    if (XDocument.Load(file).Descendants().Any(e => e.Name.LocalName is "Target" or "UsingTask") && !needsMsBuild.Contains(name))
+                        needsMsBuild.Add(name);
+                }
+                catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{name}/{Path.GetRelativePath(folder, file).Replace('\\', '/')} could not be read: {ex.Message}");
+                }
+            }
+        }
+
+        if (fodyWeavers.Count > 0 && fodyTask == null)
+            errors.Add($"{string.Join(", ", fodyWeavers.Select(Path.GetFileNameWithoutExtension))} needs the Fody package. Add nuget:Fody to the project.");
+
+        // The props go first and the targets last, as MSBuild imports a package's files around a project.
+        imports = [.. imports.OrderBy(f => f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))];
+        return new WeavePlan(project.RootPath, unitFolder ?? project.RootPath, [.. defines ?? []], fodyTask, fodyWeavers, imports, needsMsBuild);
+    }
+
+    // The files NuGet imports for a package: build/<id>.props and .targets, or those of buildTransitive/, at the root of the
+    // folder or in the framework folder that suits scripts best.
+    private static IEnumerable<string> BuildFiles(string folder, string id)
+    {
+        foreach (string kind in new[] { "buildTransitive", "build" })
+        {
+            string root = Path.Combine(folder, MsBuildFolder, kind);
+            if (!Directory.Exists(root)) continue;
+            string? tfm = NuGetFrameworks.BestMatch([.. Directory.EnumerateDirectories(root).Select(Path.GetFileName).OfType<string>()], NuGetFrameworks.ScriptFramework);
+            string dir = tfm != null ? Path.Combine(root, tfm) : root;
+            string[] files = [.. Directory.EnumerateFiles(dir).Where(f => Path.GetFileNameWithoutExtension(f).Equals(id, StringComparison.OrdinalIgnoreCase)
+                && Path.GetExtension(f).ToLowerInvariant() is ".props" or ".targets").Order(StringComparer.Ordinal)];
+            if (files.Length > 0) return files;
+        }
+        return [];
+    }
 }

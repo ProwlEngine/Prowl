@@ -393,7 +393,7 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
-    public void ChangingAPackagesWeaversRequestsARecompile()
+    public void ChangingWeaverSettingsRequestsARecompile()
     {
         string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
         File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [], }");
@@ -401,15 +401,13 @@ public class AssetDatabaseTests : EditorTestHarness
         File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"], }");
         Assert.NotEqual(before, Packages.EditorPackageHost.CompileKey(manifest));
 
-        string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
-        Directory.CreateDirectory(package);
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [] }""");
+        string config = Path.Combine(Project.AssetsPath, Packages.PackageWeavers.FodyConfig);
+        File.WriteAllText(config, "<Weavers />");
         Assets.Refresh();
         Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;
 
-        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["echo", "{assembly}"] } ] }""");
-        File.SetLastWriteTimeUtc(Path.Combine(package, "weavers.json"), DateTime.UtcNow.AddMinutes(1));
+        File.WriteAllText(config, "<Weavers><PropertyChanged /></Weavers>");
+        File.SetLastWriteTimeUtc(config, DateTime.UtcNow.AddMinutes(1));
         Assets.Refresh();
 
         Assert.True(Projects.Scripting.ScriptAssemblyManager.RecompilePending);
