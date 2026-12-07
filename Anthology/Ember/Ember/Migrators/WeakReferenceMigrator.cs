@@ -52,9 +52,9 @@ public sealed class WeakReferenceMigrator : IValueMigrator
             _target = target;
             _moved = moved;
 
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public;
-            _tryGetTarget = source.GetMethod(nameof(WeakReference<object>.TryGetTarget), flags)!;
-            _setTarget = target.GetMethod(nameof(WeakReference<object>.SetTarget), flags)!;
+            const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public;
+            _tryGetTarget = source.GetMethod(nameof(WeakReference<object>.TryGetTarget), Flags)!;
+            _setTarget = target.GetMethod(nameof(WeakReference<object>.SetTarget), Flags)!;
         }
 
         public override Allocation Allocate(object source, MigrationContext context)
