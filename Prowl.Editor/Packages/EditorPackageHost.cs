@@ -46,15 +46,15 @@ public sealed class EditorPackageHost : IPackageHost
     private static string s_compileKey = "";
 
     // The parts of manifest.json the compile reads: which packages are editor only, and the weaver commands.
-    private static string CompileKey(string manifestPath)
+    internal static string CompileKey(string manifestPath)
     {
         try
         {
-            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath)) is JsonObject root
+            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
                 ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}"
                 : "";
         }
-        catch (Exception ex) when (ex is IOException or JsonException) { return s_compileKey; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return s_compileKey; }
     }
 
     private static DateTime s_nextCheck;

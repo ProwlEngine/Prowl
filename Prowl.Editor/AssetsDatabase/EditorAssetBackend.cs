@@ -690,6 +690,10 @@ public class EditorAssetBackend : AssetBackend
         if (IsShaderPath(entry.Path))
             InvalidateShaderMenuPath(entry.Guid);
 
+        // Scripts and plugins ask from their importers; a package's weaver list has none of its own.
+        if (IsWeaverList(entry.Path))
+            ScriptAssemblyManager.RequestRecompile();
+
         return imported;
     }
 
@@ -1759,8 +1763,12 @@ public class EditorAssetBackend : AssetBackend
         string ext = Path.GetExtension(path);
         return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(AssemblyDefinitionDatabase.Extension, StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase);
+            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
+            || IsWeaverList(path);
     }
+
+    private static bool IsWeaverList(string assetPath)
+        => Project.IsPackagePath(assetPath) && Path.GetFileName(assetPath).Equals(Packages.PackageWeavers.FileName, StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsCompilationInput(string directory)
     {
