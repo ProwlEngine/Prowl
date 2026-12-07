@@ -16,9 +16,6 @@ internal static class AssemblyWeaver
 {
     public sealed record Result(byte[] Image, List<string> Errors);
 
-    private static readonly Lazy<HashSet<string>> s_runtime = new(() => new((AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "")
-        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase));
-
     // The assembly goes in a folder of its own, beside the package assemblies it references, so a weaver finds them.
     public static Result Run(byte[] image, string assemblyName, IReadOnlyList<string[]> commands, IEnumerable<string> referencePaths)
     {
@@ -27,7 +24,7 @@ internal static class AssemblyWeaver
         Directory.CreateDirectory(dir);
         try
         {
-            foreach (string reference in referencePaths.Where(r => !s_runtime.Value.Contains(Path.GetFileName(r))))
+            foreach (string reference in referencePaths.Where(r => !ScriptCompiler.IsFrameworkAssembly(Path.GetFileNameWithoutExtension(r))))
                 File.Copy(reference, Path.Combine(dir, Path.GetFileName(reference)), overwrite: true);
             string target = Path.Combine(dir, assemblyName + ".dll");
             File.WriteAllBytes(target, image);
