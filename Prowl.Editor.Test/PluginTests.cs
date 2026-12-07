@@ -55,6 +55,39 @@ public class PluginTests : EditorTestHarness
         finally { TryDeleteDir(outDir); }
     }
 
+    // A package keeps its managed assemblies under Plugins/ inside its own folder, which is not under Assets/.
+    [Fact]
+    public void ManagedPluginOfAPackage_IsReferenced_Shipped_AndUsedAtRuntime()
+    {
+        string pluginDll = CompileLibrary("Acme.PackageGreeter",
+            "namespace Acme.PackageGreeter { public static class Greeter { public static string Message => \"PACKAGE_PLUGIN_OK\"; } }");
+        string package = Path.Combine(Project.PackagesPath, "com.acme.greeter");
+        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.greeter", "version": "1.0.0" }""");
+        File.Copy(pluginDll, Path.Combine(package, "Plugins", "Acme.PackageGreeter.dll"));
+
+        WriteScript("PackagePluginUser.cs", """
+            using Prowl.Runtime;
+            using Acme.PackageGreeter;
+
+            public class PackagePluginUser : Component
+            {
+                public override void Start() => System.Console.WriteLine(Greeter.Message);
+            }
+            """);
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+
+        string outDir = RunBuild(AuthorSceneWithComponent("PackagePluginUser"));
+        try
+        {
+            Assert.True(File.Exists(Path.Combine(outDir, "runtimes", "Acme.PackageGreeter.dll")), "The package's plugin was not shipped.");
+            Assert.Contains("PACKAGE_PLUGIN_OK", RunPlayerHeadless(outDir));
+        }
+        finally { TryDeleteDir(outDir); }
+    }
+
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name
     // (that's what the player's managed resolver probes for).
     [Fact]
