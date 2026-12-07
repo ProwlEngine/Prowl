@@ -3,6 +3,8 @@
 
 using Prowl.Editor.Projects.Scripting;
 
+using CompilationUnit = Prowl.Editor.Projects.Scripting.ScriptCompiler.CompilationUnit;
+
 using Xunit;
 
 namespace Prowl.Editor.Test;
@@ -27,5 +29,28 @@ public class NuGetAssetsFileTests
             Assert.Single(NuGetReferenceResolver.ParseAssetsFile(assets));
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    public class FailedRestore : EditorTestHarness
+    {
+        [Fact]
+        public void IsRemembered_SoASecondCompileDoesNotRestoreAgain()
+        {
+            File.WriteAllText(Path.Combine(Project.RootPath, "Directory.Build.props"),
+                "<Project><ItemGroup><PackageReference Include=\"Foo\" Version=\"1.0.0\" /></ItemGroup></Project>");
+            var units = new List<CompilationUnit> { new() { Name = "Game", CsprojPath = "Game.csproj" } };
+
+            int calls = 0;
+            var real = NuGetReferenceResolver.RunDotnet;
+            NuGetReferenceResolver.RunDotnet = (_, _) => { calls++; return (1, "", "boom"); };
+            try
+            {
+                NuGetReferenceResolver.Resolve(Project, units);
+                NuGetReferenceResolver.Resolve(Project, units);
+            }
+            finally { NuGetReferenceResolver.RunDotnet = real; }
+
+            Assert.Equal(1, calls);
+        }
     }
 }
