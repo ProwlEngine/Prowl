@@ -412,9 +412,11 @@ public class EditorAssetBackend : AssetBackend
         var toRemove = _guidToEntry.Where(kv => IsUnder(kv.Value.Path, prefix) && !foundPaths.Contains(kv.Value.Path))
             .Select(kv => kv.Key).ToList();
 
+        bool removedCompiled = false;
         foreach (Guid guid in toRemove)
         {
             AssetEntry entry = _guidToEntry[guid];
+            removedCompiled |= AffectsCompilation(entry.Path);
 
             // Missing rather than gone, so everything referencing them keeps the GUID.
             AssetDatabase.MarkMissing(guid);
@@ -432,6 +434,8 @@ public class EditorAssetBackend : AssetBackend
 
         if (toRemove.Count > 0)
             Runtime.Debug.Log($"Removed {toRemove.Count} stale entries.");
+        if (removedCompiled)
+            ScriptAssemblyManager.RequestRecompile();
     }
 
     /// <summary>Reconcile a single asset file against the index: register new assets, flag changed ones
