@@ -198,6 +198,24 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 PackageFiles.MoveDirectory(p.Staged.Folder, dest);
                 placed.Add(dest);
             }
+
+            foreach (PlannedPackage p in plan)
+            {
+                lockFile.Packages[p.Name] = new PackageLockEntry
+                {
+                    Spec = p.Spec,
+                    Pin = p.Pin,
+                    Resolved = p.Staged.Resolved.Resolved,
+                    Version = p.Staged.Metadata.Version,
+                    Converter = ConverterOf(p),
+                    ArchiveHash = p.Staged.ArchiveHash,
+                    ContentHash = hashes[p.Name],
+                    AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
+                };
+                if (writeManifest && p.AddedFor.Count == 0)
+                    manifest.Dependencies[p.Name] = new PackageDependency(p.Spec, p.Pin);
+            }
+            SaveState(lockFile, manifest, writeManifest);
         }
         catch
         {
@@ -209,26 +227,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             PutBack(aside);
             throw;
         }
-
-        foreach (PlannedPackage p in plan)
-        {
-            lockFile.Packages[p.Name] = new PackageLockEntry
-            {
-                Spec = p.Spec,
-                Pin = p.Pin,
-                Resolved = p.Staged.Resolved.Resolved,
-                Version = p.Staged.Metadata.Version,
-                Converter = ConverterOf(p),
-                ArchiveHash = p.Staged.ArchiveHash,
-                ContentHash = hashes[p.Name],
-                AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
-            };
-            if (writeManifest && p.AddedFor.Count == 0)
-                manifest.Dependencies[p.Name] = new PackageDependency(p.Spec, p.Pin);
-        }
-
-        lockFile.Save(layout.LockPath);
-        if (writeManifest) manifest.Save(layout.ManifestPath);
         Retire(aside, notes);
 
         foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
@@ -237,6 +235,25 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
+
+    /// <summary>Writes the lock, then the manifest when asked. A manifest that can't be written puts the lock back as it was.</summary>
+    public void SaveState(PackageLock lockFile, ProjectManifest manifest, bool writeManifest)
+    {
+        string? oldLock = File.Exists(layout.LockPath) ? File.ReadAllText(layout.LockPath) : null;
+        lockFile.Save(layout.LockPath);
+        if (!writeManifest) return;
+        try { manifest.Save(layout.ManifestPath); }
+        catch
+        {
+            try
+            {
+                if (oldLock != null) PackageJson.WriteAtomic(layout.LockPath, oldLock);
+                else File.Delete(layout.LockPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
 
     /// <summary>A package folder renamed to a hidden .old folder until the change that replaces or removes it is saved.</summary>
     public sealed record SetAside(string Name, string Dest, string Old, bool Keep);
