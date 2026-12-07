@@ -4,6 +4,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Prowl.Editor.Packages;
 using Prowl.Editor.Projects.Scripting;
 
 using Xunit;
@@ -163,4 +164,35 @@ public class PackageCompileTests : EditorTestHarness
         Assert.Contains("Acme.Tool, which is editor-only", compile.Errors);
     }
 
+    [Fact]
+    public void GeneratorsReadThePackagesCompilerVisibleProperties()
+    {
+        string package = Package("com.acme.gen");
+        EmitGenerator(Path.Combine(package, "Analyzers", "PackageGen.dll"), """
+            using Microsoft.CodeAnalysis;
+            [Generator]
+            public class G : ISourceGenerator
+            {
+                public void Initialize(GeneratorInitializationContext context) { }
+                public void Execute(GeneratorExecutionContext context)
+                {
+                    context.AnalyzerConfigOptions.GlobalOptions.TryGetValue("build_property.AcmeGreeting", out string greeting);
+                    context.AddSource("Gen.g.cs", $"public static class Greeting {{ public const int {greeting} = 1; }}");
+                }
+            }
+            """);
+        string build = Path.Combine(package, PackageWeavers.MsBuildFolder, "build");
+        Directory.CreateDirectory(build);
+        File.WriteAllText(Path.Combine(build, "com.acme.gen.props"), """
+            <Project>
+              <PropertyGroup><AcmeWord>hello</AcmeWord><AcmeGreeting Condition="'$(AcmeGreeting)' == ''">$(AcmeWord)_there</AcmeGreeting></PropertyGroup>
+              <ItemGroup><CompilerVisibleProperty Include="AcmeGreeting" /></ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(package, "Use.cs"), "public static class Use { public static int V => Greeting.hello_there; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, compile.Errors);
+    }
 }

@@ -124,7 +124,11 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string>? peerPaths = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
-        string[] analyzerKeys = [.. analyzers.Select(FileKey)];
+        var buildProperties = new Dictionary<string, string>(weavePlan?.GeneratorProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer)
+        {
+            ["RootNamespace"] = unit.Name
+        };
+        string[] analyzerKeys = [.. analyzers.Select(FileKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
         string[] weavers = weavePlan is { IsEmpty: false } ? [.. weavePlan.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)] : [];
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
@@ -211,11 +215,12 @@ internal static class RoslynScriptBackend
             CSharpCompilation emitted = compilation;
             GeneratorDriver? driver = null;
             (ImmutableArray<ISourceGenerator> generators, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers) = LoadPackageAnalyzers(analyzers, generatorDiagnostics);
+            var options = new BuildPropertyOptions(buildProperties);
             if (generators.Length > 0)
             {
                 driver = state?.Driver != null && state.AnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
                     ? state.Driver.WithUpdatedParseOptions(parseOptions)
-                    : CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions);
+                    : CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions, optionsProvider: options);
                 driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation withGenerated, out ImmutableArray<Diagnostic> generatorErrors);
                 emitted = (CSharpCompilation)withGenerated;
                 generatorDiagnostics.AddRange(generatorErrors.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
@@ -230,7 +235,7 @@ internal static class RoslynScriptBackend
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
                 .ToList();
             diagnostics.AddRange(generatorDiagnostics);
-            diagnostics.AddRange(RunAnalyzers(emitted, packageAnalyzers));
+            diagnostics.AddRange(RunAnalyzers(emitted, packageAnalyzers, options));
 
             // An analyzer reporting an error is describing something that will not survive being run,
             // so it fails the compile the way the compiler's own errors do. Loading the assembly anyway
@@ -295,11 +300,12 @@ internal static class RoslynScriptBackend
     /// <summary>
     /// Run the Prowl script-safety analyzers, and the packages' own, over the compilation and surface their diagnostics.
     /// </summary>
-    private static IEnumerable<Diagnostic> RunAnalyzers(CSharpCompilation compilation, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers)
+    private static IEnumerable<Diagnostic> RunAnalyzers(CSharpCompilation compilation, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers,
+        AnalyzerConfigOptionsProvider options)
     {
         try
         {
-            return compilation.WithAnalyzers(ScriptAnalyzers.AddRange(packageAnalyzers))
+            return compilation.WithAnalyzers(ScriptAnalyzers.AddRange(packageAnalyzers), new AnalyzerOptions([], options))
                 .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
         }
@@ -307,6 +313,24 @@ internal static class RoslynScriptBackend
         {
             Runtime.Debug.LogWarning($"[ScriptCompiler] Script analyzers failed: {ex.Message}");
             return Array.Empty<Diagnostic>();
+        }
+    }
+
+    /// <summary>The build_property.* values MSBuild would hand generators and analyzers as global options.</summary>
+    private sealed class BuildPropertyOptions(IReadOnlyDictionary<string, string> properties) : AnalyzerConfigOptionsProvider
+    {
+        private static readonly Options s_none = new(new Dictionary<string, string>());
+
+        public override AnalyzerConfigOptions GlobalOptions { get; } =
+            new Options(properties.ToDictionary(p => "build_property." + p.Key, p => p.Value, AnalyzerConfigOptions.KeyComparer));
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => s_none;
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => s_none;
+
+        private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptions
+        {
+            public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) => values.TryGetValue(key, out value);
+            public override IEnumerable<string> Keys => values.Keys;
         }
     }
 

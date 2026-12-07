@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -19,7 +20,8 @@ namespace Prowl.Editor.Packages;
 public sealed record WeavePlan(
     string ProjectRoot, string UnitFolder, IReadOnlyList<string> Defines,
     string? FodyTask, IReadOnlyList<string> FodyWeavers,
-    IReadOnlyList<string> MsBuildImports, IReadOnlyList<string> MsBuildPackages)
+    IReadOnlyList<string> MsBuildImports, IReadOnlyList<string> MsBuildPackages,
+    IReadOnlyDictionary<string, string> GeneratorProperties)
 {
     public bool IsEmpty => FodyWeavers.Count == 0 && MsBuildPackages.Count == 0;
 
@@ -95,8 +97,58 @@ public static class PackageWeavers
 
         // The props go first and the targets last, as MSBuild imports a package's files around a project.
         imports = [.. imports.OrderBy(f => f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))];
-        return new WeavePlan(project.RootPath, unitFolder ?? project.RootPath, [.. defines ?? []], fodyTask, fodyWeavers, imports, needsMsBuild);
+        return new WeavePlan(project.RootPath, unitFolder ?? project.RootPath, [.. defines ?? []], fodyTask, fodyWeavers, imports, needsMsBuild,
+            GeneratorProperties(project, imports));
     }
+
+    /// <summary>
+    /// The properties the packages' props mark with CompilerVisibleProperty, as source generators read them through
+    /// build_property.*. Read without MSBuild: only unconditional values and defaults guarded by '$(Name)' == '' count.
+    /// </summary>
+    private static Dictionary<string, string> GeneratorProperties(Project project, IEnumerable<string> imports)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ProjectDir"] = Path.TrimEndingDirectorySeparator(project.RootPath) + Path.DirectorySeparatorChar,
+            ["TargetFramework"] = NuGetFrameworks.ScriptFramework,
+        };
+        var visible = new HashSet<string>(values.Keys, StringComparer.OrdinalIgnoreCase);
+
+        foreach (string file in imports)
+        {
+            XDocument doc;
+            try { doc = XDocument.Load(file); }
+            catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException) { continue; }
+
+            foreach (XElement element in doc.Root?.Elements() ?? [])
+            {
+                if (element.Attribute("Condition") != null) continue;
+                if (element.Name.LocalName == "PropertyGroup")
+                {
+                    foreach (XElement property in element.Elements())
+                    {
+                        string name = property.Name.LocalName;
+                        string? condition = property.Attribute("Condition")?.Value;
+                        if (condition != null && !(IsUnsetCheck(condition, name) && string.IsNullOrEmpty(values.GetValueOrDefault(name))))
+                            continue;
+                        values[name] = s_propertyRef.Replace(property.Value.Trim(), m => values.GetValueOrDefault(m.Groups[1].Value, ""));
+                    }
+                }
+                else if (element.Name.LocalName == "ItemGroup")
+                {
+                    foreach (XElement item in element.Elements().Where(i => i.Name.LocalName == "CompilerVisibleProperty" && i.Attribute("Condition") == null))
+                        foreach (string name in (item.Attribute("Include")?.Value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            visible.Add(name);
+                }
+            }
+        }
+        return visible.ToDictionary(n => n, n => values.GetValueOrDefault(n, ""), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static readonly Regex s_propertyRef = new(@"\$\(([A-Za-z_][\w.-]*)\)");
+
+    private static bool IsUnsetCheck(string condition, string name)
+        => Regex.IsMatch(condition, $@"^\s*'\$\({Regex.Escape(name)}\)'\s*==\s*''\s*$", RegexOptions.IgnoreCase);
 
     // The files NuGet imports for a package: build/<id>.props and .targets, or those of buildTransitive/, at the root of the
     // folder or in the framework folder that suits scripts best.
