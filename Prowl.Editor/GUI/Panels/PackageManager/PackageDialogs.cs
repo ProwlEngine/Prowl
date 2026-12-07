@@ -191,7 +191,7 @@ internal static class AddFromAddressDialog
         string trimmed = text.Trim();
         if (trimmed.Length == 0) return trimmed;
         if (PackageSources.SchemeOf(trimmed) is { } scheme && PackageSources.Find(scheme) != null) return trimmed;
-        bool github = PackageSources.IsEnabled("github") && GitHubLocator.TryParse(trimmed, out GitHubLocator locator) && locator.IsGitHub;
+        bool github = PackageSources.IsEnabled("github") && RepositoryLocator.TryParse(trimmed, out RepositoryLocator locator) && locator.IsGitHub;
         return (github ? "github:" : "git:") + trimmed;
     }
 
@@ -241,9 +241,9 @@ internal static class AddFromAddressDialog
 
         // For a package already there, what the version typed does: nothing at the tag or commit it is on, an update on
         // the branch it follows, a switch to anything else.
-        static bool Pinned(string? version) => version != null && (GitHubLocator.IsCommitHash(version) || PackageVersion.TryParse(version, out _));
+        static bool Pinned(string? version) => version != null && (RepositoryLocator.IsCommitHash(version) || PackageVersion.TryParse(version, out _));
         static string VersionLabel(string? version) => version == null ? Loc.Get("pkg.default_branch_plain")
-            : GitHubLocator.IsCommitHash(version) && version.Length > 7 ? version[..7] : version;
+            : RepositoryLocator.IsCommitHash(version) && version.Length > 7 ? version[..7] : version;
 
         bool Valid() => Read(text) is { Identity: not null };
 

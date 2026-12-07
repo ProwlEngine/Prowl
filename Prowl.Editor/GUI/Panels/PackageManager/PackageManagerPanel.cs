@@ -392,7 +392,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private void OpenAddMenu(Paper paper, PackageManager manager)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
-            menu.Item(Loc.Get("pkg.add_github"), () => AddFromGitHubDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)), icon: EditorIcons.CodeBranch);
+            menu.Item(Loc.Get("pkg.add_github"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)), icon: EditorIcons.CodeBranch);
             if (CatalogSchemes().Count > 0)
                 menu.Item(Loc.Get("pkg.add_nuget"), () => SetScope(Scope.Gallery), icon: EditorIcons.Globe);
             menu.Item(Loc.Get("pkg.add_disk"), () => AddFromDisk(manager), icon: EditorIcons.HardDrive);
@@ -761,7 +761,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             // During a build nothing can be added yet; browsing can go ahead.
             bool can = CanChange(manager);
             string why = can ? "" : BlockedTooltip(manager);
-            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromGitHubDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
+            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
             if (PackageSources.IsEnabled(GalleryScheme))
                 Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
@@ -1065,7 +1065,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     /// <summary>An exact id as shown: a commit in seven characters, a version or anything else as it is.</summary>
     internal static string ShortResolved(string? resolved)
-        => resolved != null && GitHubLocator.IsCommitHash(resolved) ? resolved[..7] : resolved ?? "";
+        => resolved != null && RepositoryLocator.IsCommitHash(resolved) ? resolved[..7] : resolved ?? "";
 
     private static void Flag(Paper paper, string id, string icon, Color color, string tooltip)
         => paper.Box(id).Width(13).Height(14).Tooltip(tooltip)

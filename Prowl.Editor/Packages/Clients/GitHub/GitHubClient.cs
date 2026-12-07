@@ -76,11 +76,11 @@ public sealed class GitHubClient
     /// <summary>The commit <paramref name="reference"/> (a tag, branch or commit; null for the default branch) points at.</summary>
     public async Task<string> ResolveCommitAsync(string owner, string repo, string? reference, CancellationToken cancel)
     {
-        if (GitHubLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
+        if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
 
         string target = string.IsNullOrEmpty(reference) ? "HEAD" : EscapeRef(reference);
         string sha = (await CallAsync(() => _api.Repository.Commit.GetSha1(owner, repo, target), $"{owner}/{repo}", reference, cancel).ConfigureAwait(false) ?? "").Trim();
-        if (!GitHubLocator.IsCommitHash(sha))
+        if (!RepositoryLocator.IsCommitHash(sha))
             throw new PackageException($"GitHub answered with an unexpected commit id for {owner}/{repo}.");
         return sha.ToLowerInvariant();
     }
@@ -90,7 +90,7 @@ public sealed class GitHubClient
     {
         var options = new ApiOptions { PageSize = 100, PageCount = MaxTagPages };
         IReadOnlyList<RepositoryTag> found = await CallAsync(() => _api.Repository.GetAllTags(owner, repo, options), $"{owner}/{repo}", null, cancel).ConfigureAwait(false);
-        return [.. found.Where(t => !string.IsNullOrEmpty(t.Name) && GitHubLocator.IsCommitHash(t.Commit?.Sha)).Select(t => new GitHubTag(t.Name, t.Commit.Sha))];
+        return [.. found.Where(t => !string.IsNullOrEmpty(t.Name) && RepositoryLocator.IsCommitHash(t.Commit?.Sha)).Select(t => new GitHubTag(t.Name, t.Commit.Sha))];
     }
 
     /// <summary>The repository's releases, newest first, drafts left out, up to 500.</summary>

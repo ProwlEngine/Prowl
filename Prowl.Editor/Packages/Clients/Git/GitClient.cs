@@ -62,7 +62,7 @@ public sealed partial class GitClient
     /// <summary>The commit <paramref name="reference"/> (a tag, branch or full commit hash; null for the default branch) points at.</summary>
     public async Task<string> ResolveCommitAsync(string url, string? reference, CancellationToken cancel, bool interactive = true)
     {
-        if (GitHubLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
+        if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
         string what = Display(url);
 
         if (reference == null)
@@ -110,7 +110,7 @@ public sealed partial class GitClient
     public async Task DownloadArchiveAsync(string url, string commit, string work, Stream destination,
         IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
     {
-        if (!GitHubLocator.IsCommitHash(commit)) throw new ArgumentException("A full commit hash is needed.", nameof(commit));
+        if (!RepositoryLocator.IsCommitHash(commit)) throw new ArgumentException("A full commit hash is needed.", nameof(commit));
         string what = Display(url);
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
@@ -226,7 +226,7 @@ public sealed partial class GitClient
         if (directory != null) start.WorkingDirectory = directory;
         foreach (string arg in args) start.ArgumentList.Add(arg);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', GitHubLocator.AllowedSchemes);
+        start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
         // A look nobody asked for just now must not open a sign-in window: Git Credential Manager is told not to.
         if (!interactive) start.Environment["GCM_INTERACTIVE"] = "never";
@@ -325,12 +325,12 @@ public sealed partial class GitClient
             int tab = line.IndexOf('\t');
             if (tab <= 0) continue;
             string commit = line[..tab].ToLowerInvariant();
-            if (GitHubLocator.IsCommitHash(commit)) refs.Add((line[(tab + 1)..], commit));
+            if (RepositoryLocator.IsCommitHash(commit)) refs.Add((line[(tab + 1)..], commit));
         }
         return refs;
     }
 
-    private static string Display(string url) => GitHubLocator.TryParse(url, out GitHubLocator locator) ? locator.Slug : url;
+    private static string Display(string url) => RepositoryLocator.TryParse(url, out RepositoryLocator locator) ? locator.Slug : url;
 
     [GeneratedRegex("^[0-9a-fA-F]{7,39}$", RegexOptions.CultureInvariant)]
     private static partial Regex ShortHash();

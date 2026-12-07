@@ -218,8 +218,8 @@ public sealed partial class PackageManagerPanel
         => IsRepository(package) && (package.Pin == null || !PackageVersion.TryParse(package.Pin, out _));
 
     // The repository's address, read from the spec; null for a source that is not a repository.
-    private static GitHubLocator? RepositoryOf(InstalledPackage package)
-        => IsRepository(package) && GitHubLocator.TryParse(PackageSources.AddressOf(package.Spec), out GitHubLocator locator) ? locator : null;
+    private static RepositoryLocator? RepositoryOf(InstalledPackage package)
+        => IsRepository(package) && RepositoryLocator.TryParse(PackageSources.AddressOf(package.Spec), out RepositoryLocator locator) ? locator : null;
 
     private void OpenPackageMenu(Paper paper, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
@@ -634,7 +634,7 @@ public sealed partial class PackageManagerPanel
     private static string FollowsText(InstalledPackage package) => package.Pin switch
     {
         null => Loc.Get("pkg.follows_default"),
-        { } r when GitHubLocator.IsCommitHash(r) => Loc.Get("pkg.follows_commit", new { commit = r[..Math.Min(7, r.Length)] }),
+        { } r when RepositoryLocator.IsCommitHash(r) => Loc.Get("pkg.follows_commit", new { commit = r[..Math.Min(7, r.Length)] }),
         { } r when PackageVersion.TryParse(r, out _) => Loc.Get("pkg.follows_tag", new { tag = r }),
         { } r => Loc.Get("pkg.follows_branch", new { branch = r }),
     };
@@ -777,7 +777,7 @@ public sealed partial class PackageManagerPanel
             OtherRefChoice => Loc.Get("pkg.other_ref"),
             NoChoice => Loc.Get("pkg.no_version"),
             // Seven characters tell a commit apart, as everywhere else in the window.
-            _ when GitHubLocator.IsCommitHash(choice) => choice[..7],
+            _ when RepositoryLocator.IsCommitHash(choice) => choice[..7],
             _ => choice,
         };
         if (release != null)
@@ -791,7 +791,7 @@ public sealed partial class PackageManagerPanel
 
     private void PromptForRef(PackageManager manager, InstalledPackage package)
         => TextPromptDialog.Open(Loc.Get("pkg.other_ref_title"), Loc.Get("pkg.other_ref_label"), package.Pin ?? "", "main, v2.0.0, 1a2b3c4...",
-            text => GitHubLocator.IsValidRef(text.Trim()) ? null : Loc.Get("pkg.other_ref_invalid"),
+            text => RepositoryLocator.IsValidRef(text.Trim()) ? null : Loc.Get("pkg.other_ref_invalid"),
             Loc.Get("pkg.install_version"),
             text => ConfirmChangeVersion(manager, package, manager.StatusOf(package.Name), text.Trim()));
 

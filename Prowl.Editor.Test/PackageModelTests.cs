@@ -32,14 +32,14 @@ public class PackageModelTests
     [InlineData("github:acme/tool#feature/x", "acme", "tool", "feature/x", null)]
     public void GitHubSpecsInEveryCommonFormParse(string text, string owner, string repo, string? reference, string? subPath)
     {
-        Assert.True(GitHubLocator.TryParse(text, out GitHubLocator locator, out string error), error);
+        Assert.True(RepositoryLocator.TryParse(text, out RepositoryLocator locator, out string error), error);
         Assert.Equal(owner, locator.Owner);
         Assert.Equal(repo, locator.Repository);
         Assert.Equal(reference, locator.Ref);
         Assert.Equal(subPath, locator.SubPath);
 
         // The canonical spec reads back as the same package.
-        Assert.True(GitHubLocator.TryParse(locator.ToSpec(), out GitHubLocator again, out _));
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again, out _));
         Assert.Equal(locator, again);
     }
 
@@ -56,7 +56,7 @@ public class PackageModelTests
     [InlineData("https://gitlab.com/")]
     public void BadGitHubSpecsAreRejectedWithAReason(string text)
     {
-        Assert.False(GitHubLocator.TryParse(text, out _, out string error));
+        Assert.False(RepositoryLocator.TryParse(text, out _, out string error));
         Assert.False(string.IsNullOrWhiteSpace(error));
     }
 
@@ -69,7 +69,7 @@ public class PackageModelTests
     [InlineData("ssh://git@git.example.com:2222/acme/tool.git", "ssh://git@git.example.com:2222/acme/tool.git", "acme", "tool", "git.example.com:2222/acme/tool", null, null, null)]
     public void GitSpecsForAnyServerParse(string text, string url, string owner, string repo, string slug, string? web, string? reference, string? subPath)
     {
-        Assert.True(GitHubLocator.TryParse(text, out GitHubLocator locator, out string error), error);
+        Assert.True(RepositoryLocator.TryParse(text, out RepositoryLocator locator, out string error), error);
         Assert.False(locator.IsGitHub);
         Assert.Equal(url, locator.Url);
         Assert.Equal(owner, locator.Owner);
@@ -80,18 +80,18 @@ public class PackageModelTests
         Assert.Equal(subPath, locator.SubPath);
 
         // The canonical spec reads back as the same package.
-        Assert.True(GitHubLocator.TryParse(locator.ToSpec(), out GitHubLocator again, out _));
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again, out _));
         Assert.Equal(locator, again);
     }
 
     [Fact]
     public void GitHubWrittenAsAPlainGitAddressStillGoesThroughGitHub()
     {
-        Assert.True(GitHubLocator.TryParse("ssh://git@github.com/acme/tool.git#v1", out GitHubLocator ssh));
+        Assert.True(RepositoryLocator.TryParse("ssh://git@github.com/acme/tool.git#v1", out RepositoryLocator ssh));
         Assert.True(ssh.IsGitHub);
         Assert.Equal(("acme", "tool", "v1"), (ssh.Owner, ssh.Repository, ssh.Ref));
 
-        Assert.True(GitHubLocator.TryParse("git+ssh://git@github.com/acme/tool.git", out GitHubLocator npm));
+        Assert.True(RepositoryLocator.TryParse("git+ssh://git@github.com/acme/tool.git", out RepositoryLocator npm));
         Assert.True(npm.IsGitHub);
     }
 
@@ -99,24 +99,24 @@ public class PackageModelTests
     public void AFolderOnThisComputerIsAGitAddress()
     {
         string folder = Path.Combine(Path.GetTempPath(), "My Repos", "tool");
-        Assert.True(GitHubLocator.TryParse(folder + "#v1.0.0", out GitHubLocator locator, out string error), error);
+        Assert.True(RepositoryLocator.TryParse(folder + "#v1.0.0", out RepositoryLocator locator, out string error), error);
         Assert.False(locator.IsGitHub);
         Assert.StartsWith("file://", locator.Url);
         Assert.DoesNotContain(' ', locator.ToSpec());
         Assert.Equal("tool", locator.Repository);
         Assert.Equal("v1.0.0", locator.Ref);
         Assert.Null(locator.WebUrl);
-        Assert.True(GitHubLocator.TryParse(locator.ToSpec(), out GitHubLocator again));
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again));
         Assert.Equal(locator, again);
     }
 
     [Fact]
     public void TheSameRepositoryIsTheSamePackageHoweverItIsWritten()
     {
-        GitHubLocator.TryParse("https://gitlab.com/acme/tool", out GitHubLocator plain);
-        GitHubLocator.TryParse("https://GitLab.com/acme/tool.git#v2", out GitHubLocator withRef);
-        GitHubLocator.TryParse("acme/tool", out GitHubLocator onGitHub);
-        GitHubLocator.TryParse("https://gitlab.com/acme/tool?path=sub", out GitHubLocator subfolder);
+        RepositoryLocator.TryParse("https://gitlab.com/acme/tool", out RepositoryLocator plain);
+        RepositoryLocator.TryParse("https://GitLab.com/acme/tool.git#v2", out RepositoryLocator withRef);
+        RepositoryLocator.TryParse("acme/tool", out RepositoryLocator onGitHub);
+        RepositoryLocator.TryParse("https://gitlab.com/acme/tool?path=sub", out RepositoryLocator subfolder);
 
         Assert.True(plain.SamePackageAs(withRef));
         Assert.False(plain.SamePackageAs(onGitHub));
@@ -128,9 +128,9 @@ public class PackageModelTests
     [Fact]
     public void ASubfolderPackageIsADifferentPackageOfTheSameRepository()
     {
-        GitHubLocator.TryParse("acme/tool?path=a", out GitHubLocator a);
-        GitHubLocator.TryParse("acme/tool?path=b#v1", out GitHubLocator b);
-        GitHubLocator.TryParse("https://github.com/ACME/Tool.git?path=a#main", out GitHubLocator a2);
+        RepositoryLocator.TryParse("acme/tool?path=a", out RepositoryLocator a);
+        RepositoryLocator.TryParse("acme/tool?path=b#v1", out RepositoryLocator b);
+        RepositoryLocator.TryParse("https://github.com/ACME/Tool.git?path=a#main", out RepositoryLocator a2);
 
         Assert.False(a.SamePackageAs(b));
         Assert.True(a.SamePackageAs(a2));
@@ -389,9 +389,9 @@ public class PackageModelTests
     [Fact]
     public void ASubfolderSpecRoundTripsWhateverItsCharacters()
     {
-        var locator = new GitHubLocator("acme", "mono", "v1.0.0", "My Packages/c#tool");
+        var locator = new RepositoryLocator("acme", "mono", "v1.0.0", "My Packages/c#tool");
 
-        Assert.True(GitHubLocator.TryParse(locator.ToSpec(), out GitHubLocator parsed, out string error), error);
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator parsed, out string error), error);
         Assert.Equal("My Packages/c#tool", parsed.SubPath);
         Assert.Equal("v1.0.0", parsed.Ref);
     }

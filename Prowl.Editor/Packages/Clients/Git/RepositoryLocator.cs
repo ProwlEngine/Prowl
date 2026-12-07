@@ -18,7 +18,7 @@ namespace Prowl.Editor.Packages;
 /// <param name="Owner">The GitHub owner; for another repository, the folder above it on its server, as a display name.</param>
 /// <param name="Repository">The repository's name, without <c>.git</c>.</param>
 /// <param name="Url">The address git fetches, for a repository not on github.com; null for one on github.com.</param>
-public readonly partial record struct GitHubLocator(string Owner, string Repository, string? Ref = null, string? SubPath = null, string? Url = null)
+public readonly partial record struct RepositoryLocator(string Owner, string Repository, string? Ref = null, string? SubPath = null, string? Url = null)
 {
     [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z", RegexOptions.CultureInvariant)]
     private static partial Regex OwnerPattern();
@@ -43,11 +43,15 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
     /// <summary>Whether the repository is on github.com, reached through its API; otherwise git fetches <see cref="Url"/>.</summary>
     public bool IsGitHub => Url == null;
 
+    /// <summary>The <c>?path=</c> part of a spec for a folder in the repository, or empty for the root.</summary>
+    internal static string PathQuery(string? subPath)
+        => string.IsNullOrEmpty(subPath) ? "" : "?path=" + string.Join('/', subPath.Split('/').Select(Uri.EscapeDataString));
+
     /// <summary>The canonical spec stored in the manifest.</summary>
     public string ToSpec()
     {
         string spec = Url ?? $"https://github.com/{Owner}/{Repository}.git";
-        if (!string.IsNullOrEmpty(SubPath)) spec += "?path=" + string.Join('/', SubPath.Split('/').Select(Uri.EscapeDataString));
+        spec += PathQuery(SubPath);
         if (!string.IsNullOrEmpty(Ref)) spec += "#" + Ref;
         return spec;
     }
@@ -98,10 +102,10 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
         }
     }
 
-    public GitHubLocator WithRef(string? reference) => this with { Ref = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim() };
+    public RepositoryLocator WithRef(string? reference) => this with { Ref = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim() };
 
     /// <summary>True when the two point at the same package, whatever ref each names.</summary>
-    public bool SamePackageAs(GitHubLocator other)
+    public bool SamePackageAs(RepositoryLocator other)
         => IsGitHub == other.IsGitHub
         && (IsGitHub
             ? string.Equals(Owner, other.Owner, StringComparison.OrdinalIgnoreCase) && string.Equals(Repository, other.Repository, StringComparison.OrdinalIgnoreCase)
@@ -121,7 +125,7 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
     /// <c>?path=</c> and <c>#ref</c> as above</item>
     /// </list>
     /// </summary>
-    public static bool TryParse(string? text, out GitHubLocator locator, out string error)
+    public static bool TryParse(string? text, out RepositoryLocator locator, out string error)
     {
         locator = default;
         error = "";
@@ -231,15 +235,15 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
         if (!OwnerPattern().IsMatch(owner)) { error = $"'{owner}' is not a valid GitHub user or organization name."; return false; }
         if (!RepositoryPattern().IsMatch(repo) || repo is "." or "..") { error = $"'{repo}' is not a valid repository name."; return false; }
 
-        locator = new GitHubLocator(owner, repo, reference, subPath);
+        locator = new RepositoryLocator(owner, repo, reference, subPath);
         return true;
     }
 
-    public static bool TryParse(string? text, out GitHubLocator locator) => TryParse(text, out locator, out _);
+    public static bool TryParse(string? text, out RepositoryLocator locator) => TryParse(text, out locator, out _);
 
     // Any repository but github.com's: the address is kept, written the one way, so the same repository always has
     // the same spec, and the owner and name are read off its path for display.
-    private static bool TryParseGit(string address, string? reference, string? subPath, out GitHubLocator locator, out string error)
+    private static bool TryParseGit(string address, string? reference, string? subPath, out RepositoryLocator locator, out string error)
     {
         locator = default;
         error = "";
@@ -284,14 +288,14 @@ public readonly partial record struct GitHubLocator(string Owner, string Reposit
         if (repo.Length == 0 || repo is "." or ".." || repo.Any(char.IsControl)) { error = $"'{segments[^1]}' is not a valid repository name."; return false; }
         string owner = segments.Length > 1 ? segments[^2] : Describe(url).Host;
 
-        locator = new GitHubLocator(owner, repo, reference, subPath, url);
+        locator = new RepositoryLocator(owner, repo, reference, subPath, url);
         return true;
     }
 
-    private static bool OnGitHub(string path, string? reference, string? subPath, out GitHubLocator locator, out string error)
+    private static bool OnGitHub(string path, string? reference, string? subPath, out RepositoryLocator locator, out string error)
     {
         locator = default;
-        if (!TryParse("https://github.com/" + path.TrimStart('/'), out GitHubLocator onGitHub, out error)) return false;
+        if (!TryParse("https://github.com/" + path.TrimStart('/'), out RepositoryLocator onGitHub, out error)) return false;
         locator = onGitHub with { Ref = reference ?? onGitHub.Ref, SubPath = subPath ?? onGitHub.SubPath };
         return true;
     }
