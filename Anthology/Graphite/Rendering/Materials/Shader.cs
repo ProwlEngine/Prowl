@@ -789,7 +789,7 @@ public sealed partial class Shader
 
     /// <summary>
     /// Material axes that properties drive: a texture with [Keyword(AXIS)] turns its toggle on while a texture is set, a
-    /// number with [Toggle(AXIS)] while it is not zero, and an integer with [KeywordEnum(AXIS)] picks the value at its index.
+    /// number with [Toggle(AXIS)] while it is not zero (a Bool while it is true), and an integer with [KeywordEnum(AXIS)] picks the value at its index.
     /// A toggle several properties drive is on while any of them is.
     /// </summary>
     public IReadOnlyList<KeywordBinding> KeywordBindings { get; }

@@ -402,7 +402,9 @@ public sealed class Material : IDisposable
             if (binding.Kind == KeywordBindingKind.Enum)
                 return space.Values[Math.Clamp(value.Type == MaterialPropertyType.Int ? value.Int : (int)value.Float, 0, space.Values.Count - 1)];
             bound = true;
-            on |= binding.Kind == KeywordBindingKind.Texture ? value.Texture != null : (value.Type == MaterialPropertyType.Int ? value.Int : value.Float) != 0;
+            on |= binding.Kind == KeywordBindingKind.Texture ? value.Texture != null
+                : value.Type is MaterialPropertyType.Int or MaterialPropertyType.Bool ? value.Int != 0
+                : value.Float != 0;
         }
         if (bound)
             return VariantSpace.ToggleValues[on ? 1 : 0];
