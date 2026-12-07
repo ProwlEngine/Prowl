@@ -379,8 +379,7 @@ public sealed partial class PackageManager
                         manifest.EditorOnly.Remove(n);
                         lockFile.Packages.Remove(n);
                     }
-                    lockFile.Save(Layout.LockPath);
-                    manifest.Save(Layout.ManifestPath);
+                    _installer.SaveState(lockFile, manifest, writeManifest: true);
                 }
                 catch
                 {
