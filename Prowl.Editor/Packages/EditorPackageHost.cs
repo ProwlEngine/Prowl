@@ -48,14 +48,17 @@ public sealed class EditorPackageHost : IPackageHost
 
     private static string s_compileKey = "";
 
-    // The parts of manifest.json the compile reads: which packages are editor only, and the weaver commands.
+    // The parts of manifest.json the compile reads (which packages are editor only, the weaver commands), and the project's
+    // FodyWeavers.xml, which is outside Assets so no import notices it.
     internal static string CompileKey(string manifestPath)
     {
         try
         {
+            string fody = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!)!, PackageWeavers.FodyConfig);
+            string fodyKey = File.Exists(fody) ? File.ReadAllText(fody) : "";
             return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
-                ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}"
-                : "";
+                ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}|{fodyKey}"
+                : fodyKey;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return s_compileKey; }
     }
