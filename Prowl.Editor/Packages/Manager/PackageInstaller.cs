@@ -37,6 +37,17 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
     }
 
+    /// <summary>Moves the .old folders a failed or interrupted change left behind into the backup folder.</summary>
+    public void BackUpLeftovers()
+    {
+        if (!Directory.Exists(layout.PackagesFolder)) return;
+        foreach (string old in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.old"))
+        {
+            string name = Path.GetFileName(old)[1..^".old".Length];
+            Retire(name, old, keep: true);
+        }
+    }
+
     // ================================================================
     //  Staging
     // ================================================================
@@ -270,7 +281,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 if (!Directory.Exists(dest)) continue;
                 string old = Path.Combine(layout.PackagesFolder, $".{name}.old");
                 bool keep = KeepsOld(name, dest, lockFile);
-                if (Directory.Exists(old)) PackageFiles.DeleteDirectory(old);
+                if (Directory.Exists(old)) Retire(name, old, keep: true);
                 Directory.Move(dest, old);
                 aside.Add(new SetAside(name, dest, old, keep));
             }
@@ -324,6 +335,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
 
         string backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        for (int n = 2; Directory.Exists(backup); n++)
+            backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}");
         Directory.CreateDirectory(layout.BackupFolder);
         PackageFiles.MoveDirectory(folder, backup);
         return $"Kept the old files of {name} in {backup}.";
