@@ -102,6 +102,81 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
+    public void LfsFileInstallsWithItsContentNotItsPointer()
+    {
+        if (!LocalGitRepository.GitLfsIsInstalled()) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new() { [".gitattributes"] = "*.bin filter=lfs diff=lfs merge=lfs -text\n", ["package.json"] = Json("1.0.0"), ["Data/blob.bin"] = "real content" });
+
+        Run(_bed.Manager.Add("git:" + repo.Url));
+
+        Assert.Equal("real content", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Data/blob.bin")));
+    }
+
+    [Fact]
+    public void FilesMarkedExportIgnoreAreLeftOutAsInAGitHubDownload()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new() { [".gitattributes"] = "secret.txt export-ignore\n", ["package.json"] = Json("1.0.0"), ["secret.txt"] = "x" });
+
+        Run(_bed.Manager.Add("git:" + repo.Url));
+
+        Assert.False(File.Exists(_bed.FileOf("com.acme.gittool", "secret.txt")));
+    }
+
+    [Fact]
+    public void PullRequestRefInstallsFromAServerThatWontServeOneCommit()
+    {
+        if (!s_hasGit) return;
+        UseGit(new GitClient { FetchSingleCommits = false });
+        LocalGitRepository repo = NewRepo();
+        string main = repo.Commit(new() { ["package.json"] = Json("1.0.0") });
+        string pull = repo.Commit(new() { ["Runtime/Tool.cs"] = "// pull" });
+        repo.SetRef("refs/pull/1/head", pull);
+        repo.ResetTo(main);
+
+        Run(_bed.Manager.Add("git:" + repo.Url + "#refs/pull/1/head"));
+
+        Assert.Equal(pull, Lock());
+    }
+
+    [Fact]
+    public void LocalPathWithAHashInItInstalls()
+    {
+        if (!s_hasGit) return;
+        string parent = Path.Combine(Path.GetTempPath(), "prowl-git-test-" + Guid.NewGuid().ToString("N")[..12]);
+        _folders.Add(parent);
+        LocalGitRepository repo = NewRepo(Path.Combine(parent, "C#tool"));
+        repo.Commit(new() { ["package.json"] = Json("1.0.0") });
+
+        Run(_bed.Manager.Add("git:" + repo.Folder));
+
+        Assert.True(File.Exists(_bed.FileOf("com.acme.gittool", "package.json")));
+    }
+
+    [Theory]
+    [InlineData("git:git@github.com:me/r.git", "git:git@github.com:me/r.git", null)]
+    [InlineData("git:ssh://git@github.com/me/r.git", "git:git@github.com:me/r.git", null)]
+    [InlineData("git:https://github.com/o/r/tree/main/My%20Tool", "git:https://github.com/o/r.git?path=My%20Tool", "main")]
+    [InlineData("git:https://gitlab.com/g/r/-/tree/main/Pkg", "git:https://gitlab.com/g/r?path=Pkg", "main")]
+    [InlineData("git:https://user@bitbucket.org/team/repo.git", "git:https://user@bitbucket.org/team/repo.git", null)]
+    [InlineData("git:https://user:pw@bitbucket.org/team/repo.git", null, null)]
+    [InlineData("git:https://gitlab.com/G/r?path=Packages/Tool", "git:https://gitlab.com/G/r?path=Packages/Tool", null, "gitlab.com/g/r/Packages/Tool")]
+    public void AddressesAreReadAsWritten(string spec, string? normalized, string? reference, string? identity = null)
+    {
+        var source = new GitSource();
+        if (normalized == null)
+        {
+            Assert.Throws<PackageException>(() => source.Normalize(spec));
+            return;
+        }
+        Assert.Equal(normalized, source.Normalize(spec));
+        Assert.Equal(reference, source.VersionIn(spec));
+        if (identity != null) Assert.Equal(identity, source.Identity(spec));
+    }
+
+    [Fact]
     public void ServerThatWontServeOneCommitHasBranchesFetchedAndAGoneCommitSaysSo()
     {
         if (!s_hasGit) return;
