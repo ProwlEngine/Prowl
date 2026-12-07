@@ -36,7 +36,7 @@ public static class PackageWeavers
         try
         {
             editorOnly = new(ProjectManifest.Load(manifestPath).EditorOnly, StringComparer.OrdinalIgnoreCase);
-            if (File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) is JsonObject root
+            if (File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
                 && root["weavers"] is JsonObject weavers)
                 overrides = weavers;
         }
@@ -46,6 +46,7 @@ public static class PackageWeavers
         }
 
         var result = new List<string[]>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in project.PackageFolders())
         {
             string name = Path.GetFileName(folder);
@@ -65,7 +66,12 @@ public static class PackageWeavers
             foreach (JsonNode? entry in list as JsonArray ?? [])
             {
                 if (entry?["run"] is JsonArray { Count: > 0 } run && run.All(a => a is JsonValue v && v.TryGetValue(out string? _)))
-                    result.Add([.. run.Select(a => ((string)a!).Replace("{package}", folder).Replace("{tools}", AppContext.BaseDirectory.TrimEnd('/', '\\')))]);
+                {
+                    string[] command = [.. run.Select(a => ((string)a!).Replace("{package}", folder).Replace("{tools}", AppContext.BaseDirectory.TrimEnd('/', '\\')))];
+                    // Files count by name, so one weaver shipped by two packages runs once.
+                    if (seen.Add(string.Join('\0', command.Select(a => File.Exists(a) ? Path.GetFileName(a) : a))))
+                        result.Add(command);
+                }
                 else
                     errors.Add($"A weaver of {name} in {FileName} or the manifest needs a \"run\" list of strings.");
             }

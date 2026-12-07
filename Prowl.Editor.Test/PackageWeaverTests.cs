@@ -44,11 +44,11 @@ public class PackageWeaverTests : EditorTestHarness
         return stream.ToArray();
     }
 
-    private string WritePackage(string weaversJson)
+    private string WritePackage(string weaversJson, string name = "com.acme.weave")
     {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
+        string package = Path.Combine(Project.PackagesPath, name);
         Directory.CreateDirectory(Path.Combine(package, ".tools", "fody"));
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(package, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
         File.WriteAllBytes(Path.Combine(package, ".tools", "fody", "Acme.Fody.dll"), Emit("Acme.Fody", Weaver, typeof(Mono.Cecil.ModuleDefinition).Assembly));
         File.WriteAllText(Path.Combine(package, "weavers.json"), weaversJson);
         return package;
@@ -161,5 +161,14 @@ public class PackageWeaverTests : EditorTestHarness
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "weavers": { "com.acme.weave": [] } }""");
 
         Assert.Empty(PackageWeavers.For(Project, editorUnit: false, []));
+    }
+
+    [Fact]
+    public void SameWeaverInTwoPackagesRunsOnce()
+    {
+        WritePackage(FodyCommand, "com.acme.a");
+        WritePackage(FodyCommand, "com.acme.b");
+
+        Assert.Single(PackageWeavers.For(Project, editorUnit: false, []));
     }
 }
