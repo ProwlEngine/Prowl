@@ -306,11 +306,22 @@ public static partial class ProwlPackage
         public string? FileOf(string assetPath)
         {
             assetPath = assetPath.Replace('\\', '/');
-            if (PackageOf(assetPath) is not { } name) return _project.GetAbsolutePath(assetPath);
-            if (Directory.Exists(Path.Combine(_project.PackagesPath, name))) return _project.GetAbsolutePath(assetPath);
+            if (PackageOf(assetPath) is not { } name)
+                return Project.IsPackagePath(assetPath) ? null : Within(_project.AssetsPath, _project.GetAbsolutePath(assetPath));
+            if (!PackageDescriptor.IsValidName(name)) return null;
+            string? file = Within(Path.Combine(_project.PackagesPath, name), _project.GetAbsolutePath(assetPath));
+            if (file == null) return null;
+            if (Directory.Exists(Path.Combine(_project.PackagesPath, name))) return file;
             if (_listed.Contains(name)) return null; // its restore goes there
             bool carried = _archive.Entries.Any(e => e.FullName.Replace('\\', '/').Equals($"Packages/{name}/package.json", StringComparison.OrdinalIgnoreCase));
-            return carried ? _project.GetAbsolutePath(assetPath) : null;
+            return carried ? file : null;
+        }
+
+        /// <summary>The full path of <paramref name="file"/> when it is inside <paramref name="root"/>, otherwise null.</summary>
+        private static string? Within(string root, string file)
+        {
+            string full = Path.GetFullPath(file);
+            return full.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
         }
     }
 
