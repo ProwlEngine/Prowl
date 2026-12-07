@@ -182,6 +182,8 @@ internal sealed class DialogEnter
 /// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
 internal static class AddFromAddressDialog
 {
+    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(400);
+
     /// <summary>
     /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
     /// <c>github:</c> while that source is on, and any other repository address gets <c>git:</c>.
@@ -205,6 +207,8 @@ internal static class AddFromAddressDialog
         bool attempted = false;
         DialogModal? dialog = null;
         DialogEnter enter = new();
+        DateTime edited = DateTime.MinValue;
+        var closing = new CancellationTokenSource();
 
         // What the pasted address means, or why it does not: a source that is off or an address it can't read says so.
         static (string Spec, string Normalized, string? Version, string? Identity, string? Error) Read(string text)
@@ -247,18 +251,31 @@ internal static class AddFromAddressDialog
 
         bool Valid() => Read(text) is { Identity: not null };
 
-        // The folders of a repository that hold a package, asked once per address, for a source that can list them.
+        // The folders of a repository that hold a package, asked once per address once typing pauses, for a source that can
+        // list them. A newer address stops the lookup of the one before.
         var folderFetches = new Dictionary<string, Task<IReadOnlyList<string>>>(StringComparer.OrdinalIgnoreCase);
+        CancellationTokenSource? lookup = null;
         Task<IReadOnlyList<string>>? FoldersOf(string spec, string normalized, string? version)
         {
             if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
             if (folderFetches.TryGetValue(normalized, out Task<IReadOnlyList<string>>? known)) return known;
+            if (DateTime.UtcNow - edited < TypingPause) return null;
             try
             {
                 if (PackageSources.For(spec) is not IRepositoryIndex index) return null;
-                return folderFetches[normalized] = index.FindPackageFoldersAsync(normalized, version, CancellationToken.None);
+                lookup?.Cancel();
+                foreach (string stale in folderFetches.Where(f => !f.Value.IsCompleted || f.Value.IsCanceled).Select(f => f.Key).ToList())
+                    folderFetches.Remove(stale);
+                lookup = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+                return folderFetches[normalized] = index.FindPackageFoldersAsync(normalized, version, lookup.Token);
             }
             catch (PackageException) { return null; }
+        }
+
+        void Close()
+        {
+            closing.Cancel();
+            Modal.Remove(dialog!);
         }
 
         // The address with the folder in it: before a #ref, or at the end.
@@ -277,7 +294,7 @@ internal static class AddFromAddressDialog
             (string spec, _, string? version, string? identity, _) = Read(text);
             if (identity == null) return;
             (InstalledPackage? installed, InstalledPackage? copy, _) = Existing(identity);
-            Modal.Remove(dialog!);
+            Close();
             if (installed != null && string.Equals(version, installed.Pin, StringComparison.Ordinal) && Pinned(version)) PackageManagerPanel.Reveal(installed.Name);
             else if (installed != null) switchTo(installed, version);
             else if (copy != null) PackageManagerPanel.Reveal(copy.Name);
@@ -300,7 +317,7 @@ internal static class AddFromAddressDialog
             bool judge = trimmed.Length > 0 && (attempted || trimmed.Contains('/') || trimmed.Contains(':'));
 
             PackageDialogs.FieldLabel(paper, "pkd_gh_l", Loc.Get("pkg.github_url_label"));
-            Origami.TextField(paper, "pkd_gh_url", text, v => text = v)
+            Origami.TextField(paper, "pkd_gh_url", text, v => { text = v; edited = DateTime.UtcNow; })
                 .Placeholder("https://host/owner/repo.git#v1.0.0").Mono().AutoFocus().ClearButton()
                 .Width(UnitValue.Stretch())
                 .Error(judge && !valid ? error : null)
@@ -392,7 +409,8 @@ internal static class AddFromAddressDialog
         }, 500);
 
         dialog.Button(Loc.Get("pkg.add"), Submit, OrigamiVariant.Primary, enabled: Valid);
-        dialog.Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
+        dialog.Button(Loc.Get("common.cancel"), Close);
+        dialog.OnDismissed = _ => closing.Cancel();
         dialog.CloseOnEscape = true;
         dialog.Icon = EditorIcons.CodeBranch_I;
     }
