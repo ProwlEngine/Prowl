@@ -215,7 +215,7 @@ public sealed partial class PackageManager
             PackageFiles.MoveDirectory(staged, target);
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             if (lockFile.Packages.Remove(name)) lockFile.Save(Layout.LockPath);
-            manifest.Editable.Remove(name);
+            if (manifest.Editable.Remove(name)) manifest.Save(Layout.ManifestPath);
         }
         finally { op.EndCommit(); }
         Reconcile([name]);
