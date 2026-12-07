@@ -27,12 +27,13 @@ jobs:
             11.0.x
 
       # Releases leave out every sample project and the test projects CI cannot run: Graphite needs a GPU,
-      # Slang needs native binaries fetched after the tests. Prowl.Runtime joins the libraries so it is built and packed with them.
+      # Clay needs model assets that are not committed and Slang needs native binaries fetched after the tests.
+      # Prowl.Runtime joins the libraries so it is built and packed with them.
       - name: Trim solution
         working-directory: Anthology
         run: |
           cp Anthology.slnx Publish.slnx
-          excluded=$(dotnet sln Publish.slnx list | tr '\\' '/' | grep -Ei '^Graphite/Tests/|^Slang/Tests/|(^|/)Samples?/|Sample[^/]*\.csproj$')
+          excluded=$(dotnet sln Publish.slnx list | tr '\\' '/' | grep -Ei '^Graphite/Tests/|^Clay/Tests/|^Slang/Tests/|(^|/)Samples?/|Sample[^/]*\.csproj$')
           echo "Leaving out:"
           echo "$excluded"
           dotnet sln Publish.slnx remove $excluded
