@@ -109,20 +109,20 @@ public class AtlasGlyph
     {
         public readonly int GlyphIndex;
         public readonly FontQuality Quality;
-        private readonly FontFile fontFace;
+        private readonly FontFile _fontFace;
 
         public CacheKey(int glyphIndex, FontQuality quality, FontFile fontFace)
         {
             GlyphIndex = glyphIndex;
             Quality = quality;
-            this.fontFace = fontFace;
+            this._fontFace = fontFace;
         }
 
         public bool Equals(CacheKey other)
         {
             return GlyphIndex == other.GlyphIndex &&
                    Quality == other.Quality &&
-                   ReferenceEquals(fontFace, other.fontFace);
+                   ReferenceEquals(_fontFace, other._fontFace);
         }
 
         public override bool Equals(object? obj) => obj is CacheKey other && Equals(other);
@@ -134,7 +134,7 @@ public class AtlasGlyph
                 int hash = 17;
                 hash = hash * 23 + GlyphIndex;
                 hash = hash * 23 + (int)Quality;
-                hash = hash * 23 + (fontFace?.GetHashCode() ?? 0);
+                hash = hash * 23 + (_fontFace?.GetHashCode() ?? 0);
                 return hash;
             }
         }
