@@ -231,15 +231,13 @@ public sealed class NuGetClient
         // A dependency with no version takes any, which NuGet restores as the lowest.
         static string RangeOf(XElement d) => ((string?)d.Attribute("version"))?.Trim() is { Length: > 0 } v ? v : "(, )";
         return [.. picked
-            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: LowerBound(RangeOf(d)), Range: RangeOf(d)))
+            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: AsRange(RangeOf(d)), Range: RangeOf(d)))
             .Where(d => d.Id.Length > 0)];
     }
 
-    // "[1.2.0, 2.0.0)" or "1.2.0" -> "1.2.0". A range with no inclusive minimum stays a range, resolved against the feed.
-    private static string LowerBound(string range)
-        => VersionRange.TryParse(range, out VersionRange? parsed) && parsed.HasLowerBound && parsed.IsMinInclusive
-            ? parsed.MinVersion.ToNormalizedString()
-            : range.Trim();
+    // A bare "1.2.0" in a nuspec means 1.2.0 or newer, so it becomes "[1.2.0, )" rather than an exact pin.
+    private static string AsRange(string range)
+        => VersionRange.TryParse(range, out VersionRange? parsed) ? parsed.ToNormalizedString() : range.Trim();
 
     /// <summary>One version in the feed's registration data.</summary>
     public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, IReadOnlyList<PackageVulnerability>? Vulnerabilities = null);
