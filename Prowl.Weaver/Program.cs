@@ -30,9 +30,13 @@ public static class Program
 
         string target = Path.GetFullPath(args[0]);
         string dir = Path.GetDirectoryName(target)!;
-        string[] references = [.. Directory.EnumerateFiles(dir, "*.dll"), .. Directory.EnumerateFiles(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "*.dll")];
+        // The host ships beside the editor, so the engine assemblies are found where it is rather than copied next to the target.
+        string engine = AppContext.BaseDirectory;
+        string[] references = [.. Directory.EnumerateFiles(dir, "*.dll"), .. Directory.EnumerateFiles(engine, "*.dll"),
+            .. Directory.EnumerateFiles(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "*.dll")];
         var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(dir);
+        resolver.AddSearchDirectory(engine);
 
         try
         {

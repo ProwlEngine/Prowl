@@ -24,7 +24,10 @@ internal static class AssemblyWeaver
         Directory.CreateDirectory(dir);
         try
         {
-            foreach (string reference in referencePaths.Where(r => !ScriptCompiler.IsFrameworkAssembly(Path.GetFileNameWithoutExtension(r))))
+            // Prowl.Weaver finds the editor's own assemblies beside itself, so only the others are copied.
+            string engine = Path.GetFullPath(AppContext.BaseDirectory);
+            foreach (string reference in referencePaths.Where(r => !ScriptCompiler.IsFrameworkAssembly(Path.GetFileNameWithoutExtension(r))
+                && !string.Equals(Path.GetFullPath(Path.GetDirectoryName(r)!) + Path.DirectorySeparatorChar, engine, StringComparison.OrdinalIgnoreCase)))
                 File.Copy(reference, Path.Combine(dir, Path.GetFileName(reference)), overwrite: true);
             string target = Path.Combine(dir, assemblyName + ".dll");
             File.WriteAllBytes(target, image);
