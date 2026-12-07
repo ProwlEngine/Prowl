@@ -51,13 +51,13 @@ internal static class RoslynScriptBackend
         public OptimizationLevel Optimization;
 
         // The analyzer assemblies whose generators ran last, and the driver that ran them, so a rerun only redoes what changed.
-        public string[] AnalyzerPaths = Array.Empty<string>();
+        public string[] AnalyzerKeys = Array.Empty<string>();
         public GeneratorDriver? Driver;
 
         // Snapshot of the last SUCCESSFUL compile, used to decide the whole unit skip.
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
-        public string[] SuccessAnalyzerPaths = Array.Empty<string>();
+        public string[] SuccessAnalyzerKeys = Array.Empty<string>();
         public string[] SuccessWeavers = Array.Empty<string>();
         public byte[]? Image;
         public MetadataReference? SelfReference;
@@ -123,7 +123,8 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string[]>? weaverCommands = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
-        string[] weavers = [.. (weaverCommands ?? []).Select(c => string.Join('\0', c))];
+        string[] analyzerKeys = [.. analyzers.Select(FileKey)];
+        string[] weavers = [.. (weaverCommands ?? []).Select(c => string.Join('\0', c.Select(a => File.Exists(a) ? FileKey(a) : a)))];
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
         {
@@ -152,7 +153,7 @@ internal static class RoslynScriptBackend
                 && state.AllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
                 && SameReferences(state.SuccessReferences, references)
-                && state.SuccessAnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase)
+                && state.SuccessAnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
                 && state.SuccessWeavers.SequenceEqual(weavers))
             {
                 return new CompileOutcome
@@ -211,7 +212,7 @@ internal static class RoslynScriptBackend
             (ImmutableArray<ISourceGenerator> generators, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers) = LoadPackageAnalyzers(analyzers, generatorDiagnostics);
             if (generators.Length > 0)
             {
-                driver = state?.Driver != null && state.AnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase)
+                driver = state?.Driver != null && state.AnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
                     ? state.Driver.WithUpdatedParseOptions(parseOptions)
                     : CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions);
                 driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation withGenerated, out ImmutableArray<Diagnostic> generatorErrors);
@@ -257,14 +258,14 @@ internal static class RoslynScriptBackend
             state.AllowUnsafe = unit.AllowUnsafe;
             state.Optimization = optimization;
             state.Diagnostics = diagnostics;
-            state.AnalyzerPaths = analyzers;
+            state.AnalyzerKeys = analyzerKeys;
             state.Driver = driver;
 
             if (image != null)
             {
                 state.SuccessHashes = currentHashes;
                 state.SuccessReferences = refArray;
-                state.SuccessAnalyzerPaths = analyzers;
+                state.SuccessAnalyzerKeys = analyzerKeys;
                 state.SuccessWeavers = weavers;
                 state.Image = image;
                 state.SelfReference = selfReference;
@@ -308,7 +309,14 @@ internal static class RoslynScriptBackend
         }
     }
 
-    // One reference per analyzer file for the session: loading an assembly is for good. A changed file is a new package version at a new path.
+    /// <summary>A file's path with its write time and size, so a file replaced in place by a package update is a new key.</summary>
+    private static string FileKey(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}" : path;
+    }
+
+    // One reference per version of an analyzer file: loading an assembly is for good.
     private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AnalyzerLoader s_analyzerLoader = new();
 
@@ -321,12 +329,13 @@ internal static class RoslynScriptBackend
         var analyzers = ImmutableArray.CreateBuilder<DiagnosticAnalyzer>();
         foreach (string path in analyzerPaths)
         {
-            if (!s_analyzerCache.TryGetValue(path, out AnalyzerFileReference? reference))
+            string key = FileKey(path);
+            if (!s_analyzerCache.TryGetValue(key, out AnalyzerFileReference? reference))
             {
                 reference = new AnalyzerFileReference(path, s_analyzerLoader);
                 reference.AnalyzerLoadFailed += (_, e) => Runtime.Debug.LogWarning(
                     $"[ScriptCompiler] Could not load the analyzer {Path.GetFileName(path)}: {e.Message}");
-                s_analyzerCache[path] = reference;
+                s_analyzerCache[key] = reference;
             }
 
             try
@@ -356,9 +365,10 @@ internal static class RoslynScriptBackend
         {
             lock (_loaded)
             {
-                if (_loaded.TryGetValue(fullPath, out Assembly? known)) return known;
+                string key = FileKey(fullPath);
+                if (_loaded.TryGetValue(key, out Assembly? known)) return known;
                 var context = new AnalyzerLoadContext(Path.GetDirectoryName(fullPath)!);
-                return _loaded[fullPath] = context.LoadFromAssemblyPath(fullPath);
+                return _loaded[key] = context.LoadFromBytes(fullPath);
             }
         }
     }
@@ -371,8 +381,11 @@ internal static class RoslynScriptBackend
             catch (Exception) when (name.Name != null) { }
 
             string beside = Path.Combine(directory, name.Name + ".dll");
-            return File.Exists(beside) ? LoadFromAssemblyPath(beside) : null;
+            return File.Exists(beside) ? LoadFromBytes(beside) : null;
         }
+
+        // Read into memory so the package folder is not held open and can still be updated or removed.
+        public Assembly LoadFromBytes(string path) => LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
     }
 
     /// <summary>Severity overrides from the project's code style, applied on top of the built in ones.</summary>
@@ -454,11 +467,12 @@ internal static class RoslynScriptBackend
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
         if (!seen.Add(name)) return; // first definition of a given assembly name wins
 
-        if (!s_refCache.TryGetValue(path, out MetadataReference? mref))
+        string key = FileKey(path);
+        if (!s_refCache.TryGetValue(key, out MetadataReference? mref))
         {
             try { mref = MetadataReference.CreateFromFile(path); }
             catch { return; } // native library or unreadable file
-            s_refCache[path] = mref;
+            s_refCache[key] = mref;
         }
         refs.Add(mref);
     }
