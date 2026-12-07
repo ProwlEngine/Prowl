@@ -136,6 +136,9 @@ public sealed partial class PackageManager
                 if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.For(entry.Spec).Identity(entry.Spec) == identity)
                     throw new PackageException($"'{p.Name}' is the same package as '{other}' ({entry.Spec}), which is already installed.");
 
+            if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? installed) && installed.Spec.Length > 0 && installed.Spec != p.Spec)
+                throw new PackageException($"'{p.Name}' is installed from {installed.Spec}, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}.");
+
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {
                 string? combined = PackageSources.For(p.Spec).Reconcile(have.Pin, p.Pin);
