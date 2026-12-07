@@ -96,7 +96,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     private async Task<(string Hash, string Path)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
     {
         string? cached = cache.TryGet(resolved, expectedHash);
-        if (cached != null) return ("sha256:" + PackageCache.HashFile(cached), cached);
+        if (cached != null) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached);
 
         Directory.CreateDirectory(cache.Root);
         string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");

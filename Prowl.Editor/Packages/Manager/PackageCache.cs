@@ -46,7 +46,10 @@ internal sealed class PackageCache
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
-    /// <summary>The cached archive for a resolved package, or null. With <paramref name="expectedHash"/>, a different archive is dropped.</summary>
+    /// <summary>
+    /// The cached archive for a resolved package, or null. An archive whose bytes no longer match its hash is dropped, and
+    /// so is a different archive than <paramref name="expectedHash"/>.
+    /// </summary>
     public string? TryGet(ResolvedPackage package, string? expectedHash = null)
     {
         string indexFile = IndexFile(package);
@@ -57,9 +60,9 @@ internal sealed class PackageCache
         catch (IOException) { return null; }
 
         string path = ArchivePath(hash);
-        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)))
+        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)) || !HashEquals(HashFile(path), hash))
         {
-            if (File.Exists(path) && expectedHash != null) TryDelete(path);
+            if (File.Exists(path)) TryDelete(path);
             TryDelete(indexFile);
             return null;
         }
