@@ -93,7 +93,7 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
                 (true, true) => an.CompareTo(bn),
                 (true, false) => -1,
                 (false, true) => 1,
-                _ => string.CompareOrdinal(a[i], b[i]),
+                _ => string.Compare(a[i], b[i], StringComparison.OrdinalIgnoreCase),
             };
             if (part != 0) return part;
         }
