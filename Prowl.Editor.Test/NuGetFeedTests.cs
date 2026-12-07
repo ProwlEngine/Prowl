@@ -110,7 +110,7 @@ public sealed class NuGetFeedTests : IDisposable
         var settings = new NuGetSourceSettings
         {
             Feed = "",
-            PrivateFeeds = [new NuGetFeedSettings { Url = "https://pkgs.corp.test/index.json", Username = "ci", PasswordVariable = variable }],
+            ExtraFeeds = [new NuGetFeedSettings { Url = "https://pkgs.corp.test/index.json", Username = "ci", PasswordVariable = variable }],
         };
         var source = new NuGetSource();
         settings.Apply(source);
@@ -121,5 +121,23 @@ public sealed class NuGetFeedTests : IDisposable
         var plain = new NuGetClient("http://pkgs.corp.test/index.json", new Feed("pkgs.corp.test", null), "ci", "s3cret");
         PackageException refused = await Assert.ThrowsAsync<PackageException>(() => plain.GetVersionsAsync("acme.lib", CancellationToken.None));
         Assert.Contains("not https", refused.Message);
+    }
+
+    [Fact]
+    public void ExtraFeedsAreAskedBeforeOrAfterTheMainFeed_AsTheyAreSet()
+    {
+        var settings = new NuGetSourceSettings
+        {
+            Feed = "https://main.test/index.json",
+            ExtraFeeds =
+            [
+                new NuGetFeedSettings { Url = "https://late.test/index.json", AfterMainFeed = true },
+                new NuGetFeedSettings { Url = "https://early.test/index.json" },
+            ],
+        };
+        var source = new NuGetSource();
+        settings.Apply(source);
+
+        Assert.Equal(["early.test", "main.test", "late.test"], source.FeedHosts);
     }
 }

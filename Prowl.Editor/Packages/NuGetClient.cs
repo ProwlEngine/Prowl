@@ -46,6 +46,8 @@ public sealed class NuGetClient
 
     private readonly SourceRepository _repository;
     private readonly string _host;
+
+    internal string Host => _host;
     private readonly string? _setupProblem;
     // Our own cache holds the archives, so NuGet's is neither read nor filled.
     private readonly SourceCacheContext _cache = new() { NoCache = true, DirectDownload = true };

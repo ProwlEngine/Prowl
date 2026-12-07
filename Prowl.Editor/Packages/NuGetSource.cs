@@ -27,6 +27,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     private IReadOnlyList<NuGetClient> _clients = client != null ? [client] : [];
     private IReadOnlyList<NuGetClient> Clients => _clients.Count > 0 ? _clients : _clients = [new NuGetClient()];
 
+    internal IReadOnlyList<string> FeedHosts => [.. Clients.Select(c => c.Host)];
+
     /// <summary>Reads packages from these feeds, in this order.</summary>
     internal void UseFeeds(IReadOnlyList<NuGetClient> clients) => _clients = clients;
 
@@ -309,45 +311,51 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     }
 }
 
-/// <summary>A feed that needs a sign-in. The secret is read from an environment variable, never saved with the preferences.</summary>
+/// <summary>An extra feed, public or needing a sign-in. The secret is read from an environment variable, never saved with the preferences.</summary>
 public sealed class NuGetFeedSettings
 {
     [Tooltip("The feed's service index, a v3 address ending in index.json.")]
     public string Url = "";
 
-    [Tooltip("The sign-in name. Many feeds accept any name when the password is a token.")]
+    [Tooltip("The sign-in name, when the feed needs one. Many feeds accept any name when the password is a token.")]
     public string Username = "";
 
-    [Tooltip("The name of the environment variable that holds the password or token. Set it before the editor starts.")]
+    [Tooltip("The name of the environment variable that holds the password or token. Leave empty for a feed that needs no sign-in.")]
     public string PasswordVariable = "";
+
+    [Tooltip("Ask this feed after the main feed instead of before it. The first feed with a package supplies it.")]
+    public bool AfterMainFeed;
 }
 
 /// <summary>Options of the NuGet source.</summary>
 [PackageSource("NuGet", Order = 30)]
 public sealed class NuGetSourceSettings : PackageSourceSettings
 {
-    [Tooltip("The public feed's service index, a v3 address ending in index.json.")]
+    [Tooltip("The main feed's service index, a v3 address ending in index.json. nuget.org by default.")]
     public string Feed = NuGetClient.NuGetOrgIndex;
 
-    [Tooltip("Feeds that need a sign-in. They are asked first, in this order, then the public feed, and the first one with a package supplies it.")]
-    public List<NuGetFeedSettings> PrivateFeeds = [];
+    [Tooltip("More feeds, public or with a sign-in. Each is asked before or after the main feed, in this order, and the first one with a package supplies it.")]
+    public List<NuGetFeedSettings> ExtraFeeds = [];
 
     public override IPackageSource CreateSource() => new NuGetSource();
 
     public override void Apply(IPackageSource source)
     {
         if (source is not NuGetSource nuget) return;
-        var clients = new List<NuGetClient>();
-        foreach (NuGetFeedSettings? feed in PrivateFeeds ?? [])
+        var before = new List<NuGetClient>();
+        var after = new List<NuGetClient>();
+        foreach (NuGetFeedSettings? feed in ExtraFeeds ?? [])
         {
             if (feed == null || !IsFeedAddress(feed.Url, out Uri? uri)) continue;
             string? password = string.IsNullOrWhiteSpace(feed.PasswordVariable) ? null : Environment.GetEnvironmentVariable(feed.PasswordVariable.Trim());
             string? problem = !string.IsNullOrWhiteSpace(feed.PasswordVariable) && string.IsNullOrEmpty(password)
                 ? $"The feed {uri.Host} signs in with the environment variable {feed.PasswordVariable.Trim()}, which is not set. Set it and restart the editor."
                 : null;
-            clients.Add(new NuGetClient(uri.ToString(), null, feed.Username?.Trim(), password, problem));
+            (feed.AfterMainFeed ? after : before).Add(new NuGetClient(uri.ToString(), null, feed.Username?.Trim(), password, problem));
         }
-        if (IsFeedAddress(Feed, out Uri? publicFeed)) clients.Add(new NuGetClient(publicFeed.ToString()));
+        List<NuGetClient> clients = before;
+        if (IsFeedAddress(Feed, out Uri? mainFeed)) clients.Add(new NuGetClient(mainFeed.ToString()));
+        clients.AddRange(after);
         nuget.UseFeeds(clients);
     }
 
