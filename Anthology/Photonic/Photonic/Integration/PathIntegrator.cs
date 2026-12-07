@@ -108,8 +108,8 @@ internal sealed class PathIntegrator
             if (useLUT)
             {
                 Float3 tsd = CosineHemisphereLUT.Get(rng.NextU32());
-                Hemisphere.BuildOrthonormalBasis(n, out Float3 T, out Float3 B);
-                rd = Float3.Normalize(T * tsd.X + B * tsd.Y + n * tsd.Z);
+                Hemisphere.BuildOrthonormalBasis(n, out Float3 tn, out Float3 b);
+                rd = Float3.Normalize(tn * tsd.X + b * tsd.Y + n * tsd.Z);
             }
             else
             {
@@ -225,11 +225,11 @@ internal sealed class PathIntegrator
         {
             Light l = _scene.Lights[i];
             if (!l.BakeDirect) continue;
-            if (!l.Sample(position, out Float3 toLight, out Float3 Li, out float maxDist, _scene.DefaultAttenuation)) continue;
-            if (Li.X + Li.Y + Li.Z <= 0) continue;
+            if (!l.Sample(position, out Float3 toLight, out Float3 li, out float maxDist, _scene.DefaultAttenuation)) continue;
+            if (li.X + li.Y + li.Z <= 0) continue;
             if (l.CastsShadows && _blas.AnyHit(position, toLight, _bias, maxDist - 2 * _bias, _cullEnabled, ProwlKeepPositiveDet))
                 continue;
-            sh.Accumulate(toLight, Li, (float)System.Math.PI);
+            sh.Accumulate(toLight, li, (float)System.Math.PI);
         }
     }
 
@@ -279,8 +279,8 @@ internal sealed class PathIntegrator
         for (int i = 0; i < _scene.Lights.Count; i++)
         {
             Light l = _scene.Lights[i];
-            if (!l.Sample(position, out Float3 toLight, out Float3 Li, out float maxDist, _scene.DefaultAttenuation)) continue;
-            if (Li.X + Li.Y + Li.Z <= 0) continue;
+            if (!l.Sample(position, out Float3 toLight, out Float3 li, out float maxDist, _scene.DefaultAttenuation)) continue;
+            if (li.X + li.Y + li.Z <= 0) continue;
             float ndotl = Float3.Dot(normal, toLight);
             if (ndotl <= 0) continue;
 
@@ -321,8 +321,8 @@ internal sealed class PathIntegrator
             if (useLUT)
             {
                 Float3 tsd = CosineHemisphereLUT.Get(rng.NextU32());
-                Hemisphere.BuildOrthonormalBasis(n, out Float3 T, out Float3 B);
-                rd = Float3.Normalize(T * tsd.X + B * tsd.Y + n * tsd.Z);
+                Hemisphere.BuildOrthonormalBasis(n, out Float3 tn, out Float3 b);
+                rd = Float3.Normalize(tn * tsd.X + b * tsd.Y + n * tsd.Z);
             }
             else
             {
@@ -369,8 +369,8 @@ internal sealed class PathIntegrator
             for (int i = 0; i < _scene.Lights.Count; i++)
             {
                 Light l = _scene.Lights[i];
-                if (!l.Sample(hit.Position, out Float3 toLight, out Float3 Li, out float maxDist, _scene.DefaultAttenuation)) continue;
-                if (Li.X + Li.Y + Li.Z <= 0) continue;
+                if (!l.Sample(hit.Position, out Float3 toLight, out Float3 li, out float maxDist, _scene.DefaultAttenuation)) continue;
+                if (li.X + li.Y + li.Z <= 0) continue;
                 float ndotl = Float3.Dot(hit.Normal, toLight);
                 if (ndotl <= 0) continue;
                 Float3 shadowOrigin = RayMath.OffsetOrigin(hit.Position, hit.Normal, _bias);
@@ -409,8 +409,8 @@ internal sealed class PathIntegrator
         {
             Light l = _scene.Lights[i];
             if (bakedDirectOnly && !l.BakeDirect) continue;
-            if (!l.Sample(position, out Float3 toLight, out Float3 Li, out float maxDist, _scene.DefaultAttenuation)) continue;
-            if (Li.X + Li.Y + Li.Z <= 0) continue;
+            if (!l.Sample(position, out Float3 toLight, out Float3 li, out float maxDist, _scene.DefaultAttenuation)) continue;
+            if (li.X + li.Y + li.Z <= 0) continue;
             float ndotl = Float3.Dot(normal, toLight);
             if (ndotl <= 0) continue;
 
@@ -420,7 +420,7 @@ internal sealed class PathIntegrator
                 if (_blas.AnyHit(ro, toLight, _bias, maxDist - 2 * _bias, _cullEnabled, ProwlKeepPositiveDet))
                     continue;
             }
-            sum += Li * ndotl;
+            sum += li * ndotl;
         }
         return sum;
     }
