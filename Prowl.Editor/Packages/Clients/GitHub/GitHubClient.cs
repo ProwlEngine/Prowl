@@ -290,7 +290,7 @@ public sealed class GitHubClient
                     }
                     return new PackageRateLimitException(message, reset);
                 }
-                return new PackageException($"GitHub denied access to {what}.");
+                return new GitHubAccessException($"GitHub denied access to {what}. The token may be missing a scope or SSO authorization.");
 
             default:
                 return new PackageException($"GitHub answered {(int)status} {detail} for {what}.");
