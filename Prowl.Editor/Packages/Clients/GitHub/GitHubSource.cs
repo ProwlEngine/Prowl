@@ -112,11 +112,12 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public async Task<IReadOnlyList<string>> FindPackageFoldersAsync(string spec, string? pin, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
-        string key = $"{l.Owner}/{l.Repository}@{pin}";
+        string? reference = PinOrDefault(pin) ?? l.Ref;
+        string key = $"{l.Owner}/{l.Repository}@{reference}";
         lock (_folders)
             if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;
 
-        IReadOnlyList<string> folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, PinOrDefault(pin) ?? l.Ref, cancel);
+        IReadOnlyList<string> folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel);
         lock (_folders) _folders[key] = folders;
         return folders;
     }
