@@ -34,6 +34,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     /// <summary>Reads packages from these feeds, in this order.</summary>
     internal void UseFeeds(IReadOnlyList<NuGetClient> clients) => _clients = clients;
 
+    private async Task<NuGetClient?> FeedWithAsync(string id, CancellationToken cancel)
+    {
+        foreach (NuGetClient feed in Clients)
+            if ((await feed.GetVersionsAsync(id, cancel).ConfigureAwait(false)).Count > 0) return feed;
+        return null;
+    }
+
     // The first feed whose answer is not empty. A feed that fails is an error, not a reason to ask the next one.
     private async Task<T?> FirstAsync<T>(Func<NuGetClient, Task<T?>> ask) where T : class
     {
@@ -105,8 +112,12 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string id = IdOf(normalized);
         string version;
         if (string.IsNullOrWhiteSpace(pin))
-            version = await FirstAsync(feed => feed.GetLatestListedAsync(id, includePreRelease: false, cancel))
+        {
+            // The feed that has the id at all answers for it, so a public package never stands in for a private one.
+            NuGetClient owner = await FeedWithAsync(id, cancel) ?? throw new PackageException($"NuGet has no package {id}.");
+            version = await owner.GetLatestListedAsync(id, includePreRelease: false, cancel)
                 ?? throw new PackageException($"NuGet has no listed version of {id}. Ask for one by number.");
+        }
         else
         {
             version = pin.Trim();
