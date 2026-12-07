@@ -95,7 +95,7 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
         string hash = PackageCache.HashFile(file);
 
         using var zip = ZipFile.OpenRead(file);
-        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/')));
+        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e)));
         return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
     }
 
@@ -108,6 +108,7 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
 
     public string? MapEntry(ResolvedPackage package, string entryPath)
     {
+        if (IsFinderMetadata(entryPath)) return null;
         int bar = package.Resolved.IndexOf('|');
         if (bar < 0) return entryPath;
         string wrapper = package.Resolved[(bar + 1)..];
@@ -115,6 +116,8 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     }
 
     public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
+
+    private static bool IsFinderMetadata(string entryPath) => entryPath.StartsWith("__MACOSX/", StringComparison.Ordinal);
 
     // An address is downloaded again on each resolve, and a fetch reuses that download while its hash still matches.
     private async Task<string> GetFileAsync(string address, string? hash, CancellationToken cancel)
