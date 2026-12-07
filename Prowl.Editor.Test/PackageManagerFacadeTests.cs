@@ -566,6 +566,23 @@ public class PackageManagerFacadeTests : IDisposable
         finally { PackageSources.Providers.Enable("fake"); }
     }
 
+    [Theory]
+    [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
+    [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
+    public void AnUnreadableManifestRefusesChanges(string manifest)
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.ManifestPath, manifest);
+        _manager.Reload();
+
+        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+    }
+
     [Fact]
     public async Task ChangedFilesSeesAnEditToANonUtf8TextFile()
     {
@@ -603,23 +620,6 @@ public class PackageManagerFacadeTests : IDisposable
         finally { PackageFiles.DeleteDirectory(repo); }
     }
 
-    [Theory]
-    [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
-    [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
-    public void AnUnreadableManifestRefusesChanges(string manifest)
-    {
-        Directory.CreateDirectory(_layout.PackagesFolder);
-        File.WriteAllText(_layout.ManifestPath, manifest);
-        _manager.Reload();
-
-        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
-        op.Completion.GetAwaiter().GetResult();
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
-        Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
-    }
-
     [Fact]
     public void ANeededPackageIsNotRemovedAndTheTopOfItsChainIsNamed()
     {
@@ -632,5 +632,22 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Contains("com.a.app", op.Error);
         Assert.Equal(["com.a.top"], _manager.TopLevelDependentsOf("com.a.lib").Select(p => p.Name));
         Assert.True(File.Exists(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void ADependencyGoneFromTheLockAndTheDiskIsRestoredForItsDependent()
+    {
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages.Remove("com.a.lib");
+        lockFile.Save(_layout.LockPath);
+        _manager.Reload();
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+        Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!);
     }
 }

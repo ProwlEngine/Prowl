@@ -39,9 +39,12 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow;
         s_nextModifiedLook = DateTime.UtcNow;
         s_askedAbout.Clear();
+        s_chainRestores.Clear();
         s_compileKey = CompileKey(manager.Layout.ManifestPath);
         return manager;
     }
+
+    private static readonly HashSet<string> s_chainRestores = new(StringComparer.OrdinalIgnoreCase);
 
     private static string s_compileKey = "";
 
@@ -130,6 +133,14 @@ public sealed class EditorPackageHost : IPackageHost
             _ = manager.RefreshModifiedAsync();
             foreach (InstalledPackage p in manager.Packages)
                 if (p.State == FolderState.Modified && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name);
+        }
+
+        // A broken dependency chain is put back without asking, once each time it breaks.
+        s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
+        if (PackageManager.RestoreMode == RestoreOnOpenMode.Automatic && block == PackageBlock.None && !manager.IsBusy)
+        {
+            string[] broken = [.. manager.Packages.Where(p => p.State == FolderState.Missing && p.AddedFor.Count > 0 && s_chainRestores.Add(p.Name)).Select(p => p.Name)];
+            if (broken.Length > 0) manager.RestoreMissing(automatic: true, names: broken);
         }
 
         int outOfLine = OutOfLine(manager);

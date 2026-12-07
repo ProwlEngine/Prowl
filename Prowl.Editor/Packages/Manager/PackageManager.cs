@@ -210,6 +210,17 @@ public sealed partial class PackageManager : IDisposable
             list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
         }
 
+        // A dependency that is gone from the lock and the disk (removed by hand, or lost in a merge) is missing, so it is restored.
+        foreach (IGrouping<string, (string Name, PackageDependency Dep, string For)> need in list.ToList()
+            .SelectMany(p => p.Dependencies.Select(d => (Name: d.Key, Dep: d.Value, For: p.Name)))
+            .Where(d => !listed.Contains(d.Name) && !Directory.Exists(Layout.FolderOf(d.Name)))
+            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            PackageDependency dep = need.First().Dep;
+            listed.Add(need.Key);
+            list.Add(ReadListed(need.Key, dep.Source, dep.Version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
+        }
+
         if (Directory.Exists(Layout.PackagesFolder))
         {
             foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.OrdinalIgnoreCase))
@@ -233,7 +244,8 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Reloads when the manifest or lock changed on disk, as after a pull.</summary>
     public void ReloadIfChanged()
     {
-        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}";
+        string folders = Directory.Exists(Layout.PackagesFolder) ? Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks.ToString() : "";
+        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}|{folders}";
         if (stamp == _stamp) return;
         _stamp = stamp;
         Reload();
@@ -253,7 +265,8 @@ public sealed partial class PackageManager : IDisposable
         return (manifest, lockFile);
     }
 
-    private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted)
+    private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted,
+        List<string>? neededBy = null)
     {
         string folder = Layout.FolderOf(name);
         string scheme = PackageSources.SchemeOf(source) ?? "";
@@ -274,7 +287,7 @@ public sealed partial class PackageManager : IDisposable
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
             InstalledHash = entry?.ContentHash,
-            AddedFor = entry?.AddedFor ?? [],
+            AddedFor = entry?.AddedFor ?? neededBy ?? [],
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? entry?.Version ?? "",
             Description = descriptor?.Description ?? "",

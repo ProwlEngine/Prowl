@@ -266,7 +266,13 @@ public sealed partial class PackageManager
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
             plan = [new PlannedPackage(name, spec, entry!.Pin, staged, entry.AddedFor ?? [])];
         }
-        else plan = await ResolveAsync(name, spec, target.Pin, cancel);
+        else
+        {
+            plan = await ResolveAsync(name, spec, target.Pin, cancel);
+            // A dependency brought back for the packages that need it stays theirs, not a package of its own.
+            if (entry == null && target.AddedFor.Count > 0)
+                plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = target.AddedFor } : p)];
+        }
 
         IReadOnlyList<PlannedPackage> staging = plan;
         try
