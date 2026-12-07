@@ -122,6 +122,31 @@ public sealed class GitClientTests
     }
 
     [Fact]
+    public async Task AnInheritedGitDirIsIgnored()
+    {
+        if (!LocalGitRepository.GitIsInstalled()) return;
+        using var bystander = new LocalGitRepository();
+        string head = bystander.Commit(new() { ["keep.txt"] = "mine" });
+        using var repo = new LocalGitRepository();
+        string commit = repo.Commit(new() { ["package.json"] = "{}" });
+        string work = Path.Combine(Path.GetTempPath(), "prowl-gitdir-" + Guid.NewGuid().ToString("N"));
+
+        Environment.SetEnvironmentVariable("GIT_DIR", Path.Combine(bystander.Folder, ".git"));
+        try
+        {
+            using var stream = new MemoryStream();
+            await new GitClient { GitHubToken = null }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_DIR", null);
+            PackageFiles.DeleteDirectory(work);
+        }
+
+        Assert.Equal(head, bystander.Head);
+    }
+
+    [Fact]
     public async Task GitRunForAnUnattendedCheckNeverAsksToSignIn()
     {
         if (!OperatingSystem.IsWindows()) return;
