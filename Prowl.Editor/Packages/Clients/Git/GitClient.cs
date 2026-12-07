@@ -236,7 +236,7 @@ public sealed partial class GitClient
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
         // A look nobody asked for just now must not open a sign-in window: Git Credential Manager is told not to.
-        if (!interactive) start.Environment["GCM_INTERACTIVE"] = "never";
+        if (!interactive || PackageSources.IsUnattended) start.Environment["GCM_INTERACTIVE"] = "never";
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
         // not the command line, where other programs could read it.
         if (GitHubToken is { Length: > 0 } token && GitHubBase != null)

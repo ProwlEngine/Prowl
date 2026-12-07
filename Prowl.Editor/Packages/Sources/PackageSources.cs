@@ -106,6 +106,24 @@ public static class PackageSources
 
     private static readonly string[] s_alwaysOn = ["folder", "zip"];
 
+    private static readonly AsyncLocal<bool> s_unattended = new();
+
+    /// <summary>Whether the work running now was not asked for by the user, so nothing may prompt for a sign-in.</summary>
+    public static bool IsUnattended => s_unattended.Value;
+
+    /// <summary>Marks the work started inside the returned scope as unattended, as a background update check is.</summary>
+    public static IDisposable Unattended()
+    {
+        bool before = s_unattended.Value;
+        s_unattended.Value = true;
+        return new Scope(() => s_unattended.Value = before);
+    }
+
+    private sealed class Scope(Action end) : IDisposable
+    {
+        public void Dispose() => end();
+    }
+
     /// <summary>Whether a source may be used: always for local ones, else when it is switched on.</summary>
     public static bool IsEnabled(string scheme)
         => s_alwaysOn.Contains(scheme, StringComparer.OrdinalIgnoreCase) || Providers.Enabled.Contains(scheme);

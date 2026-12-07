@@ -425,11 +425,18 @@ public sealed partial class PackageManager
         }, cancel);
     }
 
-    /// <summary>Asks each source for newer versions of the installed packages.</summary>
-    public async Task CheckForUpdatesAsync(IEnumerable<string>? names = null, CancellationToken cancel = default)
+    /// <summary>
+    /// Asks each source for newer versions of the installed packages. An <paramref name="unattended"/> check, one the
+    /// user did not ask for, never prompts for a sign-in.
+    /// </summary>
+    public async Task CheckForUpdatesAsync(IEnumerable<string>? names = null, CancellationToken cancel = default, bool unattended = false)
     {
         Interlocked.Increment(ref _updateChecks);
-        try { await CheckEachForUpdatesAsync(names, cancel); }
+        try
+        {
+            using (unattended ? PackageSources.Unattended() : null)
+                await CheckEachForUpdatesAsync(names, cancel);
+        }
         finally { Interlocked.Decrement(ref _updateChecks); }
     }
 

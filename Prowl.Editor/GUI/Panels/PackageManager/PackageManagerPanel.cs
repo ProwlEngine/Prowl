@@ -173,7 +173,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (now - s_lastUpdateCheck > UpdateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
         {
             s_lastUpdateCheck = now;
-            Forget(manager.CheckForUpdatesAsync());
+            Forget(manager.CheckForUpdatesAsync(unattended: true));
         }
 
         if (_pendingSelect is { } installed)
