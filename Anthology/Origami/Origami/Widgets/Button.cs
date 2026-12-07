@@ -504,7 +504,11 @@ public sealed class ButtonBuilder
             else if (s.LeadingIconObj != null)
                 s.LeadingIconObj.Draw(canvas, new Rect(new Float2(lx, ly), new Float2(lx + iconSize, ly + iconSize)), labelCol);
             else if (s.LeadingIcon != null)
+            {
+                // A glyph is as wide as it is, not as tall as the font: centre what is drawn in an icon-only button.
+                if (s.IconOnly) lx += (iconSize - (float)canvas.MeasureText(s.LeadingIcon, s.FontSize, s.Font).X) * 0.5f;
                 canvas.DrawText(s.LeadingIcon, lx, ly, labelCol, s.FontSize, s.Font);
+            }
             contentX += iconSize + (drawLabel ? gap : 0);
         }
 
