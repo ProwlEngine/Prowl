@@ -120,7 +120,9 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         lock (_folders)
             if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;
 
-        IReadOnlyList<string> folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel);
+        IReadOnlyList<string> folders;
+        try { folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel); }
+        catch (Exception ex) when (ShouldFallBack(ex)) { folders = await _git.ListPackageFoldersAsync(HttpsUrl(l), reference, cancel); }
         lock (_folders) _folders[key] = folders;
         return folders;
     }

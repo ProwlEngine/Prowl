@@ -196,6 +196,43 @@ public sealed partial class GitClient
         return ignored;
     }
 
+    /// <summary>The folders at <paramref name="reference"/> (null for the default branch) that hold a package.json, read without downloading the files.</summary>
+    public async Task<IReadOnlyList<string>> ListPackageFoldersAsync(string url, string? reference, CancellationToken cancel)
+    {
+        string commit = await ResolveCommitAsync(url, reference, cancel).ConfigureAwait(false);
+        string what = Display(url);
+        string repo = Path.Combine(Path.GetTempPath(), "prowl-git-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(repo);
+        try
+        {
+            await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+            (int exit, _, string error) = await RunAsync(repo, s_fetchTimeout, cancel, null, true,
+                "fetch", "--depth", "1", "--filter=blob:none", "--no-tags", "--", url, commit).ConfigureAwait(false);
+            if (exit != 0) throw Failure($"read {what}", error);
+            string listed = await RunOrThrowAsync(repo, s_listTimeout, $"read {what}", cancel, true, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
+            return PackageFoldersIn(listed.Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally
+        {
+            try { PackageFiles.DeleteDirectory(repo); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The folders among <paramref name="paths"/> that hold a package.json, leaving out hidden ones and node_modules.</summary>
+    internal static List<string> PackageFoldersIn(IEnumerable<string> paths)
+    {
+        var folders = new List<string>();
+        foreach (string path in paths)
+        {
+            if (path != "package.json" && !path.EndsWith("/package.json", StringComparison.Ordinal)) continue;
+            string folder = path.Length == "package.json".Length ? "" : path[..^"/package.json".Length];
+            if (folder.Split('/').Any(seg => seg.StartsWith('.') || seg == "node_modules")) continue;
+            folders.Add(folder);
+        }
+        return [.. folders.Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>Whether git can be run at all.</summary>
     public async Task<bool> IsAvailableAsync(CancellationToken cancel = default)
     {
