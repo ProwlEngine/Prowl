@@ -1051,13 +1051,16 @@ public class PaperSurface : Component
             SamplerDescription clamp = SamplerDescription.Linear with { AddressModeU = SamplerAddressMode.Clamp, AddressModeV = SamplerAddressMode.Clamp, AddressModeW = SamplerAddressMode.Clamp };
 
             GMaterial made = parent.CreateChild();
+            GTexture? sampled = null;
             switch (key.Texture)
             {
                 case Texture2D texture when texture.IsValid() && texture.GpuTexture is { } gpu:
                     made.SetTexture("_MainTex", gpu, texture.Sampler);
+                    sampled = gpu;
                     break;
                 case GTexture raw:
                     made.SetTexture("_MainTex", raw, clamp);
+                    sampled = raw;
                     break;
                 default:
                     made.SetTexture("_MainTex", white, clamp);
@@ -1078,6 +1081,7 @@ public class PaperSurface : Component
             made.SetFloat4("_TextOutlineColor", key.TextOutlineColor);
             made.SetFloat4("_TextShadowColor", key.TextShadowColor);
             made.SetFloat4("_TextEffect", key.TextEffect);
+            made.SetFloat("_TexturePremultiplied", PaperRenderer.IsPremultiplied(sampled) ? 1f : 0f);
 
             _children[key] = new Child(parent, made) { LastUsed = Graphics.FrameIndex };
             return made;

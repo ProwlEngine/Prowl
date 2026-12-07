@@ -453,6 +453,8 @@ public static class ThumbnailGenerator
 
             // Render targets hold their bottom row first, thumbnails top first
             FlipVertical(pixels, w, h);
+            // The preview draws premultiplied colour, but thumbnails are stored and drawn as straight alpha
+            Unpremultiply(pixels);
             _completion.TrySetResult(Image.FromPixels(pixels, w, h, PixelFormat.Rgba8));
         }
 
@@ -545,6 +547,23 @@ public static class ThumbnailGenerator
             return null;
         }
         return outp;
+    }
+
+    /// <summary>Converts premultiplied RGBA8 pixels to straight alpha in place. Fully transparent pixels become zero.</summary>
+    internal static void Unpremultiply(byte[] pixels)
+    {
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int alpha = pixels[i + 3];
+            if (alpha == 255) continue;
+            if (alpha == 0)
+            {
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
+                continue;
+            }
+            for (int channel = 0; channel < 3; channel++)
+                pixels[i + channel] = (byte)Math.Min(255, ((pixels[i + channel] * 255) + (alpha / 2)) / alpha);
+        }
     }
 
     /// <summary>Flip RGBA pixel data vertically in-place.</summary>
