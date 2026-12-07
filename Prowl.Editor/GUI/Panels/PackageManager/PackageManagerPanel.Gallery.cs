@@ -357,8 +357,10 @@ public sealed partial class PackageManagerPanel
 
         // An unlisted version is never the default.
         IEnumerable<string> listed = versions.Where(v => v.Length > 0 && ReleaseOf(releases, v)?.Listed != false);
-        string have = installed == null ? "" : installed.Pin ?? installed.Version;
-        string fallback = have.Length > 0 ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
+        // A repository package with no pin is on the default branch, written "".
+        bool onDefaultBranch = installed != null && IsRepository(installed) && installed.Pin == null;
+        string have = installed == null ? "" : onDefaultBranch ? "" : installed.Pin ?? installed.Version;
+        string fallback = have.Length > 0 || onDefaultBranch ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
         string chosen = _galleryVersion.TryGetValue(result.Spec, out string? v) && versions.Contains(v) ? v : fallback;
 
         void Actions()
