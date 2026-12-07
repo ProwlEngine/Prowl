@@ -13,7 +13,7 @@ namespace Prowl.Unwrapper;
 /// </summary>
 internal static class VectorOps
 {
-    private static readonly int Lane = Vector<double>.Count;
+    private static readonly int s_lane = Vector<double>.Count;
 
     /// <summary>destination := source</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -26,11 +26,11 @@ internal static class VectorOps
     public static void ScaleInPlace(int n, double scalar, double[] vector)
     {
         int i = 0;
-        if (System.Numerics.Vector.IsHardwareAccelerated && n >= Lane)
+        if (System.Numerics.Vector.IsHardwareAccelerated && n >= s_lane)
         {
             var splat = new Vector<double>(scalar);
-            int last = n - (n % Lane);
-            for (; i < last; i += Lane)
+            int last = n - (n % s_lane);
+            for (; i < last; i += s_lane)
             {
                 var v = new Vector<double>(vector, i);
                 (v * splat).CopyTo(vector, i);
@@ -43,11 +43,11 @@ internal static class VectorOps
     public static void AddScaled(int n, double a, double[] x, double[] y)
     {
         int i = 0;
-        if (System.Numerics.Vector.IsHardwareAccelerated && n >= Lane)
+        if (System.Numerics.Vector.IsHardwareAccelerated && n >= s_lane)
         {
             var splat = new Vector<double>(a);
-            int last = n - (n % Lane);
-            for (; i < last; i += Lane)
+            int last = n - (n % s_lane);
+            for (; i < last; i += s_lane)
             {
                 var vx = new Vector<double>(x, i);
                 var vy = new Vector<double>(y, i);
@@ -62,11 +62,11 @@ internal static class VectorOps
     {
         int i = 0;
         double s = 0.0;
-        if (System.Numerics.Vector.IsHardwareAccelerated && n >= Lane)
+        if (System.Numerics.Vector.IsHardwareAccelerated && n >= s_lane)
         {
             Vector<double> acc = Vector<double>.Zero;
-            int last = n - (n % Lane);
-            for (; i < last; i += Lane)
+            int last = n - (n % s_lane);
+            for (; i < last; i += s_lane)
             {
                 var vx = new Vector<double>(x, i);
                 var vy = new Vector<double>(y, i);

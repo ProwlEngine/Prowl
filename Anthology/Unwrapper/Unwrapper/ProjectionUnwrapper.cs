@@ -23,14 +23,14 @@ internal static class ProjectionUnwrapper
 {
     private const double DiagonalComponent = 0.5773502691896258; // 1/sqrt(3)
 
-    private static readonly Double3[] FaceDirections =
+    private static readonly Double3[] s_faceDirections =
     {
         new(1, 0, 0), new(-1, 0, 0),
         new(0, 1, 0), new(0, -1, 0),
         new(0, 0, 1), new(0, 0, -1),
     };
 
-    private static readonly Double3[] CornerDirections =
+    private static readonly Double3[] s_cornerDirections =
     {
         new( DiagonalComponent,  DiagonalComponent,  DiagonalComponent),
         new( DiagonalComponent,  DiagonalComponent, -DiagonalComponent),
@@ -56,7 +56,7 @@ internal static class ProjectionUnwrapper
         progress?.Invoke($"[mesh] build done in {sw.ElapsedMilliseconds} ms; {mesh.Vertices.Count} verts, {mesh.Edges.Count} half-edges");
 
         sw.Restart();
-        Double3[] directions = options.Projection.UseDiagonalAxes ? Concat(FaceDirections, CornerDirections) : FaceDirections;
+        Double3[] directions = options.Projection.UseDiagonalAxes ? Concat(s_faceDirections, s_cornerDirections) : s_faceDirections;
         int[] faceDirection = AssignDirections(mesh, directions);
         progress?.Invoke($"[project] {directions.Length} directions assigned in {sw.ElapsedMilliseconds} ms");
 
