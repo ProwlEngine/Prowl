@@ -284,7 +284,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             foreach (string meta in Directory.EnumerateFiles(root, "*.meta", SearchOption.AllDirectories))
             {
                 string? top = TopFolder(root, meta);
-                if (top != null && replaced.Contains(top)) continue;
+                if (top != null && (replaced.Contains(top) || Path.GetFileName(top).StartsWith('.'))) continue;
                 if (TryReadGuid(meta) is { } guid) used.TryAdd(guid, Path.GetRelativePath(layout.PackagesFolder, meta));
             }
         }
