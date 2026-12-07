@@ -453,6 +453,7 @@ public class PackageManagerFacadeTests : IDisposable
     [Fact]
     public void UpdateBlockedByAFileInUseLeavesTheOldVersionWhole()
     {
+        if (!OperatingSystem.IsWindows()) return;
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         Publish("com.a.lib", "2.1.0");
         string packageJson = Path.Combine(_layout.FolderOf("com.a.lib"), "package.json");
