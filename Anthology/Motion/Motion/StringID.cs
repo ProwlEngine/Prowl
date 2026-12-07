@@ -44,13 +44,13 @@ public readonly struct StringID : IEquatable<StringID>
     private static uint Hash(string value)
     {
         // FNV-1a 32-bit.
-        const uint offset = 2166136261u;
-        const uint prime = 16777619u;
-        uint hash = offset;
+        const uint Offset = 2166136261u;
+        const uint Prime = 16777619u;
+        uint hash = Offset;
         for (int i = 0; i < value.Length; i++)
         {
             hash ^= value[i];
-            hash *= prime;
+            hash *= Prime;
         }
         return hash;
     }

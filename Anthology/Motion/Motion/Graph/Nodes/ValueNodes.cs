@@ -788,8 +788,8 @@ internal static class TargetSpace
 /// </summary>
 public sealed class TargetInfoDefinition : ValueNodeDefinition
 {
-    private static readonly Float3 Forward = new(0f, 0f, 1f);
-    private static readonly Float3 Right = new(1f, 0f, 0f);
+    private static readonly Float3 s_forward = new(0f, 0f, 1f);
+    private static readonly Float3 s_right = new(1f, 0f, 0f);
 
     public TargetInfoDefinition(int input, TargetInfo info) { Input = input; Info = info; }
     public int Input { get; }
@@ -832,8 +832,8 @@ public sealed class TargetInfoDefinition : ValueNodeDefinition
             if (len < 1e-5f)
                 return 0f;
             var dir = new Float3(horiz.X / len, 0f, horiz.Z / len);
-            float angle = Maths.Rad2Deg * MathF.Acos(Math.Clamp(Forward.X * dir.X + Forward.Y * dir.Y + Forward.Z * dir.Z, -1f, 1f));
-            if (Right.X * dir.X + Right.Y * dir.Y + Right.Z * dir.Z < 0f)
+            float angle = Maths.Rad2Deg * MathF.Acos(Math.Clamp(s_forward.X * dir.X + s_forward.Y * dir.Y + s_forward.Z * dir.Z, -1f, 1f));
+            if (s_right.X * dir.X + s_right.Y * dir.Y + s_right.Z * dir.Z < 0f)
                 angle = -angle;
             return angle;
         }
