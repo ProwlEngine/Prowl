@@ -38,13 +38,15 @@ internal static class PackageIcons
 
     private static readonly Dictionary<string, Entry> s_entries = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, (string? Path, DateTime At)> s_folders = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (long Stamp, DateTime At)> s_stamps = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan Recheck = TimeSpan.FromSeconds(5);
     private static readonly Lazy<HttpClient> s_http = new(() => PackageHttp.Create());
 
     /// <summary>The icon file in a package folder, or null. Looked up at most every few seconds.</summary>
     public static string? OnDisk(string? folder)
     {
         if (string.IsNullOrEmpty(folder)) return null;
-        if (s_folders.TryGetValue(folder, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromSeconds(5)) return known.Path;
+        if (s_folders.TryGetValue(folder, out var known) && DateTime.UtcNow - known.At < Recheck) return known.Path;
 
         string? found = null;
         try { found = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, ".icon.*", SearchOption.TopDirectoryOnly).FirstOrDefault() : null; }
@@ -59,7 +61,7 @@ internal static class PackageIcons
         if (string.IsNullOrEmpty(key)) return null;
 
         bool isUrl = key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || key.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-        string cacheKey = isUrl ? key : key + "|" + SafeStamp(key);
+        string cacheKey = isUrl ? key : key + "|" + StampOf(key);
         if (!s_entries.TryGetValue(cacheKey, out Entry? entry))
         {
             if (!isUrl) Drop(k => k.StartsWith(key + "|", StringComparison.Ordinal));
@@ -93,6 +95,15 @@ internal static class PackageIcons
     {
         var oldest = s_entries.OrderBy(e => e.Value.LastUsed).Take(MaxEntries / 4).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         Drop(oldest.Contains);
+    }
+
+    // A file's time, read again at most every few seconds as the folders are.
+    private static long StampOf(string path)
+    {
+        if (s_stamps.TryGetValue(path, out var known) && DateTime.UtcNow - known.At < Recheck) return known.Stamp;
+        long stamp = SafeStamp(path);
+        s_stamps[path] = (stamp, DateTime.UtcNow);
+        return stamp;
     }
 
     private static long SafeStamp(string path)
