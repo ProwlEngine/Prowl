@@ -369,8 +369,23 @@ public sealed partial class PackageManager
     //  Looking for changes
     // ================================================================
 
-    /// <summary>Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged.</summary>
+    private readonly object _modifiedScanLock = new();
+    private Task? _modifiedScan;
+
+    /// <summary>
+    /// Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged. A call
+    /// while a scan is running gets that scan.
+    /// </summary>
     public Task RefreshModifiedAsync(CancellationToken cancel = default)
+    {
+        lock (_modifiedScanLock)
+        {
+            if (_modifiedScan is { IsCompleted: false } running) return running;
+            return _modifiedScan = ScanModifiedAsync(cancel);
+        }
+    }
+
+    private Task ScanModifiedAsync(CancellationToken cancel)
     {
         return Task.Run(() =>
         {
