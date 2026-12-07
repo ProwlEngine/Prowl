@@ -208,10 +208,12 @@ public sealed partial class PackageManager
         {
             var failures = new List<string>();
             var restored = new List<string>();
+            Reload();
             for (int i = 0; i < targets.Count; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                InstalledPackage target = targets[i];
+                // Operations queued before this one may have removed or changed the package since it was asked for.
+                if (Find(targets[i].Name) is not { Source: PackageSource.Remote, State: FolderState.Missing or FolderState.NeedsRestore } target) continue;
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
                 try
                 {
