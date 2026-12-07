@@ -257,7 +257,7 @@ public sealed class EditorPackageHost : IPackageHost
                 Modal.Remove(dialog!);
                 answer.TrySetResult(choice);
             }
-            dialog.Button(Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep));
+            dialog.Button(Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep), OrigamiVariant.Primary);
             dialog.Button(Loc.Get("pkg.changed_local"), () => Pick(ChangedFilesChoice.MakeLocalCopy));
             dialog.Button(Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard), OrigamiVariant.Danger);
             dialog.Button(Loc.Get("pkg.changed_later"), () => Pick(ChangedFilesChoice.Later));
