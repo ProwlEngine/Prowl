@@ -165,6 +165,7 @@ public static partial class ScriptCompiler
         var errors = new StringBuilder();
         var diagnostics = new List<CompileDiagnostic>();
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
 
         foreach (CompilationUnit? unit in compileUnits)
@@ -186,7 +187,8 @@ public static partial class ScriptCompiler
 
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), weavers);
+                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), weavers,
+                [.. unit.AssemblyReferences.Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -225,6 +227,7 @@ public static partial class ScriptCompiler
 
             if (outcome.SelfReference != null)
                 peerRefs[unit.Name] = outcome.SelfReference;
+            peerPaths[unit.Name] = dllPath;
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.

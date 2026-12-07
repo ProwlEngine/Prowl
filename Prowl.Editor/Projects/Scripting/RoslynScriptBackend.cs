@@ -120,7 +120,8 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
         IReadOnlyList<string>? analyzerPaths = null,
-        IReadOnlyList<string[]>? weaverCommands = null)
+        IReadOnlyList<string[]>? weaverCommands = null,
+        IReadOnlyList<string>? peerPaths = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         string[] analyzerKeys = [.. analyzers.Select(FileKey)];
@@ -242,7 +243,7 @@ internal static class RoslynScriptBackend
             if (image != null && weaverCommands is { Count: > 0 })
             {
                 AssemblyWeaver.Result woven = AssemblyWeaver.Run(image, unit.Name, weaverCommands,
-                    references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>());
+                    references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? []));
                 diagnostics.AddRange(woven.Errors.Select(m => WeaverDiagnostic(m, DiagnosticSeverity.Error)));
                 image = woven.Errors.Count > 0 ? null : woven.Image;
             }
