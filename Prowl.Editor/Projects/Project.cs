@@ -73,6 +73,13 @@ public class Project
             if (!Path.GetFileName(dir).StartsWith('.') && IsPackageFolder(dir)) yield return dir;
     }
 
+    /// <summary> Assets and each package folder: everything the asset database and the compiler look in. </summary>
+    public IEnumerable<string> ContentFolders()
+    {
+        yield return AssetsPath;
+        foreach (string package in PackageFolders()) yield return package;
+    }
+
     /// <summary> The folders that hold assets, each with the asset path prefix that names it. </summary>
     public IEnumerable<(string Folder, string AssetPath)> AssetRoots()
     {
