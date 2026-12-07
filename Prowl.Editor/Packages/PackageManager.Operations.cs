@@ -34,6 +34,8 @@ public sealed partial class PackageManager
             }
 
             op.Report("Looking up the package...");
+            await RefuseIfNoPackageFileAsync(impl, spec, version, cancel);
+            op.Report("Downloading the package...");
             StagedPackage probe = await _installer.StageAsync(null, spec, version, cancel);
             string name = probe.Name;
             _installer.Discard(probe);
@@ -49,6 +51,17 @@ public sealed partial class PackageManager
             await InstallAsync(op, name, spec, version, writeManifest: true, cancel);
             op.InstalledName = name;
         });
+    }
+
+    // Saves downloading a whole repository to find out it is not a package. Anything unclear falls through to the download.
+    private static async Task RefuseIfNoPackageFileAsync(IPackageSource source, string spec, string? version, CancellationToken cancel)
+    {
+        if (source is not IRepositoryIndex index || spec.Contains("?path=", StringComparison.Ordinal)) return;
+        IReadOnlyList<string> folders;
+        try { folders = await index.FindPackageFoldersAsync(spec, version, cancel); }
+        catch (Exception ex) when (ex is PackageException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException) { return; }
+        if (folders.Count == 0)
+            throw new PackageException("This repo is not a Prowl package: it has no package.json.");
     }
 
     private static string? SafeIdentity(string spec)

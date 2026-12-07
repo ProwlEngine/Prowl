@@ -124,6 +124,33 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
+    public void RepositoryWithoutAPackageFileFailsWithAClearMessage()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new() { ["Assets/Scripts/Thing.cs"] = "// not a package", ["Assets/Deep/A/B/c.txt"] = "x" });
+
+        PackageOperation op = _bed.Manager.Add("git:" + repo.Url);
+        Assert.True(op.Completion.Wait(TimeSpan.FromSeconds(60)));
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("not a Prowl package", op.Error);
+        Assert.DoesNotContain("PackageStaging", op.Error);
+    }
+
+    [Fact]
+    public void UnityStylePackageFileIsRefusedAsNotAProwlPackage()
+    {
+        if (!s_hasGit) return;
+        LocalGitRepository repo = NewRepo();
+        repo.Commit(new() { ["package.json"] = """{ "name": "com.acme.unitytool", "version": "1.0.0", "unity": "2021.3", "dependencies": { "com.unity.textmeshpro": "3.0.6" } }""", ["Runtime/A.cs"] = "// a" });
+
+        PackageOperation op = _bed.Manager.Add("git:" + repo.Url);
+        Assert.True(op.Completion.Wait(TimeSpan.FromSeconds(60)));
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("not a Prowl package", op.Error);
+    }
+
+    [Fact]
     public async Task EditOutsideTheEditorIsFoundDiscardedAndRestoredOffline()
     {
         if (!s_hasGit) return;

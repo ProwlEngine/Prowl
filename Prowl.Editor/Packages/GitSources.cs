@@ -45,8 +45,10 @@ public abstract class GitFamilySource : IPackageSource
 
     public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package)
     {
+        if (!File.Exists(Path.Combine(stagedFolder, PackageDescriptor.FileName)))
+            throw new PackageException($"This repo is not a Prowl package: it has no {PackageDescriptor.FileName}.");
         PackageDescriptor d = PackageDescriptor.TryRead(stagedFolder, out string? error)
-            ?? throw new PackageException($"{package.Spec} is not a package: {error}");
+            ?? throw new PackageException($"This repo is not a Prowl package: {error}");
         return new PackageMetadata(d.Name, d.Version, d.DisplayName, d.Description, d.Author, d.License, d.DocumentationUrl, d.Keywords, d.Dependencies);
     }
 
@@ -131,7 +133,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
     public override string Scheme => "github";
 
-    private GitHubClient Api => _github ??= new GitHubClient(PackageHttp.Create(), GitHubClient.TokenFromEnvironment());
+    private GitHubClient Api => _github ??= new GitHubClient(null, GitHubClient.TokenFromEnvironment());
 
     private static GitHubLocator Parse(string spec)
     {
