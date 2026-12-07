@@ -94,8 +94,13 @@ public sealed partial class PackageManager : IDisposable
 
     internal void Start()
     {
-        try { _installer.CleanStaging(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // Only while no other editor or build is mid-install: the staging folder is theirs too.
+        try
+        {
+            using (PackageOperationLock.Acquire(Layout.OperationLockPath))
+                _installer.CleanStaging();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotNowException) { }
         Reload();
         SyncMarkers();
     }
