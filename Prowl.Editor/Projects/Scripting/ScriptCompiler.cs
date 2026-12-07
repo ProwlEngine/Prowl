@@ -304,7 +304,8 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(project);
+        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(project, out string? manifestError);
+        if (manifestError != null) return ([], manifestError);
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);

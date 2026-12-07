@@ -150,10 +150,18 @@ public static class PluginScanner
         return result;
     }
 
-    internal static HashSet<string> EditorOnlyPackages(Project project)
+    internal static HashSet<string> EditorOnlyPackages(Project project) => EditorOnlyPackages(project, out _);
+
+    /// <summary>The packages the manifest marks editor only. A manifest that can't be read gives none and an <paramref name="error"/>.</summary>
+    internal static HashSet<string> EditorOnlyPackages(Project project, out string? error)
     {
+        error = null;
         try { return new(Packages.ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).EditorOnly, StringComparer.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException) { return []; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
+        {
+            error = $"Packages/manifest.json could not be read, so which packages are editor only is not known: {ex.Message}";
+            return [];
+        }
     }
 
     private static PluginInfo Build(string file, string[] segments, string ext)

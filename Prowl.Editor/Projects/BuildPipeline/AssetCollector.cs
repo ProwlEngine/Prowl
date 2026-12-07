@@ -102,7 +102,8 @@ public static class AssetCollector
         // itself might also be editor-only (e.g. two files under Editor/ referencing each other, where
         // neither should ship unless something outside Editor/ needs the chain).
         var editorOnlyImporters = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project);
+        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project, out string? manifestError);
+        if (manifestError != null) throw new InvalidOperationException(manifestError);
         var editorOnly = new HashSet<Guid>();
         foreach (AssetEntry? entry in entries)
         {
