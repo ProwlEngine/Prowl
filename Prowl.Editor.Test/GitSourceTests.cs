@@ -291,7 +291,13 @@ public sealed class GitSourceTests : IDisposable
         {
             if (status != HttpStatusCode.OK) return Task.FromResult(new HttpResponseMessage(status));
             string url = request.RequestUri!.ToString();
-            if (url.Contains("/commits/")) return Task.FromResult(new HttpResponseMessage { Content = new StringContent(new string('a', 40)) });
+            if (url.Contains("/commits/"))
+            {
+                // As GitHub does: the bare id only for the sha media type, else the whole commit as JSON.
+                bool sha = request.Headers.Accept.Any(a => a.MediaType == "application/vnd.github.sha");
+                var body = sha ? new StringContent(new string('a', 40), null, "application/vnd.github.sha") : new StringContent("{\"sha\":\"" + new string('a', 40) + "\"}", null, "application/json");
+                return Task.FromResult(new HttpResponseMessage { Content = body });
+            }
 
             var stream = new MemoryStream();
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))

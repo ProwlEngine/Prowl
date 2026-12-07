@@ -79,7 +79,9 @@ public sealed class GitHubClient
         if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
 
         string target = string.IsNullOrEmpty(reference) ? "HEAD" : EscapeRef(reference);
-        string sha = (await CallAsync(() => _api.Repository.Commit.GetSha1(owner, repo, target), $"{owner}/{repo}", reference, cancel).ConfigureAwait(false) ?? "").Trim();
+        // Octokit's GetSha1 sends no sha media type, so GitHub answers with the whole commit and it reads back empty.
+        var uri = new Uri($"repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/commits/{target}", UriKind.Relative);
+        string sha = ((await CallAsync(() => _api.Connection.Get<string>(uri, null, "application/vnd.github.sha"), $"{owner}/{repo}", reference, cancel).ConfigureAwait(false)).Body ?? "").Trim();
         if (!RepositoryLocator.IsCommitHash(sha))
             throw new PackageException($"GitHub answered with an unexpected commit id for {owner}/{repo}.");
         return sha.ToLowerInvariant();
