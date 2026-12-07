@@ -3,7 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,7 +39,22 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow;
         s_nextModifiedLook = DateTime.UtcNow;
         s_askedAbout.Clear();
+        s_compileKey = CompileKey(manager.Layout.ManifestPath);
         return manager;
+    }
+
+    private static string s_compileKey = "";
+
+    // The parts of manifest.json the compile reads: which packages are editor only, and the weaver commands.
+    private static string CompileKey(string manifestPath)
+    {
+        try
+        {
+            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath)) is JsonObject root
+                ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}"
+                : "";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException) { return s_compileKey; }
     }
 
     private static DateTime s_nextCheck;
@@ -81,6 +99,13 @@ public sealed class EditorPackageHost : IPackageHost
         {
             Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {ex.Message}");
             return;
+        }
+
+        string compileKey = CompileKey(manager.Layout.ManifestPath);
+        if (compileKey != s_compileKey)
+        {
+            s_compileKey = compileKey;
+            Projects.Scripting.ScriptAssemblyManager.RequestRecompile();
         }
 
         PackageBlock block = manager.Block;
