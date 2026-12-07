@@ -30,8 +30,7 @@ public sealed class PackagePreferences : EditorPreferences
 
     public override void Apply()
     {
-        HashSet<string> enabled = PackageSources.Providers.Enabled;
-        enabled.Clear();
+        var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (PackageSourceSettings? settings in Sources)
         {
             if (settings == null || DescriptorOf(settings) is not { } descriptor) continue;
@@ -39,6 +38,7 @@ public sealed class PackagePreferences : EditorPreferences
             if (!enabled.Add(descriptor.Scheme)) continue;
             if (PackageSources.Find(descriptor.Scheme) is { } source) settings.Apply(source);
         }
+        PackageSources.Providers.Set(enabled);
         PackageManager.RestoreMode = RestoreOnOpen;
         PackageManager.Instance?.Reload();
     }

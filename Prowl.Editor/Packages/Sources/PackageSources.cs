@@ -74,7 +74,29 @@ public sealed record PackageDependency(string Source, string? Version, string? R
 /// <summary>Which sources may be contacted. Local operations (folder, zip) are always on.</summary>
 public sealed class PackageProviderSettings
 {
-    public HashSet<string> Enabled { get; } = new(["git", "github", "nuget"], StringComparer.OrdinalIgnoreCase);
+    private readonly object _lock = new();
+    private volatile HashSet<string> _enabled = new(["git", "github", "nuget"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The sources switched on. Replaced rather than changed, so worker threads can read it at any time.</summary>
+    public IReadOnlySet<string> Enabled => _enabled;
+
+    public void Set(IEnumerable<string> schemes)
+    {
+        lock (_lock) _enabled = new HashSet<string>(schemes, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public void Enable(string scheme) => Change(set => set.Add(scheme));
+    public void Disable(string scheme) => Change(set => set.Remove(scheme));
+
+    private void Change(Action<HashSet<string>> edit)
+    {
+        lock (_lock)
+        {
+            var next = new HashSet<string>(_enabled, StringComparer.OrdinalIgnoreCase);
+            edit(next);
+            _enabled = next;
+        }
+    }
 }
 
 public static class PackageSources
