@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Prowl.Editor.Projects;
+using Prowl.Editor.Projects.Scripting;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Build;
@@ -100,10 +102,11 @@ public static class AssetCollector
         // itself might also be editor-only (e.g. two files under Editor/ referencing each other, where
         // neither should ship unless something outside Editor/ needs the chain).
         var editorOnlyImporters = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project);
         var editorOnly = new HashSet<Guid>();
         foreach (AssetEntry? entry in entries)
         {
-            if (!IsEditorOnly(entry, editorOnlyImporters)) continue;
+            if (!IsEditorOnly(entry, editorOnlyImporters) && !InEditorOnlyPackage(entry.Path, editorOnlyPackages)) continue;
             editorOnly.Add(entry.Guid);
             foreach (SubAssetEntry sub in entry.SubAssets)
                 editorOnly.Add(sub.Guid);
@@ -140,6 +143,14 @@ public static class AssetCollector
     /// its importer declares <see cref="Importers.AssetImporter.IsEditorOnlyAsset"/> (scripts, plugins,
     /// assembly definitions - things that aren't real runtime data assets).
     /// </summary>
+    private static bool InEditorOnlyPackage(string assetPath, HashSet<string> editorOnlyPackages)
+    {
+        if (editorOnlyPackages.Count == 0 || !assetPath.StartsWith(Project.PackagesPrefix + "/", StringComparison.OrdinalIgnoreCase)) return false;
+        string rest = assetPath[(Project.PackagesPrefix.Length + 1)..];
+        int slash = rest.IndexOf('/');
+        return editorOnlyPackages.Contains(slash < 0 ? rest : rest[..slash]);
+    }
+
     public static bool IsEditorOnly(AssetEntry entry, Dictionary<string, bool> importerCache)
     {
         string[] segments = entry.Path.Split('/', '\\');

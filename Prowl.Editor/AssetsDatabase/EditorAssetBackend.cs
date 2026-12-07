@@ -1330,6 +1330,7 @@ public class EditorAssetBackend : AssetBackend
     public DependencyGraph Dependencies => _dependencies;
     /// <summary> Absolute path to the folder where thumbnail cache files are stored. </summary>
     public string ThumbnailsPath => _project.ThumbnailsPath;
+    internal Project Project => _project;
 
     /// <summary>Load a cached thumbnail for an asset. Returns (width, height, pixels) or null.</summary>
     public (int width, int height, byte[] pixels)? LoadThumbnail(Guid guid) => ThumbnailGenerator.LoadThumbnail(guid, _project.ThumbnailsPath);
