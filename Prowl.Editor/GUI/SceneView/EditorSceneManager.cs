@@ -809,7 +809,7 @@ public static class EditorSceneManager
     // The setup is remembered whenever it changes, so the next session reopens it.
     internal static void RememberSetup()
     {
-        if (EditorRegistries.SettingsEntries.Count == 0 || !CanEditScenes) return;
+        if (EditorRegistries.SettingsEntries.Count == 0 || !CanEditScenes || Program.PlayMode) return;
         try
         {
             GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();

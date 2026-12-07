@@ -24,6 +24,9 @@ public static class Program
     /// <summary>If set via --buildmode arg, the editor runs a build directly and doesn't start any UI.</summary>
     public static bool BuildMode { get; private set; } = false;
 
+    /// <summary>If set via --play arg, the editor runs the project's first build scene in play mode with no editor UI, and quits when play stops.</summary>
+    public static bool PlayMode { get; private set; } = false;
+
     /// <summary>If set via --output arg, it builds the game into this path when built through the --build arg.</summary>
     public static string? BuildOutputPath { get; private set; } = null;
 
@@ -55,6 +58,9 @@ public static class Program
 
         (["--buildmode", "-build", "-b"], (args) => { BuildMode = true; StartupProjectPath = args[0]; }, 1,
             "Builds a project directly without opening the editor UI"),
+
+        (["--play", "-play"], (args) => { PlayMode = true; StartupProjectPath = args[0]; }, 1,
+            "Runs a project's first build scene in play mode without the editor UI, and quits when play stops"),
 
         (["--platform", "-platform", "-pL"], (args) =>
             {
