@@ -154,6 +154,8 @@ public sealed partial class GitClient
     //  The files, as a zip
     // ================================================================
 
+    private static readonly DateTimeOffset ArchiveTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     // Stored, not compressed: it is unpacked again at once, on the same disk.
     internal static void WriteZip(string repo, string commit, Stream destination, string what,
         IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
@@ -161,7 +163,8 @@ public sealed partial class GitClient
         // A checkout can hold symlinks, and following one would copy a file from outside it.
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
         List<string> files = [.. Directory.EnumerateFiles(repo, "*", options)
-            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))];
+            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)];
         long total = files.Sum(f => new FileInfo(f).Length);
         if (total > GitHubClient.MaxArchiveBytes)
             throw new PackageException($"{what} is {total / (1024 * 1024):N0} MB, over the {GitHubClient.MaxArchiveBytes / (1024 * 1024):N0} MB download limit.");
@@ -173,7 +176,12 @@ public sealed partial class GitClient
         {
             cancel.ThrowIfCancellationRequested();
             string name = "package/" + Path.GetRelativePath(repo, file).Replace('\\', '/');
-            zip.CreateEntryFromFile(file, name, CompressionLevel.NoCompression);
+            // A fixed time and order keep the archive hash the same on every fetch of the commit.
+            ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
+            entry.LastWriteTime = ArchiveTime;
+            using (Stream output = entry.Open())
+            using (FileStream input = File.OpenRead(file))
+                input.CopyTo(output);
             written += new FileInfo(file).Length;
             progress?.Report((written, total));
         }
