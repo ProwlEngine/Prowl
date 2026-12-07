@@ -83,7 +83,9 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
             if (_releases.TryGetValue(key, out IReadOnlyList<ReleaseInfo>? known)) return known;
 
         IReadOnlyList<GitHubRelease> releases;
+        bool limited = false;
         try { releases = await Api.ListReleasesAsync(l.Owner, l.Repository, cancel); }
+        catch (PackageRateLimitException) when (FallBackToGit) { releases = []; limited = true; }
         catch (GitHubAccessException) { releases = []; }
 
         IReadOnlyList<string> tags = await ListVersionsAsync(spec, cancel);
@@ -96,7 +98,8 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         foreach (string tag in tags)
             if (seen.Add(tag)) result.Add(new ReleaseInfo(tag, tag, "", null, PackageVersion.ParseOrNull(tag)?.IsPreRelease ?? false, IsTag: true));
 
-        lock (_releases) _releases[key] = result;
+        // Tags alone, while the limit lasts, are not kept: the releases come back once it lifts.
+        if (!limited) lock (_releases) _releases[key] = result;
         return result;
     }
 
