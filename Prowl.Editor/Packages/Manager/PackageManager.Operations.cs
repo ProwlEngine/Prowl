@@ -122,8 +122,26 @@ public sealed partial class PackageManager
             }
         Reconcile(plan.Select(p => p.Name));
 
-        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet()); }
+        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(lockFile)); }
         catch (IOException) { }
+    }
+
+    // The lock's archive hashes, and the archive actually cached for each entry: one whose bytes differ from the lock but
+    // whose files match is what a restore uses.
+    private HashSet<string> ArchivesInUse(PackageLock lockFile)
+    {
+        var keep = lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (PackageLockEntry entry in lockFile.Packages.Values.Where(e => e.Spec.Length > 0))
+        {
+            try
+            {
+                IPackageSource source = PackageSources.For(entry.Spec);
+                if (_installer.Cache.CachedHash(new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version), source.CacheScope) is { } hash)
+                    keep.Add(hash);
+            }
+            catch (PackageException) { }
+        }
+        return keep;
     }
 
     /// <summary>

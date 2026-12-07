@@ -113,6 +113,13 @@ internal sealed class PackageCache
         DropDanglingIndex();
     }
 
+    /// <summary>The hash of the archive cached for a package, or null when none is.</summary>
+    public string? CachedHash(ResolvedPackage package, string scope = "")
+    {
+        try { return File.Exists(IndexFile(package, scope)) ? File.ReadAllText(IndexFile(package, scope)).Trim() : null; }
+        catch (IOException) { return null; }
+    }
+
     public void Clear()
     {
         if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
