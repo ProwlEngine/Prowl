@@ -72,7 +72,7 @@ public sealed class FolderSource : IPackageSource
 /// </summary>
 public sealed class ZipSource(HttpClient? http = null) : IPackageSource
 {
-    private readonly HttpClient _http = http ?? new HttpClient();
+    private readonly HttpClient _http = http ?? PackageHttp.Create();
     private readonly Dictionary<string, string> _downloads = new(StringComparer.Ordinal);
 
     public string Scheme => "zip";

@@ -21,7 +21,7 @@ namespace Prowl.Editor.Packages;
 public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
     private NuGetClient? _client = client;
-    private NuGetClient Client => _client ??= new NuGetClient(new HttpClient());
+    private NuGetClient Client => _client ??= new NuGetClient(PackageHttp.Create());
 
     /// <summary>The platforms Prowl builds natives for. A native library for another runtime is dropped.</summary>
     internal static readonly string[] NativeRuntimes = ["win-x64", "linux-x64", "osx-x64"];

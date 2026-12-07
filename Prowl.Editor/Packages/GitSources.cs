@@ -120,7 +120,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
     public override string Scheme => "github";
 
-    private GitHubClient Api => _github ??= new GitHubClient(new HttpClient(), GitHubClient.TokenFromEnvironment());
+    private GitHubClient Api => _github ??= new GitHubClient(PackageHttp.Create(), GitHubClient.TokenFromEnvironment());
 
     private static GitHubLocator Parse(string spec)
     {
