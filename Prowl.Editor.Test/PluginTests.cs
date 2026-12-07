@@ -115,6 +115,26 @@ public class PluginTests : EditorTestHarness
         finally { ForgetLoadedScripts(); }
     }
 
+    // A hot reload that drops an assembly (its package was removed) may leave the old one loaded and unreachable.
+    [Fact]
+    public void ScriptAssemblyLeftBehindByAReload_IsNotLive()
+    {
+        string type = "Gone" + Guid.NewGuid().ToString("N")[..8];
+        WriteScript(type + ".cs", $"public static class {type} {{ }}");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        ScriptAssemblyManager.LoadAssemblies(Project);
+        Assert.Contains(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null);
+
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        Type manager = typeof(ScriptAssemblyManager);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", flags)!.GetValue(null)!).Clear();
+        var old = (System.Runtime.Loader.AssemblyLoadContext)manager.GetField("s_scriptContext", flags)!.GetValue(null)!;
+        manager.GetField("s_scriptContext", flags)!.SetValue(null, null);
+        try { Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null); }
+        finally { old.Unload(); }
+    }
+
     // LoadAssemblies keeps its context in statics, which would make a later test's first load look like a hot reload.
     private static void ForgetLoadedScripts()
     {

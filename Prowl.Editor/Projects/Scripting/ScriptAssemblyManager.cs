@@ -83,6 +83,9 @@ public static class ScriptAssemblyManager
             // Sharing a name with a live script assembly without being one means it is a previous build.
             if (live.Contains(asm.GetName().Name ?? string.Empty)) continue;
 
+            // An assembly of a removed package has no live namesake, but its old context may still be pinned.
+            if (!asm.IsDynamic && AssemblyLoadContext.GetLoadContext(asm) is { Name: "ProwlScripts" } context && context != s_scriptContext) continue;
+
             yield return asm;
         }
     }
