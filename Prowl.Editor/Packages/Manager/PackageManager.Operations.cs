@@ -443,6 +443,7 @@ public sealed partial class PackageManager
         Interlocked.Increment(ref _updateChecks);
         try
         {
+            using (ForProject())
             using (unattended ? PackageSources.Unattended() : null)
                 await CheckEachForUpdatesAsync(names, cancel);
         }
@@ -497,6 +498,7 @@ public sealed partial class PackageManager
 
     public Task<IReadOnlyList<string>> VersionsAsync(string source, CancellationToken cancel = default)
     {
+        using IDisposable project = ForProject();
         IPackageSource impl = PackageSources.For(source);
         return impl.ListVersionsAsync(impl.Normalize(source), cancel);
     }

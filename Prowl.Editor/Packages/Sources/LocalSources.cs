@@ -33,10 +33,10 @@ public sealed class FolderSource : IPackageSource
     {
         string path = PackageSources.AddressOf(spec).Trim();
         if (path.Length == 0) throw new PackageException("Name a folder, such as folder:C:/packages/tool.");
-        return "folder:" + Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+        return "folder:" + PackageSources.PortablePath(path);
     }
 
-    private static string FolderOf(string spec) => PackageSources.AddressOf(spec);
+    private static string FolderOf(string spec) => PackageSources.LocalPath(PackageSources.AddressOf(spec));
 
     public Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel) => Task.FromResult<IReadOnlyList<string>>([]);
 
@@ -85,7 +85,7 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     {
         string address = PackageSources.AddressOf(spec).Trim();
         if (address.Length == 0) throw new PackageException("Name a zip file or address, such as zip:https://example.test/tool.zip.");
-        return "zip:" + (IsUrl(address) ? address : Path.GetFullPath(address).Replace('\\', '/'));
+        return "zip:" + (IsUrl(address) ? address : PackageSources.PortablePath(address));
     }
 
     private static bool IsUrl(string address) => address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
@@ -127,7 +127,10 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     private async Task<string> GetFileAsync(string address, string? hash, CancellationToken cancel)
     {
         if (!IsUrl(address))
-            return File.Exists(address) ? address : throw new PackageException($"The zip file '{address}' does not exist.");
+        {
+            string file = PackageSources.LocalPath(address);
+            return File.Exists(file) ? file : throw new PackageException($"The zip file '{file}' does not exist.");
+        }
 
         string? previous;
         lock (_downloads) _downloads.TryGetValue(address, out previous);

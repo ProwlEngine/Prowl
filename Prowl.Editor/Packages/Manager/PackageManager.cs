@@ -151,6 +151,14 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Reads the manifest, the lock and the package folders again.</summary>
     public void Reload()
     {
+        using (ForProject()) ReloadNow();
+    }
+
+    /// <summary>Makes relative local package paths start from this project for the work inside the scope.</summary>
+    internal IDisposable ForProject() => PackageSources.ForProject(Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!);
+
+    private void ReloadNow()
+    {
         ProjectManifest manifest;
         PackageLock lockFile;
         try
@@ -421,6 +429,7 @@ public sealed partial class PackageManager : IDisposable
 
     private async Task RunAsync(Task previous, PackageOperation operation, Work work)
     {
+        using IDisposable project = ForProject();
         try { await previous.WaitAsync(operation.Token).ConfigureAwait(false); }
         catch (Exception) { }
         if (operation.Token.IsCancellationRequested)

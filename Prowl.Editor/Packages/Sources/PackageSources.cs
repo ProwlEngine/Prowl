@@ -125,6 +125,36 @@ public static class PackageSources
         return new Scope(() => s_unattended.Value = before);
     }
 
+    private static readonly AsyncLocal<string?> s_projectRoot = new();
+
+    /// <summary>The folder of the project whose packages are being read or changed now, which relative local paths start from.</summary>
+    public static string? ProjectRoot => s_projectRoot.Value;
+
+    /// <summary>Makes relative local paths inside the returned scope start from <paramref name="projectRoot"/>.</summary>
+    public static IDisposable ForProject(string projectRoot)
+    {
+        string? before = s_projectRoot.Value;
+        s_projectRoot.Value = Path.GetFullPath(projectRoot);
+        return new Scope(() => s_projectRoot.Value = before);
+    }
+
+    /// <summary>
+    /// A local path as a spec writes it: relative to the project when it is beside the project (inside the folder that holds
+    /// it), so a team that keeps both in one place shares one manifest; absolute otherwise.
+    /// </summary>
+    internal static string PortablePath(string path)
+    {
+        string? root = ProjectRoot;
+        string full = Path.GetFullPath(path, root ?? Directory.GetCurrentDirectory());
+        string? parent = root == null ? null : Path.GetDirectoryName(root);
+        if (parent == null || !full.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return full.Replace('\\', '/').TrimEnd('/');
+        return Path.GetRelativePath(root!, full).Replace('\\', '/').TrimEnd('/');
+    }
+
+    /// <summary>Where a local path from a spec is on disk.</summary>
+    internal static string LocalPath(string path) => Path.GetFullPath(path, ProjectRoot ?? Directory.GetCurrentDirectory());
+
     private sealed class Scope(Action end) : IDisposable
     {
         public void Dispose() => end();
