@@ -60,6 +60,10 @@ public class AssetRobustnessTests : EditorTestHarness
         File.Copy(originalAbs, AssetAbsolutePath("Copy.png"));
         File.Copy(MetaFile.GetMetaPath(originalAbs), MetaFile.GetMetaPath(AssetAbsolutePath("Copy.png")));
 
+        // File.Copy keeps the write time and Linux reports creation as the older of the two, so a copy
+        // would tie the original. A file manager copy gets a new write time; do the same.
+        File.SetLastWriteTimeUtc(AssetAbsolutePath("Copy.png"), DateTime.UtcNow);
+
         // Simulate a fresh checkout: no metadata.db, so the scan has only the .meta files to go on.
         File.Delete(Project.MetadataDbPath);
         ReopenDatabase();
@@ -82,10 +86,12 @@ public class AssetRobustnessTests : EditorTestHarness
         string abs = AssetAbsolutePath("Cached.png");
         File.SetLastWriteTimeUtc(abs, DateTime.UtcNow.AddSeconds(5));
 
-        using (File.Open(cachePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-        {
-            Assets.Reimport(texGuid);
-        }
+        // A directory in the way of the temp file fails the write on every OS. Holding the cache file
+        // open does not, since the write is a rename and Unix allows renaming over an open file.
+        string tempDir = cachePath + ".tmp";
+        Directory.CreateDirectory(tempDir);
+        try { Assets.Reimport(texGuid); }
+        finally { Directory.Delete(tempDir); }
 
         Assert.True(Assets.EnsureCacheUpToDate(texGuid),
             "An import whose cache write failed must still be considered stale.");
