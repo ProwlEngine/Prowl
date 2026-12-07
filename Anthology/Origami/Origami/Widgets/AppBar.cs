@@ -93,7 +93,7 @@ public sealed class AppBarBuilder
         Scribe.FontFile? monoFont = _theme.Mono ?? font;
         if (font == null) return;
 
-        const float gap = 10f;
+        const float Gap = 10f;
         Color acc = _theme.Primary.C500;
 
         using (_paper.Row(_id).Width(UnitValue.Percentage(100)).Height(_height).Rounded(_theme.Metrics.ContainerRounding).Padding(12, 12, 0, 0)
@@ -106,7 +106,7 @@ public sealed class AppBarBuilder
             for (int i = 0; i < _items.Count; i++)
             {
                 Item it = _items[i];
-                float lm = first ? 0f : gap;
+                float lm = first ? 0f : Gap;
 
                 switch (it.Kind)
                 {
@@ -116,7 +116,7 @@ public sealed class AppBarBuilder
                             .BackgroundColor(acc).Enter())
                             _paper.Draw((canvas, r) => brandIcon?.Draw(canvas, Center(r, 15f), ink.C700));
                         _paper.Box("title").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                            .Margin(gap, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                            .Margin(Gap, 0, UnitValue.Stretch(), UnitValue.Stretch())
                             .Text(it.Text, titleFont!).FontSize(_theme.Metrics.FontSize)
                             .TextColor(ink.C500).Alignment(TextAlignment.MiddleLeft);
                         break;

@@ -66,34 +66,34 @@ public sealed class TooltipContent
 /// </summary>
 public static class TooltipSystem
 {
-    private static TooltipContent? _pending;
-    private static int _activeElementId;
-    private static float _hoverTime;
-    private static float _showDelay = SystemInformation.ToolTipDelay;
-    private static float _lastDeltaTime;
+    private static TooltipContent? s_pending;
+    private static int s_activeElementId;
+    private static float s_hoverTime;
+    private static float s_showDelay = SystemInformation.ToolTipDelay;
+    private static float s_lastDeltaTime;
 
-    public static float ShowDelay { get => _showDelay; set => _showDelay = MathF.Max(0f, value); }
+    public static float ShowDelay { get => s_showDelay; set => s_showDelay = MathF.Max(0f, value); }
 
     // The claim made this frame. An element and its parent can both be hovered and both have a
     // tooltip, and the deeper one is the one the pointer is really on, so it wins.
-    private static TooltipContent? _claim;
-    private static int _claimId;
-    private static int _claimDepth = -1;
-    private static Paper? _claimOwner;
-    private static Paper? _anchorOwner;
+    private static TooltipContent? s_claim;
+    private static int s_claimId;
+    private static int s_claimDepth = -1;
+    private static Paper? s_claimOwner;
+    private static Paper? s_anchorOwner;
 
     public static void Hover(int elementId, TooltipContent content) => Hover(elementId, content, 0);
 
     /// <summary>Asks to show a tooltip for an element this frame. A deeper element outranks a shallower one.</summary>
     public static void Hover(int elementId, TooltipContent content, int depth)
     {
-        if (depth < _claimDepth)
+        if (depth < s_claimDepth)
             return;
 
-        _claim = content;
-        _claimId = elementId;
-        _claimDepth = depth;
-        _claimOwner = null;
+        s_claim = content;
+        s_claimId = elementId;
+        s_claimDepth = depth;
+        s_claimOwner = null;
     }
 
     public static void Hover(int elementId, string text)
@@ -103,11 +103,11 @@ public static class TooltipSystem
     public static void Hover(ElementHandle element, TooltipContent content)
     {
         int depth = Depth(element);
-        if (depth < _claimDepth)
+        if (depth < s_claimDepth)
             return;
 
         Hover(element.Data.ID, content, depth);
-        _claimOwner = element.Owner;
+        s_claimOwner = element.Owner;
     }
 
     public static void Hover(ElementHandle element, string text)
@@ -128,41 +128,41 @@ public static class TooltipSystem
     /// </summary>
     private static void TakeClaim()
     {
-        if (_claim != null)
+        if (s_claim != null)
         {
-            if (_activeElementId == _claimId)
+            if (s_activeElementId == s_claimId)
             {
-                _hoverTime += _lastDeltaTime;
+                s_hoverTime += s_lastDeltaTime;
             }
             else
             {
-                _activeElementId = _claimId;
-                _hoverTime = 0;
+                s_activeElementId = s_claimId;
+                s_hoverTime = 0;
             }
         }
 
-        _pending = _claim;
-        _anchorOwner = _claimOwner;
-        _claim = null;
-        _claimOwner = null;
-        _claimDepth = -1;
+        s_pending = s_claim;
+        s_anchorOwner = s_claimOwner;
+        s_claim = null;
+        s_claimOwner = null;
+        s_claimDepth = -1;
     }
 
     public static void Draw(Paper paper)
     {
-        _lastDeltaTime = paper.DeltaTime;
+        s_lastDeltaTime = paper.DeltaTime;
         TakeClaim();
 
-        if (_pending == null)
+        if (s_pending == null)
         {
-            _activeElementId = 0;
-            _hoverTime = 0;
+            s_activeElementId = 0;
+            s_hoverTime = 0;
             return;
         }
 
-        if (_hoverTime < MathF.Max(0f, _pending.Options?.Delay ?? _showDelay))
+        if (s_hoverTime < MathF.Max(0f, s_pending.Options?.Delay ?? s_showDelay))
         {
-            _pending = null;
+            s_pending = null;
             return;
         }
 
@@ -170,12 +170,12 @@ public static class TooltipSystem
         Scribe.FontFile? font = theme.Font;
         if (font == null)
         {
-            _pending = null;
+            s_pending = null;
             return;
         }
 
-        TooltipContent content = _pending;
-        _pending = null;
+        TooltipContent content = s_pending;
+        s_pending = null;
 
         OrigamiRamp ink = theme.Ink;
         OrigamiMetrics m = theme.Metrics;
@@ -188,8 +188,8 @@ public static class TooltipSystem
         bool hasText = !string.IsNullOrEmpty(content.Text);
 
         // .w2tip padding: 6px 11px
-        const float padX = 11f;
-        const float padY = 6f;
+        const float PadX = 11f;
+        const float PadY = 6f;
 
         // Estimate width - cap at MaxWidth so long text wraps instead of stretching
         float textW = 0;
@@ -200,7 +200,7 @@ public static class TooltipSystem
         if (hasShortcut)
             textW += (float)paper.MeasureText(content.Shortcut!, fontSize, font).X + m.PaddingLarge;
 
-        float naturalW = textW + padX * 2 + (hasIcon ? m.HeaderHeight : 0f);
+        float naturalW = textW + PadX * 2 + (hasIcon ? m.HeaderHeight : 0f);
         float tooltipW = MathF.Min(content.MaxWidth, MathF.Max(content.MinWidth, naturalW));
         if (tooltipW < 40)
             tooltipW = 40;
@@ -208,8 +208,8 @@ public static class TooltipSystem
         bool needsWrap = naturalW > content.MaxWidth;
 
         TooltipOptions? options = content.Options;
-        bool useElementAnchor = options?.Anchor == TooltipAnchor.Element && _anchorOwner == paper;
-        int anchorId = _activeElementId;
+        bool useElementAnchor = options?.Anchor == TooltipAnchor.Element && s_anchorOwner == paper;
+        int anchorId = s_activeElementId;
         Float2 pos = paper.PointerPos;
         Rect cursorAnchor = new Rect(pos.X, pos.Y, pos.X, pos.Y);
         TooltipPlacement placement = options?.Placement ?? TooltipPlacement.Bottom;
@@ -225,7 +225,7 @@ public static class TooltipSystem
             .BackgroundColor(bgColor)
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 6, 20, 0, Color.FromArgb(128, 0, 0, 0))
-            .Padding(padX, padX, padY, padY)
+            .Padding(PadX, PadX, PadY, PadY)
             .Gap(m.SpacingSmall)
             .Layer(Layer.Topmost + 1000)
             .IsNotInteractable()
@@ -352,14 +352,14 @@ public static class TooltipSystem
     /// </summary>
     private static void DrawArrow(Canvas canvas, Rect rect, Rect anchor, Color color, float rounding)
     {
-        const float half = 5.6f;   // Half-diagonal of an 8px square rotated 45 degrees.
+        const float HalfOffset = 5.6f;   // Half-diagonal of an 8px square rotated 45 degrees.
         Float2 target = (anchor.Min + anchor.Max) * 0.5f;
         bool vertical = target.Y < rect.Min.Y || target.Y > rect.Max.Y;
         if (!vertical && target.X >= rect.Min.X && target.X <= rect.Max.X)
             return;
 
         float length = vertical ? rect.Size.X : rect.Size.Y;
-        float inset = MathF.Min(MathF.Max(0f, rounding) + half, length / 2f);
+        float inset = MathF.Min(MathF.Max(0f, rounding) + HalfOffset, length / 2f);
         float ax = vertical ? Math.Clamp(target.X, rect.Min.X + inset, rect.Max.X - inset)
             : target.X < rect.Min.X ? rect.Min.X : rect.Max.X;
         float ay = vertical ? target.Y < rect.Min.Y ? rect.Min.Y : rect.Max.Y
@@ -367,10 +367,10 @@ public static class TooltipSystem
 
         canvas.SaveState();
         canvas.BeginPath();
-        canvas.MoveTo(ax, ay - half);
-        canvas.LineTo(ax + half, ay);
-        canvas.LineTo(ax, ay + half);
-        canvas.LineTo(ax - half, ay);
+        canvas.MoveTo(ax, ay - HalfOffset);
+        canvas.LineTo(ax + HalfOffset, ay);
+        canvas.LineTo(ax, ay + HalfOffset);
+        canvas.LineTo(ax - HalfOffset, ay);
         canvas.ClosePath();
         canvas.SetFillColor(color);
         canvas.Fill();

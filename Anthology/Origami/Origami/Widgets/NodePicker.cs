@@ -25,12 +25,12 @@ public sealed class NodePickerBuilder
         public Action OnPick { get; }
     }
 
-    internal readonly List<Entry> Entries = [];
-    internal string Hint = "Search nodes...";
+    internal readonly List<Entry> _entries = [];
+    internal string _hint = "Search nodes...";
     private string _section = "";
 
     /// <summary>The faint text in the empty search field.</summary>
-    public NodePickerBuilder Placeholder(string text) { Hint = text; return this; }
+    public NodePickerBuilder Placeholder(string text) { _hint = text; return this; }
 
     /// <summary>Starts a category: the items added after it are listed under this header.</summary>
     public NodePickerBuilder Section(string category) { _section = category; return this; }
@@ -38,7 +38,7 @@ public sealed class NodePickerBuilder
     /// <summary>Adds one entry under the current section.</summary>
     public NodePickerBuilder Item(string label, Action onPick, string? tooltip = null)
     {
-        Entries.Add(new Entry(_section, label, tooltip, onPick));
+        _entries.Add(new Entry(_section, label, tooltip, onPick));
         return this;
     }
 
@@ -49,7 +49,7 @@ public sealed class NodePickerBuilder
         foreach (T item in items)
         {
             T picked = item;
-            Entries.Add(new Entry(category(item), label(item), tooltip(item), () => onPick(picked)));
+            _entries.Add(new Entry(category(item), label(item), tooltip(item), () => onPick(picked)));
         }
         return this;
     }
@@ -65,50 +65,50 @@ public static class NodePicker
     private const float MaxHeight = 360f;
     private const float ListHeight = 300f;
 
-    private static bool _isOpen;
-    private static float _x, _y;
-    private static string _search = "";
-    private static int _highlight = -1;
-    private static Action<NodePickerBuilder>? _build;
-    private static IModal? _modalHandle;
+    private static bool s_isOpen;
+    private static float s_x, s_y;
+    private static string s_search = "";
+    private static int s_highlight = -1;
+    private static Action<NodePickerBuilder>? s_build;
+    private static IModal? s_modalHandle;
 
-    public static bool IsOpen => _isOpen;
+    public static bool IsOpen => s_isOpen;
 
     /// <summary>Opens the picker at a screen position, closing any open one.</summary>
     public static void Show(float x, float y, Action<NodePickerBuilder> build)
     {
         Close();
-        _isOpen = true;
-        _x = x;
-        _y = y;
-        _search = "";
-        _highlight = -1;
-        _build = build;
+        s_isOpen = true;
+        s_x = x;
+        s_y = y;
+        s_search = "";
+        s_highlight = -1;
+        s_build = build;
 
-        _modalHandle = new CustomDrawModal((paper, layer, _) => Draw(paper, layer))
+        s_modalHandle = new CustomDrawModal((paper, layer, _) => Draw(paper, layer))
         {
             CloseOnBackdrop = true,
             CloseOnEscape = true,
             // A click outside or Escape removes the modal without going through Close.
-            OnDismissed = _ => { _isOpen = false; _modalHandle = null; _build = null; },
+            OnDismissed = _ => { s_isOpen = false; s_modalHandle = null; s_build = null; },
         };
-        Modal.Push(_modalHandle);
+        Modal.Push(s_modalHandle);
     }
 
     public static void Close()
     {
-        if (_modalHandle != null)
+        if (s_modalHandle != null)
         {
-            Modal.Remove(_modalHandle);
-            _modalHandle = null;
+            Modal.Remove(s_modalHandle);
+            s_modalHandle = null;
         }
-        _isOpen = false;
-        _build = null;
+        s_isOpen = false;
+        s_build = null;
     }
 
     private static void Draw(Paper paper, int layer)
     {
-        if (!_isOpen || _build == null) return;
+        if (!s_isOpen || s_build == null) return;
 
         OrigamiTheme theme = Origami.Current;
         Scribe.FontFile? font = theme.Font;
@@ -116,23 +116,23 @@ public static class NodePicker
         OrigamiMetrics m = theme.Metrics;
 
         var builder = new NodePickerBuilder();
-        _build(builder);
-        List<NodePickerBuilder.Entry> matches = Filter(builder.Entries);
+        s_build(builder);
+        List<NodePickerBuilder.Entry> matches = Filter(builder._entries);
 
         // Up and Down move a highlight through the matches and Enter picks it, or the first match.
-        if (_highlight >= matches.Count) _highlight = matches.Count - 1;
+        if (s_highlight >= matches.Count) s_highlight = matches.Count - 1;
         int step = KeyNav.Step(paper);
         bool reveal = step != 0 && matches.Count > 0;
-        if (reveal) _highlight = KeyNav.Next(_highlight, matches.Count, step);
+        if (reveal) s_highlight = KeyNav.Next(s_highlight, matches.Count, step);
         if (matches.Count > 0 && (paper.IsKeyPressed(PaperKey.Enter) || paper.IsKeyPressed(PaperKey.KeypadEnter)))
         {
-            NodePickerBuilder.Entry picked = matches[Math.Max(0, _highlight)];
+            NodePickerBuilder.Entry picked = matches[Math.Max(0, s_highlight)];
             Close();
             picked.OnPick();
             return;
         }
 
-        using (paper.Column("npick").PositionType(PositionType.SelfDirected).Position(_x, _y)
+        using (paper.Column("npick").PositionType(PositionType.SelfDirected).Position(s_x, s_y)
             .Width(Width).Height(UnitValue.Auto).MaxHeight(MaxHeight).Layer(layer)
             .ClampToScreen()
             .BackgroundColor(theme.Popover).Rounded(m.ContainerRounding)
@@ -141,7 +141,7 @@ public static class NodePicker
             .DropShadow(0, 14, 40, 0, theme.Shadow)
             .StopEventPropagation().Enter())
         {
-            Origami.SearchField(paper, "npick_search", _search, v => { _search = v; _highlight = -1; }, builder.Hint).AutoFocus().Show();
+            Origami.SearchField(paper, "npick_search", s_search, v => { s_search = v; s_highlight = -1; }, builder._hint).AutoFocus().Show();
 
             if (matches.Count == 0)
             {
@@ -171,12 +171,12 @@ public static class NodePicker
                         }
                     }
 
-                    if (reveal && i == _highlight) Origami.ScrollIntoView("npick_list", y, y + m.RowHeight);
+                    if (reveal && i == s_highlight) Origami.ScrollIntoView("npick_list", y, y + m.RowHeight);
                     y += m.RowHeight;
 
                     ElementBuilder row = paper.Box("npick_item", i).Width(UnitValue.Stretch()).Height(m.RowHeight)
                         .Padding(m.Padding, m.Padding, 0, 0).Rounded(m.SmallRounding)
-                        .BackgroundColor(i == _highlight ? theme.Hover : System.Drawing.Color.Transparent)
+                        .BackgroundColor(i == s_highlight ? theme.Hover : System.Drawing.Color.Transparent)
                         .Hovered.BackgroundColor(theme.Hover).End()
                         .Text(entry.Label, font).TextColor(theme.Ink.C500)
                         .FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleLeft)
@@ -189,12 +189,12 @@ public static class NodePicker
 
     private static List<NodePickerBuilder.Entry> Filter(List<NodePickerBuilder.Entry> entries)
     {
-        if (_search.Length == 0) return entries;
+        if (s_search.Length == 0) return entries;
 
         var matches = new List<NodePickerBuilder.Entry>();
         foreach (NodePickerBuilder.Entry entry in entries)
-            if (entry.Label.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                || entry.Category.Contains(_search, StringComparison.OrdinalIgnoreCase))
+            if (entry.Label.Contains(s_search, StringComparison.OrdinalIgnoreCase)
+                || entry.Category.Contains(s_search, StringComparison.OrdinalIgnoreCase))
                 matches.Add(entry);
         return matches;
     }

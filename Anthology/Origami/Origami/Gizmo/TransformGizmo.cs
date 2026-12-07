@@ -96,14 +96,14 @@ public class TransformGizmo
     public Quaternion Rotation;
     public Float3 Scale;
 
-    internal float ScaleFactor;
-    internal float FocusDistance;
-    internal Float4x4 ViewProjection;
-    internal Float4x4 Model;
+    internal float _scaleFactor;
+    internal float _focusDistance;
+    internal Float4x4 _viewProjection;
+    internal Float4x4 _model;
 
     private readonly List<ISubGizmo> _subGizmos = [];
-    internal TransformGizmoMode Mode;
-    internal readonly GizmoDraw3D Draw3D = new();
+    internal TransformGizmoMode _mode;
+    internal readonly GizmoDraw3D _draw3D = new();
 
     private ISubGizmo? _hoveredGizmo;
     private ISubGizmo? _focusedGizmo;
@@ -115,7 +115,7 @@ public class TransformGizmo
 
     public void SetMode(TransformGizmoMode mode)
     {
-        Mode = mode;
+        _mode = mode;
         _subGizmos.Clear();
         CreateSubGizmos();
     }
@@ -130,7 +130,7 @@ public class TransformGizmo
         ViewPosition = position;
         ViewMatrix = viewMatrix;
         ProjectionMatrix = projectionMatrix;
-        ViewProjection = projectionMatrix * viewMatrix;
+        _viewProjection = projectionMatrix * viewMatrix;
 
         RecalcScaleFactor();
     }
@@ -141,71 +141,71 @@ public class TransformGizmo
         Rotation = rotation;
         Scale = scale;
 
-        Model = Float4x4.CreateTRS(position, rotation, scale);
+        _model = Float4x4.CreateTRS(position, rotation, scale);
         RecalcScaleFactor();
     }
 
     private void RecalcScaleFactor()
     {
-        Float4x4 mvp = ViewProjection * Model;
+        Float4x4 mvp = _viewProjection * _model;
         float vpWidth = MathF.Max(1, Viewport.Size.X);
-        ScaleFactor = mvp[3, 3] / ProjectionMatrix[0, 0] / vpWidth * 2.0f;
-        FocusDistance = ScaleFactor * (StrokeWidth / 2.0f + 5.0f);
+        _scaleFactor = mvp[3, 3] / ProjectionMatrix[0, 0] / vpWidth * 2.0f;
+        _focusDistance = _scaleFactor * (StrokeWidth / 2.0f + 5.0f);
     }
 
     private void CreateSubGizmos()
     {
         AddTranslateAxis();
         AddTranslatePlanes();
-        if (Mode.HasFlag(TransformGizmoMode.TranslateView))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateView))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateView, Direction = GizmoDirection.View, TransformKind = TransformKind.Plane }));
 
         AddScaleAxis();
-        if (Mode.HasFlag(TransformGizmoMode.ScaleUniform))
+        if (_mode.HasFlag(TransformGizmoMode.ScaleUniform))
             _subGizmos.Add(new ScaleSubGizmo(this, new() { Mode = TransformGizmoMode.ScaleUniform, Direction = GizmoDirection.View, TransformKind = TransformKind.Plane }));
 
         AddRotateAxis();
-        if (Mode.HasFlag(TransformGizmoMode.RotateView))
+        if (_mode.HasFlag(TransformGizmoMode.RotateView))
             _subGizmos.Add(new RotationSubGizmo(this, new() { Direction = GizmoDirection.View }));
     }
 
     private void AddRotateAxis()
     {
-        if (Mode.HasFlag(TransformGizmoMode.RotateX))
+        if (_mode.HasFlag(TransformGizmoMode.RotateX))
             _subGizmos.Add(new RotationSubGizmo(this, new() { Direction = GizmoDirection.X }));
-        if (Mode.HasFlag(TransformGizmoMode.RotateY))
+        if (_mode.HasFlag(TransformGizmoMode.RotateY))
             _subGizmos.Add(new RotationSubGizmo(this, new() { Direction = GizmoDirection.Y }));
-        if (Mode.HasFlag(TransformGizmoMode.RotateZ))
+        if (_mode.HasFlag(TransformGizmoMode.RotateZ))
             _subGizmos.Add(new RotationSubGizmo(this, new() { Direction = GizmoDirection.Z }));
     }
 
     private void AddScaleAxis()
     {
-        if (Mode.HasFlag(TransformGizmoMode.ScaleX))
+        if (_mode.HasFlag(TransformGizmoMode.ScaleX))
             _subGizmos.Add(new ScaleSubGizmo(this, new() { Mode = TransformGizmoMode.ScaleX, Direction = GizmoDirection.X, TransformKind = TransformKind.Axis }));
-        if (Mode.HasFlag(TransformGizmoMode.ScaleY))
+        if (_mode.HasFlag(TransformGizmoMode.ScaleY))
             _subGizmos.Add(new ScaleSubGizmo(this, new() { Mode = TransformGizmoMode.ScaleY, Direction = GizmoDirection.Y, TransformKind = TransformKind.Axis }));
-        if (Mode.HasFlag(TransformGizmoMode.ScaleZ))
+        if (_mode.HasFlag(TransformGizmoMode.ScaleZ))
             _subGizmos.Add(new ScaleSubGizmo(this, new() { Mode = TransformGizmoMode.ScaleZ, Direction = GizmoDirection.Z, TransformKind = TransformKind.Axis }));
     }
 
     private void AddTranslateAxis()
     {
-        if (Mode.HasFlag(TransformGizmoMode.TranslateX))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateX))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateX, Direction = GizmoDirection.X, TransformKind = TransformKind.Axis }));
-        if (Mode.HasFlag(TransformGizmoMode.TranslateY))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateY))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateY, Direction = GizmoDirection.Y, TransformKind = TransformKind.Axis }));
-        if (Mode.HasFlag(TransformGizmoMode.TranslateZ))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateZ))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateZ, Direction = GizmoDirection.Z, TransformKind = TransformKind.Axis }));
     }
 
     private void AddTranslatePlanes()
     {
-        if (Mode.HasFlag(TransformGizmoMode.TranslateXY))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateXY))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateXY, Direction = GizmoDirection.X, TransformKind = TransformKind.Plane }));
-        if (Mode.HasFlag(TransformGizmoMode.TranslateXZ))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateXZ))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateXZ, Direction = GizmoDirection.Y, TransformKind = TransformKind.Plane }));
-        if (Mode.HasFlag(TransformGizmoMode.TranslateYZ))
+        if (_mode.HasFlag(TransformGizmoMode.TranslateYZ))
             _subGizmos.Add(new TranslationSubGizmo(this, new() { Mode = TransformGizmoMode.TranslateYZ, Direction = GizmoDirection.Z, TransformKind = TransformKind.Plane }));
     }
 
@@ -255,7 +255,7 @@ public class TransformGizmo
 
     public void Draw(Prowl.Quill.Canvas canvas)
     {
-        Draw3D.Begin(canvas, Viewport, ViewProjection);
+        _draw3D.Begin(canvas, Viewport, _viewProjection);
         foreach (ISubGizmo g in _subGizmos)
             g.Draw(canvas);
     }

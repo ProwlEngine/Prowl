@@ -714,8 +714,8 @@ public sealed class LabelBuilder
     private static string Ellipsize(Canvas canvas, string text, float maxWidth, float fontSize, FontFile font, float letterSpacing)
     {
         if (maxWidth <= 0f || string.IsNullOrEmpty(text)) return string.Empty;
-        const string ell = "...";
-        float ellW = (float)canvas.MeasureText(ell, fontSize, font, letterSpacing).X;
+        const string Ell = "...";
+        float ellW = (float)canvas.MeasureText(Ell, fontSize, font, letterSpacing).X;
         if (ellW > maxWidth) return string.Empty;
 
         // Binary search the longest prefix that fits with the ellipsis appended.
@@ -723,11 +723,11 @@ public sealed class LabelBuilder
         while (lo < hi)
         {
             int mid = (lo + hi + 1) >> 1;
-            float w = (float)canvas.MeasureText(string.Concat(text.AsSpan(0, mid), ell), fontSize, font, letterSpacing).X;
+            float w = (float)canvas.MeasureText(string.Concat(text.AsSpan(0, mid), Ell), fontSize, font, letterSpacing).X;
             if (w <= maxWidth) lo = mid;
             else hi = mid - 1;
         }
-        return lo <= 0 ? ell : string.Concat(text.AsSpan(0, lo), ell);
+        return lo <= 0 ? Ell : string.Concat(text.AsSpan(0, lo), Ell);
     }
 
     // ── Tooltip ──────────────────────────────────────────────────
