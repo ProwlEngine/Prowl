@@ -74,7 +74,7 @@
 
   <!-- The host that runs Fody style weavers from a command, shipped next to the editor. -->
   <ItemGroup>
-    <ProjectReference Include="..\Prowl.Weaver\Prowl.Weaver.csproj" />
+    <ProjectReference Include="..\Prowl.FodyWeaver\Prowl.FodyWeaver.csproj" />
   </ItemGroup>
 
   <ItemGroup>
