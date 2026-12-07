@@ -1357,7 +1357,7 @@ public class EditorAssetBackend : AssetBackend
         try
         {
             (int w, int h, byte[] blocks) = thumb.Value;
-            var tex = new Runtime.Resources.Texture2D((uint)w, (uint)h, Runtime.TextureFormat.BC7);
+            var tex = new Runtime.Resources.Texture2D((uint)w, (uint)h, Runtime.TextureFormat.BC7) { IsPremultiplied = true };
             tex.SetMipChain([blocks]);
             _thumbnailTextures[guid] = tex;
             return tex;

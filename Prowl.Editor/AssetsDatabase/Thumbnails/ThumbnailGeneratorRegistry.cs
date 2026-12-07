@@ -26,7 +26,7 @@ public interface IThumbnailGenerator
     /// <param name="asset">The asset to generate a thumbnail for.</param>
     /// <param name="sourceFilePath">The absolute path of the asset's source file, or <c>null</c> if it has none (a sub-asset, for example).</param>
     /// <returns>
-    /// A task that yields a <see cref="ThumbnailGenerator.ThumbnailSize"/>-square RGBA8 image, top row first.
+    /// A task that yields a <see cref="ThumbnailGenerator.ThumbnailSize"/>-square RGBA8 image with premultiplied alpha, top row first.
     /// The caller owns the image and disposes it.
     /// </returns>
     /// <exception cref="Exception">The thumbnail could not be generated. The exception may be thrown directly or carried by a faulted task.</exception>

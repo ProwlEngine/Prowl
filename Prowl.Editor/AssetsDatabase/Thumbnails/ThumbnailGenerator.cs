@@ -17,7 +17,8 @@ namespace Prowl.Editor.Thumbnails;
 /// <summary>
 /// Lazily generates small thumbnail images for assets. Queues work and generates one thumbnail at a
 /// time, a rendered one finishing frames later once its readback arrives. Thumbnails are stored BC7 compressed (top-down),
-/// so they are a quarter the size of raw RGBA on disk and on the GPU.
+/// so they are a quarter the size of raw RGBA on disk and on the GPU, with premultiplied alpha so they filter cleanly
+/// when drawn at another size.
 /// </summary>
 public static class ThumbnailGenerator
 {
@@ -345,14 +346,17 @@ public static class ThumbnailGenerator
     public static int QueuedCount => _queue.Count;
 
     // ================================================================
-    //  Generators all produce ThumbnailSize x ThumbnailSize RGBA, top-down
+    //  Generators all produce ThumbnailSize x ThumbnailSize premultiplied RGBA, top-down
     // ================================================================
 
-    /// <summary>Decodes an image file and scales it to fit a transparent thumbnail square.</summary>
+    /// <summary>Decodes an image file, premultiplies it, and scales it to fit a transparent thumbnail square.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
         using Image image = Image.Load(filePath,
             new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+
+        // Premultiplied before scaling, so the colour of transparent pixels doesn't bleed into the edges.
+        Premultiply(image.RootFrame);
 
         // Scaled to fit, then centred on a square of transparent padding.
         return ImageResize.FitAndPad(image, ThumbnailSize, ThumbnailSize, stackalloc byte[] { 0, 0, 0, 0 });
@@ -453,8 +457,7 @@ public static class ThumbnailGenerator
 
             // Render targets hold their bottom row first, thumbnails top first
             FlipVertical(pixels, w, h);
-            // The preview draws premultiplied colour, but thumbnails are stored and drawn as straight alpha
-            Unpremultiply(pixels);
+            // The preview draws premultiplied colour, which is how thumbnails are stored
             _completion.TrySetResult(Image.FromPixels(pixels, w, h, PixelFormat.Rgba8));
         }
 
@@ -488,7 +491,7 @@ public static class ThumbnailGenerator
     internal static Image GenerateForTexture(Texture2D texture)
         => GenerateForTextureRect(texture, 0, 0, (int)texture.Width, (int)texture.Height);
 
-    /// <summary>Crops a rect (bottom-left origin) of a texture's pixels, flips it top-down, and letterboxes it into a transparent thumbnail square.</summary>
+    /// <summary>Crops a rect (bottom-left origin) of a texture's pixels, flips it top-down, letterboxes it into a transparent thumbnail square, and premultiplies it.</summary>
     private static Image GenerateForTextureRect(Texture2D tex, int rectX, int rectY, int rectWidth, int rectHeight)
     {
         int tw = (int)tex.Width, th = (int)tex.Height;
@@ -525,7 +528,9 @@ public static class ThumbnailGenerator
                 dst[di + 3] = src[si + 3];
             }
         }
-        return Image.FromPixels(dst, size, size, PixelFormat.Rgba8, usePooledMemory: false);
+        Image thumbnail = Image.FromPixels(dst, size, size, PixelFormat.Rgba8, usePooledMemory: false);
+        Premultiply(thumbnail.RootFrame);
+        return thumbnail;
     }
 
     private static byte[]? ReadTextureRgba(Texture2D tex, int tw, int th)
@@ -549,20 +554,19 @@ public static class ThumbnailGenerator
         return outp;
     }
 
-    /// <summary>Converts premultiplied RGBA8 pixels to straight alpha in place. Fully transparent pixels become zero.</summary>
-    internal static void Unpremultiply(byte[] pixels)
+    /// <summary>Multiplies a straight-alpha RGBA8 frame's colour by its alpha in place.</summary>
+    internal static void Premultiply(ImageFrame frame)
     {
-        for (int i = 0; i < pixels.Length; i += 4)
+        for (int y = 0; y < frame.Height; y++)
         {
-            int alpha = pixels[i + 3];
-            if (alpha == 255) continue;
-            if (alpha == 0)
+            Span<byte> row = frame.GetRow(y)[..(frame.Width * 4)];
+            for (int i = 0; i < row.Length; i += 4)
             {
-                pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
-                continue;
+                int alpha = row[i + 3];
+                if (alpha == 255) continue;
+                for (int channel = 0; channel < 3; channel++)
+                    row[i + channel] = (byte)(((row[i + channel] * alpha) + 127) / 255);
             }
-            for (int channel = 0; channel < 3; channel++)
-                pixels[i + channel] = (byte)Math.Min(255, ((pixels[i + channel] * 255) + (alpha / 2)) / alpha);
         }
     }
 
