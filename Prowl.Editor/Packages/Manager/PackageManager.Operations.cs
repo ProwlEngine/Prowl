@@ -193,9 +193,13 @@ public sealed partial class PackageManager
             if (PackageDescriptor.TryRead(Layout.FolderOf(other), out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
-                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep) || dep.Range == null) continue;
-                if (!PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, dep.Range))
+                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
+                IPackageSource source = PackageSources.For(p.Spec);
+                if (dep.Range != null && !source.Satisfies(p.Staged.Resolved.Resolved, dep.Range))
                     throw new PackageException($"'{p.Name}' would be installed at {p.Staged.Resolved.Resolved}, but the installed '{other}' only works with {dep.Range}.");
+                // A pin that can't be combined with the new one is the same conflict the resolver refuses within a plan.
+                if (dep.Version != null && p.Pin != null && PackageSources.SchemeOf(dep.Source) == source.Scheme && source.Identity(dep.Source) == source.Identity(p.Spec) && source.Reconcile(dep.Version, p.Pin) == null)
+                    throw new PackageException($"'{p.Name}' would be installed at {p.Pin}, but the installed '{other}' needs {dep.Version}.");
             }
         }
     }
