@@ -228,9 +228,11 @@ public sealed class NuGetClient
             picked = group?.Elements().Where(e => e.Name.LocalName == "dependency") ?? [];
         }
 
+        // A dependency with no version takes any, which NuGet restores as the lowest.
+        static string RangeOf(XElement d) => ((string?)d.Attribute("version"))?.Trim() is { Length: > 0 } v ? v : "(, )";
         return [.. picked
-            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: LowerBound((string?)d.Attribute("version") ?? ""), Range: ((string?)d.Attribute("version") ?? "").Trim()))
-            .Where(d => d.Id.Length > 0 && d.Version.Length > 0)];
+            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: LowerBound(RangeOf(d)), Range: RangeOf(d)))
+            .Where(d => d.Id.Length > 0)];
     }
 
     // "[1.2.0, 2.0.0)" or "1.2.0" -> "1.2.0". A range with no inclusive minimum stays a range, resolved against the feed.

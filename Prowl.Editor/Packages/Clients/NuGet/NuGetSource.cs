@@ -70,9 +70,9 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     // A dependency whose assembly the editor already has at that version or newer. Old packages list the framework's own
     // assemblies (System.IO, System.Globalization) this way, and installing them would only add empty packages.
-    private static bool IsProvidedByEditor(string id, string version)
-        => NuGet.Versioning.NuGetVersion.TryParse(version, out NuGet.Versioning.NuGetVersion? wanted)
-            && ProvidedVersion(id) is { } have && have >= wanted.Version;
+    private static bool IsProvidedByEditor(string id, string range)
+        => NuGet.Versioning.VersionRange.TryParse(range, out NuGet.Versioning.VersionRange? wanted) && ProvidedVersion(id) is { } have
+            && (!wanted.HasLowerBound || (wanted.IsMinInclusive ? have >= wanted.MinVersion.Version : have > wanted.MinVersion.Version));
 
     public string Scheme => "nuget";
 
@@ -333,7 +333,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
         {
             // Fody only runs weavers through MSBuild, and Prowl.Weaver stands in for it, so its package is never installed.
-            if (IsProvidedByEditor(depId, depVersion) || depId.Equals("Fody", StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsProvidedByEditor(depId, depRange) || depId.Equals("Fody", StringComparison.OrdinalIgnoreCase)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);
         }
 
