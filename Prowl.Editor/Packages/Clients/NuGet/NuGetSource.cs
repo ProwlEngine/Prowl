@@ -111,16 +111,29 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             IReadOnlyList<string>? known = await FirstAsync(async feed => NonEmpty(await feed.GetVersionsAsync(id, cancel)));
             if (known == null) throw new PackageException($"NuGet has no package {id}.");
             if (!PackageVersion.TryParse(version, out _) && NuGet.Versioning.VersionRange.TryParse(version, out NuGet.Versioning.VersionRange? range))
-                version = known
-                    .Select(v => NuGet.Versioning.NuGetVersion.TryParse(v, out NuGet.Versioning.NuGetVersion? parsed) ? parsed : null)
-                    .Where(v => v != null && range.Satisfies(v))
-                    .Min()?.ToNormalizedString()
-                    ?? throw new PackageException($"NuGet has no {id} in {version}.");
+                version = await LowestInRangeAsync(id, range, known, cancel) ?? throw new PackageException($"NuGet has no {id} in {version}.");
             if (!known.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(version)))
                 throw new PackageException($"NuGet has no {id} {version}.");
         }
         version = NuGetClient.NormalizeVersion(version);
         return new ResolvedPackage(Scheme, normalized, version, version);
+    }
+
+    // The lowest version a range allows, as NuGet restores it: pre-releases only when the range names one, and
+    // versions the author unlisted only when nothing listed fits.
+    private async Task<string?> LowestInRangeAsync(string id, NuGet.Versioning.VersionRange range, IReadOnlyList<string> known, CancellationToken cancel)
+    {
+        bool preRelease = range.MinVersion?.IsPrerelease == true || range.MaxVersion?.IsPrerelease == true;
+        List<NuGet.Versioning.NuGetVersion> fits = [.. known
+            .Select(v => NuGet.Versioning.NuGetVersion.TryParse(v, out NuGet.Versioning.NuGetVersion? parsed) ? parsed : null)
+            .OfType<NuGet.Versioning.NuGetVersion>()
+            .Where(v => range.Satisfies(v) && (preRelease || !v.IsPrerelease))
+            .Order()];
+        if (fits.Count == 0) return null;
+
+        IReadOnlyList<NuGetClient.NuGetRelease> releases = await FirstAsync(async feed => NonEmpty(await feed.GetReleasesAsync(id, cancel))) ?? [];
+        var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return (fits.FirstOrDefault(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v.ToNormalizedString()))) ?? fits[0]).ToNormalizedString();
     }
 
     public async Task<IReadOnlyList<ReleaseInfo>> ListReleasesAsync(string spec, CancellationToken cancel)
