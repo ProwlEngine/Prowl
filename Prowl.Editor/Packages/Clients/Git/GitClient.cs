@@ -44,7 +44,7 @@ public sealed partial class GitClient
     /// A GitHub token, sent to <see cref="GitHubBase"/> and nowhere else, so a private repository the editor was given
     /// a token for needs no git sign-in as well.
     /// </summary>
-    public string? GitHubToken { get; init; }
+    public string? GitHubToken { get; init; } = GitHubClient.TokenFromEnvironment();
 
     /// <summary>The address git fetches a github.com repository from.</summary>
     public string GitHubUrl(string owner, string repository)
