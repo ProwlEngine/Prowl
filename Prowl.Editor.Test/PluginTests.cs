@@ -106,9 +106,24 @@ public class PluginTests : EditorTestHarness
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
 
-        ScriptAssemblyManager.LoadAssemblies(Project);
-        Type user = ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("DupUser")).First(t => t != null)!;
-        Assert.Equal(2, user.GetProperty("Value")!.GetValue(null));
+        try
+        {
+            ScriptAssemblyManager.LoadAssemblies(Project);
+            Type user = ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("DupUser")).First(t => t != null)!;
+            Assert.Equal(2, user.GetProperty("Value")!.GetValue(null));
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // LoadAssemblies keeps its context in statics, which would make a later test's first load look like a hot reload.
+    private static void ForgetLoadedScripts()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        Type manager = typeof(ScriptAssemblyManager);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", flags)!.GetValue(null)!).Clear();
+        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", flags)!.GetValue(null);
+        manager.GetField("s_scriptContext", flags)!.SetValue(null, null);
+        context?.Unload();
     }
 
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name
