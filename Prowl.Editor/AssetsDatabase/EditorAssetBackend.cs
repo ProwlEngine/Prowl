@@ -2270,7 +2270,7 @@ public class EditorAssetBackend : AssetBackend
         return Project.IsPackageFolder(package) || !Directory.Exists(package);
     }
 
-    private void ProcessFileEvent(FileEvent evt, List<AssetEntry> toImport, List<string> deleted)
+    internal void ProcessFileEvent(FileEvent evt, List<AssetEntry> toImport, List<string> deleted)
     {
         // Any change to a real (non-.meta) file or folder can add/remove/rename an entry or
         // change a file's size/date, so the cached folder index the Project Panel reads is stale.
@@ -2293,7 +2293,9 @@ public class EditorAssetBackend : AssetBackend
         // Skip .meta files we manage them
         if (relativePath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return;
 
-        switch (evt.Type)
+        // A file deleted and put back since, as when a package update swaps its folder, is checked as a change.
+        FileEventType type = evt.Type == FileEventType.Deleted && File.Exists(evt.Path) ? FileEventType.Modified : evt.Type;
+        switch (type)
         {
             // Moved or deleted since, so its own Renamed or Deleted event does the bookkeeping.
             case FileEventType.Created or FileEventType.Modified when !File.Exists(evt.Path):
