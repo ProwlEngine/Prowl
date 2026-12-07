@@ -106,7 +106,7 @@ public sealed class ZipSource : IPackageSource
         file.Position = 0;
 
         using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e)));
+        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e) && !e.Split('/').Any(seg => seg.StartsWith('.'))));
         return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
     }
 
