@@ -151,6 +151,11 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x >= y ? a : b) : null;
     }
 
+    public bool Satisfies(string resolved, string range)
+        => !NuGet.Versioning.VersionRange.TryParse(range, out NuGet.Versioning.VersionRange? parsed)
+            || !NuGet.Versioning.NuGetVersion.TryParse(resolved, out NuGet.Versioning.NuGetVersion? version)
+            || parsed.Satisfies(version);
+
     public string? MapEntry(ResolvedPackage package, string entryPath) => throw new InvalidOperationException("NuGet maps whole archives.");
 
     public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
@@ -278,10 +283,10 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string version = package.Resolved;
 
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
-        foreach ((string depId, string depVersion) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
+        foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
         {
             if (IsProvidedByEditor(depId, depVersion)) continue;
-            dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion));
+            dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);
         }
 
         string title = Field("title") is { Length: > 0 } t ? t : Field("id") is { Length: > 0 } nid ? nid : id;

@@ -102,6 +102,39 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("2.0.0", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.base"].Resolved);
     }
 
+    private void AddApp(string rangeA, string rangeB)
+    {
+        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.A" version="1.0.0" /><dependency id="Acme.B" version="1.0.0" /></dependencies>"""));
+        _feed.Add("acme.a", "1.0.0", Nupkg("Acme.A", $"""<dependencies><dependency id="Acme.Lib" version="{rangeA}" /></dependencies>"""));
+        _feed.Add("acme.b", "1.0.0", Nupkg("Acme.B", $"""<dependencies><dependency id="Acme.Lib" version="{rangeB}" /></dependencies>"""));
+        foreach (string v in new[] { "1.0.0", "1.5.0", "3.0.0" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
+    }
+
+    [Fact]
+    public void HighestMinimumThatBreaksADependentsRange_StopsTheInstallAndNamesBoth()
+    {
+        AddApp("[1.0.0, 2.0.0)", "3.0.0");
+
+        PackageOperation op = _bed.Manager.Add("nuget:acme.app", "1.0.0");
+        op.Completion.Wait(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("acme.lib", op.Error);
+        Assert.Contains("3.0.0", op.Error);
+        Assert.Contains("[1.0.0, 2.0.0)", op.Error);
+        Assert.Empty(_bed.Manager.Packages);
+    }
+
+    [Fact]
+    public void RangesThatAgree_InstallAtTheHighestMinimum()
+    {
+        AddApp("[1.0.0, 2.0.0)", "1.5.0");
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        Assert.Equal("1.5.0", _bed.Manager.Find("acme.lib")!.Version);
+    }
+
     [Fact]
     public void DependenciesTheEditorAlreadyHasAreNotInstalled_ButOthersAre()
     {

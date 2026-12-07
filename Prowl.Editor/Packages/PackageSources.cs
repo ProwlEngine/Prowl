@@ -45,6 +45,9 @@ public interface IPackageSource
     /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
     string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;
 
+    /// <summary>Whether the version <paramref name="resolved"/> is inside a dependent's <paramref name="range"/>. Sources without ranges accept any.</summary>
+    bool Satisfies(string resolved, string range) => true;
+
     /// <summary>Says which repository or package a spec is, whatever its spelling or source. Two specs with one identity are one package.</summary>
     string Identity(string spec) => Normalize(spec);
 
@@ -65,7 +68,8 @@ public sealed record PackageMetadata(
     IReadOnlyList<string> Keywords, IReadOnlyDictionary<string, PackageDependency> Dependencies);
 
 /// <summary>A dependency as written in a manifest: a source such as "git:owner/repo", and the version that pins it.</summary>
-public sealed record PackageDependency(string Source, string? Version);
+/// <summary>A dependency: where it comes from, the version to install, and optionally the range of versions the dependent works with.</summary>
+public sealed record PackageDependency(string Source, string? Version, string? Range = null);
 
 /// <summary>Which sources may be contacted. Local operations (folder, zip) are always on.</summary>
 public sealed class PackageProviderSettings

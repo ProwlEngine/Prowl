@@ -43,6 +43,7 @@ internal sealed class PackageResolver(IPackageStager stager)
         public required StagedPackage Staged;
         public readonly HashSet<string> Requesters = new(StringComparer.OrdinalIgnoreCase);
         public string FirstChain = "";
+        public readonly List<(string Range, string Chain)> Ranges = [];
     }
 
     private sealed record Request(string Name, PackageDependency Dependency, string[] Path);
@@ -83,11 +84,17 @@ internal sealed class PackageResolver(IPackageStager stager)
                     if (combined == null && !(node.Pin == null && request.Dependency.Version == null))
                         throw new PackageException($"'{request.Name}' is asked for at two versions: {Describe(node.Pin)} ({node.FirstChain}) and {Describe(request.Dependency.Version)} ({chain}).");
                     node.Requesters.Add(requester);
-                    if (combined == node.Pin) continue;
+                    if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
+                    if (combined == node.Pin)
+                    {
+                        CheckRanges(node, source);
+                        continue;
+                    }
 
                     stager.Discard(node.Staged);
                     node.Pin = combined;
                     node.Staged = await stager.StageAsync(request.Name, spec, combined, cancel);
+                    CheckRanges(node, source);
                     CheckLimits(nodes);
                     Enqueue(node, queue, request.Path);
                     continue;
@@ -100,7 +107,9 @@ internal sealed class PackageResolver(IPackageStager stager)
                 StagedPackage staged = await stager.StageAsync(request.Name, spec, request.Dependency.Version, cancel);
                 node = new Node { Name = request.Name, Spec = spec, Identity = identity, Pin = request.Dependency.Version, Staged = staged, FirstChain = chain };
                 node.Requesters.Add(requester);
+                if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
                 nodes[request.Name] = node;
+                CheckRanges(node, source);
                 CheckLimits(nodes);
                 Enqueue(node, queue, request.Path);
             }
@@ -112,6 +121,15 @@ internal sealed class PackageResolver(IPackageStager stager)
         }
 
         return Order(nodes, edges);
+    }
+
+    // The version that won must be one every dependent says it works with, or the install stops before anything is written.
+    private static void CheckRanges(Node node, IPackageSource source)
+    {
+        string resolved = node.Staged.Resolved.Resolved;
+        foreach ((string range, string chain) in node.Ranges)
+            if (!source.Satisfies(resolved, range))
+                throw new PackageException($"'{node.Name}' would be installed at {resolved} ({node.FirstChain}), but {chain} only works with {range}. Pick versions that agree, or drop one of the packages.");
     }
 
     private static void Enqueue(Node node, Queue<Request> queue, string[] parentPath)

@@ -203,7 +203,7 @@ public sealed class NuGetClient
         => (PackageVersion.TryParse(version, out PackageVersion parsed) ? parsed.ToString() : version.Trim()).ToLowerInvariant();
 
     /// <summary>The dependencies a .nuspec declares for the framework group closest to <paramref name="framework"/> (such as net11.0).</summary>
-    public static IReadOnlyList<(string Id, string Version)> ReadDependencies(XDocument nuspec, string framework, out string? chosenGroup)
+    public static IReadOnlyList<(string Id, string Version, string Range)> ReadDependencies(XDocument nuspec, string framework, out string? chosenGroup)
     {
         chosenGroup = null;
         XElement? dependencies = nuspec.Descendants().FirstOrDefault(e => e.Name.LocalName == "dependencies");
@@ -227,7 +227,7 @@ public sealed class NuGetClient
         }
 
         return [.. picked
-            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: LowerBound((string?)d.Attribute("version") ?? "")))
+            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: LowerBound((string?)d.Attribute("version") ?? ""), Range: ((string?)d.Attribute("version") ?? "").Trim()))
             .Where(d => d.Id.Length > 0 && d.Version.Length > 0)];
     }
 

@@ -57,7 +57,8 @@ public sealed class ProjectManifest
         if (node is not JsonObject obj || obj["source"] is not JsonValue sv || !sv.TryGetValue(out string? source) || string.IsNullOrWhiteSpace(source))
             throw new JsonException($"Dependency '{name}' needs a \"source\", such as \"git:owner/repo\".");
         string? version = obj["version"] is JsonValue vv && vv.TryGetValue(out string? v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
-        return new PackageDependency(source.Trim(), version);
+        string? range = obj["range"] is JsonValue rv && rv.TryGetValue(out string? r) && !string.IsNullOrWhiteSpace(r) ? r.Trim() : null;
+        return new PackageDependency(source.Trim(), version, range);
     }
 
     private static void ReadNames(JsonNode? node, ISet<string> into)
@@ -87,6 +88,7 @@ public sealed class ProjectManifest
         {
             var entry = new JsonObject { ["source"] = dep.Source };
             if (dep.Version != null) entry["version"] = dep.Version;
+            if (dep.Range != null) entry["range"] = dep.Range;
             deps[name] = entry;
         }
         return deps;
