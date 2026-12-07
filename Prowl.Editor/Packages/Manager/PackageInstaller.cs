@@ -128,13 +128,14 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     //  Committing
     // ================================================================
 
-    /// <summary>
-    /// Moves staged packages into the project, then writes the lock (and the manifest, when <paramref name="manifest"/> is
-    /// given). Everything that can fail does so before the first folder moves. Returns notes for the user.
-    /// </summary>
     public PackageLayout Layout => layout;
     public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
 
+    /// <summary>
+    /// Moves staged packages into the project, then writes the lock (and the manifest, when <paramref name="writeManifest"/>).
+    /// Old folders are renamed aside first and put back if any move fails, so a failure leaves every package as it was.
+    /// Returns notes for the user.
+    /// </summary>
     public IReadOnlyList<string> Commit(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile, ProjectManifest manifest, bool writeManifest, CancellationToken cancel)
     {
         var notes = new List<string>();
@@ -168,16 +169,44 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
 
         Directory.CreateDirectory(layout.PackagesFolder);
+        var aside = new List<(string Name, string Dest, string Old, bool Keep)>();
+        var placed = new List<string>();
+        try
+        {
+            foreach (PlannedPackage p in plan)
+            {
+                string dest = layout.FolderOf(p.Name);
+                if (!Directory.Exists(dest)) continue;
+                string old = Path.Combine(layout.PackagesFolder, $".{p.Name}.old");
+                bool keep = KeepsOld(p.Name, dest, lockFile);
+                if (Directory.Exists(old)) PackageFiles.DeleteDirectory(old);
+                Directory.Move(dest, old);
+                aside.Add((p.Name, dest, old, keep));
+            }
+            foreach (PlannedPackage p in plan)
+            {
+                string dest = layout.FolderOf(p.Name);
+                PackageFiles.MoveDirectory(p.Staged.Folder, dest);
+                placed.Add(dest);
+            }
+        }
+        catch
+        {
+            foreach (string dest in placed)
+            {
+                try { PackageFiles.DeleteDirectory(dest); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            foreach ((_, string dest, string old, _) in aside)
+            {
+                try { if (!Directory.Exists(dest)) Directory.Move(old, dest); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            throw;
+        }
+
         foreach (PlannedPackage p in plan)
         {
-            string dest = layout.FolderOf(p.Name);
-            if (Directory.Exists(dest))
-            {
-                string? note = RemoveOld(p.Name, dest, lockFile);
-                if (note != null) notes.Add(note);
-            }
-            PackageFiles.MoveDirectory(p.Staged.Folder, dest);
-
             lockFile.Packages[p.Name] = new PackageLockEntry
             {
                 Spec = p.Spec,
@@ -196,6 +225,18 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         lockFile.Save(layout.LockPath);
         if (writeManifest) manifest.Save(layout.ManifestPath);
 
+        foreach ((string name, _, string old, bool keep) in aside)
+        {
+            try
+            {
+                if (Retire(name, old, keep) is { } note) notes.Add(note);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                notes.Add($"The old files of {name} could not be removed yet and are left in {old}.");
+            }
+        }
+
         foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
             notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
         return notes;
@@ -204,13 +245,19 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
 
     /// <summary>Deletes the old folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
-    public string? RemoveFolder(string name, PackageLock lockFile) => RemoveOld(name, layout.FolderOf(name), lockFile);
-
-    private string? RemoveOld(string name, string folder, PackageLock lockFile)
+    public string? RemoveFolder(string name, PackageLock lockFile)
     {
-        bool keep = !lockFile.Packages.TryGetValue(name, out PackageLockEntry? old)
+        string folder = layout.FolderOf(name);
+        return Retire(name, folder, KeepsOld(name, folder, lockFile));
+    }
+
+    private static bool KeepsOld(string name, string folder, PackageLock lockFile)
+        => !lockFile.Packages.TryGetValue(name, out PackageLockEntry? old)
             || old.ContentHash == null
             || PackageFiles.ContentHash(folder) != old.ContentHash;
+
+    private string? Retire(string name, string folder, bool keep)
+    {
         if (!keep)
         {
             PackageFiles.DeleteDirectory(folder);
