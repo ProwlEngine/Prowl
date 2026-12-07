@@ -10,8 +10,6 @@ using Prowl.Editor.Migration.Releases;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Runtime;
-using Prowl.Runtime.ParticleSystem;
-using Prowl.Runtime.ParticleSystem.Modules;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -1136,7 +1134,7 @@ public class ProjectMigrationTests : IDisposable
     {
         string old = Release_1_0.OldDefaultGitIgnores[index];
         File.WriteAllText(GitIgnorePath, old.ReplaceLineEndings(crlf ? "\r\n" : "\n"));
-        WriteProwlFile("1.0", appliedSteps: ProjectMigration.StepCount(Project.CurrentVersion) - 1);
+        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("A .gitignore left as Prowl wrote it")));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
