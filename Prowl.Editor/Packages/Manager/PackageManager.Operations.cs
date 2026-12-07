@@ -201,7 +201,8 @@ public sealed partial class PackageManager
     {
         List<InstalledPackage> targets = [.. _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
             .Where(p => only == null || p.Name.Equals(only, StringComparison.OrdinalIgnoreCase))
-            .Where(p => names == null || names.Contains(p.Name, StringComparer.OrdinalIgnoreCase))];
+            .Where(p => names == null || names.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+            .Where(p => !automatic || !_host.HasUnsavedEdits(Layout.FolderOf(p.Name)))];
         string[] covered = [.. targets.Select(t => t.Name)];
 
         return Enqueue(only != null ? $"Restore {only}" : "Restore packages", only, async (op, cancel) =>
