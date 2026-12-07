@@ -142,7 +142,29 @@ public sealed partial class GitClient
             "-c", "core.symlinks=false", "checkout", "--quiet", "--detach", commit).ConfigureAwait(false);
         await ThrowIfLfsMissingAsync(repo, what, cancel).ConfigureAwait(false);
 
-        WriteZip(repo, commit, destination, what, progress, cancel);
+        WriteZip(repo, commit, destination, what, progress, cancel, await ExportIgnoredAsync(repo, cancel).ConfigureAwait(false));
+    }
+
+    // The files marked export-ignore, which a GitHub archive leaves out, so both ways of fetching give the same files.
+    private async Task<HashSet<string>> ExportIgnoredAsync(string repo, CancellationToken cancel)
+    {
+        var ignored = new HashSet<string>(StringComparer.Ordinal);
+        bool any = Directory.EnumerateFiles(repo, ".gitattributes", SearchOption.AllDirectories)
+            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
+            .Any(f => File.ReadAllText(f).Contains("export-ignore", StringComparison.Ordinal));
+        if (!any) return ignored;
+
+        string listed = await RunOrThrowAsync(repo, s_listTimeout, "list the files", cancel, false, "ls-files", "-z").ConfigureAwait(false);
+        string[] files = listed.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        // In groups, to stay within the length of a command line.
+        foreach (string[] group in files.Chunk(200))
+        {
+            string answer = await RunOrThrowAsync(repo, s_listTimeout, "read the export rules", cancel, false, ["check-attr", "-z", "export-ignore", "--", .. group]).ConfigureAwait(false);
+            string[] fields = answer.Split('\0');
+            for (int i = 0; i + 2 < fields.Length; i += 3)
+                if (fields[i + 2] == "set") ignored.Add(fields[i]);
+        }
+        return ignored;
     }
 
     /// <summary>Whether git can be run at all.</summary>
@@ -160,12 +182,13 @@ public sealed partial class GitClient
 
     // Stored, not compressed: it is unpacked again at once, on the same disk.
     internal static void WriteZip(string repo, string commit, Stream destination, string what,
-        IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
+        IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, IReadOnlySet<string>? leaveOut = null)
     {
         // A checkout can hold symlinks, and following one would copy a file from outside it.
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
         List<string> files = [.. Directory.EnumerateFiles(repo, "*", options)
-            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
+            .Where(f => Path.GetRelativePath(repo, f).Replace('\\', '/') is var relative
+                && !relative.StartsWith(".git/", StringComparison.Ordinal) && leaveOut?.Contains(relative) != true)
             .Order(StringComparer.Ordinal)];
         long total = files.Sum(f => new FileInfo(f).Length);
         if (total > GitHubClient.MaxArchiveBytes)
