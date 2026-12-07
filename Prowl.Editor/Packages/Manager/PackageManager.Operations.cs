@@ -112,6 +112,13 @@ public sealed partial class PackageManager
             foreach (string note in _installer.Commit(plan, lockFile, manifest, writeManifest, cancel)) op.Note(note);
         }
         finally { op.EndCommit(); }
+        // The files were just written from the source, so they are not modified until a scan says otherwise.
+        foreach (PlannedPackage p in plan)
+            if (_status.TryGetValue(p.Name, out PackageStatus? status))
+            {
+                status.Modified = null;
+                status.HashedFingerprint = null;
+            }
         Reconcile(plan.Select(p => p.Name));
 
         try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet()); }
