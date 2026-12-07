@@ -134,9 +134,9 @@ public struct Ray : IEquatable<Ray>, IFormattable
         Float4 farPointWorld = inverseViewProjectionMatrix * farPointNDC;
 
         // 5. Perform perspective division (divide by W component)
-        const float wEpsilon = float.Epsilon * 1000; // Local epsilon for W component check
-        if (Maths.Abs(nearPointWorld.W) > wEpsilon) nearPointWorld /= nearPointWorld.W; else nearPointWorld.W = 1.0f; // Avoid division by zero/small W
-        if (Maths.Abs(farPointWorld.W) > wEpsilon) farPointWorld /= farPointWorld.W; else farPointWorld.W = 1.0f; // Avoid division by zero/small W
+        const float WEpsilon = float.Epsilon * 1000; // Local epsilon for W component check
+        if (Maths.Abs(nearPointWorld.W) > WEpsilon) nearPointWorld /= nearPointWorld.W; else nearPointWorld.W = 1.0f; // Avoid division by zero/small W
+        if (Maths.Abs(farPointWorld.W) > WEpsilon) farPointWorld /= farPointWorld.W; else farPointWorld.W = 1.0f; // Avoid division by zero/small W
 
         // 6. Create the ray
         Float3 rayOrigin = new Float3(nearPointWorld.X, nearPointWorld.Y, nearPointWorld.Z);
@@ -175,8 +175,8 @@ public struct Ray : IEquatable<Ray>, IFormattable
 
         Float4 farPointWorldH = inverseViewProjectionMatrix * farPointNDC;
 
-        const float wEpsilon = float.Epsilon * 1000;
-        if (Maths.Abs(farPointWorldH.W) > wEpsilon) farPointWorldH /= farPointWorldH.W; else farPointWorldH.W = 1.0f;
+        const float WEpsilon = float.Epsilon * 1000;
+        if (Maths.Abs(farPointWorldH.W) > WEpsilon) farPointWorldH /= farPointWorldH.W; else farPointWorldH.W = 1.0f;
 
         Float3 worldPointOnFarPlane = new Float3(farPointWorldH.X, farPointWorldH.Y, farPointWorldH.Z);
         Float3 direction = worldPointOnFarPlane - cameraWorldPosition;

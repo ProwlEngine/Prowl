@@ -496,91 +496,91 @@ public sealed class DynamicBvh<T>
     // AVL-style rotation that lifts the taller grandchild. Returns the new root of the subtree.
     private int Balance(int iA)
     {
-        Node A = _nodes[iA];
-        if (A.IsLeaf || A.Height < 2)
+        Node a = _nodes[iA];
+        if (a.IsLeaf || a.Height < 2)
             return iA;
 
-        int iB = A.Child1, iC = A.Child2;
-        Node B = _nodes[iB];
-        Node C = _nodes[iC];
-        int balance = C.Height - B.Height;
+        int iB = a.Child1, iC = a.Child2;
+        Node b = _nodes[iB];
+        Node c = _nodes[iC];
+        int balance = c.Height - b.Height;
 
         if (balance > 1)
         {
-            int iF = C.Child1, iG = C.Child2;
-            Node F = _nodes[iF];
-            Node G = _nodes[iG];
+            int iF = c.Child1, iG = c.Child2;
+            Node f = _nodes[iF];
+            Node g = _nodes[iG];
 
-            C.Child1 = iA;
-            C.Parent = A.Parent;
-            A.Parent = iC;
+            c.Child1 = iA;
+            c.Parent = a.Parent;
+            a.Parent = iC;
 
-            if (C.Parent != Null)
+            if (c.Parent != Null)
             {
-                if (_nodes[C.Parent].Child1 == iA) _nodes[C.Parent].Child1 = iC;
-                else _nodes[C.Parent].Child2 = iC;
+                if (_nodes[c.Parent].Child1 == iA) _nodes[c.Parent].Child1 = iC;
+                else _nodes[c.Parent].Child2 = iC;
             }
             else _root = iC;
 
-            if (F.Height > G.Height)
+            if (f.Height > g.Height)
             {
-                C.Child2 = iF;
-                A.Child2 = iG;
-                G.Parent = iA;
-                A.Box = B.Box.Encapsulating(G.Box);
-                C.Box = A.Box.Encapsulating(F.Box);
-                A.Height = 1 + Math.Max(B.Height, G.Height);
-                C.Height = 1 + Math.Max(A.Height, F.Height);
+                c.Child2 = iF;
+                a.Child2 = iG;
+                g.Parent = iA;
+                a.Box = b.Box.Encapsulating(g.Box);
+                c.Box = a.Box.Encapsulating(f.Box);
+                a.Height = 1 + Math.Max(b.Height, g.Height);
+                c.Height = 1 + Math.Max(a.Height, f.Height);
             }
             else
             {
-                C.Child2 = iG;
-                A.Child2 = iF;
-                F.Parent = iA;
-                A.Box = B.Box.Encapsulating(F.Box);
-                C.Box = A.Box.Encapsulating(G.Box);
-                A.Height = 1 + Math.Max(B.Height, F.Height);
-                C.Height = 1 + Math.Max(A.Height, G.Height);
+                c.Child2 = iG;
+                a.Child2 = iF;
+                f.Parent = iA;
+                a.Box = b.Box.Encapsulating(f.Box);
+                c.Box = a.Box.Encapsulating(g.Box);
+                a.Height = 1 + Math.Max(b.Height, f.Height);
+                c.Height = 1 + Math.Max(a.Height, g.Height);
             }
             return iC;
         }
 
         if (balance < -1)
         {
-            int iD = B.Child1, iE = B.Child2;
-            Node D = _nodes[iD];
-            Node E = _nodes[iE];
+            int iD = b.Child1, iE = b.Child2;
+            Node d = _nodes[iD];
+            Node e = _nodes[iE];
 
-            B.Child1 = iA;
-            B.Parent = A.Parent;
-            A.Parent = iB;
+            b.Child1 = iA;
+            b.Parent = a.Parent;
+            a.Parent = iB;
 
-            if (B.Parent != Null)
+            if (b.Parent != Null)
             {
-                if (_nodes[B.Parent].Child1 == iA) _nodes[B.Parent].Child1 = iB;
-                else _nodes[B.Parent].Child2 = iB;
+                if (_nodes[b.Parent].Child1 == iA) _nodes[b.Parent].Child1 = iB;
+                else _nodes[b.Parent].Child2 = iB;
             }
             else _root = iB;
 
-            if (D.Height > E.Height)
+            if (d.Height > e.Height)
             {
-                B.Child2 = iD;
-                A.Child1 = iE;
-                E.Parent = iA;
-                A.Box = C.Box.Encapsulating(E.Box);
-                B.Box = A.Box.Encapsulating(D.Box);
-                A.Height = 1 + Math.Max(C.Height, E.Height);
-                B.Height = 1 + Math.Max(A.Height, D.Height);
+                b.Child2 = iD;
+                a.Child1 = iE;
+                e.Parent = iA;
+                a.Box = c.Box.Encapsulating(e.Box);
+                b.Box = a.Box.Encapsulating(d.Box);
+                a.Height = 1 + Math.Max(c.Height, e.Height);
+                b.Height = 1 + Math.Max(a.Height, d.Height);
             }
             else
             {
-                B.Child2 = iE;
-                A.Child1 = iD;
-                D.Parent = iA;
-                A.Box = C.Box.Encapsulating(D.Box);
-                B.Box = A.Box.Encapsulating(E.Box);
-                A.Height = 1 + Math.Max(C.Height, D.Height);
-                B.Height = 1 + Math.Max(A.Height, E.Height);
+                b.Child2 = iE;
+                a.Child1 = iD;
+                d.Parent = iA;
+                a.Box = c.Box.Encapsulating(d.Box);
+                b.Box = a.Box.Encapsulating(e.Box);
+                a.Height = 1 + Math.Max(c.Height, d.Height);
+                b.Height = 1 + Math.Max(a.Height, e.Height);
             }
             return iB;
         }

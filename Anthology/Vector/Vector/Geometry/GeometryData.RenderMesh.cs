@@ -157,7 +157,7 @@ public partial class GeometryData
         for (int d = 0; d < drawn.Count; d++)
         {
             Face face = drawn[d];
-            int f = face.Slot;
+            int f = face._slot;
             if (!shading.Drawn(f)) continue;
             int material = hasMaterial ? face.Material : 0;
             if (!byMaterial.TryGetValue(material, out (List<uint> Indices, List<int> Faces) target))
@@ -167,7 +167,7 @@ public partial class GeometryData
             Loop loop = face.Loop!;
             do
             {
-                int v = loop.Vert.Slot;
+                int v = loop.Vert._slot;
                 Float3 normal = shading.Normal(f);
                 int fan = -1 - f;
                 if (shading.Smooth(f))
@@ -331,7 +331,7 @@ public partial class GeometryData
                 Loop next = across.Vert == corner.Vert ? across : across.Next!;
                 if (next.Vert != corner.Vert) break;
                 if (next == corner) return;
-                int face = next.Face.Slot;
+                int face = next.Face._slot;
                 if (!shading.Smooth(face) || !shading.Drawn(face)) break;
                 visit(next);
                 edge = next.Edge == edge ? next.Prev!.Edge : next.Edge;
@@ -353,7 +353,7 @@ public partial class GeometryData
     private static int SmoothFan(Loop corner, FaceShading shading)
     {
         int lowest = int.MaxValue;
-        WalkFan(corner, shading, l => lowest = Math.Min(lowest, l.Face.Slot));
+        WalkFan(corner, shading, l => lowest = Math.Min(lowest, l.Face._slot));
         return lowest;
     }
 
@@ -366,8 +366,8 @@ public partial class GeometryData
             Float3 a = Float3.Normalize(l.Next!.Vert.Point - l.Vert.Point);
             Float3 b = Float3.Normalize(l.Prev!.Vert.Point - l.Vert.Point);
             float angle = MathF.Acos(Math.Clamp(Float3.Dot(a, b), -1f, 1f));
-            sum += shading.Normal(l.Face.Slot) * angle;
+            sum += shading.Normal(l.Face._slot) * angle;
         });
-        return Float3.Dot(sum, sum) > 1e-12f ? Float3.Normalize(sum) : shading.Normal(corner.Face.Slot);
+        return Float3.Dot(sum, sum) > 1e-12f ? Float3.Normalize(sum) : shading.Normal(corner.Face._slot);
     }
 }

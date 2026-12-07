@@ -193,7 +193,7 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
 
     public static Float3 ToEuler(Quaternion q)
     {
-        float CUTOFF = (1.0f - 2.0f * float.Epsilon) * (1.0f - 2.0f * float.Epsilon);
+        float cutoff = (1.0f - 2.0f * float.Epsilon) * (1.0f - 2.0f * float.Epsilon);
 
         Float4 qv = new Float4(q.X, q.Y, q.Z, q.W);
 
@@ -204,7 +204,7 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         Float3 euler = Float3.Zero;
         float y1 = d2.Y - d1.X;
 
-        if (y1 * y1 < CUTOFF)
+        if (y1 * y1 < cutoff)
         {
             float x1 = d2.X + d1.Z;
             float x2 = d3.Y + d3.W - d3.X - d3.Z;

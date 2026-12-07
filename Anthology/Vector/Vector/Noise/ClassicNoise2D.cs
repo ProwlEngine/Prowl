@@ -8,13 +8,13 @@ public static partial class Noise
     // Classic Perlin noise 2D
     public static float CNoise(Float2 position)
     {
-        Float4 Pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Float4 Pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Pi = Mod289(Pi); // To avoid truncation effects in permutation
-        Float4 ix = Pi.XZXZ;
-        Float4 iy = Pi.YYWW;
-        Float4 fx = Pf.XZXZ;
-        Float4 fy = Pf.YYWW;
+        Float4 pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Float4 pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        pi = Mod289(pi); // To avoid truncation effects in permutation
+        Float4 ix = pi.XZXZ;
+        Float4 iy = pi.YYWW;
+        Float4 fx = pf.XZXZ;
+        Float4 fy = pf.YYWW;
 
         Float4 i = Permute(Permute(ix) + iy);
 
@@ -40,7 +40,7 @@ public static partial class Noise
         float n10 = norm.Z * Float2.Dot(g10, new Float2(fx.Y, fy.Y));
         float n11 = norm.W * Float2.Dot(g11, new Float2(fx.W, fy.W));
 
-        Float2 fade_xy = Fade(Pf.XY);
+        Float2 fade_xy = Fade(pf.XY);
         Float2 n_x = Maths.Lerp(new Float2(n00, n01), new Float2(n10, n11), fade_xy.X);
         float n_xy = Maths.Lerp(n_x.X, n_x.Y, fade_xy.Y);
         return 2.3f * n_xy;
@@ -49,14 +49,14 @@ public static partial class Noise
     // Classic Perlin noise 2D, periodic variant
     public static float PNoise(Float2 position, Float2 period)
     {
-        Float4 Pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Float4 Pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
-        Pi = Mod(Pi, period.XYXY); // To create noise with explicit period
-        Pi = Mod289(Pi);        // To avoid truncation effects in permutation
-        Float4 ix = Pi.XZXZ;
-        Float4 iy = Pi.YYWW;
-        Float4 fx = Pf.XZXZ;
-        Float4 fy = Pf.YYWW;
+        Float4 pi = Maths.Floor(position.XYXY) + new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        Float4 pf = Maths.Frac(position.XYXY) - new Float4(0.0f, 0.0f, 1.0f, 1.0f);
+        pi = Mod(pi, period.XYXY); // To create noise with explicit period
+        pi = Mod289(pi);        // To avoid truncation effects in permutation
+        Float4 ix = pi.XZXZ;
+        Float4 iy = pi.YYWW;
+        Float4 fx = pf.XZXZ;
+        Float4 fy = pf.YYWW;
 
         Float4 i = Permute(Permute(ix) + iy);
 
@@ -82,7 +82,7 @@ public static partial class Noise
         float n10 = norm.Z * Float2.Dot(g10, new Float2(fx.Y, fy.Y));
         float n11 = norm.W * Float2.Dot(g11, new Float2(fx.W, fy.W));
 
-        Float2 fade_xy = Fade(Pf.XY);
+        Float2 fade_xy = Fade(pf.XY);
         Float2 n_x = Maths.Lerp(new Float2(n00, n01), new Float2(n10, n11), fade_xy.X);
         float n_xy = Maths.Lerp(n_x.X, n_x.Y, fade_xy.Y);
         return 2.3f * n_xy;

@@ -18,14 +18,14 @@ public partial class GeometryData
     /// </summary>
     public abstract class Element
     {
-        internal GeometryData? Owner;
-        internal int Slot = -1;
-        internal Dictionary<string, AttributeValue>? Loose;
+        internal GeometryData? _owner;
+        internal int _slot = -1;
+        internal Dictionary<string, AttributeValue>? _loose;
 
         internal abstract int Kind { get; }
 
         /// <summary>Where the element is in its mesh's list, or -1 when it is in no mesh. Removing another element can change it.</summary>
-        public int Index => Slot;
+        public int Index => _slot;
 
         /// <summary>
         /// The element's attributes by name. Reads and writes go straight to the mesh. Assigning a dictionary copies its
@@ -40,23 +40,23 @@ public partial class GeometryData
         /// <summary>The value of one attribute. A declared attribute always has one, its default until it is set.</summary>
         public bool TryGetAttribute(string name, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out AttributeValue value)
         {
-            if (Owner != null) return Owner._stores[Kind].TryGet(name, Slot, out value);
-            if (Loose != null) return Loose.TryGetValue(name, out value);
+            if (_owner != null) return _owner._stores[Kind].TryGet(name, _slot, out value);
+            if (_loose != null) return _loose.TryGetValue(name, out value);
             value = null;
             return false;
         }
 
         public void SetAttribute(string name, AttributeValue value)
         {
-            if (Owner != null) Owner._stores[Kind].Set(name, Slot, value);
-            else (Loose ??= [])[name] = value;
+            if (_owner != null) _owner._stores[Kind].Set(name, _slot, value);
+            else (_loose ??= [])[name] = value;
         }
 
         /// <summary>Takes the value of one attribute away. A declared attribute then reads its default again. True when there was a value.</summary>
         public bool ClearAttribute(string name)
         {
-            if (Owner != null) return Owner._stores[Kind].Clear(name, Slot);
-            return Loose?.Remove(name) ?? false;
+            if (_owner != null) return _owner._stores[Kind].Clear(name, _slot);
+            return _loose?.Remove(name) ?? false;
         }
     }
 
@@ -114,8 +114,8 @@ public partial class GeometryData
         public void Clear()
         {
             if (_map != null) _map.Clear();
-            else if (_element?.Owner is { } mesh) mesh._stores[_element.Kind].ClearSlot(_element.Slot);
-            else _element?.Loose?.Clear();
+            else if (_element?._owner is { } mesh) mesh._stores[_element.Kind].ClearSlot(_element._slot);
+            else _element?._loose?.Clear();
         }
 
         public int Count
@@ -152,19 +152,19 @@ public partial class GeometryData
             {
                 foreach (KeyValuePair<string, AttributeValue> pair in _map) yield return pair;
             }
-            else if (_element?.Owner is { } mesh)
+            else if (_element?._owner is { } mesh)
             {
                 AttributeStore store = mesh._stores[_element.Kind];
-                int slot = _element.Slot;
+                int slot = _element._slot;
                 for (int c = 0; c < store.Columns.Count; c++)
                 {
                     if (GeometryData.AttributeStore.TryGet(store.Columns[c], slot, out AttributeValue? value))
                         yield return new KeyValuePair<string, AttributeValue>(store.Columns[c].Name, value);
                 }
             }
-            else if (_element?.Loose != null)
+            else if (_element?._loose != null)
             {
-                foreach (KeyValuePair<string, AttributeValue> pair in _element.Loose) yield return pair;
+                foreach (KeyValuePair<string, AttributeValue> pair in _element._loose) yield return pair;
             }
         }
 
@@ -286,16 +286,16 @@ public partial class GeometryData
     private readonly AttributeStore[] _stores = [new AttributeStore(), new AttributeStore(), new AttributeStore(), new AttributeStore()];
 
     /// <summary>Whether the vertex is in this mesh. Unlike searching the list this takes no time.</summary>
-    public bool Contains(Vertex vertex) => vertex != null && vertex.Owner == this && vertex.Slot >= 0;
+    public bool Contains(Vertex vertex) => vertex != null && vertex._owner == this && vertex._slot >= 0;
 
     /// <inheritdoc cref="Contains(Vertex)"/>
-    public bool Contains(Edge edge) => edge != null && edge.Owner == this && edge.Slot >= 0;
+    public bool Contains(Edge edge) => edge != null && edge._owner == this && edge._slot >= 0;
 
     /// <inheritdoc cref="Contains(Vertex)"/>
-    public bool Contains(Loop loop) => loop != null && loop.Owner == this && loop.Slot >= 0;
+    public bool Contains(Loop loop) => loop != null && loop._owner == this && loop._slot >= 0;
 
     /// <inheritdoc cref="Contains(Vertex)"/>
-    public bool Contains(Face face) => face != null && face.Owner == this && face.Slot >= 0;
+    public bool Contains(Face face) => face != null && face._owner == this && face._slot >= 0;
 
     /// <summary>
     /// The names of every attribute any vertex holds a value for, whether or not it was declared. Flags and other
@@ -372,33 +372,33 @@ public partial class GeometryData
     // Puts an element at the end of its list and takes over the attributes it carried
     private void Attach<T>(List<T> list, T element) where T : Element
     {
-        element.Owner = this;
-        element.Slot = list.Count;
+        element._owner = this;
+        element._slot = list.Count;
         list.Add(element);
-        if (element.Loose is not { } loose) return;
-        element.Loose = null;
+        if (element._loose is not { } loose) return;
+        element._loose = null;
         AttributeStore store = _stores[element.Kind];
-        foreach (KeyValuePair<string, AttributeValue> pair in loose) store.Set(pair.Key, element.Slot, pair.Value);
+        foreach (KeyValuePair<string, AttributeValue> pair in loose) store.Set(pair.Key, element._slot, pair.Value);
     }
 
     // Takes an element out of its list by moving the last one into its place, and hands it the attributes it had.
     // The order of the list is not kept. False when the element was not in this mesh.
     private bool Detach<T>(List<T> list, T element) where T : Element
     {
-        if (element.Owner != this || element.Slot < 0) return false;
+        if (element._owner != this || element._slot < 0) return false;
         AttributeStore store = _stores[element.Kind];
-        int slot = element.Slot, last = list.Count - 1;
-        element.Loose = store.Take(slot);
+        int slot = element._slot, last = list.Count - 1;
+        element._loose = store.Take(slot);
         if (slot != last)
         {
             T moved = list[last];
             list[slot] = moved;
-            moved.Slot = slot;
+            moved._slot = slot;
             store.Move(last, slot);
         }
         list.RemoveAt(last);
-        element.Owner = null;
-        element.Slot = -1;
+        element._owner = null;
+        element._slot = -1;
         return true;
     }
 
@@ -445,9 +445,9 @@ public partial class GeometryData
         bool carry = keepAttributes && store.Columns.Count > 0;
         foreach (T element in list)
         {
-            if (carry) element.Loose = store.Take(element.Slot);
-            element.Owner = null;
-            element.Slot = -1;
+            if (carry) element._loose = store.Take(element._slot);
+            element._owner = null;
+            element._slot = -1;
         }
         list.Clear();
     }
