@@ -231,7 +231,7 @@ public static class PackageFiles
     // Directory.EnumerateFiles lists them otherwise.
     private static FileSystemEnumerable<string> FilesOutsideGit(string folder)
         => new(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
         {
             ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
             ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
@@ -358,7 +358,7 @@ public static class PackageFiles
     public static void DeleteDirectory(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        foreach (string file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+        foreach (string file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
             ClearReadOnly(file);
         Directory.Delete(folder, recursive: true);
     }
@@ -453,7 +453,7 @@ public static class PackageFiles
         Directory.CreateDirectory(destination);
         // Breadth first, so each folder is listed, and made, before what is in it.
         var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
         {
             ShouldRecursePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
             ShouldIncludePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
