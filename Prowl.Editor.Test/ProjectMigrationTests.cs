@@ -355,6 +355,35 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void UnreadableProwlFile_IsRefusedNotTakenForUnversioned()
+    {
+        string path = Path.Combine(_root, "Old.prowl");
+        File.WriteAllText(path, "{ \"name\": \"Old\", \"version\": \"1.0\", \"appliedS");
+
+        Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+        Assert.StartsWith("{ \"name\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FailedStep_ResumesWithoutScalingConvertedScenesAgain()
+    {
+        var release = new Release_1_0();
+        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities"));
+        string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: step);
+
+        File.SetAttributes(second, FileAttributes.ReadOnly);
+        Assert.ThrowsAny<Exception>(() => ProjectMigration.Migrate(Project.Open(_root)));
+        File.SetAttributes(second, FileAttributes.Normal);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
+    }
+
+    [Fact]
     public void UnrecognizedVersion_FailsToOpen()
     {
         WriteProwlFile("banana");
@@ -551,6 +580,21 @@ public class ProjectMigrationTests : IDisposable
         Assert.Same(Shader.LoadDefault(expected), loaded.Shader);
         Assert.Equal(new SurfaceSettings(type, SurfaceBlend.Alpha, cull), loaded.Surface);
         Assert.Equal(new Color(1f, 0.5f, 0.25f, 0.5f), loaded.GetColor("base_color"));
+    }
+
+    [Fact]
+    public void LitMaterialWithOnlyANormalMap_KeepsTheMap()
+    {
+        string normal = BuiltInAssets.GuidFor(DefaultTexture.Grid).ToString();
+        string path = WriteAsset("Normal.mat", PreGraphiteMaterial("Standard", $"\"_NormalTex\": {{ \"$asset\": \"{normal}\" }}")
+            .Replace("\"_colors\": { \"_MainColor\": { \"R\": 1F, \"G\": 0.5F, \"B\": 0.25F, \"A\": 0.5F } },", "")
+            .Replace("\"_Metallic\": 0.8F, ", ""), "MaterialImporter");
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Material material = ReadMaterial(path);
+        Assert.Equal(normal, material.GetTexture("geometry_normal_map")!.AssetID.ToString());
+        Assert.Null(material.Properties.GetTexture("_NormalTex"));
     }
 
     [Fact]
