@@ -97,8 +97,9 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     {
         get
         {
+            // The server's part ignores case, as GitHub does; the folder inside the repository doesn't.
             string repo = Url == null ? $"github.com/{Owner}/{Repository}" : Describe(Url).Display;
-            return (repo + (string.IsNullOrEmpty(SubPath) ? "" : "/" + SubPath)).ToLowerInvariant();
+            return repo.ToLowerInvariant() + (string.IsNullOrEmpty(SubPath) ? "" : "/" + SubPath);
         }
     }
 
@@ -129,6 +130,10 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         error = "";
         string s = (text ?? "").Trim();
         if (s.Length == 0) { error = "Enter a git repository URL, or owner/repo for GitHub."; return false; }
+
+        // A folder on this computer may have # or ? in its name.
+        if (LocalPathPattern().IsMatch(s) && (s.Contains('#') || s.Contains('?')) && Directory.Exists(s))
+            return TryParseGit(new Uri(Path.GetFullPath(s)).AbsoluteUri, null, null, out locator, out error);
 
         string? reference = null;
         int hash = s.IndexOf('#');
@@ -219,7 +224,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 }
                 if (parts.Length > 4 && parts[2] == "tree" && subPath == null)
                 {
-                    if (!TryNormalizeSubPath(string.Join('/', parts.Skip(4)), out string normalized)) { error = "That folder is not a valid folder inside the repository."; return false; }
+                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', parts.Skip(4))), out string normalized)) { error = "That folder is not a valid folder inside the repository."; return false; }
                     subPath = normalized.Length == 0 ? null : normalized;
                 }
             }
@@ -265,8 +270,9 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 return false;
             }
             // A password in the manifest would be committed for everyone to read: git asks for it, or its credential manager has it.
-            // Over ssh the user name is the login (git@host), elsewhere it is usually a token.
-            if (uri.UserInfo.Contains(':') || (uri.UserInfo.Length > 0 && !uri.Scheme.Equals("ssh", StringComparison.OrdinalIgnoreCase)))
+            // A plain user name is fine (https://user@bitbucket.org/...); git:// has no sign-in, so a name there is a token.
+            if (uri.UserInfo.Contains(':') || LooksLikeToken(Uri.UnescapeDataString(uri.UserInfo))
+                || (uri.UserInfo.Length > 0 && uri.Scheme.Equals("git", StringComparison.OrdinalIgnoreCase)))
             {
                 error = "Leave passwords and tokens out of the address: git asks for them, or uses your credential manager or SSH key.";
                 return false;
@@ -275,10 +281,29 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             // github.com however it is written goes through GitHub's API, as owner/repo.
             if (!uri.IsFile && uri.Host is "github.com" or "www.github.com") return OnGitHub(uri.AbsolutePath, reference, subPath, out locator, out error);
 
+            // GitLab's browser address: /group/repo/-/tree/<ref>/<folder...> or /-/blob/<ref>/<file>.
+            string repoPath = uri.AbsolutePath;
+            string[] browse = repoPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            int dash = Array.IndexOf(browse, "-");
+            if (!uri.IsFile && dash > 0 && browse.Length > dash + 2 && browse[dash + 1] is "tree" or "blob")
+            {
+                if (reference == null)
+                {
+                    reference = Uri.UnescapeDataString(browse[dash + 2]);
+                    if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
+                }
+                if (browse[dash + 1] == "tree" && subPath == null)
+                {
+                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', browse.Skip(dash + 3))), out string normalized)) { error = "That folder is not a valid folder inside the repository."; return false; }
+                    subPath = normalized.Length == 0 ? null : normalized;
+                }
+                repoPath = "/" + string.Join('/', browse.Take(dash));
+            }
+
             url = uri.IsFile
                 ? uri.AbsoluteUri.TrimEnd('/')
-                : uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.UserInfo, UriFormat.UriEscaped) + uri.AbsolutePath.TrimEnd('/');
-            segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+                : uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.UserInfo, UriFormat.UriEscaped) + repoPath.TrimEnd('/');
+            segments = repoPath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
         }
 
         if (segments.Length == 0) { error = "The address names no repository: it needs a path after the server."; return false; }
@@ -290,6 +315,10 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         locator = new RepositoryLocator(owner, repo, reference, subPath, url);
         return true;
     }
+
+    // GitHub's and GitLab's token prefixes, or anything as long as a token.
+    private static bool LooksLikeToken(string user)
+        => user.Length >= 30 || new[] { "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-" }.Any(p => user.StartsWith(p, StringComparison.OrdinalIgnoreCase));
 
     private static bool OnGitHub(string path, string? reference, string? subPath, out RepositoryLocator locator, out string error)
     {
