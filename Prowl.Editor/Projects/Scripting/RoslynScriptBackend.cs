@@ -58,6 +58,7 @@ internal static class RoslynScriptBackend
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
         public string[] SuccessAnalyzerPaths = Array.Empty<string>();
+        public string[] SuccessWeavers = Array.Empty<string>();
         public byte[]? Image;
         public MetadataReference? SelfReference;
         public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
@@ -118,9 +119,11 @@ internal static class RoslynScriptBackend
         IReadOnlyDictionary<string, MetadataReference> peerRefs,
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
-        IReadOnlyList<string>? analyzerPaths = null)
+        IReadOnlyList<string>? analyzerPaths = null,
+        IReadOnlyList<string[]>? weaverCommands = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
+        string[] weavers = [.. (weaverCommands ?? []).Select(c => string.Join('\0', c))];
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
         {
@@ -149,7 +152,8 @@ internal static class RoslynScriptBackend
                 && state.AllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
                 && SameReferences(state.SuccessReferences, references)
-                && state.SuccessAnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase))
+                && state.SuccessAnalyzerPaths.SequenceEqual(analyzers, StringComparer.OrdinalIgnoreCase)
+                && state.SuccessWeavers.SequenceEqual(weavers))
             {
                 return new CompileOutcome
                 {
@@ -231,6 +235,16 @@ internal static class RoslynScriptBackend
             // would report the problem and then hit it at run time regardless.
             bool blocked = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
             byte[]? image = result.Success && !blocked ? peStream.ToArray() : null;
+            MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
+
+            // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
+            if (image != null && weaverCommands is { Count: > 0 })
+            {
+                AssemblyWeaver.Result woven = AssemblyWeaver.Run(image, unit.Name, weaverCommands,
+                    references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>());
+                diagnostics.AddRange(woven.Errors.Select(m => WeaverDiagnostic(m, DiagnosticSeverity.Error)));
+                image = woven.Errors.Count > 0 ? null : woven.Image;
+            }
 
             // 6. Update state. Compilation/trees/refs reflect what we just built; the success snapshot
             //    only advances when the emit actually succeeded (so a repeat of failing source does not
@@ -251,8 +265,9 @@ internal static class RoslynScriptBackend
                 state.SuccessHashes = currentHashes;
                 state.SuccessReferences = refArray;
                 state.SuccessAnalyzerPaths = analyzers;
+                state.SuccessWeavers = weavers;
                 state.Image = image;
-                state.SelfReference = MetadataReference.CreateFromImage(image);
+                state.SelfReference = selfReference;
             }
             s_states[stateKey] = state;
 
@@ -267,6 +282,9 @@ internal static class RoslynScriptBackend
     }
 
     /// <summary>Prowl's script safety analyzers, also run live by the code editor.</summary>
+    private static Diagnostic WeaverDiagnostic(string message, DiagnosticSeverity severity) =>
+        Diagnostic.Create(new DiagnosticDescriptor("PROWLWEAVE001", "IL weaver", "{0}", "Compiler", severity, true), Location.None, message);
+
     internal static readonly ImmutableArray<DiagnosticAnalyzer> ScriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),

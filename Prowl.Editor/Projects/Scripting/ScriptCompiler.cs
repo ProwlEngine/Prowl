@@ -172,7 +172,7 @@ public static partial class ScriptCompiler
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly));
+                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), Packages.PackageWeavers.For(project, unit.IsEditorOnly));
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -691,9 +691,13 @@ public static partial class ScriptCompiler
 
     /// <summary>Runs the dotnet CLI with the given arguments (quoted automatically) and captures its exit code and output, killing it after a timeout.</summary>
     internal static (int exitCode, string stdout, string stderr) RunDotnetCommand(IReadOnlyList<string> args, string workingDir)
+        => RunCommand("dotnet", args, workingDir);
+
+    /// <summary>Runs a program with the given arguments and captures its exit code and output, killing it after a timeout.</summary>
+    internal static (int exitCode, string stdout, string stderr) RunCommand(string file, IReadOnlyList<string> args, string workingDir)
     {
-        string command = args.Count > 0 ? $"dotnet {args[0]}" : "dotnet";
-        var psi = new ProcessStartInfo("dotnet", args)
+        string command = args.Count > 0 ? $"{file} {args[0]}" : file;
+        var psi = new ProcessStartInfo(file, args)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -701,6 +705,8 @@ public static partial class ScriptCompiler
             CreateNoWindow = true,
             WorkingDirectory = workingDir,
         };
+        // A tool built for an older runtime (a weaver) should still start on the one installed.
+        psi.Environment.TryAdd("DOTNET_ROLL_FORWARD", "Major");
 
         try
         {
