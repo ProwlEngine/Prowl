@@ -69,12 +69,15 @@ public sealed class PackagePreferences : EditorPreferences
         if (Sources.Count == 0)
             EditorGUI.Note(paper, "pref_pkg_empty", Loc.Get("pref.packages_no_sources_set"));
 
+        // A saved source whose type no longer loads comes back as null and has nothing to show.
+        if (Sources.RemoveAll(s => s == null) > 0) Changed();
+
         // One card per source, as the volume profile shows its overrides: its options inside, a remove button in the header.
         for (int i = 0; i < Sources.Count; i++)
         {
             PackageSourceSettings settings = Sources[i];
             PackageSources.SourceDescriptor? descriptor = DescriptorOf(settings);
-            string id = $"pref_pkg_src_{settings.GetType().Name}";
+            string id = $"pref_pkg_src_{i}_{settings.GetType().Name}";
             int index = i;
 
             EditorCard.Draw(paper, id, descriptor?.Name ?? settings.GetType().Name, () =>
