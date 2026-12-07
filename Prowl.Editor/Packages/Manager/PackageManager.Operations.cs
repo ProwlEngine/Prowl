@@ -102,7 +102,7 @@ public sealed partial class PackageManager
     }
 
     private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, CancellationToken cancel)
-        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel);
+        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel, ReadState().Lock.Packages);
 
     private void CommitPlan(PackageOperation op, IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool writeManifest, CancellationToken cancel)
     {

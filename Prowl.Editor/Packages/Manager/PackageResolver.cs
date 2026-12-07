@@ -49,8 +49,27 @@ internal sealed class PackageResolver(IPackageStager stager)
 
     private sealed record Request(string Name, PackageDependency Dependency, string[] Path);
 
-    /// <summary>Resolves <paramref name="roots"/> and everything they need. Returns the packages with dependencies first.</summary>
-    public async Task<IReadOnlyList<PlannedPackage>> ResolveAsync(IEnumerable<KeyValuePair<string, PackageDependency>> roots, CancellationToken cancel)
+    /// <summary>
+    /// Resolves <paramref name="roots"/> and everything they need. Returns the packages with dependencies first. A
+    /// dependency that is already <paramref name="installed"/> from the same source starts from its installed version.
+    /// </summary>
+    public async Task<IReadOnlyList<PlannedPackage>> ResolveAsync(IEnumerable<KeyValuePair<string, PackageDependency>> roots, CancellationToken cancel,
+        IReadOnlyDictionary<string, PackageLockEntry>? installed = null)
+    {
+        KeyValuePair<string, PackageDependency>[] rootList = [.. roots];
+        var raised = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        // A package moved to another version may need other things, so the pass starts over with the new version
+        // from the start; each start over raises a version, which bounds them.
+        for (int pass = 0; pass <= MaxPackages; pass++)
+        {
+            IReadOnlyList<PlannedPackage>? plan = await ResolvePassAsync(rootList, raised, installed, cancel);
+            if (plan != null) return plan;
+        }
+        throw new PackageException("Dependency versions kept changing while resolving. Pin the packages involved to versions that agree.");
+    }
+
+    private async Task<IReadOnlyList<PlannedPackage>?> ResolvePassAsync(KeyValuePair<string, PackageDependency>[] roots, Dictionary<string, string?> raised,
+        IReadOnlyDictionary<string, PackageLockEntry>? installed, CancellationToken cancel)
     {
         var nodes = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
         var edges = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -92,21 +111,22 @@ internal sealed class PackageResolver(IPackageStager stager)
                         continue;
                     }
 
-                    stager.Discard(node.Staged);
-                    node.Pin = combined;
-                    node.Staged = await stager.StageAsync(request.Name, spec, combined, cancel);
-                    CheckRanges(node, source);
-                    CheckLimits(nodes);
-                    Enqueue(node, queue, request.Path);
-                    continue;
+                    raised[request.Name] = combined;
+                    foreach (Node n in nodes.Values) stager.Discard(n.Staged);
+                    return null;
                 }
 
                 string sameRepo = nodes.Values.FirstOrDefault(n => n.Identity == identity)?.Name ?? "";
                 if (sameRepo != "")
                     throw new PackageException($"'{request.Name}' and '{sameRepo}' are the same package ({spec}).");
 
-                StagedPackage staged = await stager.StageAsync(request.Name, spec, request.Dependency.Version, cancel);
-                node = new Node { Name = request.Name, Spec = spec, Identity = identity, Pin = request.Dependency.Version, Staged = staged, FirstChain = chain };
+                string? pin = request.Dependency.Version;
+                if (raised.TryGetValue(request.Name, out string? higher))
+                    pin = source.Reconcile(higher, pin) ?? pin;
+                else if (requester != Root && installed?.GetValueOrDefault(request.Name) is { } have && have.Spec == spec)
+                    pin = source.Reconcile(have.Pin, pin) ?? pin;
+                StagedPackage staged = await stager.StageAsync(request.Name, spec, pin, cancel);
+                node = new Node { Name = request.Name, Spec = spec, Identity = identity, Pin = pin, Staged = staged, FirstChain = chain };
                 node.Requesters.Add(requester);
                 if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
                 nodes[request.Name] = node;
