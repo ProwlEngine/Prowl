@@ -23,7 +23,8 @@ public sealed record NuGetSearchResult(
     long TotalDownloads,
     bool Verified,
     string ProjectUrl,
-    IReadOnlyList<string> Versions);
+    IReadOnlyList<string> Versions,
+    string IconUrl = "");
 
 /// <summary>
 /// Talks to a NuGet v3 feed (nuget.org by default): search, the version list of a package, and its .nupkg. Endpoints
@@ -86,7 +87,8 @@ public sealed class NuGetClient
                 item.TryGetProperty("totalDownloads", out JsonElement d) && d.TryGetInt64(out long downloads) ? downloads : 0,
                 item.TryGetProperty("verified", out JsonElement ver) && ver.ValueKind == JsonValueKind.True,
                 Str(item, "projectUrl"),
-                versions));
+                versions,
+                Str(item, "iconUrl")));
         }
         return results;
     }
@@ -200,7 +202,8 @@ public sealed class NuGetClient
     }
 
     /// <summary>One version in the feed's registration data.</summary>
-    public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, string Notes);
+    public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, string Notes,
+        IReadOnlyList<PackageVulnerability>? Vulnerabilities = null, string PackageHash = "", string HashAlgorithm = "");
 
     /// <summary>Every version with its publish date, whether it is listed and its release notes, oldest first. Empty when the feed has no such package.</summary>
     public async Task<IReadOnlyList<NuGetRelease>> GetReleasesAsync(string id, CancellationToken cancel)
@@ -239,9 +242,26 @@ public sealed class NuGetClient
                 if (version.Length == 0) continue;
                 bool listed = !entry.TryGetProperty("listed", out JsonElement l) || l.ValueKind != JsonValueKind.False;
                 DateTimeOffset? published = DateTimeOffset.TryParse(Str(entry, "published"), out DateTimeOffset when) ? when : null;
-                into.Add(new NuGetRelease(version, listed, published, Str(entry, "releaseNotes")));
+                var vulnerabilities = new List<PackageVulnerability>();
+                if (entry.TryGetProperty("vulnerabilities", out JsonElement found) && found.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement v in found.EnumerateArray())
+                        vulnerabilities.Add(new PackageVulnerability(Str(v, "advisoryUrl"), SeverityName(Str(v, "severity"))));
+                into.Add(new NuGetRelease(version, listed, published, Str(entry, "releaseNotes"), vulnerabilities, Str(entry, "packageHash"), Str(entry, "packageHashAlgorithm")));
             }
         }
+    }
+
+    // NuGet gives a severity as a number: 0 low, 1 moderate, 2 high, 3 critical.
+    private static string SeverityName(string severity) => severity switch
+    {
+        "0" => "low", "1" => "moderate", "2" => "high", "3" => "critical", _ => "",
+    };
+
+    /// <summary>The registration entry of one version, or null when the feed does not list it.</summary>
+    public async Task<NuGetRelease?> GetReleaseAsync(string id, string version, CancellationToken cancel)
+    {
+        string wanted = NormalizeVersion(version);
+        return (await GetReleasesAsync(id, cancel).ConfigureAwait(false)).FirstOrDefault(r => NormalizeVersion(r.Version) == wanted);
     }
 
     private string? _registrations;

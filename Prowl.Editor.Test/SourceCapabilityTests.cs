@@ -102,8 +102,8 @@ public class SourceCapabilityTests
     {
         var routes = new Routes(url =>
             url.EndsWith("/index.json") && url.Contains("feed.test/index") ? Json(Index)
-            : url.Contains("/reg/") ? Json("""{"items":[{"items":[{"catalogEntry":{"version":"1.0.0","listed":true,"published":"2023-01-01T00:00:00Z","releaseNotes":"first"}},{"catalogEntry":{"version":"1.1.0","listed":false}},{"catalogEntry":{"version":"2.0.0-beta.1","listed":true}}]}]}""")
-            : url.Contains("/search") ? Json("""{"data":[{"id":"Acme.Lib","version":"1.0.0","description":"d","authors":["A"],"totalDownloads":5}]}""")
+            : url.Contains("/reg/") ? Json("""{"items":[{"items":[{"catalogEntry":{"version":"1.0.0","listed":true,"published":"2023-01-01T00:00:00Z","releaseNotes":"first","vulnerabilities":[{"advisoryUrl":"https://github.com/advisories/GHSA-x","severity":"2"}]}},{"catalogEntry":{"version":"1.1.0","listed":false}},{"catalogEntry":{"version":"2.0.0-beta.1","listed":true}}]}]}""")
+            : url.Contains("/search") ? Json("""{"data":[{"id":"Acme.Lib","version":"1.0.0","description":"d","authors":["A"],"totalDownloads":5,"iconUrl":"http://feed.test/icon.png"}]}""")
             : null);
         NuGetSource source = NuGet(routes);
 
@@ -112,9 +112,12 @@ public class SourceCapabilityTests
         Assert.False(releases.Single(r => r.Version == "1.1.0").Listed);
         Assert.True(releases[0].PreRelease);
         Assert.Equal("first", releases[2].Notes);
+        Assert.Equal("Package 'acme.lib' 1.0.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-x",
+            releases[2].Vulnerabilities!.Single().Message("acme.lib", "1.0.0"));
 
         IReadOnlyList<CatalogEntry> page = await source.SearchAsync("acme", false, 40, 20, default);
         Assert.Equal("nuget:acme.lib", page.Single().Spec);
+        Assert.Equal("http://feed.test/icon.png", page.Single().IconUrl);
         Assert.Contains(routes.Asked, u => u.Contains("skip=40") && u.Contains("take=20"));
     }
 }

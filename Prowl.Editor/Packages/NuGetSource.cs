@@ -78,13 +78,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         IReadOnlyList<NuGetClient.NuGetRelease> releases = await Client.GetReleasesAsync(id, cancel);
         return [.. releases
             .OrderByDescending(r => PackageVersion.ParseOrNull(r.Version))
-            .Select(r => new ReleaseInfo(r.Version, r.Version, r.Notes, r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed))];
+            .Select(r => new ReleaseInfo(r.Version, r.Version, r.Notes, r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed, r.Vulnerabilities))];
     }
 
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
     {
         IReadOnlyList<NuGetSearchResult> found = await Client.SearchAsync(query, includePreRelease, take, cancel, skip);
-        return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, null))];
+        return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, r.IconUrl.Length > 0 ? r.IconUrl : null))];
     }
 
     public Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
