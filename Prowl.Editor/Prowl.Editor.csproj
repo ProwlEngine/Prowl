@@ -72,6 +72,11 @@
     <ProjectReference Include="..\Prowl.Cli\Prowl.Cli.csproj" />
   </ItemGroup>
 
+  <!-- The host that runs Fody style weavers from a command, shipped next to the editor. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Prowl.Weaver\Prowl.Weaver.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />
   </ItemGroup>
