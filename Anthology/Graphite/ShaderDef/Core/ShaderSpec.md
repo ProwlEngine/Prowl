@@ -74,6 +74,7 @@ The default value is optional. If omitted, the property is zero-initialized.
 |----------------------|-----------------------------------|--------------------------------------|
 | `Integer`            | `= 1`                             | 32-bit integer (stored as float)     |
 | `Float`              | `= 0.5`                           | 32-bit floating-point scalar         |
+| `Bool`               | `= true` or `= false`             | GLSL `bool` (a 32-bit uint of 1 or 0)|
 | `Vector`             | `= (x, y, z, w)`                  | Four-component floating-point vector |
 | `Color`              | `= (r, g, b, a)`                  | Four-component color (same as Vector)|
 | `Matrix`             | `= ((row0)(row1)(row2)(row3))`    | 4×4 floating-point matrix            |
@@ -91,6 +92,7 @@ Properties
     _Color("Tint Color", Color) = (1, 1, 1, 1)
     _Roughness("Roughness", Float) = 0.5
     _Count("Sample Count", Integer) = 4
+    _UseFog("Use Fog", Bool) = true
     _Offset("UV Offset", Vector) = (0, 0, 0, 0)
     _AlbedoMap("Albedo", Texture2D) = "" {}
     _Cubemap("Environment", TextureCubemap) = "" {}

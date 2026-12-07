@@ -677,6 +677,9 @@ public static class ShaderParser
             ShaderPropertyType.Integer =>
                 (value.Kind is ShaderToken.Number or ShaderToken.Minus, "a scalar number"),
 
+            ShaderPropertyType.Bool =>
+                (value.Kind == ShaderToken.Identifier, "true or false"),
+
             ShaderPropertyType.Color or
             ShaderPropertyType.Vector =>
                 (value.Kind == ShaderToken.OpenParen, "a 4-component vector like (x, y, z, w)"),
@@ -698,6 +701,13 @@ public static class ShaderParser
     }
 
 
+    static readonly Dictionary<string, bool> BoolValueMap = new()
+    {
+        { "true", true },
+        { "false", false }
+    };
+
+
     static object PropertyValue(ref Tokenizer<ShaderToken> t, ShaderPropertyType type)
     {
         ValidateValueShape(ref t, type);
@@ -706,6 +716,7 @@ public static class ShaderParser
         {
             ShaderPropertyType.Float => ParserUtility.Float(ref t),
             ShaderPropertyType.Integer => (float)ParserUtility.Integer(ref t),
+            ShaderPropertyType.Bool => ParserUtility.Keywords(ref t, BoolValueMap) ? 1f : 0f,
             ShaderPropertyType.Color or
             ShaderPropertyType.Vector => ParserUtility.Vector(ref t),
             ShaderPropertyType.Vector2 => ParserUtility.Vector(ref t, 2),

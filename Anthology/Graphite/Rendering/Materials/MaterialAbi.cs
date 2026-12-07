@@ -233,6 +233,7 @@ internal static class MaterialLayout
             ("Graphite_Globals", $"layout(set = {GraphiteBindings.ViewSet}, binding = {GraphiteBindings.Globals}, std430) readonly buffer Graphite_Globals {{ uint graphite_GlobalWords[]; }};"),
             ("Graphite_Global_float", "#define Graphite_Global_float(o) uintBitsToFloat(graphite_GlobalWords[o])"),
             ("Graphite_Global_int", "#define Graphite_Global_int(o) int(graphite_GlobalWords[o])"),
+            ("Graphite_Global_bool", "#define Graphite_Global_bool(o) (graphite_GlobalWords[o] != 0u)"),
             ("Graphite_Global_vec2", "#define Graphite_Global_vec2(o) uintBitsToFloat(uvec2(graphite_GlobalWords[o], graphite_GlobalWords[(o) + 1u]))"),
             ("Graphite_Global_vec3", "#define Graphite_Global_vec3(o) uintBitsToFloat(uvec3(graphite_GlobalWords[o], graphite_GlobalWords[(o) + 1u], graphite_GlobalWords[(o) + 2u]))"),
             ("Graphite_Global_vec4", "#define Graphite_Global_vec4(o) uintBitsToFloat(uvec4(graphite_GlobalWords[o], graphite_GlobalWords[(o) + 1u], graphite_GlobalWords[(o) + 2u], graphite_GlobalWords[(o) + 3u]))"),
@@ -268,6 +269,7 @@ internal static class MaterialLayout
     {
         "float" => MaterialPropertyType.Float,
         "int" => MaterialPropertyType.Int,
+        "bool" => MaterialPropertyType.Bool,
         "vec2" => MaterialPropertyType.Float2,
         "vec3" => MaterialPropertyType.Float3,
         "vec4" => MaterialPropertyType.Float4,
@@ -386,6 +388,7 @@ internal static class MaterialLayout
     {
         MaterialPropertyType.Float => "float",
         MaterialPropertyType.Int => "int",
+        MaterialPropertyType.Bool => "bool",
         MaterialPropertyType.Float2 => "vec2",
         MaterialPropertyType.Float3 => "vec3",
         MaterialPropertyType.Matrix => "mat4",

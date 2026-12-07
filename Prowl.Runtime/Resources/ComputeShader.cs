@@ -175,7 +175,7 @@ public sealed partial class ComputeShader : Asset
 
     public void SetFloat(string name, float value) => Shared(name, p => p.SetFloat(name, value));
     public void SetInt(string name, int value) => Shared(name, p => p.SetInt(name, value));
-    public void SetBool(string name, bool value) => Shared(name, p => p.SetInt(name, value ? 1 : 0));
+    public void SetBool(string name, bool value) => Shared(name, p => p.SetBool(name, value));
     public void SetVector(string name, Float2 value) => Shared(name, p => p.SetFloat2(name, value));
     public void SetVector(string name, Float3 value) => Shared(name, p => p.SetFloat3(name, value));
     public void SetVector(string name, Float4 value) => Shared(name, p => p.SetFloat4(name, value));

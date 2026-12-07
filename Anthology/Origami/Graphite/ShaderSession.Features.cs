@@ -201,7 +201,7 @@ public sealed partial class ShaderSession
         return null;
     }
 
-    private static readonly string[] GlslPragmaGlobalTypes = ["float", "int", "ivec2", "ivec3", "ivec4", "vec2", "vec3", "vec4", "mat4", "sampler2D", "sampler2DArray", "sampler3D", "samplerCube", "samplerCubeArray"];
+    private static readonly string[] GlslPragmaGlobalTypes = ["float", "int", "bool", "ivec2", "ivec3", "ivec4", "vec2", "vec3", "vec4", "mat4", "sampler2D", "sampler2DArray", "sampler3D", "samplerCube", "samplerCubeArray"];
 
     // The ShaderDef wrapper: what can be typed depends on the enclosing block and the command on the line.
     private static IEnumerable<CodeCompletionItem> WrapperCompletions(ShaderIndex index, int offset, int wordStart)

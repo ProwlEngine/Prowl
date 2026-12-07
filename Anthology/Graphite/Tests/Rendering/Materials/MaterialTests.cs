@@ -96,6 +96,34 @@ public sealed class MaterialTests : IDisposable
     }
 
     [Fact]
+    public void BoolProperties_PackAsOneOrZero()
+    {
+        Shader shader = new(ShaderParser.Parse("""
+            Shader "Test/Bool"
+            {
+                Properties
+                {
+                    _On("On", Bool) = true
+                    _Off("Off", Bool) = false
+                }
+                Pass
+                {
+                    GLSLPROGRAM
+                    ENDGLSL
+                }
+            }
+            """), _compiler);
+        Assert.Equal([MaterialPropertyType.Bool, MaterialPropertyType.Bool], shader.Properties.Select(p => p.Type));
+
+        Material material = _system.Create(shader);
+        Assert.Equal([1u, 0u], Record(material)[0..2]);
+
+        material.SetInt("_On", 0);
+        material.SetInt("_Off", 5);
+        Assert.Equal([0u, 1u], Record(material)[0..2]);
+    }
+
+    [Fact]
     public void Values_ResolveLocalThenParentsThenDefault()
     {
         Material root = _system.Create(_shader);

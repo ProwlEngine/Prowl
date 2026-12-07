@@ -70,6 +70,7 @@ internal static class ShaderSyntax
     {
         ["Float"] = "Float property, default = 0.5.",
         ["Integer"] = "Integer property, stored as a float, default = 1.",
+        ["Bool"] = "Bool property for a GLSL bool uniform, default = true or false.",
         ["Color"] = "Colour property, default = (r, g, b, a).",
         ["Vector"] = "Four component vector, default = (x, y, z, w).",
         ["Vector2"] = "Two component vector.",

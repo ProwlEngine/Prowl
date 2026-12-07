@@ -27,6 +27,7 @@ public struct ShaderProperty
     /// <summary>
     /// Backing float value.
     /// <para>Float or Integer: uses first element only.</para>
+    /// <para>Bool: first element is 1 for true and 0 for false.</para>
     /// <para>Color or Vector: uses the whole value.</para>
     /// </summary>
     public Float4 Value;
@@ -67,6 +68,11 @@ public enum ShaderPropertyType
     /// Scalar int.
     /// </summary>
     Integer,
+
+    /// <summary>
+    /// Scalar bool, matching a GLSL <c>bool</c> uniform. Parsed as <code>true</code> or <code>false</code>.
+    /// </summary>
+    Bool,
 
     /// <summary>
     /// Color. Basically Vector but with different parsing overloads.

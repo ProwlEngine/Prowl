@@ -82,6 +82,21 @@ public sealed class GlobalsTests : IDisposable
     }
 
     [Fact]
+    public void BoolGlobals_PackAsOneOrZero_AndKeepTheirType()
+    {
+        _registry.Renderer.SetBool("_On", true);
+        _registry.Renderer.SetBool("_Off", false);
+        Assert.Equal([MaterialPropertyType.Bool, MaterialPropertyType.Bool], _registry.Properties.Select(p => p.Type));
+        Assert.Equal(MaterialPropertyType.Bool, MaterialLayout.GlobalType("bool"));
+
+        _registry.Extract();
+        Assert.Equal([1u, 0u], Region(0)[0..2]);
+
+        _registry.Renderer.SetInt("_On", 1);
+        Assert.Contains(_reports, r => r.Message.Contains("_On"));
+    }
+
+    [Fact]
     public void KeywordSnapshots_ChangeOnlyAtExtraction()
     {
         (GlobalProperties world, _) = _registry.AddWorld();

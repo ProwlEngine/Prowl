@@ -851,6 +851,7 @@ public sealed class ShaderIndex
     internal static string GlslTypeFor(string propertyType) => propertyType switch
     {
         "Float" or "Integer" => "float",
+        "Bool" => "bool",
         "Color" or "Vector" => "vec4",
         "Vector2" => "vec2",
         "Vector3" => "vec3",

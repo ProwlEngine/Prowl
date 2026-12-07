@@ -112,4 +112,18 @@ public class ShaderTests
         Assert.Equal(ShaderPropertyType.TextureCubemapArray, probes.PropertyType);
         Assert.Equal("white", probes.TextureValue);
     }
+
+    [Fact]
+    public void ParsesBoolProperties()
+    {
+        ShaderProperty on = Parse.Property("""_Fog("Fog", Bool) = true""");
+        Assert.Equal(ShaderPropertyType.Bool, on.PropertyType);
+        Assert.True(on.HasDefault);
+        Assert.Equal(1f, on.Value.X);
+
+        Assert.Equal(0f, Parse.Property("""_Fog("Fog", Bool) = false""").Value.X);
+        Assert.False(Parse.Property("""_Fog("Fog", Bool)""").HasDefault);
+        Assert.Throws<ParseException>(() => Parse.Property("""_Fog("Fog", Bool) = 1"""));
+        Assert.Throws<ParseException>(() => Parse.Property("""_Fog("Fog", Bool) = maybe"""));
+    }
 }
