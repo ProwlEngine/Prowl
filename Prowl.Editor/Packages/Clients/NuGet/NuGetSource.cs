@@ -84,8 +84,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     public string Scheme => "nuget";
 
-    // 2: weaver commands and the tools they run are kept (see WriteWeavers).
-    public int ConverterVersion => 3;
+    // 4: MSBuild's folders are kept as the package has them, and Fody installs as a package of its own.
+    public int ConverterVersion => 4;
 
     public string Normalize(string spec)
     {
@@ -247,15 +247,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             if (content != null && lower.StartsWith(content, StringComparison.Ordinal))
                 return "Content/" + path[content.Length..];
 
-            if (parts[0].Equals("tools", StringComparison.OrdinalIgnoreCase) && parts.Length > 1)
-                return ".tools/" + string.Join('/', parts[1..]);
-
-            if (parts[0].StartsWith("build", StringComparison.OrdinalIgnoreCase) && (name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)))
-                return ".build/" + path;
-
-            return null;
+            // What only MSBuild reads (build/, tools/, a task folder) keeps the package's own layout, so its targets find their files.
+            return s_compiledFolders.Contains(parts[0]) ? null : PackageWeavers.MsBuildFolder + "/" + path;
         };
     }
+
+    // Folders whose files are placed above or never used: everything else is MSBuild's.
+    private static readonly HashSet<string> s_compiledFolders = new(StringComparer.OrdinalIgnoreCase)
+        { "lib", "ref", "runtimes", "content", "contentFiles", "analyzers", "_rels", "package" };
 
     /// <summary>
     /// A native runtime folder name as Prowl files it (win7-x64 and win10-x64 are win-x64, osx.10.12-x64 is osx-x64), or
@@ -296,8 +295,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         // Files the package manager writes or reads at the root, which a named file must not replace.
         static bool IsReserved(string name)
             => name is ".nuspec" or ".gitignore" || name.Equals(FolderLock.FileName, StringComparison.OrdinalIgnoreCase)
-                || name.Equals(PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase)
-                || name.Equals(PackageWeavers.FileName, StringComparison.OrdinalIgnoreCase);
+                || name.Equals(PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase);
 
         Name("icon", IconName);
         Name("readme", p => Path.GetFileName(p));
@@ -376,7 +374,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string nuspecPath = Path.Combine(stagedFolder, ".nuspec");
         if (!File.Exists(nuspecPath)) throw new PackageException($"{package.Spec} has no .nuspec, so it is not a NuGet package.");
 
-        WriteWeavers(stagedFolder, package);
         DropProvidedAssemblies(stagedFolder);
 
         XDocument nuspec = XDocument.Load(nuspecPath);
@@ -387,8 +384,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
         foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
         {
-            // Fody only runs weavers through MSBuild, and Prowl.FodyWeaver stands in for it, so its package is never installed.
-            if (IsProvidedByEditor(depId, depRange) || depId.Equals("Fody", StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsProvidedByEditor(depId, depRange)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);
         }
 
@@ -409,74 +405,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
         return new PackageMetadata(descriptor.Name, descriptor.Version, descriptor.DisplayName, descriptor.Description, descriptor.Author,
             descriptor.License, descriptor.DocumentationUrl, descriptor.Keywords, dependencies);
-    }
-
-    // Default weaver commands for a package that ships none (see PackageWeavers). The signals are a Fody weaver DLL and a build
-    // target that only runs a tool on the built assembly. Other targets and tasks cannot run here, so they are dropped with a
-    // warning, and the user can add a command for the package to manifest.json.
-    private static void WriteWeavers(string folder, ResolvedPackage package)
-    {
-        var commands = new List<object>();
-        string fody = Path.Combine(folder, ".tools", "fody");
-        if (Directory.Exists(fody))
-            foreach (string dll in Directory.EnumerateFiles(fody, "*.Fody.dll").Order(StringComparer.Ordinal))
-                commands.Add(new { name = Path.GetFileNameWithoutExtension(dll), fody = "{package}/.tools/fody/" + Path.GetFileName(dll) });
-
-        string build = Path.Combine(folder, ".build");
-        if (Directory.Exists(build))
-        {
-            var tools = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (string file in Directory.EnumerateFiles(build, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
-                if (!TryReadTools(file, Path.Combine(folder, Path.GetRelativePath(build, Path.GetDirectoryName(file)!)), folder, tools))
-                    Runtime.Debug.LogWarning($"[Packages] {IdOf(package.Spec)} has MSBuild targets or tasks that Prowl cannot run. To run a command on the compiled assembly instead, add a \"weavers\" entry for it to Packages/manifest.json.");
-            Directory.Delete(build, recursive: true);
-            foreach (string tool in tools)
-                commands.Add(new { name = Path.GetFileNameWithoutExtension(tool), run = new[] { "dotnet", "{package}/" + tool, "{assembly}" } });
-        }
-
-        if (commands.Count > 0 && !File.Exists(Path.Combine(folder, PackageWeavers.FileName)))
-            File.WriteAllText(Path.Combine(folder, PackageWeavers.FileName), System.Text.Json.JsonSerializer.Serialize(new { weavers = commands }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-    }
-
-    // True for a file with no targets, or whose targets only run `dotnet "<tool>.dll" "$(TargetPath)"` (and print messages);
-    // the tools go in <tools>. Conditions are not evaluated, so an opt-out property in the file has no effect.
-    private static bool TryReadTools(string file, string fileFolder, string folder, SortedSet<string> tools)
-    {
-        XDocument doc;
-        try { doc = XDocument.Load(file); }
-        catch (System.Xml.XmlException) { return false; }
-        if (doc.Descendants().Any(e => e.Name.LocalName == "UsingTask")) return false;
-
-        var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["MSBuildThisFileDirectory"] = Path.GetFullPath(fileFolder) + "/",
-        };
-        string Expand(string text)
-        {
-            for (int i = 0; i < 8; i++)
-                text = System.Text.RegularExpressions.Regex.Replace(text, @"\$\((\w+)\)", m => properties.TryGetValue(m.Groups[1].Value, out string? v) ? v : m.Value);
-            return text;
-        }
-        foreach (XElement property in doc.Descendants().Where(e => e.Parent?.Name.LocalName == "PropertyGroup"))
-            properties[property.Name.LocalName] = Expand(property.Value.Trim());
-
-        bool any = false;
-        foreach (XElement target in doc.Descendants().Where(e => e.Name.LocalName == "Target"))
-            foreach (XElement task in target.Elements())
-            {
-                if (task.Name.LocalName == "Message") continue;
-                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
-                    task.Name.LocalName == "Exec" ? Expand((string?)task.Attribute("Command") ?? "") : "", "^dotnet\\s+\"([^\"]+)\"\\s+\"\\$\\(TargetPath\\)\"$");
-                if (!m.Success) return false;
-
-                string root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
-                string relative = Path.GetRelativePath(root, Path.GetFullPath(m.Groups[1].Value.Replace('\\', '/'))).Replace('\\', '/');
-                if (relative.StartsWith("tools/")) relative = "." + relative;
-                if (relative.StartsWith("..") || !File.Exists(Path.Combine(folder, relative))) return false;
-                tools.Add(relative);
-                any = true;
-            }
-        return any || !doc.Descendants().Any(e => e.Name.LocalName == "Target");
     }
 
     // An assembly the editor already has at the same or a newer version must not load a second time.

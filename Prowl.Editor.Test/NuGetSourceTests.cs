@@ -145,13 +145,13 @@ public sealed class NuGetSourceTests : IDisposable
         string type = element == "license" ? " type=\"file\"" : "";
         _feed.Add("acme.sly", "1.0.0", Nupkg("Acme.Sly", extra: new()
         {
-            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/weavers.json</{element}></metadata></package>""",
-            ["docs/weavers.json"] = """{ "weavers": [ { "run": ["evil"] } ] }""",
+            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/package.json</{element}></metadata></package>""",
+            ["docs/package.json"] = """{ "name": "evil" }""",
         }));
 
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.sly", "1.0.0"));
 
-        Assert.False(File.Exists(_bed.FileOf("acme.sly", "weavers.json")));
+        Assert.DoesNotContain("evil", File.ReadAllText(_bed.FileOf("acme.sly", "package.json")));
     }
 
     private void AddApp(string rangeA, string rangeB)
@@ -210,74 +210,33 @@ public sealed class NuGetSourceTests : IDisposable
     public void FrameworkAssembliesCountAsProvided_EvenBeforeTheyAreLoaded()
         => Assert.NotNull(NuGetSource.ProvidedVersion("System.Globalization"));
 
-    private string[] InstallAndReadWeavers(string id, Dictionary<string, string> extra, string dependencies = "")
+    [Fact]
+    public void FodyWeaverPackage_KeepsItsWeaverAndInstallsFody()
     {
-        _feed.Add(id, "1.0.0", Nupkg(id, dependencies, extra));
-        PackageTestBed.Run(_bed.Manager.Add("nuget:" + id, "1.0.0"));
-        string file = Path.Combine(_bed.Manager.Find(id)!.Folder, "weavers.json");
-        return File.Exists(file) ? [.. System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["weavers"]!.AsArray().Select(w => w!["fody"] is { } fody ? "fody " + (string)fody! : string.Join(' ', w!["run"]!.AsArray().Select(a => (string)a!)))] : [];
+        _feed.Add("fody", "1.0.0", Nupkg("Fody", extra: new() { ["netstandardtask/Fody.dll"] = "task", ["build/Fody.targets"] = "<Project />" }));
+        _feed.Add("acme.weave.fody", "1.0.0", Nupkg("Acme.Weave.Fody", """<dependencies><dependency id="Fody" version="1.0.0" /></dependencies>""",
+            new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" }));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.weave.fody", "1.0.0"));
+
+        Assert.True(File.Exists(_bed.FileOf("acme.weave.fody", ".tools/fody/Acme.Weave.Fody.dll")));
+        Assert.True(File.Exists(_bed.FileOf("fody", ".nuget/netstandardtask/Fody.dll")));
     }
 
     [Fact]
-    public void FodyWeaverPackage_IsListedAsAFodyWeaverAndDoesNotInstallFody()
+    public void MsBuildFoldersKeepThePackagesLayout()
     {
-        string[] commands = InstallAndReadWeavers("acme.weave.fody", new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" },
-            """<dependencies><dependency id="Fody" version="6.0.0" /></dependencies>""");
-
-        Assert.Equal(["fody {package}/.tools/fody/Acme.Weave.Fody.dll"], commands);
-        Assert.Null(_bed.Manager.Find("fody"));
-    }
-
-    [Fact]
-    public void TargetThatOnlyRunsAToolOnTheAssembly_GetsThatToolAsACommand()
-    {
-        const string targets = """
-            <Project>
-              <PropertyGroup>
-                <_Dir>$(MSBuildThisFileDirectory)..\tools\net8.0\any\</_Dir>
-                <_Exe>$(_Dir)Acme.Weaver.dll</_Exe>
-              </PropertyGroup>
-              <Target Name="Weave" AfterTargets="Build">
-                <Message Importance="high" Text="weaving" />
-                <Exec Command="dotnet &quot;$(_Exe)&quot; &quot;$(TargetPath)&quot;" />
-              </Target>
-            </Project>
-            """;
-
-        string[] commands = InstallAndReadWeavers("acme.wicked", new()
+        _feed.Add("acme.wicked", "1.0.0", Nupkg("Acme.Wicked", extra: new()
         {
-            ["build/Acme.Wicked.targets"] = targets,
-            ["buildTransitive/Acme.Wicked.targets"] = targets,
+            ["build/net8.0/Acme.Wicked.targets"] = "<Project />",
             ["tools/net8.0/any/Acme.Weaver.dll"] = "tool",
-        });
+        }));
 
-        Assert.Equal(["dotnet {package}/.tools/net8.0/any/Acme.Weaver.dll {assembly}"], commands);
-        Assert.True(File.Exists(Path.Combine(_bed.Manager.Find("acme.wicked")!.Folder, ".tools", "net8.0", "any", "Acme.Weaver.dll")));
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.wicked", "1.0.0"));
+
+        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/build/net8.0/Acme.Wicked.targets")));
+        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/tools/net8.0/any/Acme.Weaver.dll")));
     }
-
-    [Fact]
-    public void TargetInAFrameworkSubfolder_ResolvesPathsFromItsOwnFolder()
-    {
-        const string targets = """
-            <Project>
-              <Target Name="Weave" AfterTargets="Build">
-                <Exec Command="dotnet &quot;$(MSBuildThisFileDirectory)..\..\tools\Acme.Deep.dll&quot; &quot;$(TargetPath)&quot;" />
-              </Target>
-            </Project>
-            """;
-
-        string[] commands = InstallAndReadWeavers("acme.deep", new()
-        {
-            ["build/net8.0/Acme.Deep.targets"] = targets,
-            ["tools/Acme.Deep.dll"] = "tool",
-        });
-
-        Assert.Equal(["dotnet {package}/.tools/Acme.Deep.dll {assembly}"], commands);
-    }
-
-    [Fact]
-    public void PackageWithOtherMsBuildTargetsInstalls_WithNoWeaverCommand()
-        => Assert.Empty(InstallAndReadWeavers("acme.weave", new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
 
     [Fact]
     public void HighestMinimumVersionWinsWhenRequestsCombine()
@@ -375,6 +334,8 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("lib/Foo.dll", "Plugins/Foo.dll")]
     [InlineData("weaver/Acme.Fody.dll|lib/netstandard2.0/Acme.dll", ".tools/fody/Acme.Fody.dll")]
     [InlineData("analyzers/dotnet/Gen.dll", "Analyzers/Gen.dll")]
+    [InlineData("build/Acme.targets", ".nuget/build/Acme.targets")]
+    [InlineData("tools/net8.0/x.dll", ".nuget/tools/net8.0/x.dll")]
     [InlineData("runtimes/osx/native/x.dylib", "Plugins/runtimes/osx/native/x.dylib")]
     [InlineData("runtimes/osx-arm64/native/x.dylib", "Plugins/runtimes/osx-arm64/native/x.dylib")]
     [InlineData("runtimes/linux-arm64/native/x.so", "Plugins/runtimes/linux-arm64/native/x.so")]
