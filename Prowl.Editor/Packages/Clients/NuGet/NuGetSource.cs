@@ -51,7 +51,9 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     /// </summary>
     internal static Func<string, Version?> ProvidedVersion { get; set; } = name =>
     {
+        // Only the editor's own load context: package plugins loaded for scripts are not the editor's.
         Version? loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(a) == System.Runtime.Loader.AssemblyLoadContext.Default)
             .Select(a => a.GetName())
             .Where(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))
             .Select(n => n.Version).OrderByDescending(v => v).FirstOrDefault();
