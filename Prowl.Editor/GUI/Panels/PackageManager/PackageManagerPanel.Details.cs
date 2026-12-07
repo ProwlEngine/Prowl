@@ -66,6 +66,8 @@ public sealed partial class PackageManagerPanel
                 DrawHeader(paper, font, manager, package, status, busy, narrow || !HeaderFits(paper, font, package, status, width));
 
                 if (op != null) DrawOperationCard(paper, font, op);
+                if (package.SourceScheme == "nuget" && package.Version.Length > 0)
+                    DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _), package.Version);
                 if (package.State == FolderState.Missing) DrawMissingCard(paper, manager, package, busy);
                 else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted) DrawOutOfLineCard(paper, manager, package, busy);
                 else if (package.State == FolderState.Modified) DrawChangedCard(paper, manager, package, busy);
@@ -135,7 +137,7 @@ public sealed partial class PackageManagerPanel
         {
             using (paper.Row("pm_d_head").Height(UnitValue.Auto).Gap(12).Enter())
             {
-                Badge(paper, "pm_d_badge", icon, color, 40f, SourceLabel(package));
+                Badge(paper, "pm_d_badge", icon, color, 40f, SourceLabel(package), PackageIcons.OnDisk(package.Folder));
 
                 using (paper.Column("pm_d_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
                     .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())

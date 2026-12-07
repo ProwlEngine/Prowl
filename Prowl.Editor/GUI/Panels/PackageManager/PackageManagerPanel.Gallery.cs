@@ -258,7 +258,7 @@ public sealed partial class PackageManagerPanel
             .OnClick(result.Spec, (r, _) => _gallerySelected = r)
             .Enter())
         {
-            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(GalleryScheme), 28f);
+            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(GalleryScheme), 28f, image: result.IconUrl);
 
             using (paper.Column($"{id}_txt").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
@@ -362,7 +362,7 @@ public sealed partial class PackageManagerPanel
                 {
                     using (paper.Row("pm_gd_head").Height(UnitValue.Auto).Gap(12).Enter())
                     {
-                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(GalleryScheme), 40f, SchemeLabel(GalleryScheme));
+                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(GalleryScheme), 40f, SchemeLabel(GalleryScheme), result.IconUrl);
                         using (paper.Column("pm_gd_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
                             .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                         {
@@ -393,6 +393,7 @@ public sealed partial class PackageManagerPanel
                 }
 
                 if (op != null) DrawOperationCard(paper, font, op);
+                DrawVulnerabilities(paper, "pm_gd_vuln", name, releases, chosen);
 
                 if (installed is { Version.Length: > 0 })
                     Callout(paper, "pm_gd_inst", EditorIcons.CircleCheck, EditorTheme.Green400, Loc.Get("pkg.gallery_installed", new { version = installed.Version }), null);
@@ -473,6 +474,14 @@ public sealed partial class PackageManagerPanel
         if (release != null)
             label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";
         return current ? Loc.Get("pkg.choice_current", new { label }) : label;
+    }
+
+    // A known vulnerability of a version, in NuGet's own words, as a yellow card at the top.
+    private static void DrawVulnerabilities(Paper paper, string id, string package, IReadOnlyList<ReleaseInfo> releases, string version)
+    {
+        if (ReleaseOf(releases, version)?.Vulnerabilities is not { Count: > 0 } found) return;
+        for (int i = 0; i < found.Count; i++)
+            Callout(paper, $"{id}_{i}", EditorIcons.TriangleExclamation, EditorTheme.Amber400, found[i].Message(package, version), null);
     }
 
     private const int NotesLimit = 700;

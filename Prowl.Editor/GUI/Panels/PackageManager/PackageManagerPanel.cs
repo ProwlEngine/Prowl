@@ -1034,11 +1034,21 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static void SourceBadge(Paper paper, string id, InstalledPackage package, float size)
     {
         (string icon, Color color) = SourceGlyph(package);
-        Badge(paper, id, icon, color, size, SourceLabel(package));
+        Badge(paper, id, icon, color, size, SourceLabel(package), PackageIcons.OnDisk(package.Folder));
     }
 
-    private static void Badge(Paper paper, string id, string icon, Color color, float size, string? tooltip = null)
+    // An icon image, when there is one, replaces the glyph.
+    private static void Badge(Paper paper, string id, string icon, Color color, float size, string? tooltip = null, string? image = null)
     {
+        if (PackageIcons.Get(image) is { } texture)
+        {
+            ElementBuilder pic = paper.Box(id).Width(size).Height(size).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
+                    canvas.DrawImageRounded(texture, (float)r.Min.X, (float)r.Min.Y, (float)r.Size.X, (float)r.Size.Y, Origami.Current.Metrics.SmallRounding + 1f)));
+            if (tooltip != null) pic.Tooltip(tooltip); else pic.IsNotInteractable();
+            return;
+        }
+
         ElementBuilder badge = paper.Box(id).Width(size).Height(size).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
             .Rounded(Origami.Current.Metrics.SmallRounding + 1f)
             .BackgroundColor(EditorTheme.WithAlpha(color, 38)).BorderColor(EditorTheme.WithAlpha(color, 70)).BorderWidth(1)
