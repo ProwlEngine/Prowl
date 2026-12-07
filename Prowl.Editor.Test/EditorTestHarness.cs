@@ -325,7 +325,7 @@ public abstract class EditorTestHarness : IDisposable
     }
 
     /// <summary>Compile a tiny class library with a given assembly name via `dotnet build`; returns the DLL path.</summary>
-    protected static string CompileLibrary(string assemblyName, string code)
+    protected static string CompileLibrary(string assemblyName, string code, string version = "1.0.0.0")
     {
         string dir = Path.Combine(Path.GetTempPath(), "ProwlTestLib", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -335,6 +335,7 @@ public abstract class EditorTestHarness : IDisposable
               <PropertyGroup>
                 <TargetFramework>net11.0</TargetFramework>
                 <AssemblyName>{{assemblyName}}</AssemblyName>
+                <AssemblyVersion>{{version}}</AssemblyVersion>
                 <Nullable>enable</Nullable>
                 <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
               </PropertyGroup>

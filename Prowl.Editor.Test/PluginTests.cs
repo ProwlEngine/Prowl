@@ -88,6 +88,29 @@ public class PluginTests : EditorTestHarness
         finally { TryDeleteDir(outDir); }
     }
 
+    // The editor may already hold an older copy of a library a package ships a newer copy of.
+    [Fact]
+    public void PackagePlugin_NewerThanACopyTheEditorAlreadyHas_IsTheOneScriptsUse()
+    {
+        string name = "Dup" + Guid.NewGuid().ToString("N")[..8];
+        string older = CompileLibrary(name, $"namespace {name} {{ public static class Api {{ public static int Old => 1; }} }}", "1.0.0.0");
+        string newer = CompileLibrary(name, $"namespace {name} {{ public static class Api {{ public static int Old => 1; public static int New => 2; }} }}", "2.0.0.0");
+        System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(older);
+
+        string package = Path.Combine(Project.PackagesPath, "com.acme.dup");
+        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.dup", "version": "1.0.0" }""");
+        File.Copy(newer, Path.Combine(package, "Plugins", name + ".dll"));
+        WriteScript("DupUser.cs", $"public static class DupUser {{ public static int Value => {name}.Api.New; }}");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+
+        ScriptAssemblyManager.LoadAssemblies(Project);
+        Type user = ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("DupUser")).First(t => t != null)!;
+        Assert.Equal(2, user.GetProperty("Value")!.GetValue(null));
+    }
+
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name
     // (that's what the player's managed resolver probes for).
     [Fact]
