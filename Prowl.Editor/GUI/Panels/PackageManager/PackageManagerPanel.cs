@@ -419,7 +419,11 @@ public sealed partial class PackageManagerPanel : DockPanel
     };
 
     private void OpenMoreMenu(Paper paper, PackageManager manager)
-        => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
+    {
+        // Looked up once on opening: the menu is built again every frame it is open.
+        string packagesFolder = manager.Project!.PackagesPath;
+        bool hasManifest = System.IO.File.Exists(manager.ManifestPath), hasFolder = System.IO.Directory.Exists(packagesFolder), hasBackups = System.IO.Directory.Exists(manager.BackupRoot);
+        Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             // A disabled item says why on hover, as a disabled button does.
             List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null)];
@@ -429,8 +433,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                 shortcut: ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")), icon: EditorIcons.ArrowsRotate,
                 tooltip: manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : "");
             menu.Separator();
-            string packagesFolder = manager.Project!.PackagesPath;
-            bool hasManifest = System.IO.File.Exists(manager.ManifestPath), hasFolder = System.IO.Directory.Exists(packagesFolder), hasBackups = System.IO.Directory.Exists(manager.BackupRoot);
             menu.Item(Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFileSystemPath(manager.ManifestPath),
                 enabled: hasManifest, icon: EditorIcons.FileCode, tooltip: hasManifest ? "" : Loc.Get("pkg.no_manifest_yet"));
             menu.Item(Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(packagesFolder),
@@ -442,6 +444,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             menu.Item(Loc.Get("pkg.history"), () => ShowHistory(manager), enabled: hasHistory, icon: EditorIcons.ClockRotateLeft,
                 tooltip: hasHistory ? "" : Loc.Get("pkg.no_history_yet"));
         });
+    }
 
     private void AddFromDisk(PackageManager manager)
         => EditorApplication.OpenFileDialog(FileDialogMode.SelectFolder, folder =>
