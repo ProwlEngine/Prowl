@@ -117,51 +117,51 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
 
         // Left plane = row3 + row0
         Float3 leftNormal = new Float3(
-            viewProjectionMatrix.c0.W + viewProjectionMatrix.c0.X,
-            viewProjectionMatrix.c1.W + viewProjectionMatrix.c1.X,
-            viewProjectionMatrix.c2.W + viewProjectionMatrix.c2.X
+            viewProjectionMatrix.C0.W + viewProjectionMatrix.C0.X,
+            viewProjectionMatrix.C1.W + viewProjectionMatrix.C1.X,
+            viewProjectionMatrix.C2.W + viewProjectionMatrix.C2.X
         );
-        float leftD = viewProjectionMatrix.c3.W + viewProjectionMatrix.c3.X;
+        float leftD = viewProjectionMatrix.C3.W + viewProjectionMatrix.C3.X;
 
         // Right plane = row3 - row0
         Float3 rightNormal = new Float3(
-            viewProjectionMatrix.c0.W - viewProjectionMatrix.c0.X,
-            viewProjectionMatrix.c1.W - viewProjectionMatrix.c1.X,
-            viewProjectionMatrix.c2.W - viewProjectionMatrix.c2.X
+            viewProjectionMatrix.C0.W - viewProjectionMatrix.C0.X,
+            viewProjectionMatrix.C1.W - viewProjectionMatrix.C1.X,
+            viewProjectionMatrix.C2.W - viewProjectionMatrix.C2.X
         );
-        float rightD = viewProjectionMatrix.c3.W - viewProjectionMatrix.c3.X;
+        float rightD = viewProjectionMatrix.C3.W - viewProjectionMatrix.C3.X;
 
         // Bottom plane = row3 + row1
         Float3 bottomNormal = new Float3(
-            viewProjectionMatrix.c0.W + viewProjectionMatrix.c0.Y,
-            viewProjectionMatrix.c1.W + viewProjectionMatrix.c1.Y,
-            viewProjectionMatrix.c2.W + viewProjectionMatrix.c2.Y
+            viewProjectionMatrix.C0.W + viewProjectionMatrix.C0.Y,
+            viewProjectionMatrix.C1.W + viewProjectionMatrix.C1.Y,
+            viewProjectionMatrix.C2.W + viewProjectionMatrix.C2.Y
         );
-        float bottomD = viewProjectionMatrix.c3.W + viewProjectionMatrix.c3.Y;
+        float bottomD = viewProjectionMatrix.C3.W + viewProjectionMatrix.C3.Y;
 
         // Top plane = row3 - row1
         Float3 topNormal = new Float3(
-            viewProjectionMatrix.c0.W - viewProjectionMatrix.c0.Y,
-            viewProjectionMatrix.c1.W - viewProjectionMatrix.c1.Y,
-            viewProjectionMatrix.c2.W - viewProjectionMatrix.c2.Y
+            viewProjectionMatrix.C0.W - viewProjectionMatrix.C0.Y,
+            viewProjectionMatrix.C1.W - viewProjectionMatrix.C1.Y,
+            viewProjectionMatrix.C2.W - viewProjectionMatrix.C2.Y
         );
-        float topD = viewProjectionMatrix.c3.W - viewProjectionMatrix.c3.Y;
+        float topD = viewProjectionMatrix.C3.W - viewProjectionMatrix.C3.Y;
 
         // Near plane = row2 (for 0..1 depth range, DirectX style)
         Float3 nearNormal = new Float3(
-            viewProjectionMatrix.c0.Z,
-            viewProjectionMatrix.c1.Z,
-            viewProjectionMatrix.c2.Z
+            viewProjectionMatrix.C0.Z,
+            viewProjectionMatrix.C1.Z,
+            viewProjectionMatrix.C2.Z
         );
-        float nearD = viewProjectionMatrix.c3.Z;
+        float nearD = viewProjectionMatrix.C3.Z;
 
         // Far plane = row3 - row2
         Float3 farNormal = new Float3(
-            viewProjectionMatrix.c0.W - viewProjectionMatrix.c0.Z,
-            viewProjectionMatrix.c1.W - viewProjectionMatrix.c1.Z,
-            viewProjectionMatrix.c2.W - viewProjectionMatrix.c2.Z
+            viewProjectionMatrix.C0.W - viewProjectionMatrix.C0.Z,
+            viewProjectionMatrix.C1.W - viewProjectionMatrix.C1.Z,
+            viewProjectionMatrix.C2.W - viewProjectionMatrix.C2.Z
         );
-        float farD = viewProjectionMatrix.c3.W - viewProjectionMatrix.c3.Z;
+        float farD = viewProjectionMatrix.C3.W - viewProjectionMatrix.C3.Z;
 
         // Create planes with proper D value sign conversion
         // Gribb/Hartmann extracts planes as: Ax + By + Cz + D = 0

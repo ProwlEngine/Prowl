@@ -31,7 +31,7 @@ public class DiffuseShader : Rasterizer.Shader
         s_mvpMatrix = projectionMatrix * modelView;
         s_modelViewMatrix = modelView;
 
-        Float3x3 upper3x3Model = new Float3x3(modelMatrix.c0.XYZ, modelMatrix.c1.XYZ, modelMatrix.c2.XYZ);
+        Float3x3 upper3x3Model = new Float3x3(modelMatrix.C0.XYZ, modelMatrix.C1.XYZ, modelMatrix.C2.XYZ);
         s_normalMatrix = Float3x3.Transpose(upper3x3Model.Invert());
     }
 

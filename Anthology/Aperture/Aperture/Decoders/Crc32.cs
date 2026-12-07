@@ -13,7 +13,7 @@ internal static class Crc32
 {
     private const int Slices = 8;
 
-    private static readonly uint[] Table = BuildTable();
+    private static readonly uint[] s_table = BuildTable();
 
     private static uint[] BuildTable()
     {
@@ -45,7 +45,7 @@ internal static class Crc32
     /// <summary>Computes the checksum of a span.</summary>
     public static uint Compute(ReadOnlySpan<byte> data)
     {
-        uint[] table = Table;
+        uint[] table = s_table;
         uint crc = 0xFFFFFFFFu;
         int at = 0;
 

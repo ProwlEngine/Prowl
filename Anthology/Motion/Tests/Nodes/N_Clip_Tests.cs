@@ -43,16 +43,16 @@ public class N_Clip_Tests
 
         instance.Update(0.2f);
         instance.Update(0.2f); // t=0.4
-        Assert.Equal(4.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(4.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetBool("Reverse", true);
         instance.Update(0.2f); // t=0.2 (played backwards)
-        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetBool("Reverse", false);
         instance.SetBool("Reset", true);
         instance.Update(0.1f); // reset to 0, then advance 0.1
-        Assert.Equal(1.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(1.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class N_Clip_Tests
         for (int i = 0; i < 10; i++)
         {
             instance.Update(0.1f);
-            Assert.Equal(-0.1, (double)instance.RootMotionDelta.position.Z, 3);
+            Assert.Equal(-0.1, (double)instance.RootMotionDelta.Position.Z, 3);
             int frameEvents = TestClips.CountId(instance.Events, "a") + TestClips.CountId(instance.Events, "b");
             Assert.InRange(frameEvents, 0, 1);
             events += frameEvents;
@@ -108,7 +108,7 @@ public class N_Clip_Tests
 
         instance.Update(2.5f);
 
-        Assert.Equal(2.5, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(2.5, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(3, TestClips.CountId(instance.Events, "a"));
         Assert.Equal(2, TestClips.CountId(instance.Events, "b"));
     }
@@ -129,7 +129,7 @@ public class N_Clip_Tests
         instance.SetBool("Reset", true);
         instance.Update(0.1f);
 
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(1.0, (double)TestClips.RootZ(instance), 2);
     }
 
@@ -143,7 +143,7 @@ public class N_Clip_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.001f);
 
-        Assert.InRange(instance.Pose.GetTransform(0).position.Y, 0.24f, 0.27f);
+        Assert.InRange(instance.Pose.GetTransform(0).Position.Y, 0.24f, 0.27f);
     }
 
     /// <summary>Two clips on the same seed start together; different seeds pull them apart.</summary>
@@ -159,7 +159,7 @@ public class N_Clip_Tests
 
             AnimationGraphInstance instance = graph.CreateInstance(skeleton);
             instance.Update(0.001f);
-            return (float)instance.Pose.GetTransform(0).position.Y;
+            return (float)instance.Pose.GetTransform(0).Position.Y;
         }
 
         Assert.Equal(Start(7), Start(7), 4);

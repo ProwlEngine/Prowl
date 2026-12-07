@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-    <PropertyGroup>
-        <OutputType>Exe</OutputType>
-    </PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>$(ProwlSampleTargetFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
 
-    <ItemGroup>
-        <ProjectReference Include="../../Crumb/Prowl.Crumb.csproj" />
-    </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Crumb/Prowl.Crumb.csproj" />
+  </ItemGroup>
 </Project>

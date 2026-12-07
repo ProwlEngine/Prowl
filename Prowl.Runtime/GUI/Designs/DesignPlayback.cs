@@ -437,7 +437,7 @@ public sealed class DesignRenderer
 
     private void EmitNode(ElementBuilder b, DesignNode node, RenderPass pass, bool isRoot, bool parentAuto)
     {
-        int id = b._handle.Data.ID;
+        int id = b.Handle.Data.ID;
         pass.ElementIds[node.Id] = id;
         pass.PaintOrder.Add(node.Id);
 
@@ -477,7 +477,7 @@ public sealed class DesignRenderer
 
         if (pass.TrackTransforms.Contains(node.Id))
         {
-            var handle = b._handle;
+            var handle = b.Handle;
             string nodeId = node.Id;
             _paper.Draw(ref handle, (canvas, r) => pass.Transforms[nodeId] = canvas.GetTransform());
         }
@@ -505,7 +505,7 @@ public sealed class DesignRenderer
             }
             if (pass.Runtime.PendingFocus == node.Id)
             {
-                _paper.SetFocus(node.Kind == NodeKind.Input && b._handle.Data.ChildIndices.Count > 0 ? new ElementHandle(_paper, b._handle.Data.ChildIndices[0]) : b._handle);
+                _paper.SetFocus(node.Kind == NodeKind.Input && b.Handle.Data.ChildIndices.Count > 0 ? new ElementHandle(_paper, b.Handle.Data.ChildIndices[0]) : b.Handle);
                 pass.Runtime.PendingFocus = null;
                 RevealInScrolls(node, pass);
             }
@@ -1004,7 +1004,7 @@ public sealed class DesignRenderer
                     b.Image(tex, (Color32)Get<Color>(P.ImageTint), 0f, null, Get<ImageScaleMode>(P.ImageScale));
                 else if (pass.Design)
                 {
-                    var handle = b._handle;
+                    var handle = b.Handle;
                     _paper.Draw(ref handle, DrawMissingImage);
                 }
                 break;
@@ -1033,7 +1033,7 @@ public sealed class DesignRenderer
                     else field.TextField(value, settings, onChange);
                     if (!pass.Design)
                     {
-                        inputHooks.Field = field._handle;
+                        inputHooks.Field = field.Handle;
                         b.OnPress(inputHooks.FieldPress);
                         if (pass.PaperNavigation)
                         {

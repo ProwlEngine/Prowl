@@ -69,9 +69,9 @@ public sealed class CharacterMotionDefinition : ValueNodeDefinition
             float elapsed = (float)(context.Time - _lastTime);
             if (elapsed > 1e-6f)
             {
-                Float3 travel = (now.position - _last.position) / elapsed;
-                Float3 velocity = Quaternion.Inverse(now.rotation) * travel;
-                float turn = Maths.Rad2Deg * WrapRadians(Yaw(now.rotation) - Yaw(_last.rotation)) / elapsed;
+                Float3 travel = (now.Position - _last.Position) / elapsed;
+                Float3 velocity = Quaternion.Inverse(now.Rotation) * travel;
+                float turn = Maths.Rad2Deg * WrapRadians(Yaw(now.Rotation) - Yaw(_last.Rotation)) / elapsed;
 
                 float follow = Maths.HalfLifeFactor(elapsed, _def.HalfLife);
                 _velocity += (velocity - _velocity) * follow;

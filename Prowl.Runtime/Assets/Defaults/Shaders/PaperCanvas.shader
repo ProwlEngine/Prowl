@@ -56,6 +56,7 @@ Shader "Hidden/Paper/Canvas"
 
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
+            uniform int texturePremultiplied;   // 1 when texture0 is premultiplied, 0 for straight-alpha
 
             uniform float sdfPxRange;
             uniform vec4 textOutlineColor;
@@ -101,7 +102,11 @@ Shader "Hidden/Paper/Canvas"
 
                 // Edge coverage baked into the fringe vertices, 1 for the solid core and 0 at the outer edge
                 float edgeAlpha = clamp(fragTexCoord.x, 0.0, 1.0);
-                vec4 fill = color * texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
+
+                // The blend expects premultiplied colour, which Quill's vertex colours are but straight images are not
+                vec4 texel = texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
+                if (texturePremultiplied == 0) texel.rgb *= texel.a;
+                vec4 fill = color * texel;
 
                 if (backdropBlurAmount > 0.0)
                 {

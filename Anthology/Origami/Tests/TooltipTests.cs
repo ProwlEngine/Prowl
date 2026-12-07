@@ -192,7 +192,7 @@ public class TooltipTests
             ElementHandle anchor = default;
             if (!removeAnchor)
                 anchor = paper.Box("moving_anchor", lineID: 1).PositionType(PositionType.SelfDirected)
-                    .Position(150, 120).Width(240).Height(120).Tooltip(content)._handle;
+                    .Position(150, 120).Width(240).Height(120).Tooltip(content).Handle;
             TooltipSystem.Draw(paper);
             paper.EndFrame();
 

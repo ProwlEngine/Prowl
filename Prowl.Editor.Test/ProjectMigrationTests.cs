@@ -10,8 +10,6 @@ using Prowl.Editor.Migration.Releases;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Runtime;
-using Prowl.Runtime.ParticleSystem;
-using Prowl.Runtime.ParticleSystem.Modules;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -34,6 +32,14 @@ public class ProjectMigrationTests : IDisposable
     {
         try { Directory.Delete(Path.GetDirectoryName(_root)!, true); } catch { }
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Finds the 1.0 migration step whose name starts with the given text, failing the test if there is none.</summary>
+    private static int GetStepIndex<T>(string namePrefix) where T : MigrationRelease, new()
+    {
+        int index = Array.FindIndex(new T().Steps, s => s.Name.StartsWith(namePrefix));
+        Assert.True(index >= 0, $"No {typeof(T).Name} migration step is named \"{namePrefix}...\".");
+        return index;
     }
 
     private void WriteProwlFile(string? version, int? appliedSteps = null)
@@ -174,7 +180,7 @@ public class ProjectMigrationTests : IDisposable
     public void CameraBackgroundDepthAndTarget_MoveBehindTheirProperties()
     {
         string scene = WriteAsset("Cam.scene", Scene(OldComponent("Camera", Guid.NewGuid(), ("Depth", new EchoObject(3L)), ("Background", new EchoObject(2L)))), "SceneImporter");
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("Camera background")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Camera background"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -194,7 +200,7 @@ public class ProjectMigrationTests : IDisposable
             OldComponent("Camera", Guid.NewGuid(), ("HDR", new EchoObject(true)),
                 ("RenderingPath", new EchoObject(1L)),
                 ("EarlyDepth", new EchoObject(0L)))), "SceneImporter");
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("Cameras that set their own")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Cameras that set their own"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -352,6 +358,35 @@ public class ProjectMigrationTests : IDisposable
         Assert.False(project.NeedsMigration);
         Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(project));
         Assert.Equal(before, File.ReadAllText(Path.Combine(_root, "Old.prowl")));
+    }
+
+    [Fact]
+    public void UnreadableProwlFile_IsRefusedNotTakenForUnversioned()
+    {
+        string path = Path.Combine(_root, "Old.prowl");
+        File.WriteAllText(path, "{ \"name\": \"Old\", \"version\": \"1.0\", \"appliedS");
+
+        Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+        Assert.StartsWith("{ \"name\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FailedStep_ResumesWithoutScalingConvertedScenesAgain()
+    {
+        var release = new Release_1_0();
+        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities"));
+        string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: step);
+
+        File.SetAttributes(second, FileAttributes.ReadOnly);
+        Assert.ThrowsAny<Exception>(() => ProjectMigration.Migrate(Project.Open(_root)));
+        File.SetAttributes(second, FileAttributes.Normal);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
     }
 
     [Fact]
@@ -551,6 +586,21 @@ public class ProjectMigrationTests : IDisposable
         Assert.Same(Shader.LoadDefault(expected), loaded.Shader);
         Assert.Equal(new SurfaceSettings(type, SurfaceBlend.Alpha, cull), loaded.Surface);
         Assert.Equal(new Color(1f, 0.5f, 0.25f, 0.5f), loaded.GetColor("base_color"));
+    }
+
+    [Fact]
+    public void LitMaterialWithOnlyANormalMap_KeepsTheMap()
+    {
+        string normal = BuiltInAssets.GuidFor(DefaultTexture.Grid).ToString();
+        string path = WriteAsset("Normal.mat", PreGraphiteMaterial("Standard", $"\"_NormalTex\": {{ \"$asset\": \"{normal}\" }}")
+            .Replace("\"_colors\": { \"_MainColor\": { \"R\": 1F, \"G\": 0.5F, \"B\": 0.25F, \"A\": 0.5F } },", "")
+            .Replace("\"_Metallic\": 0.8F, ", ""), "MaterialImporter");
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Material material = ReadMaterial(path);
+        Assert.Equal(normal, material.GetTexture("geometry_normal_map")!.AssetID.ToString());
+        Assert.Null(material.Properties.GetTexture("_NormalTex"));
     }
 
     [Fact]
@@ -764,7 +814,7 @@ public class ProjectMigrationTests : IDisposable
         holder["Placements"] = EchoObject.NewCompound();
         holder["Placements"]["$type"] = new EchoObject("System.Collections.Generic.Dictionary`2[[System.Guid, System.Private.CoreLib],[Prowl.Runtime.Resources.Scene+LightmapPlacement, Prowl.Runtime]], System.Private.CoreLib");
         string prefab = WriteAsset("Holder.prefab", holder.WriteToString(), "PrefabImporter");
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("Scenes stored as SceneContent")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Scenes stored as SceneContent"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -1017,7 +1067,7 @@ public class ProjectMigrationTests : IDisposable
         settings["LastScenePath"] = new EchoObject("Scenes/Level.scene");
         string path = Path.Combine(settingsFolder, "General.yaml");
         File.WriteAllText(path, settings.WriteToYaml());
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("The last opened scene")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("The last opened scene"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -1136,7 +1186,7 @@ public class ProjectMigrationTests : IDisposable
     {
         string old = Release_1_0.OldDefaultGitIgnores[index];
         File.WriteAllText(GitIgnorePath, old.ReplaceLineEndings(crlf ? "\r\n" : "\n"));
-        WriteProwlFile("1.0", appliedSteps: ProjectMigration.StepCount(Project.CurrentVersion) - 1);
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("A .gitignore left as Prowl wrote it"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 

@@ -125,7 +125,7 @@ public sealed class BsonFileFormat : IFileFormat
         {
             EchoType.Null => TypeNull,
             EchoType.Bool => TypeBoolean,
-            EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.UShort or EchoType.Int => TypeInt32,
+            EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.UShort or EchoType.Int => TypeInt32,
             EchoType.UInt or EchoType.Long or EchoType.ULong => TypeInt64,
             EchoType.Float or EchoType.Double => TypeDouble,
             EchoType.Decimal or EchoType.String => TypeString,
@@ -144,7 +144,7 @@ public sealed class BsonFileFormat : IFileFormat
                 break;
 
             case EchoType.Byte:
-            case EchoType.sByte:
+            case EchoType.SByte:
             case EchoType.Short:
             case EchoType.UShort:
             case EchoType.Int:

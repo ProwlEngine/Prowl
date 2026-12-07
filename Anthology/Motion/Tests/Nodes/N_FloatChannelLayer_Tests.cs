@@ -85,7 +85,7 @@ public class N_FloatChannelLayer_Tests
         Run(instance, 40, 1f / 30f);
 
         Assert.Equal(70f, Channel(instance, 0), 3);
-        Assert.True(MathF.Abs(instance.Pose.GetTransform(1).rotation.X) > 0.3f, "the bend was lost");
+        Assert.True(MathF.Abs(instance.Pose.GetTransform(1).Rotation.X) > 0.3f, "the bend was lost");
     }
 
     [Fact]

@@ -103,7 +103,12 @@ public static class ProjectLauncher
     private static string VersionOf(string path)
     {
         if (!_versions.TryGetValue(path, out string? version))
-            _versions[path] = version = Project.ReadVersion(path);
+        {
+            // An unreadable .prowl file is reported when the project is opened
+            try { version = Project.ReadVersion(path); }
+            catch (InvalidOperationException) { version = ""; }
+            _versions[path] = version;
+        }
         return version;
     }
 

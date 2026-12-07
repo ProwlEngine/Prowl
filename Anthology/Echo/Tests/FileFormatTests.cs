@@ -106,7 +106,7 @@ public class FileFormatTests
         var result = EchoTextFormat.Instance.ReadFromString(text);
 
         Assert.Equal((byte)255, result.Get("byte").ByteValue);
-        Assert.Equal((sbyte)-128, result.Get("sbyte").sByteValue);
+        Assert.Equal((sbyte)-128, result.Get("sbyte").SByteValue);
         Assert.Equal((short)1000, result.Get("short").ShortValue);
         Assert.Equal(3.14f, result.Get("float").FloatValue);
         Assert.Equal(new byte[0], result.Get("bytes1").ByteArrayValue);
@@ -938,7 +938,7 @@ g: -.Inf
 
         // XML preserves exact types via type attributes
         Assert.Equal((byte)255, result.Get("byte").ByteValue);
-        Assert.Equal((sbyte)-128, result.Get("sbyte").sByteValue);
+        Assert.Equal((sbyte)-128, result.Get("sbyte").SByteValue);
         Assert.Equal((short)1000, result.Get("short").ShortValue);
         Assert.Equal((ushort)60000, result.Get("ushort").UShortValue);
         Assert.Equal(42, result.Get("int").IntValue);

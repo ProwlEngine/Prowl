@@ -187,7 +187,7 @@ public static class HumanoidAutoMapper
             !description.HasBone(HumanBodyBone.LeftUpperArm) || !description.HasBone(HumanBodyBone.RightUpperArm))
             return true; // not enough mapped to judge; do not warn
 
-        Float3 BindPos(HumanBodyBone bone) => skeleton.GetBoneModelSpaceTransform(description.GetSkeletonBoneIndex(bone)).position;
+        Float3 BindPos(HumanBodyBone bone) => skeleton.GetBoneModelSpaceTransform(description.GetSkeletonBoneIndex(bone)).Position;
 
         Float3 up = TransformOps.SafeNormalize(Sub(BindPos(HumanBodyBone.Head), BindPos(HumanBodyBone.Hips)));
         if (Float3.Length(up) < 1e-4f)

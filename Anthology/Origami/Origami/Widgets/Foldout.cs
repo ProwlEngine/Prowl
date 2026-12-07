@@ -153,7 +153,7 @@ public sealed class FoldoutBuilder
                 .Width(UnitValue.Stretch())
                 .Height(headH);
 
-            bool expanded = _expandedOverride ?? _paper.GetElementStorage(header._handle, "exp", _defaultExpanded);
+            bool expanded = _expandedOverride ?? _paper.GetElementStorage(header.Handle, "exp", _defaultExpanded);
 
             // Grab the open/close animation value up front so we can skip the body when fully closed.
             float anim;
@@ -172,7 +172,7 @@ public sealed class FoldoutBuilder
             if (_onExpandChanged != null)
                 header.OnClick(_ => _onExpandChanged(!expanded));
             else
-                header.OnClick(_ => _paper.SetElementStorage(header._handle, "exp", !expanded));
+                header.OnClick(_ => _paper.SetElementStorage(header.Handle, "exp", !expanded));
             header.Cursor(PaperCursor.Pointer);
 
             using (header.Enter())

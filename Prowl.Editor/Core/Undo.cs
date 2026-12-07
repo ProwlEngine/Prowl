@@ -2145,7 +2145,7 @@ public static class Undo
             Register(built);
             _builtRoots.Add(built);
             var ids = new Dictionary<int, object>();
-            foreach ((int key, object value) in ctx.idToObject)
+            foreach ((int key, object value) in ctx.IdToObject)
                 if (value is EngineObject or Transform) ids[key] = value;
             _fills.Add((data, type, ids));
         }

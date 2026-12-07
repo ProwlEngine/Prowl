@@ -226,8 +226,8 @@ public static class RagdollBuilder
         if (human?.Humanoid is { } rig && middle != null && rig.HasBone(part.Bone) && rig.HasBone(parentBone)
             && rig.GetSkeletonBoneIndex(part.Bone) != rig.GetSkeletonBoneIndex(parentBone))
         {
-            Quaternion child = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(part.Bone)).rotation;
-            Quaternion above = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(parentBone)).rotation;
+            Quaternion child = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(part.Bone)).Rotation;
+            Quaternion above = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(parentBone)).Rotation;
             centre = Quaternion.Inverse(above) * child * localAlong;
             float range = MathF.Max(HalfRange(rig, part.Bone, MuscleAxis.Y), HalfRange(rig, part.Bone, MuscleAxis.Z));
             if (range > 0f) swing = range;

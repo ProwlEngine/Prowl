@@ -194,7 +194,7 @@ public sealed class DrivenChannelDefinition : PoseNodeDefinition
             BindChild(context, _def.Child);
             _bone = context.Skeleton.GetBoneIndex(_def.Bone);
             _channel = context.Skeleton.GetFloatChannelIndex(_def.Channel);
-            _reference = _bone == Skeleton.InvalidIndex ? Quaternion.Identity : context.Skeleton.GetBoneParentSpaceTransform(_bone).rotation;
+            _reference = _bone == Skeleton.InvalidIndex ? Quaternion.Identity : context.Skeleton.GetBoneParentSpaceTransform(_bone).Rotation;
 
             float length = Float3.Length(_def.Axis);
             _aboutAxis = length > 1e-6f;
@@ -207,7 +207,7 @@ public sealed class DrivenChannelDefinition : PoseNodeDefinition
             if (_bone == Skeleton.InvalidIndex || _channel == Skeleton.InvalidIndex)
                 return;
 
-            Quaternion turn = Quaternion.Normalize(Quaternion.Inverse(_reference) * Pose.GetTransform(_bone).rotation);
+            Quaternion turn = Quaternion.Normalize(Quaternion.Inverse(_reference) * Pose.GetTransform(_bone).Rotation);
             if (turn.W < 0f)
                 turn = new Quaternion(-turn.X, -turn.Y, -turn.Z, -turn.W);
 

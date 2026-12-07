@@ -34,10 +34,10 @@ internal enum JpegColorTransform
 /// </summary>
 internal static class JpegOutput
 {
-    private static readonly int[] CrToRed = new int[256];
-    private static readonly int[] CbToBlue = new int[256];
-    private static readonly int[] CrToGreen = new int[256];
-    private static readonly int[] CbToGreen = new int[256];
+    private static readonly int[] s_crToRed = new int[256];
+    private static readonly int[] s_cbToBlue = new int[256];
+    private static readonly int[] s_crToGreen = new int[256];
+    private static readonly int[] s_cbToGreen = new int[256];
 
     static JpegOutput()
     {
@@ -48,10 +48,10 @@ internal static class JpegOutput
         for (int i = 0; i < 256; i++)
         {
             int x = i - 128;
-            CrToRed[i] = ((91881 * x) + Half) >> Scale;
-            CbToBlue[i] = ((116130 * x) + Half) >> Scale;
-            CrToGreen[i] = -46802 * x;
-            CbToGreen[i] = (-22554 * x) + Half;
+            s_crToRed[i] = ((91881 * x) + Half) >> Scale;
+            s_cbToBlue[i] = ((116130 * x) + Half) >> Scale;
+            s_crToGreen[i] = -46802 * x;
+            s_cbToGreen[i] = (-22554 * x) + Half;
         }
     }
 
@@ -398,9 +398,9 @@ internal static class JpegOutput
             int cb = blue[x];
             int cr = red[x];
 
-            destination[at] = Clamp(y + CrToRed[cr]);
-            destination[at + 1] = Clamp(y + ((CbToGreen[cb] + CrToGreen[cr]) >> 16));
-            destination[at + 2] = Clamp(y + CbToBlue[cb]);
+            destination[at] = Clamp(y + s_crToRed[cr]);
+            destination[at + 1] = Clamp(y + ((s_cbToGreen[cb] + s_crToGreen[cr]) >> 16));
+            destination[at + 2] = Clamp(y + s_cbToBlue[cb]);
             if (channels == 4)
                 destination[at + 3] = 255;
 
@@ -481,9 +481,9 @@ internal static class JpegOutput
                 int luma = first[x];
                 int cb = second[x];
                 int cr = third[x];
-                red = 255 - Clamp(luma + CrToRed[cr]);
-                green = 255 - Clamp(luma + ((CbToGreen[cb] + CrToGreen[cr]) >> 16));
-                blue = 255 - Clamp(luma + CbToBlue[cb]);
+                red = 255 - Clamp(luma + s_crToRed[cr]);
+                green = 255 - Clamp(luma + ((s_cbToGreen[cb] + s_crToGreen[cr]) >> 16));
+                blue = 255 - Clamp(luma + s_cbToBlue[cb]);
                 key = black[x];
             }
             else if (transform == JpegColorTransform.CmykInverted)

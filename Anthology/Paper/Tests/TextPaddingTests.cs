@@ -20,8 +20,8 @@ public class TextPaddingTests
         {
             foreach (var v in canvas.Vertices)
             {
-                MinX = Math.Min(MinX, v.x); MinY = Math.Min(MinY, v.y);
-                MaxX = Math.Max(MaxX, v.x); MaxY = Math.Max(MaxY, v.y);
+                MinX = Math.Min(MinX, v.X); MinY = Math.Min(MinY, v.Y);
+                MaxX = Math.Max(MaxX, v.X); MaxY = Math.Max(MaxY, v.Y);
             }
         }
     }
@@ -55,8 +55,8 @@ public class TextPaddingTests
         // A glyph's side bearing can put its ink a hair either side of the pen.
         Assert.InRange(r.MinX, 68f, 73f);
         Assert.InRange(r.MinY, 68f, 76f);
-        Assert.True(r.MaxY <= element._handle.Data.Y + element._handle.Data.LayoutHeight - 18f,
-            $"text reaches {r.MaxY}, into the bottom padding of an element ending at {element._handle.Data.Y + element._handle.Data.LayoutHeight}");
+        Assert.True(r.MaxY <= element.Handle.Data.Y + element.Handle.Data.LayoutHeight - 18f,
+            $"text reaches {r.MaxY}, into the bottom padding of an element ending at {element.Handle.Data.Y + element.Handle.Data.LayoutHeight}");
     }
 
     [Fact]
@@ -67,8 +67,8 @@ public class TextPaddingTests
             .Text("the quick brown fox jumps over the lazy dog again and again", Font).FontSize(16));
 
         Assert.True(r.MaxX <= 160f - 30f + 2f, $"text reaches {r.MaxX}, past the content edge at 130");
-        Assert.True(r.MaxY <= element._handle.Data.LayoutHeight - 30f + 2f,
-            $"text reaches {r.MaxY}, past the content bottom at {element._handle.Data.LayoutHeight - 30f}");
+        Assert.True(r.MaxY <= element.Handle.Data.LayoutHeight - 30f + 2f,
+            $"text reaches {r.MaxY}, past the content bottom at {element.Handle.Data.LayoutHeight - 30f}");
     }
 
     [Fact]

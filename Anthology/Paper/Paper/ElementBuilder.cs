@@ -25,7 +25,7 @@ public interface IStyleSetter<T> where T : IStyleSetter<T>
 /// <summary> Base class for fluent style-builder types. Provides chainable methods that set UI properties on the wrapped element and return the derived type T so callers can continue the builder pattern. </summary>
 public abstract class StyleSetterBase<T> : IStyleSetter<T> where T : StyleSetterBase<T>
 {
-    public ElementHandle _handle { get; protected set; }
+    public ElementHandle Handle { get; protected set; }
 
     // Where a value written through this setter lands, held as data rather than reached through
     // a virtual call. The setter is generic, and a generic virtual method cannot be dispatched
@@ -43,14 +43,14 @@ public abstract class StyleSetterBase<T> : IStyleSetter<T> where T : StyleSetter
 
     protected StyleSetterBase(ElementHandle element)
     {
-        _handle = element;
+        Handle = element;
     }
 
     /// <summary> Sets the given style property to the specified value on the element. This is the base method that all typed convenience setters delegate to; returns the setter for fluent chaining. </summary>
     public T SetStyleProperty<TValue>(GuiProp property, TValue value)
     {
         Paper? paper = SinkPaper;
-        if (paper != null) paper.SetStyleProperty(_handle.Data.ID, property, value);
+        if (paper != null) paper.SetStyleProperty(Handle.Data.ID, property, value);
         else SinkCollector?.Collect(property, value);
 
         return (T)this;
@@ -397,7 +397,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     }
 
     // Constructor for direct creation (used internally)
-    private StateDrivenStyle(ElementBuilder owner, bool isActive) : base(owner._handle)
+    private StateDrivenStyle(ElementBuilder owner, bool isActive) : base(owner.Handle)
     {
         _owner = owner;
         _isActive = isActive;
@@ -419,7 +419,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     private void Initialize(ElementBuilder owner, bool isActive)
     {
         // Use reflection or another method to set base.Element
-        _handle = owner._handle;
+        Handle = owner.Handle;
 
         // Set fields with new values
         _owner = owner;
@@ -433,7 +433,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     public StateDrivenStyle Style(StyleTemplate style)
     {
         if (_isActive)
-            style.ApplyTo(_handle);
+            style.ApplyTo(Handle);
 
         return this;
     }
@@ -443,7 +443,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     {
         if (_isActive)
             foreach (string styleName in names)
-                _owner._paper.ApplyStyleWithStates(_handle, styleName);
+                _owner._paper.ApplyStyleWithStates(Handle, styleName);
 
         return this;
     }
@@ -454,7 +454,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
         if (condition)
         {
             foreach (string styleName in names)
-                _owner._paper.ApplyStyleWithStates(_handle, styleName);
+                _owner._paper.ApplyStyleWithStates(Handle, styleName);
         }
         return this;
     }
@@ -468,7 +468,7 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     protected override StateDrivenStyle SetTransition(GuiProp property, float duration, Func<float, float>? easing)
     {
         if (_isActive)
-            _owner._paper.SetTransitionConfig(_handle.Data.ID, property, duration, easing);
+            _owner._paper.SetTransitionConfig(Handle.Data.ID, property, duration, easing);
         return this;
     }
 
@@ -582,16 +582,16 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     public StateDrivenStyle Normal => StateDrivenStyle.Get(this, true);
 
     /// <summary>Style properties applied when the element is hovered.</summary>
-    public StateDrivenStyle Hovered => StateDrivenStyle.Get(this, _paper.IsElementHovered(_handle.Data.ID));
+    public StateDrivenStyle Hovered => StateDrivenStyle.Get(this, _paper.IsElementHovered(Handle.Data.ID));
 
     /// <summary>Style properties applied when the element is active (pressed).</summary>
-    public StateDrivenStyle Active => StateDrivenStyle.Get(this, _paper.IsElementActive(_handle.Data.ID));
+    public StateDrivenStyle Active => StateDrivenStyle.Get(this, _paper.IsElementActive(Handle.Data.ID));
 
     /// <summary>Style properties applied when the element has focus.</summary>
-    public StateDrivenStyle Focused => StateDrivenStyle.Get(this, _paper.IsElementFocused(_handle.Data.ID));
+    public StateDrivenStyle Focused => StateDrivenStyle.Get(this, _paper.IsElementFocused(Handle.Data.ID));
 
     /// <summary>Style properties applied when the element has focus while navigation is active, for focus rings that only keyboard and gamepad users see.</summary>
-    public StateDrivenStyle FocusVisible => StateDrivenStyle.Get(this, _paper.IsElementFocusVisible(_handle.Data.ID));
+    public StateDrivenStyle FocusVisible => StateDrivenStyle.Get(this, _paper.IsElementFocusVisible(Handle.Data.ID));
 
     // <summary>Style properties applied when the _Parent_ element has focus - but we want to apply to this element even though it's not interactable
     public StateDrivenStyle ParentFocused => StateDrivenStyle.Get(this, _paper.IsParentFocused);
@@ -602,7 +602,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         _paper = paper;
     }
 
-    internal void Rebind(ElementHandle handle) => _handle = handle;
+    internal void Rebind(ElementHandle handle) => Handle = handle;
 
     private protected override Paper? SinkPaper => _paper;
 
@@ -614,7 +614,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="easing">Optional easing function</param>
     protected override ElementBuilder SetTransition(GuiProp property, float duration, Func<float, float>? easing)
     {
-        _paper.SetTransitionConfig(_handle.Data.ID, property, duration, easing);
+        _paper.SetTransitionConfig(Handle.Data.ID, property, duration, easing);
         return this;
     }
 
@@ -655,13 +655,13 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     {
         if (element != null)
         {
-            _handle.Data._elementStyle.SetParent(element.Value.Data._elementStyle);
+            Handle.Data._elementStyle.SetParent(element.Value.Data._elementStyle);
             return this;
         }
 
-        ElementHandle parentHandle = _handle.GetParentHandle();
+        ElementHandle parentHandle = Handle.GetParentHandle();
         if (parentHandle.IsValid)
-            _handle.Data._elementStyle.SetParent(parentHandle.Data._elementStyle);
+            Handle.Data._elementStyle.SetParent(parentHandle.Data._elementStyle);
 
         return this;
     }
@@ -669,7 +669,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary> Applies all style properties from the specified template to this element. </summary>
     public ElementBuilder Style(StyleTemplate style)
     {
-        style.ApplyTo(_handle);
+        style.ApplyTo(Handle);
         return this;
     }
 
@@ -677,7 +677,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     public ElementBuilder Style(params string[] names)
     {
         foreach (string name in names)
-            _paper.ApplyStyleWithStates(_handle, name);
+            _paper.ApplyStyleWithStates(Handle, name);
 
         return this;
     }
@@ -686,7 +686,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     {
         if (condition)
             foreach (string name in names)
-                _paper.ApplyStyleWithStates(_handle, name);
+                _paper.ApplyStyleWithStates(Handle, name);
         return this;
     }
 
@@ -695,7 +695,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Makes the element incapable of receiving focus.</summary>
     public ElementBuilder IsNotFocusable()
     {
-        _handle.Data.IsFocusable = false;
+        Handle.Data.IsFocusable = false;
         return this;
     }
 
@@ -705,10 +705,10 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder HookToParent()
     {
-        _handle.Data.IsHookedToParent = true;
+        Handle.Data.IsHookedToParent = true;
 
         // Mark the parent as having hooked children for optimization
-        ElementHandle parent = _handle.GetParentHandle();
+        ElementHandle parent = Handle.GetParentHandle();
         if (parent.IsValid)
         {
             parent.Data.IsAHookedParent = true;
@@ -724,7 +724,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder TabIndex(int index)
     {
-        _handle.Data.TabIndex = index;
+        Handle.Data.TabIndex = index;
         return this;
     }
 
@@ -734,36 +734,36 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder Navigable(bool navigable = true)
     {
-        _handle.Data.Navigable = navigable;
+        Handle.Data.Navigable = navigable;
         return this;
     }
 
     /// <summary> Makes this element navigable and the one navigation focuses first on screen, or inside a scope passed to <see cref="Paper.FocusDefault"/>. </summary>
     public ElementBuilder DefaultFocus(bool isDefault = true)
     {
-        _handle.Data.DefaultFocus = isDefault;
-        if (isDefault) _handle.Data.Navigable = true;
+        Handle.Data.DefaultFocus = isDefault;
+        if (isDefault) Handle.Data.Navigable = true;
         return this;
     }
 
     /// <summary> Sets a callback for <see cref="Paper.Cancel"/> while focus is on this element or inside it. Stop propagation to keep it from reaching parents and <see cref="Paper.OnCancel"/>. </summary>
     public ElementBuilder OnCancel(Action<ElementEvent> handler)
     {
-        _handle.Data.OnCancel += handler;
+        Handle.Data.OnCancel += handler;
         return this;
     }
 
     /// <summary> Sets a callback for when navigation focuses an element inside this one, so a scroll container can scroll by <see cref="ScrollIntoViewEvent.Delta"/>. </summary>
     public ElementBuilder OnScrollIntoView(Action<ScrollIntoViewEvent> handler)
     {
-        _handle.Data.OnScrollIntoView += handler;
+        Handle.Data.OnScrollIntoView += handler;
         return this;
     }
 
     /// <summary>Sets a callback that runs after layout calculation is complete.</summary>
     public ElementBuilder OnPostLayout(Action<ElementHandle, Rect> handler)
     {
-        _handle.Data.OnPostLayout += handler;
+        Handle.Data.OnPostLayout += handler;
         return this;
     }
 
@@ -775,7 +775,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// trigger this event.</summary>
     public ElementBuilder OnPress(Action<ClickEvent> handler)
     {
-        _handle.Data.OnPress += handler;
+        Handle.Data.OnPress += handler;
         return this;
     }
 
@@ -787,7 +787,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the element is held down.</summary>
     public ElementBuilder OnHeld(Action<ClickEvent> handler)
     {
-        _handle.Data.OnHeld += handler;
+        Handle.Data.OnHeld += handler;
         return this;
     }
 
@@ -798,7 +798,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the element is clicked.</summary>
     public ElementBuilder OnClick(Action<ClickEvent> handler)
     {
-        _handle.Data.OnClick += handler;
+        Handle.Data.OnClick += handler;
         return this;
     }
 
@@ -809,7 +809,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary> Sets a callback that runs when the user starts dragging the element. </summary>
     public ElementBuilder OnDragStart(Action<DragEvent> handler)
     {
-        _handle.Data.OnDragStart += handler;
+        Handle.Data.OnDragStart += handler;
         return this;
     }
 
@@ -820,7 +820,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary> Sets a callback that runs while the element is being dragged. </summary>
     public ElementBuilder OnDragging(Action<DragEvent> handler)
     {
-        _handle.Data.OnDragging += handler;
+        Handle.Data.OnDragging += handler;
         return this;
     }
 
@@ -831,7 +831,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the element is released after dragging.</summary>
     public ElementBuilder OnDragEnd(Action<DragEvent> handler)
     {
-        _handle.Data.OnDragEnd += handler;
+        Handle.Data.OnDragEnd += handler;
         return this;
     }
 
@@ -843,7 +843,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// left and right mouse button trigger this event.</summary>
     public ElementBuilder OnRelease(Action<ClickEvent> handler)
     {
-        _handle.Data.OnRelease += handler;
+        Handle.Data.OnRelease += handler;
         return this;
     }
 
@@ -855,7 +855,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary> Sets a callback that runs when the element is double-clicked. </summary>
     public ElementBuilder OnDoubleClick(Action<ClickEvent> handler)
     {
-        _handle.Data.OnDoubleClick += handler;
+        Handle.Data.OnDoubleClick += handler;
         return this;
     }
 
@@ -866,7 +866,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the element is right-clicked.</summary>
     public ElementBuilder OnRightClick(Action<ClickEvent> handler)
     {
-        _handle.Data.OnRightClick += handler;
+        Handle.Data.OnRightClick += handler;
         return this;
     }
 
@@ -877,7 +877,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when scrolling occurs over the element.</summary>
     public ElementBuilder OnScroll(Action<ScrollEvent> handler)
     {
-        _handle.Data.OnScroll += handler;
+        Handle.Data.OnScroll += handler;
         return this;
     }
 
@@ -888,7 +888,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when a key is pressed while the element is focused.</summary>
     public ElementBuilder OnKeyPressed(Action<KeyEvent> handler)
     {
-        _handle.Data.OnKeyPressed += handler;
+        Handle.Data.OnKeyPressed += handler;
         return this;
     }
 
@@ -899,7 +899,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when a character is typed while the element is focused.</summary>
     public ElementBuilder OnTextInput(Action<TextInputEvent> handler)
     {
-        _handle.Data.OnTextInput += handler;
+        Handle.Data.OnTextInput += handler;
         return this;
     }
 
@@ -910,7 +910,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the cursor hovers over the element.</summary>
     public ElementBuilder OnHover(Action<ElementEvent> handler)
     {
-        _handle.Data.OnHover += handler;
+        Handle.Data.OnHover += handler;
         return this;
     }
 
@@ -921,7 +921,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the Focused state changes.</summary>
     public ElementBuilder OnFocusChange(Action<FocusEvent> handler)
     {
-        _handle.Data.OnFocusChange += handler;
+        Handle.Data.OnFocusChange += handler;
         return this;
     }
 
@@ -932,7 +932,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the cursor enters the element's bounds.</summary>
     public ElementBuilder OnEnter(Action<ElementEvent> handler)
     {
-        _handle.Data.OnEnter += handler;
+        Handle.Data.OnEnter += handler;
         return this;
     }
 
@@ -943,7 +943,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the cursor leaves the element's bounds.</summary>
     public ElementBuilder OnLeave(Action<ElementEvent> handler)
     {
-        _handle.Data.OnLeave += handler;
+        Handle.Data.OnLeave += handler;
         return this;
     }
 
@@ -958,7 +958,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Makes the element non-interactive (ignores mouse/touch events).</summary>
     public ElementBuilder IsNotInteractable()
     {
-        _handle.Data.IsNotInteractable = true;
+        Handle.Data.IsNotInteractable = true;
         return this;
     }
 
@@ -970,7 +970,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder Cursor(PaperCursor cursor)
     {
-        _handle.Data.Cursor = cursor;
+        Handle.Data.Cursor = cursor;
         return this;
     }
 
@@ -982,14 +982,14 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder CursorDragging(PaperCursor cursor)
     {
-        _handle.Data.CursorDragging = cursor;
+        Handle.Data.CursorDragging = cursor;
         return this;
     }
 
     /// <summary>Makes any event on this element not trigger any parent events.</summary>
     public ElementBuilder StopEventPropagation()
     {
-        _handle.Data.StopPropagation = true;
+        Handle.Data.StopPropagation = true;
         return this;
     }
 
@@ -1000,7 +1000,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder StopDragPropagation()
     {
-        _handle.Data.StopDragPropagation = true;
+        Handle.Data.StopDragPropagation = true;
         return this;
     }
 
@@ -1008,52 +1008,52 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="layoutType">How child elements should be arranged (Row or Column)</param>
     public ElementBuilder LayoutType(LayoutType layoutType)
     {
-        _handle.Data.LayoutType = layoutType;
+        Handle.Data.LayoutType = layoutType;
         return this;
     }
 
     /// <summary>Arrange children in the given number of equal-width columns.</summary>
     public ElementBuilder Columns(int columns)
     {
-        _handle.Data.LayoutType = PaperUI.LayoutType.Grid;
-        _handle.Data._gridColumns = columns;
+        Handle.Data.LayoutType = PaperUI.LayoutType.Grid;
+        Handle.Data._gridColumns = columns;
         return this;
     }
     /// <summary>Arrange children in overlapping layers.</summary>
     public ElementBuilder Overlay()
     {
-        _handle.Data.LayoutType = PaperUI.LayoutType.Overlay;
+        Handle.Data.LayoutType = PaperUI.LayoutType.Overlay;
         return this;
     }
     /// <summary>Set the default cross-axis alignment of children.</summary>
     public ElementBuilder AlignItems(LayoutAlignment alignment)
     {
-        _handle.Data._alignItems = alignment;
+        Handle.Data._alignItems = alignment;
         return this;
     }
     /// <summary>Override the cross-axis alignment of this element.</summary>
     public ElementBuilder AlignSelf(LayoutAlignment alignment)
     {
-        _handle.Data._alignSelf = alignment;
+        Handle.Data._alignSelf = alignment;
         return this;
     }
     /// <summary>Distribute leftover space along the layout direction.</summary>
     public ElementBuilder JustifyContent(LayoutJustification justify)
     {
-        _handle.Data._justify = justify;
+        Handle.Data._justify = justify;
         return this;
     }
     /// <summary>Reverse the layout order without changing declaration order.</summary>
     public ElementBuilder ReverseLayout(bool reverse = true)
     {
-        _handle.Data._reverseLayout = reverse;
+        Handle.Data._reverseLayout = reverse;
         return this;
     }
     /// <summary>Sets how the element is positioned within its parent.</summary>
     /// <param name="positionType">Position strategy (SelfDirected or ParentDirected)</param>
     public ElementBuilder PositionType(PositionType positionType)
     {
-        _handle.Data.PositionType = positionType;
+        Handle.Data.PositionType = positionType;
         return this;
     }
 
@@ -1061,7 +1061,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="visible">True to show the element, false to hide it</param>
     public ElementBuilder Visible(bool visible)
     {
-        _handle.Data.Visible = visible;
+        Handle.Data.Visible = visible;
         return this;
     }
 
@@ -1096,9 +1096,9 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </example>
     public ElementBuilder ContentSizer(Func<float?, float?, (float, float)?> sizer)
     {
-        _handle.Data.ContentSizer = sizer;
-        _handle.Data._intrinsicSize = null;
-        _handle.Data._cacheContentSizer = false;
+        Handle.Data.ContentSizer = sizer;
+        Handle.Data._intrinsicSize = null;
+        Handle.Data._cacheContentSizer = false;
         return this;
     }
 
@@ -1108,10 +1108,10 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder ContentSizer(Func<float?, float?, (float, float)?> sizer, long revision)
     {
-        _handle.Data.ContentSizer = sizer;
-        _handle.Data._intrinsicSize = null;
-        _handle.Data._cacheContentSizer = true;
-        _handle.Data._contentRevision = revision;
+        Handle.Data.ContentSizer = sizer;
+        Handle.Data._intrinsicSize = null;
+        Handle.Data._cacheContentSizer = true;
+        Handle.Data._contentRevision = revision;
         return this;
     }
 
@@ -1123,8 +1123,8 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <returns>This builder for method chaining</returns>
     public ElementBuilder ContentSizer(float width, float height)
     {
-        _handle.Data.ContentSizer = null;
-        _handle.Data._intrinsicSize = new Prowl.Scaffold.Size(width, height);
+        Handle.Data.ContentSizer = null;
+        Handle.Data._intrinsicSize = new Prowl.Scaffold.Size(width, height);
         return this;
     }
 
@@ -1134,15 +1134,15 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <returns>This builder for method chaining</returns>
     public ElementBuilder ClearContentSizer()
     {
-        _handle.Data.ContentSizer = null;
-        _handle.Data._intrinsicSize = null;
+        Handle.Data.ContentSizer = null;
+        Handle.Data._intrinsicSize = null;
         return this;
     }
 
     /// <summary>Enables content clipping to the element's bounds.</summary>
     public ElementBuilder Clip()
     {
-        _handle.Data._scissorEnabled = true;
+        Handle.Data._scissorEnabled = true;
         return this;
     }
 
@@ -1154,7 +1154,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder IsolateLayers()
     {
-        _handle.Data._isolateLayers = true;
+        Handle.Data._isolateLayers = true;
         return this;
     }
 
@@ -1166,8 +1166,8 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="areaToAvoid">Optionally specifies an area to avoid when clamping.</param>
     public ElementBuilder ClampToScreen(Rect areaToAvoid = default)
     {
-        _handle.Data._clampToScreen = true;
-        _handle.Data._clampToScreenAvoidanceArea = areaToAvoid;
+        Handle.Data._clampToScreen = true;
+        Handle.Data._clampToScreenAvoidanceArea = areaToAvoid;
         return this;
     }
 
@@ -1182,15 +1182,15 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </param>
     public ElementBuilder Layer(int layer)
     {
-        _handle.Data.Layer = layer;
+        Handle.Data.Layer = layer;
         return this;
     }
 
     /// <summary> Sets the text content of the element with the specified font. Add <see cref="RichText"/> to draw it as rich text. </summary>
     public ElementBuilder Text(string text, FontFile font)
     {
-        _handle.Data.Paragraph = text;
-        _handle.Data.Font = font;
+        Handle.Data.Paragraph = text;
+        Handle.Data.Font = font;
         return this;
     }
 
@@ -1201,7 +1201,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder IsPassword(char mask = '*')
     {
-        _handle.Data.MaskChar = mask;
+        Handle.Data.MaskChar = mask;
         return this;
     }
 
@@ -1219,11 +1219,11 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder RichText(FontFile? bold = null, FontFile? italic = null, FontFile? boldItalic = null, FontFile? mono = null)
     {
-        _handle.Data.IsRichText = true;
-        _handle.Data.FontBold = bold;
-        _handle.Data.FontItalic = italic;
-        _handle.Data.FontBoldItalic = boldItalic;
-        _handle.Data.FontMono = mono;
+        Handle.Data.IsRichText = true;
+        Handle.Data.FontBold = bold;
+        Handle.Data.FontItalic = italic;
+        Handle.Data.FontBoldItalic = boldItalic;
+        Handle.Data.FontMono = mono;
         return this;
     }
 
@@ -1233,7 +1233,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="mode">The Text Alignment mode to apply</param>
     public ElementBuilder Alignment(TextAlignment mode)
     {
-        _handle.Data.TextAlignment = mode;
+        Handle.Data.TextAlignment = mode;
         return this;
     }
 
@@ -1243,7 +1243,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <param name="mode">The text wrapping mode to apply</param>
     public ElementBuilder Wrap(TextWrapMode mode)
     {
-        _handle.Data.WrapMode = mode;
+        Handle.Data.WrapMode = mode;
         return this;
     }
 
@@ -1253,14 +1253,14 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     public ElementBuilder TextTruncate(bool truncate = true)
     {
-        _handle.Data.Truncate = truncate;
+        Handle.Data.Truncate = truncate;
         return this;
     }
 
     /// <summary> Flex-wrap the parent-directed children: when they overrun this element's main axis they flow onto a new line, and the element auto-grows on the cross axis to fit every line. Space them with Gap (between items) and LineGap (between lines). Cross-axis stretch is resolved against the wrapped line size. Use fixed or auto cross sizes for content-driven lines. </summary>
     public ElementBuilder WrapContent(bool wrap = true)
     {
-        _handle.Data.ContentWrap = wrap;
+        Handle.Data.ContentWrap = wrap;
         return this;
     }
 
@@ -1280,7 +1280,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         float rot = rotation;
         Float2 piv = pivot ?? new Float2(0.5f, 0.5f);
         ImageScaleMode mode = scaleMode;
-        ElementHandle handle = _handle;
+        ElementHandle handle = Handle;
         ICanvasRenderer renderer = _paper.Renderer;
         _paper.Draw(ref handle, (canvas, rect) =>
         {
@@ -1343,7 +1343,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     {
         object shaderObj = shader;
         Action<ShaderUniforms>? setup = setupUniforms;
-        ElementHandle handle = _handle;
+        ElementHandle handle = Handle;
         _paper.Draw(ref handle, (canvas, rect) =>
         {
             canvas.SetCustomShader(shaderObj);
@@ -1539,8 +1539,8 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
             IsMultiLine = isMultiLine
         };
 
-        TextInputState state = _paper.GetElementStorage(_handle, "TextInputState", defaultState);
-        state.IsFocused = _paper.IsElementFocused(_handle.Data.ID);
+        TextInputState state = _paper.GetElementStorage(Handle, "TextInputState", defaultState);
+        state.IsFocused = _paper.IsElementFocused(Handle.Data.ID);
         state.IsMultiLine = isMultiLine; // Ensure consistency
         state.ClampValues();
         return state;
@@ -1611,22 +1611,22 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     private void SaveTextInputState(TextInputState state)
     {
-        _paper.SetElementStorage(_handle, "TextInputState", state);
+        _paper.SetElementStorage(Handle, "TextInputState", state);
     }
 
     private TextLayoutSettings CreateTextLayoutSettings(TextInputSettings inputSettings, bool isMultiLine, float maxWidth = float.MaxValue)
     {
-        float fontSize = _handle.Data._elementStyle.GetFontSize();
-        float letterSpacing = _handle.Data._elementStyle.GetLetterSpacing();
+        float fontSize = Handle.Data._elementStyle.GetFontSize();
+        float letterSpacing = Handle.Data._elementStyle.GetLetterSpacing();
 
         TextLayoutSettings settings = TextLayoutSettings.Default;
         settings.PixelSize = (float)fontSize;
-        settings.Quality = _handle.Data._elementStyle.GetTextQuality();
+        settings.Quality = Handle.Data._elementStyle.GetTextQuality();
         settings.Font = inputSettings.Font!;
         settings.LetterSpacing = (float)letterSpacing;
-        settings.WordSpacing = _handle.Data._elementStyle.GetWordSpacing();
-        settings.LineHeight = _handle.Data._elementStyle.GetLineHeight();
-        settings.TabSize = _handle.Data._elementStyle.GetTabSize();
+        settings.WordSpacing = Handle.Data._elementStyle.GetWordSpacing();
+        settings.LineHeight = Handle.Data._elementStyle.GetLineHeight();
+        settings.TabSize = Handle.Data._elementStyle.GetTabSize();
         settings.Alignment = Scribe.TextAlignment.Left;
         settings.MaxWidth = (float)maxWidth;
         settings.WrapMode = (isMultiLine && inputSettings.DoWrap) ? Scribe.TextWrapMode.Wrap : TextWrapMode.NoWrap;
@@ -2075,7 +2075,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     }
 
     /// <summary>Where a text input lays out its text: the content box inside its padding, relative to the element.</summary>
-    private Rect TextInputArea => _handle.Data.ContentRect;
+    private Rect TextInputArea => Handle.Data.ContentRect;
 
     private ElementBuilder CreateTextInput(
         string value,
@@ -2092,10 +2092,10 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         // non-interactable element - is what the pointer actually hovers.
         if (!settings.ReadOnly)
         {
-            _handle.Data.Cursor = PaperCursor.Text;
-            if (_handle.Data.IsHookedToParent)
+            Handle.Data.Cursor = PaperCursor.Text;
+            if (Handle.Data.IsHookedToParent)
             {
-                ElementHandle textParent = _handle.GetParentHandle();
+                ElementHandle textParent = Handle.GetParentHandle();
                 if (textParent.IsValid && textParent.Data.Cursor == PaperCursor.Inherit)
                     textParent.Data.Cursor = PaperCursor.Text;
             }
@@ -2490,7 +2490,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     private InputText LayoutInput(string text, TextInputSettings settings, bool isMultiLine, Float2 area)
     {
         TextLayout layout = InputLayout(text, CreateTextLayoutSettings(settings, isMultiLine, isMultiLine ? area.X : float.MaxValue));
-        return new InputText(layout, 1f / _paper.Canvas.FramebufferScale, area, _handle.Data.TextAlignment, isMultiLine && settings.DoWrap);
+        return new InputText(layout, 1f / _paper.Canvas.FramebufferScale, area, Handle.Data.TextAlignment, isMultiLine && settings.DoWrap);
     }
 
     /// <summary>A layout the input owns, rebuilt in place only when its text or settings change.</summary>
@@ -2507,7 +2507,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         }
 
         var key = new PlainTextKey(text, settings, scale, settings.MaxWidth, false);
-        TextLayoutCache cache = _paper.GetTextCache(_handle.Data.ID);
+        TextLayoutCache cache = _paper.GetTextCache(Handle.Data.ID);
         TextLayout? layout = cache.Find(key);
         if (layout == null)
         {
@@ -2573,11 +2573,11 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     public IDisposable Enter()
     {
         ElementHandle currentParent = _paper.CurrentParent;
-        if (currentParent.Equals(_handle))
+        if (currentParent.Equals(Handle))
             throw new InvalidOperationException("Cannot enter the same element twice.");
 
         // Push this element onto the stack
-        _paper._elementStack.Push(_handle);
+        _paper._elementStack.Push(Handle);
 
         return this;
     }

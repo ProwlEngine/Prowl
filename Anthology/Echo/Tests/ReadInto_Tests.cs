@@ -41,7 +41,7 @@ public class ReadInto_Tests
 
         var existing = new Part { Value = 99 };
         var read = new SerializationContext();
-        read.ReadInto(written.objectToId[first], existing);
+        read.ReadInto(written.ObjectToId[first], existing);
         var copy = Serializer.Deserialize<Whole>(echo, read)!;
 
         Assert.Same(existing, copy.First);
@@ -56,7 +56,7 @@ public class ReadInto_Tests
 
         var existing = new Part();
         var read = new SerializationContext();
-        read.ReadInto(written.objectToId[first], existing);
+        read.ReadInto(written.ObjectToId[first], existing);
         var copy = Serializer.Deserialize<Whole>(echo, read)!;
 
         Assert.Same(existing, copy.Second!.Other);
@@ -70,7 +70,7 @@ public class ReadInto_Tests
         EchoObject echo = Write(source, out SerializationContext written);
 
         var read = new SerializationContext();
-        read.ReadInto(written.objectToId[first], new Part());
+        read.ReadInto(written.ObjectToId[first], new Part());
         var copy = Serializer.Deserialize<Whole>(echo, read)!;
 
         Assert.NotSame(second, copy.Second);
@@ -86,8 +86,8 @@ public class ReadInto_Tests
         var target = new Whole { First = new Part(), Second = new Part() };
         Part keptFirst = target.First, keptSecond = target.Second;
         var read = new SerializationContext();
-        read.ReadInto(written.objectToId[first], keptFirst);
-        read.ReadInto(written.objectToId[second], keptSecond);
+        read.ReadInto(written.ObjectToId[first], keptFirst);
+        read.ReadInto(written.ObjectToId[second], keptSecond);
         Serializer.DeserializeInto(echo, target, read);
 
         Assert.Same(keptFirst, target.First);

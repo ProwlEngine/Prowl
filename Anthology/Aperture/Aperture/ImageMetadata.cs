@@ -23,9 +23,9 @@ public sealed class ImageMetadata
     /// Textual key/value pairs the container defines, such as PNG tEXt chunks or Radiance HDR
     /// header lines. Empty when there are none.
     /// </summary>
-    public IReadOnlyDictionary<string, string> TextEntries { get; init; } = EmptyText;
+    public IReadOnlyDictionary<string, string> TextEntries { get; init; } = s_emptyText;
 
-    private static readonly Dictionary<string, string> EmptyText = [];
+    private static readonly Dictionary<string, string> s_emptyText = [];
 
     /// <summary>An instance with nothing in it, shared to avoid allocating per decode.</summary>
     public static ImageMetadata Empty { get; } = new();

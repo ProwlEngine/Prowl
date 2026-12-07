@@ -40,7 +40,7 @@ internal static class TestClips
         return pose;
     }
 
-    public static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).position.Z;
+    public static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).Position.Z;
 
     public static SyncTrack Track(params float[] starts)
     {

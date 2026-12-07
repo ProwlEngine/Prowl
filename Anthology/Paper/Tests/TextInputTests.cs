@@ -64,7 +64,7 @@ public class TextInputTests
             var field = _multiLine ? box.TextArea(Value, settings, v => Value = v) : box.TextField(Value, settings, v => Value = v);
             if (!_focused)
             {
-                Paper.SetFocus(field._handle);
+                Paper.SetFocus(field.Handle);
                 _focused = true;
             }
             Paper.EndFrame();

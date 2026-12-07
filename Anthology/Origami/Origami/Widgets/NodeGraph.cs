@@ -646,7 +646,7 @@ public sealed class NodeGraphBuilder
             .Rounded(_theme.Metrics.ContainerRounding)
             .BorderColor(borderSoft).BorderWidth(1f)
             .Clip();
-        ElementHandle handle = container._handle;
+        ElementHandle handle = container.Handle;
 
         GraphState st = _paper.GetElementStorage<GraphState>(handle, "state", null!);
         if (st == null) { st = new GraphState(); _paper.SetElementStorage(handle, "state", st); }
@@ -1630,7 +1630,7 @@ public sealed class NodeGraphBuilder
             });
             pb.OnDragEnd(st, (state, e) => EndConnect(state, snap.Layouts));
 
-            bool hov = _paper.IsElementHovered(pb._handle.Data.ID);
+            bool hov = _paper.IsElementHovered(pb.Handle.Data.ID);
             Color pc = s.Port.Color ?? snap.Accent;
             PortShape shape = s.Port.Shape;
             bool placeholder = s.Port.IsPlaceholder;
@@ -1677,7 +1677,7 @@ public sealed class NodeGraphBuilder
             });
             box.OnRightClick(st, (s, e) => { if (!_readOnly) _onWireRemovePoint?.Invoke(c, idx); });
 
-            bool hov = _paper.IsElementHovered(box._handle.Data.ID);
+            bool hov = _paper.IsElementHovered(box.Handle.Data.ID);
             float pointR = Math.Max(1.5f, (hov ? 5.5f : 4.5f) * zoom);
             using (box.Enter())
                 _paper.Draw((canvas, rr) =>

@@ -18,20 +18,20 @@ namespace Prowl.Quill;
 /// </summary>
 public struct SvgPaintContext
 {
-    public SvgElement.ColorType fillType;
-    public Color32 fill;
-    public SvgElement.ColorType strokeType;
-    public Color32 stroke;
-    public float strokeWidth;
-    public float opacity;
+    public SvgElement.ColorType FillType;
+    public Color32 Fill;
+    public SvgElement.ColorType StrokeType;
+    public Color32 Stroke;
+    public float StrokeWidth;
+    public float Opacity;
 
     /// <summary>The default paint at the root of a document: no fill, no stroke, unit stroke width.</summary>
     public static SvgPaintContext Root => new SvgPaintContext
     {
-        fillType = SvgElement.ColorType.none,
-        strokeType = SvgElement.ColorType.none,
-        strokeWidth = 1f,
-        opacity = 1f
+        FillType = SvgElement.ColorType.none,
+        StrokeType = SvgElement.ColorType.none,
+        StrokeWidth = 1f,
+        Opacity = 1f
     };
 }
 
@@ -43,12 +43,12 @@ public class SvgElement
     /// <summary>
     /// The type of SVG element (path, circle, rect, etc.).
     /// </summary>
-    public TagType tag;
+    public TagType Tag;
 
     /// <summary>
     /// The nesting depth of this element in the SVG document hierarchy.
     /// </summary>
-    public int depth;
+    public int Depth;
 
     /// <summary>
     /// Gets the attributes defined on this element.
@@ -63,37 +63,37 @@ public class SvgElement
     /// <summary>
     /// The draw commands for path elements.
     /// </summary>
-    public DrawCommand[] drawCommands = Array.Empty<DrawCommand>();
+    public DrawCommand[] DrawCommands = Array.Empty<DrawCommand>();
 
     /// <summary>
     /// The stroke color of this element, with opacity already applied.
     /// </summary>
-    public Color32 stroke;
+    public Color32 Stroke;
 
     /// <summary>
     /// The fill color of this element, with opacity already applied.
     /// </summary>
-    public Color32 fill;
+    public Color32 Fill;
 
     /// <summary>
     /// The type of stroke color (none, currentColor, or specific).
     /// </summary>
-    public ColorType strokeType;
+    public ColorType StrokeType;
 
     /// <summary>
     /// The type of fill color (none, currentColor, or specific).
     /// </summary>
-    public ColorType fillType;
+    public ColorType FillType;
 
     /// <summary>
     /// The stroke width of this element.
     /// </summary>
-    public float strokeWidth;
+    public float StrokeWidth;
 
     /// <summary>
     /// The accumulated opacity of this element (its own opacity times all ancestor opacities).
     /// </summary>
-    public float opacity = 1f;
+    public float Opacity = 1f;
 
     // Parsed inline "style" declarations, which take precedence over presentation attributes.
     private Dictionary<string, string>? _style;
@@ -116,7 +116,7 @@ public class SvgElement
     /// </summary>
     public override string ToString()
     {
-        return $"<{tag} Depth={depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>";
+        return $"<{Tag} Depth={Depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>";
     }
 
     /// <summary>
@@ -149,37 +149,37 @@ public class SvgElement
         string? fillProp = GetProperty("fill");
         if (fillProp == null)
         {
-            fillType = inherited.fillType;
-            _rawFill = inherited.fill;
+            FillType = inherited.FillType;
+            _rawFill = inherited.Fill;
         }
         else
         {
-            fillType = ResolveColorType(fillProp);
-            _rawFill = fillType == ColorType.specific ? ColorParser.Parse(fillProp.Trim()) : default;
+            FillType = ResolveColorType(fillProp);
+            _rawFill = FillType == ColorType.specific ? ColorParser.Parse(fillProp.Trim()) : default;
         }
 
         string? strokeProp = GetProperty("stroke");
         if (strokeProp == null)
         {
-            strokeType = inherited.strokeType;
-            _rawStroke = inherited.stroke;
+            StrokeType = inherited.StrokeType;
+            _rawStroke = inherited.Stroke;
         }
         else
         {
-            strokeType = ResolveColorType(strokeProp);
-            _rawStroke = strokeType == ColorType.specific ? ColorParser.Parse(strokeProp.Trim()) : default;
+            StrokeType = ResolveColorType(strokeProp);
+            _rawStroke = StrokeType == ColorType.specific ? ColorParser.Parse(strokeProp.Trim()) : default;
         }
 
         string? widthProp = GetProperty("stroke-width");
-        strokeWidth = widthProp != null && TryParseLeadingNumber(widthProp, out float sw) ? sw : inherited.strokeWidth;
+        StrokeWidth = widthProp != null && TryParseLeadingNumber(widthProp, out float sw) ? sw : inherited.StrokeWidth;
 
         // Element opacity accumulates down the tree; fill/stroke-opacity modulate only their own channel.
-        opacity = inherited.opacity * ReadNormalized("opacity", 1f);
-        float fillAlpha = opacity * ReadNormalized("fill-opacity", 1f);
-        float strokeAlpha = opacity * ReadNormalized("stroke-opacity", 1f);
+        Opacity = inherited.Opacity * ReadNormalized("opacity", 1f);
+        float fillAlpha = Opacity * ReadNormalized("fill-opacity", 1f);
+        float strokeAlpha = Opacity * ReadNormalized("stroke-opacity", 1f);
 
-        fill = fillType == ColorType.specific ? WithAlpha(_rawFill, fillAlpha) : _rawFill;
-        stroke = strokeType == ColorType.specific ? WithAlpha(_rawStroke, strokeAlpha) : _rawStroke;
+        Fill = FillType == ColorType.specific ? WithAlpha(_rawFill, fillAlpha) : _rawFill;
+        Stroke = StrokeType == ColorType.specific ? WithAlpha(_rawStroke, strokeAlpha) : _rawStroke;
     }
 
     /// <summary>
@@ -187,12 +187,12 @@ public class SvgElement
     /// </summary>
     public SvgPaintContext GetPaintContext() => new SvgPaintContext
     {
-        fillType = fillType,
-        fill = _rawFill,
-        strokeType = strokeType,
-        stroke = _rawStroke,
-        strokeWidth = strokeWidth,
-        opacity = opacity
+        FillType = FillType,
+        Fill = _rawFill,
+        StrokeType = StrokeType,
+        Stroke = _rawStroke,
+        StrokeWidth = StrokeWidth,
+        Opacity = Opacity
     };
 
     /// <summary>Gets a presentation property, preferring an inline style declaration over an attribute.</summary>
@@ -323,35 +323,35 @@ public class SvgElement
 public class SvgRectElement : SvgElement
 {
     /// <summary>The position of the rectangle's top-left corner.</summary>
-    public Float2 pos;
+    public Float2 Pos;
 
     /// <summary>The size of the rectangle.</summary>
-    public Float2 size;
+    public Float2 Size;
 
     /// <summary>The corner radius for rounded rectangles.</summary>
-    public Float2 radius;
+    public Float2 Radius;
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
     {
         base.Parse(inherited);
-        pos.X = ParseFloat("x");
-        pos.Y = ParseFloat("y");
-        size.X = ParseFloat("width");
-        size.Y = ParseFloat("height");
+        Pos.X = ParseFloat("x");
+        Pos.Y = ParseFloat("y");
+        Size.X = ParseFloat("width");
+        Size.Y = ParseFloat("height");
 
         // Per SVG, a missing rx/ry defaults to the other axis; both missing means square corners.
         bool hasRx = HasProperty("rx");
         bool hasRy = HasProperty("ry");
         if (!hasRx && !hasRy)
         {
-            radius = Float2.Zero;
+            Radius = Float2.Zero;
         }
         else
         {
             float rx = hasRx ? ParseFloat("rx") : ParseFloat("ry");
             float ry = hasRy ? ParseFloat("ry") : ParseFloat("rx");
-            radius = new Float2(rx, ry);
+            Radius = new Float2(rx, ry);
         }
     }
 }
@@ -362,21 +362,21 @@ public class SvgRectElement : SvgElement
 public class SvgCircleElement : SvgElement
 {
     /// <summary>The X coordinate of the center.</summary>
-    public float cx;
+    public float Cx;
 
     /// <summary>The Y coordinate of the center.</summary>
-    public float cy;
+    public float Cy;
 
     /// <summary>The radius of the circle.</summary>
-    public float r;
+    public float R;
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
     {
         base.Parse(inherited);
-        cx = ParseFloat("cx");
-        cy = ParseFloat("cy");
-        r = ParseFloat("r");
+        Cx = ParseFloat("cx");
+        Cy = ParseFloat("cy");
+        R = ParseFloat("r");
     }
 }
 
@@ -386,25 +386,25 @@ public class SvgCircleElement : SvgElement
 public class SvgEllipseElement : SvgElement
 {
     /// <summary>The X coordinate of the center.</summary>
-    public float cx;
+    public float Cx;
 
     /// <summary>The Y coordinate of the center.</summary>
-    public float cy;
+    public float Cy;
 
     /// <summary>The X-axis radius.</summary>
-    public float rx;
+    public float Rx;
 
     /// <summary>The Y-axis radius.</summary>
-    public float ry;
+    public float Ry;
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
     {
         base.Parse(inherited);
-        cx = ParseFloat("cx");
-        cy = ParseFloat("cy");
-        rx = ParseFloat("rx");
-        ry = ParseFloat("ry");
+        Cx = ParseFloat("cx");
+        Cy = ParseFloat("cy");
+        Rx = ParseFloat("rx");
+        Ry = ParseFloat("ry");
     }
 }
 
@@ -414,25 +414,25 @@ public class SvgEllipseElement : SvgElement
 public class SvgLineElement : SvgElement
 {
     /// <summary>The X coordinate of the start point.</summary>
-    public float x1;
+    public float X1;
 
     /// <summary>The Y coordinate of the start point.</summary>
-    public float y1;
+    public float Y1;
 
     /// <summary>The X coordinate of the end point.</summary>
-    public float x2;
+    public float X2;
 
     /// <summary>The Y coordinate of the end point.</summary>
-    public float y2;
+    public float Y2;
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
     {
         base.Parse(inherited);
-        x1 = ParseFloat("x1");
-        y1 = ParseFloat("y1");
-        x2 = ParseFloat("x2");
-        y2 = ParseFloat("y2");
+        X1 = ParseFloat("x1");
+        Y1 = ParseFloat("y1");
+        X2 = ParseFloat("x2");
+        Y2 = ParseFloat("y2");
     }
 }
 
@@ -442,7 +442,7 @@ public class SvgLineElement : SvgElement
 public class SvgPolylineElement : SvgElement
 {
     /// <summary>The points defining the polyline.</summary>
-    public Float2[] points = Array.Empty<Float2>();
+    public Float2[] Points = Array.Empty<Float2>();
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
@@ -450,7 +450,7 @@ public class SvgPolylineElement : SvgElement
         base.Parse(inherited);
         string? pts = GetProperty("points");
         if (pts != null)
-            points = ParsePoints(pts);
+            Points = ParsePoints(pts);
     }
 
     internal static Float2[] ParsePoints(string pts)
@@ -469,7 +469,7 @@ public class SvgPolylineElement : SvgElement
 public class SvgPolygonElement : SvgElement
 {
     /// <summary>The points defining the polygon.</summary>
-    public Float2[] points = Array.Empty<Float2>();
+    public Float2[] Points = Array.Empty<Float2>();
 
     /// <inheritdoc/>
     public override void Parse(SvgPaintContext inherited)
@@ -477,7 +477,7 @@ public class SvgPolygonElement : SvgElement
         base.Parse(inherited);
         string? pts = GetProperty("points");
         if (pts != null)
-            points = SvgPolylineElement.ParsePoints(pts);
+            Points = SvgPolylineElement.ParsePoints(pts);
     }
 }
 
@@ -493,11 +493,11 @@ public class SvgPathElement : SvgElement
 
         if (!Attributes.TryGetValue("d", out string? pathData) || string.IsNullOrEmpty(pathData))
         {
-            drawCommands = Array.Empty<DrawCommand>();
+            DrawCommands = Array.Empty<DrawCommand>();
             return;
         }
 
-        drawCommands = ParsePathData(pathData);
+        DrawCommands = ParsePathData(pathData);
     }
 
     /// <summary>
@@ -563,7 +563,7 @@ public class SvgPathElement : SvgElement
                     commands.Add(Command(DrawType.ArcTo, relative, ap));
                     break;
                 case 'z':
-                    commands.Add(new DrawCommand { type = DrawType.ClosePath, relative = relative });
+                    commands.Add(new DrawCommand { Type = DrawType.ClosePath, Relative = relative });
                     command = '\0'; // nothing may implicitly follow a close
                     break;
                 default:
@@ -575,13 +575,13 @@ public class SvgPathElement : SvgElement
     }
 
     private static DrawCommand Command(DrawType type, bool relative, params float[] param)
-        => new DrawCommand { type = type, relative = relative, param = param };
+        => new DrawCommand { Type = type, Relative = relative, Param = param };
 
     public override string ToString()
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"<{tag} Depth={depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>");
-        foreach (DrawCommand command in drawCommands)
+        sb.AppendLine($"<{Tag} Depth={Depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>");
+        foreach (DrawCommand command in DrawCommands)
             sb.AppendLine(command.ToString());
         return sb.ToString();
     }
@@ -593,13 +593,13 @@ public class SvgPathElement : SvgElement
 public struct DrawCommand
 {
     /// <summary>The type of draw command.</summary>
-    public DrawType type;
+    public DrawType Type;
 
     /// <summary>Whether coordinates are relative to the current position.</summary>
-    public bool relative;
+    public bool Relative;
 
     /// <summary>The parameters for this command.</summary>
-    public float[] param;
+    public float[] Param;
 
     /// <summary>
     /// Returns a string representation of this draw command.
@@ -607,10 +607,10 @@ public struct DrawCommand
     public override string ToString()
     {
         var sb = new StringBuilder();
-        string relativeString = relative ? " relative" : "";
-        sb.Append($"{type}{relativeString}:");
-        if (param != null)
-            foreach (float para in param)
+        string relativeString = Relative ? " relative" : "";
+        sb.Append($"{Type}{relativeString}:");
+        if (Param != null)
+            foreach (float para in Param)
                 sb.Append($"{para} ");
 
         return sb.ToString();
@@ -829,8 +829,8 @@ public static class SVGParser
             SvgElement.TagType.ellipse => new SvgEllipseElement(),
             _ => new SvgElement(),
         };
-        svgElement.depth = depth;
-        svgElement.tag = tag;
+        svgElement.Depth = depth;
+        svgElement.Tag = tag;
 
         foreach (XmlAttribute attribute in xmlElement.Attributes)
             svgElement.Attributes[attribute.Name] = attribute.Value;

@@ -24,10 +24,10 @@ public class N_BoolLogic_Tests
 
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.016f);
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 2); // walking
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 2); // walking
 
         instance.SetBool("IsWalking", false); // notWalking becomes true -> transition to idle
         instance.Update(0.016f);
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 }

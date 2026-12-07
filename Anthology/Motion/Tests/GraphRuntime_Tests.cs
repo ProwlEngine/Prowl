@@ -20,7 +20,7 @@ public class GraphRuntime_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.1f);
 
-        Assert.Equal(7.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(7.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]

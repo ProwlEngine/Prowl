@@ -366,10 +366,10 @@ public sealed class MaterialSchema
                 break;
             case MaterialPropertyType.Matrix:
                 Float4x4 matrix = value.Matrix;
-                WriteFloats(record, word, matrix.c0, 4);
-                WriteFloats(record, word + 4, matrix.c1, 4);
-                WriteFloats(record, word + 8, matrix.c2, 4);
-                WriteFloats(record, word + 12, matrix.c3, 4);
+                WriteFloats(record, word, matrix.C0, 4);
+                WriteFloats(record, word + 4, matrix.C1, 4);
+                WriteFloats(record, word + 8, matrix.C2, 4);
+                WriteFloats(record, word + 12, matrix.C3, 4);
                 break;
         }
     }

@@ -23,7 +23,7 @@ public class N_ExternalPose_Tests
         pose.SetToReferencePose();
         int bone = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D bind = pose.GetTransform(bone);
-        pose.SetTransform(bone, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), degrees * Deg), bind.scale));
+        pose.SetTransform(bone, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), degrees * Deg), bind.Scale));
         pose.CalculateModelSpaceTransforms();
         return pose;
     }
@@ -33,7 +33,7 @@ public class N_ExternalPose_Tests
         pose.CalculateModelSpaceTransforms();
         int upper = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         int lower = avatar.Humanoid.GetSkeletonBoneIndex(HumanBodyBone.LeftLowerArm);
-        Float3 direction = pose.GetModelSpaceTransform(lower).position - pose.GetModelSpaceTransform(upper).position;
+        Float3 direction = pose.GetModelSpaceTransform(lower).Position - pose.GetModelSpaceTransform(upper).Position;
         return MathF.Atan2(direction.Y, -direction.X) / Deg;
     }
 
@@ -85,7 +85,7 @@ public class N_ExternalPose_Tests
         Run(instance);
 
         Assert.Equal(PoseTransferMode.Copy, external.ResolvedMode);
-        Assert.Equal(7f, instance.Pose.GetTransform(0).position.Z, 4);
+        Assert.Equal(7f, instance.Pose.GetTransform(0).Position.Z, 4);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class N_ExternalPose_Tests
         Run(instance);
 
         Assert.Equal(PoseTransferMode.ByName, external.ResolvedMode);
-        Assert.Equal(3f, instance.Pose.GetTransform(target.GetBoneIndex(new StringID("Knee"))).position.Z, 4);
+        Assert.Equal(3f, instance.Pose.GetTransform(target.GetBoneIndex(new StringID("Knee"))).Position.Z, 4);
     }
 
     // A pose from a rig with other proportions has to come in through muscle space.

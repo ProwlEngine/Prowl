@@ -537,7 +537,7 @@ internal sealed partial class Designer
         {
             Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
             var box = Ui.Box("box").Size(UnitValue.Stretch(), 64).Rounded(6).BackgroundColor(Th(EditorTheme.Glass)).IsNotInteractable();
-            var bh = box._handle;
+            var bh = box.Handle;
             Ui.Draw(ref bh, (canvas, r) =>
             {
                 var off = Color32.FromArgb(70, 255, 255, 255);

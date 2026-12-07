@@ -590,7 +590,7 @@ public class AnimationGraphTests : RuntimeTestBase
 
         AnimationGraphInstance instance = compiled!.CreateInstance(skeleton);
         for (int i = 0; i < frames; i++) instance.Update(1f / 60f, Transform3D.Identity);
-        return instance.Pose.GetTransform(2).position.Y;
+        return instance.Pose.GetTransform(2).Position.Y;
     }
 
     private static GraphNodeRecord HeldClipNode(AnimationGraph asset, MotionSkeleton skeleton, Avatar avatar, string id, float height)
@@ -884,7 +884,7 @@ public class AnimationGraphTests : RuntimeTestBase
             avatar, name);
     }
 
-    private static float SpineHeight(AnimationGraphInstance instance) => (float)instance.Pose.GetTransform(2).position.Y;
+    private static float SpineHeight(AnimationGraphInstance instance) => (float)instance.Pose.GetTransform(2).Position.Y;
 
     /// <summary>A clip can start part way in, which is what a randomly offset idle relies on.</summary>
     [Fact]
@@ -1054,7 +1054,7 @@ public class AnimationGraphTests : RuntimeTestBase
         AnimationGraphInstance instance = asset.Compile(skeleton, runtime)!.CreateInstance(skeleton);
         instance.Update(1f / 60f, Transform3D.Identity);
 
-        Assert.Equal(height, instance.Pose.GetTransform(spine).position.Y, 1);
+        Assert.Equal(height, instance.Pose.GetTransform(spine).Position.Y, 1);
     }
 
     /// <summary>
@@ -1114,7 +1114,7 @@ public class AnimationGraphTests : RuntimeTestBase
         instance.Update(1f / 60f, Transform3D.Identity);
 
         Assert.False(instance.GetBool("Jump"));
-        Assert.Equal(3.0, instance.Pose.GetTransform(2).position.Y, 1);
+        Assert.Equal(3.0, instance.Pose.GetTransform(2).Position.Y, 1);
     }
 
     /// <summary>A Parameter node reads a name a Virtual Parameter node gives a value, as if it were declared.</summary>

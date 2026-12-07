@@ -226,14 +226,14 @@ public sealed class TurnWarpDefinition : PoseNodeDefinition
             IReadOnlyList<Transform3D> frames = rootMotion.Frames;
             float total = 0f;
             for (int i = 1; i < frames.Count; i++)
-                total += Yaw(TransformOps.Delta(frames[i - 1], frames[i]).rotation);
+                total += Yaw(TransformOps.Delta(frames[i - 1], frames[i]).Rotation);
             return total;
         }
 
         private static Transform3D ScaleTurn(in Transform3D delta, float scale)
         {
             if (scale == 1f) return delta;
-            return new Transform3D(delta.position, Quaternion.AxisAngle(Float3.UnitY, Yaw(delta.rotation) * scale), delta.scale);
+            return new Transform3D(delta.Position, Quaternion.AxisAngle(Float3.UnitY, Yaw(delta.Rotation) * scale), delta.Scale);
         }
 
         private static float Yaw(Quaternion rotation)
@@ -361,7 +361,7 @@ public sealed class TargetWarpDefinition : PoseNodeDefinition
                 return;
             }
 
-            desired = ApplyRuleMask(desired, rootMotion.TotalDelta.position);
+            desired = ApplyRuleMask(desired, rootMotion.TotalDelta.Position);
             if (!_needsSolve && _warped is not null && Float3.Distance(desired, _solvedFor) <= 1e-4f)
                 return;
             _solvedFor = desired;
@@ -371,7 +371,7 @@ public sealed class TargetWarpDefinition : PoseNodeDefinition
             if (!_needsSolve && _warped is not null)
             {
                 _warpStartTime = currentTime;
-                goal = desired - WarpedTrajectory.Sample(_warped, currentTime).position + rootMotion.SampleDelta(0f, currentTime).position;
+                goal = desired - WarpedTrajectory.Sample(_warped, currentTime).Position + rootMotion.SampleDelta(0f, currentTime).Position;
             }
 
             _warped = _rule == TargetWarpRule.RotationOnly
@@ -393,9 +393,9 @@ public sealed class TargetWarpDefinition : PoseNodeDefinition
             if (value.Type != AnimationValueType.Target || value.Target.IsBoneTarget || !value.Target.TryGetTransform(Pose, out Transform3D resolved))
                 return false;
 
-            Float3 fromNow = context.WorldToCharacter(resolved.position);
+            Float3 fromNow = context.WorldToCharacter(resolved.Position);
             Transform3D covered = rootMotion.SampleDelta(0f, _warpStartTime);
-            desired = TransformOps.Combine(covered, new Transform3D(fromNow, Quaternion.Identity, Float3.One)).position;
+            desired = TransformOps.Combine(covered, new Transform3D(fromNow, Quaternion.Identity, Float3.One)).Position;
             return true;
         }
 

@@ -76,10 +76,10 @@ internal sealed class LineRenderer : System.IDisposable
         unsafe
         {
             float* p = stackalloc float[16];
-            p[0] = mvp.c0.X; p[1] = mvp.c0.Y; p[2] = mvp.c0.Z; p[3] = mvp.c0.W;
-            p[4] = mvp.c1.X; p[5] = mvp.c1.Y; p[6] = mvp.c1.Z; p[7] = mvp.c1.W;
-            p[8] = mvp.c2.X; p[9] = mvp.c2.Y; p[10] = mvp.c2.Z; p[11] = mvp.c2.W;
-            p[12] = mvp.c3.X; p[13] = mvp.c3.Y; p[14] = mvp.c3.Z; p[15] = mvp.c3.W;
+            p[0] = mvp.C0.X; p[1] = mvp.C0.Y; p[2] = mvp.C0.Z; p[3] = mvp.C0.W;
+            p[4] = mvp.C1.X; p[5] = mvp.C1.Y; p[6] = mvp.C1.Z; p[7] = mvp.C1.W;
+            p[8] = mvp.C2.X; p[9] = mvp.C2.Y; p[10] = mvp.C2.Z; p[11] = mvp.C2.W;
+            p[12] = mvp.C3.X; p[13] = mvp.C3.Y; p[14] = mvp.C3.Z; p[15] = mvp.C3.W;
             GL.UniformMatrix4(_uMVP, 1, false, p);
         }
         GL.Disable(EnableCap.DepthTest);

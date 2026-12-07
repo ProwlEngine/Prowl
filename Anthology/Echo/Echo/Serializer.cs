@@ -363,7 +363,7 @@ public static class Serializer
         foreach (string name in data.GetNames())
         {
             if (name == "$id" || name == "$type") continue;
-            context.unresolvedDefinitions[id.IntValue] = data;
+            context.UnresolvedDefinitions[id.IntValue] = data;
             return;
         }
     }

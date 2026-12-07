@@ -613,10 +613,10 @@ void main() {
 
         // Upload view-projection matrix
         float[] matrixArray = new float[16];
-        matrixArray[0] = viewProjectionMatrix.c0.X; matrixArray[1] = viewProjectionMatrix.c0.Y; matrixArray[2] = viewProjectionMatrix.c0.Z; matrixArray[3] = viewProjectionMatrix.c0.W;
-        matrixArray[4] = viewProjectionMatrix.c1.X; matrixArray[5] = viewProjectionMatrix.c1.Y; matrixArray[6] = viewProjectionMatrix.c1.Z; matrixArray[7] = viewProjectionMatrix.c1.W;
-        matrixArray[8] = viewProjectionMatrix.c2.X; matrixArray[9] = viewProjectionMatrix.c2.Y; matrixArray[10] = viewProjectionMatrix.c2.Z; matrixArray[11] = viewProjectionMatrix.c2.W;
-        matrixArray[12] = viewProjectionMatrix.c3.X; matrixArray[13] = viewProjectionMatrix.c3.Y; matrixArray[14] = viewProjectionMatrix.c3.Z; matrixArray[15] = viewProjectionMatrix.c3.W;
+        matrixArray[0] = viewProjectionMatrix.C0.X; matrixArray[1] = viewProjectionMatrix.C0.Y; matrixArray[2] = viewProjectionMatrix.C0.Z; matrixArray[3] = viewProjectionMatrix.C0.W;
+        matrixArray[4] = viewProjectionMatrix.C1.X; matrixArray[5] = viewProjectionMatrix.C1.Y; matrixArray[6] = viewProjectionMatrix.C1.Z; matrixArray[7] = viewProjectionMatrix.C1.W;
+        matrixArray[8] = viewProjectionMatrix.C2.X; matrixArray[9] = viewProjectionMatrix.C2.Y; matrixArray[10] = viewProjectionMatrix.C2.Z; matrixArray[11] = viewProjectionMatrix.C2.W;
+        matrixArray[12] = viewProjectionMatrix.C3.X; matrixArray[13] = viewProjectionMatrix.C3.Y; matrixArray[14] = viewProjectionMatrix.C3.Z; matrixArray[15] = viewProjectionMatrix.C3.W;
 
         int location = GL.GetUniformLocation(_shaderProgram, "uViewProjection");
         GL.UniformMatrix4(location, 1, false, matrixArray);

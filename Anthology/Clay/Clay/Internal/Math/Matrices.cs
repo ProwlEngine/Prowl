@@ -13,8 +13,8 @@ internal static class SceneBakerHelpers
 {
     public static void DecomposeMatrix(Float4x4 m, out Float3 translation, out Quaternion rotation, out Float3 scale)
     {
-        translation = m.c3.XYZ;
-        Float3 c0 = m.c0.XYZ, c1 = m.c1.XYZ, c2 = m.c2.XYZ;
+        translation = m.C3.XYZ;
+        Float3 c0 = m.C0.XYZ, c1 = m.C1.XYZ, c2 = m.C2.XYZ;
         float sx = Float3.Length(c0), sy = Float3.Length(c1), sz = Float3.Length(c2);
         float det = c0.X * (c1.Y * c2.Z - c1.Z * c2.Y)
                   - c0.Y * (c1.X * c2.Z - c1.Z * c2.X)

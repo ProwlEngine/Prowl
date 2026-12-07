@@ -236,9 +236,9 @@ public sealed class FeatureTests : IDisposable
     private static Float4x4 Translation(float x, float y, float z) => new(new Float4(1, 0, 0, 0), new Float4(0, 1, 0, 0), new Float4(0, 0, 1, 0), new Float4(x, y, z, 1));
 
     private static Float3 Transform(in Float4x4 m, Float3 p, float w)
-        => new(m.c0.X * p.X + m.c1.X * p.Y + m.c2.X * p.Z + m.c3.X * w,
-               m.c0.Y * p.X + m.c1.Y * p.Y + m.c2.Y * p.Z + m.c3.Y * w,
-               m.c0.Z * p.X + m.c1.Z * p.Y + m.c2.Z * p.Z + m.c3.Z * w);
+        => new(m.C0.X * p.X + m.C1.X * p.Y + m.C2.X * p.Z + m.C3.X * w,
+               m.C0.Y * p.X + m.C1.Y * p.Y + m.C2.Y * p.Z + m.C3.Y * w,
+               m.C0.Z * p.X + m.C1.Z * p.Y + m.C2.Z * p.Z + m.C3.Z * w);
 
     // Prowl's skinning: bone index 0 is none, as are indices past the bones; under 0.01 total weight keeps the rest pose
     private static Float3 CpuSkin(Float3 rest, float w, ReadOnlySpan<ushort> indices, ReadOnlySpan<ushort> weights, Float4x4[] bones)

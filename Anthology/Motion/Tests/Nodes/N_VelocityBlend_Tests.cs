@@ -37,14 +37,14 @@ public class N_VelocityBlend_Tests
 
         instance.SetFloat("Speed", 1f); // at the slow clip
         instance.Update(0.016f);
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetFloat("Speed", 4f); // at the fast clip
         instance.Update(0.016f);
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetFloat("Speed", 2.5f); // halfway between speed 1 and 4
         instance.Update(0.016f);
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 }

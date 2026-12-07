@@ -36,7 +36,7 @@ public class ClipEvents_Tests
 
         AnimationGraphInstance i = g.CreateInstance(skeleton);
         i.Update(0.7f); // normalized 0.7 -> frame 1.4 -> floor frame 1 -> z = 10 (not interpolated 14)
-        Assert.Equal(10.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(10.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Prowl.Graphite.Tests;
 
-public abstract class ExplicitWritableUniformBufferTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class ExplicitWritableUniformBufferTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint Side = 16;
     private const uint Count = Side * Side;

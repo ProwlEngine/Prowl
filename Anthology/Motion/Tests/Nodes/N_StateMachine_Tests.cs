@@ -41,7 +41,7 @@ public class N_StateMachine_Tests
 
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.1f); // raw weight 0.5 -> EaseIn squares it to 0.25 -> z = 2.5
-        Assert.Equal(2.5, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(2.5, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class N_StateMachine_Tests
 
         instance.SetBool("Go", true);
         instance.Update(0.001f); // transition fires; target seeded to ~0.5, not 0
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 1);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 1);
     }
 
     [Fact]
@@ -138,12 +138,12 @@ public class N_StateMachine_Tests
         instance.SetBool("Go", true);
         instance.Update(0.1f);
 
-        Assert.InRange(instance.RootMotionDelta.position.Z, -0.001f, 0.101f);
+        Assert.InRange(instance.RootMotionDelta.Position.Z, -0.001f, 0.101f);
         Assert.Equal(0, TestClips.CountId(instance.Events, "early"));
         Assert.Equal(0.7, (double)((PoseNodeInstance)instance.GetNodeInstance(bClip)).NormalizedTime, 3);
 
         instance.Update(0.1f);
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public class N_StateMachine_Tests
         instance.SetBool("Go", true);
         instance.Update(0.1f);
 
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(0, TestClips.CountId(instance.Events, "hit"));
     }
 
@@ -354,7 +354,7 @@ public class N_StateMachine_Tests
         {
             instance.Update(0.03f);
             instance.SetBool("ToC", false);
-            Assert.InRange(instance.RootMotionDelta.position.Z / 0.03f, 0f, 2.01f);
+            Assert.InRange(instance.RootMotionDelta.Position.Z / 0.03f, 0f, 2.01f);
             foreach (int node in new[] { a, b, c })
             {
                 var clip = (PoseNodeInstance)instance.GetNodeInstance(node);
@@ -395,7 +395,7 @@ public class N_StateMachine_Tests
 
         var target = (PoseNodeInstance)instance.GetNodeInstance(b);
         Assert.InRange(target.NormalizedTime - target.PreviousTime, 0f, 0.1f);
-        Assert.InRange(instance.RootMotionDelta.position.Z, 0.04f, 0.08f);
+        Assert.InRange(instance.RootMotionDelta.Position.Z, 0.04f, 0.08f);
     }
 
     [Fact]
@@ -427,7 +427,7 @@ public class N_StateMachine_Tests
         Skeleton skeleton = TestSkeletons.MakeChain();
         (AnimationGraphInstance instance, _) = BuildIdleWalk(skeleton);
         instance.Update(0.016f);
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]
@@ -438,13 +438,13 @@ public class N_StateMachine_Tests
 
         instance.SetBool("IsWalking", true);
         instance.Update(0.1f); // halfway through the 0.2s transition
-        float mid = instance.Pose.GetTransform(0).position.Z;
+        float mid = instance.Pose.GetTransform(0).Position.Z;
         Assert.InRange(mid, 1f, 9f); // blending between idle (0) and walk (10)
 
         for (int i = 0; i < 10; i++)
             instance.Update(0.05f); // finish the transition
 
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -463,7 +463,7 @@ public class N_StateMachine_Tests
 
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
         instance.Update(0.016f);
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]

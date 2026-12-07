@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Prowl.Graphite.Tests;
 
-public abstract class TransientTexturePoolTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class TransientTexturePoolTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const PixelFormat ColorFormat = PixelFormat.R32_G32_B32_A32_Float;
 

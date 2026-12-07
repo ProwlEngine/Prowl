@@ -163,7 +163,7 @@ public sealed class CSGModel : Component
 
             // Normals go through the inverse transpose, so a scaled model keeps them square to the face
             Float3 n = hit.Normal;
-            worldNormal = Float3.NormalizeSafe(new Float3(Float3.Dot(toLocal.c0.XYZ, n), Float3.Dot(toLocal.c1.XYZ, n), Float3.Dot(toLocal.c2.XYZ, n)), Float3.UnitY);
+            worldNormal = Float3.NormalizeSafe(new Float3(Float3.Dot(toLocal.C0.XYZ, n), Float3.Dot(toLocal.C1.XYZ, n), Float3.Dot(toLocal.C2.XYZ, n)), Float3.UnitY);
             return true;
         }
         return false;

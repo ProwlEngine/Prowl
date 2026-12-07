@@ -149,6 +149,7 @@ public class Project
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(prowlFiles[0]));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
             if (doc.RootElement.TryGetProperty("name", out JsonElement nameProp))
                 name = nameProp.GetString() ?? name;
             if (doc.RootElement.TryGetProperty("version", out JsonElement versionProp))
@@ -156,7 +157,10 @@ public class Project
             if (doc.RootElement.TryGetProperty("appliedSteps", out JsonElement stepsProp) && stepsProp.TryGetInt32(out int steps))
                 appliedSteps = steps;
         }
-        catch { }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException($"'{prowlFiles[0]}' cannot be read. Restore it from version control or a backup before opening the project.");
+        }
         return (name, version, appliedSteps);
     }
 

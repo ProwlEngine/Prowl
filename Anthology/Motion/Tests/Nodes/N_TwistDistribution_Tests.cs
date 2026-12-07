@@ -51,7 +51,7 @@ public class N_TwistDistribution_Tests
             pose.SetToReferencePose();
             int index = skeleton.GetBoneIndex(bone);
             Transform3D bind = pose.GetTransform(index);
-            pose.SetTransform(index, new Transform3D(bind.position, Quaternion.AxisAngle(axis, angle * MathF.PI / 180f), bind.scale));
+            pose.SetTransform(index, new Transform3D(bind.Position, Quaternion.AxisAngle(axis, angle * MathF.PI / 180f), bind.Scale));
             return pose;
         }
         return new AnimationClip(skeleton, new[] { Frame(0f), Frame(degrees) }, 1f);
@@ -59,7 +59,7 @@ public class N_TwistDistribution_Tests
 
     private static float RollDeg(AnimationGraphInstance instance, Skeleton skeleton, StringID bone)
     {
-        Quaternion rotation = instance.Pose.GetTransform(skeleton.GetBoneIndex(bone)).rotation;
+        Quaternion rotation = instance.Pose.GetTransform(skeleton.GetBoneIndex(bone)).Rotation;
         if (rotation.W < 0f)
             rotation = new Quaternion(-rotation.X, -rotation.Y, -rotation.Z, -rotation.W);
         return 2f * MathF.Atan2(rotation.X, rotation.W) * 180f / MathF.PI;
@@ -141,7 +141,7 @@ public class N_TwistDistribution_Tests
         pose.SetToReferencePose();
         int hand = skeleton.GetBoneIndex(Hand);
         Transform3D bind = pose.GetTransform(hand);
-        pose.SetTransform(hand, new Transform3D(bind.position, Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 80f * Deg), bind.scale));
+        pose.SetTransform(hand, new Transform3D(bind.Position, Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 80f * Deg), bind.Scale));
 
         var graph = new AnimationGraph();
         int clip = graph.AddClip(new AnimationClip(skeleton, new[] { pose, pose }, 1f), loop: false);
@@ -152,8 +152,8 @@ public class N_TwistDistribution_Tests
         instance.Pose.CalculateModelSpaceTransforms();
 
         int twist = skeleton.GetBoneIndex(Twist);
-        Quaternion turned = instance.Pose.GetModelSpaceTransform(twist).rotation;
-        Quaternion bound = skeleton.GetBoneModelSpaceTransform(twist).rotation;
+        Quaternion turned = instance.Pose.GetModelSpaceTransform(twist).Rotation;
+        Quaternion bound = skeleton.GetBoneModelSpaceTransform(twist).Rotation;
         Float3 modelAxis = new(1f, 0f, 0f);
 
         // Turning about the driver's axis leaves that axis alone and swings anything across it.
@@ -181,6 +181,6 @@ public class N_TwistDistribution_Tests
         instance.Update(1f / 60f);
 
         Quaternion expected = Quaternion.AxisAngle(Float3.UnitY, MathF.PI / 3f);
-        Assert.True(MathF.Abs(Quaternion.Dot(instance.Pose.GetTransform(2).rotation, expected)) > 0.999f);
+        Assert.True(MathF.Abs(Quaternion.Dot(instance.Pose.GetTransform(2).Rotation, expected)) > 0.999f);
     }
 }

@@ -18,9 +18,9 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
 
 
     /// <summary>Column 0 of the matrix.</summary>
-    public Float2 c0;
+    public Float2 C0;
     /// <summary>Column 1 of the matrix.</summary>
-    public Float2 c1;
+    public Float2 C1;
 
 
     #region Properties
@@ -33,7 +33,7 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
             if ((uint)index >= 2)
                 throw new System.ArgumentOutOfRangeException(nameof(index), $"Column index must be between 0 and 1, but was {index}.");
 
-            fixed (Float2* pC0 = &this.c0)
+            fixed (Float2* pC0 = &this.C0)
             {
                 return ref pC0[index];
             }
@@ -66,26 +66,26 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
 
     public Float2x2(Float2 col0, Float2 col1)
     {
-        this.c0 = col0;
-        this.c1 = col1;
+        this.C0 = col0;
+        this.C1 = col1;
     }
 
     public Float2x2(float m00, float m01, float m10, float m11)
     {
-        this.c0 = new Float2(m00, m10);
-        this.c1 = new Float2(m01, m11);
+        this.C0 = new Float2(m00, m10);
+        this.C1 = new Float2(m01, m11);
     }
 
     public Float2x2(float v)
     {
-        this.c0 = new Float2(v);
-        this.c1 = new Float2(v);
+        this.C0 = new Float2(v);
+        this.C1 = new Float2(v);
     }
 
     public Float2x2(Double2x2 m)
     {
-        this.c0 = new Float2(m.c0);
-        this.c1 = new Float2(m.c1);
+        this.C0 = new Float2(m.C0);
+        this.C1 = new Float2(m.C1);
     }
 
     #endregion
@@ -93,18 +93,18 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
 
     #region Public Methods
 
-    public Float2 GetRow0() => new Float2(c0.X, c1.X);
+    public Float2 GetRow0() => new Float2(C0.X, C1.X);
     public void SetRow0(Float2 value)
     {
-        c0.X = value.X;
-        c1.X = value.Y;
+        C0.X = value.X;
+        C1.X = value.Y;
     }
 
-    public Float2 GetRow1() => new Float2(c0.Y, c1.Y);
+    public Float2 GetRow1() => new Float2(C0.Y, C1.Y);
     public void SetRow1(Float2 value)
     {
-        c0.Y = value.X;
-        c1.Y = value.Y;
+        C0.Y = value.X;
+        C1.Y = value.Y;
     }
 
     /// <summary>Calculates the inverse of this matrix.</summary>
@@ -121,7 +121,7 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
     public static float Determinant(Float2x2 m) =>
         // The matrix is column-major. For [[a,b],[c,d]], the columns are c0=(a,c) and c1=(b,d).
         // The determinant is ad - bc, which corresponds to m.c0.X * m.c1.Y - m.c1.X * m.c0.Y.
-        m.c0.X * m.c1.Y - m.c1.X * m.c0.Y;
+        m.C0.X * m.C1.Y - m.C1.X * m.C0.Y;
 
     #endregion
 
@@ -158,8 +158,8 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
     /// <param name="m">The matrix to transpose.</param>
     /// <returns>The transposed matrix (Float2x2).</returns>
     public static Float2x2 Transpose(Float2x2 m) => new Float2x2(
-            new Float2(m.c0.X, m.c1.X),
-            new Float2(m.c0.Y, m.c1.Y)
+            new Float2(m.C0.X, m.C1.X),
+            new Float2(m.C0.Y, m.C1.Y)
         );
 
     /// <summary>Transforms a 2D normal vector using the inverse transpose of a 2x2 matrix.</summary>
@@ -185,8 +185,8 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
     /// <returns>True if the source matrix could be inverted; False otherwise.</returns>
     public static bool Invert(Float2x2 matrix, out Float2x2 result)
     {
-        float a = matrix.c0.X; float b = matrix.c1.X;
-        float c = matrix.c0.Y; float d = matrix.c1.Y;
+        float a = matrix.C0.X; float b = matrix.C1.X;
+        float c = matrix.C0.Y; float d = matrix.C1.Y;
 
         float det = a * d - b * c;
 
@@ -218,16 +218,16 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
     /// </summary>
     /// <returns>Order matters, so the result of A * B is that B is applied first, then A.</returns>
     public static Float2x2 operator *(Float2x2 a, Float2x2 b) => new Float2x2(
-            a.c0 * b.c0.X + a.c1 * b.c0.Y,
-            a.c0 * b.c1.X + a.c1 * b.c1.Y
+            a.C0 * b.C0.X + a.C1 * b.C0.Y,
+            a.C0 * b.C1.X + a.C1 * b.C1.Y
         );
 
     /// <summary>Returns the result of a matrix-vector multiplication.</summary>
     /// <param name="m">The matrix.</param>
     /// <param name="v">The vector.</param>
     /// <returns>The result of m * v.</returns>
-    public static Float2 operator *(Float2x2 m, Float2 v) => m.c0 * v.X +
-            m.c1 * v.Y;
+    public static Float2 operator *(Float2x2 m, Float2 v) => m.C0 * v.X +
+            m.C1 * v.Y;
 
     #endregion
 
@@ -236,24 +236,24 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
 
     public static explicit operator Float2x2(Double2x2 m)
     {
-        return new Float2x2((Float2)m.c0, (Float2)m.c1);
+        return new Float2x2((Float2)m.C0, (Float2)m.C1);
     }
 
     #endregion
 
 
     #region Equals and GetHashCode
-    public static bool operator ==(Float2x2 lhs, Float2x2 rhs) => lhs.c0 == rhs.c0 && lhs.c1 == rhs.c1;
+    public static bool operator ==(Float2x2 lhs, Float2x2 rhs) => lhs.C0 == rhs.C0 && lhs.C1 == rhs.C1;
     public static bool operator !=(Float2x2 lhs, Float2x2 rhs) => !(lhs == rhs);
-    public bool Equals(Float2x2 rhs) => this.c0.Equals(rhs.c0) && this.c1.Equals(rhs.c1);
+    public bool Equals(Float2x2 rhs) => this.C0.Equals(rhs.C0) && this.C1.Equals(rhs.C1);
     public override bool Equals(object? o) => o is Float2x2 converted && Equals(converted);
     public override int GetHashCode()
     {
         unchecked // Overflow is fine, just wrap
         {
             int hash = 17;
-            hash = hash * 23 + c0.GetHashCode();
-            hash = hash * 23 + c1.GetHashCode();
+            hash = hash * 23 + C0.GetHashCode();
+            hash = hash * 23 + C1.GetHashCode();
             return hash;
         }
     }
@@ -276,14 +276,14 @@ public partial struct Float2x2 : System.IEquatable<Float2x2>, IFormattable
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("Float2x2(");
-        sb.Append(this.c0.X.ToString(format, formatProvider));
+        sb.Append(this.C0.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.X.ToString(format, formatProvider));
+        sb.Append(this.C1.X.ToString(format, formatProvider));
         sb.Append(", ");
         sb.Append("  ");
-        sb.Append(this.c0.Y.ToString(format, formatProvider));
+        sb.Append(this.C0.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.Y.ToString(format, formatProvider));
+        sb.Append(this.C1.Y.ToString(format, formatProvider));
         sb.Append(')');
         return sb.ToString();
     }

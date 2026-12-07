@@ -123,7 +123,7 @@ public class VisibilityTests
     private static ElementBuilder Named(Paper p, string name, bool row = false)
     {
         var b = row ? p.Row(name) : p.Box(name);
-        Ids[name] = b._handle.Data.ID;
+        Ids[name] = b.Handle.Data.ID;
         return b;
     }
 

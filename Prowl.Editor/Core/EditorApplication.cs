@@ -1807,8 +1807,8 @@ public partial class EditorApplication : Game
     /// <summary>Clear editor caches: cached thumbnails, the saved dock layout (reset to default), and more.</summary>
     public void ClearEditorCache()
     {
-        try { Thumbnails.ThumbnailGenerator.DeleteAll(); } catch { }
-        EditorAssetBackend.Instance?.ClearThumbnailTextureCache();
+        try { EditorAssetBackend.Instance?.RegenerateThumbnails(); }
+        catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to regenerate thumbnails: {ex.Message}"); }
         try
         {
             if (Project.Current != null && System.IO.File.Exists(Project.Current.EditorStatePath))

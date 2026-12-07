@@ -33,7 +33,7 @@ public class HumanoidClip_Tests
             pose.SetToReferencePose();
             Transform3D bind = pose.GetTransform(bone);
             float t = f / (float)(frames - 1);
-            pose.SetTransform(bone, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), degrees * t * Deg), bind.scale));
+            pose.SetTransform(bone, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), degrees * t * Deg), bind.Scale));
             poses[f] = pose;
         }
         return new AnimationClip(avatar.Skeleton, poses, 1f);
@@ -43,8 +43,8 @@ public class HumanoidClip_Tests
     {
         pose.CalculateModelSpaceTransforms();
         int index = avatar.Humanoid!.GetSkeletonBoneIndex(bone);
-        Quaternion rotation = pose.GetModelSpaceTransform(index).rotation;
-        Quaternion bind = avatar.Skeleton.GetBoneModelSpaceTransform(index).rotation;
+        Quaternion rotation = pose.GetModelSpaceTransform(index).Rotation;
+        Quaternion bind = avatar.Skeleton.GetBoneModelSpaceTransform(index).Rotation;
         Float3 from = bind * axis;
         Float3 to = rotation * axis;
         return MathF.Acos(Math.Clamp(Float3.Dot(Float3.Normalize(from), Float3.Normalize(to)), -1f, 1f)) / Deg;
@@ -181,7 +181,7 @@ public class HumanoidClip_Tests
         float ratio = tall.Humanoid!.Scale / source.Humanoid!.Scale;
         Transform3D delta = baked.Bind(tall).RootMotion!.SampleDelta(0f, 1f);
 
-        Assert.Equal(ratio, delta.position.Z, 2);
+        Assert.Equal(ratio, delta.Position.Z, 2);
     }
 
     [Fact]

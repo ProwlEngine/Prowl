@@ -15,6 +15,6 @@ public class N_Passthrough_Tests
         g.SetRoot(g.AddPassthrough(clip));
         AnimationGraphInstance i = g.CreateInstance(skeleton);
         i.Update(0.016f);
-        Assert.Equal(3.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(3.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
     }
 }

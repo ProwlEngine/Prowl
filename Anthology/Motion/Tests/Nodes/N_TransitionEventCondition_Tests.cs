@@ -26,6 +26,6 @@ public class N_TransitionEventCondition_Tests
         instance.Update(0.1f);
         instance.Update(0.1f);
         // The "any allowed" transition cannot fire while the region is blocked.
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 }

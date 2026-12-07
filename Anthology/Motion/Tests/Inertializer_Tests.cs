@@ -15,7 +15,7 @@ public class Inertializer_Tests
         var pose = new Pose(skeleton);
         pose.SetToReferencePose();
         pose.SetTransform(1, new Transform3D(
-            pose.GetTransform(1).position,
+            pose.GetTransform(1).Position,
             Quaternion.AxisAngle(new Float3(0f, 0f, 1f), degrees * MathF.PI / 180f),
             Float3.One));
         return pose;
@@ -42,7 +42,7 @@ public class Inertializer_Tests
         (Inertializer blender, Pose result) = Settled(skeleton, source);
 
         Assert.False(blender.IsBlending);
-        Assert.Equal(0f, AngleDeg(source.GetTransform(1).rotation, result.GetTransform(1).rotation), 4);
+        Assert.Equal(0f, AngleDeg(source.GetTransform(1).Rotation, result.GetTransform(1).Rotation), 4);
     }
 
     // The first frame after the jump must still show the old pose, or the transition pops.
@@ -57,7 +57,7 @@ public class Inertializer_Tests
         blender.Begin(jumped, 0.3f);
         blender.Apply(jumped, result, 0f);
 
-        Assert.Equal(40f, AngleDeg(Quaternion.Identity, result.GetTransform(1).rotation), 1);
+        Assert.Equal(40f, AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation), 1);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public class Inertializer_Tests
             blender.Apply(jumped, result, Step);
 
         Assert.False(blender.IsBlending);
-        Assert.Equal(0f, AngleDeg(jumped.GetTransform(1).rotation, result.GetTransform(1).rotation), 3);
+        Assert.Equal(0f, AngleDeg(jumped.GetTransform(1).Rotation, result.GetTransform(1).Rotation), 3);
     }
 
     // The point over a cross fade: the 60 degree gap is never taken in one frame, the motion eases in
@@ -91,7 +91,7 @@ public class Inertializer_Tests
         for (int i = 0; i < 20; i++)
         {
             blender.Apply(jumped, result, Step);
-            offsets.Add(AngleDeg(jumped.GetTransform(1).rotation, result.GetTransform(1).rotation));
+            offsets.Add(AngleDeg(jumped.GetTransform(1).Rotation, result.GetTransform(1).Rotation));
         }
 
         var steps = new List<float>();
@@ -120,9 +120,9 @@ public class Inertializer_Tests
 
         Pose target = Turned(skeleton, 0f);
         blender.Begin(target, 0.4f);
-        float first = AngleDeg(Quaternion.Identity, result.GetTransform(1).rotation);
+        float first = AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation);
         blender.Apply(target, result, Step);
-        float second = AngleDeg(Quaternion.Identity, result.GetTransform(1).rotation);
+        float second = AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation);
 
         Assert.True(second < first, $"the gap grew from {first:N2} to {second:N2}");
     }
@@ -179,13 +179,13 @@ public class Inertializer_Tests
         blender.Begin(jumped, 0.25f);
         blender.Apply(jumped, result, Step);
 
-        Assert.InRange(result.GetTransform(0).position.Z, 1.5f, 2f);
+        Assert.InRange(result.GetTransform(0).Position.Z, 1.5f, 2f);
         Assert.InRange(result.GetFloat(0), 60f, 80f);
 
         for (int i = 0; i < 20; i++)
             blender.Apply(jumped, result, Step);
 
-        Assert.Equal(0f, result.GetTransform(0).position.Z, 3);
+        Assert.Equal(0f, result.GetTransform(0).Position.Z, 3);
         Assert.Equal(0f, result.GetFloat(0), 3);
     }
 
@@ -200,7 +200,7 @@ public class Inertializer_Tests
         blender.Begin(target, 0.3f);
         blender.Apply(target, result, Step);
 
-        Assert.Equal(25f, AngleDeg(Quaternion.Identity, result.GetTransform(1).rotation), 2);
+        Assert.Equal(25f, AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation), 2);
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public class Inertializer_Tests
         blender.Apply(jumped, result, Step);
 
         Assert.False(blender.IsBlending);
-        Assert.Equal(0f, AngleDeg(Quaternion.Identity, result.GetTransform(1).rotation), 3);
+        Assert.Equal(0f, AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation), 3);
     }
 
     [Fact]

@@ -55,7 +55,7 @@ public class SkinnedModelTests : EditorTestHarness
         Assert.Equal(["Hip", "Spine"], read.Bones.Select(b => b.Name));
         Assert.Equal(0, read.Bones[1].Parent);
         Assert.Equal(new Float3(0, 1, 0), read.Bones[1].Position);
-        Assert.Equal(-1f, read.Bones[1].BindPose.c3.Y, 5);
+        Assert.Equal(-1f, read.Bones[1].BindPose.C3.Y, 5);
         PMeshShape shape = Assert.Single(read.Shapes);
         Assert.Equal("Bulge", shape.Name);
         Assert.Equal(25f, shape.Weight);
@@ -110,7 +110,7 @@ public class SkinnedModelTests : EditorTestHarness
         Assert.Equal(-1, item.Bones[0].Parent);
         Assert.Equal(0, item.Bones[1].Parent);
         Assert.True(Float3.Distance(item.Bones[1].Position, new Float3(0, 1, 0)) < 1e-5f);
-        Assert.Equal(-1f, item.Bones[1].BindPose.c3.Y, 5);
+        Assert.Equal(-1f, item.Bones[1].BindPose.C3.Y, 5);
         Assert.Equal(40f, Assert.Single(item.Shapes).Weight);
         Assert.True(item.Mesh.HasLoopAttribute(MeshGeometry.BoneIndices));
     }
@@ -165,7 +165,7 @@ public class SkinnedModelTests : EditorTestHarness
 
         Assert.Equal(new[] { "Hip", "Spine", "Head" }, target.Bones.Select(b => b.Name));
         Assert.Equal(0, target.Bones[2].Parent);
-        Assert.Equal(-5f, target.Bones[2].BindPose.c3.X, 4);
+        Assert.Equal(-5f, target.Bones[2].BindPose.C3.X, 4);
         Assert.Equal(new[] { "Bulge", "Smile" }, target.Shapes.Select(s => s.Name));
 
         foreach (GeometryData.Face face in target.Mesh.Faces)

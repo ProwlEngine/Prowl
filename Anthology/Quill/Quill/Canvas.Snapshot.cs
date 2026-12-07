@@ -212,8 +212,8 @@ public partial class Canvas
                 {
                     ref Vertex v = ref vertices[vertexBase + i];
                     v = src[i];
-                    v.x += px;
-                    v.y += py;
+                    v.X += px;
+                    v.Y += py;
                 }
             }
             else

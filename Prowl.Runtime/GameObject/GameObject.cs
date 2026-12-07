@@ -1631,7 +1631,7 @@ public partial class GameObject : EngineObject, ISerializable
                 ctx.Defer(() => BackPatchTrappedDefinitions(DefinitionOf(trapped, ctx), ctx));
                 // A copy onto an existing object fills the missing component it was paired with.
                 MissingComponent missing = compTag.TryGet("$id", out EchoObject? missingId)
-                    && ctx.idToObject.TryGetValue(missingId!.IntValue, out object? paired) && paired is MissingComponent pairedMissing
+                    && ctx.IdToObject.TryGetValue(missingId!.IntValue, out object? paired) && paired is MissingComponent pairedMissing
                     ? pairedMissing
                     : new MissingComponent();
                 Serializer.DeserializeInto(compTag, missing, ctx);
@@ -1749,7 +1749,7 @@ public partial class GameObject : EngineObject, ISerializable
     // A bare reference means the definition was written inside a field that could not load it.
     private static EchoObject DefinitionOf(EchoObject data, SerializationContext ctx)
         => data.TryGet("$id", out EchoObject? id) && !HasBody(data)
-           && ctx.unresolvedDefinitions.TryGetValue(id!.IntValue, out EchoObject? definition)
+           && ctx.UnresolvedDefinitions.TryGetValue(id!.IntValue, out EchoObject? definition)
             ? definition
             : data;
 
@@ -1784,7 +1784,7 @@ public partial class GameObject : EngineObject, ISerializable
             // A placeholder for this id already exists (created by a typed reference elsewhere - the flat
             // scene array, a Children list, a typed field). Populate it in place; this is the only way to
             // recover a $type-less object whose body was trapped here. fullyDefinedIds guards double work.
-            if (ctx.idToObject.TryGetValue(refId, out object? placeholder) && ctx.fullyDefinedIds.Add(refId))
+            if (ctx.IdToObject.TryGetValue(refId, out object? placeholder) && ctx.FullyDefinedIds.Add(refId))
             {
                 try { Serializer.DeserializeInto(node, placeholder, ctx); }
                 catch (Exception ex) { Debug.LogWarning($"Failed to recover a reference trapped in a missing component on '{Name}': {ex.Message}"); }
@@ -1793,7 +1793,7 @@ public partial class GameObject : EngineObject, ISerializable
 
             // No placeholder anywhere, but self-describing (resolvable $type): materialize it standalone.
             EchoObject? typeTag = node.Get("$type");
-            if (!ctx.idToObject.ContainsKey(refId) && typeTag != null
+            if (!ctx.IdToObject.ContainsKey(refId) && typeTag != null
                 && !string.IsNullOrWhiteSpace(typeTag.StringValue) && RuntimeUtils.FindType(typeTag.StringValue) != null)
             {
                 try { Serializer.Deserialize<object>(node, ctx); return; }

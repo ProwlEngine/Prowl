@@ -81,7 +81,7 @@ public class N_CachedValue_Tests
         instance.SetFloat("Source", 9f);
         instance.Update(0.1f);
 
-        Assert.Equal(4.0, (double)((PoseNodeInstance)instance.GetNodeInstance(blend)).Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(4.0, (double)((PoseNodeInstance)instance.GetNodeInstance(blend)).Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]

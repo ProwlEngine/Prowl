@@ -385,9 +385,9 @@ public static class MotionBinary
 
     internal static void Write(BinaryWriter writer, in Transform3D transform)
     {
-        Write(writer, transform.position);
-        Write(writer, transform.rotation);
-        Write(writer, transform.scale);
+        Write(writer, transform.Position);
+        Write(writer, transform.Rotation);
+        Write(writer, transform.Scale);
     }
 
     internal static Transform3D ReadTransform(BinaryReader reader)

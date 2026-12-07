@@ -47,7 +47,7 @@ public struct FreelookCamera
         float yawRad = Maths.ToRadians(Yaw);
         float pitchRad = Maths.ToRadians(Pitch);
 
-        Float3 calculatedForward;
+        Float3 calculatedForward = Float3.Zero;
         calculatedForward.X = Maths.Cos(yawRad) * Maths.Cos(pitchRad);
         calculatedForward.Y = Maths.Sin(pitchRad);
         calculatedForward.Z = Maths.Sin(yawRad) * Maths.Cos(pitchRad);

@@ -18,23 +18,23 @@ public class RootMotion_Tests
 
     [Fact]
     public void TotalDelta_IsEndMinusStart()
-        => Assert.Equal(1.0, (double)Make().TotalDelta.position.Z, 4);
+        => Assert.Equal(1.0, (double)Make().TotalDelta.Position.Z, 4);
 
     [Fact]
     public void SampleDelta_FullRange_EqualsTotal()
-        => Assert.Equal(1.0, (double)Make().SampleDelta(0f, 1f).position.Z, 4);
+        => Assert.Equal(1.0, (double)Make().SampleDelta(0f, 1f).Position.Z, 4);
 
     [Fact]
     public void RootMotionDelta_IsExactForNonUniformScale()
     {
         var from = new Transform3D(Float3.Zero, Quaternion.AxisAngle(new Float3(0f, 1f, 0f), MathF.PI / 2f), new Float3(2f, 1f, 1f));
-        var to = new Transform3D(new Float3(0f, 0f, 4f), from.rotation, from.scale);
+        var to = new Transform3D(new Float3(0f, 0f, 4f), from.Rotation, from.Scale);
         var rootMotion = new RootMotion(new[] { from, to }, 1f);
 
         Transform3D reached = RootMotionUtil.Apply(from, rootMotion.SampleDelta(0f, 1f));
 
-        Assert.Equal(0.0, (double)reached.position.X, 4);
-        Assert.Equal(4.0, (double)reached.position.Z, 4);
+        Assert.Equal(0.0, (double)reached.Position.X, 4);
+        Assert.Equal(4.0, (double)reached.Position.Z, 4);
     }
 
     [Fact]
@@ -44,8 +44,8 @@ public class RootMotion_Tests
         var to = new Transform3D(new Float3(1f, 0f, 1f), Quaternion.Identity, Float3.One);
         Transform3D delta = new RootMotion(new[] { from, to }, 1f).SampleDelta(0f, 1f);
 
-        Assert.True(float.IsFinite(delta.position.X) && float.IsFinite(delta.position.Z));
-        Assert.True(float.IsFinite(delta.scale.X));
+        Assert.True(float.IsFinite(delta.Position.X) && float.IsFinite(delta.Position.Z));
+        Assert.True(float.IsFinite(delta.Scale.X));
     }
 
     // The root motion track keeps its own duration, which need not be the clip's.
@@ -67,7 +67,7 @@ public class RootMotion_Tests
         var world = new Transform3D(new Float3(1f, 0f, 0f), Quaternion.Identity, Float3.One);
         var delta = new Transform3D(new Float3(0f, 0f, 2f), Quaternion.Identity, Float3.One);
         Transform3D moved = RootMotionUtil.Apply(world, delta);
-        Assert.Equal(1.0, (double)moved.position.X, 4);
-        Assert.Equal(2.0, (double)moved.position.Z, 4);
+        Assert.Equal(1.0, (double)moved.Position.X, 4);
+        Assert.Equal(2.0, (double)moved.Position.Z, 4);
     }
 }

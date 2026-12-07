@@ -14,13 +14,13 @@ public struct Transform3D : IEquatable<Transform3D>
 
 
     /// <summary>The position of the transform in 3D space.</summary>
-    public Float3 position;
+    public Float3 Position;
     
     /// <summary>The rotation of the transform as a standard float-based quaternion.</summary>
-    public Quaternion rotation;
+    public Quaternion Rotation;
 
     /// <summary>The scale of the transform.</summary>
-    public Float3 scale;
+    public Float3 Scale;
 
 
     /// <summary>
@@ -28,9 +28,9 @@ public struct Transform3D : IEquatable<Transform3D>
     /// </summary>
     public Transform3D(Float3 position, Quaternion rotation, Float3 scale)
     {
-        this.position = position;
-        this.rotation = rotation;
-        this.scale = scale;
+        this.Position = position;
+        this.Rotation = rotation;
+        this.Scale = scale;
     }
 
 
@@ -43,19 +43,19 @@ public struct Transform3D : IEquatable<Transform3D>
     public Float3 EulerAngles
     {
         
-        get => rotation.EulerAngles;
+        get => Rotation.EulerAngles;
         
-        set => rotation.EulerAngles = value;
+        set => Rotation.EulerAngles = value;
     }
 
     /// <summary>The forward direction of this transform (+Z axis in local space).</summary>
-    public Float3 Forward => Quaternion.Forward(rotation);
+    public Float3 Forward => Quaternion.Forward(Rotation);
 
     /// <summary>The up direction of this transform (+Y axis in local space).</summary>
-    public Float3 Up => Quaternion.Up(rotation);
+    public Float3 Up => Quaternion.Up(Rotation);
 
     /// <summary>The right direction of this transform (+X axis in local space).</summary>
-    public Float3 Right => Quaternion.Right(rotation);
+    public Float3 Right => Quaternion.Right(Rotation);
 
     #endregion
 
@@ -63,29 +63,29 @@ public struct Transform3D : IEquatable<Transform3D>
     #region Public Methods
 
     /// <summary>Transforms a point from local space to world space.</summary>
-    public Float3 TransformPoint(Float3 point) => position + (rotation * (scale * point));
+    public Float3 TransformPoint(Float3 point) => Position + (Rotation * (Scale * point));
 
     /// <summary>Transforms a point from world space to local space.</summary>
     public Float3 InverseTransformPoint(Float3 point)
     {
-        var invRot = Quaternion.Inverse(rotation);
-        var invScale = new Float3(1.0f / scale.X, 1.0f / scale.Y, 1.0f / scale.Z);
-        return invScale * (invRot * (point - position));
+        var invRot = Quaternion.Inverse(Rotation);
+        var invScale = new Float3(1.0f / Scale.X, 1.0f / Scale.Y, 1.0f / Scale.Z);
+        return invScale * (invRot * (point - Position));
     }
 
     /// <summary>Transforms a direction from local space to world space (unaffected by scale or position).</summary>
-    public Float3 TransformDirection(Float3 direction) => rotation * direction;
+    public Float3 TransformDirection(Float3 direction) => Rotation * direction;
 
     /// <summary>Transforms a direction from world space to local space (unaffected by scale or position).</summary>
-    public Float3 InverseTransformDirection(Float3 direction) => Quaternion.Inverse(rotation) * direction;
+    public Float3 InverseTransformDirection(Float3 direction) => Quaternion.Inverse(Rotation) * direction;
     /// <summary>Transforms a vector from local space to world space (affected by rotation and scale, but not position).</summary>
-    public Float3 TransformVector(Float3 vector) => rotation * (scale * vector);
+    public Float3 TransformVector(Float3 vector) => Rotation * (Scale * vector);
 
     /// <summary>Transforms a vector from world space to local space (affected by rotation and scale, but not position).</summary>
     public Float3 InverseTransformVector(Float3 vector)
     {
-        var invRot = Quaternion.Inverse(rotation);
-        var invScale = new Float3(1.0f / scale.X, 1.0f / scale.Y, 1.0f / scale.Z);
+        var invRot = Quaternion.Inverse(Rotation);
+        var invScale = new Float3(1.0f / Scale.X, 1.0f / Scale.Y, 1.0f / Scale.Z);
         return invScale * (invRot * vector);
     }
     
@@ -93,9 +93,9 @@ public struct Transform3D : IEquatable<Transform3D>
     public void Translate(Float3 translation, bool relativeToSelf = true)
     {
         if (relativeToSelf)
-            position += rotation * translation;
+            Position += Rotation * translation;
         else
-            position += translation;
+            Position += translation;
     }
 
     /// <summary>Applies a rotation of eulerAngles (in degrees) around the z, x and y axes, in that order.</summary>
@@ -105,9 +105,9 @@ public struct Transform3D : IEquatable<Transform3D>
     public void Rotate(Quaternion rot, bool relativeToSelf = true)
     {
         if (relativeToSelf)
-            rotation = rotation * rot;
+            Rotation = Rotation * rot;
         else
-            rotation = rot * rotation;
+            Rotation = rot * Rotation;
     }
 
     /// <summary>Rotates the transform around a point in world space.</summary>
@@ -117,10 +117,10 @@ public struct Transform3D : IEquatable<Transform3D>
     public void RotateAround(Float3 point, Float3 axis, float angleDegrees)
     {
         var rot = Quaternion.AxisAngle(Float3.Normalize(axis), (float)(angleDegrees * Maths.Deg2Rad));
-        Float3 vector = position - point;
+        Float3 vector = Position - point;
         vector = rot * vector;
-        position = point + vector;
-        rotation = rot * rotation;
+        Position = point + vector;
+        Rotation = rot * Rotation;
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ public struct Transform3D : IEquatable<Transform3D>
     /// </summary>
     /// <param name="target">The target position to look at.</param>
     /// <param name="worldUp">The vector that defines "up" in world space.</param>
-    public void LookAt(Float3 target, Float3 worldUp) => rotation = Quaternion.LookRotation(target - position, worldUp);
+    public void LookAt(Float3 target, Float3 worldUp) => Rotation = Quaternion.LookRotation(target - Position, worldUp);
 
     #endregion
 
@@ -140,16 +140,16 @@ public struct Transform3D : IEquatable<Transform3D>
     {
         t = Maths.Clamp(t, 0.0f, 1.0f);
         return new Transform3D(
-            Maths.Lerp(a.position, b.position, t),
-            Quaternion.Nlerp(a.rotation, b.rotation, (float)t),
-            Maths.Lerp(a.scale, b.scale, t)
+            Maths.Lerp(a.Position, b.Position, t),
+            Quaternion.Nlerp(a.Rotation, b.Rotation, (float)t),
+            Maths.Lerp(a.Scale, b.Scale, t)
         );
     }
 
     /// <summary>
     /// Gets the 4x4 matrix representing this transform (local to world).
     /// </summary>
-    public Float4x4 ToMatrix() => Float4x4.CreateTRS(position, rotation, scale);
+    public Float4x4 ToMatrix() => Float4x4.CreateTRS(Position, Rotation, Scale);
 
     /// <summary>
     /// Gets the inverse 4x4 matrix representing this transform (world to local).
@@ -157,9 +157,9 @@ public struct Transform3D : IEquatable<Transform3D>
     public Float4x4 ToInverseMatrix()
     {
         // Inverse TRS is inv(T) * inv(R) * inv(S)
-        var invScale = new Float3(1.0f / scale.X, 1.0f / scale.Y, 1.0f / scale.Z);
-        var invRot = Quaternion.Inverse(rotation);
-        Float3 invPos = -(invRot * position);
+        var invScale = new Float3(1.0f / Scale.X, 1.0f / Scale.Y, 1.0f / Scale.Z);
+        var invRot = Quaternion.Inverse(Rotation);
+        Float3 invPos = -(invRot * Position);
 
         return Float4x4.CreateTRS(invPos, invRot, invScale);
     }
@@ -171,9 +171,9 @@ public struct Transform3D : IEquatable<Transform3D>
     public static Transform3D FromMatrix(Float4x4 m)
     {
         Float3 scale = new Float3(
-            Float3.Length(new Float3(m.c0.X, m.c0.Y, m.c0.Z)),
-            Float3.Length(new Float3(m.c1.X, m.c1.Y, m.c1.Z)),
-            Float3.Length(new Float3(m.c2.X, m.c2.Y, m.c2.Z))
+            Float3.Length(new Float3(m.C0.X, m.C0.Y, m.C0.Z)),
+            Float3.Length(new Float3(m.C1.X, m.C1.Y, m.C1.Z)),
+            Float3.Length(new Float3(m.C2.X, m.C2.Y, m.C2.Z))
         );
 
         // Handle negative scale by flipping and adjusting rotation
@@ -184,12 +184,12 @@ public struct Transform3D : IEquatable<Transform3D>
 
         var invScale = new Float3(1.0f / scale.X, 1.0f / scale.Y, 1.0f / scale.Z);
         var rotMatrix = new Float3x3(
-            m.c0.XYZ * invScale.X,
-            m.c1.XYZ * invScale.Y,
-            m.c2.XYZ * invScale.Z
+            m.C0.XYZ * invScale.X,
+            m.C1.XYZ * invScale.Y,
+            m.C2.XYZ * invScale.Z
         );
 
-        return new Transform3D(m.c3.XYZ, Quaternion.FromMatrix(rotMatrix), scale);
+        return new Transform3D(m.C3.XYZ, Quaternion.FromMatrix(rotMatrix), scale);
     }
 
     #endregion
@@ -199,14 +199,14 @@ public struct Transform3D : IEquatable<Transform3D>
 
     public static bool operator ==(Transform3D left, Transform3D right) => left.Equals(right);
     public static bool operator !=(Transform3D left, Transform3D right) => !left.Equals(right);
-    public bool Equals(Transform3D other) => position.Equals(other.position) &&
-               rotation.Equals(other.rotation) &&
-               scale.Equals(other.scale);
+    public bool Equals(Transform3D other) => Position.Equals(other.Position) &&
+               Rotation.Equals(other.Rotation) &&
+               Scale.Equals(other.Scale);
     public override bool Equals(object? obj) => obj is Transform3D other && Equals(other);
-    public override int GetHashCode() => HashCode.Combine(position, rotation, scale);
+    public override int GetHashCode() => HashCode.Combine(Position, Rotation, Scale);
 
     #endregion
 
 
-    public override string ToString() => $"Transform3DD(Position: {position}, Rotation: {rotation}, Scale: {scale})";
+    public override string ToString() => $"Transform3DD(Position: {Position}, Rotation: {Rotation}, Scale: {Scale})";
 }
