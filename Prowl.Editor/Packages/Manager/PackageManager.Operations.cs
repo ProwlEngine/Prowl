@@ -91,9 +91,9 @@ public sealed partial class PackageManager
         try
         {
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            plan = MergeWithInstalled(plan, lockFile);
+            bool bumped = MergeWithInstalled(ref plan, manifest, lockFile);
             op.Report($"Installing {name}...");
-            CommitPlan(op, plan, manifest, lockFile, writeManifest, cancel);
+            CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
         }
         finally
         {
@@ -121,12 +121,16 @@ public sealed partial class PackageManager
     /// <summary>
     /// Checks a resolved plan against what is installed: the same repository under another name is refused, a package
     /// already installed at an equal pin is kept as it is, and one at a different pin that cannot be combined is an error.
+    /// A package moved to a newer pin keeps its dependents, and a direct one stays direct with its manifest pin moved too.
+    /// Returns whether the manifest changed.
     /// </summary>
-    private static IReadOnlyList<PlannedPackage> MergeWithInstalled(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile)
+    private static bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
     {
         var result = new List<PlannedPackage>();
-        foreach (PlannedPackage p in plan)
+        bool manifestChanged = false;
+        foreach (PlannedPackage planned in plan)
         {
+            PlannedPackage p = planned;
             string identity = PackageSources.For(p.Spec).Identity(p.Spec);
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
                 if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.For(entry.Spec).Identity(entry.Spec) == identity)
@@ -143,10 +147,23 @@ public sealed partial class PackageManager
                         have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase)];
                     continue;
                 }
+
+                if (have.AddedFor == null || manifest.Dependencies.ContainsKey(p.Name))
+                {
+                    p = p with { AddedFor = [] };
+                    PackageDependency listed = manifest.Dependencies.GetValueOrDefault(p.Name) ?? new PackageDependency(p.Spec, null);
+                    manifest.Dependencies[p.Name] = listed with { Version = p.Pin };
+                    manifestChanged = true;
+                }
+                else
+                {
+                    p = p with { AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
+                }
             }
             result.Add(p);
         }
-        return result;
+        plan = result;
+        return manifestChanged;
     }
 
     // ================================================================
@@ -206,6 +223,7 @@ public sealed partial class PackageManager
         }
 
         IReadOnlyList<PlannedPackage> plan;
+        bool bumped = false;
         if (lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
@@ -213,10 +231,11 @@ public sealed partial class PackageManager
         }
         else
         {
-            plan = MergeWithInstalled(await ResolveAsync(name, spec, target.Pin, cancel), lockFile);
+            plan = await ResolveAsync(name, spec, target.Pin, cancel);
+            bumped = MergeWithInstalled(ref plan, manifest, lockFile);
         }
 
-        try { CommitPlan(op, plan, manifest, lockFile, writeManifest: false, cancel); }
+        try { CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel); }
         finally { foreach (PlannedPackage p in plan) _installer.Discard(p.Staged); }
         return true;
     }
