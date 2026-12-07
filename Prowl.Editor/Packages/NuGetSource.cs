@@ -99,7 +99,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     public string? MapEntry(ResolvedPackage package, string entryPath) => throw new InvalidOperationException("NuGet maps whole archives.");
 
-    public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths)
+    public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
         string? lib = BestFramework(entryPaths, "lib") ?? BestFramework(entryPaths, "ref");
         string libRoot = lib != null && entryPaths.Any(p => p.StartsWith("lib/" + lib + "/", StringComparison.OrdinalIgnoreCase)) ? "lib" : "ref";
@@ -116,11 +116,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             {
                 if (name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase)) return ".nuspec";
                 string stem = name.ToLowerInvariant();
-                return stem.StartsWith("readme") || stem.StartsWith("license") || stem.StartsWith("notice") || stem.StartsWith("icon") && !stem.EndsWith(".nupkg") ? name : null;
+                if (stem.StartsWith("icon")) return named.ContainsValue(".icon" + Path.GetExtension(name).ToLowerInvariant()) ? null : IconName(name);
+                bool wanted = stem.StartsWith("readme") || stem.StartsWith("license") || stem.StartsWith("notice");
+                return wanted && !named.Values.Contains(name, StringComparer.OrdinalIgnoreCase) ? name : null;
             }
 
             if (lib != null && parts.Length == 3 && parts[0].Equals(libRoot, StringComparison.OrdinalIgnoreCase) && parts[1].Equals(lib, StringComparison.OrdinalIgnoreCase)
                 && (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        Dictionary<string, string> named = NuspecFiles(entryPaths, readText);
                 return "Plugins/" + name;
 
             if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && parts.Length == analyzers.Count(c => c == '/') + 1 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -132,6 +135,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
             if (content != null && lower.StartsWith(content, StringComparison.Ordinal))
                 return "Content/" + path[content.Length..];
+            if (named.TryGetValue(lower, out string? target)) return target;
+
 
             if (parts[0].StartsWith("build", StringComparison.OrdinalIgnoreCase) && (name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)))
                 return ".build/" + string.Join('_', parts);
@@ -160,6 +165,34 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             else if (p.Length == 5 && p[2].StartsWith("roslyn", StringComparison.OrdinalIgnoreCase) && p[3].Equals("cs", StringComparison.OrdinalIgnoreCase)
                 && Version.TryParse(p[2]["roslyn".Length..], out Version? v) && v <= supported)
                 candidates.Add((v, $"analyzers/dotnet/{p[2].ToLowerInvariant()}/cs/"));
+    // The icon is kept hidden, so it is read by the Package Manager and never imported as a texture.
+    private static string IconName(string file) => ".icon" + Path.GetExtension(file).ToLowerInvariant();
+
+    // The icon, readme and license files the nuspec names, wherever they sit in the archive, keyed by lowercase path.
+    private static Dictionary<string, string> NuspecFiles(IReadOnlyList<string> entries, Func<string, string?> readText)
+    {
+        var named = new Dictionary<string, string>();
+        string? nuspecPath = entries.FirstOrDefault(e => e.IndexOf('/') < 0 && e.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+        if (nuspecPath == null || readText(nuspecPath) is not { } text) return named;
+
+        XDocument nuspec;
+        try { nuspec = XDocument.Parse(text); }
+        catch (System.Xml.XmlException) { return named; }
+
+        void Name(string element, Func<string, string> target, string? type = null)
+        {
+            XElement? e = nuspec.Descendants().FirstOrDefault(x => x.Name.LocalName == element && (type == null || (string?)x.Attribute("type") == type));
+            string path = e?.Value.Trim().Replace('\\', '/').TrimStart('/') ?? "";
+            string? entry = path.Length == 0 ? null : entries.FirstOrDefault(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+            if (entry != null) named[entry.ToLowerInvariant()] = target(entry);
+        }
+
+        Name("icon", IconName);
+        Name("readme", p => Path.GetFileName(p));
+        Name("license", p => Path.GetFileName(p), "file");
+        return named;
+    }
+
         }
         return candidates.OrderByDescending(c => c.Roslyn).Select(c => c.Folder.ToLowerInvariant()).FirstOrDefault();
     }

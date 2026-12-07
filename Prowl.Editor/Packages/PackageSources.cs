@@ -37,9 +37,10 @@ public interface IPackageSource
 
     /// <summary>
     /// The mapping for one archive, given every entry path in it. For sources whose choices depend on the whole archive
-    /// (NuGet picks one framework folder). By default each entry goes through <see cref="MapEntry"/>.
+    /// (NuGet picks one framework folder). <paramref name="readText"/> reads an entry as text, or null when it is missing.
+    /// By default each entry goes through <see cref="MapEntry"/>.
     /// </summary>
-    Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths) => path => MapEntry(package, path);
+    Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText) => path => MapEntry(package, path);
 
     /// <summary>Combines two requests for one package into one, or null when they conflict. By default they must be equal.</summary>
     string? Reconcile(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal) ? a : null;

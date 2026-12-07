@@ -69,6 +69,38 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     [Fact]
+    public void NuspecNamedIconReadmeAndLicenseAreKept()
+    {
+        _feed.Add("acme.pic", "1.0.0", Nupkg("Acme.Pic", extra: new()
+        {
+            ["Acme.Pic.nuspec"] = """<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Pic</id><version>1.0.0</version><authors>a</authors><description>d</description><icon>images\logo.png</icon><readme>docs/README.md</readme><license type="file">legal/LICENSE.txt</license></metadata></package>""",
+            ["images/logo.png"] = "png",
+            ["docs/README.md"] = "docs readme",
+            ["legal/LICENSE.txt"] = "mit",
+            ["icon.png"] = "root icon",
+        }));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:Acme.Pic", "1.0.0"));
+
+        Assert.Equal("png", File.ReadAllText(_bed.FileOf("acme.pic", ".icon.png")));
+        Assert.Equal("docs readme", File.ReadAllText(_bed.FileOf("acme.pic", "README.md")));
+        Assert.True(File.Exists(_bed.FileOf("acme.pic", "LICENSE.txt")));
+        Assert.False(File.Exists(_bed.FileOf("acme.pic", "icon.png")));
+    }
+
+    [Fact]
+    public void AnArchiveThatDoesNotMatchTheListedHashIsRefused()
+    {
+        _feed.Add("acme.bad", "1.0.0", Nupkg("Acme.Bad"));
+        _feed.WrongHash.Add("acme.bad");
+
+        Exception ex = Assert.ThrowsAny<Exception>(() => PackageTestBed.Run(_bed.Manager.Add("nuget:acme.bad", "1.0.0")));
+
+        Assert.Contains("does not match the hash", ex.Message);
+        Assert.Null(_bed.Manager.Find("acme.bad"));
+    }
+
+    [Fact]
     public void DependenciesBecomeTheirOwnPackagesAddedForTheDependent()
     {
         _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Base" version="[2.0.0, )" /></dependencies>"""));
@@ -104,6 +136,7 @@ public sealed class NuGetSourceTests : IDisposable
     private sealed class FakeFeed : HttpMessageHandler
     {
         private readonly Dictionary<string, Dictionary<string, string>> _packages = [];
+        public HashSet<string> WrongHash { get; } = [];
 
         public void Add(string id, string version, Dictionary<string, string> files) => _packages[$"{id}/{version}"] = files;
 
@@ -111,7 +144,14 @@ public sealed class NuGetSourceTests : IDisposable
         {
             string url = request.RequestUri!.ToString();
             if (url == Feed + "/index.json")
-                return Json("""{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"}]}""");
+                return Json("""{"resources":[{"@type":"SearchQueryService","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""");
+
+            if (url.StartsWith(Feed + "/reg/"))
+            {
+                string regId = url[(Feed + "/reg/").Length..^"/index.json".Length];
+                return WrongHash.Contains(regId) ? Json("""{"items":[{"items":[{"catalogEntry":{"version":"1.0.0","packageHash":"AAAA","packageHashAlgorithm":"SHA512"}}]}]}""")
+                    : Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
 
             string path = url[(Feed + "/flat/").Length..];
             if (path.EndsWith("/index.json"))

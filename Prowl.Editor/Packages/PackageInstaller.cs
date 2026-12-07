@@ -66,7 +66,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
             {
                 var paths = zip.Entries.Select(e => e.FullName.Replace('\\', '/').TrimStart('/')).ToList();
-                PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths), cancel: cancel);
+                PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths, p => ReadEntryText(zip, p)), cancel: cancel);
             }
 
             PackageMetadata meta = source.ReadManifest(folder, resolved);
@@ -82,6 +82,15 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             if (Directory.Exists(folder)) PackageFiles.DeleteDirectory(folder);
             throw;
         }
+    }
+
+    // A small entry as text, for a source that needs to read the archive before it maps it.
+    private static string? ReadEntryText(ZipArchive zip, string path)
+    {
+        ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(e => e.FullName.Replace('\\', '/').TrimStart('/').Equals(path, StringComparison.OrdinalIgnoreCase));
+        if (entry == null || entry.Length > 1024 * 1024) return null;
+        using var reader = new StreamReader(entry.Open());
+        return reader.ReadToEnd();
     }
 
     private async Task<(string Hash, string Path)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash, CancellationToken cancel)
