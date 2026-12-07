@@ -222,7 +222,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
                 return ".tools/" + string.Join('/', parts[1..]);
 
             if (parts[0].StartsWith("build", StringComparison.OrdinalIgnoreCase) && (name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)))
-                return ".build/" + string.Join('_', parts);
+                return ".build/" + path;
 
             return null;
         };
@@ -356,8 +356,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         if (Directory.Exists(build))
         {
             var tools = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (string file in Directory.EnumerateFiles(build))
-                if (!TryReadTools(file, folder, tools))
+            foreach (string file in Directory.EnumerateFiles(build, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+                if (!TryReadTools(file, Path.Combine(folder, Path.GetRelativePath(build, Path.GetDirectoryName(file)!)), folder, tools))
                     Runtime.Debug.LogWarning($"[Packages] {IdOf(package.Spec)} has MSBuild targets or tasks that Prowl cannot run. To run a command on the compiled assembly instead, add a \"weavers\" entry for it to Packages/manifest.json.");
             Directory.Delete(build, recursive: true);
             foreach (string tool in tools)
@@ -370,7 +370,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     // True for a file with no targets, or whose targets only run `dotnet "<tool>.dll" "$(TargetPath)"` (and print messages);
     // the tools go in <tools>. Conditions are not evaluated, so an opt-out property in the file has no effect.
-    private static bool TryReadTools(string file, string folder, SortedSet<string> tools)
+    private static bool TryReadTools(string file, string fileFolder, string folder, SortedSet<string> tools)
     {
         XDocument doc;
         try { doc = XDocument.Load(file); }
@@ -379,7 +379,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
         var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["MSBuildThisFileDirectory"] = Path.Combine(folder, Path.GetFileName(file).Split('_')[0]) + "/",
+            ["MSBuildThisFileDirectory"] = Path.GetFullPath(fileFolder) + "/",
         };
         string Expand(string text)
         {
