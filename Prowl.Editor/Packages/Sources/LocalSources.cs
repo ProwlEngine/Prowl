@@ -91,17 +91,17 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
         string normalized = Normalize(spec);
-        string file = await GetFileAsync(PackageSources.AddressOf(normalized), cancel);
+        string file = await GetFileAsync(PackageSources.AddressOf(normalized), null, cancel);
         string hash = PackageCache.HashFile(file);
 
         using var zip = ZipFile.OpenRead(file);
-        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => e.FullName.Replace('\\', '/')));
+        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/')));
         return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
     }
 
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
-        string file = await GetFileAsync(PackageSources.AddressOf(package.Spec), cancel);
+        string file = await GetFileAsync(PackageSources.AddressOf(package.Spec), package.Resolved.Split('|')[0], cancel);
         await using FileStream source = File.OpenRead(file);
         await source.CopyToAsync(archive, cancel);
     }
@@ -116,13 +116,15 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
 
     public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 
-    private async Task<string> GetFileAsync(string address, CancellationToken cancel)
+    // An address is downloaded again on each resolve, and a fetch reuses that download while its hash still matches.
+    private async Task<string> GetFileAsync(string address, string? hash, CancellationToken cancel)
     {
         if (!IsUrl(address))
             return File.Exists(address) ? address : throw new PackageException($"The zip file '{address}' does not exist.");
 
-        lock (_downloads)
-            if (_downloads.TryGetValue(address, out string? done) && File.Exists(done)) return done;
+        string? previous;
+        lock (_downloads) _downloads.TryGetValue(address, out previous);
+        if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return previous;
 
         string temp = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N") + ".zip");
         using HttpResponseMessage response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, cancel);
@@ -132,6 +134,9 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
             await GitHubClient.CopyLimitedAsync(response, output, GitHubClient.MaxArchiveBytes, address, null, cancel, cancel);
 
         lock (_downloads) _downloads[address] = temp;
+        if (previous != null)
+            try { File.Delete(previous); }
+            catch (IOException) { }
         return temp;
     }
 }
