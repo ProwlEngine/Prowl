@@ -20,7 +20,8 @@ internal interface IPackageStager
 }
 
 /// <summary>One package in a resolved plan.</summary>
-internal sealed record PlannedPackage(string Name, string Spec, string? Pin, StagedPackage Staged, IReadOnlyList<string> AddedFor);
+internal sealed record PlannedPackage(string Name, string Spec, string? Pin, StagedPackage Staged, IReadOnlyList<string> AddedFor,
+    IReadOnlyList<(string Range, string Chain)>? Ranges = null);
 
 /// <summary>
 /// Collects requests from the manifest and from every package's dependencies. Each package gets one exact pin;
@@ -162,7 +163,7 @@ internal sealed class PackageResolver(IPackageStager stager)
 
             bool direct = node.Requesters.Contains(Root);
             string[] addedFor = direct ? [] : [.. node.Requesters.Order(StringComparer.OrdinalIgnoreCase)];
-            result.Add(new PlannedPackage(node.Name, node.Spec, node.Pin, node.Staged, addedFor));
+            result.Add(new PlannedPackage(node.Name, node.Spec, node.Pin, node.Staged, addedFor, [.. node.Ranges]));
         }
 
         foreach (string name in nodes.Keys.Order(StringComparer.OrdinalIgnoreCase)) Visit(name);

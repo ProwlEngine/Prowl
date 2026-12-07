@@ -124,7 +124,7 @@ public sealed partial class PackageManager
     /// A package moved to a newer pin keeps its dependents, and a direct one stays direct with its manifest pin moved too.
     /// Returns whether the manifest changed.
     /// </summary>
-    private static bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
+    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
     {
         var result = new List<PlannedPackage>();
         bool manifestChanged = false;
@@ -146,6 +146,9 @@ public sealed partial class PackageManager
                     throw new PackageException($"'{p.Name}' is installed at {have.Pin ?? "the default"}, but {string.Join(", ", p.AddedFor)} needs {p.Pin ?? "the default"}.");
                 if (combined == have.Pin)
                 {
+                    foreach ((string range, string chain) in p.Ranges ?? [])
+                        if (!PackageSources.For(p.Spec).Satisfies(have.Resolved, range))
+                            throw new PackageException($"'{p.Name}' is installed at {have.Resolved}, but {chain} only works with {range}.");
                     if (have.AddedFor != null)
                         have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase)];
                     continue;
@@ -165,8 +168,25 @@ public sealed partial class PackageManager
             }
             result.Add(p);
         }
+        CheckInstalledRanges(result, lockFile);
         plan = result;
         return manifestChanged;
+    }
+
+    // The packages staying installed must still accept the versions the plan puts in.
+    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile)
+    {
+        foreach (string other in lockFile.Packages.Keys)
+        {
+            if (plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || !PackageDescriptor.IsValidName(other)) continue;
+            if (PackageDescriptor.TryRead(Layout.FolderOf(other), out _) is not { } descriptor) continue;
+            foreach (PlannedPackage p in plan)
+            {
+                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep) || dep.Range == null) continue;
+                if (!PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, dep.Range))
+                    throw new PackageException($"'{p.Name}' would be installed at {p.Staged.Resolved.Resolved}, but the installed '{other}' only works with {dep.Range}.");
+            }
+        }
     }
 
     // ================================================================
