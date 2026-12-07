@@ -382,7 +382,7 @@ internal static class Program
     {
         var f = Float3.Normalize(dir);
         var m = Float4x4.Identity;
-        m.c2 = new Float4(f.X, f.Y, f.Z, 0);
+        m.C2 = new Float4(f.X, f.Y, f.Z, 0);
         return m;
     }
 

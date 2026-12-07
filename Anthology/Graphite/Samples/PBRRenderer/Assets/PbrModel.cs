@@ -125,7 +125,7 @@ internal sealed class PbrModel : IDisposable
         Float3[] normals = new Float3[count];
         Float4[] tangents = new Float4[count];
         Float4[] colors = new Float4[count];
-        Float3 x = new(world.c0.X, world.c0.Y, world.c0.Z), y = new(world.c1.X, world.c1.Y, world.c1.Z), z = new(world.c2.X, world.c2.Y, world.c2.Z);
+        Float3 x = new(world.C0.X, world.C0.Y, world.C0.Z), y = new(world.C1.X, world.C1.Y, world.C1.Z), z = new(world.C2.X, world.C2.Y, world.C2.Z);
         bool mirrored = Float3.Dot(x, Float3.Cross(y, z)) < 0f;
         float sign = mirrored ? -1f : 1f;
         // The cofactor rows, the inverse transpose up to the determinant whose sign is taken back out
@@ -368,9 +368,9 @@ internal sealed class PbrModel : IDisposable
     private static float Peak(Color c) => MathF.Max(c.R, MathF.Max(c.G, c.B));
 
     private static Float3 Transform(Float4x4 m, Float3 v, float w) => new(
-        m.c0.X * v.X + m.c1.X * v.Y + m.c2.X * v.Z + m.c3.X * w,
-        m.c0.Y * v.X + m.c1.Y * v.Y + m.c2.Y * v.Z + m.c3.Y * w,
-        m.c0.Z * v.X + m.c1.Z * v.Y + m.c2.Z * v.Z + m.c3.Z * w);
+        m.C0.X * v.X + m.C1.X * v.Y + m.C2.X * v.Z + m.C3.X * w,
+        m.C0.Y * v.X + m.C1.Y * v.Y + m.C2.Y * v.Z + m.C3.Y * w,
+        m.C0.Z * v.X + m.C1.Z * v.Y + m.C2.Z * v.Z + m.C3.Z * w);
 
     private static VertexStream Stream<T>(VertexSemantic semantic, VertexElementFormat format, T[] data) where T : unmanaged => new()
     {

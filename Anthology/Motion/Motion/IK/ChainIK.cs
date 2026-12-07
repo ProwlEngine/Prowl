@@ -34,7 +34,7 @@ public static class ChainIK
         int jointCount = chain.Count - 1;
         Span<Quaternion> original = jointCount <= MaxStackChain ? stackalloc Quaternion[jointCount] : new Quaternion[jointCount];
         for (int j = 0; j < jointCount; j++)
-            original[j] = pose.GetTransform(chain[j]).rotation;
+            original[j] = pose.GetTransform(chain[j]).Rotation;
 
         // The bones from the root down to the end bone, and the model transforms of just those bones.
         int[] parents = skeleton.SanitizedParentIndices;
@@ -59,23 +59,23 @@ public static class ChainIK
         int end = pathLength - 1;
         for (int iteration = 0; iteration < iterations; iteration++)
         {
-            if (Float3.Distance(model[end].position, target) <= tolerance)
+            if (Float3.Distance(model[end].Position, target) <= tolerance)
                 break;
 
             for (int j = jointCount - 1; j >= 0; j--)
             {
                 int at = jointAt[j];
                 Transform3D jointWorld = model[at];
-                Float3 toEnd = model[end].position - jointWorld.position;
-                Float3 toTarget = target - jointWorld.position;
+                Float3 toEnd = model[end].Position - jointWorld.Position;
+                Float3 toTarget = target - jointWorld.Position;
                 if (Float3.Length(toEnd) < Epsilon || Float3.Length(toTarget) < Epsilon)
                     continue;
 
-                Quaternion newWorld = Quaternion.FromToRotation(toEnd, toTarget) * jointWorld.rotation;
-                Quaternion parentWorld = at == 0 ? Quaternion.Identity : model[at - 1].rotation;
+                Quaternion newWorld = Quaternion.FromToRotation(toEnd, toTarget) * jointWorld.Rotation;
+                Quaternion parentWorld = at == 0 ? Quaternion.Identity : model[at - 1].Rotation;
 
                 Transform3D local = pose.GetTransform(path[at]);
-                pose.SetTransform(path[at], new Transform3D(local.position, Quaternion.Inverse(parentWorld) * newWorld, local.scale));
+                pose.SetTransform(path[at], new Transform3D(local.Position, Quaternion.Inverse(parentWorld) * newWorld, local.Scale));
                 UpdateModel(pose, path, model, at);
             }
         }
@@ -86,7 +86,7 @@ public static class ChainIK
         for (int j = 0; j < jointCount; j++)
         {
             Transform3D local = pose.GetTransform(chain[j]);
-            pose.SetTransform(chain[j], new Transform3D(local.position, Quaternion.Slerp(original[j], local.rotation, weight), local.scale));
+            pose.SetTransform(chain[j], new Transform3D(local.Position, Quaternion.Slerp(original[j], local.Rotation, weight), local.Scale));
         }
     }
 

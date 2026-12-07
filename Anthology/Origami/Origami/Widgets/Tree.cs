@@ -346,7 +346,7 @@ public sealed class TreeBuilder
         // Capture a stable handle for expand state storage. We use a hidden box
         // that lives outside the scroll so its handle doesn't shift with scroll content.
         ElementBuilder stateBox = _paper.Box($"{_id}_state").Height(0).Width(0);
-        ElementHandle stateHandle = stateBox._handle;
+        ElementHandle stateHandle = stateBox.Handle;
 
         // Full-width rows (no side inset) with a small top gap so the first row's selection doesn't
         // butt up against the tab bar / container edge above it.

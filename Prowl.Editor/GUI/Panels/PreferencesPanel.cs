@@ -4,11 +4,7 @@ using System.Linq;
 using System.Reflection;
 
 using Prowl.Editor.Core;
-using Prowl.Editor.GUI;
-using Prowl.Editor.Inspector;
-using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
-using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -16,10 +12,7 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Rosetta;
 using Prowl.Runtime;
 
-using static Prowl.Editor.GUI.EditorGUI;
-
 using Color = System.Drawing.Color;
-using VColor = Prowl.Vector.Color;
 
 namespace Prowl.Editor.GUI.Panels;
 
@@ -261,7 +254,7 @@ public class PreferencesPanel : DockPanel
             v => { s.ReimportOnFocusOnly = v; s.Save(); });
 
 
-        string[] thumbOptions = ["32", "64", "128"];
+        string[] thumbOptions = ["32x32", "64x64", "128x128"];
         int thumbIndex = s.ThumbnailSize switch { 64 => 1, 128 => 2, _ => 0 };
         EditorGUI.SettingsRow(paper, "pref_thumb_size", Loc.Get("pref.thumbnail_size"), () =>
             Origami.Dropdown(paper, "pref_thumb_size_v", thumbIndex,
@@ -269,8 +262,7 @@ public class PreferencesPanel : DockPanel
                 {
                     s.ThumbnailSize = v switch { 1 => 64, 2 => 128, _ => 32 };
                     s.Save();
-                    ThumbnailGenerator.DeleteAll();
-                    EditorAssetBackend.Instance?.ClearThumbnailTextureCache();
+                    EditorAssetBackend.Instance?.RegenerateThumbnails();
                 }, thumbOptions).Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_perf", Loc.Get("pref.performance"));

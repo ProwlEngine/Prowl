@@ -583,12 +583,26 @@ public static partial class Window
         float delta = (float)((now - s_lastFrameTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
         s_lastFrameTicks = now;
 
-        Update?.Invoke(delta);
+        Raise(Update, delta, nameof(Update));
         s_windowInputHandler?.LateUpdate();
-        Render?.Invoke(delta);
-        PostRender?.Invoke(delta);
+        Raise(Render, delta, nameof(Render));
+        Raise(PostRender, delta, nameof(PostRender));
 
         Graphics.SubmitFrame(delta);
+    }
+
+    /// <summary>Calls each handler on its own, so one that throws is logged once and the rest still run.</summary>
+    internal static void Raise(Action<float>? handlers, float delta, string eventName)
+    {
+        foreach (Action<float> handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(delta); }
+            catch (Exception ex)
+            {
+                string source = $"{handler.Method.DeclaringType?.FullName}.{handler.Method.Name}";
+                Debug.LogExceptionOnce($"Window.{eventName}:{source}", $"Window.{eventName} handler {source} threw", ex);
+            }
+        }
     }
 
     /// <summary>

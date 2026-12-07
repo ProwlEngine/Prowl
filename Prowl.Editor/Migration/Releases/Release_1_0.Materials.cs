@@ -129,8 +129,10 @@ internal sealed partial class Release_1_0
             m.SetOwn("_floats", "emission_luminance", new EchoObject(LegacyLuminance));
         if (lit) AdoptAnisotropy(m);
 
-        if (!m.Has("_colors", "_MainColor") && !m.Has("_textures", "_MainTex") && !m.Has("_floats", "_Roughness") && !m.Has("_floats", "_Metallic"))
-            return;
+        bool touched = m.Has("_colors", "_MainColor") || m.Has("_floats", "_Roughness") || m.Has("_floats", "_Metallic")
+            || m.Has("_floats", "_Emission") || m.Has("_colors", "_EmissiveColor")
+            || s_legacySlots.Any(slot => m.Has("_textures", slot));
+        if (!touched) return;
 
         float alpha = m.Get("_colors", "_MainColor") is { } tint && tint.TryGet("A", out EchoObject? a) ? a!.FloatValue : 1f;
         m.Move("_MainColor", "base_color");

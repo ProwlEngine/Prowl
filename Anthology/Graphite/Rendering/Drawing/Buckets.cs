@@ -568,7 +568,7 @@ internal readonly struct CullFrustum
     // The direction the view looks along, the reversed Z near plane's normal
     private static Float3 ViewForward(in Float4x4 viewProjection)
     {
-        Float3 normal = new(viewProjection.c0.W - viewProjection.c0.Z, viewProjection.c1.W - viewProjection.c1.Z, viewProjection.c2.W - viewProjection.c2.Z);
+        Float3 normal = new(viewProjection.C0.W - viewProjection.C0.Z, viewProjection.C1.W - viewProjection.C1.Z, viewProjection.C2.W - viewProjection.C2.Z);
         float length = MathF.Sqrt(normal.X * normal.X + normal.Y * normal.Y + normal.Z * normal.Z);
         return length <= 1e-6f ? new Float3(0, 0, 1) : normal / length;
     }
@@ -585,9 +585,9 @@ internal readonly struct CullFrustum
     // The reversed Z near plane of an orthographic view, null for perspective
     private static Float4? OrthographicNearPlane(in Float4x4 viewProjection)
     {
-        if (viewProjection.c0.W != 0 || viewProjection.c1.W != 0 || viewProjection.c2.W != 0)
+        if (viewProjection.C0.W != 0 || viewProjection.C1.W != 0 || viewProjection.C2.W != 0)
             return null;
-        Float4 plane = new(viewProjection.c0.W - viewProjection.c0.Z, viewProjection.c1.W - viewProjection.c1.Z, viewProjection.c2.W - viewProjection.c2.Z, viewProjection.c3.W - viewProjection.c3.Z);
+        Float4 plane = new(viewProjection.C0.W - viewProjection.C0.Z, viewProjection.C1.W - viewProjection.C1.Z, viewProjection.C2.W - viewProjection.C2.Z, viewProjection.C3.W - viewProjection.C3.Z);
         float length = MathF.Sqrt(plane.X * plane.X + plane.Y * plane.Y + plane.Z * plane.Z);
         return length <= 1e-6f ? null : plane / length;
     }
@@ -598,10 +598,10 @@ internal readonly struct CullFrustum
     // A layer's planes moved from its own camera to the first layer's, offset being its camera from the first
     private static int AddLayer(ref Planes planes, int first, in Float4x4 viewProjection, Float3 offset, bool nearPlane)
     {
-        Float4 row0 = new(viewProjection.c0.X, viewProjection.c1.X, viewProjection.c2.X, viewProjection.c3.X);
-        Float4 row1 = new(viewProjection.c0.Y, viewProjection.c1.Y, viewProjection.c2.Y, viewProjection.c3.Y);
-        Float4 row2 = new(viewProjection.c0.Z, viewProjection.c1.Z, viewProjection.c2.Z, viewProjection.c3.Z);
-        Float4 row3 = new(viewProjection.c0.W, viewProjection.c1.W, viewProjection.c2.W, viewProjection.c3.W);
+        Float4 row0 = new(viewProjection.C0.X, viewProjection.C1.X, viewProjection.C2.X, viewProjection.C3.X);
+        Float4 row1 = new(viewProjection.C0.Y, viewProjection.C1.Y, viewProjection.C2.Y, viewProjection.C3.Y);
+        Float4 row2 = new(viewProjection.C0.Z, viewProjection.C1.Z, viewProjection.C2.Z, viewProjection.C3.Z);
+        Float4 row3 = new(viewProjection.C0.W, viewProjection.C1.W, viewProjection.C2.W, viewProjection.C3.W);
 
         int count = 0;
         Span<Float4> candidates = [row3 + row0, row3 - row0, row3 + row1, row3 - row1, row2, row3 - row2];

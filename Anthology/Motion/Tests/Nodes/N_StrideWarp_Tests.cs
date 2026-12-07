@@ -29,7 +29,7 @@ public class N_StrideWarp_Tests
         instance.Update(0.1f, Transform3D.Identity);
 
         // The clip's Z ramps 0..10 over its length, so the sampled value reports how far it has played.
-        Assert.Equal(2f * expectedScale, instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(2f * expectedScale, instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class N_StrideWarp_Tests
         for (int i = 0; i < 60; i++)
         {
             instance.Update(1f / 60f, Transform3D.Identity);
-            travelled += instance.RootMotionDelta.position.Z;
+            travelled += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(3f, travelled, 1);
@@ -66,7 +66,7 @@ public class N_StrideWarp_Tests
         for (int i = 0; i < 60; i++)
         {
             instance.Update(1f / 60f, Transform3D.Identity);
-            travelled += instance.RootMotionDelta.position.Z;
+            travelled += instance.RootMotionDelta.Position.Z;
         }
 
         Assert.Equal(4f, travelled, 1);
@@ -82,7 +82,7 @@ public class N_StrideWarp_Tests
         instance.Update(0.1f, Transform3D.Identity);
         instance.Update(0.1f, Transform3D.Identity);
 
-        Assert.Equal(4f, instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(4f, instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class N_StrideWarp_Tests
         instance.Update(0.1f, Transform3D.Identity);
         instance.Update(0.1f, Transform3D.Identity);
 
-        Assert.Equal(2f, instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(2f, instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]

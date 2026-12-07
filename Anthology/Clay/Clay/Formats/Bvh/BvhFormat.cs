@@ -47,7 +47,7 @@ internal sealed class BvhFormat : IModelFormat
         RotationZ,
     }
 
-    private static readonly Dictionary<string, BvhChannelName> _channelNameToEnum = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, BvhChannelName> s_channelNameToEnum = new(StringComparer.OrdinalIgnoreCase)
     {
         { "Xposition", BvhChannelName.PositionX },
         { "Yposition", BvhChannelName.PositionY },
@@ -311,7 +311,7 @@ internal sealed class BvhFormat : IModelFormat
             throw new InvalidDataException($"Incorrect channel count after CHANNELS (line {reader.Line}).");
         for (int i = 0; i < channelCount; i ++)
         {
-            if (!_channelNameToEnum.TryGetValue(line[channelsParts[2 + i]], out BvhChannelName channelName))
+            if (!s_channelNameToEnum.TryGetValue(line[channelsParts[2 + i]], out BvhChannelName channelName))
                 throw new InvalidDataException($"Couldn't parse '{line[channelsParts[2 + i]]}' as a valid channel name (line {reader.Line}).");
             if (joint.Channels.Contains(channelName))
                 throw new InvalidDataException($"Duplicate channel '{line[channelsParts[2 + i]]}' (line {reader.Line}).");

@@ -15,16 +15,16 @@ public sealed class AnyObjectFormat : ISerializationFormat
         // Handle reference tracking for non-value types
         if (!actualType.IsValueType)
         {
-            if (context.objectToId.TryGetValue(value, out int existingId))
+            if (context.ObjectToId.TryGetValue(value, out int existingId))
             {
                 var stub = EchoObject.NewCompound(1);
                 stub["$id"] = new(existingId);
                 return stub;
             }
 
-            id = context.nextId++;
-            context.objectToId[value] = id.Value;
-            context.idToObject[id.Value] = value;
+            id = context.NextId++;
+            context.ObjectToId[value] = id.Value;
+            context.IdToObject[id.Value] = value;
         }
 
         // A throw from here on must not escape: this object's $id is already handed out, so dropping its
@@ -113,7 +113,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
 
         object result;
 
-        if (hasId && context.idToObject.TryGetValue(idValue, out object? existing))
+        if (hasId && context.IdToObject.TryGetValue(idValue, out object? existing))
         {
             // We already have an instance for this id - a definition seen earlier, or a placeholder we
             // created from an earlier forward reference.
@@ -122,7 +122,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
 
             // A body for an id we already have: back-patch the placeholder. A second full definition for
             // the same id is malformed data.
-            if (!context.fullyDefinedIds.Add(idValue))
+            if (!context.FullyDefinedIds.Add(idValue))
                 throw new InvalidOperationException(
                     $"Echo: encountered a second definition for $id {idValue}. A reference id may be defined at most once.");
 
@@ -159,9 +159,9 @@ public sealed class AnyObjectFormat : ISerializationFormat
             // Register before deserializing fields so cyclic/forward references resolve to this instance.
             if (hasId)
             {
-                context.idToObject[idValue] = result;
+                context.IdToObject[idValue] = result;
                 if (carriesBody)
-                    context.fullyDefinedIds.Add(idValue);
+                    context.FullyDefinedIds.Add(idValue);
                 else
                     // Forward-reference stub: return an empty placeholder now; its definition (which carries
                     // the body) will populate this same instance when it is reached later.
@@ -250,8 +250,8 @@ public sealed class AnyObjectFormat : ISerializationFormat
         // Anything in the data that points back at its root resolves to the target, not to a new copy.
         if (!objectType.IsValueType && value.TryGet("$id", out EchoObject? id))
         {
-            context.idToObject[id!.IntValue] = target;
-            context.fullyDefinedIds.Add(id.IntValue);
+            context.IdToObject[id!.IntValue] = target;
+            context.FullyDefinedIds.Add(id.IntValue);
         }
 
         if (target is ISerializable serializable)
@@ -293,7 +293,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
             {
                 EchoType.Null => null,
                 EchoType.Byte => Convert.ChangeType(value.ByteValue, targetType),
-                EchoType.sByte => Convert.ChangeType(value.sByteValue, targetType),
+                EchoType.SByte => Convert.ChangeType(value.SByteValue, targetType),
                 EchoType.Short => Convert.ChangeType(value.ShortValue, targetType),
                 EchoType.UShort => Convert.ChangeType(value.UShortValue, targetType),
                 EchoType.Int => Convert.ChangeType(value.IntValue, targetType),

@@ -12,15 +12,15 @@ internal static class CollectionReferences
     // fresh id (out) and returns null so the caller serializes the body.
     public static EchoObject? TryWriteReference(object value, SerializationContext ctx, out int id)
     {
-        if (ctx.objectToId.TryGetValue(value, out id))
+        if (ctx.ObjectToId.TryGetValue(value, out id))
         {
             var stub = EchoObject.NewCompound(1);
             stub["$id"] = new EchoObject(EchoType.Int, id);
             return stub;
         }
-        id = ctx.nextId++;
-        ctx.objectToId[value] = id;
-        ctx.idToObject[id] = value;
+        id = ctx.NextId++;
+        ctx.ObjectToId[value] = id;
+        ctx.IdToObject[id] = value;
         return null;
     }
 
@@ -48,7 +48,7 @@ internal static class CollectionReferences
             return false;
         if (HasBody(value))
             return false;
-        return ctx.idToObject.TryGetValue(idTag.IntValue, out existing);
+        return ctx.IdToObject.TryGetValue(idTag.IntValue, out existing);
     }
 
     // Registers a freshly-created collection under its id before its elements are filled, so a reference
@@ -57,8 +57,8 @@ internal static class CollectionReferences
     {
         if (value.TagType == EchoType.Compound && value.TryGet("$id", out EchoObject? idTag))
         {
-            ctx.idToObject[idTag.IntValue] = instance;
-            ctx.fullyDefinedIds.Add(idTag.IntValue);
+            ctx.IdToObject[idTag.IntValue] = instance;
+            ctx.FullyDefinedIds.Add(idTag.IntValue);
         }
     }
 

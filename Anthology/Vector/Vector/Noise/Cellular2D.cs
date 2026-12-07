@@ -107,14 +107,14 @@ public static partial class Noise
 {
     // Cellular noise, returning F1 and F2 in a vec2.
     // Standard 3x3 search window for good F1 and F2 values
-    public static Float2 Cellular2D(Float2 P)
+    public static Float2 Cellular2D(Float2 position)
     {
         const float K = 0.142857142857f; // 1/7
         const float Ko = 0.428571428571f; // 3/7
         const float jitter = 1.0f; // Less gives more regular pattern
 
-        Float2 Pi = Mod289(Maths.Floor(P));
-        Float2 Pf = Maths.Frac(P);
+        Float2 Pi = Mod289(Maths.Floor(position));
+        Float2 Pf = Maths.Frac(position);
         Float3 oi = new Float3(-1.0f, 0.0f, 1.0f);
         Float3 of = new Float3(-0.5f, 0.5f, 1.5f);
         Float3 px = Permute(Pi.X + oi);

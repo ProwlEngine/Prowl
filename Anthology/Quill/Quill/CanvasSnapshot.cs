@@ -151,11 +151,11 @@ public sealed class CanvasSnapshot
         {
             ref Vertex e = ref expected.Vertices[i];
             ref Vertex a = ref actual.Vertices[i];
-            if (Math.Abs(e.x - (a.x + dx)) > tol || Math.Abs(e.y - (a.y + dy)) > tol)
-                return $"vertex {i} sits at ({e.x}, {e.y}) against ({a.x + dx}, {a.y + dy})";
-            if (e.u != a.u || e.v != a.v)
-                return $"vertex {i} has uv ({e.u}, {e.v}) against ({a.u}, {a.v})";
-            if (e.r != a.r || e.g != a.g || e.b != a.b || e.a != a.a)
+            if (Math.Abs(e.X - (a.X + dx)) > tol || Math.Abs(e.Y - (a.Y + dy)) > tol)
+                return $"vertex {i} sits at ({e.X}, {e.Y}) against ({a.X + dx}, {a.Y + dy})";
+            if (e.U != a.U || e.V != a.V)
+                return $"vertex {i} has uv ({e.U}, {e.V}) against ({a.U}, {a.V})";
+            if (e.R != a.R || e.G != a.G || e.B != a.B || e.A != a.A)
                 return $"vertex {i} has a different color";
         }
 
@@ -170,7 +170,7 @@ public sealed class CanvasSnapshot
             ref Vertex a = ref s.Vertices[s.Indices[i]];
             ref Vertex b = ref s.Vertices[s.Indices[i + 1]];
             ref Vertex c = ref s.Vertices[s.Indices[i + 2]];
-            area += Math.Abs(((double)b.x - a.x) * ((double)c.y - a.y) - ((double)b.y - a.y) * ((double)c.x - a.x)) * 0.5;
+            area += Math.Abs(((double)b.X - a.X) * ((double)c.Y - a.Y) - ((double)b.Y - a.Y) * ((double)c.X - a.X)) * 0.5;
         }
         return area;
     }

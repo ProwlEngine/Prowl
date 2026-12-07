@@ -20,7 +20,7 @@ internal sealed class AstcEncoder : IBlockEncoder
     private const int MaxTexels = 144;
     private const int MaxFits = 96;
 
-    private static readonly ConcurrentDictionary<int, AstcLayout> Layouts = new();
+    private static readonly ConcurrentDictionary<int, AstcLayout> s_layouts = new();
 
     private readonly AstcLayout _layout;
     private readonly int _partitionLimit;
@@ -68,7 +68,7 @@ internal sealed class AstcEncoder : IBlockEncoder
     }
 
     public static AstcEncoder For(int width, int height, TextureEncodeQuality quality) =>
-        new(Layouts.GetOrAdd((width << 8) | height, key => new AstcLayout(key >> 8, key & 0xFF)), quality);
+        new(s_layouts.GetOrAdd((width << 8) | height, key => new AstcLayout(key >> 8, key & 0xFF)), quality);
 
     public object CreateScratch() => new Scratch();
 
@@ -1947,7 +1947,7 @@ internal static class AstcQuant
     public static readonly byte[][] TritPack = new byte[5][];
     public static readonly byte[][] QuintPack = new byte[3][];
 
-    private static readonly sbyte[] Ranges = new sbyte[19 * 129];
+    private static readonly sbyte[] s_ranges = new sbyte[19 * 129];
 
     static AstcQuant()
     {
@@ -2039,14 +2039,14 @@ internal static class AstcQuant
                     }
                 }
 
-                Ranges[(values * 129) + remaining] = found;
+                s_ranges[(values * 129) + remaining] = found;
             }
         }
     }
 
     /// <summary>The largest endpoint range that fits <paramref name="values"/> in the bits left, or minus one.</summary>
     public static int EndpointRange(int values, int remaining) =>
-        values > 18 || remaining < 0 ? -1 : Ranges[(values * 129) + Math.Min(remaining, 128)];
+        values > 18 || remaining < 0 ? -1 : s_ranges[(values * 129) + Math.Min(remaining, 128)];
 
     /// <summary>
     /// For a group of <paramref name="count"/> digits, the packing whose first written bits decode

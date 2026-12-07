@@ -729,7 +729,7 @@ internal sealed class DemoWindow : GameWindow
                 case SceneLightKind.Spot:
                 {
                     var t = MakeDirectionalTransform(sl.Direction);
-                    t.c3 = new Float4(sl.Position.X, sl.Position.Y, sl.Position.Z, 1f);
+                    t.C3 = new Float4(sl.Position.X, sl.Position.Y, sl.Position.Z, 1f);
                     photonicScene.CreateSpotLight(sl.Name, t, color, sl.Range, sl.ConeAngleDeg * MathF.PI / 180f).CastsShadows = sl.CastsShadows;
                     break;
                 }
@@ -871,10 +871,10 @@ internal sealed class DemoWindow : GameWindow
         float zs = zf / (zf - zn);
         float wz = -zn * zs;
         var m = new Float4x4();
-        m.c0 = new Float4(xs, 0, 0, 0);
-        m.c1 = new Float4(0, ys, 0, 0);
-        m.c2 = new Float4(0, 0, zs, 1);
-        m.c3 = new Float4(0, 0, wz, 0);
+        m.C0 = new Float4(xs, 0, 0, 0);
+        m.C1 = new Float4(0, ys, 0, 0);
+        m.C2 = new Float4(0, 0, zs, 1);
+        m.C3 = new Float4(0, 0, wz, 0);
         return m;
     }
 
@@ -883,7 +883,7 @@ internal sealed class DemoWindow : GameWindow
     {
         var f = Float3.Normalize(new Float3(dir.X, dir.Y, dir.Z));
         var m = Float4x4.Identity;
-        m.c2 = new Float4(f.X, f.Y, f.Z, 0);
+        m.C2 = new Float4(f.X, f.Y, f.Z, 0);
         return m;
     }
 

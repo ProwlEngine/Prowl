@@ -292,9 +292,9 @@ public sealed class DebugPoseDefinition : PoseNodeDefinition
         }
 
         private static bool IsFinite(in Transform3D transform)
-            => float.IsFinite(transform.position.X) && float.IsFinite(transform.position.Y) && float.IsFinite(transform.position.Z)
-            && float.IsFinite(transform.rotation.X) && float.IsFinite(transform.rotation.Y) && float.IsFinite(transform.rotation.Z) && float.IsFinite(transform.rotation.W)
-            && float.IsFinite(transform.scale.X) && float.IsFinite(transform.scale.Y) && float.IsFinite(transform.scale.Z);
+            => float.IsFinite(transform.Position.X) && float.IsFinite(transform.Position.Y) && float.IsFinite(transform.Position.Z)
+            && float.IsFinite(transform.Rotation.X) && float.IsFinite(transform.Rotation.Y) && float.IsFinite(transform.Rotation.Z) && float.IsFinite(transform.Rotation.W)
+            && float.IsFinite(transform.Scale.X) && float.IsFinite(transform.Scale.Y) && float.IsFinite(transform.Scale.Z);
     }
 }
 

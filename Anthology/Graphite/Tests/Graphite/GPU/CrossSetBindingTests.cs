@@ -12,7 +12,7 @@ namespace Prowl.Graphite.Tests;
 //
 // The sampler element deliberately shares the texture element's name, which is how
 // SetTexture(name, texture, sampler) feeds the paired sampler slot.
-public abstract class CrossSetBindingTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class CrossSetBindingTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint OutputCount = 8;
 

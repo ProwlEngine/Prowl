@@ -13,6 +13,7 @@ Shader "Hidden/Paper/Surface Blur"
         _BrushParams2("Brush Params 2", Vector) = (0, 0, 0, 0)
         _TextureTransform("Texture Transform", Vector) = (1, 0, 0, 1)
         _TextureTranslation("Texture Translation", Vector) = (0, 0, 0, 0)
+        _TexturePremultiplied("Texture Premultiplied", Float) = 0
         _SdfRange("SDF Range", Float) = 4
         _Luminance("Luminance", Float) = 20000
         _DoubleSided("Double Sided", Float) = 0

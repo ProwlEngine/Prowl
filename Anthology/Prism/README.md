@@ -50,10 +50,10 @@ byte[] spirv = module.ToBytes(); // Feed to vkCreateShaderModule
 ### Variants and Options
 
 ```csharp
-// Defines, SPIR-V version, optimizer pass, and opt-in location auto-mapping
+// Defines, SPIR-V version, optimizer pass, and opt-in location and binding auto-mapping
 byte[] variant = GlslCompiler.CompileToBytes(source, ShaderStage.Fragment,
     SpirVVersion.V1_4, defines: new Dictionary<string, string> { ["SHADOWS"] = "1" }, optimize: true,
-    autoMapLocations: true);
+    autoMapLocations: true, autoMapBindings: true);
 ```
 
 ### Includes

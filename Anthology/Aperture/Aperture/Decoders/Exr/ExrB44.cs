@@ -12,7 +12,7 @@ namespace Prowl.Aperture.Decoders.Exr;
 /// </summary>
 internal static class ExrB44
 {
-    private static ushort[]? _linear;
+    private static ushort[]? s_linear;
 
     public static bool TryDecode(ReadOnlySpan<byte> source, Span<byte> destination, ExrHeader header,
                                  int firstRow, int rows, int width)
@@ -208,8 +208,8 @@ internal static class ExrB44
     /// </summary>
     private static ushort[] LinearTable()
     {
-        if (_linear is not null)
-            return _linear;
+        if (s_linear is not null)
+            return s_linear;
 
         ushort[] table = new ushort[1 << 16];
         for (int i = 0; i < table.Length; i++)
@@ -222,7 +222,7 @@ internal static class ExrB44
             table[i] = BitConverter.HalfToUInt16Bits(result);
         }
 
-        _linear = table;
+        s_linear = table;
         return table;
     }
 }

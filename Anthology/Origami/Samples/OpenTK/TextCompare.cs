@@ -31,7 +31,7 @@ public static class TextCompare
 
     private static FontFile _font;
 
-    public static void Render(Paper P, int w, int h)
+    public static void Render(Paper p, int w, int h)
     {
         if (_font == null)
         {
@@ -40,10 +40,10 @@ public static class TextCompare
             _font = new FontFile(s);
         }
 
-        using (P.Box("tc").PositionType(PositionType.SelfDirected).Left(0).Top(0)
-            .Width(P.Percent(100)).Height(P.Percent(100)).Enter())
+        using (p.Box("tc").PositionType(PositionType.SelfDirected).Left(0).Top(0)
+            .Width(p.Percent(100)).Height(p.Percent(100)).Enter())
         {
-            P.Draw((vg, rect) =>
+            p.Draw((vg, rect) =>
             {
                 float ox = (float)rect.Min.X, oy = (float)rect.Min.Y;
                 vg.BeginPath();

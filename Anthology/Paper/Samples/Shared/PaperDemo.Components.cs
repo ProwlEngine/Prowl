@@ -26,15 +26,15 @@ namespace Shared
                 .Base(new StyleTemplate()
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.primaryColor)
+                    .BackgroundColor(Themes.PrimaryColor)
                     .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.ScaleX, 0.1f)
                     .Transition(GuiProp.ScaleY, 0.1f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color32.FromArgb(150, Themes.primaryColor)))
+                    .BackgroundColor(Color32.FromArgb(150, Themes.PrimaryColor)))
                 .Active(new StyleTemplate()
                     .Scale(0.95f)
-                    .BackgroundColor(Color32.FromArgb(200, Themes.primaryColor)))
+                    .BackgroundColor(Color32.FromArgb(200, Themes.PrimaryColor)))
                 .Register();
 
             // Secondary button variant
@@ -42,15 +42,15 @@ namespace Shared
                 .Base(new StyleTemplate()
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.secondaryColor)
+                    .BackgroundColor(Themes.SecondaryColor)
                     .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.ScaleX, 0.1f)
                     .Transition(GuiProp.ScaleY, 0.1f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color32.FromArgb(150, Themes.secondaryColor)))
+                    .BackgroundColor(Color32.FromArgb(150, Themes.SecondaryColor)))
                 .Active(new StyleTemplate()
                     .Scale(0.95f)
-                    .BackgroundColor(Color32.FromArgb(200, Themes.primaryColor)))
+                    .BackgroundColor(Color32.FromArgb(200, Themes.PrimaryColor)))
                 .Register();
 
             // Outline button variant
@@ -58,17 +58,17 @@ namespace Shared
                 .Base(new StyleTemplate()
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.backgroundColor)
-                    .BorderColor(Themes.secondaryColor)
+                    .BackgroundColor(Themes.BackgroundColor)
+                    .BorderColor(Themes.SecondaryColor)
                     .BorderWidth(1)
                     .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.ScaleX, 0.1f)
                     .Transition(GuiProp.ScaleY, 0.1f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color32.FromArgb(150, Themes.backgroundColor)))
+                    .BackgroundColor(Color32.FromArgb(150, Themes.BackgroundColor)))
                 .Active(new StyleTemplate()
                     .Scale(0.95f)
-                    .BackgroundColor(Color32.FromArgb(200, Themes.primaryColor)))
+                    .BackgroundColor(Color32.FromArgb(200, Themes.PrimaryColor)))
                 .Register();
 
             // Icon button styles
@@ -77,11 +77,11 @@ namespace Shared
                     .Width(40)
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.primaryColor)
+                    .BackgroundColor(Themes.PrimaryColor)
                     // .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.Rounded, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color32.FromArgb(100, Themes.primaryColor))
+                    .BackgroundColor(Color32.FromArgb(100, Themes.PrimaryColor))
                     .Rounded(20))
                 .Register();
 
@@ -91,11 +91,11 @@ namespace Shared
                     .Width(40)
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.secondaryColor)
+                    .BackgroundColor(Themes.SecondaryColor)
                     // .Transition(GuiProp.BackgroundColor, 0.2f)
                     .Transition(GuiProp.Rounded, 0.2f))
                 .Hovered(new StyleTemplate()
-                    .BackgroundColor(Color32.FromArgb(100, Themes.secondaryColor))
+                    .BackgroundColor(Color32.FromArgb(100, Themes.SecondaryColor))
                     .Rounded(20))
                 .Register();
         }
@@ -103,35 +103,35 @@ namespace Shared
         public static ElementBuilder Primary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.arial).TextColor(Themes.textColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-primary");
         }
 
         public static ElementBuilder Secondary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.arial).TextColor(Themes.lightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-secondary");
         }
 
         public static ElementBuilder Outline(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.arial).TextColor(Themes.lightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-outline");
         }
 
         public static ElementBuilder IconPrimary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.arial).TextColor(Themes.textColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-icon-button-primary");
         }
 
         public static ElementBuilder IconSecondary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.arial).TextColor(Themes.lightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-icon-button-secondary");
         }
     }
@@ -146,15 +146,15 @@ namespace Shared
                     .Width(300)
                     .Height(40)
                     .Rounded(8)
-                    .BackgroundColor(Themes.secondaryColor)
+                    .BackgroundColor(Themes.SecondaryColor)
                     .BorderColor(Color.Transparent)
                     .BorderWidth(0)
                     .Transition(GuiProp.BorderColor, 0.2f)
                     .Transition(GuiProp.BorderWidth, 0.2f))
                 .Focused(new StyleTemplate()
-                    .BorderColor(Themes.primaryColor)
+                    .BorderColor(Themes.PrimaryColor)
                     .BorderWidth(1)
-                    .BackgroundColor(Themes.secondaryColor))
+                    .BackgroundColor(Themes.SecondaryColor))
                 .Register();
         }
 
@@ -170,7 +170,7 @@ namespace Shared
                     .Width(UnitValue.StretchOne)
                     .Height(19)
                     .FontSize(19)
-                    .TextField(value, Fonts.arial, onChange, Themes.textColor, placeholder, Color32.FromArgb(100, Themes.textColor));
+                    .TextField(value, Fonts.Arial, onChange, Themes.TextColor, placeholder, Color32.FromArgb(100, Themes.TextColor));
             }
             return parent;
 
@@ -192,15 +192,15 @@ namespace Shared
                     .Height(Prowl.PaperUI.LayoutEngine.UnitValue.Auto)
                     //.MaxHeight(100)
                     .Rounded(8)
-                    .BackgroundColor(Themes.secondaryColor)
+                    .BackgroundColor(Themes.SecondaryColor)
                     .BorderColor(Color.Transparent)
                     .BorderWidth(0)
                     .Transition(GuiProp.BorderColor, 0.2f)
                     .Transition(GuiProp.BorderWidth, 0.2f))
                 .Focused(new StyleTemplate()
-                    .BorderColor(Themes.primaryColor)
+                    .BorderColor(Themes.PrimaryColor)
                     .BorderWidth(1)
-                    .BackgroundColor(Themes.secondaryColor))
+                    .BackgroundColor(Themes.SecondaryColor))
                 .Register();
         }
 
@@ -216,7 +216,7 @@ namespace Shared
                     .Width(UnitValue.StretchOne)
                     .Height(UnitValue.Auto)
                     .FontSize(19)
-                    .TextArea(value, Fonts.arial, onChange, placeholder, Themes.textColor, Color32.FromArgb(100, Themes.textColor));
+                    .TextArea(value, Fonts.Arial, onChange, placeholder, Themes.TextColor, Color32.FromArgb(100, Themes.TextColor));
             }
             return parent;
         }
@@ -229,7 +229,7 @@ namespace Shared
             var parent = PaperDemo.Gui.Box(stringID, intID, lineID)
                 .Height(20)
                 .Rounded(10)
-                .BackgroundColor(Themes.backgroundColor)
+                .BackgroundColor(Themes.BackgroundColor)
                 //.Style(BoxStyle.SolidRounded(Color.FromArgb(30, 0, 0, 0), 10f))
                 .Margin(0, 0, 20, 0)
                 .OnHeld((e) =>
@@ -249,7 +249,7 @@ namespace Shared
                 .Width(PaperDemo.Gui.Percent(sliderValue * 100))
                 .MinWidth(10)
                 .RoundedLeft(10)
-                .BackgroundColor(Themes.primaryColor)
+                .BackgroundColor(Themes.PrimaryColor)
                 //.Style(BoxStyle.SolidRounded(primaryColor, 10f))
                 .Enter())
             {
@@ -259,7 +259,7 @@ namespace Shared
                     .Width(20)
                     .Height(20)
                     .Rounded(10)
-                    .BackgroundColor(Themes.textColor)
+                    .BackgroundColor(Themes.TextColor)
                     //.Style(BoxStyle.SolidRounded(textColor, 10f))
                     .PositionType(PositionType.SelfDirected)
                     .Enter()) { }
@@ -309,7 +309,7 @@ namespace Shared
             var parent = PaperDemo.Gui.Box(stringID, intID, lineID)
                 .Height(20)
                 .Rounded(10)
-                .BackgroundColor(Themes.backgroundColor)
+                .BackgroundColor(Themes.BackgroundColor)
                 //.Style(BoxStyle.SolidRounded(Color.FromArgb(30, 0, 0, 0), 10f))
                 .Margin(0, 0, 20, 0)
                 .OnHeld((e) =>
@@ -329,7 +329,7 @@ namespace Shared
                 .Width(PaperDemo.Gui.Percent(sliderValue * 100))
                 .MinWidth(10)
                 .RoundedLeft(10)
-                .BackgroundColor(Themes.secondaryColor)
+                .BackgroundColor(Themes.SecondaryColor)
                 //.Style(BoxStyle.SolidRounded(primaryColor, 10f))
                 .Enter())
             {
@@ -339,7 +339,7 @@ namespace Shared
                     .Width(20)
                     .Height(20)
                     .Rounded(10)
-                    .BackgroundColor(Themes.textColor)
+                    .BackgroundColor(Themes.TextColor)
                     //.Style(BoxStyle.SolidRounded(textColor, 10f))
                     .PositionType(PositionType.SelfDirected)
                     .Enter()) { }
@@ -366,10 +366,10 @@ namespace Shared
                 .Register();
 
             PaperDemo.Gui.RegisterStyle("toggle-on", new StyleTemplate()
-                .BackgroundColor(Themes.primaryColor));
+                .BackgroundColor(Themes.PrimaryColor));
 
             PaperDemo.Gui.RegisterStyle("toggle-off", new StyleTemplate()
-                .BackgroundColor(Color32.FromArgb(100, Themes.secondaryColor)));
+                .BackgroundColor(Color32.FromArgb(100, Themes.SecondaryColor)));
 
             PaperDemo.Gui.RegisterStyle("toggle-dot", new StyleTemplate()
                 .Width(24)
@@ -438,7 +438,7 @@ namespace Shared
                         vg.MoveTo(centerX, centerY);
                         vg.Arc(centerX, centerY, radius, startAngle, endAngle);
                         vg.LineTo(centerX, centerY);
-                        vg.SetFillColor(Themes.colorPalette[i % Themes.colorPalette.Length]);
+                        vg.SetFillColor(Themes.ColorPalette[i % Themes.ColorPalette.Length]);
                         vg.Fill();
 
                         // Draw outline
@@ -461,7 +461,7 @@ namespace Shared
                         //vg.TextAlign(Align.Center | Align.Middle);
                         //vg.FontSize(16);
                         //vg.Text(labelX, labelY, label);
-                        vg.DrawText(label, labelX, labelY, Color.White, 18, Fonts.arial);
+                        vg.DrawText(label, labelX, labelY, Color.White, 18, Fonts.Arial);
 
                         // Move to next slice
                         startAngle = endAngle;

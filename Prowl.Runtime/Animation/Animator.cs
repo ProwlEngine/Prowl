@@ -529,8 +529,8 @@ public class Animator : Component
     internal void ApplyRootMotionDelta(in Transform3D delta)
     {
         Transform3D moved = RootMotionUtil.Apply(RootWorld, delta);
-        Transform.Position = moved.position;
-        Transform.Rotation = moved.rotation;
+        Transform.Position = moved.Position;
+        Transform.Rotation = moved.Rotation;
     }
 
     internal bool RaycastGround(Float3 origin, Float3 direction, float maxDistance, out Float3 point, out Float3 normal)

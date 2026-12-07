@@ -1216,8 +1216,8 @@ internal sealed partial class FramePipeline
             if (camera.LastFrame != _frame || camera.World != world || !Casts(camera.Desc))
                 continue;
             ViewLayer layer = camera.Desc.Layers[0];
-            float pixels = camera.View.PixelHeight * 0.5f * MathF.Abs(layer.Projection.c1.Y);
-            _shadowViewers.Add((new CullFrustum(camera.Desc.Layers, camera.Desc.LayerCount), layer.Position, pixels, layer.Projection.c3.W > 0.5f));
+            float pixels = camera.View.PixelHeight * 0.5f * MathF.Abs(layer.Projection.C1.Y);
+            _shadowViewers.Add((new CullFrustum(camera.Desc.Layers, camera.Desc.LayerCount), layer.Position, pixels, layer.Projection.C3.W > 0.5f));
         }
         _shadowPlans.Clear();
         int minTile = ShadowTileAllocator.RoundUp(Math.Clamp(settings.MinTileSize, ShadowTileAllocator.SmallestTile, pageSize / 2));
@@ -1462,8 +1462,8 @@ internal sealed partial class FramePipeline
                 if (desc.Type != LightType.Spot)
                     continue;
                 Float4x4 toClip = projection * view;
-                WriteFace(shadows, index, 1, new ShadowFace { Rect = toClip.c0, Params = toClip.c1, Depth = toClip.c2 }, light);
-                WriteFace(shadows, index, 2, new ShadowFace { Rect = toClip.c3 }, light);
+                WriteFace(shadows, index, 1, new ShadowFace { Rect = toClip.C0, Params = toClip.C1, Depth = toClip.C2 }, light);
+                WriteFace(shadows, index, 2, new ShadowFace { Rect = toClip.C3 }, light);
             }
         }
 
@@ -2145,10 +2145,10 @@ internal sealed partial class FramePipeline
         ViewDesc view = camera.Desc;
         ViewLayer first = view.Layers[0];
         Float4x4 p = first.Projection;
-        bool orthographic = p.c3.W > 0.5f;
-        float offsetX = orthographic ? p.c3.X : p.c2.X, offsetY = orthographic ? p.c3.Y : p.c2.Y;
-        float extentX = (1f + MathF.Abs(offsetX)) / MathF.Abs(p.c0.X), extentY = (1f + MathF.Abs(offsetY)) / MathF.Abs(p.c1.Y);
-        Float3 viewForward = new(first.View.c0.Z, first.View.c1.Z, first.View.c2.Z);
+        bool orthographic = p.C3.W > 0.5f;
+        float offsetX = orthographic ? p.C3.X : p.C2.X, offsetY = orthographic ? p.C3.Y : p.C2.Y;
+        float extentX = (1f + MathF.Abs(offsetX)) / MathF.Abs(p.C0.X), extentY = (1f + MathF.Abs(offsetY)) / MathF.Abs(p.C1.Y);
+        Float3 viewForward = new(first.View.C0.Z, first.View.C1.Z, first.View.C2.Z);
         float padding = 0;
         for (int l = 1; l < view.LayerCount; l++)
         {

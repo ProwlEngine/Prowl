@@ -5,7 +5,7 @@ namespace Prowl.Graphite.Tests;
 // MaxSetElements sizes the binder's per-draw scratch arrays and its stackallocs, and every one of
 // them is indexed by the layout's element count with no bound. An oversized set therefore has to be
 // rejected at program creation rather than silently overrunning them at draw time.
-public abstract class ResourceLayoutLimitTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class ResourceLayoutLimitTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     [Fact]
     public void SetLimit_AcceptsTheMaximum_AndRejectsOneMore()

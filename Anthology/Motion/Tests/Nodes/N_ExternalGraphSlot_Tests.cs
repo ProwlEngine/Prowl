@@ -61,7 +61,7 @@ public class N_ExternalGraphSlot_Tests
 
         instance.Pose.CalculateModelSpaceTransforms();
         int foot = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftFoot);
-        Assert.Equal(0.2, (double)instance.Pose.GetModelSpaceTransform(foot).position.Y, 2);
+        Assert.Equal(0.2, (double)instance.Pose.GetModelSpaceTransform(foot).Position.Y, 2);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class N_ExternalGraphSlot_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
 
         instance.Update(0.016f);
-        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).position.Z, 3); // fallback
+        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).Position.Z, 3); // fallback
 
         // Plug a runtime graph into the slot.
         var external = new AnimationGraph();
@@ -87,12 +87,12 @@ public class N_ExternalGraphSlot_Tests
 
         instance.SetExternalGraph("Action", externalInstance);
         instance.Update(0.016f);
-        Assert.Equal(9.0, (double)instance.Pose.GetTransform(0).position.Z, 3); // external
+        Assert.Equal(9.0, (double)instance.Pose.GetTransform(0).Position.Z, 3); // external
 
         // Clear it again -> back to fallback.
         instance.SetExternalGraph("Action", null);
         instance.Update(0.016f);
-        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(2.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 
     [Fact]

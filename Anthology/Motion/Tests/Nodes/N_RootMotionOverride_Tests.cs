@@ -24,7 +24,7 @@ public class N_RootMotionOverride_Tests
         noEvent.SetRoot(noEvent.AddRootMotionOverride(c1, speedScale: 0f));
         AnimationGraphInstance a = noEvent.CreateInstance(skeleton);
         a.Update(0.1f);
-        Assert.Equal(0.0, (double)a.RootMotionDelta.position.Z, 4);
+        Assert.Equal(0.0, (double)a.RootMotionDelta.Position.Z, 4);
 
         // Same override but a RootMotionEvent covers the region: the clip's root motion plays through.
         var withEvent = new AnimationGraph();
@@ -32,6 +32,6 @@ public class N_RootMotionOverride_Tests
         withEvent.SetRoot(withEvent.AddRootMotionOverride(c2, speedScale: 0f));
         AnimationGraphInstance b = withEvent.CreateInstance(skeleton);
         b.Update(0.1f);
-        Assert.True(b.RootMotionDelta.position.Z > 0.01f);
+        Assert.True(b.RootMotionDelta.Position.Z > 0.01f);
     }
 }

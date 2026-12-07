@@ -23,7 +23,7 @@ public class Blender_Tests
         Blender.Blend(result, a, b, 0.5f);
 
         Assert.True(result.IsValid);
-        Assert.Equal(4.0, (double)result.GetTransform(0).position.Z, 4);
+        Assert.Equal(4.0, (double)result.GetTransform(0).Position.Z, 4);
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public class Blender_Tests
         var result = new Pose(skeleton);
         Blender.AdditiveBlend(result, basePose, additive, 0.5f);
 
-        Assert.Equal(2.0, (double)result.GetTransform(0).position.Z, 4); // 0 + 4 * 0.5
+        Assert.Equal(2.0, (double)result.GetTransform(0).Position.Z, 4); // 0 + 4 * 0.5
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class Blender_Tests
     {
         var src = new Transform3D(new Float3(1f, 0f, 0f), Quaternion.Identity, Float3.One);
         var dst = new Transform3D(new Float3(0f, 0f, 1f), Quaternion.Identity, Float3.One);
-        Assert.Equal(1.0, (double)Blender.BlendRootMotionDeltas(src, dst, 0f).position.X, 5);
+        Assert.Equal(1.0, (double)Blender.BlendRootMotionDeltas(src, dst, 0f).Position.X, 5);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class Blender_Tests
     {
         var src = new Transform3D(new Float3(1f, 0f, 0f), Quaternion.Identity, Float3.One);
         var dst = new Transform3D(new Float3(0f, 0f, 1f), Quaternion.Identity, Float3.One);
-        Assert.Equal(1.0, (double)Blender.BlendRootMotionDeltas(src, dst, 1f).position.Z, 5);
+        Assert.Equal(1.0, (double)Blender.BlendRootMotionDeltas(src, dst, 1f).Position.Z, 5);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class Blender_Tests
         var result = new Pose(skeleton);
         Blender.Blend(result, a, b, 1f, mask);
 
-        Assert.Equal(0.0, (double)result.GetTransform(0).position.Z, 4); // stays at source
+        Assert.Equal(0.0, (double)result.GetTransform(0).Position.Z, 4); // stays at source
     }
 
     [Fact]
@@ -119,8 +119,8 @@ public class Blender_Tests
 
         Blender.AdditiveBlend(result, basePose, additive, 1f);
 
-        Assert.Equal(1.5, (double)result.GetTransform(0).scale.X, 4);
-        Assert.Equal(1.0, (double)result.GetTransform(1).scale.X, 4);
+        Assert.Equal(1.5, (double)result.GetTransform(0).Scale.X, 4);
+        Assert.Equal(1.0, (double)result.GetTransform(1).Scale.X, 4);
     }
 
     [Fact]

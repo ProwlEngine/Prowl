@@ -38,7 +38,7 @@ public class MarkdownBuilderTests
             root = md.Build(p, "doc");
         }
         p.EndFrame();
-        return root._handle;
+        return root.Handle;
     }
 
     private static List<ElementHandle> Children(ElementHandle parent)

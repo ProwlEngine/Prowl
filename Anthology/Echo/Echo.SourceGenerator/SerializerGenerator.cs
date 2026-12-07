@@ -276,7 +276,7 @@ public class SerializerGenerator : IIncrementalGenerator
     private static string GetValueAccessor(FieldTypeCategory cat) => cat switch
     {
         FieldTypeCategory.Byte => "ByteValue",
-        FieldTypeCategory.SByte => "sByteValue",
+        FieldTypeCategory.SByte => "SByteValue",
         FieldTypeCategory.Short => "ShortValue",
         FieldTypeCategory.UShort => "UShortValue",
         FieldTypeCategory.Int => "IntValue",

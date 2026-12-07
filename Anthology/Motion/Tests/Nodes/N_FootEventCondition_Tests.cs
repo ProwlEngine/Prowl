@@ -30,7 +30,7 @@ public class N_FootEventCondition_Tests
         for (int i = 0; i < 3; i++)
             instance.Update(0.1f); // cross into the foot-down window
 
-        Assert.Equal(4.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(4.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]

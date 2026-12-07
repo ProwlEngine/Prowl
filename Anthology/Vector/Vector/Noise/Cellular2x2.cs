@@ -8,14 +8,14 @@ public static partial class Noise
     // Cellular noise 2x2 search window
     // Returns F1 and F2 in a Float2
     // Faster than 3x3 but with some pattern artifacts
-    public static Float2 Cellular2x2(Float2 P)
+    public static Float2 Cellular2x2(Float2 position)
     {
         const float K = 0.142857142857f; // 1/7
         const float K2 = 0.0714285714285f; // K/2
         const float jitter = 0.8f; // jitter 1.0 makes F1 wrong more often
 
-        Float2 Pi = Mod289(Maths.Floor(P));
-        Float2 Pf = Maths.Frac(P);
+        Float2 Pi = Mod289(Maths.Floor(position));
+        Float2 Pf = Maths.Frac(position);
         Float4 Pfx = Pf.X + new Float4(-0.5f, -1.5f, -0.5f, -1.5f);
         Float4 Pfy = Pf.Y + new Float4(-0.5f, -0.5f, -1.5f, -1.5f);
         Float4 p = Permute(Pi.X + new Float4(0.0f, 1.0f, 0.0f, 1.0f));

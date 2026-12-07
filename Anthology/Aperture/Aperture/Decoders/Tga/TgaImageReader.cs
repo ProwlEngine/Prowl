@@ -321,9 +321,9 @@ internal static class TgaImageReader
         }
     }
 
-    private static readonly byte[] FiveBits = UnormScale.Table(5);
+    private static readonly byte[] s_fiveBits = UnormScale.Table(5);
 
     /// <summary>Stretches a five bit field to a byte.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint Stretch(uint value) => FiveBits[value];
+    private static uint Stretch(uint value) => s_fiveBits[value];
 }

@@ -319,6 +319,14 @@ public static class Debug
         if (ShouldReport(id)) LogCore(Tag(id, message), LogSeverity.Error);
     }
 
+    /// <inheritdoc cref="LogOnce"/>
+    public static void LogExceptionOnce(string id, string context, Exception exception)
+    {
+        if (!ShouldReport(id)) return;
+        DebugStackTrace? trace = DebugStackTrace.FromException(exception, out string message);
+        LogCore(Tag(id, context + " " + message), LogSeverity.Exception, trace);
+    }
+
     /// <summary>
     /// How many times an id has been reported, suppressed repeats included. Zero if it never has.
     /// Useful for surfacing "this happened 4,000 times" in a summary rather than in the log itself.

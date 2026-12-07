@@ -100,9 +100,9 @@ public static class Blender
             Transform3D from = reference is null ? bind[b] : reference.GetTransform(b);
             Transform3D to = pose.GetTransform(b);
             result.WriteLocal(b, new Transform3D(
-                to.position - from.position,
-                Quaternion.Normalize(Quaternion.Inverse(from.rotation) * to.rotation),
-                to.scale - from.scale));
+                to.Position - from.Position,
+                Quaternion.Normalize(Quaternion.Inverse(from.Rotation) * to.Rotation),
+                to.Scale - from.Scale));
         }
 
         for (int c = 0; c < result.FloatChannelCount && c < pose.FloatChannelCount; c++)
@@ -126,8 +126,8 @@ public static class Blender
             case RootMotionBlendMode.Additive:
                 if (weight <= 0f)
                     return source;
-                Quaternion rotation = Quaternion.Slerp(source.rotation, source.rotation * target.rotation, weight);
-                return new Transform3D(source.position + target.position * weight, rotation, source.scale);
+                Quaternion rotation = Quaternion.Slerp(source.Rotation, source.Rotation * target.Rotation, weight);
+                return new Transform3D(source.Position + target.Position * weight, rotation, source.Scale);
             default:
                 if (weight <= 0f)
                     return source;
@@ -184,8 +184,8 @@ public static class Blender
     // Rotation delta applied on top of the base, translation and scale deltas added (scaled by weight).
     private static Transform3D ApplyAdditive(in Transform3D basePose, in Transform3D additive, float weight)
     {
-        Quaternion rotation = Quaternion.Slerp(basePose.rotation, basePose.rotation * additive.rotation, weight);
-        return new Transform3D(basePose.position + additive.position * weight, rotation, basePose.scale + additive.scale * weight);
+        Quaternion rotation = Quaternion.Slerp(basePose.Rotation, basePose.Rotation * additive.Rotation, weight);
+        return new Transform3D(basePose.Position + additive.Position * weight, rotation, basePose.Scale + additive.Scale * weight);
     }
 
     private static PoseState CombinedState(Pose a, Pose b) => IsAdditive(a) && IsAdditive(b) ? PoseState.AdditivePose : PoseState.Pose;

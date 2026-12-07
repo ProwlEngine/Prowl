@@ -94,7 +94,7 @@ file static class ProfilerPasses
     }
 }
 
-public abstract class ProfilerEventsTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class ProfilerEventsTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private GraphicsDevice CreateDevice() => GD.BackendType switch
     {

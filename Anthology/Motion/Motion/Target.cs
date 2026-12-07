@@ -67,11 +67,11 @@ public readonly struct Target
             }
 
             Transform3D resolved = TransformOps.Combine(pose.GetModelSpaceTransform(_boneIndex), _transform);
-            result = new Transform3D(resolved.position, resolved.rotation, Float3.One);
+            result = new Transform3D(resolved.Position, resolved.Rotation, Float3.One);
             return true;
         }
 
-        result = new Transform3D(_transform.position, _transform.rotation, Float3.One);
+        result = new Transform3D(_transform.Position, _transform.Rotation, Float3.One);
         return true;
     }
 }

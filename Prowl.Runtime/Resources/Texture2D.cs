@@ -31,6 +31,13 @@ public sealed class Texture2D : Texture, ISerializable
     /// <summary>The height of this <see cref="Texture2D"/>.</summary>
     public uint Height { get { EnsureLoaded(); return _height; } }
 
+    /// <summary>
+    /// Gets or sets whether this texture's colour is already multiplied by its alpha. A <see cref="RenderTexture"/> sets
+    /// it on its colour textures, since what is drawn into them is blended premultiplied; images loaded or generated as
+    /// pixels hold straight alpha and leave it <c>false</c>. The UI uses it to blend the texture correctly.
+    /// </summary>
+    public bool IsPremultiplied { get; init; }
+
     public Texture2D() : base(TextureFormat.RGBA8, false, WrapMode.Repeat) { }
 
     /// <summary>

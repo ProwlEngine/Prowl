@@ -176,6 +176,12 @@ public static class RagdollBuilder
         Float3 localAlong = bone.InverseTransformDirection(Float3.Normalize(along));
         Float3 localCenter = bone.InverseTransformPoint((start + end) * 0.5f);
 
+        if (part.Bone is HumanBodyBone.LeftFoot or HumanBodyBone.RightFoot)
+        {
+            AddSole(go, bone, end, forward, scale);
+            return;
+        }
+
         switch (part.Shape)
         {
             case Shape.Capsule:
@@ -220,8 +226,8 @@ public static class RagdollBuilder
         if (human?.Humanoid is { } rig && middle != null && rig.HasBone(part.Bone) && rig.HasBone(parentBone)
             && rig.GetSkeletonBoneIndex(part.Bone) != rig.GetSkeletonBoneIndex(parentBone))
         {
-            Quaternion child = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(part.Bone)).rotation;
-            Quaternion above = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(parentBone)).rotation;
+            Quaternion child = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(part.Bone)).Rotation;
+            Quaternion above = middle.GetModelSpaceTransform(rig.GetSkeletonBoneIndex(parentBone)).Rotation;
             centre = Quaternion.Inverse(above) * child * localAlong;
             float range = MathF.Max(HalfRange(rig, part.Bone, MuscleAxis.Y), HalfRange(rig, part.Bone, MuscleAxis.Z));
             if (range > 0f) swing = range;
@@ -315,6 +321,24 @@ public static class RagdollBuilder
             case HumanBodyBone.RightFoot: return Has(HumanBodyBone.RightToes) ? Of(HumanBodyBone.RightToes) : FootTip(bone, Of(HumanBodyBone.RightLowerLeg), forward);
             default: return bone.Position;
         }
+    }
+
+    // A foot stands on a flat sole reaching from behind the heel to past the toes, so it rests on its whole length
+    // rather than on the front edge of a box sloping down the foot bone.
+    private static void AddSole(GameObject go, Transform bone, Float3 toes, Float3 forward, float scale)
+    {
+        Float3 flatForward = Float3.Normalize(new Float3(forward.X, 0f, forward.Z));
+        Float3 ankle = bone.Position;
+        float reach = MathF.Max(Float3.Dot(toes - ankle, flatForward), 0.05f);
+        float sole = toes.Y - (ankle.Y - toes.Y) * 0.25f;
+        float height = MathF.Max(ankle.Y - sole, 0.03f);
+        float back = reach * 0.35f, front = reach * 1.45f;
+        Float3 center = new Float3(ankle.X, sole + height * 0.5f, ankle.Z) + flatForward * ((front - back) * 0.5f);
+
+        BoxCollider box = go.AddComponent<BoxCollider>();
+        box.Rotation = Quaternion.ToEuler(Quaternion.Inverse(bone.Rotation) * Quaternion.LookRotation(flatForward, Float3.UnitY));
+        box.Size = new Float3((back + front) * 0.4f, height, back + front) / scale;
+        box.Center = bone.InverseTransformPoint(center);
     }
 
     // How wide and deep a box part is, across its segment.

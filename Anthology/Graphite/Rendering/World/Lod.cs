@@ -208,7 +208,7 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
         ViewLayer layer = view.Layers[0];
         bool camera = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Cameras) != 0;
         bool capture = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Captures) != 0;
-        return new LodView(layer.Position, MathF.Abs(layer.Projection.c1.Y) * settings.Bias * view.LodBias, layer.Projection.c2.W == 0)
+        return new LodView(layer.Position, MathF.Abs(layer.Projection.C1.Y) * settings.Bias * view.LodBias, layer.Projection.C2.W == 0)
         {
             Offset = capture ? settings.CaptureOffset : 0,
             Forced = view.ForcedLod,
@@ -222,7 +222,7 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
 
     /// <summary>A view into a texture, judged by its texels across the layer's height as a camera that many pixels high would be.</summary>
     public static LodView Texels(in ViewLayer layer, float texels, LodSettings settings, int offset)
-        => new(layer.Position, MathF.Abs(layer.Projection.c1.Y) * texels / settings.ReferenceHeight * settings.Bias, layer.Projection.c2.W == 0)
+        => new(layer.Position, MathF.Abs(layer.Projection.C1.Y) * texels / settings.ReferenceHeight * settings.Bias, layer.Projection.C2.W == 0)
         {
             Offset = offset,
             Finest = settings.FinestLevel,

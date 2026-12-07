@@ -18,11 +18,11 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
 
 
     /// <summary>Column 0 of the matrix.</summary>
-    public Float3 c0;
+    public Float3 C0;
     /// <summary>Column 1 of the matrix.</summary>
-    public Float3 c1;
+    public Float3 C1;
     /// <summary>Column 2 of the matrix.</summary>
-    public Float3 c2;
+    public Float3 C2;
 
 
 
@@ -31,8 +31,8 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <summary>Gets or sets the translation component of the matrix.</summary>
     public Float3 Translation
     {
-        get => c2;
-        set => c2 = value;
+        get => C2;
+        set => C2 = value;
     }
 
     /// <summary>Returns a reference to the Float3 (column) at a specified index.</summary>
@@ -43,7 +43,7 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
             if ((uint)index >= 3)
                 throw new System.ArgumentOutOfRangeException(nameof(index), $"Column index must be between 0 and 2, but was {index}.");
 
-            fixed (Float3* pC0 = &this.c0)
+            fixed (Float3* pC0 = &this.C0)
             {
                 return ref pC0[index];
             }
@@ -76,30 +76,30 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
 
     public Float3x3(Float3 col0, Float3 col1, Float3 col2)
     {
-        this.c0 = col0;
-        this.c1 = col1;
-        this.c2 = col2;
+        this.C0 = col0;
+        this.C1 = col1;
+        this.C2 = col2;
     }
 
     public Float3x3(float m00, float m01, float m02, float m10, float m11, float m12, float m20, float m21, float m22)
     {
-        this.c0 = new Float3(m00, m10, m20);
-        this.c1 = new Float3(m01, m11, m21);
-        this.c2 = new Float3(m02, m12, m22);
+        this.C0 = new Float3(m00, m10, m20);
+        this.C1 = new Float3(m01, m11, m21);
+        this.C2 = new Float3(m02, m12, m22);
     }
 
     public Float3x3(float v)
     {
-        this.c0 = new Float3(v);
-        this.c1 = new Float3(v);
-        this.c2 = new Float3(v);
+        this.C0 = new Float3(v);
+        this.C1 = new Float3(v);
+        this.C2 = new Float3(v);
     }
 
     public Float3x3(Double3x3 m)
     {
-        this.c0 = new Float3(m.c0);
-        this.c1 = new Float3(m.c1);
-        this.c2 = new Float3(m.c2);
+        this.C0 = new Float3(m.C0);
+        this.C1 = new Float3(m.C1);
+        this.C2 = new Float3(m.C2);
     }
 
     /// <summary>
@@ -108,37 +108,37 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <param name="f4x4">Float4x4 to extract a Float3x3 from.</param>
     public Float3x3(Float4x4 f4x4)
     {
-        c0 = f4x4.c0.XYZ;
-        c1 = f4x4.c1.XYZ;
-        c2 = f4x4.c2.XYZ;
+        C0 = f4x4.C0.XYZ;
+        C1 = f4x4.C1.XYZ;
+        C2 = f4x4.C2.XYZ;
     }
 
     #endregion
 
 
     #region Public Methods
-    public Float3 GetRow0() => new Float3(c0.X, c1.X, c2.X);
+    public Float3 GetRow0() => new Float3(C0.X, C1.X, C2.X);
     public void SetRow0(Float3 value)
     {
-        c0.X = value.X;
-        c1.X = value.Y;
-        c2.X = value.Z;
+        C0.X = value.X;
+        C1.X = value.Y;
+        C2.X = value.Z;
     }
 
-    public Float3 GetRow1() => new Float3(c0.Y, c1.Y, c2.Y);
+    public Float3 GetRow1() => new Float3(C0.Y, C1.Y, C2.Y);
     public void SetRow1(Float3 value)
     {
-        c0.Y = value.X;
-        c1.Y = value.Y;
-        c2.Y = value.Z;
+        C0.Y = value.X;
+        C1.Y = value.Y;
+        C2.Y = value.Z;
     }
 
-    public Float3 GetRow2() => new Float3(c0.Z, c1.Z, c2.Z);
+    public Float3 GetRow2() => new Float3(C0.Z, C1.Z, C2.Z);
     public void SetRow2(Float3 value)
     {
-        c0.Z = value.X;
-        c1.Z = value.Y;
-        c2.Z = value.Z;
+        C0.Z = value.X;
+        C1.Z = value.Y;
+        C2.Z = value.Z;
     }
 
     /// <summary>Calculates the inverse of this matrix.</summary>
@@ -315,9 +315,9 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <param name="m">The matrix to transpose.</param>
     /// <returns>The transposed matrix (Float3x3).</returns>
     public static Float3x3 Transpose(Float3x3 m) => new Float3x3(
-            new Float3(m.c0.X, m.c1.X, m.c2.X),
-            new Float3(m.c0.Y, m.c1.Y, m.c2.Y),
-            new Float3(m.c0.Z, m.c1.Z, m.c2.Z)
+            new Float3(m.C0.X, m.C1.X, m.C2.X),
+            new Float3(m.C0.Y, m.C1.Y, m.C2.Y),
+            new Float3(m.C0.Z, m.C1.Z, m.C2.Z)
         );
 
     /// <summary>Transforms a 3D normal vector using the inverse transpose of a 3x3 matrix.</summary>
@@ -363,8 +363,8 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     {
         // Extract the upper-left 2x2 portion for rotation/scale
         Float2x2 upperLeft = new Float2x2(
-            matrix.c0.X, matrix.c0.Y,
-            matrix.c1.X, matrix.c1.Y
+            matrix.C0.X, matrix.C0.Y,
+            matrix.C1.X, matrix.C1.Y
         );
         return Float2x2.TransformNormal(normal, upperLeft);
     }
@@ -375,9 +375,9 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <returns>True if the source matrix could be inverted; False otherwise.</returns>
     public static bool Invert(Float3x3 matrix, out Float3x3 result)
     {
-        float m00 = matrix.c0.X; float m01 = matrix.c1.X; float m02 = matrix.c2.X;
-        float m10 = matrix.c0.Y; float m11 = matrix.c1.Y; float m12 = matrix.c2.Y;
-        float m20 = matrix.c0.Z; float m21 = matrix.c1.Z; float m22 = matrix.c2.Z;
+        float m00 = matrix.C0.X; float m01 = matrix.C1.X; float m02 = matrix.C2.X;
+        float m10 = matrix.C0.Y; float m11 = matrix.C1.Y; float m12 = matrix.C2.Y;
+        float m20 = matrix.C0.Z; float m21 = matrix.C1.Z; float m22 = matrix.C2.Z;
 
         // Calculate determinant
         float det = m00 * (m11 * m22 - m12 * m21) -
@@ -422,9 +422,9 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <returns>The determinant of the matrix.</returns>
     public static float Determinant(Float3x3 m) =>
         // Using the scalar triple product formula: a · (b x c)
-        m.c0.X * (m.c1.Y * m.c2.Z - m.c1.Z * m.c2.Y) -
-               m.c0.Y * (m.c1.X * m.c2.Z - m.c1.Z * m.c2.X) +
-               m.c0.Z * (m.c1.X * m.c2.Y - m.c1.Y * m.c2.X);
+        m.C0.X * (m.C1.Y * m.C2.Z - m.C1.Z * m.C2.Y) -
+               m.C0.Y * (m.C1.X * m.C2.Z - m.C1.Z * m.C2.X) +
+               m.C0.Z * (m.C1.X * m.C2.Y - m.C1.Y * m.C2.X);
 
     #endregion
 
@@ -435,18 +435,18 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// </summary>
     /// <returns>Order matters, so the result of A * B is that B is applied first, then A.</returns>
     public static Float3x3 operator *(Float3x3 a, Float3x3 b) => new Float3x3(
-            a.c0 * b.c0.X + a.c1 * b.c0.Y + a.c2 * b.c0.Z,
-            a.c0 * b.c1.X + a.c1 * b.c1.Y + a.c2 * b.c1.Z,
-            a.c0 * b.c2.X + a.c1 * b.c2.Y + a.c2 * b.c2.Z
+            a.C0 * b.C0.X + a.C1 * b.C0.Y + a.C2 * b.C0.Z,
+            a.C0 * b.C1.X + a.C1 * b.C1.Y + a.C2 * b.C1.Z,
+            a.C0 * b.C2.X + a.C1 * b.C2.Y + a.C2 * b.C2.Z
         );
 
     /// <summary>Returns the result of a matrix-vector multiplication.</summary>
     /// <param name="m">The matrix.</param>
     /// <param name="v">The vector.</param>
     /// <returns>The result of m * v.</returns>
-    public static Float3 operator *(Float3x3 m, Float3 v) => m.c0 * v.X +
-            m.c1 * v.Y +
-            m.c2 * v.Z;
+    public static Float3 operator *(Float3x3 m, Float3 v) => m.C0 * v.X +
+            m.C1 * v.Y +
+            m.C2 * v.Z;
 
     #endregion
 
@@ -455,25 +455,25 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
 
     public static explicit operator Float3x3(Double3x3 m)
     {
-        return new Float3x3((Float3)m.c0, (Float3)m.c1, (Float3)m.c2);
+        return new Float3x3((Float3)m.C0, (Float3)m.C1, (Float3)m.C2);
     }
 
     #endregion
 
 
     #region Equals and GetHashCode
-    public static bool operator ==(Float3x3 lhs, Float3x3 rhs) => lhs.c0 == rhs.c0 && lhs.c1 == rhs.c1 && lhs.c2 == rhs.c2;
+    public static bool operator ==(Float3x3 lhs, Float3x3 rhs) => lhs.C0 == rhs.C0 && lhs.C1 == rhs.C1 && lhs.C2 == rhs.C2;
     public static bool operator !=(Float3x3 lhs, Float3x3 rhs) => !(lhs == rhs);
-    public bool Equals(Float3x3 rhs) => this.c0.Equals(rhs.c0) && this.c1.Equals(rhs.c1) && this.c2.Equals(rhs.c2);
+    public bool Equals(Float3x3 rhs) => this.C0.Equals(rhs.C0) && this.C1.Equals(rhs.C1) && this.C2.Equals(rhs.C2);
     public override bool Equals(object? o) => o is Float3x3 converted && Equals(converted);
     public override int GetHashCode()
     {
         unchecked // Overflow is fine, just wrap
         {
             int hash = 17;
-            hash = hash * 23 + c0.GetHashCode();
-            hash = hash * 23 + c1.GetHashCode();
-            hash = hash * 23 + c2.GetHashCode();
+            hash = hash * 23 + C0.GetHashCode();
+            hash = hash * 23 + C1.GetHashCode();
+            hash = hash * 23 + C2.GetHashCode();
             return hash;
         }
     }
@@ -495,25 +495,25 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("Float3x3(");
-        sb.Append(this.c0.X.ToString(format, formatProvider));
+        sb.Append(this.C0.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.X.ToString(format, formatProvider));
+        sb.Append(this.C1.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c2.X.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append("  ");
-        sb.Append(this.c0.Y.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append(this.c1.Y.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append(this.c2.Y.ToString(format, formatProvider));
+        sb.Append(this.C2.X.ToString(format, formatProvider));
         sb.Append(", ");
         sb.Append("  ");
-        sb.Append(this.c0.Z.ToString(format, formatProvider));
+        sb.Append(this.C0.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.Z.ToString(format, formatProvider));
+        sb.Append(this.C1.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c2.Z.ToString(format, formatProvider));
+        sb.Append(this.C2.Y.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append("  ");
+        sb.Append(this.C0.Z.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append(this.C1.Z.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append(this.C2.Z.ToString(format, formatProvider));
         sb.Append(')');
         return sb.ToString();
     }

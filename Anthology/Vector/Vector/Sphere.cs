@@ -230,9 +230,9 @@ public struct Sphere : IEquatable<Sphere>, IFormattable, IBoundingShape
         
         // For radius, we need to handle scaling. We'll use the maximum scale factor.
         Float3 scaleVector = new Float3(
-            Float3.Length(new Float3(matrix.c0.X, matrix.c0.Y, matrix.c0.Z)),
-            Float3.Length(new Float3(matrix.c1.X, matrix.c1.Y, matrix.c1.Z)),
-            Float3.Length(new Float3(matrix.c2.X, matrix.c2.Y, matrix.c2.Z))
+            Float3.Length(new Float3(matrix.C0.X, matrix.C0.Y, matrix.C0.Z)),
+            Float3.Length(new Float3(matrix.C1.X, matrix.C1.Y, matrix.C1.Z)),
+            Float3.Length(new Float3(matrix.C2.X, matrix.C2.Y, matrix.C2.Z))
         );
         float maxScale = Maths.Max(scaleVector.X, Maths.Max(scaleVector.Y, scaleVector.Z));
         float transformedRadius = Radius * maxScale;

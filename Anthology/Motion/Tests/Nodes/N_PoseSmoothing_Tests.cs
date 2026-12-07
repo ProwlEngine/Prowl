@@ -8,7 +8,7 @@ public class N_PoseSmoothing_Tests
 {
     private static Skeleton Rig() => TestSkeletons.MakeChain();
 
-    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).position.Z;
+    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).Position.Z;
 
     private static void Run(AnimationGraphInstance instance, int frames, float step = 1f / 60f)
     {
@@ -82,7 +82,7 @@ public class N_PoseSmoothing_Tests
 
             AnimationGraphInstance instance = graph.CreateInstance(skeleton);
             for (int frame = 0; frame < 30; frame++) instance.Update(1f / 60f);
-            return (float)instance.Pose.GetTransform(0).position.Y;
+            return (float)instance.Pose.GetTransform(0).Position.Y;
         }
 
         var driver = new AnimationGraph();
@@ -94,7 +94,7 @@ public class N_PoseSmoothing_Tests
 
         float direct = Run(0f);
         Assert.Equal(0.5, (double)direct, 1);
-        Assert.True((float)driven.Pose.GetTransform(0).position.Y < direct - 0.05f);
+        Assert.True((float)driven.Pose.GetTransform(0).Position.Y < direct - 0.05f);
     }
 
     [Fact]

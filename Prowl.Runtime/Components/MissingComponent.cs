@@ -69,7 +69,7 @@ public class MissingComponent : Component, ISerializable
             int id = idTag!.IntValue;
             ctx.Defer(() =>
             {
-                if (!ctx.unresolvedDefinitions.TryGetValue(id, out EchoObject? definition)) return;
+                if (!ctx.UnresolvedDefinitions.TryGetValue(id, out EchoObject? definition)) return;
                 Load(definition, definition, ctx);
                 _loadedIdentifier = Identifier;
                 if (!GameObject.PreservingIdentifiers)
@@ -124,7 +124,7 @@ public class MissingComponent : Component, ISerializable
         {
             if (isRoot)
                 _references[idTag!.IntValue] = this;
-            else if (ctx.idToObject.TryGetValue(idTag!.IntValue, out object? live))
+            else if (ctx.IdToObject.TryGetValue(idTag!.IntValue, out object? live))
             {
                 _references[idTag.IntValue] = live;
                 return;
@@ -192,7 +192,7 @@ public class MissingComponent : Component, ISerializable
             }
 
             // Only ever existed inside this component's data, so it keeps its body under a fresh id.
-            int newId = ctx.nextId++;
+            int newId = ctx.NextId++;
             newIds[id] = newId;
             result["$id"] = new EchoObject(EchoType.Int, newId);
         }

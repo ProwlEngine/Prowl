@@ -8,7 +8,7 @@ namespace Prowl.Graphite.Tests;
 
 // Push constants reaching draws and dispatches: per draw values, values kept across a program change,
 // partial writes at an offset, and the size checks.
-public abstract class PushConstantTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class PushConstantTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint Size = 8;
 

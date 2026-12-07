@@ -142,7 +142,7 @@ public class StyleValueTests
     private static Paper NewPaper() => new(new NullRenderer(), 800, 600, new FontAtlasSettings());
 
     private static ElementStyle Style(Paper paper, ElementBuilder b)
-        => paper.FindElementHandleByID(b._handle.Data.ID).Data._elementStyle;
+        => paper.FindElementHandleByID(b.Handle.Data.ID).Data._elementStyle;
 
     private static float RunBorder(Paper paper, float target)
     {

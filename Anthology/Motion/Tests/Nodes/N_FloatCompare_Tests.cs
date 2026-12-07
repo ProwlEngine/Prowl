@@ -26,10 +26,10 @@ public class N_FloatCompare_Tests
 
         instance.SetFloat("Speed", 0.2f);
         instance.Update(0.016f);
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 2); // stays idle
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 2); // stays idle
 
         instance.SetFloat("Speed", 0.9f);
         instance.Update(0.016f);
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 2); // transitions to run
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 2); // transitions to run
     }
 }

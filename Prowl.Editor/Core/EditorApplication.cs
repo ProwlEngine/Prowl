@@ -206,10 +206,15 @@ public partial class EditorApplication : Game
             var db = new EditorAssetBackend(Project.Current!);
             db.Initialize();
 
-            // Restore layout
-            DockNode? savedLayout = LoadDockLayout();
-            if (savedLayout != null)
+            if (Program.PlayMode)
+            {
+                SetDockLayout(DockNode.Leaf(new GameViewPanel()));
+                Window.Title = Project.Current!.Name;
+            }
+            else if (LoadDockLayout() is { } savedLayout)
+            {
                 SetDockLayout(savedLayout);
+            }
 
             // Rather than loading the scene here, we queue it: the frame loop opens it once the startup compile settles,
             // so the scene is never read against types that have not been built yet.
@@ -220,6 +225,13 @@ public partial class EditorApplication : Game
             _launcherWasOpen = false;
             _introClosing = false;
             _introTime = IntroDuration + 1; // past the end no animation
+        }
+        else if (Program.PlayMode)
+        {
+            Console.Error.WriteLine(outdatedStartupProject
+                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."
+                : $"Could not open '{Program.StartupProjectPath}'.");
+            Environment.Exit(1);
         }
         else
         {
@@ -330,7 +342,7 @@ public partial class EditorApplication : Game
         };
         Window.CloseRequested = () =>
         {
-            if (SaveManager.Unsaved().Count == 0) return true;
+            if (Program.PlayMode || SaveManager.Unsaved().Count == 0) return true;
             SaveManager.ConfirmUnsaved(() => Window.Stop(force: true));
             return false;
         };
@@ -343,6 +355,7 @@ public partial class EditorApplication : Game
         // Attach to the window events to save the position and state of the window
         Window.Move += (position) =>
         {
+            if (Program.PlayMode) return;
             EditorSettings.Instance.WindowX = position.X;
             EditorSettings.Instance.WindowY = position.Y;
 
@@ -351,6 +364,7 @@ public partial class EditorApplication : Game
 
         Window.Resize += (size) =>
         {
+            if (Program.PlayMode) return;
             EditorSettings.Instance.WindowWidth = size.X;
             EditorSettings.Instance.WindowHeight = size.Y;
             EditorSettings.Instance.Save();
@@ -358,6 +372,7 @@ public partial class EditorApplication : Game
 
         Window.StateChanged += (state) =>
         {
+            if (Program.PlayMode) return;
             EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
 
             EditorSettings.Instance.Save();
@@ -656,8 +671,9 @@ public partial class EditorApplication : Game
         using (EditorFrameStats.Assets.Scope())
             ExternalAssetDrop.ProcessPending();
         GUI.Panels.SceneViewPanel.SweepDropGhosts();
-        using (FrameStats.Editor.Scope())
-            CliServer.Update();
+        if (!Program.PlayMode)
+            using (FrameStats.Editor.Scope())
+                CliServer.Update();
 
         if (_quitRequested)
         {
@@ -691,7 +707,8 @@ public partial class EditorApplication : Game
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;
-            EditorSceneManager.EnsureSceneLoaded();
+            if (Program.PlayMode) StartPlayOnly();
+            else EditorSceneManager.EnsureSceneLoaded();
         }
 
         // Layout auto-save is handled by SaveManager's auto-save timer.
@@ -724,6 +741,13 @@ public partial class EditorApplication : Game
             {
                 return; // launcher still active, don't draw editor
             }
+        }
+
+        if (Program.PlayMode)
+        {
+            HandlePlayModeShortcuts();
+            FindOpenPanel<GameViewPanel>()?.OnGUI(paper, w, h);
+            return;
         }
 
         // Editor backdrop (behind the translucent glass panels) shared with the launcher.
@@ -918,7 +942,7 @@ public partial class EditorApplication : Game
     public override void EndGui(Paper paper)
     {
         // Play mode spotlight on the Game view (above panels, below popups/toasts).
-        if (Project.Current != null && !ProjectLauncher.IsOpen)
+        if (Project.Current != null && !ProjectLauncher.IsOpen && !Program.PlayMode)
         {
             // The docked window's own rect, tab bar included, so the ring sits on the window's edge.
             Vector.Rect? gameRect = _dockSpace.TryGetPanelRect(typeof(GameViewPanel), out Vector.Rect r) ? r : null;
@@ -1518,8 +1542,35 @@ public partial class EditorApplication : Game
             walker.Visit(selected is ContentItem { Guid: var guid } && guid != Guid.Empty ? AssetDatabase.Get(guid) : selected);
     }
 
+    /// <summary>Swaps panels a hot reload replaced into the dock tree, and removes those whose type was deleted.</summary>
+    internal void ReplacePanels(IReadOnlyDictionary<object, object> replaced, IReadOnlyList<object> dropped)
+    {
+        var droppedSet = dropped.ToHashSet(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<DockNode>(ReferenceEqualityComparer.Instance);
+        ReplaceInNode(_panelMaximizer.LayoutRoot);
+        ReplaceInNode(_dockSpace.Root);
+        foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
+            ReplaceInNode(fw.Node);
+
+        void ReplaceInNode(DockNode? node)
+        {
+            if (node == null || !visited.Add(node)) return;
+            if (node.Tabs == null)
+            {
+                ReplaceInNode(node.ChildA);
+                ReplaceInNode(node.ChildB);
+                return;
+            }
+            for (int i = node.Tabs.Count - 1; i >= 0; i--)
+            {
+                if (droppedSet.Contains(node.Tabs[i])) node.RemoveTab(i);
+                else if (replaced.TryGetValue(node.Tabs[i], out object? fresh) && fresh is DockPanel panel) node.Tabs[i] = panel;
+            }
+        }
+    }
+
     /// <summary>Enumerate every open panel across the docked tree and all floating windows.</summary>
-    private IEnumerable<DockPanel> EnumerateAllPanels()
+    internal IEnumerable<DockPanel> EnumerateAllPanels()
     {
         foreach (DockPanel p in EnumerateNodePanels(_panelMaximizer.LayoutRoot))
             yield return p;
@@ -1756,8 +1807,8 @@ public partial class EditorApplication : Game
     /// <summary>Clear editor caches: cached thumbnails, the saved dock layout (reset to default), and more.</summary>
     public void ClearEditorCache()
     {
-        try { Thumbnails.ThumbnailGenerator.DeleteAll(); } catch { }
-        EditorAssetBackend.Instance?.ClearThumbnailTextureCache();
+        try { EditorAssetBackend.Instance?.RegenerateThumbnails(); }
+        catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to regenerate thumbnails: {ex.Message}"); }
         try
         {
             if (Project.Current != null && System.IO.File.Exists(Project.Current.EditorStatePath))
@@ -1777,7 +1828,7 @@ public partial class EditorApplication : Game
 
     internal void SaveDockLayout()
     {
-        if (Project.Current == null) return;
+        if (Project.Current == null || Program.PlayMode) return;
         try
         {
             // Save the layout as the user arranged it, which a maximized panel only covers for the moment.
@@ -1830,7 +1881,7 @@ public partial class EditorApplication : Game
     /// <summary>Save layout and settings for the current project.</summary>
     public void SaveProjectState()
     {
-        if (Project.Current == null) return;
+        if (Project.Current == null || Program.PlayMode) return;
         SaveEditorWindowState();
 
         // Skip layout persistence while the game is running panel state snapshots
@@ -2103,6 +2154,28 @@ public partial class EditorApplication : Game
         ApplyFramePacing();
 
         Runtime.Debug.Log("Exited play mode.");
+
+        if (Program.PlayMode) Window.Stop(force: true);
+    }
+
+    /// <summary>Opens the project's first build scene, or the last open scenes when it has none, and plays it.</summary>
+    private void StartPlayOnly()
+    {
+        if (ScriptAssemblyManager.LastCompile is { Success: false })
+        {
+            Runtime.Debug.LogError("[Play] Scripts failed to compile, so the project cannot play.");
+            Environment.ExitCode = 1;
+            Window.Stop(force: true);
+            return;
+        }
+
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        Guid first = build.Scenes.FirstOrDefault(s => s.Enabled && s.SceneGuid != Guid.Empty)?.SceneGuid ?? Guid.Empty;
+        SceneAsset startScene = AssetDatabase.Get<SceneAsset>(first);
+        if (startScene.IsValid()) EditorSceneManager.Open(startScene, force: true);
+        else EditorSceneManager.EnsureSceneLoaded();
+
+        RequestPlayMode();
     }
 
     private static void Guarded(string what, Action step)
@@ -2258,8 +2331,11 @@ public partial class EditorApplication : Game
     /// </summary>
     public override void Closing()
     {
-        SceneToolManager.StoreSettings();
-        if (Window.IsCreated) SaveEditorWindowState();
+        if (!Program.PlayMode)
+        {
+            SceneToolManager.StoreSettings();
+            if (Window.IsCreated) SaveEditorWindowState();
+        }
 
         s_closing = true;
         CliServer.Shutdown();

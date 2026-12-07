@@ -18,10 +18,10 @@ public class N_ConditionSelector_Tests
         AnimationGraphInstance i = g.CreateInstance(skeleton);
 
         i.Update(0.016f); // UseA false -> fallback to B
-        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
 
         i.SetBool("UseA", true);
         i.Update(0.016f);
-        Assert.Equal(1.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(1.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
     }
 }

@@ -27,7 +27,7 @@ public class N_LookAt_Tests
         instance.SetTarget("T", Target.FromWorld(new Transform3D(new Float3(10f, 1.7f, 0f), Quaternion.Identity, Float3.One)));
         instance.Update(0.016f);
 
-        Float3 forward = instance.Pose.GetModelSpaceTransform(head).rotation * new Float3(0f, 0f, 1f);
+        Float3 forward = instance.Pose.GetModelSpaceTransform(head).Rotation * new Float3(0f, 0f, 1f);
         Assert.True(forward.X > 0.99f, $"head forward {forward} does not face the target");
     }
 
@@ -45,7 +45,7 @@ public class N_LookAt_Tests
         AnimationGraphInstance instance = g.CreateInstance(avatar);
         instance.Update(0.016f);
 
-        Assert.Equal(skeleton.GetBoneParentSpaceTransform(head).rotation, instance.Pose.GetTransform(head).rotation);
+        Assert.Equal(skeleton.GetBoneParentSpaceTransform(head).Rotation, instance.Pose.GetTransform(head).Rotation);
     }
 
     [Fact]
@@ -61,6 +61,6 @@ public class N_LookAt_Tests
         AnimationGraphInstance instance = g.CreateInstance(avatar);
         instance.Update(0.016f);
 
-        Assert.Equal(45.0, (double)YawDegrees(instance.Pose.GetModelSpaceTransform(head).rotation * Forward), 1);
+        Assert.Equal(45.0, (double)YawDegrees(instance.Pose.GetModelSpaceTransform(head).Rotation * Forward), 1);
     }
 }

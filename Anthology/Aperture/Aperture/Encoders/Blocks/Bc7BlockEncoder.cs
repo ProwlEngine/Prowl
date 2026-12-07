@@ -25,17 +25,17 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         Shared,
     }
 
-    private static readonly ModeInfo[] Modes = BuildModes();
+    private static readonly ModeInfo[] s_modes = BuildModes();
 
     // The closest stored value to each byte, by stored width then by any, even or odd bottom bit.
-    private static readonly byte[] Nearest = BuildNearestTable();
+    private static readonly byte[] s_nearest = BuildNearestTable();
 
     // For each group count less one, shape and group, a bit per pixel in that group.
-    private static readonly ushort[] GroupMasks = BuildGroupMasks();
+    private static readonly ushort[] s_groupMasks = BuildGroupMasks();
 
     // For each index width and level k from 1, the least weight nearer level k than level k - 1:
     // one more than half the sum of their two weights, rounded down.
-    private static readonly byte[] LevelSteps = BuildStepTable();
+    private static readonly byte[] s_levelSteps = BuildStepTable();
 
     // Per pixel: a count, then four channel values from offset 4, then the full four by four
     // table of pairwise products from offset 8, a row of four per channel.
@@ -43,10 +43,10 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
 
     // Single region modes come first so that blocks they already fit well can skip the rest.
     // Mode 7 is left out for opaque blocks, where mode 3 has the same layout at more precision.
-    private static readonly int[] OpaqueModes = [6, 5, 4, 1, 3, 0, 2];
-    private static readonly int[] AlphaModes = [6, 5, 4, 7];
-    private static readonly int[] FastOpaqueModes = [6, 5, 1];
-    private static readonly int[] FastAlphaModes = [6, 5, 7];
+    private static readonly int[] s_opaqueModes = [6, 5, 4, 1, 3, 0, 2];
+    private static readonly int[] s_alphaModes = [6, 5, 4, 7];
+    private static readonly int[] s_fastOpaqueModes = [6, 5, 1];
+    private static readonly int[] s_fastAlphaModes = [6, 5, 7];
 
     private readonly bool _fast;
     private readonly int _shapes;
@@ -121,12 +121,12 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         long partitionThreshold = _partitionThreshold * 4L * channels;
 
         s.Best.Error = long.MaxValue;
-        int[] modes = _fast ? (opaque ? FastOpaqueModes : FastAlphaModes) : (opaque ? OpaqueModes : AlphaModes);
+        int[] modes = _fast ? (opaque ? s_fastOpaqueModes : s_fastAlphaModes) : (opaque ? s_opaqueModes : s_alphaModes);
         int rotations = _fast ? 1 : 4;
 
         foreach (int mode in modes)
         {
-            ModeInfo m = Modes[mode];
+            ModeInfo m = s_modes[mode];
 
             if (mode == 4)
             {
@@ -218,7 +218,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
     /// </summary>
     private void Fit(Scratch s, Candidate c, int searchRounds, long limit)
     {
-        ModeInfo m = Modes[c.Mode];
+        ModeInfo m = s_modes[c.Mode];
         Rotate(s, c.Rotation);
 
         long error = 0;
@@ -438,8 +438,8 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
             int row1 = ((bits * 3) + first1) * 256;
             for (int c = 0; c < channels; c++)
             {
-                t0[c] = Nearest[row0 + ToByte(a[c])];
-                t1[c] = Nearest[row1 + ToByte(b[c])];
+                t0[c] = s_nearest[row0 + ToByte(a[c])];
+                t1[c] = s_nearest[row1 + ToByte(b[c])];
             }
 
             long error = Evaluate(s, first, channels, bits, indexBits, t0, t1, s.EvalIndices, Math.Min(best, limit));
@@ -503,7 +503,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         // Twice a pixel's weight, round(64 * dot / dd), passes the midpoint between levels k - 1
         // and k exactly when 64 * dot reaches this; the nearest level counts the midpoints passed.
         Span<int> thresholds = stackalloc int[16];
-        ReadOnlySpan<byte> steps = LevelSteps.AsSpan(indexBits * 16, 16);
+        ReadOnlySpan<byte> steps = s_levelSteps.AsSpan(indexBits * 16, 16);
         for (int k = 1; k <= top; k++)
             thresholds[k] = (steps[k] * dd) - (dd >> 1);
 
@@ -738,7 +738,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         int[] sums = s.ShapeSums;
         int[] moments = s.Moments;
         int[] totals = s.Totals;
-        ReadOnlySpan<ushort> masks = GroupMasks.AsSpan(groups * 64 * 3, 64 * 3);
+        ReadOnlySpan<ushort> masks = s_groupMasks.AsSpan(groups * 64 * 3, 64 * 3);
 
         for (int shape = 0; shape < 64; shape++)
         {
@@ -993,7 +993,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
     /// <summary>Packs the candidate's mode, shape, endpoints and indices into the 128 bit block.</summary>
     private static void Write(Candidate c, Span<byte> output)
     {
-        ModeInfo m = Modes[c.Mode];
+        ModeInfo m = s_modes[c.Mode];
         FixAnchors(c, m);
 
         UInt128 block = 0;
@@ -1131,7 +1131,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         return shifted | (shifted >> bits);
     }
 
-    /// <summary>Builds <see cref="Nearest"/> by trying every stored value against every byte.</summary>
+    /// <summary>Builds <see cref="s_nearest"/> by trying every stored value against every byte.</summary>
     private static byte[] BuildNearestTable()
     {
         byte[] table = new byte[9 * 3 * 256];
@@ -1166,7 +1166,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         return table;
     }
 
-    /// <summary>Builds <see cref="GroupMasks"/> from the partition table.</summary>
+    /// <summary>Builds <see cref="s_groupMasks"/> from the partition table.</summary>
     private static ushort[] BuildGroupMasks()
     {
         ushort[] table = new ushort[3 * 64 * 3];
@@ -1184,7 +1184,7 @@ internal sealed class Bc7BlockEncoder : IBlockEncoder
         return table;
     }
 
-    /// <summary>Builds <see cref="LevelSteps"/> for two, three and four bit indices.</summary>
+    /// <summary>Builds <see cref="s_levelSteps"/> for two, three and four bit indices.</summary>
     private static byte[] BuildStepTable()
     {
         byte[] table = new byte[5 * 16];

@@ -394,17 +394,17 @@ namespace RaylibExample
                     var b = vertices[(int)indices[index + 1]];
                     var c = vertices[(int)indices[index + 2]];
 
-                    Rlgl.Color4ub(a.r, a.g, a.b, a.a);
-                    Rlgl.TexCoord2f(a.u, a.v);
-                    Rlgl.Vertex2f(a.x, a.y);
+                    Rlgl.Color4ub(a.R, a.G, a.B, a.A);
+                    Rlgl.TexCoord2f(a.U, a.V);
+                    Rlgl.Vertex2f(a.X, a.Y);
 
-                    Rlgl.Color4ub(b.r, b.g, b.b, b.a);
-                    Rlgl.TexCoord2f(b.u, b.v);
-                    Rlgl.Vertex2f(b.x, b.y);
+                    Rlgl.Color4ub(b.R, b.G, b.B, b.A);
+                    Rlgl.TexCoord2f(b.U, b.V);
+                    Rlgl.Vertex2f(b.X, b.Y);
 
-                    Rlgl.Color4ub(c.r, c.g, c.b, c.a);
-                    Rlgl.TexCoord2f(c.u, c.v);
-                    Rlgl.Vertex2f(c.x, c.y);
+                    Rlgl.Color4ub(c.R, c.G, c.B, c.A);
+                    Rlgl.TexCoord2f(c.U, c.V);
+                    Rlgl.Vertex2f(c.X, c.Y);
 
                     index += 3;
                 }

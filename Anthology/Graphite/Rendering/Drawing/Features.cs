@@ -2133,7 +2133,7 @@ public sealed class DrawItemSink
         uint objectIndex = firstObject ?? _world.World.Render.AddTransientObject(item.Transform, Attributes(item));
         bool mirrored = RenderWorld.RenderSide.Determinant3(item.Transform) < 0;
         Double4x4 m = item.Transform;
-        float depth = float.IsNaN(item.SortDepth) ? _frustum.SortDepth(new Double3(m.c3.X, m.c3.Y, m.c3.Z)) : item.SortDepth;
+        float depth = float.IsNaN(item.SortDepth) ? _frustum.SortDepth(new Double3(m.C3.X, m.C3.Y, m.C3.Z)) : item.SortDepth;
         TransparentOrder sort = item.Sort;
 
         BucketSet.ChunkRef[] refs = Chunks(placement, subMesh);

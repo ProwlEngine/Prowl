@@ -12,7 +12,7 @@ namespace Prowl.Aperture.Decoders;
 /// <summary>Reads PNG and its APNG animation extension.</summary>
 public sealed class PngDecoder : DecoderBase
 {
-    private static readonly byte[] Signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static readonly byte[] s_signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <summary>Largest number of chunks walked while identifying, so a crafted file cannot spin.</summary>
     private const int MaxChunksScanned = 4096;
@@ -481,9 +481,9 @@ public sealed class PngDecoder : DecoderBase
     {
         info = null;
 
-        if (data.Length < Signature.Length || !data[..Signature.Length].SequenceEqual(Signature))
+        if (data.Length < s_signature.Length || !data[..s_signature.Length].SequenceEqual(s_signature))
         {
-            error = data.Length < Signature.Length ? ApertureError.UnexpectedEndOfData : ApertureError.InvalidHeader;
+            error = data.Length < s_signature.Length ? ApertureError.UnexpectedEndOfData : ApertureError.InvalidHeader;
             return false;
         }
 

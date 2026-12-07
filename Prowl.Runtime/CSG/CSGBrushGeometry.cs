@@ -91,15 +91,15 @@ public static class CSGBrushGeometry
     public static bool TryMirrorMatrix(Float3 axis, Float4x4 localToWorld, out Float4x4 local)
     {
         Float4x4 linear = localToWorld;
-        linear.c3 = new Float4(0, 0, 0, 1);
+        linear.C3 = new Float4(0, 0, 0, 1);
         local = Float4x4.Identity;
         if (MathF.Abs(Float4x4.Determinant(linear)) < 1e-12f) return false;
 
         Float3 n = Float3.Normalize(axis);
         Float4x4 reflect = Float4x4.Identity;
-        reflect.c0 = new Float4(1 - 2 * n.X * n.X, -2 * n.Y * n.X, -2 * n.Z * n.X, 0);
-        reflect.c1 = new Float4(-2 * n.X * n.Y, 1 - 2 * n.Y * n.Y, -2 * n.Z * n.Y, 0);
-        reflect.c2 = new Float4(-2 * n.X * n.Z, -2 * n.Y * n.Z, 1 - 2 * n.Z * n.Z, 0);
+        reflect.C0 = new Float4(1 - 2 * n.X * n.X, -2 * n.Y * n.X, -2 * n.Z * n.X, 0);
+        reflect.C1 = new Float4(-2 * n.X * n.Y, 1 - 2 * n.Y * n.Y, -2 * n.Z * n.Y, 0);
+        reflect.C2 = new Float4(-2 * n.X * n.Z, -2 * n.Y * n.Z, 1 - 2 * n.Z * n.Z, 0);
 
         local = linear.Invert() * reflect * linear;
         return true;
@@ -112,13 +112,13 @@ public static class CSGBrushGeometry
 
         // A point q of the result came from p = inverse * q, so n.p = d becomes (inverse transposed n).q = d - n.t
         Float4x4 inverse = pointTransform.Invert();
-        Float3 t = inverse.c3.XYZ;
+        Float3 t = inverse.C3.XYZ;
 
         var result = new Plane[planes.Count];
         for (int i = 0; i < planes.Count; i++)
         {
             Float3 n = planes[i].Normal;
-            Float3 normal = new(Float3.Dot(inverse.c0.XYZ, n), Float3.Dot(inverse.c1.XYZ, n), Float3.Dot(inverse.c2.XYZ, n));
+            Float3 normal = new(Float3.Dot(inverse.C0.XYZ, n), Float3.Dot(inverse.C1.XYZ, n), Float3.Dot(inverse.C2.XYZ, n));
             float length = Float3.Length(normal);
             result[i] = new Plane(normal / length, (planes[i].D - Float3.Dot(n, t)) / length);
         }

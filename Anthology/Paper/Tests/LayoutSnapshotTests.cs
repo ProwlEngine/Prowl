@@ -125,21 +125,21 @@ public class LayoutSnapshotTests
     internal static ElementBuilder Named(Paper p, string name)
     {
         var b = p.Box(name);
-        Names[b._handle.Data.ID] = name;
+        Names[b.Handle.Data.ID] = name;
         return b;
     }
 
     internal static ElementBuilder NamedRow(Paper p, string name)
     {
         var b = p.Row(name);
-        Names[b._handle.Data.ID] = name;
+        Names[b.Handle.Data.ID] = name;
         return b;
     }
 
     internal static ElementBuilder NamedColumn(Paper p, string name)
     {
         var b = p.Column(name);
-        Names[b._handle.Data.ID] = name;
+        Names[b.Handle.Data.ID] = name;
         return b;
     }
 
@@ -222,7 +222,7 @@ public class LayoutSnapshotTests
                 for (int i = 0; i < 200; i++)
                 {
                     var b = p.Box("s", i).Width(3).Height(10);
-                    Names[b._handle.Data.ID] = "s" + i;
+                    Names[b.Handle.Data.ID] = "s" + i;
                 }
         }
 
@@ -232,7 +232,7 @@ public class LayoutSnapshotTests
                 for (int i = 0; i < 5; i++)
                 {
                     var b = p.Box("w", i).Width(100).Height(40);
-                    Names[b._handle.Data.ID] = "w" + i;
+                    Names[b.Handle.Data.ID] = "w" + i;
                 }
         }
     }

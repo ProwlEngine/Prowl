@@ -96,7 +96,16 @@ public sealed record Qualifiers(IReadOnlyList<string> Words, IReadOnlyList<Layou
 {
     public static readonly Qualifiers None = new([], []);
     public bool Has(string word) => Words.Contains(word);
+    public int? SpirvStorageClass { get; init; }
+    public IReadOnlyList<SpirvDecoration> SpirvDecorations { get; init; } = [];
 }
+
+// GL_EXT_spirv_intrinsics
+public enum SpirvDecorationKind { Literal, Id, String }
+public sealed record SpirvDecoration(SpirvDecorationKind Kind, int Decoration, IReadOnlyList<Expr> Operands);
+public sealed record SpirvInstruction(string Set, int Id);
+// A type parameter is either a constant expression or a type.
+public sealed record SpirvTypeSpec(int Op, IReadOnlyList<object> Params);
 public sealed record Declarator(string Name, IReadOnlyList<Expr?> Array, Expr? Init)
 {
     public int Line { get; set; }   // 1-based source line of the declarator's name (0 = unset)
@@ -125,6 +134,10 @@ public sealed record JumpStmt(string Keyword) : Stmt;                   // break
 // ---- top-level declarations ----
 public sealed record TranslationUnit(int Version, IReadOnlyList<Decl> Declarations, IReadOnlyList<string>? Extensions = null, IReadOnlyList<string>? Pragmas = null, bool IsEs = false)
 {
+    // GL_EXT_spirv_intrinsics: module requirements, and each spirv_type keyed by the name its TypeRefs carry.
+    public IReadOnlyCollection<string> SpirvExtensions { get; init; } = [];
+    public IReadOnlyCollection<int> SpirvCapabilities { get; init; } = [];
+    public IReadOnlyDictionary<string, SpirvTypeSpec> SpirvTypes { get; init; } = new Dictionary<string, SpirvTypeSpec>();
     // The file name of each location segment, for resolving the raw locations the lowerer's errors carry.
     public IReadOnlyList<string?> SourceNames { get; init; } = [];
 }
@@ -138,7 +151,11 @@ public abstract record Decl
 public sealed record Param(Qualifiers Qualifiers, TypeRef Type, string? Name, IReadOnlyList<Expr?> Array);
 public sealed record Field(Qualifiers Qualifiers, TypeRef Type, IReadOnlyList<Declarator> Declarators);
 public sealed record FunctionDef(Qualifiers Qualifiers, TypeRef ReturnType, string Name, IReadOnlyList<Param> Parameters, Block Body) : Decl;
-public sealed record FunctionProto(Qualifiers Qualifiers, TypeRef ReturnType, string Name, IReadOnlyList<Param> Parameters) : Decl;
+public sealed record FunctionProto(Qualifiers Qualifiers, TypeRef ReturnType, string Name, IReadOnlyList<Param> Parameters) : Decl
+{
+    public SpirvInstruction? Spirv { get; init; }
+}
+public sealed record SpirvExecutionModeDecl(int Mode, IReadOnlyList<Expr> Operands, bool IsId) : Decl;
 public sealed record GlobalVar(Qualifiers Qualifiers, TypeRef Type, IReadOnlyList<Declarator> Declarators) : Decl;
 public sealed record StructDef(string Name, IReadOnlyList<Field> Members) : Decl;
 public sealed record InterfaceBlock(Qualifiers Qualifiers, string BlockName, IReadOnlyList<Field> Members, string? InstanceName, IReadOnlyList<Expr?> InstanceArray) : Decl;

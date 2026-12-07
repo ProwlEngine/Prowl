@@ -23,16 +23,16 @@ public static class GlslCompiler
 
     public static Prowl.Prism.SpirVModule Compile(string source, ShaderStage stage,
         SpirVVersion target = SpirVVersion.V1_0, IReadOnlyDictionary<string, string>? defines = null, bool optimize = false,
-        bool autoMapLocations = false, IncludeCallback? includes = null) =>
+        bool autoMapLocations = false, IncludeCallback? includes = null, bool autoMapBindings = false) =>
         CompileLane.OnLane(() =>
         {
             TranslationUnit unit = Parser.Parse(source, defines, includes, stage);
-            Module module = (_lowerer ??= new Lowerer()).Reset(stage, target, autoMapLocations).Lower(unit);
+            Module module = (_lowerer ??= new Lowerer()).Reset(stage, target, autoMapLocations, autoMapBindings).Lower(unit);
             uint[] words = module.Serialize();
             // glslang type-checks uncalled functions too: re-lower a fresh parse (the AST carries per-compile
             // memos) with every body reachable, only for its errors.
             if (_lowerer.SkippedUncalledFunctions)
-                new Lowerer().Reset(stage, target, autoMapLocations).ValidateAllFunctions().Lower(Parser.Parse(source, defines, includes));
+                new Lowerer().Reset(stage, target, autoMapLocations, autoMapBindings).ValidateAllFunctions().Lower(Parser.Parse(source, defines, includes));
             if (optimize) _lowerer.ReleaseCompileState();   // the front-end's state is dead weight while optimizing
             if (optimize) words = Optimizer.SpirVOptimizer.Optimize(words);
             return new Prowl.Prism.SpirVModule(words);
@@ -40,8 +40,8 @@ public static class GlslCompiler
 
     public static byte[] CompileToBytes(string source, ShaderStage stage,
         SpirVVersion target = SpirVVersion.V1_0, IReadOnlyDictionary<string, string>? defines = null, bool optimize = false,
-        bool autoMapLocations = false, IncludeCallback? includes = null) =>
-        Compile(source, stage, target, defines, optimize, autoMapLocations, includes).ToBytes();
+        bool autoMapLocations = false, IncludeCallback? includes = null, bool autoMapBindings = false) =>
+        Compile(source, stage, target, defines, optimize, autoMapLocations, includes, autoMapBindings).ToBytes();
 
     /// <summary>
     /// Runs only the preprocessor. Returns the preprocessed GLSL text and the state it found (version, extensions,
