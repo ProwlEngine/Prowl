@@ -93,10 +93,7 @@ public sealed partial class PackageManagerPanel
                             Origami.Button(paper, "pm_d_failed_x", Loc.Get("pkg.dismiss"), () => failure.Dismissed = true).Small().Ghost().Show();
                         });
 
-                if (!string.IsNullOrWhiteSpace(package.Description))
-                    paper.Box("pm_d_desc").Height(UnitValue.Auto).Margin(Gutter, Gutter, 0, 0).IsNotInteractable()
-                        .Text(package.Description, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSize)
-                        .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
+                Description(paper, "pm_d_desc", package.Description);
 
                 DrawLinks(paper, font, package);
 
@@ -365,6 +362,14 @@ public sealed partial class PackageManagerPanel
                 using (paper.Column($"{id}_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(6).Enter())
                     action();
         }
+    }
+
+    private static void Description(Paper paper, string id, string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+            paper.Box(id).Height(UnitValue.Auto).Margin(Gutter, Gutter, 0, 0).IsNotInteractable()
+                .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSize)
+                .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
     }
 
     private void DrawLinks(Paper paper, FontFile font, InstalledPackage package)

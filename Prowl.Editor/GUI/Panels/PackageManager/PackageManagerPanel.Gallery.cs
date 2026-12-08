@@ -383,10 +383,7 @@ public sealed partial class PackageManagerPanel
                 if (installed is { Version.Length: > 0 })
                     Callout(paper, "pm_gd_inst", EditorIcons.CircleCheck, EditorTheme.Green400, Loc.Get("pkg.gallery_installed", new { version = installed.Version }), null);
 
-                if (!string.IsNullOrWhiteSpace(result.Description))
-                    paper.Box("pm_gd_desc").Height(UnitValue.Auto).Margin(Gutter, Gutter, 0, 0).IsNotInteractable()
-                        .Text(result.Description, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSize)
-                        .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
+                Description(paper, "pm_gd_desc", result.Description);
 
                 using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
                     if (_galleryScheme == "nuget")
