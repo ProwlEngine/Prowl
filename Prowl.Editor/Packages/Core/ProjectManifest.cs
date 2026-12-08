@@ -145,7 +145,14 @@ public sealed class PackageLock
         catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
         if (model?.Packages != null)
             foreach ((string name, PackageLockEntry entry) in model.Packages)
-                if (entry != null) result.Packages[name] = entry;
+            {
+                if (entry == null) continue;
+                // Hand edits and merges can null out fields the rest of the code takes as always set.
+                entry.Spec ??= "";
+                entry.Resolved ??= "";
+                entry.AddedFor?.RemoveAll(string.IsNullOrWhiteSpace);
+                result.Packages[name] = entry;
+            }
         return result;
     }
 

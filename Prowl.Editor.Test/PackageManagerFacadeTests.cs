@@ -826,4 +826,16 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
         Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!);
     }
+
+    [Fact]
+    public void ALockWithNullFieldsStillLoads()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.LockPath, "{\"version\":1,\"packages\":{\"com.a.lib\":{\"spec\":null,\"resolved\":null,\"addedFor\":[null,\"com.a.app\"]}}}");
+
+        _manager.Reload();
+
+        Assert.Null(_manager.LoadError);
+        Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!);
+    }
 }
