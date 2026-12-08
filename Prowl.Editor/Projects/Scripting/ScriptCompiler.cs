@@ -65,7 +65,9 @@ public static partial class ScriptCompiler
     /// <summary>Writes the .csproj files and the solution an external IDE opens, without compiling. The solution is rebuilt too.</summary>
     public static void GenerateProjectFiles(Project project)
     {
-        (List<CompilationUnit>? units, string? error) = BuildPlan(project);
+        // An unreadable manifest is the compile's to report; the IDE gets each package script in both default assemblies.
+        var editorOnly = Packages.EditorOnlyPackages.Read(project);
+        (List<CompilationUnit>? units, string? error) = BuildPlan(project, editorOnly);
         if (error != null)
         {
             Runtime.Debug.LogError($"[ScriptCompiler] Could not generate project files: {error}");
@@ -74,7 +76,7 @@ public static partial class ScriptCompiler
 
         var generated = units.Where(u => u.Source == null || u.Scripts.Count > 0).ToList();
         foreach (CompilationUnit unit in generated)
-            GenerateCsproj(project, unit, units);
+            GenerateCsproj(project, unit, units, editorOnly);
 
         try { File.Delete(project.ProjectSolutionPath); }
         catch (IOException) { }
@@ -85,7 +87,8 @@ public static partial class ScriptCompiler
     /// <summary>Generate .csproj files for all user assemblies and compile them in dependency order.</summary>
     public static CompileResult CompileAll(Project project)
     {
-        (List<CompilationUnit>? units, string? error) = BuildPlan(project);
+        var editorOnly = Packages.EditorOnlyPackages.Read(project);
+        (List<CompilationUnit>? units, string? error) = editorOnly.Unreadable != null ? ([], editorOnly.Unreadable) : BuildPlan(project, editorOnly);
         if (error != null)
             return new CompileResult { Success = false, Errors = error };
 
@@ -93,7 +96,7 @@ public static partial class ScriptCompiler
         // NuGet packages restore and IDEs resolve references even before the first script exists.
         var generated = units.Where(u => u.Source == null || u.Scripts.Count > 0).ToList();
         foreach (CompilationUnit? unit in generated)
-            GenerateCsproj(project, unit, units);
+            GenerateCsproj(project, unit, units, editorOnly);
 
         GenerateSolutionIfMissing(project, generated);
 
@@ -105,7 +108,7 @@ public static partial class ScriptCompiler
         {
             Directory.CreateDirectory(project.ScriptAssemblyPath);
             // Debug keeps breakpoints working and matches the code Ember's hot reload is tested against
-            result = CompileUnits(project, compileUnits, RoslynScriptBackend.s_editorParseOptions,
+            result = CompileUnits(project, editorOnly, compileUnits, RoslynScriptBackend.s_editorParseOptions,
                 Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath);
         }
 
@@ -130,8 +133,8 @@ public static partial class ScriptCompiler
     /// <paramref name="defines"/> instead of the editor's, into <paramref name="outputDir"/>. A Release
     /// <paramref name="configuration"/> compiles them optimized. The editor's own assemblies are left alone.
     /// </summary>
-    public static PlayerCompileResult CompileForPlayer(Project project, string targetPlatform, IReadOnlyCollection<string> defines,
-        BuildConfiguration configuration, string outputDir)
+    public static PlayerCompileResult CompileForPlayer(Project project, Packages.EditorOnlyPackages editorOnly, string targetPlatform,
+        IReadOnlyCollection<string> defines, BuildConfiguration configuration, string outputDir)
     {
         Microsoft.CodeAnalysis.OptimizationLevel optimization = configuration switch
         {
@@ -140,7 +143,7 @@ public static partial class ScriptCompiler
             _ => throw new ArgumentOutOfRangeException(nameof(configuration), configuration, "Unknown build configuration."),
         };
 
-        (List<CompilationUnit>? units, string? error) = BuildPlan(project, defines);
+        (List<CompilationUnit>? units, string? error) = editorOnly.Unreadable != null ? ([], editorOnly.Unreadable) : BuildPlan(project, editorOnly, defines);
         if (error != null)
             return new(new CompileResult { Success = false, Errors = error }, []);
 
@@ -159,7 +162,7 @@ public static partial class ScriptCompiler
         foreach (CompilationUnit unit in shipped)
             File.Delete(DllPath(unit));
 
-        CompileResult result = CompileUnits(project, shipped, RoslynScriptBackend.ParseOptions(defines), optimization,
+        CompileResult result = CompileUnits(project, editorOnly, shipped, RoslynScriptBackend.ParseOptions(defines), optimization,
             $"::player:{configuration}:{string.Join(';', defines.Order(StringComparer.Ordinal))}", DllPath);
 
         List<BuildAssembly> assemblies = result.Success
@@ -169,7 +172,7 @@ public static partial class ScriptCompiler
     }
 
     // Compiles units in dependency order, so each can reference the ones before it.
-    private static CompileResult CompileUnits(Project project, List<CompilationUnit> compileUnits,
+    private static CompileResult CompileUnits(Project project, Packages.EditorOnlyPackages editorOnly, List<CompilationUnit> compileUnits,
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
         string stateSuffix, Func<CompilationUnit, string> outputPath)
     {
@@ -188,11 +191,9 @@ public static partial class ScriptCompiler
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
-            Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, unit.Name, unit.IsEditorOnly, weaverErrors,
+            Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
                 unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal));
-            IReadOnlyList<string> analyzers = [];
-            try { analyzers = Packages.PackageAnalyzers.For(project, unit.IsEditorOnly); }
-            catch (InvalidOperationException ex) { weaverErrors.Add(ex.Message); }
+            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly);
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)
@@ -305,7 +306,7 @@ public static partial class ScriptCompiler
     {
         // The assemblies already built are loaded even while the manifest can't be read; only a compile needs it.
         // Ones the last compile did not build are left out by the loader, as their files don't exist.
-        (List<CompilationUnit>? units, string _) = BuildPlan(project, manifestMayFail: true);
+        (List<CompilationUnit>? units, string _) = BuildPlan(project, Packages.EditorOnlyPackages.Read(project));
         return [.. units.Where(u => u.Scripts.Count > 0).Select(u => u.OutputDllPath)];
     }
 
@@ -319,7 +320,8 @@ public static partial class ScriptCompiler
     //  Build plan
     // ================================================================
 
-    private static (List<CompilationUnit> units, string? error) BuildPlan(Project project, IReadOnlyCollection<string>? defines = null, bool manifestMayFail = false)
+    // While the manifest can't be read, a package script may belong to either default assembly, so both list it.
+    private static (List<CompilationUnit> units, string? error) BuildPlan(Project project, Packages.EditorOnlyPackages editorOnly, IReadOnlyCollection<string>? defines = null)
     {
         List<AsmDefFile> asmdefs = AssemblyDefinitionDatabase.LoadAll(project);
 
@@ -336,15 +338,6 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages;
-        bool editorOnlyUnknown = false;
-        try { editorOnlyPackages = PluginScanner.EditorOnlyPackages(project); }
-        catch (InvalidOperationException ex)
-        {
-            if (!manifestMayFail) return ([], ex.Message);
-            editorOnlyPackages = [];
-            editorOnlyUnknown = true;
-        }
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -365,7 +358,7 @@ public static partial class ScriptCompiler
             var unit = new CompilationUnit
             {
                 Name = file.Name,
-                IsEditorOnly = file.Definition.IsEditorOnly || InEditorOnlyPackage(project, file.FilePath, editorOnlyPackages),
+                IsEditorOnly = file.Definition.IsEditorOnly || InEditorOnlyPackage(project, file.FilePath, editorOnly),
                 AllowUnsafe = file.Definition.AllowUnsafeCode,
                 NoEngineReferences = file.Definition.NoEngineReferences,
                 Source = file,
@@ -389,22 +382,21 @@ public static partial class ScriptCompiler
                     if (byName.TryGetValue(owner.Name, out CompilationUnit? ownerUnit))
                         ownerUnit.Scripts.Add(script);
                 }
-                else if (IsEditorPath(project, script) || InEditorOnlyPackage(project, script, editorOnlyPackages))
+                else if (IsEditorPath(project, script) || InEditorOnlyPackage(project, script, editorOnly))
                 {
                     defaultEditor.Scripts.Add(script);
                 }
                 else
                 {
                     defaultGame.Scripts.Add(script);
-                    // Without the manifest a package script may belong to either default assembly, so both are listed
-                    if (editorOnlyUnknown && InPackages(project, script))
+                    if (editorOnly.Unreadable != null && InPackages(project, script))
                         defaultEditor.Scripts.Add(script);
                 }
             }
         }
 
         // Resolve plugin and assembly references.
-        List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnlyPackages);
+        List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnly);
         // The editor loads a plugin by its name alone, so scripts compile against the one of each name it loads.
         (Dictionary<string, PluginInfo> managedByFile, string? duplicateError, List<string> duplicateWarnings) = PluginScanner.ChooseManaged(plugins);
         if (duplicateError != null)
@@ -532,7 +524,7 @@ public static partial class ScriptCompiler
     //  csproj generation
     // ================================================================
 
-    private static void GenerateCsproj(Project project, CompilationUnit unit, List<CompilationUnit> allUnits)
+    private static void GenerateCsproj(Project project, CompilationUnit unit, List<CompilationUnit> allUnits, Packages.EditorOnlyPackages editorOnly)
     {
         string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
         string outputDir = Path.GetRelativePath(project.RootPath, project.ScriptAssemblyPath);
@@ -594,11 +586,7 @@ public static partial class ScriptCompiler
             }
         }
 
-        // The IDE's project only: a manifest unreadable since the plan was made is the compile's to report.
-        IReadOnlyList<string> packageAnalyzers;
-        try { packageAnalyzers = Packages.PackageAnalyzers.For(project, unit.IsEditorOnly); }
-        catch (InvalidOperationException) { packageAnalyzers = []; }
-        foreach (string analyzer in packageAnalyzers)
+        foreach (string analyzer in Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly))
             sb.AppendLine($"    <Analyzer Include=\"{Xml(analyzer)}\" />");
 
         // Managed plugin references.
@@ -704,12 +692,11 @@ public static partial class ScriptCompiler
     internal static IEnumerable<string> EnumerateScripts(Project project)
         => project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*.cs"));
 
-    private static bool InEditorOnlyPackage(Project project, string absolutePath, HashSet<string> editorOnlyPackages)
+    private static bool InEditorOnlyPackage(Project project, string absolutePath, Packages.EditorOnlyPackages editorOnly)
     {
-        if (editorOnlyPackages.Count == 0) return false;
         string relative = Path.GetRelativePath(project.PackagesPath, absolutePath);
         string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-        return first != ".." && !Path.IsPathRooted(relative) && editorOnlyPackages.Contains(first);
+        return first != ".." && !Path.IsPathRooted(relative) && editorOnly.Contains(first);
     }
 
     private static bool InPackages(Project project, string absolutePath)

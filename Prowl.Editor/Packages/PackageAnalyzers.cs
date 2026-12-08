@@ -16,14 +16,10 @@ public static class PackageAnalyzers
 {
     /// <summary>
     /// Every analyzer file in the project's packages, one per assembly name. Editor-only packages count only for an editor
-    /// assembly. Throws InvalidOperationException when the manifest can't be read.
+    /// assembly.
     /// </summary>
-    public static IReadOnlyList<string> For(Project project, bool editorUnit)
+    public static IReadOnlyList<string> For(Project project, EditorOnlyPackages editorOnly, bool editorUnit)
     {
-        if (!Directory.Exists(project.PackagesPath)) return [];
-
-        HashSet<string> editorOnly = ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json"));
-
         var result = new List<string>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in project.PackageFolders())

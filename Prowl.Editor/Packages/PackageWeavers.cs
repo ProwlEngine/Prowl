@@ -23,19 +23,13 @@ public static class PackageWeavers
 
     /// <summary>
     /// The weave setup of an assembly: the weavers in its packages' Weavers folders, then Fody's and MSBuild's, which act only
-    /// on packages laid out for them. Editor-only packages count only for an editor assembly. A manifest that can't be read or
-    /// a weaver assembly that can't be loaded goes in <paramref name="errors"/>.
+    /// on packages laid out for them. Editor-only packages count only for an editor assembly. A weaver assembly that can't be
+    /// loaded goes in <paramref name="errors"/>.
     /// </summary>
-    public static WeaveSetup For(Project project, string assemblyName, bool editorUnit, List<string> errors,
+    public static WeaveSetup For(Project project, EditorOnlyPackages editorOnly, string assemblyName, bool editorUnit, List<string> errors,
         string? unitFolder = null, IEnumerable<string>? defines = null, bool player = false)
     {
-        HashSet<string> editorOnly = [];
-        try { editorOnly = ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json")); }
-        catch (InvalidOperationException ex) { errors.Add(ex.Message); }
-
-        List<string> folders = Directory.Exists(project.PackagesPath)
-            ? [.. project.PackageFolders().Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))]
-            : [];
+        List<string> folders = [.. project.PackageFolders().Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))];
 
         var seed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {

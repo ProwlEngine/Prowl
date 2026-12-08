@@ -131,14 +131,13 @@ public static class PluginScanner
     /// Find every plugin under a <c>Plugins/</c> folder in the project's Assets directory.
     /// DLLs outside a Plugins folder are ignored (treated as build artefacts, not plugins).
     /// </summary>
-    /// <param name="editorOnlyPackages">The editor-only packages, read from the manifest when null.</param>
-    public static List<PluginInfo> ScanAll(Project project, HashSet<string>? editorOnlyPackages = null)
+    /// <param name="editorOnly">The editor-only packages, whose plugins are all editor only.</param>
+    public static List<PluginInfo> ScanAll(Project project, Packages.EditorOnlyPackages editorOnly)
     {
         var result = new List<PluginInfo>();
         var roots = new List<string> { project.AssetsPath };
         foreach (string package in project.PackageFolders())
             roots.Add(package);
-        editorOnlyPackages ??= EditorOnlyPackages(project);
 
         foreach (string root in roots)
         {
@@ -155,7 +154,7 @@ public static class PluginScanner
                     continue; // only files inside a Plugins/ folder are plugins
 
                 PluginInfo plugin = Build(file, segments, ext);
-                if (root != project.AssetsPath && editorOnlyPackages.Contains(segments[0]) && !plugin.EditorOnly)
+                if (root != project.AssetsPath && editorOnly.Contains(segments[0]) && !plugin.EditorOnly)
                     plugin = plugin.WithEditorOnly();
                 result.Add(plugin);
             }
@@ -218,10 +217,6 @@ public static class PluginScanner
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
     }
-
-    /// <summary>The editor-only packages. Throws InvalidOperationException when the manifest can't be read.</summary>
-    internal static HashSet<string> EditorOnlyPackages(Project project)
-        => Packages.ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json"));
 
     private static PluginInfo Build(string file, string[] segments, string ext)
     {
