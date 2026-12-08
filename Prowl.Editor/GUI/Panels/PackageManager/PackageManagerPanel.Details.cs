@@ -204,7 +204,7 @@ public sealed partial class PackageManagerPanel
                 .Tooltip(busy ? BusyTooltip(manager, package, busy)
                     : Loc.Get("pkg.remove_tooltip", new { shortcut = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/Remove")) })).Show();
 
-        Origami.IconButton(paper, "pm_d_more", EditorIcons.EllipsisVertical, () => OpenPackageMenu(paper, manager, package, status, busy))
+        Origami.IconButton(paper, "pm_d_more", EditorIcons.EllipsisVertical, () => OpenPackageMenu(paper, manager, package, status))
             .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
     }
 
@@ -222,10 +222,12 @@ public sealed partial class PackageManagerPanel
     private static RepositoryLocator? RepositoryOf(InstalledPackage package)
         => IsRepository(package) && RepositoryLocator.TryParse(PackageSources.AddressOf(package.Spec), out RepositoryLocator locator) ? locator : null;
 
-    private void OpenPackageMenu(Paper paper, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
+    private void OpenPackageMenu(Paper paper, PackageManager manager, InstalledPackage package, PackageStatus status)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             menu.Title(package.Title);
+            // Built every frame it is open, so an operation that starts meanwhile disables what it would clash with.
+            bool busy = manager.OperationFor(package.Name) != null || !CanChange(manager);
             // An unusable entry has nothing to copy or export, and one that moved on elsewhere has no install to go back to.
             // A disabled item says why on hover, as a disabled button does.
             string busyTip = BusyTooltip(manager, package, busy);
