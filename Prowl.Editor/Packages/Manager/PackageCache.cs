@@ -39,13 +39,14 @@ internal sealed class PackageCache
     public static string DefaultRoot()
     {
         string? overridden = Environment.GetEnvironmentVariable(EnvironmentVariable);
-        if (!string.IsNullOrWhiteSpace(overridden)) return overridden;
+        if (!string.IsNullOrWhiteSpace(overridden)) return Path.GetFullPath(overridden);
         if (OperatingSystem.IsWindows())
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prowl", "PackageCache");
         if (OperatingSystem.IsMacOS())
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "Prowl", "PackageCache");
+        // A relative XDG_CACHE_HOME is not valid and is ignored.
         string? xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        string baseDir = string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg;
+        string baseDir = string.IsNullOrWhiteSpace(xdg) || !Path.IsPathFullyQualified(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg;
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
