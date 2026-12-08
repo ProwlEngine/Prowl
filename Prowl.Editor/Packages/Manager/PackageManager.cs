@@ -293,16 +293,29 @@ public sealed partial class PackageManager : IDisposable
 
     /// <summary>
     /// The graph with what is installed but nothing wanted in <paramref name="wanted"/> (left by an automatic restore, say)
-    /// as roots too: while such a package is on disk it still compiles, so what it needs stays.
+    /// as roots too: while such a package is on disk it still compiles, so what it needs stays. Packages in
+    /// <paramref name="planned"/> count as installed.
     /// </summary>
-    internal PackageGraph KeptGraph(ProjectManifest manifest, PackageLock lockFile, PackageGraph wanted, IReadOnlyCollection<string>? gone = null)
+    internal PackageGraph KeptGraph(ProjectManifest manifest, PackageLock lockFile, PackageGraph wanted, IReadOnlyCollection<string>? gone = null,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null)
+        => Graph(manifest, lockFile, gone, planned, Leftovers(wanted, planned?.Keys));
+
+    /// <summary>What needs what as the packages are on disk now, what is installed but not wanted included.</summary>
+    internal PackageGraph Needs(ProjectManifest manifest, PackageLock lockFile)
     {
-        var leftovers = new List<string>();
+        PackageGraph graph = Graph(manifest, lockFile);
+        List<string> leftovers = Leftovers(graph, null);
+        return leftovers.Count == 0 ? graph : Graph(manifest, lockFile, extraRoots: leftovers);
+    }
+
+    private List<string> Leftovers(PackageGraph wanted, IEnumerable<string>? planned)
+    {
+        var leftovers = new List<string>((planned ?? []).Where(n => !wanted.IsWanted(n)));
         if (Directory.Exists(Layout.PackagesFolder))
             foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
                 if (Path.GetFileName(folder) is var name && !name.StartsWith('.') && !wanted.IsWanted(name) && PackageMarker.Read(folder) != null)
                     leftovers.Add(name);
-        return Graph(manifest, lockFile, gone, extraRoots: leftovers);
+        return leftovers;
     }
 
     // The project's own package: a folder with a package.json, not installed from a source.
