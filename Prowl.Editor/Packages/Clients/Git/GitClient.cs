@@ -271,7 +271,9 @@ public sealed partial class GitClient
         // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
         foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        if (!start.Environment.ContainsKey("GIT_SSH_COMMAND") && !start.Environment.ContainsKey("GIT_SSH"))
+        // The environment outranks core.sshCommand, so BatchMode is only added when the user has set up neither.
+        if (!start.Environment.ContainsKey("GIT_SSH_COMMAND") && !start.Environment.ContainsKey("GIT_SSH") && args is not ["config", ..]
+            && !await UserSetsSshCommandAsync(cancel).ConfigureAwait(false))
             start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
@@ -313,6 +315,22 @@ public sealed partial class GitClient
     }
 
     private static readonly TimeSpan PipeGrace = TimeSpan.FromSeconds(5);
+
+    private Task<bool>? _userSshCommand;
+
+    // Cached for the client, so it is read without the first caller's token: one cancel must not stick to every later call.
+    private Task<bool> UserSetsSshCommandAsync(CancellationToken cancel)
+        => (_userSshCommand ??= ReadUserSshCommandAsync(CancellationToken.None)).WaitAsync(cancel);
+
+    private async Task<bool> ReadUserSshCommandAsync(CancellationToken cancel)
+    {
+        try
+        {
+            (int exit, string output, _) = await RunAsync(null, null, TimeSpan.FromSeconds(20), cancel, null, false, "config", "--get", "core.sshCommand").ConfigureAwait(false);
+            return exit == 0 && output.Trim().Length > 0;
+        }
+        catch (PackageException) { return false; }
+    }
 
     private static readonly string[] s_repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
