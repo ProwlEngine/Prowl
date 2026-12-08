@@ -110,7 +110,8 @@ public sealed partial class PackageManagerPanel
                 // or fixed in its file: their cards say what to do, and nothing else applies.
                 if (package.State is not (FolderState.Missing or FolderState.Unlisted or FolderState.Invalid))
                 {
-                    DrawEditingSection(paper, font, manager, package, status, busy);
+                    // Only a package from a source can be locked: a local package is the project's own to edit.
+                    if (package.Source == PackageSource.Remote) DrawEditingSection(paper, font, manager, package, status, busy);
                     DrawLocalCopySection(paper, font, manager, package, busy);
                 }
 
@@ -399,21 +400,15 @@ public sealed partial class PackageManagerPanel
         EditorGUI.Group(paper, "pm_d_edit", Loc.Get("pkg.section_editing"), () =>
         {
             bool editable = SwitchValue(package.Name, package.Editable);
-            string body = (editable, package.Source) switch
-            {
-                (true, PackageSource.Remote) => Loc.Get("pkg.editable_body_github"),
-                (true, _) => Loc.Get("pkg.editable_body"),
-                (false, PackageSource.Remote) => Loc.Get("pkg.locked_body"),
-                (false, _) => Loc.Get("pkg.locked_body_local"),
-            };
+            string body = Loc.Get(editable ? "pkg.editable_body_github" : "pkg.locked_body");
             SwitchRow(paper, "pm_d_edit_sw", editable ? EditorIcons.LockOpen : EditorIcons.Lock, Loc.Get("pkg.allow_editing"), body,
                 editable, v => SetEditable(manager, package, v), busy, font,
-                onColor: package.Source == PackageSource.Remote ? UnlockedGitHubColor : EditorTheme.Green400, disabledTip: BusyTooltip(manager, package, busy));
+                onColor: UnlockedGitHubColor, disabledTip: BusyTooltip(manager, package, busy));
             EditorGUI.Note(paper, "pm_d_edit_shared", Loc.Get("pkg.editing_shared_hint"));
 
             // Editing a downloaded package in place is allowed, but the next update or restore puts its files back. The
             // Local Copy section is where to act on that, so this only says it.
-            if (package.Editable && package.Source == PackageSource.Remote)
+            if (package.Editable)
                 Callout(paper, "pm_d_edit_warn", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.edit_in_place_warning"), null);
 
             if (TracksChanges(package))

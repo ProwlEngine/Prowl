@@ -452,10 +452,13 @@ public sealed partial class PackageManager : IDisposable
         return operation;
     }
 
+    // Refused before it was queued: kept in the history and reported like any other, so the user hears why.
     private PackageOperation Failed(string title, string? name, string message)
     {
         var operation = new PackageOperation(title, name);
         operation.SetState(PackageOperationState.Failed, message);
+        lock (_operations) _operations.Add(operation);
+        Report(operation);
         return operation;
     }
 
