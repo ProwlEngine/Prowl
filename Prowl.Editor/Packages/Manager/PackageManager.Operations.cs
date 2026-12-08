@@ -232,8 +232,8 @@ public sealed partial class PackageManager
                     foreach ((string range, string chain) in p.Ranges ?? [])
                         if (!PackageSources.For(p.Spec).Satisfies(have.Resolved, range))
                             throw new PackageException($"'{p.Name}' is installed at {have.Resolved}, but {chain} only works with {range}.");
-                    if (have.AddedFor != null)
-                        have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+                    if (have.AddedFor != null || !manifest.Dependencies.ContainsKey(p.Name))
+                        have.AddedFor = [.. (have.AddedFor ?? []).Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
                     if (Directory.Exists(Layout.FolderOf(p.Name))) continue;
                     // In the lock but missing from disk: installed again as what it was.
                     p = p with { AddedFor = have.AddedFor ?? [] };
