@@ -193,7 +193,7 @@ public sealed partial class PackageManagerPanel
         if (ShowsUpdateButton(package, status))
         {
             string target = UpdateTarget(package, status);
-            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmUpdate(manager, package, status, status.LatestVersion))
+            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : status.LatestVersion))
                 .Primary().Small().LeadingIcon(EditorIcons.CircleArrowUp).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
         }
 
@@ -993,12 +993,6 @@ public sealed partial class PackageManagerPanel
     {
         info.Add(Loc.Get("pkg.local_copy_alt_note"));
         return (Loc.Get("pkg.make_local_copy_instead"), () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)));
-    }
-
-    private static void ConfirmUpdate(PackageManager manager, InstalledPackage package, PackageStatus status, string? latest)
-    {
-        // A branch follows its newest commit; a pinned release moves to the newest release.
-        ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : latest);
     }
 
     private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target)
