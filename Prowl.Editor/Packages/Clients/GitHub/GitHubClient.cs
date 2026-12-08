@@ -267,10 +267,15 @@ public sealed class GitHubClient
         switch (status)
         {
             case HttpStatusCode.NotFound:
-            case HttpStatusCode.UnprocessableEntity:
                 return new GitHubAccessException(_token == null
                     ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
                     : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.");
+
+            // GitHub read the repository but found no commit for the ref.
+            case HttpStatusCode.UnprocessableEntity:
+                return new GitHubAccessException(_token == null
+                    ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
+                    : $"Could not find {what} on GitHub.", tokenLacksAccess: false);
 
             case HttpStatusCode.Unauthorized:
                 return new GitHubTokenRefusedException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");

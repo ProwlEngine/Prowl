@@ -12,8 +12,12 @@ public sealed class PackageRateLimitException(string message, DateTimeOffset? re
     public DateTimeOffset? ResetsAt { get; } = resetsAt;
 }
 
-/// <summary>GitHub's API says the repository is not there for this caller: missing, or private.</summary>
-public sealed class GitHubAccessException(string message) : PackageException(message);
+/// <summary>GitHub's API says the repository, or something in it, is not there for this caller.</summary>
+public sealed class GitHubAccessException(string message, bool tokenLacksAccess = true) : PackageException(message)
+{
+    /// <summary>Whether the caller may be unable to read the repository at all, rather than it lacking what was asked for.</summary>
+    public bool TokenLacksAccess { get; } = tokenLacksAccess;
+}
 
 /// <summary>GitHub refused the token itself. git would send the same one, so it is no way around.</summary>
 public sealed class GitHubTokenRefusedException(string message) : PackageException(message);
