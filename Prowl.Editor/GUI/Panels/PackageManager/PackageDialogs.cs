@@ -265,6 +265,7 @@ internal static class AddFromAddressDialog
             {
                 if (PackageSources.For(spec) is not IRepositoryIndex index) return null;
                 lookup?.Cancel();
+                lookup?.Dispose();
                 foreach (string stale in folderFetches.Where(f => !f.Value.IsCompleted || f.Value.IsCanceled).Select(f => f.Key).ToList())
                     folderFetches.Remove(stale);
                 lookup = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
@@ -344,6 +345,8 @@ internal static class AddFromAddressDialog
                     if (!folderTask.IsCompleted) PackageDialogs.Hint(paper, "pkd_gh_folders_wait", Loc.Get("pkg.loading_folders"));
                     else if (folderTask.IsFaulted && folderTask.Exception?.GetBaseException() is PackageRateLimitException limited)
                         PackageDialogs.Hint(paper, "pkd_gh_folders_limit", limited.Message);
+                    else if (folderTask.IsFaulted)
+                        PackageDialogs.Hint(paper, "pkd_gh_folders_failed", Loc.Get("pkg.folders_failed", new { reason = folderTask.Exception?.GetBaseException().Message ?? "" }));
                     else if (folderTask.IsCompletedSuccessfully && folderTask.Result.Count > 1 || folderTask.IsCompletedSuccessfully && folderTask.Result.Count == 1 && folderTask.Result[0].Length > 0)
                     {
                         // A repository with several packages: pick the folder rather than typing ?path=.

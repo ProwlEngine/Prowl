@@ -1497,6 +1497,7 @@
   "pkg.release_unlisted": " (unlisted)",
   "pkg.release_published": "Published {{date}}",
   "pkg.loading_folders": "Looking for packages in the repository...",
+  "pkg.folders_failed": "The repository's folders could not be listed: {{reason}} Type the folder as ?path= instead.",
   "pkg.folder_in_repo": "Folder in the repository",
   "pkg.repo_root_choice": "(repository root)",
   "pkg.pick_folder": "Pick a package folder",

@@ -343,6 +343,7 @@ public sealed partial class PackageManagerPanel
         }
 
         InstalledPackage? installed = InstalledFor(manager, result);
+        if (_galleryAdds.GetValueOrDefault(result.Spec) is { IsDone: true }) _galleryAdds.Remove(result.Spec);
         PackageOperation? op = installed != null ? manager.OperationFor(installed.Name) : _galleryAdds.GetValueOrDefault(result.Spec) is { IsDone: false } adding ? adding : null;
         bool busy = op != null || !CanChange(manager);
         bool narrow = width < NarrowDetail;
