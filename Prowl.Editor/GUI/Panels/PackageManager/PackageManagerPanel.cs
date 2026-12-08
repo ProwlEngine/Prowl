@@ -380,11 +380,13 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static string SchemeLabel(string scheme)
         => PackageSources.Descriptors.FirstOrDefault(d => d.Scheme.Equals(scheme, StringComparison.OrdinalIgnoreCase))?.Name ?? BuiltInLabel(scheme);
 
-    private static string BuiltInLabel(string scheme) => scheme switch
+    internal static string BuiltInLabel(string scheme) => scheme.ToLowerInvariant() switch
     {
         "git" => Loc.Get("pkg.source_git"),
         "github" => Loc.Get("pkg.source_github"),
         "nuget" => Loc.Get("pkg.source_nuget"),
+        "folder" => Loc.Get("pkg.source_folder"),
+        "zip" => Loc.Get("pkg.source_zip"),
         _ => scheme,
     };
 

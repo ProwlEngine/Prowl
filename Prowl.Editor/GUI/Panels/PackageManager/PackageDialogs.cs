@@ -318,7 +318,7 @@ internal static class AddFromAddressDialog
                 (InstalledPackage? installed, InstalledPackage? copy, InstalledPackage? unlisted) = Existing(identity!);
                 using (PackageDialogs.PreviewCard(paper, "pkd_gh_prev"))
                 {
-                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.preview_source"), SchemeText(scheme));
+                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.preview_source"), PackageManagerPanel.BuiltInLabel(scheme));
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_repo", Loc.Get("pkg.preview_repository"), PackageSources.AddressOf(normalized), mono: true);
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_ref", Loc.Get("pkg.preview_version"),
                         version ?? Loc.Get("pkg.preview_default_branch"), mono: version != null);
@@ -404,16 +404,6 @@ internal static class AddFromAddressDialog
         dialog.CloseOnEscape = true;
         dialog.Icon = EditorIcons.CodeBranch_I;
     }
-
-    private static string SchemeText(string scheme) => scheme.ToLowerInvariant() switch
-    {
-        "git" => Loc.Get("pkg.source_git"),
-        "github" => Loc.Get("pkg.source_github"),
-        "nuget" => Loc.Get("pkg.source_nuget"),
-        "folder" => Loc.Get("pkg.source_folder"),
-        "zip" => Loc.Get("pkg.source_zip"),
-        _ => scheme,
-    };
 }
 
 /// <summary>Start a new package in the project, with the files a package needs and, if wanted, its own assemblies.</summary>
