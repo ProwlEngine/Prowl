@@ -314,7 +314,8 @@ public sealed partial class PackageManager : IDisposable
     {
         string folder = Layout.FolderOf(name);
         string scheme = PackageSources.SchemeOf(source) ?? "";
-        PackageDescriptor? descriptor = Directory.Exists(folder) ? PackageDescriptor.TryRead(folder, out _) : null;
+        // A name that isn't a package name may point anywhere ("../x"), so nothing is read from there.
+        PackageDescriptor? descriptor = PackageDescriptor.IsValidName(name) && Directory.Exists(folder) ? PackageDescriptor.TryRead(folder, out _) : null;
 
         InstalledPackage Make(FolderState state, string? problem = null) => new()
         {
