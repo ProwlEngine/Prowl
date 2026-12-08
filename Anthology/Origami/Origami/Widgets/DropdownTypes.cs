@@ -116,6 +116,7 @@ internal static class DropdownInternal
     /// </summary>
     internal static void RenderBackdrop(Paper paper, string id, ElementHandle trigHandle, bool dim)
     {
+        Origami.MarkPopupOpen();
         ElementHandle capturedTrig = trigHandle;
         ElementBuilder box = paper.Box(id)
             .PositionType(PositionType.SelfDirected)
