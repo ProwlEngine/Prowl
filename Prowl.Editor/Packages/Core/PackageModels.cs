@@ -213,10 +213,13 @@ public sealed class PackageOperation
     public OperationOrigin Origin { get; }
 
     /// <summary>
-    /// Not asked for just now by the user: it never opens a sign-in, leaves alone packages with unsaved edits, and keeps
+    /// A restore nobody asked for just now: it never opens a sign-in, leaves alone packages with unsaved edits, and keeps
     /// installed the packages it leaves nothing needing.
     /// </summary>
-    public bool Unattended => Origin != OperationOrigin.User;
+    public bool Unattended => IsUnattended(Origin);
+
+    // A review the editor started is still answered by the user, who may need to sign in to act on the answer.
+    internal static bool IsUnattended(OperationOrigin origin) => origin is OperationOrigin.OnOpen or OperationOrigin.ChainRestore;
 
     /// <summary>Whether its problems go to the console only, as a look the editor took on its own.</summary>
     public bool ProblemsToConsole => Origin == OperationOrigin.ChangeReview;
@@ -332,9 +335,9 @@ public sealed class PackageOperation
         IDisposable? hold = null;
         if (_commitDepth == 0 && HoldPath != null)
         {
-            string status = _status;
+            (string status, float progress) = (_status, Progress);
             hold = PackageOperationLock.Acquire(HoldPath, "A build or script compile", _cancel.Token, () => Report("Waiting for a build or script compile to finish..."));
-            _status = status;
+            Report(status, progress);
         }
         lock (_commitGate)
         {
