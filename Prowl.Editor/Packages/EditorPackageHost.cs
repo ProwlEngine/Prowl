@@ -223,9 +223,11 @@ public sealed class EditorPackageHost : IPackageHost
             }
         }
 
-        // One left out of line would build with files other than the lock file pins.
+        // One left out of line would build with files other than the lock file pins, as would a locked one edited here.
         manager.Reload();
-        List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore)];
+        manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore
+            || p.State == FolderState.Modified && !p.Editable)];
         foreach (InstalledPackage package in stale)
             Runtime.Debug.LogError($"[Packages] {package.Title} doesn't match the project's lock file and may hold edits made on this computer, so the build stopped. Restore it in the Package Manager, or discard its changes, then build again.");
         return stale.Count == 0;
