@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 
 using Prowl.Ember.Weavers;
 using Prowl.Ember.Weavers.MSBuild;
@@ -49,5 +50,56 @@ public class MSBuildWeaverTests : WeaverTestBase
 
         WriteTargets("""<Message Text="hi" />""");
         Assert.Contains(Weave(noSdk).Diagnostics, d => d.IsError && d.Message.Contains("com.acme.tool") && d.Message.Contains(".NET SDK"));
+    }
+
+    [Fact]
+    public void FodyAndRestoreOnlyTargetsNeedNoSdk()
+    {
+        string fodyBuild = Path.Combine(Package("fody"), PackageBuildFiles.Folder, "build");
+        Directory.CreateDirectory(fodyBuild);
+        File.Copy(Path.Combine(Restored("PkgFody"), "build", "Fody.targets"), Path.Combine(fodyBuild, "Fody.targets"));
+        // As System.Text.Json ships: targets that only trim the analyzers restore found.
+        Write("com.acme.tool.targets", """
+            <Project>
+              <Target Name="_AcmeGather"><ItemGroup><_AcmeAnalyzer Include="@(Analyzer)" /></ItemGroup></Target>
+              <Target Name="_AcmeRemove" AfterTargets="ResolvePackageDependenciesForBuild;ResolveNuGetPackageAssets" DependsOnTargets="_AcmeGather">
+                <ItemGroup><Analyzer Remove="@(_AcmeAnalyzer)" /></ItemGroup>
+              </Target>
+            </Project>
+            """);
+
+        WeaveResult result = Weave(new MSBuildWeaver(Path.Combine(Root, "no-dotnet-here")));
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+    }
+
+    [Fact]
+    public void TargetsTriggeredByCompilationRun()
+    {
+        Write("com.acme.tool.targets", """
+            <Project>
+              <PropertyGroup><TargetsTriggeredByCompilation>$(TargetsTriggeredByCompilation);AcmeWeave</TargetsTriggeredByCompilation></PropertyGroup>
+              <Target Name="AcmeWeave"><WriteLinesToFile File="$(SolutionDir)stamp.txt" Lines="woven" /></Target>
+            </Project>
+            """);
+
+        WeaveResult result = Weave(new MSBuildWeaver());
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.True(File.Exists(Path.Combine(Root, "stamp.txt")));
+    }
+
+    [Fact]
+    public void IntermediateFolderUnderProjectDirIsTheWorkFolder()
+    {
+        WriteTargets("""
+            <WriteLinesToFile File="$(ProjectDir)$(IntermediateOutputPath)acme.cache" Lines="x" />
+            <Error Condition="!Exists('$(ProjectDir)$(IntermediateOutputPath)acme.cache')" Text="no cache" />
+            """);
+
+        WeaveResult result = Weave(new MSBuildWeaver());
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.Equal(["Packages"], Directory.EnumerateFileSystemEntries(Root).Select(Path.GetFileName));
     }
 }
