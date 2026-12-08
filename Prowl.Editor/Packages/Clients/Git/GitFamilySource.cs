@@ -30,15 +30,17 @@ public abstract class GitFamilySource : IPackageSource
             : throw new PackageException($"This repo is not a Prowl package: it has no {PackageDescriptor.FileName}.");
 
     /// <summary>Drops the wrapper folder, and everything outside the spec's <c>?path=</c> folder.</summary>
-    public string? MapEntry(ResolvedPackage package, string entryPath)
+    public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
-        int slash = entryPath.IndexOf('/');
-        if (slash < 0) return null;
-        string inside = entryPath[(slash + 1)..];
-
         string? sub = SubPathOf(package.Spec);
-        if (string.IsNullOrEmpty(sub)) return inside;
-        return inside.StartsWith(sub + "/", StringComparison.Ordinal) ? inside[(sub.Length + 1)..] : null;
+        return entryPath =>
+        {
+            int slash = entryPath.IndexOf('/');
+            if (slash < 0) return null;
+            string inside = entryPath[(slash + 1)..];
+            if (string.IsNullOrEmpty(sub)) return inside;
+            return inside.StartsWith(sub + "/", StringComparison.Ordinal) ? inside[(sub.Length + 1)..] : null;
+        };
     }
 
     protected abstract string? SubPathOf(string spec);

@@ -126,13 +126,13 @@ public sealed class ZipSource : IPackageSource
         await source.CopyToAsync(archive, cancel);
     }
 
-    public string? MapEntry(ResolvedPackage package, string entryPath)
+    public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
-        if (IsFinderMetadata(entryPath)) return null;
         int bar = package.Resolved.IndexOf('|');
-        if (bar < 0) return entryPath;
-        string wrapper = package.Resolved[(bar + 1)..];
-        return entryPath.StartsWith(wrapper, StringComparison.Ordinal) ? entryPath[wrapper.Length..] : null;
+        string? wrapper = bar < 0 ? null : package.Resolved[(bar + 1)..];
+        return entryPath => IsFinderMetadata(entryPath) ? null
+            : wrapper == null ? entryPath
+            : entryPath.StartsWith(wrapper, StringComparison.Ordinal) ? entryPath[wrapper.Length..] : null;
     }
 
     public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);

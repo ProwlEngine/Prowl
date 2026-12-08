@@ -281,8 +281,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     private static bool Satisfies(VersionRange range, NuGetVersion version)
         => range.Satisfies(version) && (!range.IsFloating || range.Float.Satisfies(version));
 
-    public string? MapEntry(ResolvedPackage package, string entryPath) => throw new InvalidOperationException("NuGet maps whole archives.");
-
     public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
         // A nupkg stores entry names URI-escaped ("my%20file.txt"), so everything is matched and written decoded.
