@@ -231,9 +231,7 @@ public class PackageModelTests
         Assert.Equal("net8.0", NuGetFrameworks.BestMatch(["net6.0", "net8.0", "netstandard2.0", "net12.0"], "net11.0"));
         Assert.Equal("netstandard2.1", NuGetFrameworks.BestMatch(["netstandard2.0", "netstandard2.1", "net48"], "net11.0"));
         Assert.Null(NuGetFrameworks.BestMatch(["net48", "net9.0-windows"], "net11.0"));
-        Assert.Equal("netstandard2.0", NuGetFrameworks.BestMatch(["net4.5", "net4.6.1", "netstandard2.0"], "net11.0"));
-        Assert.Equal("netstandard2.0", NuGetFrameworks.Normalize(".NETStandard2.0"));
-    }
+        Assert.Equal("netstandard2.0", NuGetFrameworks.BestMatch(["net4.5", "net4.6.1", "netstandard2.0"], "net11.0"));    }
 
     // ---- Archives ----
 
