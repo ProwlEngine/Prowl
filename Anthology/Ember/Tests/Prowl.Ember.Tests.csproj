@@ -19,6 +19,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ember\Prowl.Ember.csproj" />
+    <ProjectReference Include="..\Weavers\Prowl.Ember.Weavers.csproj" />
+    <ProjectReference Include="..\Weavers.Fody\Prowl.Ember.Weavers.Fody.csproj" />
+    <ProjectReference Include="..\Weavers.MSBuild\Prowl.Ember.Weavers.MSBuild.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Real Fody packages as plain files, laid out by the tests as installed packages. -->
+    <PackageReference Include="Fody" Version="6.9.3" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="PkgFody" Value="$(PkgFody)" />
+    <AssemblyMetadata Include="PkgPropertyChanged_Fody" Value="$(PkgPropertyChanged_Fody)" />
   </ItemGroup>
 
   <ItemGroup>

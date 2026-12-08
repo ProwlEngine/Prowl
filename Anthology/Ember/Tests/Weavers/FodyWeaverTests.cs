@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.Loader;
+
+using Prowl.Ember.Weavers;
+using Prowl.Ember.Weavers.Fody;
+
+namespace Prowl.Ember.Tests.Weavers;
+
+/// <summary>Fody weavers run through the real Fody package's task, configured by FodyWeavers.xml.</summary>
+public class FodyWeaverTests : WeaverTestBase
+{
+    private void InstallFody()
+    {
+        string fody = Package("fody");
+        foreach (string folder in new[] { "build", "tasks" })
+            Copy(Path.Combine(Restored("PkgFody"), folder), Path.Combine(fody, FodyWeaver.MsBuildFolder, folder));
+    }
+
+    private void InstallWeaver(string package, string file, byte[] weaver)
+    {
+        string dir = Path.Combine(Package(package), FodyWeaver.WeaverFolder);
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, file), weaver);
+    }
+
+    private static void Copy(string from, string to)
+    {
+        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+
+    private string PropertyChanged()
+    {
+        InstallFody();
+        string restored = Restored("PkgPropertyChanged_Fody");
+        InstallWeaver("propertychanged.fody", "PropertyChanged.Fody.dll", File.ReadAllBytes(Path.Combine(restored, "weaver", "PropertyChanged.Fody.dll")));
+        return Path.Combine(restored, "lib", "netstandard2.0", "PropertyChanged.dll");
+    }
+
+    private const string Person = "[PropertyChanged.AddINotifyPropertyChangedInterface] public class Person { public string Name { get; set; } }";
+
+    private WeaveResult Weave(string library, string? unitFolder = null)
+        => WeavePipeline.Run(Emit("Target", Person, [library]), Target(references: [library], unitFolder: unitFolder), [new FodyWeaver()]);
+
+    private static List<string?> SetNameTwice(byte[] image)
+    {
+        var context = new AssemblyLoadContext("woven", isCollectible: true);
+        object person = System.Activator.CreateInstance(context.LoadFromStream(new MemoryStream(image)).GetType("Person")!)!;
+        var raised = new List<string?>();
+        ((INotifyPropertyChanged)person).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        person.GetType().GetProperty("Name")!.SetValue(person, "Ada");
+        person.GetType().GetProperty("Name")!.SetValue(person, "Ada");
+        context.Unload();
+        return raised;
+    }
+
+    [Fact]
+    public void RealFodyWeaverRewritesTheAssembly()
+    {
+        WeaveResult result = Weave(PropertyChanged());
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.Equal(["Name"], SetNameTwice(result.Image));
+        // As Fody does for a project without one, it writes the configuration it used.
+        Assert.True(File.Exists(Path.Combine(Root, FodyWeaver.ConfigFile)));
+    }
+
+    [Fact]
+    public void AnAssemblyDefinitionsFodyWeaversXmlConfiguresItsAssembly()
+    {
+        string library = PropertyChanged();
+        string unit = Path.Combine(Root, "Assets", "Game");
+        Directory.CreateDirectory(unit);
+        File.WriteAllText(Path.Combine(Root, FodyWeaver.ConfigFile), "<Weavers><PropertyChanged /></Weavers>");
+        File.WriteAllText(Path.Combine(unit, FodyWeaver.ConfigFile), """<Weavers><PropertyChanged CheckForEquality="false" /></Weavers>""");
+
+        WeaveResult result = Weave(library, unit);
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.Equal(["Name", "Name"], SetNameTwice(result.Image));
+    }
+
+    [Fact]
+    public void AFodyWeaverWithoutTheFodyPackageIsAnError()
+    {
+        InstallWeaver("com.acme.weave", "Acme.Fody.dll", [0]);
+
+        WeaveResult result = WeavePipeline.Run(Emit("Target", "public class Thing { }"), Target(), [new FodyWeaver()]);
+
+        Assert.Contains(result.Diagnostics, d => d.IsError && d.Message.Contains("nuget:Fody"));
+    }
+
+    [Fact]
+    public void SameFodyWeaverInTwoPackagesRunsOnce()
+    {
+        InstallWeaver("com.acme.a", "Acme.Fody.dll", [0]);
+        InstallWeaver("com.acme.b", "Acme.Fody.dll", [0]);
+
+        Assert.Single(FodyWeaver.Weavers(Target()));
+    }
+}

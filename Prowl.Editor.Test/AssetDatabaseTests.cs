@@ -401,7 +401,7 @@ public class AssetDatabaseTests : EditorTestHarness
         File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"], }");
         Assert.NotEqual(before, Packages.EditorPackageHost.CompileKey(manifest));
 
-        string config = Path.Combine(Project.AssetsPath, Packages.PackageWeavers.FodyConfig);
+        string config = Path.Combine(Project.AssetsPath, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
         File.WriteAllText(config, "<Weavers />");
         Assets.Refresh();
         Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;

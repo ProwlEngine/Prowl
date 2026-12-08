@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(ProwlTargetFrameworks)</TargetFrameworks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- Package metadata -->
+    <PackageId>Prowl.Ember.Weavers.MSBuild</PackageId>
+    <Title>Prowl.Ember.Weavers.MSBuild</Title>
+    <Description>A Prowl.Ember weaver that runs the MSBuild targets packages ship around an already compiled assembly, through the user's .NET SDK.</Description>
+    <PackageTags>weaver;msbuild;nuget;prowl;dotnet;csharp</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NuGet.Frameworks" Version="8.0.0" />
+    <ProjectReference Include="..\Weavers\Prowl.Ember.Weavers.csproj" />
+  </ItemGroup>
+
+</Project>

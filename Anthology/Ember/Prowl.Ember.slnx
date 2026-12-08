@@ -1,6 +1,9 @@
 <Solution>
   <Folder Name="/Libraries/">
     <Project Path="Ember/Prowl.Ember.csproj" />
+    <Project Path="Weavers/Prowl.Ember.Weavers.csproj" />
+    <Project Path="Weavers.Fody/Prowl.Ember.Weavers.Fody.csproj" />
+    <Project Path="Weavers.MSBuild/Prowl.Ember.Weavers.MSBuild.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/Prowl.Ember.Tests.csproj" />
