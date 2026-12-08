@@ -30,77 +30,6 @@ public static class PackageFiles
     // ================================================================
 
     /// <summary>
-    /// Unpacks the package inside <paramref name="archive"/> into <paramref name="destination"/>, which must be empty or
-    /// absent. A single folder wrapping everything (as in a GitHub archive) is looked through, and only what is under
-    /// <paramref name="subPath"/> is taken when one is given. Hidden files and folders (a leading '.') are left out, as
-    /// the asset database ignores them too. Returns how many files were written.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The archive escapes the destination, is over the limits, or has nothing at <paramref name="subPath"/>.</exception>
-    public static int ExtractPackage(ZipArchive archive, string destination, string? subPath, Limits? limits = null, CancellationToken cancel = default)
-    {
-        limits ??= Limits.Default;
-        string root = Path.GetFullPath(destination);
-        if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
-            throw new IOException($"'{root}' is not empty.");
-        Directory.CreateDirectory(root);
-
-        List<(ZipArchiveEntry Entry, string Path)> entries = [.. archive.Entries.Select(e => (e, Normalize(e.FullName)))];
-        string wrapper = CommonWrapperFolder(entries.Select(e => e.Path));
-
-        string prefix = wrapper;
-        if (!string.IsNullOrEmpty(subPath))
-            prefix += subPath.Trim('/') + "/";
-
-        int files = 0;
-        long total = 0;
-        var seen = new PortableNames();
-        string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-
-        foreach ((ZipArchiveEntry entry, string path) in entries)
-        {
-            cancel.ThrowIfCancellationRequested();
-            if (!path.StartsWith(prefix, StringComparison.Ordinal)) continue;
-
-            string relative = path[prefix.Length..];
-            if (relative.Length == 0) continue;
-
-            string[] segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Any(s => s.StartsWith('.'))) continue; // .github, .gitignore, .git...
-            if (segments.FirstOrDefault(s => !IsPortableName(s)) is { } unusable)
-                throw new InvalidDataException($"The package has a file or folder named '{unusable}' ({entry.FullName}), which can't be stored on every system, so it was refused.");
-
-            bool isDirectory = path.EndsWith('/');
-            string target = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)));
-            if (!target.StartsWith(rootWithSeparator, StringComparison.Ordinal) && target != root)
-                throw new InvalidDataException($"The archive entry '{entry.FullName}' points outside the package and was refused.");
-
-            if (isDirectory)
-            {
-                Directory.CreateDirectory(target);
-                continue;
-            }
-
-            seen.Claim(string.Join('/', segments));
-
-            if (++files > limits.MaxFiles)
-                throw new InvalidDataException($"The package has more than {limits.MaxFiles:N0} files.");
-
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using Stream input = entry.Open();
-            using FileStream output = File.Create(target);
-            total += CopyLimited(input, output, limits.MaxFileBytes, limits.MaxTotalBytes - total, entry.FullName, cancel);
-        }
-
-        if (files == 0)
-        {
-            throw new InvalidDataException(string.IsNullOrEmpty(subPath)
-                ? "The archive holds no files."
-                : $"The repository has no files under '{subPath}'. Check the ?path= part of the URL.");
-        }
-        return files;
-    }
-
-    /// <summary>
     /// Unpacks <paramref name="archive"/> into <paramref name="destination"/> (empty or absent), putting each entry where
     /// <paramref name="map"/> says or dropping it on null. Archive entries with a hidden segment are skipped before
     /// mapping; a mapped name may be hidden. Returns how many files were written.
@@ -148,19 +77,6 @@ public static class PackageFiles
 
         if (files == 0) throw new InvalidDataException("The archive holds no files.");
         return files;
-    }
-
-    /// <summary>Unpacks one archive entry to <paramref name="target"/>, refusing it past <paramref name="maxBytes"/>. Returns the bytes written.</summary>
-    public static long ExtractFile(ZipArchiveEntry entry, string target, long maxBytes, CancellationToken cancel = default)
-    {
-        string name = entry.FullName.Replace('\\', '/');
-        name = name[(name.LastIndexOf('/') + 1)..];
-        if (!IsPortableName(name) || !IsPortableName(Path.GetFileName(target)))
-            throw new InvalidDataException($"The package has a file named '{name}' ({entry.FullName}), which can't be stored on every system, so it was refused.");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using Stream input = entry.Open();
-        using FileStream output = File.Create(target);
-        return CopyLimited(input, output, maxBytes, maxBytes, entry.FullName, cancel);
     }
 
     // Names differing only in case or Unicode form are one file on Windows and macOS, a file and a folder included.

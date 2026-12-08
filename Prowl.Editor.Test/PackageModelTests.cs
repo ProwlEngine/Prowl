@@ -245,30 +245,12 @@ public class PackageModelTests
         string dir = TempDir();
         try
         {
-            int count = PackageFiles.ExtractPackage(zip, dir, subPath: null, cancel: TestContext.Current.CancellationToken);
+            int count = PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken);
 
             Assert.Equal(2, count);
             Assert.True(File.Exists(Path.Combine(dir, "package.json")));
             Assert.True(File.Exists(Path.Combine(dir, "Runtime", "A.cs")));
             Assert.False(Directory.Exists(Path.Combine(dir, ".github")));
-        }
-        finally { Directory.Delete(dir, true); }
-    }
-
-    [Fact]
-    public void ExtractingASubfolderTakesOnlyThatFolder()
-    {
-        using ZipArchive zip = Zip(("repo-1/README.md", "x"), ("repo-1/Packages/core/package.json", "{}"), ("repo-1/Packages/core/A.cs", "x"),
-            ("repo-1/Packages/other/package.json", "{}"));
-        string dir = TempDir();
-        try
-        {
-            Assert.Equal(2, PackageFiles.ExtractPackage(zip, dir, "Packages/core", cancel: TestContext.Current.CancellationToken));
-            Assert.True(File.Exists(Path.Combine(dir, "A.cs")));
-            Assert.False(File.Exists(Path.Combine(dir, "README.md")));
-
-            using ZipArchive again = Zip(("repo-1/README.md", "x"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(again, TempDir(), "Packages/missing", cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -282,7 +264,7 @@ public class PackageModelTests
         {
             // A ".." segment is never followed.
             using (ZipArchive zip = Zip(("repo/ok.txt", "x"), ("repo/../../evil.txt", "x"), ("repo/sub/../../../evil2.txt", "x")))
-                Assert.Equal(1, PackageFiles.ExtractPackage(zip, dir, null, cancel: TestContext.Current.CancellationToken));
+                Assert.Equal(1, PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken));
             Assert.True(File.Exists(Path.Combine(dir, "ok.txt")));
             Assert.Empty(Directory.EnumerateFiles(parent, "evil*", SearchOption.AllDirectories));
             Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(parent)!, "evil*"));
@@ -291,7 +273,7 @@ public class PackageModelTests
             if (OperatingSystem.IsWindows())
             {
                 using ZipArchive rooted = Zip(("repo/ok.txt", "x"), ("repo/C:/evil.txt", "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(rooted, Path.Combine(parent, "rooted"), null, cancel: TestContext.Current.CancellationToken));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(rooted, Path.Combine(parent, "rooted"), p => p, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -304,8 +286,8 @@ public class PackageModelTests
         string dir = TempDir();
         try
         {
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, dir, null, new PackageFiles.Limits(MaxFiles: 2), cancel: TestContext.Current.CancellationToken));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, TempDir(), null, new PackageFiles.Limits(MaxFileBytes: 1000), cancel: TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, dir, p => p, new PackageFiles.Limits(MaxFiles: 2), cancel: TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, TempDir(), p => p, new PackageFiles.Limits(MaxFileBytes: 1000), cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -347,7 +329,7 @@ public class PackageModelTests
             foreach (string bad in new[] { "repo/CON.txt", "repo/sub/aux", "repo/trailing./a.txt", "repo/a|b.txt" })
             {
                 using ZipArchive zip = Zip(("repo/ok.txt", "x"), (bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, Path.Combine(parent, Guid.NewGuid().ToString("N")), null, cancel: TestContext.Current.CancellationToken));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, Path.Combine(parent, Guid.NewGuid().ToString("N")), p => p, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -362,7 +344,7 @@ public class PackageModelTests
             foreach (string bad in new[] { "lib/net8.0/CON.dll", "lib/net8.0/a|b.dll", "lib/net8.0/x.dll " })
             {
                 using ZipArchive zip = Zip((bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractFile(zip.Entries[0], Path.Combine(parent, "a.dll"), 1024, cancel: TestContext.Current.CancellationToken));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, Path.Combine(parent, "a"), p => p, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -485,9 +467,9 @@ public class PackageModelTests
         try
         {
             using ZipArchive cases = Zip(("repo/A.cs", "x"), ("repo/a.cs", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(cases, dir, null, cancel: TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(cases, dir, p => p, cancel: TestContext.Current.CancellationToken));
             using ZipArchive forms = Zip(("repo/\u00e9.txt", "x"), ("repo/e\u0301.txt", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(forms, Path.Combine(dir, "2"), null, cancel: TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(forms, Path.Combine(dir, "2"), p => p, cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
     }
