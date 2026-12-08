@@ -908,4 +908,17 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.Equal(FolderState.Ok, other.Find("com.a.lib")!.State);
     }
+
+    [Fact]
+    public void AnInstalledPackageStaysUsableWithItsSourceSwitchedOff()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        PackageSources.Providers.Disable("fake");
+        try
+        {
+            _manager.Reload();
+            Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+        }
+        finally { PackageSources.Providers.Enable("fake"); }
+    }
 }

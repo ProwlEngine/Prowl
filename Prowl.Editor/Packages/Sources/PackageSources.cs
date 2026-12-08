@@ -184,14 +184,15 @@ public static class PackageSources
     }
 
     /// <summary>The source that reads <paramref name="spec"/>. An unknown scheme throws, naming it and the known ones.</summary>
-    public static IPackageSource For(string spec)
+    /// <param name="evenIfOff">For reading what is already installed, which contacts nothing: a source switched off is still given.</param>
+    public static IPackageSource For(string spec, bool evenIfOff = false)
     {
         string? scheme = SchemeOf(spec);
         lock (s_lock)
         {
             if (scheme != null && s_sources.TryGetValue(scheme, out IPackageSource? source))
             {
-                if (!IsEnabled(scheme))
+                if (!evenIfOff && !IsEnabled(scheme))
                     throw new PackageException($"The '{scheme}' package source is switched off. Switch it on in the Package Manager menu.");
                 return source;
             }

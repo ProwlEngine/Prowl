@@ -346,7 +346,7 @@ public sealed partial class PackageManager : IDisposable
         string normalized;
         try
         {
-            impl = PackageSources.For(source);
+            impl = PackageSources.For(source, evenIfOff: Directory.Exists(folder));
             normalized = impl.Normalize(source);
         }
         catch (PackageException ex) { return Make(FolderState.Invalid, ex.Message); }
