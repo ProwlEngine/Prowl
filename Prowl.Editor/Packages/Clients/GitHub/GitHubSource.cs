@@ -60,29 +60,30 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         => ex is GitHubAccessException { TokenLacksAccess: true } or GitHubTokenRefusedException && Api.HasToken ? _git.WithoutGitHubToken() : _git;
 
     // Git can't tell a mistyped repository from a private one, so when it fails too, GitHub's own reading is kept with git's.
-    private async Task<T> ThroughGitAsync<T>(Exception api, Func<GitClient, Task<T>> call)
+    private async Task<T> ApiOrGitAsync<T>(Func<GitHubClient, Task<T>> api, Func<GitClient, Task<T>> git)
     {
-        try { return await call(GitAfter(api)); }
-        catch (PackageException git) when (api is GitHubAccessException or GitHubTokenRefusedException)
+        try { return await api(Api); }
+        catch (Exception ex) when (ShouldFallBack(ex))
         {
-            throw new PackageException($"{api.Message} Through git: {git.Message}", git);
+            try { return await git(GitAfter(ex)); }
+            catch (PackageException failed) when (ex is GitHubAccessException or GitHubTokenRefusedException)
+            {
+                throw new PackageException($"{ex.Message} Through git: {failed.Message}", failed);
+            }
         }
     }
 
     public override async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
-        try { return Newest((await Api.ListTagsAsync(l.Owner, l.Repository, cancel)).Select(t => t.Name)); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { return Newest((await ThroughGitAsync(ex, git => git.ListTagsAsync(HttpsUrl(l), cancel))).Select(t => t.Name)); }
+        return Newest((await ApiOrGitAsync(api => api.ListTagsAsync(l.Owner, l.Repository, cancel), git => git.ListTagsAsync(HttpsUrl(l), cancel))).Select(t => t.Name));
     }
 
     public override async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
         string? reference = PinOrDefault(pin) ?? l.Ref;
-        string commit;
-        try { commit = await Api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { commit = await ThroughGitAsync(ex, git => git.ResolveCommitAsync(HttpsUrl(l), reference, cancel)); }
+        string commit = await ApiOrGitAsync(api => api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel), git => git.ResolveCommitAsync(HttpsUrl(l), reference, cancel));
         return new ResolvedPackage(Scheme, Normalize(spec), commit, reference);
     }
 
@@ -136,9 +137,8 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         lock (_folders)
             if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;
 
-        IReadOnlyList<string> folders;
-        try { folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { folders = await ThroughGitAsync(ex, git => git.ListPackageFoldersAsync(HttpsUrl(l), reference, cancel)); }
+        IReadOnlyList<string> folders = await ApiOrGitAsync(api => api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel),
+            git => git.ListPackageFoldersAsync(HttpsUrl(l), reference, cancel));
         lock (_folders) _folders[key] = folders;
         return folders;
     }
@@ -146,19 +146,16 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public override async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(package.Spec);
-        try
+        await ApiOrGitAsync(async api =>
         {
-            await Api.DownloadArchiveAsync(l.Owner, l.Repository, package.Resolved, archive, null, cancel);
-        }
-        catch (Exception ex) when (ShouldFallBack(ex))
+            await api.DownloadArchiveAsync(l.Owner, l.Repository, package.Resolved, archive, null, cancel);
+            return true;
+        }, async git =>
         {
             archive.SetLength(0);
-            await ThroughGitAsync(ex, async git =>
-            {
-                await new GitSource(git).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + RepositoryLocator.PathQuery(l.SubPath) }, archive, progress, cancel);
-                return true;
-            });
-        }
+            await new GitSource(git).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + RepositoryLocator.PathQuery(l.SubPath) }, archive, progress, cancel);
+            return true;
+        });
     }
 }
 
