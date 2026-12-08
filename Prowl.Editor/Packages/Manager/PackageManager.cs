@@ -380,8 +380,10 @@ public sealed class PackageManager : IDisposable
     {
         EditorOnlyPackages editorOnly = EditorOnlyPackages.Read(Layout.ManifestPath);
         if (editorOnly.InUse) return null;
-        try { return $"{editorOnly}|{(File.Exists(Layout.LockPath) ? File.ReadAllText(Layout.LockPath) : "")}"; }
+        try { return $"{editorOnly}|{Text(Layout.LockPath)}|{Text(Path.Combine(Layout.ProjectFolder, Weaving.FodyWeaver.ConfigFile))}"; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        static string Text(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
     }
 
     internal (ProjectManifest Manifest, PackageLock Lock) ReadState()
