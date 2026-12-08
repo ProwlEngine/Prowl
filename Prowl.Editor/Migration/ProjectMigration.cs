@@ -305,16 +305,8 @@ public sealed class MigrationContext
     }
 
     private string? SourcePackageOf(string path)
-    {
-        string packages = Path.GetFullPath(Project.PackagesPath) + Path.DirectorySeparatorChar;
-        string full = Path.GetFullPath(path);
-        if (!full.StartsWith(packages, StringComparison.OrdinalIgnoreCase)) return null;
-        string rest = full[packages.Length..];
-        int sep = rest.IndexOfAny(['/', '\\']);
-        if (sep <= 0) return null;
-        string name = rest[..sep];
-        return Packages.PackageMarker.Read(Path.Combine(Project.PackagesPath, name)) != null ? name : null;
-    }
+        => Project.PackageNameOf(Project.GetAssetPath(path) ?? "") is { } name
+            && Packages.PackageMarker.Read(Path.Combine(Project.PackagesPath, name)) != null ? name : null;
 
     private static string ShortName(string typeName) => typeName[(typeName.LastIndexOf('.') + 1)..];
 }
