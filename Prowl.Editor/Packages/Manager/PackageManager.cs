@@ -221,9 +221,10 @@ public sealed partial class PackageManager : IDisposable
             .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {
             PackageDependency dep = need.First().Dep;
-            // The version that suits every package needing it, where the source can combine them, else the first.
+            // The version that suits every package needing it from the same source, where the source can combine them, else the first.
             string? version = dep.Version;
-            foreach ((_, PackageDependency other, _) in need.Skip(1))
+            string? identity = SafeIdentity(dep.Source);
+            foreach ((_, PackageDependency other, _) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
             {
                 try { version = PackageSources.For(dep.Source).Reconcile(version, other.Version) ?? version; }
                 catch (PackageException) { break; }
