@@ -124,7 +124,7 @@ public sealed partial class PackageManager
     private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
     {
         try { DropUnneededNow(op, plan); }
-        catch (Exception ex) when (IsExpected(ex))
+        catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
         {
             op.Warn($"Packages no longer needed could not be removed: {Describe(ex)}");
         }
