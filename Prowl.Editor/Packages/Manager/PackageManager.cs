@@ -335,9 +335,8 @@ public sealed partial class PackageManager : IDisposable
     }
 
     /// <summary>
-    /// Looks at the package files once, as after a pull or an edit: reloads when the manifest, the lock or a package's
-    /// package.json or marker changed, tells whether what the compile reads outside Assets changed, and hashes again each
-    /// package whose files changed. A call while one runs gets that one.
+    /// Looks at the package files once: reloads on a changed manifest, lock, package.json or marker, hashes edited packages
+    /// again and tells whether the compile's inputs changed. A call while one runs gets that one.
     /// </summary>
     public Task<PackageChanges> CheckAsync(CancellationToken cancel = default)
     {
@@ -352,12 +351,20 @@ public sealed partial class PackageManager : IDisposable
     public PackageChanges Check() => CheckAsync().GetAwaiter().GetResult();
 
     /// <summary>Takes the compile inputs as they are now as seen, as when what changed them is compiled anyway.</summary>
-    internal void SettleCompileInputs() => _compileStamp = CompileStamp() ?? _compileStamp;
+    internal void SettleCompileInputs()
+    {
+        lock (_checkLock)
+        {
+            _settled++;
+            _compileStamp = CompileStamp() ?? _compileStamp;
+        }
+    }
 
     private readonly object _checkLock = new();
     private Task<PackageChanges>? _check;
     private string? _filesStamp;
-    private volatile string? _compileStamp;
+    private string? _compileStamp;
+    private int _settled;
 
     private PackageChanges CheckNow(CancellationToken cancel)
     {
@@ -369,13 +376,18 @@ public sealed partial class PackageManager : IDisposable
             // Only once read, so a reload that failed, or met a file in use, is tried again on the next check.
             _filesStamp = _loadFailedOnAccess ? null : files;
         }
+        ScanModified(cancel);
+        int settled;
+        lock (_checkLock) settled = _settled;
         bool compile = false;
         if (CompileStamp() is { } inputs)
-        {
-            compile = _compileStamp != null && inputs != _compileStamp;
-            _compileStamp = inputs;
-        }
-        ScanModified(cancel);
+            lock (_checkLock)
+            {
+                // Settled while this was reading: that newer stamp stands.
+                if (settled != _settled) return new(reloaded, false);
+                compile = _compileStamp != null && inputs != _compileStamp;
+                _compileStamp = inputs;
+            }
         return new(reloaded, compile);
     }
 
