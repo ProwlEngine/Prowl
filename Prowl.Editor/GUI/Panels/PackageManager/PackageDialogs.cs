@@ -25,14 +25,11 @@ namespace Prowl.Editor.GUI.Panels;
 internal static class PackageDialogs
 {
     /// <summary>
-    /// Asks before doing something. <paramref name="notes"/> are the side effects worth knowing (other packages it
-    /// takes along or breaks), or with <paramref name="listNotes"/> just a list of what it acts on. <paramref name="alternative"/>
-    /// offers another way out beside the action, never in its place: it is a change of its own, which the notes say
-    /// more about. Enter accepts unless the action is dangerous or <paramref name="clickOnly"/> is set.
+    /// Asks before doing something. <paramref name="alternative"/> offers another way out beside the action, never in
+    /// its place. Enter accepts unless the action is dangerous.
     /// </summary>
-    public static DialogModal Confirm(string title, string body, IReadOnlyList<string> notes, string confirmLabel, bool danger, Action onConfirm,
-        (string Label, Action Run)? alternative = null, Action? onCancel = null, string? cancelLabel = null, bool clickOnly = false,
-        bool listNotes = false, IReadOnlyList<string>? info = null)
+    public static void Confirm(string title, string body, string confirmLabel, bool danger, Action onConfirm,
+        (string Label, Action Run)? alternative = null, IReadOnlyList<string>? info = null)
     {
         DialogModal? dialog = null;
         DialogEnter enter = new();
@@ -46,38 +43,19 @@ internal static class PackageDialogs
         dialog = Origami.Dialog(title, paper =>
         {
             Paragraph(paper, "pkd_c_body", body, EditorTheme.Ink500);
-            // Consequences first, in amber; then what is only worth knowing, such as where a backup goes, in grey.
-            for (int i = 0; i < notes.Count; i++)
-            {
-                if (listNotes) Note(paper, $"pkd_c_note{i}", EditorIcons.Cube, EditorTheme.Ink400, notes[i]);
-                else Note(paper, $"pkd_c_note{i}", EditorIcons.TriangleExclamation, EditorTheme.Amber400, notes[i]);
-            }
             for (int i = 0; i < (info?.Count ?? 0); i++)
                 Note(paper, $"pkd_c_info{i}", EditorIcons.CircleInfo, EditorTheme.Ink400, info![i]);
 
-            // Enter accepts a harmless confirmation; one that destroys work, or that can come up unasked, takes a click.
-            // Keys only reach the dialog on top, so a dialog opened over this one never answers it.
-            if (enter.Pressed(paper, dialog) && !danger && !clickOnly) Accept();
-            // A caller waiting on the answer hears about Escape too.
-            if (onCancel != null && Modal.IsTop(dialog!) && paper.IsKeyPressed(PaperKey.Escape)) Decline();
+            // Enter accepts a harmless confirmation; one that destroys work takes a click.
+            if (enter.Pressed(paper, dialog) && !danger) Accept();
         }, 460);
-
-        void Decline()
-        {
-            Modal.Remove(dialog!);
-            onCancel?.Invoke();
-        }
 
         if (alternative is { } other)
             dialog.Button(other.Label, () => { Modal.Remove(dialog); other.Run(); });
         dialog.Button(confirmLabel, Accept, danger ? OrigamiVariant.Danger : OrigamiVariant.Primary);
-        dialog.Button(cancelLabel ?? Loc.Get("common.cancel"), Decline);
+        dialog.Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
         dialog.LeadingFirstButton = alternative != null;
-        dialog.CloseOnEscape = onCancel == null;
-        // Closed by its title bar's X, it is declined, so a caller waiting on the answer hears about that as well.
-        dialog.OnDismissed = _ => onCancel?.Invoke();
         if (danger) dialog.Icon = EditorIcons.TriangleExclamation_I;
-        return dialog;
     }
 
     /// <summary>
@@ -93,8 +71,8 @@ internal static class PackageDialogs
             return;
         }
         // The alternative is a change for the whole project, so the dialog says what it means, as everywhere it is offered.
-        _ = Confirm(Loc.Get("pkg.unlock_github_title", new { name = package.Title }), Loc.Get("pkg.unlock_github_body"),
-            [], Loc.Get("project.unlock"), danger: false, unlock,
+        Confirm(Loc.Get("pkg.unlock_github_title", new { name = package.Title }), Loc.Get("pkg.unlock_github_body"),
+            Loc.Get("project.unlock"), danger: false, unlock,
             alternative: (Loc.Get("pkg.make_local_copy_instead"), () => manager.MakeLocalCopy(package.Name)),
             info: [Loc.Get("pkg.local_copy_alt_note")]);
     }

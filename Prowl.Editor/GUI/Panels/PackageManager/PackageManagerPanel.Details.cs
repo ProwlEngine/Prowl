@@ -525,7 +525,7 @@ public sealed partial class PackageManagerPanel
             return;
         }
         PackageDialogs.Confirm(Loc.Get("pkg.lock_unsaved_title", new { name = package.Title }),
-            Loc.Get("pkg.lock_unsaved_body", new { list = string.Join(", ", unsaved) }), [],
+            Loc.Get("pkg.lock_unsaved_body", new { list = string.Join(", ", unsaved) }),
             Loc.Get("pkg.save_and_lock"), danger: false, () => WithScriptsSaved(package, Lock));
     }
 
@@ -950,7 +950,7 @@ public sealed partial class PackageManagerPanel
         _removeRefused = package.Name;
         PackageDialogs.Confirm(Loc.Get("pkg.remove_needed_title", new { name = package.Title }),
             Loc.Get("pkg.remove_needed_body", new { name = package.Title, list = string.Join(", ", dependents.Select(d => d.Title)), top = owner.Title }),
-            [], Loc.Get("pkg.remove_needed_show", new { top = owner.Title }), danger: false, ShowOwner);
+            Loc.Get("pkg.remove_needed_show", new { top = owner.Title }), danger: false, ShowOwner);
     }
 
     private static void ConfirmRemove(PackageManager manager, InstalledPackage package)
@@ -966,7 +966,6 @@ public sealed partial class PackageManagerPanel
             _ => Loc.Get("pkg.remove_github_body", new { folder }),
         };
 
-        var notes = new List<string>();
         var info = new List<string>();
         bool unsaved = UnsavedScripts(package).Count > 0;
         bool hasEdits = package.Source == PackageSource.Remote && package.State != FolderState.Missing
@@ -988,7 +987,7 @@ public sealed partial class PackageManagerPanel
             _ => null,
         };
 
-        PackageDialogs.Confirm(Loc.Get("pkg.remove_title", new { name = package.Title }), body, notes,
+        PackageDialogs.Confirm(Loc.Get("pkg.remove_title", new { name = package.Title }), body,
             Loc.Get("pkg.remove"), danger: true, () => WithScriptsSaved(package, () => manager.Remove(package.Name)), alternative: alternative, info: info);
     }
 
@@ -1021,7 +1020,7 @@ public sealed partial class PackageManagerPanel
         AddUnsavedNote(info, package);
         (string, Action) alternative = LocalCopyInstead(manager, package, info);
         PackageDialogs.Confirm(Loc.Get("pkg.update_modified_title", new { name = package.Title }),
-            package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"), [],
+            package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"),
             Loc.Get("pkg.update_anyway"), danger: true,
             () => WithScriptsSaved(package, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true)), alternative: alternative, info: info);
     }
@@ -1031,7 +1030,7 @@ public sealed partial class PackageManagerPanel
         var info = new List<string> { Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
         AddUnsavedNote(info, package);
         PackageDialogs.Confirm(Loc.Get("pkg.revert_title", new { name = package.Title }),
-            Loc.Get("pkg.revert_body", new { origin = OriginText(package) }), [],
+            Loc.Get("pkg.revert_body", new { origin = OriginText(package) }),
             Loc.Get("pkg.revert"), danger: true, () => WithScriptsSaved(package, () => manager.RevertToOrigin(package.Name)), info: info);
     }
 
@@ -1039,7 +1038,7 @@ public sealed partial class PackageManagerPanel
     {
         var info = new List<string>();
         AddUnsavedNote(info, package);
-        PackageDialogs.Confirm(Loc.Get("pkg.local_copy_title", new { name = package.Title }), Loc.Get("pkg.local_copy_body"), [],
+        PackageDialogs.Confirm(Loc.Get("pkg.local_copy_title", new { name = package.Title }), Loc.Get("pkg.local_copy_body"),
             Loc.Get("pkg.make_local_copy"), danger: false, () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)), info: info);
     }
 }
