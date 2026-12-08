@@ -108,17 +108,21 @@ public sealed partial class PackageManagerPanel
     // A catalog entry's package name: the spec without its scheme.
     private static string NameOf(CatalogEntry entry) => PackageSources.AddressOf(entry.Spec);
 
-    // The installed package that is the same as a catalog entry, whatever its spelling.
+    // The installed package that is the same as a catalog entry, whatever its spelling, as the add dialog finds it: one the
+    // lock no longer lists doesn't count, and a local copy of it does.
     private static InstalledPackage? InstalledFor(PackageManager manager, CatalogEntry entry)
     {
-        string? identity = IdentityOf(entry.Spec);
-        return identity == null ? null : manager.Packages.FirstOrDefault(p => p.Spec.Length > 0 && IdentityOf(p.Spec) == identity);
+        if (IdentityOf(entry.Spec) is not { } identity) return null;
+        return manager.Packages.FirstOrDefault(p => p.Spec.Length > 0 && p.State != FolderState.Unlisted && IdentityOf(p.Spec) == identity)
+            ?? manager.Packages.FirstOrDefault(p => p.IsLocalCopy && p.Origin != null && IdentityOf(p.Origin) == identity);
     }
 
     /// <summary>Says which package a spec is, or null when its source is unknown or switched off.</summary>
     internal static string? IdentityOf(string spec)
     {
-        try { return PackageSources.For(spec).Identity(spec); }
+        // Asked for every row each frame, so a source that is off or unknown is checked for rather than thrown about.
+        if (PackageSources.SchemeOf(spec) is not { } scheme || !PackageSources.IsEnabled(scheme) || PackageSources.Find(scheme) is not { } source) return null;
+        try { return source.Identity(spec); }
         catch (PackageException) { return null; }
     }
 
@@ -379,7 +383,8 @@ public sealed partial class PackageManagerPanel
                     .Tooltip(busy ? GalleryBusyTip(op, busy) : "").Show();
             else
             {
-                if (!chosen.Equals(have, StringComparison.OrdinalIgnoreCase))
+                // A local copy is the project's own now: it is gone to, not switched.
+                if (!installed.IsLocalCopy && !chosen.Equals(have, StringComparison.OrdinalIgnoreCase))
                     Origami.Button(paper, "pm_gd_change", Loc.Get("pkg.switch_to", new { version = chosen.Length == 0 ? Loc.Get("pkg.default_branch_short") : chosen }),
                             () => ConfirmChangeVersion(manager, installed, manager.StatusOf(installed.Name), chosen.Length == 0 ? null : chosen))
                         .Primary().Small().Disabled(busy).Loading(op != null)

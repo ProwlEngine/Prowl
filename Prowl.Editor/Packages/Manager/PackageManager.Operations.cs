@@ -192,16 +192,16 @@ public sealed partial class PackageManager
                     p = p with { AddedFor = have.AddedFor ?? [] };
                 }
 
-                if (have.AddedFor == null || manifest.Dependencies.ContainsKey(p.Name))
+                // Direct only when the manifest lists it: a lock entry the manifest lost becomes the new dependent's.
+                if (manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? listed))
                 {
                     p = p with { AddedFor = [] };
-                    PackageDependency listed = manifest.Dependencies.GetValueOrDefault(p.Name) ?? new PackageDependency(p.Spec, null);
                     manifest.Dependencies[p.Name] = listed with { Version = p.Pin };
                     manifestChanged = true;
                 }
                 else
                 {
-                    p = p with { AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
+                    p = p with { AddedFor = [.. (have.AddedFor ?? []).Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
                 }
             }
             result.Add(p);
@@ -292,17 +292,19 @@ public sealed partial class PackageManager
 
         IReadOnlyList<PlannedPackage> plan;
         bool fromLock = lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
+        // A dependency restored, from the lock or resolved again, stays one: of the packages that need it now, else of
+        // those the lock names.
+        IReadOnlyList<string> neededBy = manifest.Dependencies.ContainsKey(name) ? []
+            : target.AddedFor.Count > 0 ? target.AddedFor : entry?.AddedFor ?? [];
         if (fromLock)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
-            plan = [new PlannedPackage(name, spec, entry!.Pin, staged, entry.AddedFor ?? [])];
+            plan = [new PlannedPackage(name, spec, entry!.Pin, staged, [.. neededBy])];
         }
         else
         {
             plan = await ResolveAsync(name, spec, target.Pin, cancel);
-            // A dependency resolved again, or brought back for the packages that need it, stays theirs.
-            IReadOnlyList<string>? neededBy = entry?.AddedFor is { Count: > 0 } had ? had : entry == null && target.AddedFor.Count > 0 ? target.AddedFor : null;
-            if (!manifest.Dependencies.ContainsKey(name) && neededBy != null)
+            if (neededBy.Count > 0)
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 

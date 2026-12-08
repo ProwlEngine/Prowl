@@ -67,7 +67,7 @@ public sealed partial class PackageManagerPanel
 
                 if (op != null) DrawOperationCard(paper, font, op);
                 if (package.SourceScheme == "nuget" && package.Version.Length > 0)
-                    DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _), package.Version);
+                    DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _, Settled(package.Spec)), package.Version);
                 if (package.State == FolderState.Missing) DrawMissingCard(paper, manager, package, busy);
                 else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted) DrawOutOfLineCard(paper, manager, package, busy);
                 else if (package.State == FolderState.Modified) DrawChangedCard(paper, manager, package, busy);
@@ -321,7 +321,7 @@ public sealed partial class PackageManagerPanel
                 .Primary().Small().LeadingIcon(EditorIcons.PenToSquare).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
     // The project's files and this computer's disagree, as after a pull: one step puts them back in line.
-    private static void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
+    private void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
     {
         if (package.State == FolderState.NeedsRestore)
             Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package),
@@ -336,7 +336,7 @@ public sealed partial class PackageManagerPanel
                     Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
                         .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
                         .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
-                    Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => ConfirmRemove(manager, package))
+                    Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
                         .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
                 }
             });
@@ -683,9 +683,11 @@ public sealed partial class PackageManagerPanel
         string? fetchError = null;
         if (available.Count == 0 && package.Spec.Length > 0)
         {
-            if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch))
+            // Asked for once the selection settles, so moving through the list doesn't spend requests.
+            if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch) && Settled(package.Spec))
                 _versionFetches[package.Spec] = fetch = Observed(FetchVersions(manager, package.Spec));
-            if (fetch.IsCompletedSuccessfully) available = fetch.Result;
+            if (fetch == null) loading = true;
+            else if (fetch.IsCompletedSuccessfully) available = fetch.Result;
             else if (fetch.IsCompleted) fetchError = fetch.Exception?.GetBaseException().Message ?? "";
             else loading = true;
         }
@@ -698,7 +700,7 @@ public sealed partial class PackageManagerPanel
         if (repo) choices.Add(OtherRefChoice);
         if (choices.Count == 0) choices.Add(NoChoice);
 
-        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem);
+        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem, Settled(package.Spec));
         string selfChoice = current ?? (repo ? DefaultBranchChoice : NoChoice);
         _versionChoice.TryGetValue(package.Spec, out string? picked);
         picked ??= selfChoice;
@@ -926,8 +928,8 @@ public sealed partial class PackageManagerPanel
         void ShowOwner()
         {
             _removeRefused = null;
-            _selected = owner.Name;
-            _revealSelection = true;
+            // Through the filter and any collapsed group, so the row is there to show.
+            GoToInstalled(owner.Name);
         }
 
         if (package.Name.Equals(_removeRefused, StringComparison.OrdinalIgnoreCase))
@@ -962,10 +964,6 @@ public sealed partial class PackageManagerPanel
         if (package.State is not (FolderState.Invalid or FolderState.Missing) && (package.Source == PackageSource.Local || hasEdits))
             info.Add(Loc.Get("pkg.remove_keeps_backup", new { folder = BackupFolder(manager) }));
         AddUnsavedNote(info, package);
-
-        // Packages only this one needed go with it; the notes of the finished operation list them.
-        IReadOnlyList<InstalledPackage> dependents = manager.DependentsOf(package.Name);
-        if (dependents.Count > 0) notes.Add(Loc.Get("pkg.remove_breaks", new { list = string.Join(", ", dependents.Select(d => d.Title)) }));
 
         // The safer way out, where there is one: keep an unlisted package as the project's own, keep edits by owning
         // the package, keep using a copied package by putting the original back, or keep the project's own work by exporting it.

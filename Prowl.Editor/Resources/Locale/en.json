@@ -1608,7 +1608,6 @@
   "pkg.queued": "+{{count}} queued",
   "pkg.reload": "Reload",
   "pkg.remove": "Remove",
-  "pkg.remove_breaks": "These packages need it and may stop working: {{list}}.",
   "pkg.remove_ellipsis": "Remove...",
   "pkg.remove_keeps_backup": "Its files are moved to {{folder}} on this computer, not shared with the project, in case you need them back.",
   "pkg.remove_needed_body": "{{list}} needs {{name}}, so it can't be removed. Remove {{top}} first, which needs it.",
