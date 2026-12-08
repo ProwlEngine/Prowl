@@ -432,7 +432,13 @@ public sealed partial class GitClient
         // ssh asks for a host key or a passphrase on a terminal nobody sees, and would wait until the timeout.
         if (!_userSsh.Value) start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
         // A look nobody asked for just now must not open a sign-in window: Git Credential Manager is told not to.
-        if (!interactive || PackageSources.IsUnattended) start.Environment["GCM_INTERACTIVE"] = "never";
+        if (!interactive || PackageSources.IsUnattended)
+        {
+            start.Environment["GCM_INTERACTIVE"] = "never";
+            // A user's own ssh command keeps its settings, but no askpass helper may open a window either.
+            start.Environment["SSH_ASKPASS_REQUIRE"] = "never";
+            start.Environment.Remove("GIT_ASKPASS");
+        }
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
         // not the command line, where other programs could read it.
         if (GitHubToken is { Length: > 0 } token && GitHubBase != null && url != null && url.StartsWith(GitHubBase, StringComparison.OrdinalIgnoreCase))

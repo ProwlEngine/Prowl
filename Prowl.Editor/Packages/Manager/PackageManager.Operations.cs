@@ -368,6 +368,8 @@ public sealed partial class PackageManager
 
         return Enqueue(only != null ? $"Restore {only}" : "Restore packages", only, async (op, cancel) =>
         {
+            // One the user did not ask for (on opening, for a build) never opens a sign-in; a Restore pressed later may.
+            using IDisposable? quiet = automatic ? PackageSources.Unattended() : null;
             var failures = new List<string>();
             var restored = new List<string>();
             for (int i = 0; i < targets.Count; i++)
