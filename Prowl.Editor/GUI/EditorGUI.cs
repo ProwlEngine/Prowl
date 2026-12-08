@@ -417,13 +417,19 @@ public static class EditorGUI
     public static void Note(Paper paper, string id, string text)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        paper.Box(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
+        using (paper.Row(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(32)
             .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
-            .Padding(m.Padding, m.Padding, m.SpacingMedium, m.SpacingMedium)
-            .Rounded(m.SmallRounding).BackgroundColor(EditorTheme.Neutral300).IsNotInteractable()
-            .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
-            .FontSize(EditorTheme.FontSizeSmall).Wrap(Scribe.TextWrapMode.Wrap)
-            .Alignment(TextAlignment.MiddleLeft);
+            .Padding(10, 10, 8, 8).Rounded(m.ContainerRounding).Gap(7)
+            .BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 20))
+            .BorderColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 51)).BorderWidth(1).IsNotInteractable().Enter())
+        {
+            paper.Box($"{id}_i").Width(14).Height(UnitValue.StretchOne).IsNotInteractable()
+                .Icon(paper, EditorIcons.CircleInfo_I, EditorTheme.Blue400, size: 12f);
+            paper.Box($"{id}_t").Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(16).IsNotInteractable()
+                .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
+                .FontSize(EditorTheme.FontSizeSmall).Wrap(Scribe.TextWrapMode.Wrap)
+                .Alignment(TextAlignment.MiddleLeft);
+        }
     }
 
     /// <summary>A colored call-to-action button. Pass <paramref name="grow"/> = true to stretch width.</summary>
@@ -513,13 +519,21 @@ public static class EditorGUI
     }
 
     /// <summary>A read-only info chip for displaying asset statistics inline.</summary>
-    public static void StatChip(Paper paper, string id, string text, Scribe.FontFile font)
+    /// <param name="paper">The Paper instance to draw into.</param>
+    /// <param name="id">A unique element id for the chip.</param>
+    /// <param name="text">The text shown in the chip.</param>
+    /// <param name="font">The font to draw the text with.</param>
+    /// <param name="tooltip">What the chip means, shown when it is hovered; <c>null</c> for none.</param>
+    public static void StatChip(Paper paper, string id, string text, Scribe.FontFile font, string? tooltip = null)
     {
-        paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 9, 0, 0)
+        ElementBuilder chip = paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 9, 0, 0)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-            .IsNotInteractable()
             .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
             .Alignment(TextAlignment.MiddleCenter);
+
+        // A tooltip needs the hover, so only a chip without one is left out of interaction.
+        if (tooltip != null) chip.Tooltip(tooltip);
+        else chip.IsNotInteractable();
     }
 
     /// <summary>A purple-tinted banner shown when a drag payload can be dropped in the current area.</summary>
@@ -664,8 +678,9 @@ public static class EditorGUI
     /// <param name="value">The current value.</param>
     /// <param name="setter">Called with the newly picked value.</param>
     /// <param name="compact">Whether to draw a compact row: no padding or bottom gap, and a smaller, dimmer label.</param>
-    public static void EnumRow<T>(Paper paper, string id, string label, T value, Action<T> setter, bool compact = false) where T : struct, Enum
-        => Row(paper, id, label, () => EnumDropdown(paper, $"{id}_v", value, setter).Show(), compact: compact);
+    /// <param name="tooltip">Optional tooltip text shown when hovering the row's label.</param>
+    public static void EnumRow<T>(Paper paper, string id, string label, T value, Action<T> setter, bool compact = false, string? tooltip = null) where T : struct, Enum
+        => Row(paper, id, label, () => EnumDropdown(paper, $"{id}_v", value, setter).Show(), compact: compact, tooltip: tooltip);
 
     /// <summary>The labels an enum dropdown shows, in item order: declaration order, with aliases of an earlier value left out.</summary>
     internal static IReadOnlyList<string> GetEnumDropdownLabels<T>() where T : struct, Enum

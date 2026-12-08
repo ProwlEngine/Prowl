@@ -225,7 +225,7 @@ public class TerrainEditor : CustomEditor
         if (ActiveHeightTool == HeightTool.Flatten)
             EditorGUI.Row(paper, $"{id}_flath", "Target Height", () =>
                 Origami.Slider(paper, $"{id}_flath_v", FlattenHeight, v => FlattenHeight = v, 0f, 1f).Format("F2").Show());
-        HintPill(paper, $"{id}_hint", font, "Target height is a share of the terrain's height");
+        EditorGUI.Note(paper, $"{id}_hint", "Target height is a share of the terrain's height");
 
         DrawBrushBlock(paper, $"{id}_brush", font);
     }
@@ -324,7 +324,7 @@ public class TerrainEditor : CustomEditor
 
     private static void DrawHoles(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainData data)
     {
-        HintPill(paper, $"{id}_hint", font, "Click to paint holes, Shift+click to fill");
+        EditorGUI.Note(paper, $"{id}_hint", "Click to paint holes, Shift+click to fill");
         DrawBrushBlock(paper, $"{id}_brush", font);
     }
 
@@ -481,7 +481,7 @@ public class TerrainEditor : CustomEditor
         EditorGUI.Row(paper, $"{id}_tps", "Trees Per Stroke", () =>
             Origami.NumericField<int>(paper, $"{id}_tps_v", TreesPerStroke, v => TreesPerStroke = Math.Max(1, v)).Min(1).Show());
 
-        HintPill(paper, $"{id}_hint", font, "Click to place, Shift+click to erase");
+        EditorGUI.Note(paper, $"{id}_hint", "Click to place, Shift+click to erase");
     }
 
     private void DrawSettings(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
@@ -567,24 +567,6 @@ public class TerrainEditor : CustomEditor
             ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick).Small().Width(20).Height(20).Soft().Disabled(!enabled);
             if (danger) b.Danger();
             b.Show();
-        }
-    }
-
-    /// <summary>Blue info pill (design .tr-hint).</summary>
-    private static void HintPill(Paper paper, string id, Prowl.Scribe.FontFile font, string text)
-    {
-        OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(32)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
-            .Padding(10, 10, 8, 8).Rounded(m.ContainerRounding).Gap(7)
-            .BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 20))
-            .BorderColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 51)).BorderWidth(1).Enter())
-        {
-            paper.Box($"{id}_i").Width(14).Height(UnitValue.StretchOne).IsNotInteractable()
-                .Icon(paper, EditorIcons.CircleInfo_I, EditorTheme.Blue400, size: 12f);
-            paper.Box($"{id}_t").Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(16).IsNotInteractable()
-                .Text(text, font).TextColor(EditorTheme.Ink400)
-                .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
         }
     }
 
