@@ -37,6 +37,7 @@ public sealed class EditorPackageHost : IPackageHost
         s_openRestoreSettled = false;
         // Counted from nothing, so packages left out of line on opening (ones the automatic restore leaves) are told.
         s_outOfLine = 0;
+        s_outOfLineUntold = 0;
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
         s_nextModifiedLook = DateTime.UtcNow;
@@ -70,7 +71,7 @@ public sealed class EditorPackageHost : IPackageHost
     }
 
     private static DateTime s_nextCheck;
-    private static int s_outOfLine;
+    private static int s_outOfLine, s_outOfLineUntold;
     private static bool s_restorePending;
     private static DateTime s_nextModifiedLook;
     private static PackageOperation? s_openRestore;
@@ -173,16 +174,22 @@ public sealed class EditorPackageHost : IPackageHost
             if (broken.Length > 0) manager.RestoreMissing(automatic: true, names: broken);
         }
 
-        int outOfLine = OutOfLine(manager);
-        if (outOfLine > s_outOfLine)
+        // A package left out of line by a change that failed was told with that failure.
+        int outOfLine = manager.Packages.Count(p => OutOfLine(manager, p));
+        int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(manager, p));
+        if (untold > s_outOfLineUntold)
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
         s_outOfLine = outOfLine;
+        s_outOfLineUntold = untold;
     }
 
-    // Packages whose files no longer match what the project lists, as after pulling someone else's change, and that no
+    // A package whose files no longer match what the project lists, as after pulling someone else's change, and that no
     // change is already dealing with.
-    private static int OutOfLine(PackageManager manager)
-        => manager.Packages.Count(p => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null);
+    private static bool OutOfLine(PackageManager manager, InstalledPackage p)
+        => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null;
+
+    private static bool FailureTold(PackageManager manager, InstalledPackage p)
+        => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(p.Name)) is { State: PackageOperationState.Failed } failed && !(failed.Refused && failed.Quiet);
 
     /// <summary>
     /// For a command line build: restores missing packages and waits for them, so a fresh clone builds with the
