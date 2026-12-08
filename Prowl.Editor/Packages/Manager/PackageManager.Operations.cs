@@ -568,19 +568,20 @@ public sealed partial class PackageManager
             foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Ok or FolderState.Modified))
             {
                 cancel.ThrowIfCancellationRequested();
-                if (IsBusy || p.Folder == null || p.InstalledHash == null || !Directory.Exists(p.Folder)) continue;
+                if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
+                if ((PackageMarker.Read(p.Folder)?.ContentHash ?? p.InstalledHash) is not { } installed) continue;
                 PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
                 string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
-                if (fingerprint == status.HashedFingerprint && status.HashedAgainst == p.InstalledHash) continue;
+                if (fingerprint == status.HashedFingerprint && status.HashedAgainst == installed) continue;
 
-                bool modified = PackageFiles.ContentHash(p.Folder, cancel) != p.InstalledHash;
+                bool modified = PackageFiles.ContentHash(p.Folder, cancel) != installed;
                 // An operation that started meanwhile, or came and went, may have replaced the folder: its answer is stale.
                 if (IsBusy) break;
-                if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != p.InstalledHash) continue;
+                if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != installed) continue;
                 changed |= status.Modified != modified;
                 status.Modified = modified;
                 status.HashedFingerprint = fingerprint;
-                status.HashedAgainst = p.InstalledHash;
+                status.HashedAgainst = installed;
             }
             if (changed) Reload();
         }, cancel);
