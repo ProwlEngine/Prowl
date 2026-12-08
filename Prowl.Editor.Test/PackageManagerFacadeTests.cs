@@ -387,9 +387,9 @@ public class PackageManagerFacadeTests : IDisposable
         var lockFile = PackageLock.Load(_layout.LockPath);
         lockFile.Packages["com.other.lib"] = new PackageLockEntry { Spec = "nuget:other.lib", Resolved = "1.0.0", Version = "1.0.0" };
         lockFile.Save(_layout.LockPath);
-        PackageSources.Providers.Disable("nuget");
+        PackageSources.Providers.Set(PackageSources.Providers.Enabled.Except(["nuget"], StringComparer.OrdinalIgnoreCase));
         try { Run(_manager.Add("fake:com.a.app", "1.0.0")); }
-        finally { PackageSources.Providers.Enable("nuget"); }
+        finally { PackageSources.Providers.Set([.. PackageSources.Providers.Enabled, "nuget"]); }
 
         Assert.True(File.Exists(CodeFile("com.a.app")));
     }
@@ -831,7 +831,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         Directory.Delete(_layout.FolderOf("com.a.lib"), true);
-        PackageSources.Providers.Disable("fake");
+        PackageSources.Providers.Set(PackageSources.Providers.Enabled.Except(["fake"], StringComparer.OrdinalIgnoreCase));
         try
         {
             var ex = Assert.Throws<PackageException>(() => PackageSources.For("fake:x"));
@@ -842,7 +842,7 @@ public class PackageManagerFacadeTests : IDisposable
             Run(_manager.RestoreMissing());
             Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
         }
-        finally { PackageSources.Providers.Enable("fake"); }
+        finally { PackageSources.Providers.Set([.. PackageSources.Providers.Enabled, "fake"]); }
     }
 
     [Theory]
@@ -1105,13 +1105,13 @@ public class PackageManagerFacadeTests : IDisposable
     public void AnInstalledPackageStaysUsableWithItsSourceSwitchedOff()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        PackageSources.Providers.Disable("fake");
+        PackageSources.Providers.Set(PackageSources.Providers.Enabled.Except(["fake"], StringComparer.OrdinalIgnoreCase));
         try
         {
             _manager.Reload();
             Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
         }
-        finally { PackageSources.Providers.Enable("fake"); }
+        finally { PackageSources.Providers.Set([.. PackageSources.Providers.Enabled, "fake"]); }
     }
 
     [Fact]
@@ -1623,10 +1623,10 @@ public class PackageManagerFacadeTests : IDisposable
         lockFile.Packages["com.x.dep"] = new PackageLockEntry { Spec = "nuget:com.x.dep", Resolved = "1.0.0", AddedFor = ["com.a.left"] };
         lockFile.Save(_layout.LockPath);
 
-        PackageSources.Providers.Disable("nuget");
+        PackageSources.Providers.Set(PackageSources.Providers.Enabled.Except(["nuget"], StringComparer.OrdinalIgnoreCase));
         PackageOperation op;
         try { op = await RepinAppAutomaticallyAsync("com.a.left", "fake:com.a.left"); }
-        finally { PackageSources.Providers.Enable("nuget"); }
+        finally { PackageSources.Providers.Set([.. PackageSources.Providers.Enabled, "nuget"]); }
 
         Assert.DoesNotContain(op.Warnings, w => w.Contains("could not be removed"));
     }

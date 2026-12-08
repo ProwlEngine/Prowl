@@ -82,19 +82,6 @@ public sealed class PackageProviderSettings
     {
         lock (_lock) _enabled = new HashSet<string>(schemes, StringComparer.OrdinalIgnoreCase);
     }
-
-    public void Enable(string scheme) => Change(set => set.Add(scheme));
-    public void Disable(string scheme) => Change(set => set.Remove(scheme));
-
-    private void Change(Action<HashSet<string>> edit)
-    {
-        lock (_lock)
-        {
-            var next = new HashSet<string>(_enabled, StringComparer.OrdinalIgnoreCase);
-            edit(next);
-            _enabled = next;
-        }
-    }
 }
 
 public static class PackageSources

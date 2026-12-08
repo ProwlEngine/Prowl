@@ -256,7 +256,7 @@ public sealed class GitSourceTests : IDisposable
     [Fact]
     public async Task UncachedPackageStaysMissingWhileOthersRestoreFromTheCache()
     {
-        PackageSources.Providers.Enable("fake");
+        PackageSources.Providers.Set([.. PackageSources.Providers.Enabled, "fake"]);
         var fake = new FakePackageSource();
         PackageSources.Register(fake);
         foreach (string n in new[] { "com.a.one", "com.a.two" })
