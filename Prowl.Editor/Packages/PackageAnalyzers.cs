@@ -37,7 +37,7 @@ public static class PackageAnalyzers
         return result;
     }
 
-    internal static string AssemblyNameOf(string file)
+    private static string AssemblyNameOf(string file)
     {
         try { return AssemblyName.GetAssemblyName(file).Name ?? Path.GetFileNameWithoutExtension(file); }
         catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException)

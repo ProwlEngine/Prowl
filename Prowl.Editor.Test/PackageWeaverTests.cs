@@ -104,14 +104,14 @@ public class PackageWeaverTests : EditorTestHarness
     }
 
     [Fact]
-    public void DifferentWeaversSharingAFileNameBothRun()
+    public void DifferentWeaversSharingANameBothRun()
     {
         foreach (string name in new[] { "A", "B" })
         {
             string folder = Path.Combine(Project.PackagesPath, $"com.acme.{name.ToLowerInvariant()}");
             Directory.CreateDirectory(Path.Combine(folder, PackageWeavers.Folder));
             File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "com.acme.{{name.ToLowerInvariant()}}", "version": "1.0.0" }""");
-            File.WriteAllBytes(Path.Combine(folder, PackageWeavers.Folder, "Weaver.dll"), Emit($"{name}.Weaver",
+            File.WriteAllBytes(Path.Combine(folder, PackageWeavers.Folder, "Weaver.dll"), Emit("Weaver",
                 NoOpWeaver.Replace("class W", $"class W{name}"), [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
         }
 
