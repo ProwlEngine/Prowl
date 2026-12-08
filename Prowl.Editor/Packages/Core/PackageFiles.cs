@@ -363,12 +363,14 @@ public static class PackageFiles
     //  Deleting
     // ================================================================
 
-    /// <summary>Deletes a folder, read only files included (git writes its objects read only).</summary>
+    /// <summary>Deletes a folder, read only files and folders included (git writes its objects read only).</summary>
     public static void DeleteDirectory(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        foreach (string file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            ClearReadOnly(file);
+        // A read only folder keeps what is in it from being deleted on Unix, so folders are cleared first, from the top.
+        ClearReadOnly(folder);
+        foreach (string entry in Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+            ClearReadOnly(entry);
         Directory.Delete(folder, recursive: true);
     }
 
@@ -379,7 +381,7 @@ public static class PackageFiles
             FileAttributes attributes = File.GetAttributes(file);
             if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
         }
-        catch (FileNotFoundException) { }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
     }
 
     /// <summary>Moves a folder, in one step on the same drive (so a file in use fails it cleanly), else by copying and deleting.</summary>
