@@ -743,7 +743,9 @@ public sealed partial class PackageManagerPanel
             }
         });
 
-        DrawReleaseNotes(paper, "pm_d_rel", releases, picked, releaseProblem);
+        // Unchanged, the notes are those of the exact version installed, not of a range the pin may be.
+        string? exact = package.Resolved is { Length: > 0 } resolved ? resolved : package.Version.Length > 0 ? package.Version : null;
+        DrawReleaseNotes(paper, "pm_d_rel", releases, !changed && !repo && exact != null ? exact : picked, releaseProblem);
 
         if (loading)
             EditorGUI.Note(paper, "pm_d_ver_loading", Loc.Get("pkg.loading_versions"));
