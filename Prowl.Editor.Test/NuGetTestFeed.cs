@@ -6,22 +6,18 @@ using System.Text;
 
 namespace Prowl.Editor.Test;
 
-/// <summary>An offline NuGet v3 feed: a flat container plus registration pages, recording each request.</summary>
-internal sealed class NuGetTestFeed : HttpMessageHandler
+/// <summary>An offline NuGet v3 feed: a flat container, search and maybe registration pages, recording each request.</summary>
+/// <param name="login">The "user:password" every request must sign in with, answered 401 otherwise.</param>
+internal sealed class NuGetTestFeed(string host = "feed.test", string? login = null, bool registrations = true, bool flatSlash = true) : HttpMessageHandler
 {
     // NuGet.Protocol remembers a feed's index by address, so each feed gets its own.
-    public readonly string Index;
-    private readonly string _res;
+    public readonly string Index = $"https://{host}/{Guid.NewGuid():N}/index.json";
+    private readonly string _res = $"https://{host}/{Guid.NewGuid():N}";
     private readonly Dictionary<string, (Dictionary<string, byte[]> Files, bool Listed)> _packages = [];
     public readonly List<string> Seen = [];
+    public int SignedRequests;
     /// <summary>Answers package downloads with an HTML page instead of the archive.</summary>
     public bool Garbage;
-
-    public NuGetTestFeed(string host = "feed.test")
-    {
-        Index = $"https://{host}/{Guid.NewGuid():N}/index.json";
-        _res = $"https://{host}/{Guid.NewGuid():N}";
-    }
 
     public void Add(string id, string version, Dictionary<string, byte[]> files, bool listed = true) => _packages[$"{id}/{version}"] = (files, listed);
 
@@ -44,8 +40,14 @@ internal sealed class NuGetTestFeed : HttpMessageHandler
     {
         string url = request.RequestUri!.ToString();
         lock (Seen) Seen.Add(url);
+        if (request.Headers.Authorization != null) Interlocked.Increment(ref SignedRequests);
+        if (login != null && request.Headers.Authorization?.ToString() != "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(login)))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
         if (url == Index)
-            return Json($$"""{"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"{{_res}}/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"{{_res}}/reg/"}]}""");
+            return Json($$"""{"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"{{_res}}/flat{{(flatSlash ? "/" : "")}}"},{"@type":"SearchQueryService/Versioned","@id":"{{_res}}/search"}{{(registrations ? $$""",{"@type":"RegistrationsBaseUrl/3.6.0","@id":"{{_res}}/reg/"}""" : "")}}]}""");
+
+        if (url.StartsWith(_res + "/search"))
+            return Json($$"""{"totalHits":{{_packages.Count}},"data":[{{string.Join(',', _packages.Keys.Select(k => $$$"""{"id":"{{{k.Split('/')[0]}}}","version":"{{{k.Split('/')[1]}}}","versions":[{"version":"{{{k.Split('/')[1]}}}","downloads":1}]}"""))}}]}""");
 
         if (url.StartsWith(_res + "/reg/"))
         {
