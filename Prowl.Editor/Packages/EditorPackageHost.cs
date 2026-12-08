@@ -58,11 +58,13 @@ public sealed class EditorPackageHost : IPackageHost
             string fody = Path.Combine(Path.GetDirectoryName(packages)!, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
             string lockFile = Path.Combine(packages, "packages-lock.json");
             string key = $"{(File.Exists(fody) ? File.ReadAllText(fody) : "")}|{(File.Exists(lockFile) ? File.ReadAllText(lockFile) : "")}";
-            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
-                ? $"{root["editorOnly"]?.ToJsonString()}|{key}"
-                : key;
+            // A manifest that can't be read has a key of its own, so fixing it compiles again even with the same editor only list.
+            string editorOnly;
+            try { editorOnly = File.Exists(manifestPath) ? string.Join(',', ProjectManifest.Load(manifestPath).EditorOnly.Order(StringComparer.OrdinalIgnoreCase)) : ""; }
+            catch (JsonException) { editorOnly = "unreadable"; }
+            return $"{editorOnly}|{key}";
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return s_compileKey; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return s_compileKey; }
     }
 
     private static DateTime s_nextCheck;
