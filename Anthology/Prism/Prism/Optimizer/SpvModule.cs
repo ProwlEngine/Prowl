@@ -7,18 +7,18 @@ namespace Prowl.Prism.Optimizer;
 /// correctness impact). Thread-static keeps the parallel test collections independent.</summary>
 internal static class Pool
 {
-    [ThreadStatic] static Stack<HashSet<uint>>? _uintSets;
-    [ThreadStatic] static Stack<HashSet<SpvInstr>>? _instrSets;
-    [ThreadStatic] static Stack<Stack<SpvInstr>>? _instrStacks;
+    [ThreadStatic] static Stack<HashSet<uint>>? s_uintSets;
+    [ThreadStatic] static Stack<HashSet<SpvInstr>>? s_instrSets;
+    [ThreadStatic] static Stack<Stack<SpvInstr>>? s_instrStacks;
 
-    public static HashSet<uint> UintSet() { Stack<HashSet<uint>> p = _uintSets ??= new(); HashSet<uint> s = p.Count > 0 ? p.Pop() : []; s.Clear(); return s; }
-    public static void Free(HashSet<uint> s) { s.Clear(); (_uintSets ??= new()).Push(s); }
+    public static HashSet<uint> UintSet() { Stack<HashSet<uint>> p = s_uintSets ??= new(); HashSet<uint> s = p.Count > 0 ? p.Pop() : []; s.Clear(); return s; }
+    public static void Free(HashSet<uint> s) { s.Clear(); (s_uintSets ??= new()).Push(s); }
 
-    public static HashSet<SpvInstr> InstrSet() { Stack<HashSet<SpvInstr>> p = _instrSets ??= new(); HashSet<SpvInstr> s = p.Count > 0 ? p.Pop() : []; s.Clear(); return s; }
-    public static void Free(HashSet<SpvInstr> s) { s.Clear(); (_instrSets ??= new()).Push(s); }   // cleared now so it pins no instructions
+    public static HashSet<SpvInstr> InstrSet() { Stack<HashSet<SpvInstr>> p = s_instrSets ??= new(); HashSet<SpvInstr> s = p.Count > 0 ? p.Pop() : []; s.Clear(); return s; }
+    public static void Free(HashSet<SpvInstr> s) { s.Clear(); (s_instrSets ??= new()).Push(s); }   // cleared now so it pins no instructions
 
-    public static Stack<SpvInstr> InstrStack() { Stack<Stack<SpvInstr>> p = _instrStacks ??= new(); Stack<SpvInstr> s = p.Count > 0 ? p.Pop() : new(); s.Clear(); return s; }
-    public static void Free(Stack<SpvInstr> s) { s.Clear(); (_instrStacks ??= new()).Push(s); }
+    public static Stack<SpvInstr> InstrStack() { Stack<Stack<SpvInstr>> p = s_instrStacks ??= new(); Stack<SpvInstr> s = p.Count > 0 ? p.Pop() : new(); s.Clear(); return s; }
+    public static void Free(Stack<SpvInstr> s) { s.Clear(); (s_instrStacks ??= new()).Push(s); }
 }
 
 /// <summary>A parsed SPIR-V instruction: its opcode and the operand words that follow the opcode word.</summary>
@@ -146,21 +146,21 @@ internal sealed class SpvModule
     // end, and passes within a compile run sequentially, so a single reusable instance per thread is safe.
     // (ThreadStatic keeps the parallel test collections independent. A pass that needs two independent maps, or
     // nests a build, would corrupt the shared one -- none do; the corpus suite would catch it byte-for-byte.)
-    [ThreadStatic] static DefTable? _defScratch;
-    [ThreadStatic] static DefTable? _defFolder;
+    [ThreadStatic] static DefTable? s_defScratch;
+    [ThreadStatic] static DefTable? s_defFolder;
     // Passes also add lists of their own to the maps, and every list is offered back to the pool on the next
     // build, so the pool is capped (count and per-list size) or it would grow by every pass's extras forever.
     internal const int MaxPooled = 1 << 15, MaxPooledItems = 16;
-    [ThreadStatic] static UserTable? _userScratch;
-    [ThreadStatic] static Dictionary<uint, HashSet<SpvInstr>>? _userScratchH;
-    [ThreadStatic] static Stack<HashSet<SpvInstr>>? _hsetPool;
+    [ThreadStatic] static UserTable? s_userScratch;
+    [ThreadStatic] static Dictionary<uint, HashSet<SpvInstr>>? s_userScratchH;
+    [ThreadStatic] static Stack<HashSet<SpvInstr>>? s_hsetPool;
 
     /// <summary>UserMapOver with HashSet buckets (O(1) user removal), for passes that maintain the map by
     /// removing individual users. Reused/recycled on the next UserMapOverHash call.</summary>
     public static Dictionary<uint, HashSet<SpvInstr>> UserMapOverHash(IEnumerable<SpvInstr> instrs)
     {
-        Stack<HashSet<SpvInstr>> pool = _hsetPool ??= new();
-        Dictionary<uint, HashSet<SpvInstr>> map = _userScratchH ??= [];
+        Stack<HashSet<SpvInstr>> pool = s_hsetPool ??= new();
+        Dictionary<uint, HashSet<SpvInstr>> map = s_userScratchH ??= [];
         foreach (HashSet<SpvInstr> h in map.Values) if (pool.Count < MaxPooled && h.Count <= MaxPooledItems) { h.Clear(); pool.Push(h); }
         map.Clear();
         foreach (SpvInstr ins in instrs)
@@ -186,7 +186,7 @@ internal sealed class SpvModule
     /// <summary>UserMapOver for the instructions at [from, to).</summary>
     public UserTable UserMapRange(int from, int to)
     {
-        UserTable map = _userScratch ??= new();
+        UserTable map = s_userScratch ??= new();
         map.Reset(Header[3]);
         for (int k = from; k < to; k++)
         {
@@ -201,7 +201,7 @@ internal sealed class SpvModule
 
     public UserTable UserMapOver(IEnumerable<SpvInstr> instrs)
     {
-        UserTable map = _userScratch ??= new();
+        UserTable map = s_userScratch ??= new();
         map.Reset(Header[3]);
         foreach (SpvInstr ins in instrs)
         {
@@ -215,26 +215,26 @@ internal sealed class SpvModule
 
     // One spare instruction list per thread: a pass that rebuilds the module into a new list takes the spare,
     // and the list it replaces becomes the next spare (module-sized lists are large-object-heap sized).
-    [ThreadStatic] static List<SpvInstr>? _spareList;
+    [ThreadStatic] static List<SpvInstr>? s_spareList;
 
     /// <summary>An empty list to rebuild the instruction stream into (pass it to <see cref="SetInstrs"/>).</summary>
     public static List<SpvInstr> RentInstrList(int capacity)
     {
-        List<SpvInstr>? l = _spareList; _spareList = null;
+        List<SpvInstr>? l = s_spareList; s_spareList = null;
         if (l is null) return [with(capacity)];
         if (l.Capacity < capacity) l.Capacity = capacity;
         return l;
     }
 
     /// <summary>Hand back a rented list that did not become the module's.</summary>
-    public static void ReturnInstrList(List<SpvInstr> l) { l.Clear(); _spareList = l; }
+    public static void ReturnInstrList(List<SpvInstr> l) { l.Clear(); s_spareList = l; }
 
     /// <summary>Install a rebuilt instruction list; the old one is cleared and kept as the spare.</summary>
     public void SetInstrs(List<SpvInstr> list)
     {
         List<SpvInstr> old = Instrs;
         Instrs = list;
-        if (!ReferenceEquals(old, list)) { old.Clear(); _spareList = old; }
+        if (!ReferenceEquals(old, list)) { old.Clear(); s_spareList = old; }
     }
 
     // Function start indices, checked on every lookup (a hit is the OpFunction for that id by definition) and
@@ -251,10 +251,10 @@ internal sealed class SpvModule
 
     /// <summary>A second pooled def table for the constant folder, which holds its own for a whole pass while
     /// the pass itself uses DefMap(). Reused by the next Folder.</summary>
-    public DefTable DefMapForFolder() => FillDefs(_defFolder ??= new());
+    public DefTable DefMapForFolder() => FillDefs(s_defFolder ??= new());
 
     /// <summary>Map from each defined id to its defining instruction. Reused on the next DefMap() call.</summary>
-    public DefTable DefMap() => FillDefs(_defScratch ??= new());
+    public DefTable DefMap() => FillDefs(s_defScratch ??= new());
 
     DefTable FillDefs(DefTable map)
     {

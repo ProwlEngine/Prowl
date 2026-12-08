@@ -43,7 +43,7 @@ internal unsafe struct NativeUIntArray<T> where T : unmanaged
     }
 
 
-    public readonly IEnumerable<Val> Select<Val>(Func<T, Val> selector)
+    public readonly IEnumerable<TVal> Select<TVal>(Func<T, TVal> selector)
     {
         for (int i = 0; i < Length; i++)
             yield return selector.Invoke(this[i]);
@@ -114,7 +114,7 @@ internal unsafe struct NativeNIntArray<T> where T : unmanaged
     }
 
 
-    public readonly IEnumerable<Val> Select<Val>(Func<T, Val> selector)
+    public readonly IEnumerable<TVal> Select<TVal>(Func<T, TVal> selector)
     {
         for (int i = 0; i < Length; i++)
             yield return selector.Invoke(this[i]);

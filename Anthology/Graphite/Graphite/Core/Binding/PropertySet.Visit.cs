@@ -26,7 +26,7 @@ public sealed partial class PropertySet
             switch (entry.Kind)
             {
                 case PropertyEntryKind.Uniform:
-                    fixed (byte* bytes = entry.Uniform._e0)
+                    fixed (byte* bytes = entry.Uniform.Bytes)
                         visitor.Uniform(name, entry.UniformType, new ReadOnlySpan<byte>(bytes, 64));
                     break;
                 case PropertyEntryKind.Texture:

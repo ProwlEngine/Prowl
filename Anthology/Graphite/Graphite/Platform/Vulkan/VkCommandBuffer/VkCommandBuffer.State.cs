@@ -95,8 +95,8 @@ internal unsafe partial class VkCommandBuffer
         if (_currentComputeProgram == cp) return;
 
         _currentComputeProgram = cp;
-        _gd.Vk.CmdBindPipeline(_cb, PipelineBindPoint.Compute, cp.DevicePipeline);
-        ReportPipelineBind(cp, cp.PipelineId, isCompute: true, outputs: null, topology: null);
+        _gd._vk.CmdBindPipeline(_cb, PipelineBindPoint.Compute, cp._devicePipeline);
+        ReportPipelineBind(cp, cp._pipelineId, isCompute: true, outputs: null, topology: null);
     }
 
     private protected override void SetPropertiesCore(PropertySet properties) { }
@@ -111,7 +111,7 @@ internal unsafe partial class VkCommandBuffer
 
         Rect2D scissor = new(new Offset2D((int)x, (int)y), new Extent2D(width, height));
         _scissor = scissor;
-        _gd.Vk.CmdSetScissor(_cb, 0, 1, in scissor);
+        _gd._vk.CmdSetScissor(_cb, 0, 1, in scissor);
     }
 
     private protected override void SetViewportCore(Viewport viewport)
@@ -129,7 +129,7 @@ internal unsafe partial class VkCommandBuffer
             MaxDepth = viewport.MaxDepth
         };
 
-        _gd.Vk.CmdSetViewport(_cb, 0, 1, in vkViewport);
+        _gd._vk.CmdSetViewport(_cb, 0, 1, in vkViewport);
     }
 
     private protected override void SetStencilReferenceCore(uint reference)
@@ -138,7 +138,7 @@ internal unsafe partial class VkCommandBuffer
 
         _stencilReferenceValid = true;
         _stencilReference = reference;
-        _gd.Vk.CmdSetStencilReference(_cb, StencilFaceFlags.FaceFrontAndBack, reference);
+        _gd._vk.CmdSetStencilReference(_cb, StencilFaceFlags.FaceFrontAndBack, reference);
     }
 
     private protected override void SetBlendConstantsCore(Color constants)
@@ -148,6 +148,6 @@ internal unsafe partial class VkCommandBuffer
         _blendConstantsValid = true;
         _blendConstants = constants;
         float* values = stackalloc float[4] { constants.R, constants.G, constants.B, constants.A };
-        _gd.Vk.CmdSetBlendConstants(_cb, values);
+        _gd._vk.CmdSetBlendConstants(_cb, values);
     }
 }

@@ -10,17 +10,17 @@ namespace Prowl.Graphite.Debugger.Data;
 /// <summary>In-memory content-addressed blob store keyed by SHA-256.</summary>
 public sealed class ContentStore
 {
-    private readonly object gate = new();
-    private readonly Dictionary<BlobRef, byte[]> blobs = new();
-    private ulong totalBytes;
+    private readonly object _gate = new();
+    private readonly Dictionary<BlobRef, byte[]> _blobs = new();
+    private ulong _totalBytes;
 
     public int Count
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return blobs.Count;
+                return _blobs.Count;
             }
         }
     }
@@ -29,9 +29,9 @@ public sealed class ContentStore
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return totalBytes;
+                return _totalBytes;
             }
         }
     }
@@ -40,12 +40,12 @@ public sealed class ContentStore
     {
         byte[] hash = SHA256.HashData(data);
         BlobRef key = new(new EquatableArray<byte>(ImmutableArray.Create(hash)), (ulong)data.Length);
-        lock (gate)
+        lock (_gate)
         {
-            if (!blobs.ContainsKey(key))
+            if (!_blobs.ContainsKey(key))
             {
-                blobs.Add(key, data.ToArray());
-                totalBytes += (ulong)data.Length;
+                _blobs.Add(key, data.ToArray());
+                _totalBytes += (ulong)data.Length;
             }
         }
 
@@ -54,25 +54,25 @@ public sealed class ContentStore
 
     public KeyValuePair<BlobRef, byte[]>[] Snapshot()
     {
-        lock (gate)
+        lock (_gate)
         {
-            return blobs.ToArray();
+            return _blobs.ToArray();
         }
     }
 
     public bool Contains(BlobRef blob)
     {
-        lock (gate)
+        lock (_gate)
         {
-            return blobs.ContainsKey(blob);
+            return _blobs.ContainsKey(blob);
         }
     }
 
     public bool TryGet(BlobRef blob, out byte[] data)
     {
-        lock (gate)
+        lock (_gate)
         {
-            if (blobs.TryGetValue(blob, out byte[]? found))
+            if (_blobs.TryGetValue(blob, out byte[]? found))
             {
                 data = found;
                 return true;

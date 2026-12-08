@@ -33,15 +33,15 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
 
         SurfaceKHR surface = default;
         if (surfaceSource != null)
-            surface = surfaceSource.GetSurface(Instance);
+            surface = surfaceSource.GetSurface(_instance);
 
         CreatePhysicalDevice(vkOptions.PickPhysicalDevice);
         CreateLogicalDevice(surface, vkOptions);
 
-        MemoryManager = new VkDeviceMemoryManager(
-            Vk,
-            Device,
-            PhysicalDevice,
+        _memoryManager = new VkDeviceMemoryManager(
+            _vk,
+            _device,
+            _physicalDevice,
             _physicalDeviceProperties.Limits.BufferImageGranularity);
 
         Features = new GraphicsDeviceFeatures(
@@ -84,7 +84,7 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
                 InitialDataSize = (nuint)(options.PipelineCacheData?.Length ?? 0),
                 PInitialData = initialData,
             };
-            Vk.CreatePipelineCache(Device, in pcCI, null, out DriverPipelineCache).CheckResult();
+            _vk.CreatePipelineCache(_device, in pcCI, null, out _driverPipelineCache).CheckResult();
         }
 
         _vulkanInfo = new BackendInfoVulkan(this);
@@ -179,10 +179,10 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
             PImageIndices = &imageIndex,
         };
 
-        object presentLock = vkSC.PresentQueueIndex == GraphicsQueueIndex ? _graphicsQueueLock : vkSC;
+        object presentLock = vkSC.PresentQueueIndex == _graphicsQueueIndex ? _graphicsQueueLock : vkSC;
         Result presentResult;
         lock (presentLock)
-            presentResult = KhrSwapchain.QueuePresent(vkSC.PresentQueue, &presentInfo);
+            presentResult = _khrSwapchain.QueuePresent(vkSC.PresentQueue, &presentInfo);
 
         if (presentResult is not (Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr or Result.ErrorSurfaceLostKhr))
             throw new RenderException($"Could not present the Vulkan swapchain: {presentResult}.");
@@ -198,7 +198,7 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
             WaitForSerial(LastSubmitSerial, ulong.MaxValue);
         lock (_graphicsQueueLock)
         {
-            Vk.QueueWaitIdle(GraphicsQueue);
+            _vk.QueueWaitIdle(_graphicsQueue);
         }
 
         PollSubmissions();
@@ -222,16 +222,16 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
         FlushAllRetired();
         DestroyQueryPools();
 
-        Vk.DestroyPipelineCache(Device, DriverPipelineCache, null);
+        _vk.DestroyPipelineCache(_device, _driverPipelineCache, null);
 
-        MemoryManager.Dispose();
+        _memoryManager.Dispose();
 
-        Vk.DeviceWaitIdle(Device).CheckResult();
+        _vk.DeviceWaitIdle(_device).CheckResult();
 
         DestroySerialFences();
-        Vk.DestroySemaphore(Device, _timelineSemaphore, null);
-        Vk.DestroyDevice(Device, null);
-        Vk.DestroyInstance(Instance, null);
+        _vk.DestroySemaphore(_device, _timelineSemaphore, null);
+        _vk.DestroyDevice(_device, null);
+        _vk.DestroyInstance(_instance, null);
     }
 
     internal static bool IsSupported()

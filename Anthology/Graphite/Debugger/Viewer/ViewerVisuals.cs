@@ -21,7 +21,7 @@ internal readonly record struct TargetStep(int EventIndex, int Ordinal, Indirect
 
 internal sealed partial class ProfilerView
 {
-    private static readonly string[] MeshOverlays = { "None", "Normals", "UV layout" };
+    private static readonly string[] s_meshOverlays = { "None", "Normals", "UV layout" };
 
     private const int KeptReplays = 4;
     private const long RecentMilliseconds = 1000;
@@ -376,11 +376,11 @@ internal sealed partial class ProfilerView
             _paper.Draw((canvas, r) =>
             {
                 float x = (float)r.Min.X, y = (float)r.Min.Y, w = (float)r.Size.X, h = (float)r.Size.Y;
-                const float cell = 8f;
+                const float Cell = 8f;
                 canvas.RectFilled(x, y, w, h, Style.Theme.Neutral.C100);
-                for (float cy = 0; cy < h; cy += cell)
-                    for (float cx = ((int)(cy / cell) % 2) * cell; cx < w; cx += cell * 2)
-                        canvas.RectFilled(x + cx, y + cy, MathF.Min(cell, w - cx), MathF.Min(cell, h - cy), Style.Theme.Neutral.C300);
+                for (float cy = 0; cy < h; cy += Cell)
+                    for (float cx = ((int)(cy / Cell) % 2) * Cell; cx < w; cx += Cell * 2)
+                        canvas.RectFilled(x + cx, y + cy, MathF.Min(Cell, w - cx), MathF.Min(Cell, h - cy), Style.Theme.Neutral.C300);
                 if (image != null)
                     canvas.DrawImage(image, x - view.U * zoom * w, y - view.V * zoom * h, w * zoom, h * zoom);
             });
@@ -480,7 +480,7 @@ internal sealed partial class ProfilerView
             {
                 MeshToggle("wire", OrigamiGlyphs.BorderAll_I, _meshWire, _meshWire ? "Wireframe: on" : "Wireframe: off", () => _meshWire = !_meshWire);
                 MeshToggle("shade", OrigamiGlyphs.Cube_I, _meshShaded, _meshShaded ? "Shading: flat" : "Shading: clear", () => _meshShaded = !_meshShaded);
-                MeshToggle("overlay", OrigamiGlyphs.Compass_I, _meshOverlay != 0, $"Overlay: {MeshOverlays[_meshOverlay]} (click to cycle)", () => _meshOverlay = (_meshOverlay + 1) % MeshOverlays.Length);
+                MeshToggle("overlay", OrigamiGlyphs.Compass_I, _meshOverlay != 0, $"Overlay: {s_meshOverlays[_meshOverlay]} (click to cycle)", () => _meshOverlay = (_meshOverlay + 1) % s_meshOverlays.Length);
                 Origami.IconButton(_paper, "reset", Glyph.Rotate, () => { _yaw = -35f; _pitch = 22f; }).Small().NotFocusable().Subtle().Tooltip("Reset view").Show();
             }
         }

@@ -16,7 +16,7 @@ internal sealed partial class ProfilerView
 {
     private static float SectionGap => Style.Theme.Metrics.SpacingLarge;
     
-    private static readonly Dictionary<NodeKind, string[]> LiveTabs = new()
+    private static readonly Dictionary<NodeKind, string[]> s_liveTabs = new()
     {
         [NodeKind.Frame] = new[] { "Overview", "Timing", "Memory" },
         [NodeKind.Group] = new[] { "Overview" },
@@ -24,7 +24,7 @@ internal sealed partial class ProfilerView
         [NodeKind.CommandBuffer] = new[] { "Overview" },
     };
 
-    private static readonly Dictionary<NodeKind, string[]> SnapshotTabs = new()
+    private static readonly Dictionary<NodeKind, string[]> s_snapshotTabs = new()
     {
         [NodeKind.Frame] = new[] { "Overview", "Timing", "Memory", "Render Graph", "Capture" },
         [NodeKind.Group] = new[] { "Overview", "Render Graph" },
@@ -42,7 +42,7 @@ internal sealed partial class ProfilerView
     private void DrawInspector(FrameModel model, IReadOnlyList<Recording> frames, Recording live, float width, float height)
     {
         ProfileNode node = model.ById[_selId];
-        string[] tabs = (Heavy ? SnapshotTabs : LiveTabs)[node.Kind];
+        string[] tabs = (Heavy ? s_snapshotTabs : s_liveTabs)[node.Kind];
         string tab = _tabs.TryGetValue(node.Kind, out string? chosen) && tabs.Contains(chosen) ? chosen : tabs[0];
 
         using (Card("rp_insp").Width(width).Height(height).Padding(0).Gap(Metrics.Spacing).Enter())

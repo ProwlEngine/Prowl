@@ -55,7 +55,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
             SType = StructureType.CommandBufferBeginInfo,
             Flags = CommandBufferUsageFlags.OneTimeSubmitBit
         };
-        _gd.Vk.BeginCommandBuffer(_cb, in beginInfo);
+        _gd._vk.BeginCommandBuffer(_cb, in beginInfo);
         _commandBufferBegun = true;
         _pendingQueries = _gd.BeginQueries(_cb, Profilers.GpuStats != null, Timer != null);
 
@@ -88,7 +88,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
         }
 
         _gd.EndQueries(_cb, in _pendingQueries);
-        _gd.Vk.EndCommandBuffer(_cb);
+        _gd._vk.EndCommandBuffer(_cb);
     }
 
     internal GpuQueries TakePendingQueries()

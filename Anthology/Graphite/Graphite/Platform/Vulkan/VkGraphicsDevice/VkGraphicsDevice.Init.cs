@@ -17,10 +17,10 @@ internal unsafe partial class VkGraphicsDevice
 
     private void CreateInstance(bool debug, VulkanDeviceOptions options, SwapchainSource? surface)
     {
-        HashSet<string> availableInstanceLayers = [.. Vk.EnumerateInstanceLayers((LayerProperties*)0)];
-        HashSet<string> availableInstanceExtensions = [.. Vk.EnumerateInstanceExtensionProperties((byte*)0)];
+        HashSet<string> availableInstanceLayers = [.. _vk.EnumerateInstanceLayers((LayerProperties*)0)];
+        HashSet<string> availableInstanceExtensions = [.. _vk.EnumerateInstanceExtensionProperties((byte*)0)];
         if (debug && availableInstanceLayers.Contains(CommonStrings.KhronosValidationLayerName))
-            availableInstanceExtensions.UnionWith(Vk.EnumerateInstanceExtensionProperties((byte*)CommonStrings.KhronosValidationLayerNameUtf8));
+            availableInstanceExtensions.UnionWith(_vk.EnumerateInstanceExtensionProperties((byte*)CommonStrings.KhronosValidationLayerNameUtf8));
 
         InstanceCreateInfo instanceCI = new(sType: StructureType.InstanceCreateInfo);
         ApplicationInfo applicationInfo = new(sType: StructureType.ApplicationInfo)
@@ -110,11 +110,11 @@ internal unsafe partial class VkGraphicsDevice
                 instanceCI.PpEnabledLayerNames = (byte**)instanceLayers;
             }
 
-            Vk.CreateInstance(in instanceCI, null, out Instance).CheckResult();
+            _vk.CreateInstance(in instanceCI, null, out _instance).CheckResult();
 
             if (_debugUtilsEnabled)
             {
-                _debugUtilsEnabled = Vk.TryGetInstanceExtension(Instance, out DebugUtils);
+                _debugUtilsEnabled = _vk.TryGetInstanceExtension(_instance, out _debugUtils);
                 if (_debugUtilsEnabled && debug)
                     EnableDebugCallback();
             }
@@ -131,7 +131,7 @@ internal unsafe partial class VkGraphicsDevice
     private void CreatePhysicalDevice(Func<IntPtr, IntPtr>? pick)
     {
         uint deviceCount = 0;
-        Vk.EnumeratePhysicalDevices(Instance, ref deviceCount, null);
+        _vk.EnumeratePhysicalDevices(_instance, ref deviceCount, null);
         if (deviceCount == 0)
         {
             throw new InvalidOperationException("No physical devices exist.");
@@ -140,13 +140,13 @@ internal unsafe partial class VkGraphicsDevice
         PhysicalDevice[] physicalDevices = new PhysicalDevice[deviceCount];
         fixed (PhysicalDevice* devicesPtr = physicalDevices)
         {
-            Vk.EnumeratePhysicalDevices(Instance, ref deviceCount, devicesPtr);
+            _vk.EnumeratePhysicalDevices(_instance, ref deviceCount, devicesPtr);
         }
-        PhysicalDevice = physicalDevices[0];
+        _physicalDevice = physicalDevices[0];
         int bestScore = -1;
         foreach (PhysicalDevice candidate in physicalDevices)
         {
-            Vk.GetPhysicalDeviceProperties(candidate, out PhysicalDeviceProperties candidateProps);
+            _vk.GetPhysicalDeviceProperties(candidate, out PhysicalDeviceProperties candidateProps);
             if (candidateProps.ApiVersion < new Version32(1, 1, 0))
                 continue;
 
@@ -161,19 +161,19 @@ internal unsafe partial class VkGraphicsDevice
             if (score > bestScore)
             {
                 bestScore = score;
-                PhysicalDevice = candidate;
+                _physicalDevice = candidate;
             }
         }
 
         if (pick != null)
         {
-            IntPtr picked = pick(Instance.Handle);
+            IntPtr picked = pick(_instance.Handle);
             if (Array.FindIndex(physicalDevices, d => d.Handle == picked) < 0)
                 throw new RenderException("VulkanDeviceOptions.PickPhysicalDevice returned a handle that is not a physical device of this instance.");
-            PhysicalDevice = new PhysicalDevice(picked);
+            _physicalDevice = new PhysicalDevice(picked);
         }
 
-        Vk.GetPhysicalDeviceProperties(PhysicalDevice, out _physicalDeviceProperties);
+        _vk.GetPhysicalDeviceProperties(_physicalDevice, out _physicalDeviceProperties);
         fixed (byte* utf8NamePtr = _physicalDeviceProperties.DeviceName)
         {
             _deviceName = Util.GetString(utf8NamePtr);
@@ -188,9 +188,9 @@ internal unsafe partial class VkGraphicsDevice
 
         _vendorName = "id:" + _physicalDeviceProperties.VendorID.ToString("x8");
         _apiVersion = GraphicsApiVersion.Unknown;
-        DriverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8");
+        _driverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8");
 
-        Vk.GetPhysicalDeviceFeatures(PhysicalDevice, out PhysicalDeviceFeatures supported);
+        _vk.GetPhysicalDeviceFeatures(_physicalDevice, out PhysicalDeviceFeatures supported);
         _physicalDeviceFeatures = new PhysicalDeviceFeatures
         {
             GeometryShader = supported.GeometryShader,
@@ -214,14 +214,14 @@ internal unsafe partial class VkGraphicsDevice
             FragmentStoresAndAtomics = supported.FragmentStoresAndAtomics
         };
 
-        Vk.GetPhysicalDeviceMemoryProperties(PhysicalDevice, out PhysicalDeviceMemProperties);
+        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out _physicalDeviceMemProperties);
     }
 
     private void CreateLogicalDevice(SurfaceKHR surface, VulkanDeviceOptions options)
     {
         GetQueueFamilyIndices(surface);
 
-        HashSet<uint> familyIndices = [GraphicsQueueIndex, PresentQueueIndex];
+        HashSet<uint> familyIndices = [_graphicsQueueIndex, _presentQueueIndex];
         DeviceQueueCreateInfo* queueCreateInfos = stackalloc DeviceQueueCreateInfo[familyIndices.Count];
         uint queueCreateInfosCount = (uint)familyIndices.Count;
 
@@ -306,7 +306,7 @@ internal unsafe partial class VkGraphicsDevice
         if (core12)
         {
             PhysicalDeviceFeatures2 supportedFeatures = new(sType: StructureType.PhysicalDeviceFeatures2, pNext: &supported12);
-            Vk.GetPhysicalDeviceFeatures2(PhysicalDevice, &supportedFeatures);
+            _vk.GetPhysicalDeviceFeatures2(_physicalDevice, &supportedFeatures);
         }
         else
         {
@@ -411,23 +411,23 @@ internal unsafe partial class VkGraphicsDevice
             deviceCreateInfo.EnabledExtensionCount = activeExtensionCount;
             deviceCreateInfo.PpEnabledExtensionNames = (byte**)activeExtensionsPtr;
 
-            Vk.CreateDevice(PhysicalDevice, in deviceCreateInfo, null, out Device).CheckResult();
+            _vk.CreateDevice(_physicalDevice, in deviceCreateInfo, null, out _device).CheckResult();
         }
 
-        Vk.GetDeviceQueue(Device, GraphicsQueueIndex, 0, out GraphicsQueue);
+        _vk.GetDeviceQueue(_device, _graphicsQueueIndex, 0, out _graphicsQueue);
 
         CreateTimelineSemaphore();
 
-        Vk.TryGetInstanceExtension(Instance, out KhrSurface);
-        Vk.TryGetDeviceExtension(Instance, Device, out KhrSwapchain);
-        if (pipelineStatistics && Vk.TryGetDeviceExtension(Instance, Device, out KhrPipelineExecutableProperties statistics))
-            PipelineStatistics = statistics;
+        _vk.TryGetInstanceExtension(_instance, out _khrSurface);
+        _vk.TryGetDeviceExtension(_instance, _device, out _khrSwapchain);
+        if (pipelineStatistics && _vk.TryGetDeviceExtension(_instance, _device, out KhrPipelineExecutableProperties statistics))
+            _pipelineStatistics = statistics;
 
         if (core12)
         {
             PhysicalDeviceVulkan12Properties driverProps = new(sType: StructureType.PhysicalDeviceVulkan12Properties);
             PhysicalDeviceProperties2 deviceProps = new(sType: StructureType.PhysicalDeviceProperties2, pNext: &driverProps);
-            Vk.GetPhysicalDeviceProperties2(PhysicalDevice, &deviceProps);
+            _vk.GetPhysicalDeviceProperties2(_physicalDevice, &deviceProps);
             _vulkan12Properties = driverProps with { PNext = null };
             SetDriverInfo(driverProps.ConformanceVersion, driverProps.DriverName, driverProps.DriverInfo);
         }
@@ -444,8 +444,8 @@ internal unsafe partial class VkGraphicsDevice
     private void SetDriverInfo(ConformanceVersion conforming, byte* driverName, byte* driverInfo)
     {
         _apiVersion = new GraphicsApiVersion(conforming.Major, conforming.Minor, conforming.Subminor, conforming.Patch);
-        DriverName = Marshal.PtrToStringUTF8((nint)driverName) ?? string.Empty;
-        DriverInfo = Marshal.PtrToStringUTF8((nint)driverInfo) ?? string.Empty;
+        _driverName = Marshal.PtrToStringUTF8((nint)driverName) ?? string.Empty;
+        _driverInfo = Marshal.PtrToStringUTF8((nint)driverInfo) ?? string.Empty;
     }
 
     /// <summary>Reads the Vulkan 1.1 and 1.2 features of a 1.1 device from their core 1.1 and extension structs.</summary>
@@ -469,7 +469,7 @@ internal unsafe partial class VkGraphicsDevice
         }
 
         PhysicalDeviceFeatures2 features = new(sType: StructureType.PhysicalDeviceFeatures2, pNext: chain);
-        Vk.GetPhysicalDeviceFeatures2(PhysicalDevice, &features);
+        _vk.GetPhysicalDeviceFeatures2(_physicalDevice, &features);
 
         supported11.ShaderDrawParameters = drawParameters.ShaderDrawParameters;
         supported11.Multiview = multiview.Multiview;
@@ -503,7 +503,7 @@ internal unsafe partial class VkGraphicsDevice
         }
 
         PhysicalDeviceProperties2 properties = new(sType: StructureType.PhysicalDeviceProperties2, pNext: chain);
-        Vk.GetPhysicalDeviceProperties2(PhysicalDevice, &properties);
+        _vk.GetPhysicalDeviceProperties2(_physicalDevice, &properties);
 
         _vulkan12Properties = new PhysicalDeviceVulkan12Properties
         {
@@ -528,19 +528,19 @@ internal unsafe partial class VkGraphicsDevice
     private void GetQueueFamilyIndices(SurfaceKHR surface)
     {
         uint queueFamilyCount = 0;
-        Vk.GetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, ref queueFamilyCount, null);
+        _vk.GetPhysicalDeviceQueueFamilyProperties(_physicalDevice, ref queueFamilyCount, null);
         QueueFamilyProperties[] qfp = new QueueFamilyProperties[queueFamilyCount];
         fixed (QueueFamilyProperties* qfpPtr = qfp)
         {
-            Vk.GetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, ref queueFamilyCount, qfpPtr);
+            _vk.GetPhysicalDeviceQueueFamilyProperties(_physicalDevice, ref queueFamilyCount, qfpPtr);
         }
 
         bool[] presents = new bool[qfp.Length];
-        if (surface.Handle != 0 && Vk.TryGetInstanceExtension(Instance, out KhrSurface khrSurface))
+        if (surface.Handle != 0 && _vk.TryGetInstanceExtension(_instance, out KhrSurface khrSurface))
         {
             for (uint idx = 0; idx < qfp.Length; idx++)
             {
-                khrSurface.GetPhysicalDeviceSurfaceSupport(PhysicalDevice, idx, surface, out Bool32 presentSupported);
+                khrSurface.GetPhysicalDeviceSurfaceSupport(_physicalDevice, idx, surface, out Bool32 presentSupported);
                 presents[idx] = presentSupported;
             }
         }
@@ -552,8 +552,8 @@ internal unsafe partial class VkGraphicsDevice
         if (present < 0)
             throw new RenderException($"The Vulkan device '{_deviceName}' has no queue family that can present to the surface.");
 
-        GraphicsQueueIndex = (uint)graphics;
-        PresentQueueIndex = (uint)present;
+        _graphicsQueueIndex = (uint)graphics;
+        _presentQueueIndex = (uint)present;
         _timestampValidBits = qfp[graphics].TimestampValidBits;
     }
 

@@ -7,22 +7,22 @@ namespace Prowl.Graphite.Debugger.Serialization;
 /// <summary>Registers the Echo formats for recordings. Call once before serializing a recording.</summary>
 public static class DebuggerSerialization
 {
-    private static readonly object Gate = new();
-    private static bool _registered;
+    private static readonly object s_gate = new();
+    private static bool s_registered;
 
     /// <summary>Registers the formats. Calling it again does nothing.</summary>
     public static void Register()
     {
-        lock (Gate)
+        lock (s_gate)
         {
-            if (_registered)
+            if (s_registered)
                 return;
 
             Serializer.RegisterFormat(new EquatableArrayFormat());
             Serializer.RegisterFormat(new TraceFormat());
             Serializer.RegisterFormat(new RecordFormat());
             Serializer.RegisterFormat(new RecordingFormat());
-            _registered = true;
+            s_registered = true;
         }
     }
 

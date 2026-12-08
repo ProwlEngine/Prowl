@@ -167,7 +167,7 @@ public static partial class SpirVOptimizer
     }
 
     // Instruction::IsOpcodeCodeMotionSafe.
-    static readonly HashSet<int> CodeMotionSafeOps =
+    static readonly HashSet<int> s_codeMotionSafeOps =
     [
         0, 1, 61, 65, 66, 68, 77, 78, 79, 80, 81, 82, 83, 84, 109, 110, 111, 112, 113, 114, 115, 116, 124, 126, 127, 128,
         129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150,
@@ -175,7 +175,7 @@ public static partial class SpirVOptimizer
         180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203,
         204, 205, 321,
     ];
-    static bool CodeMotionSafe(int op) => CodeMotionSafeOps.Contains(op);
+    static bool CodeMotionSafe(int op) => s_codeMotionSafeOps.Contains(op);
 
     static uint TypeOfResult(SpvInstr d) { d.Classify(out int ri, out _); return ri >= 1 ? d.Operands[ri - 1] : 0; }
 
@@ -252,8 +252,8 @@ public static partial class SpirVOptimizer
                 id = at.Operands[1];
             return id;
         }
-        bool Combinator(SpvInstr ins) => AdceCombinators.Contains(ins.Opcode)
-            || ins.Opcode == OpExtInst && glslSet != 0 && ins.Operands.Length >= 4 && ins.Operands[2] == glslSet && AdceGlslCombinators.Contains(ins.Operands[3]);
+        bool Combinator(SpvInstr ins) => s_adceCombinators.Contains(ins.Opcode)
+            || ins.Opcode == OpExtInst && glslSet != 0 && ins.Operands.Length >= 4 && ins.Operands[2] == glslSet && s_adceGlslCombinators.Contains(ins.Operands[3]);
         bool Commutative(int op) => IsCommutativeBinary(op);
 
         var vn = new Dictionary<uint, uint>();

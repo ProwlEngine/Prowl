@@ -92,11 +92,11 @@ public readonly struct GenericTypeArgument
     internal unsafe Native.GenericArgReflection ToArgReflection()
     {
         if (Type == GenericArgType.Type)
-            return new() { typeVal = TypeVal._ptr };
+            return new() { TypeVal = TypeVal._ptr };
 
         if (Type == GenericArgType.Int)
-            return new() { intVal = IntVal };
+            return new() { IntVal = IntVal };
 
-        return new() { boolVal = BoolVal };
+        return new() { BoolVal = BoolVal };
     }
 }

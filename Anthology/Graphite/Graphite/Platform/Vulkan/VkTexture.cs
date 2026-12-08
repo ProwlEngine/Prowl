@@ -75,7 +75,7 @@ internal unsafe partial class VkTexture : Texture
             imageCI.Flags |= ImageCreateFlags.CreateCubeCompatibleBit;
         }
 
-        _gd.Vk.CreateImage(gd.Device, in imageCI, null, out _optimalImage).CheckResult();
+        _gd._vk.CreateImage(gd._device, in imageCI, null, out _optimalImage).CheckResult();
 
         ImageMemoryRequirementsInfo2 memReqsInfo2 = new()
         {
@@ -84,12 +84,12 @@ internal unsafe partial class VkTexture : Texture
         };
         MemoryDedicatedRequirements dedicatedReqs = new() { SType = StructureType.MemoryDedicatedRequirements };
         MemoryRequirements2 memReqs2 = new() { SType = StructureType.MemoryRequirements2, PNext = &dedicatedReqs };
-        _gd.Vk.GetImageMemoryRequirements2(_gd.Device, &memReqsInfo2, &memReqs2);
+        _gd._vk.GetImageMemoryRequirements2(_gd._device, &memReqsInfo2, &memReqs2);
         MemoryRequirements memoryRequirements = memReqs2.MemoryRequirements;
         bool prefersDedicatedAllocation = dedicatedReqs.PrefersDedicatedAllocation || dedicatedReqs.RequiresDedicatedAllocation;
 
-        _memoryBlock = gd.MemoryManager.Allocate(
-            gd.PhysicalDeviceMemProperties,
+        _memoryBlock = gd._memoryManager.Allocate(
+            gd._physicalDeviceMemProperties,
             memoryRequirements.MemoryTypeBits,
             MemoryPropertyFlags.DeviceLocalBit,
             false,
@@ -98,7 +98,7 @@ internal unsafe partial class VkTexture : Texture
             prefersDedicatedAllocation,
             _optimalImage,
             default);
-        _gd.Vk.BindImageMemory(gd.Device, _optimalImage, _memoryBlock.DeviceMemory, _memoryBlock.Offset).CheckResult();
+        _gd._vk.BindImageMemory(gd._device, _optimalImage, _memoryBlock.DeviceMemory, _memoryBlock.Offset).CheckResult();
         allocatedSize = memoryRequirements.Size;
 
         InitializeLayout();
@@ -195,11 +195,11 @@ internal unsafe partial class VkTexture : Texture
             return;
         }
 
-        _gd.Vk.DestroyImage(_gd.Device, _optimalImage, null);
+        _gd._vk.DestroyImage(_gd._device, _optimalImage, null);
 
         if (_memoryBlock.DeviceMemory.Handle != 0)
         {
-            _gd.MemoryManager.Free(_memoryBlock);
+            _gd._memoryManager.Free(_memoryBlock);
         }
 
         DisposeCore_RecordFree();

@@ -45,7 +45,7 @@ public sealed class Kcp
 
     // segment pool to avoid allocations in C#.
     // this is not part of the original C code.
-    internal readonly Pool<Segment> SegmentPool = new(
+    internal readonly Pool<Segment> _segmentPool = new(
         // create new segment
         () => new Segment(),
         // reset segment before reuse
@@ -58,103 +58,103 @@ public sealed class Kcp
     // second needed, so steady traffic reuses segments and a burst doesn't pin memory.
     private const int POOL_KEEP_MIN = 32;
     private const int POOL_TRIM_INTERVAL = 1000;
-    private int pool_peak;
-    private int segments_out;
-    private uint ts_pool_trim;
+    private int _pool_peak;
+    private int _segments_out;
+    private uint _ts_pool_trim;
 
-    internal readonly List<AckItem> acklist = [with(16)];
-    private readonly uint conv; // conversation
+    internal readonly List<AckItem> _acklist = [with(16)];
+    private readonly uint _conv; // conversation
 
     // output function of type <buffer, size>
-    private readonly Action<byte[], int> output;
+    private readonly Action<byte[], int> _output;
 
     // rcv_buffer needs index insertions and backwards iteration.
     // C# LinkedList allocates for each entry, so let's keep List for now.
-    internal readonly List<Segment> rcv_buf = [with(16)]; // receive buffer
+    internal readonly List<Segment> _rcv_buf = [with(16)]; // receive buffer
 
-    internal readonly Queue<Segment> rcv_queue = new(16); // receive queue
+    internal readonly Queue<Segment> _rcv_queue = new(16); // receive queue
 
     // snd_buffer needs index removals.
     // C# LinkedList allocates for each entry, so let's keep List for now.
-    internal readonly List<Segment> snd_buf = [with(16)]; // send buffer
-    internal readonly Queue<Segment> snd_queue = new(16); // send queue
+    internal readonly List<Segment> _snd_buf = [with(16)]; // send buffer
+    internal readonly Queue<Segment> _snd_queue = new(16); // send queue
 
     // memory buffer
     // size depends on MTU.
     // MTU can be changed at runtime, which resizes the buffer.
-    internal byte[] buffer;
-    internal uint current; // current time (milliseconds). set by Update.
-    internal uint cwnd; // congestion window
-    internal uint dead_link; // maximum amount of 'xmit' retransmissions until a segment is considered lost
-    internal int fastlimit;
+    internal byte[] _buffer;
+    internal uint _current; // current time (milliseconds). set by Update.
+    internal uint _cwnd; // congestion window
+    internal uint _dead_link; // maximum amount of 'xmit' retransmissions until a segment is considered lost
+    internal int _fastlimit;
 
-    internal int fastresend;
-    internal uint incr;
-    internal uint interval;
-    internal uint mss; // maximum segment size := MTU - OVERHEAD
-    internal uint mtu;
-    internal bool nocwnd; // congestion control, negated. heavily restricts send/recv window sizes.
-    internal uint nodelay; // not a bool. original Kcp has '<2 else' check.
-    internal uint probe;
-    internal uint probe_wait;
-    internal uint rcv_nxt; // forever growing receive counter for sequence numbers
-    internal uint rcv_wnd; // receive window
-    internal uint rmt_wnd; // remote window
-    internal int rx_maxrto = RTO_MAX;
-    internal int rx_minrto;
-    internal int rx_rto;
-    internal int rx_rttval; // average deviation of rtt, used to measure the jitter of rtt
-    internal int rx_srtt; // smoothed round trip time (a weighted average of rtt)
-    internal uint snd_nxt; // forever growing send counter for sequence numbers
-    internal uint snd_una; // unacknowledged. e.g. snd_una is 9 it means 8 has been confirmed, 9 and 10 have been sent
-    internal uint snd_wnd; // send window
-    internal uint ssthresh; // slow start threshold
+    internal int _fastresend;
+    internal uint _incr;
+    internal uint _interval;
+    internal uint _mss; // maximum segment size := MTU - OVERHEAD
+    internal uint _mtu;
+    internal bool _nocwnd; // congestion control, negated. heavily restricts send/recv window sizes.
+    internal uint _nodelay; // not a bool. original Kcp has '<2 else' check.
+    internal uint _probe;
+    internal uint _probe_wait;
+    internal uint _rcv_nxt; // forever growing receive counter for sequence numbers
+    internal uint _rcv_wnd; // receive window
+    internal uint _rmt_wnd; // remote window
+    internal int _rx_maxrto = RTO_MAX;
+    internal int _rx_minrto;
+    internal int _rx_rto;
+    internal int _rx_rttval; // average deviation of rtt, used to measure the jitter of rtt
+    internal int _rx_srtt; // smoothed round trip time (a weighted average of rtt)
+    internal uint _snd_nxt; // forever growing send counter for sequence numbers
+    internal uint _snd_una; // unacknowledged. e.g. snd_una is 9 it means 8 has been confirmed, 9 and 10 have been sent
+    internal uint _snd_wnd; // send window
+    internal uint _ssthresh; // slow start threshold
 
     // kcp members.
-    internal int state;
-    internal uint ts_flush; // last flush timestamp in milliseconds
-    internal uint ts_probe; // probe timestamp
-    internal bool updated;
-    internal uint xmit;
+    internal int _state;
+    internal uint _ts_flush; // last flush timestamp in milliseconds
+    internal uint _ts_probe; // probe timestamp
+    internal bool _updated;
+    internal uint _xmit;
 
     // not part of the original C code. every resend, timed out or fast, for statistics.
-    internal long retransmits;
+    internal long _retransmits;
 
     // not part of the original C code. how many new segments the next flushes may start sending.
-    internal int send_budget = int.MaxValue;
+    internal int _send_budget = int.MaxValue;
 
     // ikcp_create
     // create a new kcp control object, 'conv' must equal in two endpoint
     // from the same connection.
     public Kcp(uint conv, Action<byte[], int> output)
     {
-        this.conv = conv;
-        this.output = output;
-        snd_wnd = WND_SND;
-        rcv_wnd = WND_RCV;
-        rmt_wnd = WND_RCV;
-        mtu = MTU_DEF;
-        mss = mtu - OVERHEAD;
-        rx_rto = RTO_DEF;
-        rx_minrto = RTO_MIN;
-        interval = INTERVAL;
-        ts_flush = INTERVAL;
-        ssthresh = THRESH_INIT;
-        fastlimit = FASTACK_LIMIT;
-        dead_link = DEADLINK;
-        buffer = new byte[(mtu + OVERHEAD) * 3];
+        this._conv = conv;
+        this._output = output;
+        _snd_wnd = WND_SND;
+        _rcv_wnd = WND_RCV;
+        _rmt_wnd = WND_RCV;
+        _mtu = MTU_DEF;
+        _mss = _mtu - OVERHEAD;
+        _rx_rto = RTO_DEF;
+        _rx_minrto = RTO_MIN;
+        _interval = INTERVAL;
+        _ts_flush = INTERVAL;
+        _ssthresh = THRESH_INIT;
+        _fastlimit = FASTACK_LIMIT;
+        _dead_link = DEADLINK;
+        _buffer = new byte[(_mtu + OVERHEAD) * 3];
     }
 
     // calculate how many packets are waiting to be sent
-    public int WaitSnd => snd_buf.Count + snd_queue.Count;
+    public int WaitSnd => _snd_buf.Count + _snd_queue.Count;
 
     // ikcp_segment_new
     // we keep the original function and add our pooling to it.
     // this way we'll never miss it anywhere.
     private Segment SegmentNew()
     {
-        pool_peak = Math.Max(pool_peak, ++segments_out);
-        return SegmentPool.Take();
+        _pool_peak = Math.Max(_pool_peak, ++_segments_out);
+        return _segmentPool.Take();
     }
 
     // ikcp_segment_delete
@@ -162,29 +162,29 @@ public sealed class Kcp
     // this way we'll never miss it anywhere.
     private void SegmentDelete(Segment seg)
     {
-        segments_out--;
-        SegmentPool.Return(seg);
+        _segments_out--;
+        _segmentPool.Return(seg);
     }
 
     private void TrimPool()
     {
-        if (Utils.TimeDiff(current, ts_pool_trim) < POOL_TRIM_INTERVAL)
+        if (Utils.TimeDiff(_current, _ts_pool_trim) < POOL_TRIM_INTERVAL)
         {
             return;
         }
 
-        SegmentPool.Trim(Math.Max(0, Math.Max(POOL_KEEP_MIN, pool_peak) - segments_out));
-        pool_peak = segments_out;
-        ts_pool_trim = current;
+        _segmentPool.Trim(Math.Max(0, Math.Max(POOL_KEEP_MIN, _pool_peak) - _segments_out));
+        _pool_peak = _segments_out;
+        _ts_pool_trim = _current;
     }
 
     // ikcp_wnd_unused
     // returns the remaining space in receive window (rcv_wnd - rcv_queue)
     internal uint WndUnused()
     {
-        if (rcv_queue.Count < rcv_wnd)
+        if (_rcv_queue.Count < _rcv_wnd)
         {
-            return rcv_wnd - (uint)rcv_queue.Count;
+            return _rcv_wnd - (uint)_rcv_queue.Count;
         }
 
         return 0;
@@ -209,7 +209,7 @@ public sealed class Kcp
             throw new NotSupportedException("Receive ispeek for negative len is not supported!");
         }
 
-        if (rcv_queue.Count == 0)
+        if (_rcv_queue.Count == 0)
         {
             return -1;
         }
@@ -231,7 +231,7 @@ public sealed class Kcp
             return -3;
         }
 
-        bool recover = rcv_queue.Count >= rcv_wnd;
+        bool recover = _rcv_queue.Count >= _rcv_wnd;
 
         // merge fragment.
         int offset = 0;
@@ -240,18 +240,18 @@ public sealed class Kcp
         // removing from a c# queue while iterating is not possible, but
         // we can change to 'while Count > 0' and remove every time.
         // (we can remove every time because we removed ispeek support!)
-        while (rcv_queue.Count > 0)
+        while (_rcv_queue.Count > 0)
         {
             // unlike original kcp, we dequeue instead of just getting the
             // entry. this is fine because we remove it in ANY case.
-            Segment seg = rcv_queue.Dequeue();
+            Segment seg = _rcv_queue.Dequeue();
 
             // copy segment data into our buffer
-            Buffer.BlockCopy(seg.data.GetBuffer(), 0, buffer, offset, (int)seg.data.Position);
-            offset += (int)seg.data.Position;
+            Buffer.BlockCopy(seg._data.GetBuffer(), 0, buffer, offset, (int)seg._data.Position);
+            offset += (int)seg._data.Position;
 
-            len += (int)seg.data.Position;
-            uint fragment = seg.frg;
+            len += (int)seg._data.Position;
+            uint fragment = seg._frg;
 
             // note: ispeek is not supported in order to simplify this loop
 
@@ -268,18 +268,18 @@ public sealed class Kcp
 
         // move available data from rcv_buf -> rcv_queue
         int removed = 0;
-        foreach (Segment seg in rcv_buf)
+        foreach (Segment seg in _rcv_buf)
         {
-            if (seg.sn == rcv_nxt && rcv_queue.Count < rcv_wnd)
+            if (seg._sn == _rcv_nxt && _rcv_queue.Count < _rcv_wnd)
             {
                 // can't remove while iterating. remember how many to remove
                 // and do it after the loop.
                 // note: don't return segment. we only add it to rcv_queue
                 ++removed;
                 // add
-                rcv_queue.Enqueue(seg);
+                _rcv_queue.Enqueue(seg);
                 // increase sequence number for next segment
-                rcv_nxt++;
+                _rcv_nxt++;
             }
             else
             {
@@ -287,14 +287,14 @@ public sealed class Kcp
             }
         }
 
-        rcv_buf.RemoveRange(0, removed);
+        _rcv_buf.RemoveRange(0, removed);
 
         // fast recover
-        if (rcv_queue.Count < rcv_wnd && recover)
+        if (_rcv_queue.Count < _rcv_wnd && recover)
         {
             // ready to send back CMD_WINS in flush
             // tell remote my window size
-            probe |= ASK_TELL;
+            _probe |= ASK_TELL;
         }
 
         return len;
@@ -308,19 +308,19 @@ public sealed class Kcp
         int length = 0;
 
         // empty queue?
-        if (rcv_queue.Count == 0)
+        if (_rcv_queue.Count == 0)
         {
             return -1;
         }
 
         // peek the first segment
-        Segment seq = rcv_queue.Peek();
+        Segment seq = _rcv_queue.Peek();
 
         // seg.frg is 0 if the message requires no fragmentation.
         // in that case, the segment's size is the final message size.
-        if (seq.frg == 0)
+        if (seq._frg == 0)
         {
-            return (int)seq.data.Position;
+            return (int)seq._data.Position;
         }
 
         // check if all fragment parts were received yet.
@@ -330,17 +330,17 @@ public sealed class Kcp
         //   first segment:  .frg is 2 (index in reverse)
         //   second segment: .frg is 1 (index in reverse)
         //   third segment:  .frg is 0 (index in reverse)
-        if (rcv_queue.Count < seq.frg + 1)
+        if (_rcv_queue.Count < seq._frg + 1)
         {
             return -1;
         }
 
         // recv_queue contains all the fragments necessary to reconstruct the message.
         // sum all fragment's sizes to get the full message size.
-        foreach (Segment seg in rcv_queue)
+        foreach (Segment seg in _rcv_queue)
         {
-            length += (int)seg.data.Position;
-            if (seg.frg == 0)
+            length += (int)seg._data.Position;
+            if (seg._frg == 0)
             {
                 break;
             }
@@ -365,13 +365,13 @@ public sealed class Kcp
         // receive 'he' 'll' 'o'. we want to always receive 'hello'.
 
         // calculate amount of fragments necessary for 'len'
-        if (len <= mss)
+        if (len <= _mss)
         {
             count = 1;
         }
         else
         {
-            count = (int)((len + mss - 1) / mss);
+            count = (int)((len + _mss - 1) / _mss);
         }
 
         // IMPORTANT kcp encodes 'frg' as 1 byte.
@@ -389,7 +389,7 @@ public sealed class Kcp
         // which always limits max message size to 144 KB:
         //if (count >= WND_RCV) return -2;
         // using configured rcv_wnd uncorks max message size to 'any':
-        if (count >= rcv_wnd)
+        if (count >= _rcv_wnd)
         {
             return -2;
         }
@@ -402,20 +402,20 @@ public sealed class Kcp
         // fragment
         for (int i = 0; i < count; i++)
         {
-            int size = len > (int)mss ? (int)mss : len;
+            int size = len > (int)_mss ? (int)_mss : len;
             Segment seg = SegmentNew();
 
             if (len > 0)
             {
-                seg.data.Write(buffer, offset, size);
+                seg._data.Write(buffer, offset, size);
             }
             // seg.len = size: WriteBytes sets segment.Position!
 
             // set fragment number.
             // if the message requires no fragmentation, then
             // seg.frg becomes 1-0-1 = 0
-            seg.frg = (uint)(count - i - 1);
-            snd_queue.Enqueue(seg);
+            seg._frg = (uint)(count - i - 1);
+            _snd_queue.Enqueue(seg);
             offset += size;
             len -= size;
         }
@@ -427,42 +427,42 @@ public sealed class Kcp
     private void UpdateAck(int rtt) // round trip time
     {
         // https://tools.ietf.org/html/rfc6298
-        if (rx_srtt == 0)
+        if (_rx_srtt == 0)
         {
-            rx_srtt = rtt;
-            rx_rttval = rtt / 2;
+            _rx_srtt = rtt;
+            _rx_rttval = rtt / 2;
         }
         else
         {
-            int delta = rtt - rx_srtt;
+            int delta = rtt - _rx_srtt;
             if (delta < 0)
             {
                 delta = -delta;
             }
 
-            rx_rttval = (3 * rx_rttval + delta) / 4;
-            rx_srtt = (7 * rx_srtt + rtt) / 8;
-            if (rx_srtt < 1)
+            _rx_rttval = (3 * _rx_rttval + delta) / 4;
+            _rx_srtt = (7 * _rx_srtt + rtt) / 8;
+            if (_rx_srtt < 1)
             {
-                rx_srtt = 1;
+                _rx_srtt = 1;
             }
         }
 
-        int rto = rx_srtt + Math.Max((int)interval, 4 * rx_rttval);
-        rx_rto = Utils.Clamp(rto, rx_minrto, RTO_MAX);
+        int rto = _rx_srtt + Math.Max((int)_interval, 4 * _rx_rttval);
+        _rx_rto = Utils.Clamp(rto, _rx_minrto, RTO_MAX);
     }
 
     // ikcp_shrink_buf
     internal void ShrinkBuf()
     {
-        if (snd_buf.Count > 0)
+        if (_snd_buf.Count > 0)
         {
-            Segment seg = snd_buf[0];
-            snd_una = seg.sn;
+            Segment seg = _snd_buf[0];
+            _snd_una = seg._sn;
         }
         else
         {
-            snd_una = snd_nxt;
+            _snd_una = _snd_nxt;
         }
     }
 
@@ -470,25 +470,25 @@ public sealed class Kcp
     // removes the segment with 'sn' from send buffer
     internal void ParseAck(uint sn)
     {
-        if (Utils.TimeDiff(sn, snd_una) < 0 || Utils.TimeDiff(sn, snd_nxt) >= 0)
+        if (Utils.TimeDiff(sn, _snd_una) < 0 || Utils.TimeDiff(sn, _snd_nxt) >= 0)
         {
             return;
         }
 
         // for-int so we can erase while iterating
-        for (int i = 0; i < snd_buf.Count; ++i)
+        for (int i = 0; i < _snd_buf.Count; ++i)
         {
             // is this the segment?
-            Segment seg = snd_buf[i];
-            if (sn == seg.sn)
+            Segment seg = _snd_buf[i];
+            if (sn == seg._sn)
             {
                 // remove and return
-                snd_buf.RemoveAt(i);
+                _snd_buf.RemoveAt(i);
                 SegmentDelete(seg);
                 break;
             }
 
-            if (Utils.TimeDiff(sn, seg.sn) < 0)
+            if (Utils.TimeDiff(sn, seg._sn) < 0)
             {
                 break;
             }
@@ -500,10 +500,10 @@ public sealed class Kcp
     internal void ParseUna(uint una)
     {
         int removed = 0;
-        foreach (Segment seg in snd_buf)
+        foreach (Segment seg in _snd_buf)
         {
             // if (Utils.TimeDiff(una, seg.sn) > 0)
-            if (seg.sn < una)
+            if (seg._sn < una)
             {
                 // can't remove while iterating. remember how many to remove
                 // and do it after the loop.
@@ -516,7 +516,7 @@ public sealed class Kcp
             }
         }
 
-        snd_buf.RemoveRange(0, removed);
+        _snd_buf.RemoveRange(0, removed);
     }
 
     // ikcp_parse_fastack
@@ -526,29 +526,29 @@ public sealed class Kcp
         // if !(snd_una <= sn && sn < snd_nxt) return;
 
         // if (Utils.TimeDiff(sn, snd_una) < 0)
-        if (sn < snd_una)
+        if (sn < _snd_una)
         {
             return;
         }
 
         // if (Utils.TimeDiff(sn, snd_nxt) >= 0)
-        if (sn >= snd_nxt)
+        if (sn >= _snd_nxt)
         {
             return;
         }
 
-        foreach (Segment seg in snd_buf)
+        foreach (Segment seg in _snd_buf)
         {
             // if (Utils.TimeDiff(sn, seg.sn) < 0)
-            if (sn < seg.sn)
+            if (sn < seg._sn)
             {
                 break;
             }
 
-            if (sn != seg.sn)
+            if (sn != seg._sn)
             {
 #if !FASTACK_CONSERVE
-                seg.fastack++;
+                seg._fastack++;
 #else
                     if (Utils.TimeDiff(ts, seg.ts) >= 0)
                         seg.fastack++;
@@ -561,15 +561,15 @@ public sealed class Kcp
     // appends an ack.
     private void AckPush(uint sn, uint ts) // serial number, timestamp
         =>
-            acklist.Add(new AckItem { serialNumber = sn, timestamp = ts });
+            _acklist.Add(new AckItem { _serialNumber = sn, _timestamp = ts });
 
     // ikcp_parse_data
     private void ParseData(Segment newseg)
     {
-        uint sn = newseg.sn;
+        uint sn = newseg._sn;
 
-        if (Utils.TimeDiff(sn, rcv_nxt + rcv_wnd) >= 0 ||
-            Utils.TimeDiff(sn, rcv_nxt) < 0)
+        if (Utils.TimeDiff(sn, _rcv_nxt + _rcv_wnd) >= 0 ||
+            Utils.TimeDiff(sn, _rcv_nxt) < 0)
         {
             SegmentDelete(newseg);
             return;
@@ -593,17 +593,17 @@ public sealed class Kcp
         // original C iterates backwards, so we need to do that as well.
         // note if rcv_buf.Count == 0, i becomes -1 and no looping happens.
         int i;
-        for (i = rcv_buf.Count - 1; i >= 0; i--)
+        for (i = _rcv_buf.Count - 1; i >= 0; i--)
         {
-            Segment seg = rcv_buf[i];
-            if (seg.sn == newseg.sn)
+            Segment seg = _rcv_buf[i];
+            if (seg._sn == newseg._sn)
             {
                 // duplicate segment found. nothing will be added.
                 repeat = true;
                 break;
             }
 
-            if (Utils.TimeDiff(newseg.sn, seg.sn) > 0)
+            if (Utils.TimeDiff(newseg._sn, seg._sn) > 0)
             {
                 // this entry's sn is < newseg.sn, so let's stop
                 break;
@@ -613,7 +613,7 @@ public sealed class Kcp
         // no duplicate? then insert.
         if (!repeat)
         {
-            rcv_buf.Insert(i + 1, newseg);
+            _rcv_buf.Insert(i + 1, newseg);
         }
         // duplicate. just delete it.
         else
@@ -628,19 +628,19 @@ public sealed class Kcp
     private void MoveReceiveBufferReadySegmentsToQueue()
     {
         int removed = 0;
-        foreach (Segment seg in rcv_buf)
+        foreach (Segment seg in _rcv_buf)
         {
             // move segments while they are in 'rcv_nxt' sequence order.
             // some may still be missing and inserted later, in this case it stops immediately
             // because segments always need to be received in the exact sequence order.
-            if (seg.sn == rcv_nxt && rcv_queue.Count < rcv_wnd)
+            if (seg._sn == _rcv_nxt && _rcv_queue.Count < _rcv_wnd)
             {
                 // can't remove while iterating. remember how many to remove
                 // and do it after the loop.
                 ++removed;
-                rcv_queue.Enqueue(seg);
+                _rcv_queue.Enqueue(seg);
                 // increase sequence number for next segment
-                rcv_nxt++;
+                _rcv_nxt++;
             }
             else
             {
@@ -648,7 +648,7 @@ public sealed class Kcp
             }
         }
 
-        rcv_buf.RemoveRange(0, removed);
+        _rcv_buf.RemoveRange(0, removed);
     }
 
     // ikcp_input
@@ -657,7 +657,7 @@ public sealed class Kcp
     //    level can skip the channel byte more easily
     public int Input(byte[] data, int offset, int size)
     {
-        uint prev_una = snd_una;
+        uint prev_una = _snd_una;
         uint maxack = 0;
         uint latest_ts = 0;
         int flag = 0;
@@ -677,7 +677,7 @@ public sealed class Kcp
 
             // decode segment
             offset += Utils.Decode32U(data, offset, out uint conv_);
-            if (conv_ != conv)
+            if (conv_ != _conv)
             {
                 return -1;
             }
@@ -710,15 +710,15 @@ public sealed class Kcp
                 return -3;
             }
 
-            rmt_wnd = wnd;
+            _rmt_wnd = wnd;
             ParseUna(una);
             ShrinkBuf();
 
             if (cmd == CMD_ACK)
             {
-                if (Utils.TimeDiff(current, ts) >= 0)
+                if (Utils.TimeDiff(_current, ts) >= 0)
                 {
-                    UpdateAck(Utils.TimeDiff(current, ts));
+                    UpdateAck(Utils.TimeDiff(_current, ts));
                 }
 
                 ParseAck(sn);
@@ -748,22 +748,22 @@ public sealed class Kcp
             }
             else if (cmd == CMD_PUSH)
             {
-                if (Utils.TimeDiff(sn, rcv_nxt + rcv_wnd) < 0)
+                if (Utils.TimeDiff(sn, _rcv_nxt + _rcv_wnd) < 0)
                 {
                     AckPush(sn, ts);
-                    if (Utils.TimeDiff(sn, rcv_nxt) >= 0)
+                    if (Utils.TimeDiff(sn, _rcv_nxt) >= 0)
                     {
                         Segment seg = SegmentNew();
-                        seg.conv = conv_;
-                        seg.cmd = cmd;
-                        seg.frg = frg;
-                        seg.wnd = wnd;
-                        seg.ts = ts;
-                        seg.sn = sn;
-                        seg.una = una;
+                        seg._conv = conv_;
+                        seg._cmd = cmd;
+                        seg._frg = frg;
+                        seg._wnd = wnd;
+                        seg._ts = ts;
+                        seg._sn = sn;
+                        seg._una = una;
                         if (len > 0)
                         {
-                            seg.data.Write(data, offset, (int)len);
+                            seg._data.Write(data, offset, (int)len);
                         }
 
                         ParseData(seg);
@@ -774,7 +774,7 @@ public sealed class Kcp
             {
                 // ready to send back CMD_WINS in flush
                 // tell remote my window size
-                probe |= ASK_TELL;
+                _probe |= ASK_TELL;
             }
             else if (cmd == CMD_WINS)
             {
@@ -795,33 +795,33 @@ public sealed class Kcp
         }
 
         // cwnd update when packet arrived
-        if (Utils.TimeDiff(snd_una, prev_una) > 0)
+        if (Utils.TimeDiff(_snd_una, prev_una) > 0)
         {
-            if (cwnd < rmt_wnd)
+            if (_cwnd < _rmt_wnd)
             {
-                if (cwnd < ssthresh)
+                if (_cwnd < _ssthresh)
                 {
-                    cwnd++;
-                    incr += mss;
+                    _cwnd++;
+                    _incr += _mss;
                 }
                 else
                 {
-                    if (incr < mss)
+                    if (_incr < _mss)
                     {
-                        incr = mss;
+                        _incr = _mss;
                     }
 
-                    incr += mss * mss / incr + mss / 16;
-                    if ((cwnd + 1) * mss <= incr)
+                    _incr += _mss * _mss / _incr + _mss / 16;
+                    if ((_cwnd + 1) * _mss <= _incr)
                     {
-                        cwnd = (incr + mss - 1) / (mss > 0 ? mss : 1);
+                        _cwnd = (_incr + _mss - 1) / (_mss > 0 ? _mss : 1);
                     }
                 }
 
-                if (cwnd > rmt_wnd)
+                if (_cwnd > _rmt_wnd)
                 {
-                    cwnd = rmt_wnd;
-                    incr = rmt_wnd * mss;
+                    _cwnd = _rmt_wnd;
+                    _incr = _rmt_wnd * _mss;
                 }
             }
         }
@@ -832,9 +832,9 @@ public sealed class Kcp
     // flush helper function
     private void MakeSpace(ref int size, int space)
     {
-        if (size + space > mtu)
+        if (size + space > _mtu)
         {
-            output(buffer, size);
+            _output(_buffer, size);
             size = 0;
         }
     }
@@ -845,7 +845,7 @@ public sealed class Kcp
         // flush buffer up to 'offset' (<= MTU)
         if (size > 0)
         {
-            output(buffer, size);
+            _output(_buffer, size);
         }
     }
 
@@ -861,7 +861,7 @@ public sealed class Kcp
         bool lost = false; // lost segments
 
         // update needs to be called before flushing
-        if (!updated)
+        if (!_updated)
         {
             return;
         }
@@ -872,79 +872,79 @@ public sealed class Kcp
         // need to allocate and most importantly, not forget to deallocate
         // it before returning.
         Segment seg = SegmentNew();
-        seg.conv = conv;
-        seg.cmd = CMD_ACK;
-        seg.wnd = WndUnused();
-        seg.una = rcv_nxt;
+        seg._conv = _conv;
+        seg._cmd = CMD_ACK;
+        seg._wnd = WndUnused();
+        seg._una = _rcv_nxt;
 
         // flush acknowledges
-        foreach (AckItem ack in acklist)
+        foreach (AckItem ack in _acklist)
         {
             MakeSpace(ref size, OVERHEAD);
             // ikcp_ack_get assigns ack[i] to seg.sn, seg.ts
-            seg.sn = ack.serialNumber;
-            seg.ts = ack.timestamp;
-            size += seg.Encode(buffer, size);
+            seg._sn = ack._serialNumber;
+            seg._ts = ack._timestamp;
+            size += seg.Encode(_buffer, size);
         }
 
-        acklist.Clear();
+        _acklist.Clear();
 
         // probe window size (if remote window size equals zero)
-        if (rmt_wnd == 0)
+        if (_rmt_wnd == 0)
         {
-            if (probe_wait == 0)
+            if (_probe_wait == 0)
             {
-                probe_wait = PROBE_INIT;
-                ts_probe = current + probe_wait;
+                _probe_wait = PROBE_INIT;
+                _ts_probe = _current + _probe_wait;
             }
             else
             {
-                if (Utils.TimeDiff(current, ts_probe) >= 0)
+                if (Utils.TimeDiff(_current, _ts_probe) >= 0)
                 {
-                    if (probe_wait < PROBE_INIT)
+                    if (_probe_wait < PROBE_INIT)
                     {
-                        probe_wait = PROBE_INIT;
+                        _probe_wait = PROBE_INIT;
                     }
 
-                    probe_wait += probe_wait / 2;
-                    if (probe_wait > PROBE_LIMIT)
+                    _probe_wait += _probe_wait / 2;
+                    if (_probe_wait > PROBE_LIMIT)
                     {
-                        probe_wait = PROBE_LIMIT;
+                        _probe_wait = PROBE_LIMIT;
                     }
 
-                    ts_probe = current + probe_wait;
-                    probe |= ASK_SEND;
+                    _ts_probe = _current + _probe_wait;
+                    _probe |= ASK_SEND;
                 }
             }
         }
         else
         {
-            ts_probe = 0;
-            probe_wait = 0;
+            _ts_probe = 0;
+            _probe_wait = 0;
         }
 
         // flush window probing commands
-        if ((probe & ASK_SEND) != 0)
+        if ((_probe & ASK_SEND) != 0)
         {
-            seg.cmd = CMD_WASK;
+            seg._cmd = CMD_WASK;
             MakeSpace(ref size, OVERHEAD);
-            size += seg.Encode(buffer, size);
+            size += seg.Encode(_buffer, size);
         }
 
         // flush window probing commands
-        if ((probe & ASK_TELL) != 0)
+        if ((_probe & ASK_TELL) != 0)
         {
-            seg.cmd = CMD_WINS;
+            seg._cmd = CMD_WINS;
             MakeSpace(ref size, OVERHEAD);
-            size += seg.Encode(buffer, size);
+            size += seg.Encode(_buffer, size);
         }
 
-        probe = 0;
+        _probe = 0;
 
         // calculate the window size which is currently safe to send.
         // it's send window, or remote window, whatever is smaller.
         // for our max
-        uint cwnd_ = Math.Min(snd_wnd, rmt_wnd);
+        uint cwnd_ = Math.Min(_snd_wnd, _rmt_wnd);
 
         // double negative: if congestion window is enabled:
         // limit window size to cwnd.
@@ -952,119 +952,119 @@ public sealed class Kcp
         // note this may heavily limit window sizes.
         // for our max message size test with super large windows of 32k,
         // 'congestion window' limits it down from 32.000 to 2.
-        if (!nocwnd)
+        if (!_nocwnd)
         {
-            cwnd_ = Math.Min(cwnd, cwnd_);
+            cwnd_ = Math.Min(_cwnd, cwnd_);
         }
 
         // move cwnd_ 'window size' messages from snd_queue to snd_buf
         //   'snd_nxt' is what we want to send.
         //   'snd_una' is what hasn't been acked yet.
         //   copy up to 'cwnd_' difference between them (sliding window)
-        while (Utils.TimeDiff(snd_nxt, snd_una + cwnd_) < 0)
+        while (Utils.TimeDiff(_snd_nxt, _snd_una + cwnd_) < 0)
         {
-            if (snd_queue.Count == 0 || send_budget <= 0)
+            if (_snd_queue.Count == 0 || _send_budget <= 0)
             {
                 break;
             }
 
-            if (send_budget != int.MaxValue)
+            if (_send_budget != int.MaxValue)
             {
-                send_budget--;
+                _send_budget--;
             }
 
-            Segment newseg = snd_queue.Dequeue();
+            Segment newseg = _snd_queue.Dequeue();
 
-            newseg.conv = conv;
-            newseg.cmd = CMD_PUSH;
-            newseg.wnd = seg.wnd;
-            newseg.ts = current;
-            newseg.sn = snd_nxt;
-            snd_nxt += 1; // increase sequence number for next segment
-            newseg.una = rcv_nxt;
-            newseg.resendts = current;
-            newseg.rto = rx_rto;
-            newseg.fastack = 0;
-            newseg.xmit = 0;
-            snd_buf.Add(newseg);
+            newseg._conv = _conv;
+            newseg._cmd = CMD_PUSH;
+            newseg._wnd = seg._wnd;
+            newseg._ts = _current;
+            newseg._sn = _snd_nxt;
+            _snd_nxt += 1; // increase sequence number for next segment
+            newseg._una = _rcv_nxt;
+            newseg._resendts = _current;
+            newseg._rto = _rx_rto;
+            newseg._fastack = 0;
+            newseg._xmit = 0;
+            _snd_buf.Add(newseg);
         }
 
         // calculate resent
-        uint resent = fastresend > 0 ? (uint)fastresend : 0xffffffff;
-        uint rtomin = nodelay == 0 ? (uint)rx_rto >> 3 : 0;
+        uint resent = _fastresend > 0 ? (uint)_fastresend : 0xffffffff;
+        uint rtomin = _nodelay == 0 ? (uint)_rx_rto >> 3 : 0;
 
         // flush data segments
         int change = 0;
-        foreach (Segment segment in snd_buf)
+        foreach (Segment segment in _snd_buf)
         {
             bool needsend = false;
 
             // initial transmit
-            if (segment.xmit == 0)
+            if (segment._xmit == 0)
             {
                 needsend = true;
-                segment.xmit++;
-                segment.rto = rx_rto;
-                segment.resendts = current + (uint)segment.rto + rtomin;
+                segment._xmit++;
+                segment._rto = _rx_rto;
+                segment._resendts = _current + (uint)segment._rto + rtomin;
             }
             // RTO
-            else if (Utils.TimeDiff(current, segment.resendts) >= 0)
+            else if (Utils.TimeDiff(_current, segment._resendts) >= 0)
             {
                 needsend = true;
-                segment.xmit++;
-                xmit++;
-                if (nodelay == 0)
+                segment._xmit++;
+                _xmit++;
+                if (_nodelay == 0)
                 {
-                    segment.rto += Math.Max(segment.rto, rx_rto);
+                    segment._rto += Math.Max(segment._rto, _rx_rto);
                 }
                 else
                 {
-                    int step = nodelay < 2 ? segment.rto : rx_rto;
-                    segment.rto += step / 2;
+                    int step = _nodelay < 2 ? segment._rto : _rx_rto;
+                    segment._rto += step / 2;
                 }
 
-                segment.rto = Math.Min(segment.rto, Math.Max(rx_maxrto, rx_rto));
+                segment._rto = Math.Min(segment._rto, Math.Max(_rx_maxrto, _rx_rto));
 
-                segment.resendts = current + (uint)segment.rto;
+                segment._resendts = _current + (uint)segment._rto;
                 lost = true;
-                retransmits++;
+                _retransmits++;
             }
             // fast retransmit
-            else if (segment.fastack >= resent)
+            else if (segment._fastack >= resent)
             {
-                if (segment.xmit <= fastlimit || fastlimit <= 0)
+                if (segment._xmit <= _fastlimit || _fastlimit <= 0)
                 {
                     needsend = true;
-                    segment.xmit++;
-                    segment.fastack = 0;
-                    segment.resendts = current + (uint)segment.rto;
+                    segment._xmit++;
+                    segment._fastack = 0;
+                    segment._resendts = _current + (uint)segment._rto;
                     change++;
-                    retransmits++;
+                    _retransmits++;
                 }
             }
 
             if (needsend)
             {
-                segment.ts = current;
-                segment.wnd = seg.wnd;
-                segment.una = rcv_nxt;
+                segment._ts = _current;
+                segment._wnd = seg._wnd;
+                segment._una = _rcv_nxt;
 
-                int need = OVERHEAD + (int)segment.data.Position;
+                int need = OVERHEAD + (int)segment._data.Position;
                 MakeSpace(ref size, need);
 
-                size += segment.Encode(buffer, size);
+                size += segment.Encode(_buffer, size);
 
-                if (segment.data.Position > 0)
+                if (segment._data.Position > 0)
                 {
-                    Buffer.BlockCopy(segment.data.GetBuffer(), 0, buffer, size, (int)segment.data.Position);
-                    size += (int)segment.data.Position;
+                    Buffer.BlockCopy(segment._data.GetBuffer(), 0, _buffer, size, (int)segment._data.Position);
+                    size += (int)segment._data.Position;
                 }
 
                 // dead link happens if a message was resent N times, but an
                 // ack was still not received.
-                if (segment.xmit >= dead_link)
+                if (segment._xmit >= _dead_link)
                 {
-                    state = -1;
+                    _state = -1;
                 }
             }
         }
@@ -1081,35 +1081,35 @@ public sealed class Kcp
         // rate halving, https://tools.ietf.org/html/rfc6937
         if (change > 0)
         {
-            uint inflight = snd_nxt - snd_una;
-            ssthresh = inflight / 2;
-            if (ssthresh < THRESH_MIN)
+            uint inflight = _snd_nxt - _snd_una;
+            _ssthresh = inflight / 2;
+            if (_ssthresh < THRESH_MIN)
             {
-                ssthresh = THRESH_MIN;
+                _ssthresh = THRESH_MIN;
             }
 
-            cwnd = ssthresh + resent;
-            incr = cwnd * mss;
+            _cwnd = _ssthresh + resent;
+            _incr = _cwnd * _mss;
         }
 
         // congestion control, https://tools.ietf.org/html/rfc5681
         if (lost)
         {
             // original C uses 'cwnd', not kcp->cwnd!
-            ssthresh = cwnd_ / 2;
-            if (ssthresh < THRESH_MIN)
+            _ssthresh = cwnd_ / 2;
+            if (_ssthresh < THRESH_MIN)
             {
-                ssthresh = THRESH_MIN;
+                _ssthresh = THRESH_MIN;
             }
 
-            cwnd = 1;
-            incr = mss;
+            _cwnd = 1;
+            _incr = _mss;
         }
 
-        if (cwnd < 1)
+        if (_cwnd < 1)
         {
-            cwnd = 1;
-            incr = mss;
+            _cwnd = 1;
+            _incr = _mss;
         }
     }
 
@@ -1124,25 +1124,25 @@ public sealed class Kcp
     // uint.max = 4294967295 ms = 1193 hours = 49 days
     public void Update(uint currentTimeMilliSeconds)
     {
-        current = currentTimeMilliSeconds;
+        _current = currentTimeMilliSeconds;
 
         // not updated yet? then set updated and last flush time.
-        if (!updated)
+        if (!_updated)
         {
-            updated = true;
-            ts_flush = current;
-            ts_pool_trim = current;
+            _updated = true;
+            _ts_flush = _current;
+            _ts_pool_trim = _current;
         }
 
         TrimPool();
 
         // slap is time since last flush in milliseconds
-        int slap = Utils.TimeDiff(current, ts_flush);
+        int slap = Utils.TimeDiff(_current, _ts_flush);
 
         // hard limit: if 10s elapsed, always flush no matter what
         if (slap >= 10000 || slap < -10000)
         {
-            ts_flush = current;
+            _ts_flush = _current;
             slap = 0;
         }
 
@@ -1151,13 +1151,13 @@ public sealed class Kcp
         if (slap >= 0)
         {
             // increase last flush time by one interval
-            ts_flush += interval;
+            _ts_flush += _interval;
 
             // if last flush is still behind, increase it to current + interval
             // if (Utils.TimeDiff(current, ts_flush) >= 0) // original kcp.c
-            if (current >= ts_flush) // less confusing
+            if (_current >= _ts_flush) // less confusing
             {
-                ts_flush = current + interval;
+                _ts_flush = _current + _interval;
             }
 
             Flush();
@@ -1175,11 +1175,11 @@ public sealed class Kcp
     // when handling massive kcp connections).
     public uint Check(uint current_)
     {
-        uint ts_flush_ = ts_flush;
+        uint ts_flush_ = _ts_flush;
         // int tm_flush = 0x7fffffff; original kcp: useless assignment
         int tm_packet = 0x7fffffff;
 
-        if (!updated)
+        if (!_updated)
         {
             return current_;
         }
@@ -1197,9 +1197,9 @@ public sealed class Kcp
 
         int tm_flush = Utils.TimeDiff(ts_flush_, current_);
 
-        foreach (Segment seg in snd_buf)
+        foreach (Segment seg in _snd_buf)
         {
-            int diff = Utils.TimeDiff(seg.resendts, current_);
+            int diff = Utils.TimeDiff(seg._resendts, current_);
             if (diff <= 0)
             {
                 return current_;
@@ -1212,9 +1212,9 @@ public sealed class Kcp
         }
 
         uint minimal = (uint)(tm_packet < tm_flush ? tm_packet : tm_flush);
-        if (minimal >= interval)
+        if (minimal >= _interval)
         {
-            minimal = interval;
+            minimal = _interval;
         }
 
         return current_ + minimal;
@@ -1229,9 +1229,9 @@ public sealed class Kcp
             throw new ArgumentException("MTU must be higher than 50 and higher than OVERHEAD");
         }
 
-        buffer = new byte[(mtu + OVERHEAD) * 3];
-        this.mtu = mtu;
-        mss = mtu - OVERHEAD;
+        _buffer = new byte[(mtu + OVERHEAD) * 3];
+        this._mtu = mtu;
+        _mss = mtu - OVERHEAD;
     }
 
     // ikcp_interval
@@ -1247,12 +1247,12 @@ public sealed class Kcp
             interval = 10;
         }
 
-        this.interval = interval;
+        this._interval = interval;
     }
 
     // not part of the original C code. caps how far the retransmit timeout backs off,
     // so a link that comes back after an outage is retried within this many milliseconds.
-    public void SetMaxRetransmitTimeout(int milliseconds) => rx_maxrto = Math.Clamp(milliseconds, RTO_NDL, RTO_MAX);
+    public void SetMaxRetransmitTimeout(int milliseconds) => _rx_maxrto = Math.Clamp(milliseconds, RTO_NDL, RTO_MAX);
 
     // ikcp_nodelay
     // configuration: https://github.com/skywind3000/kcp/blob/master/README.en.md#protocol-configuration
@@ -1264,14 +1264,14 @@ public sealed class Kcp
     // Turbo Mode： ikcp_nodelay(kcp, 1, 10, 2, 1);
     public void SetNoDelay(uint nodelay, uint interval = INTERVAL, int resend = 0, bool nocwnd = false)
     {
-        this.nodelay = nodelay;
+        this._nodelay = nodelay;
         if (nodelay != 0)
         {
-            rx_minrto = RTO_NDL;
+            _rx_minrto = RTO_NDL;
         }
         else
         {
-            rx_minrto = RTO_MIN;
+            _rx_minrto = RTO_MIN;
         }
 
         if (interval >= 0)
@@ -1286,15 +1286,15 @@ public sealed class Kcp
                 interval = 10;
             }
 
-            this.interval = interval;
+            this._interval = interval;
         }
 
         if (resend >= 0)
         {
-            fastresend = resend;
+            _fastresend = resend;
         }
 
-        this.nocwnd = nocwnd;
+        this._nocwnd = nocwnd;
     }
 
     // ikcp_wndsize
@@ -1302,13 +1302,13 @@ public sealed class Kcp
     {
         if (sendWindow > 0)
         {
-            snd_wnd = sendWindow;
+            _snd_wnd = sendWindow;
         }
 
         if (receiveWindow > 0)
         {
             // must >= max fragment size
-            rcv_wnd = Math.Max(receiveWindow, WND_RCV);
+            _rcv_wnd = Math.Max(receiveWindow, WND_RCV);
         }
     }
 }

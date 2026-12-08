@@ -38,7 +38,7 @@ public sealed class Preprocessor
                       // to SPIR-V (see the version gate at the end of Process)
     bool _isEs = true;   // `#version N es` selects the OpenGL ES (ESSL) profile; the default matches the
                      // ES 100 default version - version-less input is ES until #version says otherwise
-    [ThreadStatic] static List<Token>? _inputBuf, _outputBuf;   // pooled main token lists (see Process)
+    [ThreadStatic] static List<Token>? s_inputBuf, s_outputBuf;   // pooled main token lists (see Process)
     int _lineOffset;   // added to a token's physical line by #line, so __LINE__ reports the adjusted number
     int _directiveLine;   // location code of the directive currently being processed, for diagnostics
     int _site;   // location code of the source token whose macro expansion is being read, for diagnostics
@@ -101,8 +101,8 @@ public sealed class Preprocessor
         // pool them per-thread. Both are fully consumed within one compile (input by Run, output by the
         // parser) before the next compile reuses them, so reuse is safe. Nested macro/paste tokenizations
         // use the allocating Tokenize overload and never touch these buffers.
-        List<Token> output = _outputBuf ??= [];
-        Preprocessor pp = Execute(source, defines, includes, _inputBuf ??= [], output, stage);
+        List<Token> output = s_outputBuf ??= [];
+        Preprocessor pp = Execute(source, defines, includes, s_inputBuf ??= [], output, stage);
         try
         {
             // glslang compiles ES only for SPIR-V from version 310 on ("#version: ES shaders for SPIR-V
@@ -113,7 +113,7 @@ public sealed class Preprocessor
             // A reserved keyword cannot be used as an identifier (glslang's ReservedSet, checked after
             // preprocessing so disabled #if blocks and macro bodies are already resolved).
             foreach (Token t in output)
-                if (t.Kind == TokenKind.Identifier && ReservedWords.Contains(t.Text))
+                if (t.Kind == TokenKind.Identifier && s_reservedWords.Contains(t.Text))
                     throw new GlslParseException($"'{t.Text}' : reserved word cannot be used as an identifier", t.Line);
         }
         catch (GlslParseException e) when (!e.Located)
@@ -337,7 +337,7 @@ public sealed class Preprocessor
     // `return`...) as an Identifier token and the parser classifies them contextually, so this stream-level
     // check cannot tell keyword USE from keyword-as-identifier. The active-keyword rejection lives in the
     // parser's name-reading sites (see Parser.CheckDeclName), which know the context.
-    static readonly HashSet<string> ReservedWords =
+    static readonly HashSet<string> s_reservedWords =
     [
         "common", "partition", "active", "asm", "class", "union", "enum", "typedef", "template", "this",
         "goto", "inline", "noinline", "public", "static", "extern", "external", "interface", "long", "short",
@@ -346,7 +346,7 @@ public sealed class Preprocessor
     ];
 
     // The GLSL version numbers glslang recognises; anything else is "version not supported".
-    static readonly HashSet<int> SupportedVersions =
+    static readonly HashSet<int> s_supportedVersions =
         [100, 110, 120, 130, 140, 150, 300, 310, 320, 330, 400, 410, 420, 430, 440, 450, 460];
 
     bool _sawCode;
@@ -356,7 +356,7 @@ public sealed class Preprocessor
         if (_sawCode) throw new GlslParseException("#version must occur first in the shader", _directiveLine);
         if (dir.Count < 2 || !int.TryParse(dir[1].Text, out int v))
             throw new GlslParseException("#version must be followed by version number", _directiveLine);
-        if (!SupportedVersions.Contains(v))
+        if (!s_supportedVersions.Contains(v))
             throw new GlslParseException($"version not supported: {v}", _directiveLine);
         _version = v;
         _sawVersion = true;
@@ -392,7 +392,7 @@ public sealed class Preprocessor
             return;
         }
         // An extension glslang does not know is an error when required and otherwise ignored.
-        if (!SupportedExtensions.Contains(ext))
+        if (!s_supportedExtensions.Contains(ext))
         {
             if (behavior == "require") throw new GlslParseException($"'#extension' : extension not supported: {ext}", _directiveLine);
             return;
@@ -438,7 +438,7 @@ public sealed class Preprocessor
     };
 
     // Every extension glslang's initializeExtensionBehavior registers.
-    static readonly HashSet<string> SupportedExtensions =
+    static readonly HashSet<string> s_supportedExtensions =
     [
         "GL_OES_texture_3D", "GL_OES_standard_derivatives", "GL_EXT_frag_depth", "GL_OES_EGL_image_external",
         "GL_OES_EGL_image_external_essl3", "GL_EXT_YUV_target", "GL_EXT_shader_texture_lod", "GL_EXT_shadow_samplers",
@@ -1037,13 +1037,13 @@ public sealed class Preprocessor
         int v = _version;
         if (_isEs)
         {
-            Predefine(EsPreamble);
+            Predefine(s_esPreamble);
             if (v >= 300) Predefine("GL_NV_shader_noperspective_interpolation");
             if (v >= 310) Predefine("GL_EXT_null_initializer", "GL_EXT_subgroup_uniform_control_flow", "GL_EXT_maximal_reconvergence");
         }
         else
         {
-            Predefine(DesktopPreamble);
+            Predefine(s_desktopPreamble);
             if (v >= 150)
             {
                 Predefine("GL_core_profile");
@@ -1096,7 +1096,7 @@ public sealed class Preprocessor
         _predefined.Add(name);
     }
 
-    static readonly string[] EsPreamble =
+    static readonly string[] s_esPreamble =
     [
         "GL_ES", "GL_FRAGMENT_PRECISION_HIGH", "GL_OES_texture_3D", "GL_OES_standard_derivatives", "GL_EXT_frag_depth",
         "GL_OES_EGL_image_external", "GL_OES_EGL_image_external_essl3", "GL_EXT_YUV_target", "GL_EXT_shader_texture_lod",
@@ -1112,7 +1112,7 @@ public sealed class Preprocessor
         "GL_QCOM_image_processing", "GL_QCOM_image_processing2", "GL_QCOM_tile_shading", "GL_QCOM_cooperative_matrix_conversion",
     ];
 
-    static readonly string[] DesktopPreamble =
+    static readonly string[] s_desktopPreamble =
     [
         "GL_ARB_texture_rectangle", "GL_ARB_shading_language_420pack", "GL_ARB_texture_gather", "GL_ARB_gpu_shader5",
         "GL_ARB_separate_shader_objects", "GL_ARB_compute_shader", "GL_ARB_tessellation_shader", "GL_ARB_enhanced_layouts",

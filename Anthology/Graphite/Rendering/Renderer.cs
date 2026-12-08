@@ -817,13 +817,13 @@ public sealed class Renderer : IDisposable
         _extracted.Clear();
         foreach (WorldFrame world in _worlds.Values)
         {
-            world.World.FeatureSnapshot = world.World.Features.Snapshot();
-            Extract(world.World.FeatureSnapshot);
-            world.World.FrameFeatureSnapshot = world.World.FrameFeatures.Snapshot();
-            ExtractFrame(world.World.FrameFeatureSnapshot);
+            world.World._featureSnapshot = world.World.Features.Snapshot();
+            Extract(world.World._featureSnapshot);
+            world.World._frameFeatureSnapshot = world.World.FrameFeatures.Snapshot();
+            ExtractFrame(world.World._frameFeatureSnapshot);
         }
-        _frame.RendererFeatures = FrameFeatures.Snapshot();
-        ExtractFrame(_frame.RendererFeatures);
+        _frame._rendererFeatures = FrameFeatures.Snapshot();
+        ExtractFrame(_frame._rendererFeatures);
         for (int i = 0; i < views.Length; i++)
         {
             _viewFeatures[i] = views[i].Features?.Snapshot() ?? [];
@@ -834,7 +834,7 @@ public sealed class Renderer : IDisposable
         {
             foreach (FrameFeature feature in features)
             {
-                if (feature.EnabledSnapshot)
+                if (feature._enabledSnapshot)
                     feature.Extract();
             }
         }
@@ -843,7 +843,7 @@ public sealed class Renderer : IDisposable
         {
             foreach (RenderFeature feature in features)
             {
-                if (_extracted.Add(feature) && feature.EnabledSnapshot)
+                if (_extracted.Add(feature) && feature._enabledSnapshot)
                     feature.Extract();
             }
         }

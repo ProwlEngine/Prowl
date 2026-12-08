@@ -81,28 +81,28 @@ public sealed class Instruction(Op op, uint typeId = 0, uint resultId = 0)
 /// </summary>
 public static class InstrPool
 {
-    [ThreadStatic] static List<Instruction>? _all;
-    [ThreadStatic] static int _used;
-    [ThreadStatic] static int _bypass;
+    [ThreadStatic] static List<Instruction>? s_all;
+    [ThreadStatic] static int s_used;
+    [ThreadStatic] static int s_bypass;
 
     /// <summary>
     /// Suspends pooling on this thread while a second, concurrently-live compile runs. The pooled
     /// instructions belong to the compile that claimed them; rewinding or handing them out again would
     /// overwrite instructions that compile still references.
     /// </summary>
-    public static void PushBypass() => _bypass++;
-    public static void PopBypass() => _bypass--;
+    public static void PushBypass() => s_bypass++;
+    public static void PopBypass() => s_bypass--;
 
-    public static void Reset() { if (_bypass == 0) _used = 0; }
+    public static void Reset() { if (s_bypass == 0) s_used = 0; }
 
     public static Instruction Rent(Op op, uint typeId = 0, uint resultId = 0)
     {
-        if (_bypass > 0) return new Instruction(op, typeId, resultId);
-        List<Instruction> all = _all ??= [];
-        if (_used < all.Count) return all[_used++].Reset(op, typeId, resultId);
+        if (s_bypass > 0) return new Instruction(op, typeId, resultId);
+        List<Instruction> all = s_all ??= [];
+        if (s_used < all.Count) return all[s_used++].Reset(op, typeId, resultId);
         var inst = new Instruction(op, typeId, resultId);
         all.Add(inst);
-        _used++;
+        s_used++;
         return inst;
     }
 }

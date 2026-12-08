@@ -1138,10 +1138,10 @@ internal sealed class GlslProgramLayout
         List<(GlslStageSource Stage, GlslDeclaration Declaration, string Name, int Count)> all = [];
         foreach (GlslStageSource stage in stages)
         {
-            bool isVarying(GlslDeclaration d) => stage.Stage == GlslStage.Vertex ? d.Has("out") : stage.Stage == GlslStage.Fragment && (d.Has("in") || d.Has("attribute"));
+            bool IsVarying(GlslDeclaration d) => stage.Stage == GlslStage.Vertex ? d.Has("out") : stage.Stage == GlslStage.Fragment && (d.Has("in") || d.Has("attribute"));
             foreach (GlslDeclaration d in stage.Declarations)
             {
-                if (Classify(d, stage.Stage) != GlslUsage.Interface || !isVarying(d))
+                if (Classify(d, stage.Stage) != GlslUsage.Interface || !IsVarying(d))
                     continue;
 
                 if (d.Kind == DeclKind.Block)

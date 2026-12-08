@@ -14,21 +14,21 @@ internal sealed unsafe class VkShader
     private readonly DescriptorSetLayout _emptyDescriptorSetLayout;
     private readonly long _profiledShaderBytes;
 
-    internal readonly VkShaderKey Key;
-    internal readonly DescriptorSetLayout[] DescriptorSetLayouts;
-    internal readonly DescriptorResourceCounts[] PerSetCounts;
-    internal readonly PipelineLayout PipelineLayout;
-    internal readonly uint ResourceSetCount;
-    internal readonly VkDescriptorSetCache DescriptorCache;
+    internal readonly VkShaderKey _key;
+    internal readonly DescriptorSetLayout[] _descriptorSetLayouts;
+    internal readonly DescriptorResourceCounts[] _perSetCounts;
+    internal readonly PipelineLayout _pipelineLayout;
+    internal readonly uint _resourceSetCount;
+    internal readonly VkDescriptorSetCache _descriptorCache;
 
-    internal int RefCount;
+    internal int _refCount;
 
     internal IReadOnlyDictionary<ShaderStages, ShaderModule> Modules => _modules;
 
     internal VkShader(VkGraphicsDevice gd, VkShaderKey key, ShaderStageDescription[] stages, ResourceLayoutDescription[] layouts, PushConstantRange pushConstants)
     {
         _gd = gd;
-        Key = key;
+        _key = key;
 
         long bytes = 0;
         try
@@ -41,7 +41,7 @@ internal sealed unsafe class VkShader
                 {
                     shaderModuleCI.CodeSize = (UIntPtr)sd.ShaderBytes.Length;
                     shaderModuleCI.PCode = (uint*)codePtr;
-                    _gd.Vk.CreateShaderModule(gd.Device, in shaderModuleCI, null, out ShaderModule module).CheckResult();
+                    _gd._vk.CreateShaderModule(gd._device, in shaderModuleCI, null, out ShaderModule module).CheckResult();
                     _modules[sd.Stage] = module;
                     _entryPoints[sd.Stage] = sd.EntryPoint;
                 }
@@ -49,17 +49,17 @@ internal sealed unsafe class VkShader
                 bytes += sd.ShaderBytes.Length;
             }
 
-            (DescriptorSetLayouts, PerSetCounts, PipelineLayout, ResourceSetCount, _emptyDescriptorSetLayout)
+            (_descriptorSetLayouts, _perSetCounts, _pipelineLayout, _resourceSetCount, _emptyDescriptorSetLayout)
                 = VkDescriptorLayoutBuilder.Build(_gd, layouts, pushConstants);
         }
         catch
         {
             foreach (ShaderModule m in _modules.Values)
-                _gd.Vk.DestroyShaderModule(_gd.Device, m, null);
+                _gd._vk.DestroyShaderModule(_gd._device, m, null);
             throw;
         }
 
-        DescriptorCache = new VkDescriptorSetCache(_gd);
+        _descriptorCache = new VkDescriptorSetCache(_gd);
 
         _profiledShaderBytes = bytes;
         _gd.Counters.Allocate(AllocBin.Shader, bytes);
@@ -78,11 +78,11 @@ internal sealed unsafe class VkShader
     {
         _gd.Counters.Free(AllocBin.Shader, _profiledShaderBytes);
 
-        DescriptorCache.Destroy();
+        _descriptorCache.Destroy();
 
         foreach (ShaderModule m in _modules.Values)
-            _gd.Vk.DestroyShaderModule(_gd.Device, m, null);
+            _gd._vk.DestroyShaderModule(_gd._device, m, null);
 
-        VkDescriptorLayoutBuilder.Destroy(_gd, DescriptorSetLayouts, _emptyDescriptorSetLayout, PipelineLayout);
+        VkDescriptorLayoutBuilder.Destroy(_gd, _descriptorSetLayouts, _emptyDescriptorSetLayout, _pipelineLayout);
     }
 }

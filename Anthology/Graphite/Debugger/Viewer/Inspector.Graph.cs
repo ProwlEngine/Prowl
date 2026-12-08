@@ -22,7 +22,7 @@ internal sealed partial class ProfilerView
         int step = position + 1;
 
         SetFramebufferCommand? fb = pass.Commands.OfType<SetFramebufferCommand>().FirstOrDefault();
-        const string context = "draw:Targets";
+        const string Context = "draw:Targets";
         List<ViewerItem> targets = new();
         List<Row> rows = new();
         int color = 0, output = 0;
@@ -38,19 +38,19 @@ internal sealed partial class ProfilerView
             rows.Add(new Row
             {
                 Cells = new[] { depth ? "Depth" : "RT" + color++, a.Resource, Format(backing, graph), ops.Load, ops.Store },
-                Pick = () => { _viewerSelection[context] = key; _pixel = null; },
+                Pick = () => { _viewerSelection[Context] = key; _pixel = null; },
             });
             Mark(rows[^1], 1, key);
         }
         if (targets.Count > 0)
         {
-            string selectedKey = SelectedKey(context, targets);
+            string selectedKey = SelectedKey(Context, targets);
             for (int i = 0; i < rows.Count; i++)
                 rows[i].Selected = targets[i].Key == selectedKey;
         }
 
         TargetStep targetStep = new(node.DrawOrdinal, node.DrawOrdinal, node.Slice);
-        ResourceTable(model, node, context, "Render targets", "Click to preview / magenta = pixels this draw changed",
+        ResourceTable(model, node, Context, "Render targets", "Click to preview / magenta = pixels this draw changed",
             new[] { "Slot", "Resource", "Format", "Load", "Store" }, new[] { 0.6f, 1.6f, 1.6f, 0.8f, 0.8f }, rows, targets, targetStep);
 
         if (_pixel is { } p && targets.Count > 0)

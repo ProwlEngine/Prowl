@@ -791,7 +791,7 @@ public partial class ParsedIR : ICopyable
         var itr = FindKey(Meta, id);
         if (itr.Found)
         {
-            return RefAt(itr.Map, itr.first);
+            return RefAt(itr.Map, itr.First);
         }
         else
         {

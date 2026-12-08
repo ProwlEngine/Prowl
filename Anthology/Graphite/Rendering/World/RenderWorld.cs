@@ -295,7 +295,7 @@ public sealed partial class RenderWorld : IDisposable
             throw new ArgumentException($"A spatial set's record must be a whole number of 16 byte words, {typeof(T).Name} is {System.Runtime.CompilerServices.Unsafe.SizeOf<T>()} bytes.");
         if (!_hostSetNames.Add(name))
             throw new InvalidOperationException($"The world already has a spatial set named {name}.");
-        int slot = SpatialSlots.Slot(_owner?.SpatialSlots, name, typeof(T));
+        int slot = _spatialSlots.Slot(_owner?.SpatialSlots, name, typeof(T));
         SpatialSet<T> set = new(_tables.Scope($"Set{slot}"), slot, _report);
         _newHostSets.Add(set.Render);
         _hostSetExtracts.Add(set.Extract);
@@ -304,19 +304,19 @@ public sealed partial class RenderWorld : IDisposable
 
     private readonly HashSet<string> _hostSetNames = [with(StringComparer.Ordinal)];
     private readonly List<SpatialIndex> _newHostSets = [];
-    private readonly SpatialSlots SpatialSlots = new();
+    private readonly SpatialSlots _spatialSlots = new();
 
     /// <summary>How the world's local light shadows are stored and sized. Host thread, read at SubmitFrame.</summary>
     public ShadowSettings Shadows { get; } = new();
 
     /// <summary>The shadow settings as of the last SubmitFrame. The render thread reads only this.</summary>
-    internal ShadowSettings ShadowSnapshot = new();
+    internal ShadowSettings _shadowSnapshot = new();
 
     /// <summary>How the world's renderables pick their levels of detail. Host thread, read at SubmitFrame.</summary>
     public LodSettings Lod { get; } = new();
 
     /// <summary>The LOD settings as of the last SubmitFrame. The render thread reads only this.</summary>
-    internal LodSettings LodSnapshot = new();
+    internal LodSettings _lodSnapshot = new();
 
     /// <summary>Features every view of the world runs. Host thread.</summary>
     public ExtensionSet<RenderFeature> Features { get; }
@@ -328,7 +328,7 @@ public sealed partial class RenderWorld : IDisposable
     public ExtensionSet<RenderProvider> Providers { get; }
 
     /// <summary>The providers as of the last SubmitFrame. The render thread reads only this.</summary>
-    internal RenderProvider[] ProviderSnapshot = [];
+    internal RenderProvider[] _providerSnapshot = [];
 
     /// <summary>The world's transient draws, a provider culled before the host's.</summary>
     internal TransientDraws Transients { get; } = new();
@@ -343,8 +343,8 @@ public sealed partial class RenderWorld : IDisposable
         => Transients.Add(draw, instances, instanceColors);
 
     /// <summary>The features as of the last SubmitFrame. The render thread reads only this.</summary>
-    internal RenderFeature[] FeatureSnapshot = [];
-    internal FrameFeature[] FrameFeatureSnapshot = [];
+    internal RenderFeature[] _featureSnapshot = [];
+    internal FrameFeature[] _frameFeatureSnapshot = [];
 
     [Flags]
     internal enum Dirt : byte
@@ -726,12 +726,12 @@ public sealed partial class RenderWorld : IDisposable
     /// <summary>Copies everything that changed since the last call into the render copy. Host thread, at SubmitFrame.</summary>
     internal void Extract()
     {
-        ShadowSnapshot = Shadows.Copy();
-        LodSnapshot = Lod.Copy();
-        ProviderSnapshot = Providers.Snapshot();
-        foreach (RenderProvider provider in ProviderSnapshot)
+        _shadowSnapshot = Shadows.Copy();
+        _lodSnapshot = Lod.Copy();
+        _providerSnapshot = Providers.Snapshot();
+        foreach (RenderProvider provider in _providerSnapshot)
         {
-            if (!provider.EnabledSnapshot)
+            if (!provider._enabledSnapshot)
                 continue;
             try
             {
@@ -739,7 +739,7 @@ public sealed partial class RenderWorld : IDisposable
             }
             catch (Exception e)
             {
-                provider.EnabledSnapshot = false;
+                provider._enabledSnapshot = false;
                 _report(new RendererError("provider.extract", $"{provider.GetType().Name}.Extract threw, so it draws nothing this frame: {e}", RendererErrorSeverity.Error, provider) { Key = $"provider.extract.{provider.GetType().FullName}" });
             }
         }
@@ -785,7 +785,7 @@ public sealed partial class RenderWorld : IDisposable
     {
         Reflections.Dispose();
         foreach (string name in _hostSetNames)
-            SpatialSlots.Release(_owner?.SpatialSlots, name);
+            _spatialSlots.Release(_owner?.SpatialSlots, name);
         _hostSetNames.Clear();
     }
 
@@ -1268,8 +1268,8 @@ public sealed partial class RenderWorld : IDisposable
         /// <summary>Whether a renderable skins its mesh: it has bones and the mesh has bone streams.</summary>
         public bool Skins(int index, MeshPlacement mesh)
         {
-            const uint boneStreams = (1u << (int)VertexSemantic.BoneIndices) | (1u << (int)VertexSemantic.BoneWeights);
-            return _boneRange[index].Size > 0 && (mesh.StreamsPresent & boneStreams) == boneStreams;
+            const uint BoneStreams = (1u << (int)VertexSemantic.BoneIndices) | (1u << (int)VertexSemantic.BoneWeights);
+            return _boneRange[index].Size > 0 && (mesh.StreamsPresent & BoneStreams) == BoneStreams;
         }
 
         // The frame pick: a lone frame scales by weight over its weight, several interpolate between the two around

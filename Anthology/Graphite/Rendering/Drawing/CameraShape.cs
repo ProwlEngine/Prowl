@@ -29,7 +29,7 @@ internal readonly record struct CameraShape(int Layers, bool Ldr, SceneTargets T
             if (feature is ScreenLightingFeature producer)
             {
                 screen = Math.Max(1, (int)MathF.Round(producer.ScaleSnapshot * 256f));
-                irradiance = producer.IrradianceSnapshot;
+                irradiance = producer._irradianceSnapshot;
             }
         }
         int scale = upscales ? Math.Max(1, (int)MathF.Round(view.RenderScale * 256f)) : 0;

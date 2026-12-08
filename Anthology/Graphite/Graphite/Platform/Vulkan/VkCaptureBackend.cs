@@ -27,13 +27,13 @@ internal sealed unsafe class VkCaptureBackend : ICaptureBackend
             SrcAccessMask = AccessFlags.MemoryWriteBit,
             DstAccessMask = AccessFlags.TransferReadBit
         };
-        _gd.Vk.CmdPipelineBarrier(handle, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit, 0, 1, in before, 0, null, 0, null);
+        _gd._vk.CmdPipelineBarrier(handle, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit, 0, 1, in before, 0, null, 0, null);
 
         BufferCopy region = new() { Size = src.SizeInBytes };
-        _gd.Vk.CmdCopyBuffer(handle, source.DeviceBuffer, destination.DeviceBuffer, 1, in region);
+        _gd._vk.CmdCopyBuffer(handle, source.DeviceBuffer, destination.DeviceBuffer, 1, in region);
 
         MemoryBarrier after = new() { SType = StructureType.MemoryBarrier };
-        _gd.Vk.CmdPipelineBarrier(handle, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit, 0, 1, in after, 0, null, 0, null);
+        _gd._vk.CmdPipelineBarrier(handle, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit, 0, 1, in after, 0, null, 0, null);
     }
 
     public void RecordTextureCopy(Prowl.Graphite.CommandBuffer cb, Texture src, TextureState? before, DeviceBuffer staging, Span<CopyRegion> regions)
@@ -63,7 +63,7 @@ internal sealed unsafe class VkCaptureBackend : ICaptureBackend
                 DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, texture.ActualArrayLayers),
                 Extent = new Extent3D(texture.Width, texture.Height, 1)
             };
-            _gd.Vk.CmdResolveImage(handle, texture.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, source.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in resolve);
+            _gd._vk.CmdResolveImage(handle, texture.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, source.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in resolve);
             VkBarriers.Transition(_gd, handle, source, ImageLayout.TransferDstOptimal, ImageLayout.TransferSrcOptimal);
         }
 
@@ -83,7 +83,7 @@ internal sealed unsafe class VkCaptureBackend : ICaptureBackend
         }
 
         fixed (BufferImageCopy* copiesPtr = copies)
-            _gd.Vk.CmdCopyImageToBuffer(handle, source.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, destination.DeviceBuffer, (uint)copies.Length, copiesPtr);
+            _gd._vk.CmdCopyImageToBuffer(handle, source.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, destination.DeviceBuffer, (uint)copies.Length, copiesPtr);
 
         VkBarriers.Transition(_gd, handle, texture, ImageLayout.TransferSrcOptimal, layout);
         resolved?.Dispose();

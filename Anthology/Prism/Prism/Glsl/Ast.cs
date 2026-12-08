@@ -75,8 +75,8 @@ public abstract record Expr
     // The lowerer speculatively const-evaluates every operator node, so without this a nested expression is
     // re-folded once per ancestor -- O(n^2), and each literal re-parsed. Fresh per compile (the AST is
     // rebuilt each parse), and a node sits at one program point so its folded value is stable.
-    internal bool ConstEvaluated;
-    internal object? ConstResult;
+    internal bool _constEvaluated;
+    internal object? _constResult;
 }
 public sealed record Literal(TokenKind Kind, string Text) : Expr;
 public sealed record Ident(string Name) : Expr;

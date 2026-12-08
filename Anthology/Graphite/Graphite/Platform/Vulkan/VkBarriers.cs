@@ -316,7 +316,7 @@ internal static unsafe class VkBarriers
         if (dstStages == PipelineStageFlags.None)
             dstStages = PipelineStageFlags.BottomOfPipeBit;
 
-        gd.Vk.CmdPipelineBarrier(
+        gd._vk.CmdPipelineBarrier(
             cb,
             srcStages,
             dstStages,

@@ -213,9 +213,9 @@ internal sealed partial class ProfilerView
         DeepIndex index = model.Index!;
         DeepGroup view = model.GroupOf(node)!;
         DeepPass pass = model.PassOf(node)!;
-        const string context = "pass:Resources";
+        const string Context = "pass:Resources";
 
-        Action Pick(string key) => () => { _viewerSelection[context] = key; _pixel = null; };
+        Action Pick(string key) => () => { _viewerSelection[Context] = key; _pixel = null; };
 
         List<RecordedAccess> inputs = pass.Accesses.Where(a => !a.IsOutput && a.Kind == GraphResourceKind.Texture).ToList();
         List<RecordedAccess> outputs = pass.Accesses.Where(a => a.IsOutput && a.Kind == GraphResourceKind.Texture).ToList();
@@ -272,11 +272,11 @@ internal sealed partial class ProfilerView
             return;
         }
 
-        string selectedKey = SelectedKey(context, items);
+        string selectedKey = SelectedKey(Context, items);
         for (int i = 0; i < rows.Count; i++)
             rows[i].Selected = items[i].Key == selectedKey;
 
-        ResourceTable(model, node, context, "Resources", "Click to preview / out = written, in = read",
+        ResourceTable(model, node, Context, "Resources", "Click to preview / out = written, in = read",
             new[] { "Resource", "Role", "Format / usage", "Size", "Load / store", "Transition / origin" }, new[] { 1.5f, 0.9f, 1.4f, 0.8f, 1f, 1.8f },
             rows, items);
     }

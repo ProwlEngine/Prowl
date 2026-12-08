@@ -41,7 +41,7 @@ public sealed class CompileJob
 
     public CompilePriority Priority { get; internal set; }
 
-    internal LinkedListNode<CompileJob>? Node;
+    internal LinkedListNode<CompileJob>? _node;
 
     /// <summary>Completes when the work ran, faulted when it threw, cancelled when it was dropped before it ran.</summary>
     public Task Done => _done.Task;
@@ -105,7 +105,7 @@ public static class CompileQueue
         CompileJob job = new(work, priority);
         lock (s_lock)
         {
-            job.Node = s_queues[(int)priority].AddLast(job);
+            job._node = s_queues[(int)priority].AddLast(job);
             if (s_idle > 0)
                 Monitor.Pulse(s_lock);
             else if (s_threads < ThreadCount)
@@ -118,11 +118,11 @@ public static class CompileQueue
     {
         lock (s_lock)
         {
-            if (job.Node is not { } node || priority >= job.Priority)
+            if (job._node is not { } node || priority >= job.Priority)
                 return;
             s_queues[(int)job.Priority].Remove(node);
             job.Priority = priority;
-            job.Node = s_queues[(int)priority].AddLast(job);
+            job._node = s_queues[(int)priority].AddLast(job);
         }
     }
 
@@ -130,10 +130,10 @@ public static class CompileQueue
     {
         lock (s_lock)
         {
-            if (job.Node is not { } node)
+            if (job._node is not { } node)
                 return;
             s_queues[(int)job.Priority].Remove(node);
-            job.Node = null;
+            job._node = null;
         }
         job.Drop();
     }
@@ -181,7 +181,7 @@ public static class CompileQueue
             if (queue.First is not { } node)
                 continue;
             queue.RemoveFirst();
-            node.Value.Node = null;
+            node.Value._node = null;
             return node.Value;
         }
         return null;

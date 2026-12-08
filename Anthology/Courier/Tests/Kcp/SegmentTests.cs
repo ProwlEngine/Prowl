@@ -15,13 +15,13 @@ public class SegmentTests
         Segment seg = new();
 
         // set some unique values
-        seg.conv = 0x04030201;
-        seg.cmd = 0x05;
-        seg.frg = 0x06;
-        seg.wnd = 0x0807;
-        seg.ts = 0x0C0B0A09;
-        seg.sn = 0x100F0E0D;
-        seg.una = 0x14131211;
+        seg._conv = 0x04030201;
+        seg._cmd = 0x05;
+        seg._frg = 0x06;
+        seg._wnd = 0x0807;
+        seg._ts = 0x0C0B0A09;
+        seg._sn = 0x100F0E0D;
+        seg._una = 0x14131211;
 
         // encode with offset
         byte[] data = new byte[100];
@@ -65,28 +65,28 @@ public class SegmentTests
         Segment seg = new();
 
         // set some unique values
-        seg.conv = 0x04030201;
-        seg.cmd = 0x05;
-        seg.frg = 0x06;
-        seg.wnd = 0x0807;
-        seg.ts = 0x0C0B0A09;
-        seg.sn = 0x100F0E0D;
-        seg.una = 0x14131211;
-        seg.data.WriteByte(0xFF);
+        seg._conv = 0x04030201;
+        seg._cmd = 0x05;
+        seg._frg = 0x06;
+        seg._wnd = 0x0807;
+        seg._ts = 0x0C0B0A09;
+        seg._sn = 0x100F0E0D;
+        seg._una = 0x14131211;
+        seg._data.WriteByte(0xFF);
 
         // reset
         seg.Reset();
-        Assert.Equal(0u, seg.conv);
-        Assert.Equal(0u, seg.cmd);
-        Assert.Equal(0u, seg.frg);
-        Assert.Equal(0u, seg.wnd);
-        Assert.Equal(0u, seg.ts);
-        Assert.Equal(0u, seg.sn);
-        Assert.Equal(0u, seg.una);
-        Assert.Equal(0, seg.rto);
-        Assert.Equal(0u, seg.xmit);
-        Assert.Equal(0u, seg.resendts);
-        Assert.Equal(0u, seg.fastack);
-        Assert.Equal(0, seg.data.Position);
+        Assert.Equal(0u, seg._conv);
+        Assert.Equal(0u, seg._cmd);
+        Assert.Equal(0u, seg._frg);
+        Assert.Equal(0u, seg._wnd);
+        Assert.Equal(0u, seg._ts);
+        Assert.Equal(0u, seg._sn);
+        Assert.Equal(0u, seg._una);
+        Assert.Equal(0, seg._rto);
+        Assert.Equal(0u, seg._xmit);
+        Assert.Equal(0u, seg._resendts);
+        Assert.Equal(0u, seg._fastack);
+        Assert.Equal(0, seg._data.Position);
     }
 }

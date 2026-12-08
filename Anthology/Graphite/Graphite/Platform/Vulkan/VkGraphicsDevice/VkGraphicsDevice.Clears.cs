@@ -23,7 +23,7 @@ internal unsafe partial class VkGraphicsDevice
         {
             Silk.NET.Vulkan.CommandBuffer cb = BeginInitCommands(texture, out CommandPool immediatePool);
             VkBarriers.Transition(this, cb, texture, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
-            Vk.CmdClearColorImage(cb, texture.OptimalDeviceImage, ImageLayout.TransferDstOptimal, &color, 1, &range);
+            _vk.CmdClearColorImage(cb, texture.OptimalDeviceImage, ImageLayout.TransferDstOptimal, &color, 1, &range);
             VkBarriers.Transition(this, cb, texture, ImageLayout.TransferDstOptimal, VkBarriers.RestingLayout(texture));
             EndInitCommands(cb, immediatePool);
         }
@@ -42,7 +42,7 @@ internal unsafe partial class VkGraphicsDevice
         {
             Silk.NET.Vulkan.CommandBuffer cb = BeginInitCommands(texture, out CommandPool immediatePool);
             VkBarriers.Transition(this, cb, texture, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
-            Vk.CmdClearDepthStencilImage(
+            _vk.CmdClearDepthStencilImage(
                 cb,
                 texture.OptimalDeviceImage,
                 ImageLayout.TransferDstOptimal,

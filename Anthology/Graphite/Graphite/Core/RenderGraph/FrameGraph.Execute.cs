@@ -43,7 +43,7 @@ public sealed partial class FrameGraph
             hash = Mix(hash, pass.Group);
             foreach (ResourceAccess access in pass.Accesses)
             {
-                hash = Mix(hash, access.Id.Value);
+                hash = Mix(hash, access.Id._value);
                 hash = Mix(hash, access.IsTexture ? 1 : 0);
                 hash = Mix(hash, access.IsOutput ? 1 : 0);
                 hash = Mix(hash, (int)access.TextureUsage);

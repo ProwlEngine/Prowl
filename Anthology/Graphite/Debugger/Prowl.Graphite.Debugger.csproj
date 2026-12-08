@@ -6,6 +6,8 @@
         <OutputType>Library</OutputType>
         <RootNamespace>Prowl.Graphite.Debugger</RootNamespace>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <NoWarn>$(NoWarn);CS1591</NoWarn>
     </PropertyGroup>
 

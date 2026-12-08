@@ -703,9 +703,9 @@ internal sealed partial class ProfilerView
 
             bool Free(float x, float y, float w, float h)
             {
-                const float margin = 6f;
+                const float Margin = 6f;
                 foreach (GraphNode o in placed)
-                    if (x < o.Position.X + WidthOf(o) + margin && x + w > o.Position.X - margin && y < o.Position.Y + Height(o) + margin && y + h > o.Position.Y - margin)
+                    if (x < o.Position.X + WidthOf(o) + Margin && x + w > o.Position.X - Margin && y < o.Position.Y + Height(o) + Margin && y + h > o.Position.Y - Margin)
                         return false;
                 return true;
             }

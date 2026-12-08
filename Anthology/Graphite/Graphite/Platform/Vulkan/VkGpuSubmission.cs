@@ -4,7 +4,7 @@ internal sealed class VkGpuSubmission : GpuSubmission
 {
     private readonly VkGraphicsDevice _gd;
 
-    internal ulong Serial;
+    internal ulong _serial;
 
     internal VkGpuSubmission(VkGraphicsDevice gd)
     {
@@ -15,7 +15,7 @@ internal sealed class VkGpuSubmission : GpuSubmission
     {
         get
         {
-            bool done = _gd.GetCompletedSerial() >= Serial;
+            bool done = _gd.GetCompletedSerial() >= _serial;
             if (done)
                 _gd.PollSubmissions();
             return done;
@@ -24,7 +24,7 @@ internal sealed class VkGpuSubmission : GpuSubmission
 
     public override bool Wait(ulong nanosecondTimeout = ulong.MaxValue)
     {
-        bool done = _gd.WaitForSerial(Serial, nanosecondTimeout);
+        bool done = _gd.WaitForSerial(_serial, nanosecondTimeout);
         if (done)
             _gd.PollSubmissions();
         return done;

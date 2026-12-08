@@ -57,7 +57,7 @@ public sealed partial class FrameGraph : IDisposable
     /// <summary>How many colour targets a texture of this frame's graph has.</summary>
     public int ColorTargetCount(TextureHandle texture)
     {
-        FrameResource resource = _resources[texture.Index];
+        FrameResource resource = _resources[texture._index];
         return resource.ImportedTexture is { } imported ? imported.ColorTextures.Length : resource.Texture.ColorFormats?.Length ?? 0;
     }
 

@@ -65,7 +65,7 @@ internal unsafe partial class VkSwapchain : Swapchain
 
         if (existingSurface.Handle == default)
         {
-            _surface = description.Source.GetSurface(gd.Instance);
+            _surface = description.Source.GetSurface(gd._instance);
         }
         else
         {
@@ -76,7 +76,7 @@ internal unsafe partial class VkSwapchain : Swapchain
         {
             throw new RenderException("The system does not support presenting the given Vulkan surface.");
         }
-        _gd.Vk.GetDeviceQueue(_gd.Device, _presentQueueIndex, 0, out _presentQueue);
+        _gd._vk.GetDeviceQueue(_gd._device, _presentQueueIndex, 0, out _presentQueue);
 
         _framebuffer = new VkSwapchainFramebuffer(gd, this, _surface, description.Width, description.Height);
 
@@ -102,10 +102,10 @@ internal unsafe partial class VkSwapchain : Swapchain
     {
         ArgumentNullException.ThrowIfNull(source);
         DetachSurface();
-        SurfaceKHR surface = source.GetSurface(_gd.Instance);
+        SurfaceKHR surface = source.GetSurface(_gd._instance);
         if (!QueueSupportsPresent(_presentQueueIndex, surface))
         {
-            _gd.KhrSurface.DestroySurface(_gd.Instance, surface, null);
+            _gd._khrSurface.DestroySurface(_gd._instance, surface, null);
             throw new RenderException("The swapchain's present queue cannot present to the new surface.");
         }
         _surface = surface;
@@ -121,17 +121,17 @@ internal unsafe partial class VkSwapchain : Swapchain
         _recreatePending = false;
         _suboptimal = false;
         _gd.WaitForIdle();
-        if (_presentQueueIndex != _gd.GraphicsQueueIndex)
+        if (_presentQueueIndex != _gd._graphicsQueueIndex)
         {
             lock (this)
-                _gd.Vk.QueueWaitIdle(_presentQueue);
+                _gd._vk.QueueWaitIdle(_presentQueue);
         }
 
         _framebuffer.ReleaseSwapchain();
         if (_deviceSwapchain.Handle != default)
-            _gd.KhrSwapchain.DestroySwapchain(_gd.Device, _deviceSwapchain, null);
+            _gd._khrSwapchain.DestroySwapchain(_gd._device, _deviceSwapchain, null);
         _deviceSwapchain = default;
-        _gd.KhrSurface.DestroySurface(_gd.Instance, _surface, null);
+        _gd._khrSurface.DestroySurface(_gd._instance, _surface, null);
         _surface = default;
     }
 
@@ -159,8 +159,8 @@ internal unsafe partial class VkSwapchain : Swapchain
         {
             VkSemaphore semaphore = RentAcquireSemaphore();
             uint imageIndex = 0;
-            Result result = _gd.KhrSwapchain.AcquireNextImage(
-                _gd.Device,
+            Result result = _gd._khrSwapchain.AcquireNextImage(
+                _gd._device,
                 _deviceSwapchain,
                 ulong.MaxValue,
                 semaphore,
@@ -220,7 +220,7 @@ internal unsafe partial class VkSwapchain : Swapchain
     // A suboptimal swapchain is remade only when the surface changed since, so one the compositor keeps turning is not remade every frame
     private bool SurfaceChanged()
     {
-        Result result = _gd.KhrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd.PhysicalDevice, _surface, out SurfaceCapabilitiesKHR capabilities);
+        Result result = _gd._khrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd._physicalDevice, _surface, out SurfaceCapabilitiesKHR capabilities);
         if (result != Result.Success)
             return true;
         return capabilities.CurrentTransform != _createdTransform
@@ -238,7 +238,7 @@ internal unsafe partial class VkSwapchain : Swapchain
     private VkSemaphore CreateSemaphore()
     {
         SemaphoreCreateInfo semaphoreCI = new(sType: StructureType.SemaphoreCreateInfo);
-        _gd.Vk.CreateSemaphore(_gd.Device, &semaphoreCI, null, out VkSemaphore semaphore).CheckResult();
+        _gd._vk.CreateSemaphore(_gd._device, &semaphoreCI, null, out VkSemaphore semaphore).CheckResult();
         return semaphore;
     }
 
@@ -263,7 +263,7 @@ internal unsafe partial class VkSwapchain : Swapchain
         _imageAcquireSemaphores = new VkSemaphore[imageCount];
 
         foreach (VkSemaphore semaphore in _presentSemaphores)
-            _gd.Vk.DestroySemaphore(_gd.Device, semaphore, null);
+            _gd._vk.DestroySemaphore(_gd._device, semaphore, null);
         _presentSemaphores = new VkSemaphore[imageCount];
         for (int i = 0; i < imageCount; i++)
             _presentSemaphores[i] = CreateSemaphore();
@@ -274,7 +274,7 @@ internal unsafe partial class VkSwapchain : Swapchain
         if (_surface.Handle == 0)
             return false;
 
-        Result result = _gd.KhrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd.PhysicalDevice, _surface, out SurfaceCapabilitiesKHR surfaceCapabilities);
+        Result result = _gd._khrSurface.GetPhysicalDeviceSurfaceCapabilities(_gd._physicalDevice, _surface, out SurfaceCapabilitiesKHR surfaceCapabilities);
         if (result == Result.ErrorSurfaceLostKhr)
         {
             ReleaseSurface();
@@ -291,10 +291,10 @@ internal unsafe partial class VkSwapchain : Swapchain
         if (_deviceSwapchain.Handle != default)
         {
             _gd.WaitForIdle();
-            if (_presentQueueIndex != _gd.GraphicsQueueIndex)
+            if (_presentQueueIndex != _gd._graphicsQueueIndex)
             {
                 lock (this)
-                    _gd.Vk.QueueWaitIdle(_presentQueue);
+                    _gd._vk.QueueWaitIdle(_presentQueue);
             }
         }
 
@@ -340,9 +340,9 @@ internal unsafe partial class VkSwapchain : Swapchain
             ImageUsage = ImageUsageFlags.ColorAttachmentBit | (surfaceCapabilities.SupportedUsageFlags & ImageUsageFlags.TransferDstBit)
         };
 
-        uint* queueFamilyIndices = stackalloc uint[2] { _gd.GraphicsQueueIndex, _gd.PresentQueueIndex };
+        uint* queueFamilyIndices = stackalloc uint[2] { _gd._graphicsQueueIndex, _gd._presentQueueIndex };
 
-        if (_gd.GraphicsQueueIndex != _gd.PresentQueueIndex)
+        if (_gd._graphicsQueueIndex != _gd._presentQueueIndex)
         {
             swapchainCI.ImageSharingMode = SharingMode.Concurrent;
             swapchainCI.QueueFamilyIndexCount = 2;
@@ -361,10 +361,10 @@ internal unsafe partial class VkSwapchain : Swapchain
         SwapchainKHR oldSwapchain = _deviceSwapchain;
         swapchainCI.OldSwapchain = oldSwapchain;
 
-        _gd.KhrSwapchain.CreateSwapchain(_gd.Device, &swapchainCI, null, out _deviceSwapchain).CheckResult();
+        _gd._khrSwapchain.CreateSwapchain(_gd._device, &swapchainCI, null, out _deviceSwapchain).CheckResult();
         if (oldSwapchain.Handle != default)
         {
-            _gd.KhrSwapchain.DestroySwapchain(_gd.Device, oldSwapchain, null);
+            _gd._khrSwapchain.DestroySwapchain(_gd._device, oldSwapchain, null);
         }
 
         _framebuffer.SetNewSwapchain(_deviceSwapchain, surfaceFormat, swapchainCI.ImageExtent);
@@ -410,9 +410,9 @@ internal unsafe partial class VkSwapchain : Swapchain
     private SurfaceFormatKHR ChooseSurfaceFormat()
     {
         uint surfaceFormatCount = 0;
-        _gd.KhrSurface.GetPhysicalDeviceSurfaceFormats(_gd.PhysicalDevice, _surface, ref surfaceFormatCount, null).CheckResult();
+        _gd._khrSurface.GetPhysicalDeviceSurfaceFormats(_gd._physicalDevice, _surface, ref surfaceFormatCount, null).CheckResult();
         SurfaceFormatKHR[] formats = new SurfaceFormatKHR[surfaceFormatCount];
-        _gd.KhrSurface.GetPhysicalDeviceSurfaceFormats(_gd.PhysicalDevice, _surface, ref surfaceFormatCount, out formats[0]).CheckResult();
+        _gd._khrSurface.GetPhysicalDeviceSurfaceFormats(_gd._physicalDevice, _surface, ref surfaceFormatCount, out formats[0]).CheckResult();
 
         return ChooseSurfaceFormat(formats, _colorSrgb)
             ?? throw new RenderException("Unable to create an sRGB Swapchain for this surface.");
@@ -443,9 +443,9 @@ internal unsafe partial class VkSwapchain : Swapchain
     private PresentModeKHR ChoosePresentMode()
     {
         uint presentModeCount = 0;
-        _gd.KhrSurface.GetPhysicalDeviceSurfacePresentModes(_gd.PhysicalDevice, _surface, ref presentModeCount, null).CheckResult();
+        _gd._khrSurface.GetPhysicalDeviceSurfacePresentModes(_gd._physicalDevice, _surface, ref presentModeCount, null).CheckResult();
         PresentModeKHR[] presentModes = new PresentModeKHR[presentModeCount];
-        _gd.KhrSurface.GetPhysicalDeviceSurfacePresentModes(_gd.PhysicalDevice, _surface, ref presentModeCount, out presentModes[0]).CheckResult();
+        _gd._khrSurface.GetPhysicalDeviceSurfacePresentModes(_gd._physicalDevice, _surface, ref presentModeCount, out presentModes[0]).CheckResult();
 
         PresentModeKHR[] preferred = _vsync switch
         {
@@ -460,8 +460,8 @@ internal unsafe partial class VkSwapchain : Swapchain
 
     private bool GetPresentQueueIndex(out uint queueFamilyIndex)
     {
-        uint graphicsQueueIndex = _gd.GraphicsQueueIndex;
-        uint presentQueueIndex = _gd.PresentQueueIndex;
+        uint graphicsQueueIndex = _gd._graphicsQueueIndex;
+        uint presentQueueIndex = _gd._presentQueueIndex;
 
         if (QueueSupportsPresent(graphicsQueueIndex, _surface))
         {
@@ -480,8 +480,8 @@ internal unsafe partial class VkSwapchain : Swapchain
 
     private bool QueueSupportsPresent(uint queueFamilyIndex, SurfaceKHR surface)
     {
-        _gd.KhrSurface.GetPhysicalDeviceSurfaceSupport(
-            _gd.PhysicalDevice,
+        _gd._khrSurface.GetPhysicalDeviceSurfaceSupport(
+            _gd._physicalDevice,
             queueFamilyIndex,
             surface,
             out Bool32 supported).CheckResult();
@@ -499,19 +499,19 @@ internal unsafe partial class VkSwapchain : Swapchain
         _gd.WaitForGraphicsQueueIdle();
 
         foreach (VkSemaphore semaphore in _freeAcquireSemaphores)
-            _gd.Vk.DestroySemaphore(_gd.Device, semaphore, null);
+            _gd._vk.DestroySemaphore(_gd._device, semaphore, null);
         foreach (VkSemaphore semaphore in _imageAcquireSemaphores)
         {
             if (semaphore.Handle != 0)
-                _gd.Vk.DestroySemaphore(_gd.Device, semaphore, null);
+                _gd._vk.DestroySemaphore(_gd._device, semaphore, null);
         }
         foreach (VkSemaphore semaphore in _presentSemaphores)
-            _gd.Vk.DestroySemaphore(_gd.Device, semaphore, null);
+            _gd._vk.DestroySemaphore(_gd._device, semaphore, null);
 
         _framebuffer.Dispose();
         if (_deviceSwapchain.Handle != default)
-            _gd.KhrSwapchain.DestroySwapchain(_gd.Device, _deviceSwapchain, null);
+            _gd._khrSwapchain.DestroySwapchain(_gd._device, _deviceSwapchain, null);
         if (_surface.Handle != 0)
-            _gd.KhrSurface.DestroySurface(_gd.Instance, _surface, null);
+            _gd._khrSurface.DestroySurface(_gd._instance, _surface, null);
     }
 }

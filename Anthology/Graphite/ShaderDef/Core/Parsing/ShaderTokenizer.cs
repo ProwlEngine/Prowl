@@ -9,7 +9,7 @@ namespace Prowl.Graphite.ShaderDef;
 internal static class ShaderTokenizer
 {
     // Compiled once and reused across every tokenizer; the rules are immutable after compilation.
-    static readonly TokenizerRules<ShaderToken> Rules = BuildRules();
+    static readonly TokenizerRules<ShaderToken> s_rules = BuildRules();
 
 
     // Tokenizes the top-level ShaderLab-inspired syntax of a shader.
@@ -47,5 +47,5 @@ internal static class ShaderTokenizer
             .Compile();
 
     public static Tokenizer<ShaderToken> Create(ReadOnlySpan<char> source)
-        => new(source, Rules);
+        => new(source, s_rules);
 }

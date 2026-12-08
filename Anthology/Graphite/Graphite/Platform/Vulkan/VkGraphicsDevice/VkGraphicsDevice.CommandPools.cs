@@ -19,9 +19,9 @@ internal unsafe partial class VkGraphicsDevice
         {
             SType = StructureType.CommandPoolCreateInfo,
             Flags = CommandPoolCreateFlags.TransientBit,
-            QueueFamilyIndex = GraphicsQueueIndex
+            QueueFamilyIndex = _graphicsQueueIndex
         };
-        Vk.CreateCommandPool(Device, in poolCI, null, out CommandPool pool).CheckResult();
+        _vk.CreateCommandPool(_device, in poolCI, null, out CommandPool pool).CheckResult();
         return pool;
     }
 
@@ -36,7 +36,7 @@ internal unsafe partial class VkGraphicsDevice
         };
         lock (_commandPoolLock)
         {
-            Vk.AllocateCommandBuffers(Device, in allocateInfo, out Silk.NET.Vulkan.CommandBuffer cb).CheckResult();
+            _vk.AllocateCommandBuffers(_device, in allocateInfo, out Silk.NET.Vulkan.CommandBuffer cb).CheckResult();
             _allocatedCommandBufferCount++;
             return cb;
         }
@@ -55,7 +55,7 @@ internal unsafe partial class VkGraphicsDevice
     private void ResetCommandPool(CommandPool pool)
     {
         lock (_commandPoolLock)
-            Vk.ResetCommandPool(Device, pool, 0).CheckResult();
+            _vk.ResetCommandPool(_device, pool, 0).CheckResult();
     }
 
     private CommandPool AcquireImmediatePool(out Silk.NET.Vulkan.CommandBuffer cb)
@@ -71,7 +71,7 @@ internal unsafe partial class VkGraphicsDevice
 
             if (_freeImmediatePools.TryPop(out (CommandPool Pool, Silk.NET.Vulkan.CommandBuffer CommandBuffer) free))
             {
-                Vk.ResetCommandPool(Device, free.Pool, 0).CheckResult();
+                _vk.ResetCommandPool(_device, free.Pool, 0).CheckResult();
                 cb = free.CommandBuffer;
                 return free.Pool;
             }
@@ -100,13 +100,13 @@ internal unsafe partial class VkGraphicsDevice
         {
             Flags = CommandBufferUsageFlags.OneTimeSubmitBit
         };
-        Vk.BeginCommandBuffer(cb, in beginInfo).CheckResult();
+        _vk.BeginCommandBuffer(cb, in beginInfo).CheckResult();
         return cb;
     }
 
     private void EndAndSubmitImmediate(CommandPool pool, Silk.NET.Vulkan.CommandBuffer cb)
     {
-        Vk.EndCommandBuffer(cb).CheckResult();
+        _vk.EndCommandBuffer(cb).CheckResult();
         SubmitImmediate(cb, pool);
     }
 
@@ -143,9 +143,9 @@ internal unsafe partial class VkGraphicsDevice
         lock (_commandPoolLock)
         {
             foreach ((CommandPool pool, _) in _freeImmediatePools)
-                Vk.DestroyCommandPool(Device, pool, null);
+                _vk.DestroyCommandPool(_device, pool, null);
             foreach ((CommandPool pool, _, _) in _inFlightImmediatePools)
-                Vk.DestroyCommandPool(Device, pool, null);
+                _vk.DestroyCommandPool(_device, pool, null);
             _freeImmediatePools.Clear();
             _inFlightImmediatePools.Clear();
 

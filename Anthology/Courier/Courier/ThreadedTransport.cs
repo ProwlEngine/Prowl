@@ -233,7 +233,7 @@ public sealed class ThreadedTransport : Transport
         lock (_sendGate)
         {
             ThreadedConnection? closing = null;
-            if (proxy.QueuedSends >= _maxQueuedSendsPerConnection)
+            if (proxy._queuedSends >= _maxQueuedSendsPerConnection)
             {
                 closing = proxy;
             }
@@ -245,15 +245,15 @@ public sealed class ThreadedTransport : Transport
             // Once another connection's backlog is let go, this send fits.
             if (closing != proxy)
             {
-                proxy.QueuedSends++;
-                proxy.QueuedSendBytes += bytes;
+                proxy._queuedSends++;
+                proxy._queuedSendBytes += bytes;
                 _queuedSendBytes += bytes;
             }
 
             if (closing != null)
             {
-                closing.Closing = true;
-                _queuedSendBytes -= closing.QueuedSendBytes;
+                closing._closing = true;
+                _queuedSendBytes -= closing._queuedSendBytes;
             }
 
             return closing;
@@ -264,9 +264,9 @@ public sealed class ThreadedTransport : Transport
     {
         lock (_sendGate)
         {
-            proxy.QueuedSends--;
-            proxy.QueuedSendBytes -= bytes;
-            if (!proxy.Closing)
+            proxy._queuedSends--;
+            proxy._queuedSendBytes -= bytes;
+            if (!proxy._closing)
             {
                 _queuedSendBytes -= bytes;
             }
@@ -277,13 +277,13 @@ public sealed class ThreadedTransport : Transport
     private ThreadedConnection LargestBacklog(ThreadedConnection proxy, long adding)
     {
         ThreadedConnection largest = proxy;
-        long most = proxy.QueuedSendBytes + adding;
+        long most = proxy._queuedSendBytes + adding;
         foreach (Connection connection in Connections)
         {
-            if (connection is ThreadedConnection other && other != proxy && !other.Closing &&
-                other.QueuedSendBytes > most)
+            if (connection is ThreadedConnection other && other != proxy && !other._closing &&
+                other._queuedSendBytes > most)
             {
-                (largest, most) = (other, other.QueuedSendBytes);
+                (largest, most) = (other, other._queuedSendBytes);
             }
         }
 
@@ -483,7 +483,7 @@ public sealed class ThreadedTransport : Transport
                 proxy!.ReleasePending(command.Length);
                 ReleaseSend(proxy, command.Length);
                 // The inner connection can close between this check and the send, which is the normal race.
-                if (!proxy.Closing && proxy.Inner is { IsConnected: true } target)
+                if (!proxy._closing && proxy.Inner is { IsConnected: true } target)
                 {
                     try
                     {
@@ -660,11 +660,11 @@ public sealed class ThreadedConnection : Connection
     internal bool ClosedByMain { get; set; }
 
     /// <summary>Closed for its send backlog: what it still has queued is dropped, not sent.</summary>
-    internal volatile bool Closing;
+    internal volatile bool _closing;
 
     // Under the transport's send gate: sends waiting for the worker.
-    internal int QueuedSends;
-    internal long QueuedSendBytes;
+    internal int _queuedSends;
+    internal long _queuedSendBytes;
 
     public override TimeSpan RoundTripTime => TimeSpan.FromTicks(Interlocked.Read(ref _rttTicks));
 

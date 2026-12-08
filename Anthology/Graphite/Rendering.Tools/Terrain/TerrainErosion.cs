@@ -465,7 +465,7 @@ public static class TerrainErosion
     {
         float tangent = (float)Math.Tan(talusAngle * Math.PI / 180.0);
         float[] source = heights, target = new float[heights.Length];
-        const float rate = 0.06f;
+        const float Rate = 0.06f;
         for (int iteration = 0; iteration < iterations; iteration++)
         {
             float[] from = source, to = target;
@@ -482,9 +482,9 @@ public static class TerrainErosion
                             continue;
                         float difference = h - from[nz * width + nx], limit = tangent * distance;
                         if (difference > limit)
-                            change -= rate * (difference - limit);
+                            change -= Rate * (difference - limit);
                         else if (difference < -limit)
-                            change += rate * (-difference - limit);
+                            change += Rate * (-difference - limit);
                     }
                     to[i] = h + change;
                 }

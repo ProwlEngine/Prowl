@@ -7,16 +7,16 @@ namespace Prowl.Graphite.Debugger.Trace;
 
 public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnumerable<T>
 {
-    private readonly ImmutableArray<T> items;
+    private readonly ImmutableArray<T> _items;
 
     public EquatableArray(ImmutableArray<T> items)
     {
-        this.items = items;
+        this._items = items;
     }
 
     public static EquatableArray<T> Empty => new(ImmutableArray<T>.Empty);
 
-    public ImmutableArray<T> Items => items.IsDefault ? ImmutableArray<T>.Empty : items;
+    public ImmutableArray<T> Items => _items.IsDefault ? ImmutableArray<T>.Empty : _items;
 
     public int Length => Items.Length;
 

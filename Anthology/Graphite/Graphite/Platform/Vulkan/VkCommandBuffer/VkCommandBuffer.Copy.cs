@@ -34,7 +34,7 @@ internal unsafe partial class VkCommandBuffer
             Size = sizeInBytes
         };
 
-        _gd.Vk.CmdCopyBuffer(_cb, srcVkBuffer.DeviceBuffer, dstVkBuffer.DeviceBuffer, 1, in region);
+        _gd._vk.CmdCopyBuffer(_cb, srcVkBuffer.DeviceBuffer, dstVkBuffer.DeviceBuffer, 1, in region);
         _gd.Counters.RecordBufferOp(BufferOpBin.Copy, sizeInBytes);
 
         EmitPostCopyBufferBarrier(destination);
@@ -49,7 +49,7 @@ internal unsafe partial class VkCommandBuffer
             SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
             DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit
         };
-        _gd.Vk.CmdPipelineBarrier(_cb, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 1, in barrier, 0, null, 0, null);
+        _gd._vk.CmdPipelineBarrier(_cb, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 1, in barrier, 0, null, 0, null);
     }
 
     private protected override void UpdateTextureCore(
@@ -88,7 +88,7 @@ internal unsafe partial class VkCommandBuffer
             ImageOffset = new Offset3D { X = (int)x, Y = (int)y, Z = (int)z },
             ImageExtent = new Extent3D { Width = width, Height = height, Depth = depth }
         };
-        _gd.Vk.CmdCopyBufferToImage(_cb, staging.DeviceBuffer, vkTex.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in copy);
+        _gd._vk.CmdCopyBufferToImage(_cb, staging.DeviceBuffer, vkTex.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in copy);
 
         VkBarriers.Transition(_gd, _cb, vkTex, ImageLayout.TransferDstOptimal, layout, mipLevel, 1, arrayLayer, 1);
         _gd.Counters.RecordBufferOp(BufferOpBin.Update, sizeInBytes);
@@ -110,7 +110,7 @@ internal unsafe partial class VkCommandBuffer
             DstAccessMask = dstAccess
         };
 
-        _gd.Vk.CmdPipelineBarrier(
+        _gd._vk.CmdPipelineBarrier(
             _cb,
             PipelineStageFlags.TransferBit, dstStage,
             0,
@@ -162,7 +162,7 @@ internal unsafe partial class VkCommandBuffer
         VkBarriers.Transition(_gd, _cb, src, srcLayout, ImageLayout.TransferSrcOptimal, srcMipLevel, 1, srcBaseArrayLayer, layerCount);
         VkBarriers.Transition(_gd, _cb, dst, dstLayout, ImageLayout.TransferDstOptimal, dstMipLevel, 1, dstBaseArrayLayer, layerCount);
 
-        _gd.Vk.CmdCopyImage(
+        _gd._vk.CmdCopyImage(
             _cb,
             src.OptimalDeviceImage,
             ImageLayout.TransferSrcOptimal,
@@ -204,7 +204,7 @@ internal unsafe partial class VkCommandBuffer
         VkBarriers.Transition(_gd, _cb, dst, dstLayout, ImageLayout.TransferDstOptimal, 0, 1, 0, 1);
         fixed (ImageBlit* first = blits)
         {
-            _gd.Vk.CmdBlitImage(_cb, src.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, dst.OptimalDeviceImage, ImageLayout.TransferDstOptimal,
+            _gd._vk.CmdBlitImage(_cb, src.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, dst.OptimalDeviceImage, ImageLayout.TransferDstOptimal,
                 (uint)regions.Length, first, Filter.Nearest);
         }
         VkBarriers.Transition(_gd, _cb, src, ImageLayout.TransferSrcOptimal, srcLayout, 0, 1, 0, 1);
@@ -240,7 +240,7 @@ internal unsafe partial class VkCommandBuffer
         };
 
         VkBarriers.Transition(_gd, _cb, src, layout, ImageLayout.TransferSrcOptimal, region.MipLevel, 1, region.ArrayLayer, 1);
-        _gd.Vk.CmdCopyImageToBuffer(_cb, src.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, dst.DeviceBuffer, 1, in copy);
+        _gd._vk.CmdCopyImageToBuffer(_cb, src.OptimalDeviceImage, ImageLayout.TransferSrcOptimal, dst.DeviceBuffer, 1, in copy);
         VkBarriers.Transition(_gd, _cb, src, ImageLayout.TransferSrcOptimal, layout, region.MipLevel, 1, region.ArrayLayer, 1);
         _gd.Counters.RecordBufferOp(BufferOpBin.Copy, FormatHelpers.GetRegionSize(region.Width, region.Height, region.Depth, source.Format));
         EmitPostCopyBufferBarrier(destination);
@@ -274,7 +274,7 @@ internal unsafe partial class VkCommandBuffer
         };
 
         VkBarriers.Transition(_gd, _cb, dst, layout, ImageLayout.TransferDstOptimal, region.MipLevel, 1, region.ArrayLayer, 1);
-        _gd.Vk.CmdCopyBufferToImage(_cb, src.DeviceBuffer, dst.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in copy);
+        _gd._vk.CmdCopyBufferToImage(_cb, src.DeviceBuffer, dst.OptimalDeviceImage, ImageLayout.TransferDstOptimal, 1, in copy);
         VkBarriers.Transition(_gd, _cb, dst, ImageLayout.TransferDstOptimal, layout, region.MipLevel, 1, region.ArrayLayer, 1);
         _gd.Counters.RecordBufferOp(BufferOpBin.Copy, FormatHelpers.GetRegionSize(region.Width, region.Height, region.Depth, destination.Format));
     }
@@ -357,7 +357,7 @@ internal unsafe partial class VkCommandBuffer
         region.DstOffsets.Element1 = new Offset3D { X = (int)mipWidth, Y = (int)mipHeight, Z = (int)mipDepth };
 
         VkImageHandle deviceImage = vkTex.OptimalDeviceImage;
-        gd.Vk.CmdBlitImage(
+        gd._vk.CmdBlitImage(
             cb,
             deviceImage, ImageLayout.TransferSrcOptimal,
             deviceImage, ImageLayout.TransferDstOptimal,
@@ -387,7 +387,7 @@ internal unsafe partial class VkCommandBuffer
         VkBarriers.Transition(_gd, _cb, vkSource, sourceLayout, ImageLayout.TransferSrcOptimal, 0, 1, 0, 1);
         VkBarriers.Transition(_gd, _cb, vkDestination, destinationLayout, ImageLayout.TransferDstOptimal, 0, 1, 0, 1);
 
-        _gd.Vk.CmdResolveImage(
+        _gd._vk.CmdResolveImage(
             _cb,
             vkSource.OptimalDeviceImage,
             ImageLayout.TransferSrcOptimal,

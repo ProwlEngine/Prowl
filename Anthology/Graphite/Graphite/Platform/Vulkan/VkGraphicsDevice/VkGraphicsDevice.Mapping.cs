@@ -14,7 +14,7 @@ internal unsafe partial class VkGraphicsDevice
 
         return memoryBlock.IsPersistentMapped
             ? (IntPtr)memoryBlock.BlockMappedPointer
-            : MemoryManager.Map(memoryBlock);
+            : _memoryManager.Map(memoryBlock);
     }
 
     protected override void UnmapCore(DeviceBuffer buffer)
@@ -22,7 +22,7 @@ internal unsafe partial class VkGraphicsDevice
         VkMemoryBlock memoryBlock = Util.AssertSubtype<DeviceBuffer, VkBuffer>(buffer).Memory;
         if (memoryBlock.DeviceMemory.Handle != 0 && !memoryBlock.IsPersistentMapped)
         {
-            Vk.UnmapMemory(Device, memoryBlock.DeviceMemory);
+            _vk.UnmapMemory(_device, memoryBlock.DeviceMemory);
         }
     }
 }

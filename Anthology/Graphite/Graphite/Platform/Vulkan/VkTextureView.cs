@@ -7,7 +7,7 @@ internal unsafe partial class VkTextureView : TextureView
 {
     private readonly VkGraphicsDevice _gd;
     private readonly ImageView _imageView;
-    internal readonly ulong DescriptorId = VkDescriptorSetCache.NextResourceId();
+    internal readonly ulong _descriptorId = VkDescriptorSetCache.NextResourceId();
 
     public ImageView ImageView => _imageView;
 
@@ -62,7 +62,7 @@ internal unsafe partial class VkTextureView : TextureView
             }
         }
 
-        _gd.Vk.CreateImageView(_gd.Device, in imageViewCI, null, out _imageView);
+        _gd._vk.CreateImageView(_gd._device, in imageViewCI, null, out _imageView);
 
         _gd.Counters.Allocate(AllocBin.TextureView);
     }
@@ -76,7 +76,7 @@ internal unsafe partial class VkTextureView : TextureView
 
     private void DestroyNative()
     {
-        _gd.Vk.DestroyImageView(_gd.Device, ImageView, null);
+        _gd._vk.DestroyImageView(_gd._device, ImageView, null);
         _gd.Counters.Free(AllocBin.TextureView);
     }
 }
