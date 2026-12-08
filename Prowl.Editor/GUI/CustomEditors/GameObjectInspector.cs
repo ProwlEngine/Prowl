@@ -397,7 +397,7 @@ public static partial class GameObjectInspector
     /// <summary>
     /// Renders an auto-width label followed by the caller's control filling the remainder.
     /// Used for the Tag/Layer header where we want compact label gutters, not the inspector's
-    /// fixed-width LabelWidth gutter.
+    /// proportional 40% label column.
     /// </summary>
     private static void DrawInlineLabeled(Paper paper, string id, string label,
         Prowl.Scribe.FontFile font, Action drawControl)

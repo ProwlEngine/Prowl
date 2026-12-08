@@ -1,6 +1,10 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
+
+using Prowl.PaperUI.LayoutEngine;
+
 namespace Prowl.OrigamiUI;
 
 /// <summary>
@@ -101,8 +105,21 @@ public sealed class OrigamiMetrics
 
     // ── Label ──────────────────────────────────────────────────
 
-    /// <summary>Default label width in property grids and forms.</summary>
-    public float LabelWidth = 100f;
+    /// <summary>The share of a labelled row's width given to its label in property grids and
+    /// forms, as a percentage from 0 to 100. The control takes the rest.</summary>
+    public float LabelWidthPercent = 40f;
+
+    /// <summary>
+    /// The width of a labelled row's label column: a stretch weight of <see cref="LabelWidthPercent"/>.
+    /// Pair it with <see cref="ControlColumnWidth"/> on the control so the two split the row's free space.
+    /// </summary>
+    public UnitValue LabelColumnWidth => UnitValue.Stretch(Math.Clamp(LabelWidthPercent, 1f, 99f));
+
+    /// <summary>
+    /// The width of a labelled row's control column: a stretch weight of 100 minus
+    /// <see cref="LabelWidthPercent"/>. Pair it with <see cref="LabelColumnWidth"/> on the label.
+    /// </summary>
+    public UnitValue ControlColumnWidth => UnitValue.Stretch(100f - Math.Clamp(LabelWidthPercent, 1f, 99f));
 
     // ── Docking ───────────────────────────────────────────────
 
@@ -203,7 +220,7 @@ public sealed class OrigamiMetrics
         BadgePadLeft = LerpF(a.BadgePadLeft, b.BadgePadLeft, t),
         FontSize = LerpF(a.FontSize, b.FontSize, t),
         FontSizeSmall = LerpF(a.FontSizeSmall, b.FontSizeSmall, t),
-        LabelWidth = LerpF(a.LabelWidth, b.LabelWidth, t),
+        LabelWidthPercent = LerpF(a.LabelWidthPercent, b.LabelWidthPercent, t),
         TabBarHeight = LerpF(a.TabBarHeight, b.TabBarHeight, t),
         WindowBackdropBlur = LerpF(a.WindowBackdropBlur, b.WindowBackdropBlur, t),
         BlurDockedWindows = b.BlurDockedWindows,
@@ -252,7 +269,7 @@ public sealed class OrigamiMetrics
         BadgePadLeft = BadgePadLeft,
         FontSize = FontSize,
         FontSizeSmall = FontSizeSmall,
-        LabelWidth = LabelWidth,
+        LabelWidthPercent = LabelWidthPercent,
         WindowBackdropBlur = WindowBackdropBlur,
         BlurDockedWindows = BlurDockedWindows,
         WindowOpacity = WindowOpacity,

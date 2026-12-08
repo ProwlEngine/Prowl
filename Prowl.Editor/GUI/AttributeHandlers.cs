@@ -255,12 +255,12 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
             OrigamiRamp ink = theme.Ink;
             if (font != null)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
-                    .IsNotInteractable()
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
                     .Text(label, font).TextColor(ink.C500)
-                    .FontSize(m.FontSize);
+                    .FontSize(m.FontSize).TextTruncate()
+                    .TooltipIfTruncated(label);
 
-            using (paper.Box($"{id}_ctl").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
+            using (paper.Box($"{id}_ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
             {
                 OrigamiUI.Origami.TextArea(paper, $"{id}_ta", value, v => onChange(v), textArea.MaxLines).Show();
             }

@@ -545,7 +545,7 @@
   "pref.row_height": "Altura da linha",
   "pref.menu_bar_height": "Altura da barra de menu",
   "pref.status_bar_height": "Altura da barra de status",
-  "pref.label_width": "Largura do rotulo",
+  "pref.label_width": "Largura do rotulo (%)",
   "pref.dock_spacing": "Espacamento do dock",
   "pref.tab_bar_height": "Altura da barra de abas",
   "pref.tab_padding": "Preenchimento da aba",

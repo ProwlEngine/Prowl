@@ -111,7 +111,7 @@ public static class EditorTheme
             CompactHeight     = RowHeight - 4f,
             FontSize          = FontSize,
             FontSizeSmall     = FontSizeSmall,
-            LabelWidth        = LabelWidth,
+            LabelWidthPercent = LabelWidthPercent,
             // Spacing / padding scale derived from the two editor knobs (Spacing=4, Padding=6 reproduce
             // Origami's stock 2/4/6/8 and 4/6/12).
             SpacingSmall      = Spacing * 0.5f,
@@ -243,8 +243,8 @@ public static class EditorTheme
     public static float FontSizeLarge => FontSize + 2f;
     /// <summary> Font size for the PROWL logo wordmark. </summary>
     public static float FontSizeLogo { get; set; } = 72f;
-    /// <summary> Default width for property labels in the inspector. </summary>
-    public static float LabelWidth { get; set; } = 150f;
+    /// <summary> Share of a property row's width given to its label in the inspector, as a percentage from 0 to 100. </summary>
+    public static float LabelWidthPercent { get; set; } = 40f;
     /// <summary> Corner rounding radius for panels, buttons and containers. </summary>
     public static float Roundness { get; set; } = 6f;
 

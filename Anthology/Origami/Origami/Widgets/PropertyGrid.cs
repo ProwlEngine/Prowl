@@ -499,11 +499,12 @@ public static class PropertyGridRenderer
                 bool isNumeric = IsNumericType(fieldType);
                 // A tall card (simple collection) top-aligns its label; scalar fields centre it.
                 ElementBuilder lbl = paper.Box("lbl")
-                    .Width(m.LabelWidth).Height(m.RowHeight)
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight)
                     .Margin(0, 0, isLeafCollection ? UnitValue.Pixels(4) : UnitValue.Stretch(), UnitValue.Stretch())
                     .Text(label, font)
                     .TextColor(isMixed ? theme.Amber.C400 : isOverridden ? theme.Primary.C700 : ink.C300)
-                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label);
 
                 if (isNumeric && !Origami.IsReadOnly)
                 {
@@ -522,13 +523,10 @@ public static class PropertyGridRenderer
                         })
                         .Cursor(PaperCursor.ResizeHorizontal);
                 }
-                else
-                {
-                    lbl.IsNotInteractable();
-                }
             }
 
-            using (paper.Box("ctl").Width(UnitValue.Stretch()).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
+            // The label (above) and control split the row by the theme's LabelWidthPercent.
+            using (paper.Box("ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
             {
                 s_isMixedField = isMixed;
                 DrawFieldControl(paper, $"{id}_v", fieldType, value, config, onChange, depth);

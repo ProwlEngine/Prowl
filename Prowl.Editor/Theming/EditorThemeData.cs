@@ -167,8 +167,8 @@ public class EditorThemeData
     public float RowHeight { get; set; } = 24f;
     /// <summary> Default font size in points. </summary>
     public float FontSize { get; set; } = 17f;
-    /// <summary> Width of property labels in pixels. </summary>
-    public float LabelWidth { get; set; } = 150f;
+    /// <summary> Share of a property row's width given to its label, as a percentage from 0 to 100. </summary>
+    public float LabelWidthPercent { get; set; } = 40f;
     /// <summary> Spacing between UI elements in pixels. </summary>
     public float Spacing { get; set; } = 2f;
     /// <summary> Padding inside UI elements in pixels. </summary>

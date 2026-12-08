@@ -545,7 +545,7 @@
   "pref.row_height": "Wysokosc wiersza",
   "pref.menu_bar_height": "Wysokosc paska menu",
   "pref.status_bar_height": "Wysokosc paska stanu",
-  "pref.label_width": "Szerokosc etykiety",
+  "pref.label_width": "Szerokosc etykiety (%)",
   "pref.dock_spacing": "Odstep doku",
   "pref.tab_bar_height": "Wysokosc paska kart",
   "pref.tab_padding": "Wypelnienie karty",

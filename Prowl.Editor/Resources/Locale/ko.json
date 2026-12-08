@@ -545,7 +545,7 @@
   "pref.row_height": "행 높이",
   "pref.menu_bar_height": "메뉴 바 높이",
   "pref.status_bar_height": "상태 바 높이",
-  "pref.label_width": "레이블 너비",
+  "pref.label_width": "레이블 너비 (%)",
   "pref.dock_spacing": "독 간격",
   "pref.tab_bar_height": "탭 바 높이",
   "pref.tab_padding": "탭 패딩",

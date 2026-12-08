@@ -821,7 +821,7 @@
   "pref.row_height": "Row Height",
   "pref.menu_bar_height": "Menu Bar Height",
   "pref.status_bar_height": "Status Bar Height",
-  "pref.label_width": "Label Width",
+  "pref.label_width": "Label Width (%)",
   "pref.dock_spacing": "Dock Spacing",
   "pref.tab_bar_height": "Tab Bar Height",
   "pref.tab_padding": "Tab Padding",
