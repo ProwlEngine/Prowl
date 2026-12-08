@@ -173,9 +173,10 @@ internal sealed class DialogEnter
             _pending = false;
             return true;
         }
-        // An open dropdown takes Enter to pick its item.
+        // An open dropdown in the dialog takes Enter to pick its item.
+        bool popupOpen = owner != null ? Modal.HasOpenPopup(owner) : Origami.IsPopupOpen;
         if (Environment.TickCount64 - _opened >= 250 && (paper.IsKeyPressed(PaperKey.Enter) || paper.IsKeyPressed(PaperKey.KeypadEnter))
-            && !PackageManagerPanel.IsPopupOpen(paper))
+            && !popupOpen)
             _pending = true;
         return false;
     }
