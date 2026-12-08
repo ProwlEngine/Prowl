@@ -24,6 +24,7 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
     public string JournalPath => Path.Combine(LibraryFolder, "packages-journal.json");
     public string HoldLockPath => Path.Combine(LibraryFolder, "packages-hold.lock");
     public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
+    public string ProjectFolder => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(PackagesFolder)))!;
 
     /// <summary>Whether <paramref name="name"/> names a folder right inside Packages, however badly, and not a path out of it.</summary>
     public bool IsChildFolder(string name)

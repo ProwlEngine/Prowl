@@ -188,7 +188,7 @@ public sealed class PackageManager : IDisposable
     }
 
     /// <summary>Makes relative local package paths start from this project for the work inside the scope.</summary>
-    internal IDisposable ForProject() => PackageSources.ForProject(Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!);
+    internal IDisposable ForProject() => PackageSources.ForProject(Layout.ProjectFolder);
 
     private void ReloadNow()
     {
@@ -1414,8 +1414,7 @@ public sealed class PackageManager : IDisposable
     public PackageOperation AddFromDisk(string sourceFolder)
     {
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
-        string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
-        if (string.Equals(source, project, PackageFiles.PathComparison))
+        if (string.Equals(source, Layout.ProjectFolder, PackageFiles.PathComparison))
             return Failed("Add from disk", null, "That folder is this project. Pick a package folder outside it, or one beside it.");
         PackageDescriptor? descriptor = PackageDescriptor.TryRead(source, out string? error);
         if (descriptor == null) return Failed("Add from disk", null, error ?? $"'{source}' has no package.json.");
@@ -1481,7 +1480,7 @@ public sealed class PackageManager : IDisposable
     // This project when it sits inside folder, as a sample project in a package repository does.
     private string? ProjectInside(string folder)
     {
-        string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
+        string project = Layout.ProjectFolder;
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         return project.StartsWith(root + Path.DirectorySeparatorChar, PackageFiles.PathComparison) ? project : null;
     }
@@ -1511,9 +1510,7 @@ public sealed class PackageManager : IDisposable
         {
             if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
                 throw new PackageException($"'{target}' already exists and is not empty.");
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Layout.PackagesFolder));
-            string projectRoot = Path.GetDirectoryName(root)!;
-            if (target.StartsWith(projectRoot + Path.DirectorySeparatorChar, PackageFiles.PathComparison))
+            if (target.StartsWith(Layout.ProjectFolder + Path.DirectorySeparatorChar, PackageFiles.PathComparison))
                 throw new PackageException("A package cannot be exported into this project. Pick a folder outside it.");
 
             string partial = $"{target}.partial-{Guid.NewGuid().ToString("N")[..8]}";
