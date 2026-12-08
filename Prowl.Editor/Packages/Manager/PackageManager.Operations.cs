@@ -407,7 +407,11 @@ public sealed partial class PackageManager
             && PackageInstaller.InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is { } installedHash
             && PackageFiles.ContentHash(folder, cancel) != installedHash)
         {
-            ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, await ChangedFilesAsync(name, cancel), cancel);
+            IReadOnlyList<string> changed;
+            try { changed = await ChangedFilesAsync(name, cancel); }
+            // What was installed here can't be fetched as it was any more, so the edits are asked about without a list.
+            catch (PackageVerificationException) { changed = []; }
+            ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, changed, cancel);
             switch (choice)
             {
                 case ChangedFilesChoice.Keep: SetEditableNow(name, true); return false;
@@ -477,7 +481,7 @@ public sealed partial class PackageManager
 
         // The folder is compared with what it was installed as, which after a pull may not be what the lock now names.
         if (PackageMarker.Read(folder) is { } marker && (marker.Spec != entry.Spec || marker.Resolved != entry.Resolved))
-            entry = new PackageLockEntry { Spec = marker.Spec, Pin = marker.Pin, Resolved = marker.Resolved, Converter = marker.Converter };
+            entry = new PackageLockEntry { Spec = marker.Spec, Pin = marker.Pin, Resolved = marker.Resolved, Converter = marker.Converter, ContentHash = marker.ContentHash };
 
         StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
         try

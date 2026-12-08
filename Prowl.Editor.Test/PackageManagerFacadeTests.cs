@@ -958,26 +958,34 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(["readme.txt"], changed);
     }
 
+    // After a pulled bump, the version installed here can no longer be fetched as it was: its edits are still asked
+    // about, and never compared with what the source serves now.
     [Fact]
-    public async Task ChangedFilesAfterAPullStillListWhenTheSourceMovedOn()
+    public async Task EditsToAVersionThatCanNoLongerBeFetchedAreAskedAboutAndBackedUp()
     {
-        PackageSources.Register(new FolderSource());
-        string folder = _root + "-moving";
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "package.json"), """{"name":"com.a.moving","version":"1.0.0"}""");
-        Run(_manager.Add("folder:" + folder));
-        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
-        lockFile.Packages["com.a.moving"].Resolved = "pulled";
-        lockFile.Save(_layout.LockPath);
-        File.WriteAllText(Path.Combine(folder, "New.cs"), "class New {}");
+        _source.Publish("com.a.lib", "3.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"3.0.0\"}",
+            ["Runtime/Code.cs"] = "class Code { int three; }",
+        });
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string old = Path.Combine(_root, "old-lib");
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), old, includeMeta: true, CancellationToken.None);
+        Run(_manager.ChangeVersion("com.a.lib", "3.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        Directory.Move(old, _layout.FolderOf("com.a.lib"));
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "Mine.cs"), "class Mine {}");
         Directory.Delete(Path.Combine(_root, "cache"), true);
-        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.moving"), "Mine.cs"), "class Mine {}");
+        Publish("com.a.lib", "2.0.0", "\"com.a.other\":{\"source\":\"fake:com.a.other\",\"version\":\"1.0.0\"}");
+        _manager.Reload();
 
-        IReadOnlyList<string> changed;
-        using (_manager.ForProject()) changed = await _manager.ChangedFilesAsync("com.a.moving", TestContext.Current.CancellationToken);
+        using (_manager.ForProject())
+            await Assert.ThrowsAsync<PackageVerificationException>(() => _manager.ChangedFilesAsync("com.a.lib", TestContext.Current.CancellationToken));
+        _host.Choice = ChangedFilesChoice.Discard;
+        Run(_manager.RestoreMissing());
 
-        Directory.Delete(folder, true);
-        Assert.Contains("Mine.cs", changed);
+        Assert.Equal("class Code { int three; }", File.ReadAllText(CodeFile("com.a.lib")));
+        Assert.Contains(Directory.EnumerateFiles(_layout.BackupFolder, "Mine.cs", SearchOption.AllDirectories), _ => true);
     }
 
     [Fact]

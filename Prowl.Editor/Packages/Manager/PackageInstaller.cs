@@ -115,8 +115,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         IPackageSource source = PackageSources.For(entry.Spec);
         var resolved = new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
-        // Files made by another converter legitimately hash differently, so only the archive can be checked then.
-        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.Converter == source.ConverterVersion ? entry.ContentHash : null);
+        if (entry.Converter == source.ConverterVersion) return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.ContentHash);
+        // Files made by another converter hash differently, so only the archive can be checked, and without one nothing can.
+        if (entry.ArchiveHash == null && entry.ContentHash != null)
+            throw new PackageVerificationException($"{entry.Spec} was installed by another version of the editor and its lock entry has no archive hash, so what is fetched can't be checked. Add it again, or change its version, to install it anew.");
+        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel);
     }
 
     // With expectedContent, an archive whose bytes differ from expectedHash (another transport, another zip writer) is
@@ -134,7 +137,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             if (PackageFiles.ContentHash(staged.Folder, cancel) == expectedContent) return expectedHash == null ? staged : staged with { ArchiveHash = expectedHash };
 
             Discard(staged);
-            if (!cached) throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
+            if (!cached) throw new PackageVerificationException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
             if (expectedHash != null) TryCached(source, resolved, expectedHash);
         }
     }
@@ -199,7 +202,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 TryCached(source, resolved, expectedHash);
-                throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
+                throw new PackageVerificationException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
             }
             return (hash, path, false);
         }

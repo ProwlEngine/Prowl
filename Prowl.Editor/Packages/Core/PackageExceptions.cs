@@ -12,4 +12,7 @@ public class PackageException(string message, Exception? inner = null) : Excepti
 /// Packages can't be changed just now (a build is reading the project, another editor still has them): nothing about
 /// the package went wrong, and trying again later works.
 /// </summary>
+/// <summary>Files fetched for a package don't match what the lock recorded, or can't be checked against it.</summary>
+public sealed class PackageVerificationException(string message) : PackageException(message);
+
 public sealed class NotNowException(string message) : PackageException(message);
