@@ -216,7 +216,13 @@ public static class ProjectBuilder
 
         // The build reads the Library caches straight off disk, so reconcile them against the actual
         // files first. Waiting on the watcher would ship whatever the assets were before the last save.
-        EditorAssetBackend.Instance?.Refresh();
+        try { EditorAssetBackend.Instance?.Refresh(); }
+        catch
+        {
+            // Not built after all, so packages are let go rather than held until the editor restarts.
+            packageHold?.Dispose();
+            throw;
+        }
 
         Runtime.Debug.Log($"[Build] Starting {pipeline.DisplayName} build to {outputPath}...");
 
