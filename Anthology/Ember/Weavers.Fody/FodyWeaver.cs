@@ -36,20 +36,10 @@ public sealed class FodyWeaver : IWeaver
     /// <summary>Where the Fody package keeps its task, newest layout first (Fody 6.9, then earlier).</summary>
     public static readonly string[] TaskPaths = ["tasks/netstandard2.0/FodyTasks.dll", "netstandardtask/Fody.dll"];
 
-    /// <summary>The Fody weaver files of the target's packages, one per file name.</summary>
-    public static IReadOnlyList<string> Weavers(WeaveTarget target)
-    {
-        var weavers = new List<string>();
-        foreach (string folder in target.PackageFolders)
-        {
-            string dir = Path.Combine(folder, WeaverFolder);
-            if (!Directory.Exists(dir)) continue;
-            foreach (string dll in Directory.EnumerateFiles(dir, "*.Fody.dll").Order(StringComparer.Ordinal))
-                if (!weavers.Any(w => Path.GetFileName(w).Equals(Path.GetFileName(dll), StringComparison.OrdinalIgnoreCase)))
-                    weavers.Add(dll);
-        }
-        return weavers;
-    }
+    /// <summary>The Fody weaver files of the target's packages, one per file name, as FodyWeavers.xml names them.</summary>
+    public static IReadOnlyList<string> Weavers(WeaveTarget target, Action<string, string>? differs = null)
+        => SameAssembly.FirstOfEach(target.PackageFolders.Select(f => Path.Combine(f, WeaverFolder)).Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.Fody.dll").Order(StringComparer.Ordinal)), Path.GetFileName, f => f, differs);
 
     /// <summary>The Fody task of whichever package ships one, or null without the Fody package.</summary>
     public static string? Task(WeaveTarget target)
@@ -65,7 +55,7 @@ public sealed class FodyWeaver : IWeaver
     public void Execute(WeaveContext context)
     {
         WeaveTarget target = context.Target;
-        IReadOnlyList<string> weavers = Weavers(target);
+        IReadOnlyList<string> weavers = Weavers(target, (kept, dropped) => context.ReportWarning(SameAssembly.Warning(kept, dropped)));
         if (weavers.Count == 0) return;
         string? taskPath = Task(target);
         if (taskPath == null)
