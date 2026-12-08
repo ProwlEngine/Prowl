@@ -22,6 +22,7 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
     public string BackupFolder => Path.Combine(LibraryFolder, "PackageBackups");
     public string OperationLockPath => Path.Combine(LibraryFolder, "packages.lock");
     public string JournalPath => Path.Combine(LibraryFolder, "packages-journal.json");
+    public string HoldLockPath => Path.Combine(LibraryFolder, "packages-hold.lock");
     public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
 
     /// <summary>Whether <paramref name="name"/> names a folder right inside Packages, however badly, and not a path out of it.</summary>
