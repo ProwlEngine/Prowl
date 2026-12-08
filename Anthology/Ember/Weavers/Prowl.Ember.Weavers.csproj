@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Prowl.Ember.Tests" />
+    <InternalsVisibleTo Include="Prowl.Editor" />
   </ItemGroup>
 
 </Project>
