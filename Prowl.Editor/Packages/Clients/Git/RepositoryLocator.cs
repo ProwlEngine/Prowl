@@ -60,24 +60,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     /// <summary>Short form for display: <c>owner/repo</c> on GitHub, the host and path elsewhere (<c>gitlab.com/group/repo</c>).</summary>
     public string Slug => Url == null ? $"{Owner}/{Repository}" : Describe(Url).Display;
 
-    /// <summary>The server the repository is on (<c>github.com</c>, <c>gitlab.com</c>), or empty for one on this computer.</summary>
-    public string Host => Url == null ? "github.com" : Describe(Url).Host;
-
-    /// <summary>
-    /// Who publishes the package, for telling a dependency from someone else apart: the GitHub owner, or the server and
-    /// the folders above the repository.
-    /// </summary>
-    public string Publisher
-    {
-        get
-        {
-            if (Url == null) return "github.com/" + Owner.ToLowerInvariant();
-            string slug = Slug.ToLowerInvariant();
-            int slash = slug.LastIndexOf('/');
-            return slash > 0 ? slug[..slash] : slug;
-        }
-    }
-
     /// <summary>The repository's page, at the ref and folder on GitHub; elsewhere its page when it has a web address, else null.</summary>
     public string? WebUrl
     {
@@ -105,14 +87,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             return repo + (string.IsNullOrEmpty(SubPath) ? "" : "?path=" + SubPath);
         }
     }
-
-    /// <summary>True when the two point at the same package, whatever ref each names.</summary>
-    public bool SamePackageAs(RepositoryLocator other)
-        => IsGitHub == other.IsGitHub
-        && (IsGitHub
-            ? string.Equals(Owner, other.Owner, StringComparison.OrdinalIgnoreCase) && string.Equals(Repository, other.Repository, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(WithoutGitSuffix(Url!), WithoutGitSuffix(other.Url!), StringComparison.OrdinalIgnoreCase))
-        && string.Equals(SubPath ?? "", other.SubPath ?? "", StringComparison.Ordinal);
 
     /// <summary>Whether <paramref name="reference"/> is a full commit hash.</summary>
     public static bool IsCommitHash(string? reference) => reference != null && CommitPattern().IsMatch(reference);

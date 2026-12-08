@@ -120,11 +120,9 @@ public class PackageModelTests
         RepositoryLocator.TryParse("acme/tool", out RepositoryLocator onGitHub);
         RepositoryLocator.TryParse("https://gitlab.com/acme/tool?path=sub", out RepositoryLocator subfolder);
 
-        Assert.True(plain.SamePackageAs(withRef));
-        Assert.False(plain.SamePackageAs(onGitHub));
-        Assert.False(plain.SamePackageAs(subfolder));
-        Assert.Equal("gitlab.com/acme", plain.Publisher);
-        Assert.NotEqual(plain.Publisher, onGitHub.Publisher);
+        Assert.Equal(plain.Identity, withRef.Identity);
+        Assert.NotEqual(plain.Identity, onGitHub.Identity);
+        Assert.NotEqual(plain.Identity, subfolder.Identity);
     }
 
     [Fact]
@@ -134,8 +132,8 @@ public class PackageModelTests
         RepositoryLocator.TryParse("acme/tool?path=b#v1", out RepositoryLocator b);
         RepositoryLocator.TryParse("https://github.com/ACME/Tool.git?path=a#main", out RepositoryLocator a2);
 
-        Assert.False(a.SamePackageAs(b));
-        Assert.True(a.SamePackageAs(a2));
+        Assert.NotEqual(a.Identity, b.Identity);
+        Assert.Equal(a.Identity, a2.Identity);
     }
 
     [Theory]
