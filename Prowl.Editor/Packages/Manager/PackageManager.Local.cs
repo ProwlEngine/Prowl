@@ -234,7 +234,7 @@ public sealed partial class PackageManager
     {
         string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        return project.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? project : null;
+        return project.StartsWith(root + Path.DirectorySeparatorChar, PackageFiles.PathComparison) ? project : null;
     }
 
     private string NewStaging()
