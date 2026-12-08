@@ -100,4 +100,31 @@ public class PackageInstallerTests : IDisposable
         Assert.Contains(notes, n => n.Contains("Kept the old files"));
         Assert.Equal("class Thing {}", File.ReadAllText(Path.Combine(_layout.FolderOf("com.a.tool"), "Runtime", "Thing.cs")));
     }
+
+    [Fact]
+    public async Task AStagedPackageOnAnotherDriveIsPlacedEvenIfItsStagingCannotBeDeleted()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string tempDrive = Path.GetPathRoot(_root)!;
+        DriveInfo? other = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed
+            && !d.RootDirectory.FullName.Equals(tempDrive, StringComparison.OrdinalIgnoreCase));
+        if (other == null) return;
+        string library = Path.Combine(other.RootDirectory.FullName, "prowl-install-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var layout = new PackageLayout(_layout.PackagesFolder, _layout.AssetsFolder, library);
+            var installer = new PackageInstaller(layout, new PackageCache(Path.Combine(library, "cache")), _ => ("DefaultImporter", 1));
+            Publish("com.a.tool", "1.0.0");
+            IReadOnlyList<PlannedPackage> plan = await new PackageResolver(installer).ResolveAsync(
+                new Dictionary<string, PackageDependency> { ["com.a.tool"] = new("fake:com.a.tool", "1.0.0") }, TestContext.Current.CancellationToken);
+            var lockFile = new PackageLock();
+
+            using (File.Open(Path.Combine(plan[0].Staged.Folder, "package.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                installer.Commit(plan, lockFile, new ProjectManifest(), true, TestContext.Current.CancellationToken);
+
+            Assert.True(File.Exists(Path.Combine(layout.FolderOf("com.a.tool"), "package.json")));
+            Assert.True(PackageLock.Load(layout.LockPath).Packages.ContainsKey("com.a.tool"));
+        }
+        finally { if (Directory.Exists(library)) PackageFiles.DeleteDirectory(library); }
+    }
 }

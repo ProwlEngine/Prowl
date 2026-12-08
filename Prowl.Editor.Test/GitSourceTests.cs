@@ -484,6 +484,35 @@ public sealed class GitSourceTests : IDisposable
         Assert.NotSame(git, new GitHubSource(denied, git).GitAfter(noRepo));
     }
 
+    // The API's limit used up, and codeload not knowing the repository.
+    private sealed class LimitedApiPrivateRepository : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host == "codeload.test") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            var limited = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"message":"Forbidden"}""", Encoding.UTF8, "application/json") };
+            limited.Headers.Add("X-RateLimit-Remaining", "0");
+            limited.Headers.Add("X-RateLimit-Reset", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return Task.FromResult(limited);
+        }
+    }
+
+    [Fact]
+    public async Task ACodeloadMissDuringTheRateLimitKeepsTheToken()
+    {
+        var git = new GitClient { GitHubToken = "token" };
+        var api = new GitHubClient(new LimitedApiPrivateRepository(), "token", "http://api.test", "http://codeload.test");
+        var source = new GitHubSource(api, git);
+        await Assert.ThrowsAsync<PackageRateLimitException>(() => api.ResolveCommitAsync("acme", "tool", null, TestContext.Current.CancellationToken));
+
+        using var archive = new MemoryStream();
+        PackageException error = await Assert.ThrowsAnyAsync<PackageException>(
+            () => api.DownloadArchiveAsync("acme", "tool", new string('a', 40), archive, null, TestContext.Current.CancellationToken));
+
+        Assert.True(source.ShouldFallBack(error));
+        Assert.Same(git, source.GitAfter(error));
+    }
+
     // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
     private sealed class FakeGitHub(HttpStatusCode status) : HttpMessageHandler
     {

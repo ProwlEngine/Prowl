@@ -206,6 +206,30 @@ public sealed class GitClientTests
     }
 
     [Fact]
+    public async Task ARepositoryNamedBySha256CanBeDownloaded()
+    {
+        if (!LocalGitRepository.GitSupportsSha256()) return;
+        using var repo = new LocalGitRepository(objectFormat: "sha256");
+        string commit = repo.Commit(new() { ["Tools/package.json"] = "{}", ["Tools/a.cs"] = "class A {}" });
+        Assert.Equal(64, commit.Length);
+        var git = new GitClient { FetchSingleCommits = false, GitHubToken = null };
+
+        Assert.Equal(["Tools"], await git.ListPackageFoldersAsync(repo.Url, commit, TestContext.Current.CancellationToken));
+
+        string work = Path.Combine(Path.GetTempPath(), "prowl-sha256-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var stream = new MemoryStream();
+            await git.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, TestContext.Current.CancellationToken);
+            stream.Position = 0;
+            using var zip = new System.IO.Compression.ZipArchive(stream);
+            Assert.Equal(commit, zip.Comment);
+            Assert.Contains(zip.Entries, e => e.FullName == "package/Tools/a.cs");
+        }
+        finally { PackageFiles.DeleteDirectory(work); }
+    }
+
+    [Fact]
     public async Task ArchivesLeaveOutExportIgnoredFilesAsGitHubDoes()
     {
         if (!LocalGitRepository.GitIsInstalled()) return;
@@ -311,6 +335,93 @@ public sealed class GitClientTests
         {
             File.Delete(script);
             if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
+
+    private static async Task WithCacheRootAsync(string root, Func<Task> body)
+    {
+        string? before = Environment.GetEnvironmentVariable(PackageCache.EnvironmentVariable);
+        Environment.SetEnvironmentVariable(PackageCache.EnvironmentVariable, root);
+        try { await body(); }
+        finally { Environment.SetEnvironmentVariable(PackageCache.EnvironmentVariable, before); }
+    }
+
+    [Fact]
+    public async Task AnUnusableCacheFolderFallsBackToOneOfItsOwn()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "prowl-cache-file-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(file, "");
+        try
+        {
+            await WithCacheRootAsync(file, async () =>
+            {
+                string folder = PackageCache.PrivateFolder("git", "outside");
+                Assert.True(Directory.Exists(folder));
+                Assert.False(folder.StartsWith(file, StringComparison.OrdinalIgnoreCase));
+                if (LocalGitRepository.GitIsInstalled()) Assert.True(await new GitClient().IsAvailableAsync(TestContext.Current.CancellationToken));
+            });
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task ARelativeCacheSettingIsMadeFull()
+    {
+        await WithCacheRootAsync("relative-cache", () =>
+        {
+            Assert.Equal(Path.GetFullPath("relative-cache"), PackageCache.DefaultRoot());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task LeftoverCheckoutsAreSweptButNotTheSharedFolder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-sweep-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await WithCacheRootAsync(root, () =>
+            {
+                string old = PackageCache.PrivateFolder("git", Guid.NewGuid().ToString("N"));
+                File.WriteAllText(Path.Combine(old, "left.txt"), "");
+                string outside = PackageCache.PrivateFolder("git", "outside");
+                foreach (string folder in new[] { old, outside }) Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-2));
+                string fresh = GitClient.NewWorkFolder();
+
+                GitClient.DeleteOldWorkFolders();
+
+                Assert.False(Directory.Exists(old));
+                Assert.True(Directory.Exists(outside));
+                Assert.True(Directory.Exists(fresh));
+                return Task.CompletedTask;
+            });
+        }
+        finally { if (Directory.Exists(root)) PackageFiles.DeleteDirectory(root); }
+    }
+
+    [Fact]
+    public void PrivateFoldersAreOpenOnlyToTheUserOnWindows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string root = Path.Combine(Path.GetTempPath(), "prowl-acl-" + Guid.NewGuid().ToString("N"));
+        string? before = Environment.GetEnvironmentVariable(PackageCache.EnvironmentVariable);
+        Environment.SetEnvironmentVariable(PackageCache.EnvironmentVariable, root);
+        try
+        {
+            string folder = PackageCache.PrivateFolder("git", "outside");
+            System.Security.AccessControl.DirectorySecurity security = new DirectoryInfo(folder).GetAccessControl();
+            Assert.True(security.AreAccessRulesProtected);
+            System.Security.Principal.SecurityIdentifier? user = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            List<System.Security.AccessControl.FileSystemAccessRule> rules = [.. security
+                .GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+                .Cast<System.Security.AccessControl.FileSystemAccessRule>()];
+            Assert.NotEmpty(rules);
+            foreach (System.Security.AccessControl.FileSystemAccessRule rule in rules) Assert.Equal(user, rule.IdentityReference);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(PackageCache.EnvironmentVariable, before);
+            if (Directory.Exists(root)) PackageFiles.DeleteDirectory(root);
         }
     }
 

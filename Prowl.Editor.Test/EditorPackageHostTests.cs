@@ -11,9 +11,15 @@ namespace Prowl.Editor.Test;
 /// <summary>How the editor follows the restore a project starts on opening.</summary>
 public class EditorPackageHostTests : IDisposable
 {
-    public EditorPackageHostTests() => ScriptAssemblyManager.RecompilePending = false;
+    public EditorPackageHostTests() => Reset();
 
-    public void Dispose() => ScriptAssemblyManager.RecompilePending = false;
+    public void Dispose() => Reset();
+
+    private static void Reset()
+    {
+        ScriptAssemblyManager.RecompilePending = false;
+        typeof(ScriptAssemblyManager).GetField("s_startupCompilePending", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, false);
+    }
 
     private static PackageOperation Finished(PackageOperationState state, bool refused = false)
     {
@@ -22,16 +28,39 @@ public class EditorPackageHostTests : IDisposable
         return operation;
     }
 
-    [Theory]
-    [InlineData(PackageOperationState.Failed, false)]
-    [InlineData(PackageOperationState.Failed, true)]
-    [InlineData(PackageOperationState.Cancelled, false)]
-    public void ARestoreThatRestoredNothingCompilesNothing(PackageOperationState state, bool refused)
+    [Fact]
+    public void ARefusedRestoreCompilesNothing()
     {
-        EditorPackageHost.OpenRestoreFinished(Finished(state, refused), startupPending: true);
+        EditorPackageHost.OpenRestoreFinished(Finished(PackageOperationState.Failed, refused: true), startupPending: true);
 
         Assert.False(ScriptAssemblyManager.RecompilePending);
         Assert.False(ScriptAssemblyManager.AwaitingStartupCompile);
+    }
+
+    // A restore commits package by package, so one that failed or was cancelled partway may still have brought some back.
+    [Theory]
+    [InlineData(PackageOperationState.Failed)]
+    [InlineData(PackageOperationState.Cancelled)]
+    public void ARestoreThatStoppedPartwayStillCompiles(PackageOperationState state)
+    {
+        EditorPackageHost.OpenRestoreFinished(Finished(state), startupPending: true);
+
+        Assert.True(ScriptAssemblyManager.RecompilePending);
+        Assert.True(ScriptAssemblyManager.AwaitingStartupCompile);
+    }
+
+    [Fact]
+    public void AFailureNotYetReportedKeepsItsPackagesOutOfTheGenericToast()
+    {
+        var operation = new PackageOperation("Restore com.a.b", "com.a.b");
+        operation.SetState(PackageOperationState.Failed, "broken");
+
+        Assert.True(EditorPackageHost.AwaitingReport([operation], "com.a.b"));
+        Assert.False(EditorPackageHost.AwaitingReport([operation], "com.c.d"));
+
+        EditorPackageHost.Instance.OperationFinished(operation);
+
+        Assert.False(EditorPackageHost.AwaitingReport([operation], "com.a.b"));
     }
 
     [Fact]

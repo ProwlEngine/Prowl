@@ -246,4 +246,35 @@ public sealed class NuGetFeedTests : IDisposable
         Assert.Empty(old.Seen);
         Assert.Contains(current.Seen, url => url.Contains("/reg/"));
     }
+
+    // An older OData feed with Acme.Lib 1.0.0 listed and 1.1.0 unlisted.
+    private sealed class ODataFeed : HttpMessageHandler
+    {
+        public const string Root = "https://v2.test/api/v2/";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            string url = request.RequestUri!.ToString();
+            string body = url.Contains("FindPackagesById", StringComparison.Ordinal)
+                ? $"""<?xml version="1.0" encoding="utf-8"?><feed xml:base="{Root}" xmlns="http://www.w3.org/2005/Atom" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata">{Entry("1.0.0", "2020-01-01T00:00:00")}{Entry("1.1.0", "1900-01-01T00:00:00")}</feed>"""
+                : $"""<?xml version="1.0" encoding="utf-8"?><service xml:base="{Root}" xmlns="http://www.w3.org/2007/app" xmlns:atom="http://www.w3.org/2005/Atom"><workspace><atom:title>Default</atom:title><collection href="Packages"><atom:title>Packages</atom:title></collection></workspace></service>""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/atom+xml") });
+        }
+
+        private static string Entry(string version, string published)
+            => $"""<entry><id>{Root}Packages(Id='Acme.Lib',Version='{version}')</id><title type="text">Acme.Lib</title><updated>2020-01-01T00:00:00Z</updated><author><name>Acme</name></author><content type="application/zip" src="{Root}package/Acme.Lib/{version}" /><m:properties><d:Version>{version}</d:Version><d:NormalizedVersion>{version}</d:NormalizedVersion><d:Published m:type="Edm.DateTime">{published}</d:Published><d:IsPrerelease m:type="Edm.Boolean">false</d:IsPrerelease></m:properties></entry>""";
+    }
+
+    [Fact]
+    public async Task AnODataFeedSaysWhichVersionsAreUnlisted()
+    {
+        var client = new NuGetClient(ODataFeed.Root, new ODataFeed());
+
+        IReadOnlyList<NuGetClient.NuGetRelease>? releases = await client.GetReleasesAsync("Acme.Lib", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(releases);
+        Assert.Contains(releases, r => r.Version == "1.0.0" && r.Listed && r.Published?.Year == 2020);
+        Assert.Contains(releases, r => r.Version == "1.1.0" && !r.Listed);
+        Assert.Equal("1.0.0", await client.GetLatestListedAsync("Acme.Lib", false, TestContext.Current.CancellationToken));
+    }
 }

@@ -190,6 +190,9 @@ public sealed class LocalSourceTests : IDisposable
     [InlineData("https://storage.test/tool.zip?apikey=abc")]
     [InlineData("https://storage.test/tool.zip?AUTH=abc")]
     [InlineData("https://storage.test/tool.zip?jwt=abc")]
+    [InlineData("https://functions.test/api/tool.zip?code=abc")]
+    [InlineData("https://storage.test/tool.zip#access_token=abc")]
+    [InlineData("https://storage.test/tool.zip?v=1#a=b&token=abc")]
     public void ZipAddressCarryingASecretIsRefused(string address)
     {
         PackageException error = Assert.Throws<PackageException>(() => new ZipSource().Normalize("zip:" + address));

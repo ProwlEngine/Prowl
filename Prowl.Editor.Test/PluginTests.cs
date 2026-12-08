@@ -221,6 +221,20 @@ public class PluginTests : EditorTestHarness
         Assert.Null(ex);
     }
 
+    // The editor and a player could each pick a different one of them.
+    [Fact]
+    public void ManagedPluginsOfTheSameNameAreAnError()
+    {
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Editor", "Plugins", "Common.dll"));
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "Common.dll"));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonB.B Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(compile.Success);
+        Assert.Contains("Common.dll", compile.Errors);
+    }
+
     [Fact]
     public void NativesUnderRuntimeFoldersTakeTheirPlatformAndCpuFromThem()
     {
@@ -235,5 +249,51 @@ public class PluginTests : EditorTestHarness
 
         Assert.Equal(["linux-arm64", "linux-x64"], plugins.Select(p => p.RuntimeIdentifierFor(BuildPlatforms.Linux)).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(plugins, p => p.AppliesToBuild(BuildPlatforms.Windows));
+    }
+
+    [Fact]
+    public void RuntimeFolderWinsOverDefaultMetaSettings()
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", "linux-arm64", "native");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "libacme.so");
+        File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, new Importers.PluginImporter().DefaultSettings()));
+
+        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+
+        Assert.Equal("linux-arm64", plugin.RuntimeIdentifierFor(BuildPlatforms.Linux));
+        Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
+    }
+
+    [Fact]
+    public void MetaPlatformSettingsWinOverTheRuntimeFolder()
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", "linux-arm64", "native");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "libacme.so");
+        File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.AnyPlatform] = new Prowl.Echo.EchoObject(false);
+        settings[PluginInfo.Keys.Linux] = new Prowl.Echo.EchoObject(true);
+        settings[PluginInfo.Keys.Cpu] = new Prowl.Echo.EchoObject("x64");
+        MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        Assert.Equal("linux-x64", PluginScanner.ScanAll(Project).Single().RuntimeIdentifierFor(BuildPlatforms.Linux));
+    }
+
+    [Fact]
+    public void NativesUnderAnOsOnlyRuntimeFolderTakeItsPlatformForAnyCpu()
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", "osx", "native");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "libacme.dylib"), [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]);
+
+        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+
+        Assert.True(plugin.AppliesToBuild(BuildPlatforms.MacOS));
+        Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
+        Assert.False(plugin.AnyPlatform);
+        Assert.Equal("AnyCPU", plugin.Cpu);
     }
 }

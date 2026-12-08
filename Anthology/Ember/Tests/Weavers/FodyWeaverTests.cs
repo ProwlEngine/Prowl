@@ -88,6 +88,21 @@ public class FodyWeaverTests : WeaverTestBase
     }
 
     [Fact]
+    public void AnAssemblyDefinitionsFodyWeaversXmlAloneWeavesOnce()
+    {
+        string library = PropertyChanged();
+        string unit = Path.Combine(Root, "Assets", "Game");
+        Directory.CreateDirectory(unit);
+        File.WriteAllText(Path.Combine(unit, FodyWeaver.ConfigFile), """<Weavers><PropertyChanged CheckForEquality="false" /></Weavers>""");
+
+        WeaveResult result = Weave(library, unit);
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.Equal(["Name", "Name"], SetNameTwice(result.Image));
+        Assert.False(File.Exists(Path.Combine(Root, FodyWeaver.ConfigFile)));
+    }
+
+    [Fact]
     public void ACopyOfTheTaskFolderMissingAFileIsCopiedAgain()
     {
         string folder = Path.Combine(Root, "task");
@@ -204,5 +219,30 @@ public class FodyWeaverTests : WeaverTestBase
         FodyWeaver.Prune(ShadowRoot, [inUse]);
 
         Assert.Equal([fresh, inUse], Directory.GetDirectories(ShadowRoot).Order(System.StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ACopyKeptAliveOnEachUseIsNotPrunedByAnotherProcess()
+    {
+        string folder = TaskFolder();
+        string shadow = FodyWeaver.ShadowCopy(folder, "key", ShadowRoot);
+        string partial = FodyWeaver.CopyBeside(folder, Path.Combine(ShadowRoot, "private"));
+        foreach (string dir in new[] { shadow, partial })
+            Directory.SetLastWriteTimeUtc(dir, System.DateTime.UtcNow.AddDays(-30));
+
+        Assert.True(FodyWeaver.KeepAlive(shadow));
+        Assert.True(FodyWeaver.KeepAlive(partial));
+        FodyWeaver.Prune(ShadowRoot, []);
+
+        Assert.Equal([shadow, partial],Directory.GetDirectories(ShadowRoot).Order(System.StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ACopyDeletedUnderneathIsNotKeptAlive()
+    {
+        string shadow = FodyWeaver.ShadowCopy(TaskFolder(), "key", ShadowRoot);
+        Directory.Delete(shadow, recursive: true);
+
+        Assert.False(FodyWeaver.KeepAlive(shadow));
     }
 }

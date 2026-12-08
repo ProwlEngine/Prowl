@@ -255,6 +255,15 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("1.*", source.Reconcile("1.2.0", "1.*"));
     }
 
+    [Fact]
+    public void AFloatingVersionIsCappedByANarrowerRequest()
+    {
+        var source = new NuGetSource();
+        Assert.Equal("[1.*, 1.3.0)", source.Reconcile("1.*", "[1.0.0, 1.3.0)"));
+        Assert.Equal("[1.*, 1.3.0)", source.Reconcile("[1.0.0, 1.3.0)", "1.*"));
+        Assert.Equal("1.2.*", source.Reconcile("1.*", "1.2.*"));
+    }
+
     // Each range is one dependent's requirement on acme.lib; the feed has no 1.0.0.
     [Theory]
     [InlineData("1.0.0", "1.0.1")]
@@ -262,6 +271,9 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("1.*", "1.7.0")]
     [InlineData("1.0.0|(1.0.1, )", "1.5.0")]
     [InlineData("(1.0.1, )|(1.5.0, )", "1.7.0")]
+    [InlineData("1.*|[1.0.0, 1.6.0)", "1.5.0")]
+    [InlineData("[1.0.0, 1.6.0)|1.*", "1.5.0")]
+    [InlineData("1.*|1.0.*|[1.0.0, 1.6.0)", "1.0.1")]
     public void DependencyRangesResolveAsNuGetDoes(string ranges, string expected)
     {
         string[] each = ranges.Split('|');

@@ -16,11 +16,22 @@ internal sealed class LocalGitRepository : IDisposable
     public string Url => new Uri(Folder).AbsoluteUri;
 
     /// <param name="folder">Where to make it; a new temporary folder by default.</param>
-    public LocalGitRepository(string? folder = null)
+    /// <param name="objectFormat">The hash its objects are named by, sha1 or sha256.</param>
+    public LocalGitRepository(string? folder = null, string objectFormat = "sha1")
     {
         Folder = folder ?? Path.Combine(Path.GetTempPath(), "prowl-git-test-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(Folder);
-        Git("init", "--quiet", "--initial-branch=main");
+        Git("init", "--quiet", "--initial-branch=main", "--object-format=" + objectFormat);
+    }
+
+    /// <summary>Whether this git can make a repository named by SHA-256.</summary>
+    public static bool GitSupportsSha256()
+    {
+        if (!GitIsInstalled()) return false;
+        string folder = Path.Combine(Path.GetTempPath(), "prowl-git-sha256-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(folder);
+        try { return RunGit(folder, "init", "--quiet", "--object-format=sha256").Exit == 0; }
+        finally { PackageFiles.DeleteDirectory(folder); }
     }
 
     /// <summary>Writes <paramref name="files"/> (relative path to content) and commits them. Returns the commit.</summary>

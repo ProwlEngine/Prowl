@@ -134,6 +134,50 @@ public class PackageCompileTests : EditorTestHarness
         return folder;
     }
 
+    private static void Emit(string path, string assemblyName, string source, params string[] references)
+    {
+        string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
+        var refs = trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)).ToList();
+        refs.Add(MetadataReference.CreateFromFile(typeof(ISourceGenerator).Assembly.Location));
+        refs.AddRange(references.Select(r => MetadataReference.CreateFromFile(r)));
+        CSharpCompilation compilation = CSharpCompilation.Create(assemblyName, [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Assert.True(compilation.Emit(path, cancellationToken: TestContext.Current.CancellationToken).Success);
+    }
+
+    // The second package's helper is left out of the analyzer list, as the first package has one of its name.
+    [Fact]
+    public void AHelperBesideAGeneratorUpdatedInPlaceIsPickedUp()
+    {
+        string a = Package("com.acme.a");
+        string b = Package("com.acme.b");
+        Emit(Path.Combine(a, "Analyzers", "Helper.dll"), "Helper", "public static class Helper { public static string Suffix => \"A\"; }");
+        string helper = Path.Combine(b, "Analyzers", "Helper.dll");
+        Emit(helper, "Helper", "public static class Helper { public static string Suffix => \"One\"; }");
+        Emit(Path.Combine(b, "Analyzers", "HelperGen.dll"), "HelperGen", """
+            using Microsoft.CodeAnalysis;
+            [Generator]
+            public class G : ISourceGenerator
+            {
+                public void Initialize(GeneratorInitializationContext context) { }
+                public void Execute(GeneratorExecutionContext context)
+                    => context.AddSource("Gen.g.cs", "public static class From" + Helper.Suffix + " { public const int Value = 1; }");
+            }
+            """, helper);
+        string use = Path.Combine(b, "Use.cs");
+        File.WriteAllText(use, "public static class Use { public static int V => FromOne.Value; }");
+        ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+        Assert.True(first.Success, first.Errors);
+
+        Emit(helper, "Helper", "public static class Helper { public static string Suffix => \"Two\"; }");
+        File.SetLastWriteTimeUtc(helper, DateTime.UtcNow.AddMinutes(1));
+        File.WriteAllText(use, "public static class Use { public static int V => FromTwo.Value; }");
+        ScriptCompiler.CompileResult second = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(second.Success, second.Errors);
+    }
+
     [Fact]
     public void SameGeneratorInTwoPackagesRunsOnce()
     {
@@ -210,6 +254,26 @@ public class PackageCompileTests : EditorTestHarness
             EditorPackageHost.Tick();
 
             Assert.False(EditorPackageHost.AwaitingOpenRestore);
+        }
+        finally { PackageManager.Detach(); }
+    }
+
+    [Fact]
+    public void ABuildStopsOnAPackageTheProjectNoLongerLists()
+    {
+        var source = new FakePackageSource();
+        PackageSources.Register(source);
+        source.Publish("com.acme.unlisted", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.unlisted", "version": "1.0.0" }""" });
+        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.unlisted", "1.0.0"));
+        PackageManager.Detach();
+        string manifestPath = Path.Combine(Project.PackagesPath, "manifest.json");
+        var manifest = ProjectManifest.Load(manifestPath);
+        manifest.Dependencies.Remove("com.acme.unlisted");
+        manifest.Save(manifestPath);
+        try
+        {
+            Assert.False(EditorPackageHost.RestoreForBuild(Project));
+            Assert.Equal(FolderState.Unlisted, PackageManager.Instance!.Find("com.acme.unlisted")!.State);
         }
         finally { PackageManager.Detach(); }
     }

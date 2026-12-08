@@ -1393,4 +1393,144 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.Equal(FolderState.NeedsRestore, _manager.Find("com.a.lib")!.State);
     }
+
+    [Fact]
+    public void ARemovedLocalPackageDoesNotComeBackWhenItsFilesWereNotBackedUp()
+    {
+        Run(_manager.CreateLocal(new NewPackageOptions("com.me.mine", "Mine", WithAssemblies: false)));
+        Directory.CreateDirectory(_layout.LibraryFolder);
+        File.WriteAllText(_layout.BackupFolder, "in the way");
+        try { Run(_manager.Remove("com.me.mine")); }
+        finally { File.Delete(_layout.BackupFolder); }
+
+        using var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
+        other.Start();
+
+        Assert.Null(other.Find("com.me.mine"));
+        Assert.False(Directory.Exists(_layout.FolderOf("com.me.mine")));
+        Assert.NotEmpty(Directory.EnumerateFiles(_layout.BackupFolder, "package.json", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void AManifestThatWasInUseIsReadAgainOnTheNextCheck()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        _manager.ReloadIfChanged();
+        File.SetLastWriteTimeUtc(_layout.ManifestPath, DateTime.UtcNow.AddMinutes(1));
+
+        using (File.Open(_layout.ManifestPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            _manager.ReloadIfChanged();
+        Assert.Equal(PackageBlock.Unreadable, _manager.Block);
+        _manager.ReloadIfChanged();
+
+        Assert.Equal(PackageBlock.None, _manager.Block);
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
+    public void ALockEntryWhoseFolderIsGoneCanStillBeRemoved()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Dependencies.Remove("com.a.lib");
+        manifest.Save(_layout.ManifestPath);
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages["com.a.lib"].AddedFor = [];
+        lockFile.Save(_layout.LockPath);
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        _manager.Reload();
+
+        Assert.Equal(FolderState.Unlisted, _manager.Find("com.a.lib")?.State);
+        Run(_manager.Remove("com.a.lib"));
+
+        Assert.False(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.lib"));
+    }
+
+    [Fact]
+    public void AnOrphanedFolderDoesNotStopAnInstall()
+    {
+        Publish("com.a.ranged", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\",\"range\":\"2.0.0\"}");
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.ranged", "1.0.0"));
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Dependencies.Remove("com.a.ranged");
+        manifest.Save(_layout.ManifestPath);
+        new PackageLock().Save(_layout.LockPath);
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        _manager.Reload();
+        Assert.Equal(FolderState.Unlisted, _manager.Find("com.a.ranged")!.State);
+
+        Run(_manager.Add("fake:com.a.lib", "3.0.0"));
+
+        Assert.Equal("3.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].Version);
+    }
+
+    [Fact]
+    public async Task ALockEntryNamingAPathOutOfPackagesIsNotRead()
+    {
+        Publish("com.a.app", "2.0.0", Dep("com.a.lib", "2.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        string outside = Directory.CreateDirectory(Path.Combine(_root, "evil")).FullName;
+        File.WriteAllText(Path.Combine(outside, "package.json"),
+            "{\"name\":\"com.a.evil\",\"version\":\"1.0.0\",\"dependencies\":{\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\",\"range\":\"9.9.9\"}}}");
+
+        PackageOperation op = await RepinAppAutomaticallyAsync("../evil", "fake:com.a.evil");
+
+        Assert.DoesNotContain(op.Warnings, w => w.Contains("evil"));
+    }
+
+    [Fact]
+    public async Task ARangeOnASwitchedOffSourceIsSkippedWhenWarning()
+    {
+        PackageSources.EnsureDefaults();
+        Publish("com.a.app", "2.0.0", Dep("com.a.lib", "2.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        string left = Directory.CreateDirectory(_layout.FolderOf("com.a.left")).FullName;
+        File.WriteAllText(Path.Combine(left, "package.json"),
+            "{\"name\":\"com.a.left\",\"version\":\"1.0.0\",\"dependencies\":{\"com.x.dep\":{\"source\":\"nuget:com.x.dep\",\"version\":\"1.0.0\",\"range\":\"[2.0.0]\"}}}");
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages["com.x.dep"] = new PackageLockEntry { Spec = "nuget:com.x.dep", Resolved = "1.0.0", AddedFor = ["com.a.left"] };
+        lockFile.Save(_layout.LockPath);
+
+        PackageSources.Providers.Disable("nuget");
+        PackageOperation op;
+        try { op = await RepinAppAutomaticallyAsync("com.a.left", "fake:com.a.left"); }
+        finally { PackageSources.Providers.Enable("nuget"); }
+
+        Assert.DoesNotContain(op.Warnings, w => w.Contains("could not be removed"));
+    }
+
+    // Moves com.a.app to 2.0.0 by an automatic restore, which leaves leftover, held only by com.a.app, installed.
+    private async Task<PackageOperation> RepinAppAutomaticallyAsync(string leftover, string spec)
+    {
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages[leftover] = new PackageLockEntry { Spec = spec, Resolved = "x@1", AddedFor = ["com.a.app"] };
+        lockFile.Save(_layout.LockPath);
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Dependencies["com.a.app"] = manifest.Dependencies["com.a.app"] with { Version = "2.0.0" };
+        manifest.Save(_layout.ManifestPath);
+        _manager.Reload();
+
+        PackageOperation op = _manager.RestoreMissing("com.a.app", automatic: true);
+        await op.Completion;
+        Assert.True(op.State == PackageOperationState.Succeeded, op.Error);
+        Assert.Equal("2.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.app"].Version);
+        return op;
+    }
+
+    [Fact]
+    public void ACacheIndexThatCannotBeDeletedDoesNotFailTheInstall()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string index = Path.Combine(_root, "cache", "index", "stale.idx");
+        File.WriteAllText(index, "not a hash");
+        File.SetAttributes(index, FileAttributes.ReadOnly);
+        try { Run(_manager.ChangeVersion("com.a.lib", "3.0.0")); }
+        finally { File.SetAttributes(index, FileAttributes.Normal); }
+
+        Assert.Equal("3.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].Version);
+    }
 }
