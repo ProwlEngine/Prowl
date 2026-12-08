@@ -36,8 +36,10 @@ public static class WeaverLoader
             Assembly assembly;
             lock (s_loaded)
             {
-                var info = new FileInfo(path);
-                string key = $"{Path.GetFullPath(path)}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+                // Keyed by every assembly beside it too, so an updated helper gets a fresh context, not the old one.
+                string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+                string key = Path.GetFullPath(path) + "|" + string.Join("|", Directory.EnumerateFiles(dir, "*.dll").Order(StringComparer.Ordinal)
+                    .Select(f => new FileInfo(f)).Select(f => $"{f.Name}:{f.LastWriteTimeUtc.Ticks}:{f.Length}"));
                 if (!s_loaded.TryGetValue(key, out assembly!))
                     s_loaded[key] = assembly = new WeaverContext(Path.GetDirectoryName(Path.GetFullPath(path))!).LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
             }
