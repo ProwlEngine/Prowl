@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using NuGet.Packaging;
 using NuGet.Versioning;
 
 using Prowl.Runtime;
@@ -378,14 +379,9 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string? nuspecPath = raw.FirstOrDefault(e => e.IndexOf('/') < 0 && e.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
         if (nuspecPath == null || readText(nuspecPath) is not { } text) return named;
 
-        XDocument nuspec;
-        try { nuspec = XDocument.Parse(text); }
-        catch (System.Xml.XmlException) { return named; }
-
-        void Name(string element, Func<string, string> target, string? type = null)
+        void Name(string? value, Func<string, string> target)
         {
-            XElement? e = nuspec.Descendants().FirstOrDefault(x => x.Name.LocalName == element && (type == null || (string?)x.Attribute("type") == type));
-            string path = e?.Value.Trim().Replace('\\', '/').TrimStart('/') ?? "";
+            string path = value?.Trim().Replace('\\', '/').TrimStart('/') ?? "";
             string? entry = path.Length == 0 ? null : decoded.FirstOrDefault(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
             if (entry != null && target(entry) is var name && !IsReserved(name)) named[entry.ToLowerInvariant()] = name;
         }
@@ -395,9 +391,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             => name is ".nuspec" or ".gitignore" || name.Equals(FolderLock.FileName, StringComparison.OrdinalIgnoreCase)
                 || name.Equals(PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase);
 
-        Name("icon", IconName);
-        Name("readme", p => Path.GetFileName(p));
-        Name("license", p => Path.GetFileName(p), "file");
+        try
+        {
+            var nuspec = new NuspecReader(XDocument.Parse(text));
+            Name(nuspec.GetIcon(), IconName);
+            Name(nuspec.GetReadme(), p => Path.GetFileName(p));
+            Name(nuspec.GetLicenseMetadata() is { Type: LicenseType.File } license ? license.License : null, p => Path.GetFileName(p));
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or NuGet.Packaging.Core.PackagingException) { }
         return named;
     }
 
@@ -471,13 +472,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
         DropProvidedAssemblies(stagedFolder);
 
-        XDocument nuspec = XDocument.Load(nuspecPath);
-        string Field(string name) => nuspec.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() ?? "";
+        var nuspec = new NuspecReader(nuspecPath);
+        string Field(string name) => nuspec.GetMetadataValue(name).Trim();
         string id = IdOf(package.Spec);
         string version = package.Resolved;
 
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
-        foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _))
+        foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework))
         {
             if (IsProvidedByEditor(depId, depRange)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);

@@ -374,7 +374,7 @@ public sealed class NuGetSourceTests : IDisposable
     public void LongFormFrameworkGroupKeepsItsDependencies()
     {
         var nuspec = System.Xml.Linq.XDocument.Parse(NuGetTestFeed.Nuspec("Acme.X", """<dependencies><group targetFramework=".NETStandard,Version=v2.0"><dependency id="Acme.Base" version="1.0.0" /></group></dependencies>"""));
-        Assert.Single(NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _));
+        Assert.Single(NuGetClient.ReadDependencies(new NuGet.Packaging.NuspecReader(nuspec), NuGetFrameworks.ScriptFramework));
     }
 
     // The first entry is the one mapped; the rest are its neighbours in the archive. {rid} is the editor's own runtime.

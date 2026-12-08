@@ -8,10 +8,10 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml.Linq;
 
 using NuGet.Common;
 using NuGet.Configuration;
+using NuGet.Packaging;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
@@ -222,34 +222,14 @@ public sealed class NuGetClient
         => (PackageVersion.TryParse(version, out PackageVersion parsed) ? parsed.ToString() : version.Trim()).ToLowerInvariant();
 
     /// <summary>The dependencies a .nuspec declares for the framework group closest to <paramref name="framework"/> (such as net11.0).</summary>
-    public static IReadOnlyList<(string Id, string Version, string Range)> ReadDependencies(XDocument nuspec, string framework, out string? chosenGroup)
+    public static IReadOnlyList<(string Id, string Version, string Range)> ReadDependencies(NuspecReader nuspec, string framework)
     {
-        chosenGroup = null;
-        XElement? dependencies = nuspec.Descendants().FirstOrDefault(e => e.Name.LocalName == "dependencies");
-        if (dependencies == null) return [];
-
-        List<XElement> groups = [.. dependencies.Elements().Where(e => e.Name.LocalName == "group")];
-        IEnumerable<XElement> picked;
-        if (groups.Count == 0)
-        {
-            picked = dependencies.Elements().Where(e => e.Name.LocalName == "dependency");
-        }
-        else
-        {
-            Dictionary<string, XElement> byFramework = groups
-                .GroupBy(g => NuGetFrameworks.Normalize((string?)g.Attribute("targetFramework") ?? ""))
-                .ToDictionary(g => g.Key, g => g.First());
-            string? best = NuGetFrameworks.BestMatch(byFramework.Keys.Where(k => k.Length > 0), framework);
-            XElement? group = best != null ? byFramework[best] : byFramework.GetValueOrDefault("");
-            chosenGroup = best;
-            picked = group?.Elements().Where(e => e.Name.LocalName == "dependency") ?? [];
-        }
-
+        List<PackageDependencyGroup> groups = [.. nuspec.GetDependencyGroups(useStrictVersionCheck: false)];
+        string? best = NuGetFrameworks.BestMatch(groups.Select(g => g.TargetFramework.GetShortFolderName()), framework);
+        PackageDependencyGroup? group = groups.FirstOrDefault(g => g.TargetFramework.GetShortFolderName() == best) ?? groups.FirstOrDefault(g => g.TargetFramework.IsAny);
         // A dependency with no version takes any, which NuGet restores as the lowest.
-        static string RangeOf(XElement d) => ((string?)d.Attribute("version"))?.Trim() is { Length: > 0 } v ? v : "(, )";
-        return [.. picked
-            .Select(d => (Id: (string?)d.Attribute("id") ?? "", Version: AsRange(RangeOf(d)), Range: RangeOf(d)))
-            .Where(d => d.Id.Length > 0)];
+        return [.. (group?.Packages ?? []).Select(d => d.VersionRange.OriginalString?.Trim() is { Length: > 0 } range
+            ? (d.Id, AsRange(range), range) : (d.Id, "(, )", "(, )"))];
     }
 
     // A bare "1.2.0" in a nuspec means 1.2.0 or newer, so it becomes "[1.2.0, )" rather than an exact pin.
