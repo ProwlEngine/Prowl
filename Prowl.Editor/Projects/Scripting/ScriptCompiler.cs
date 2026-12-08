@@ -396,6 +396,11 @@ public static partial class ScriptCompiler
         foreach (PluginInfo? p in plugins.Where(p => p.IsManaged))
             managedByFile.TryAdd(p.FileName, p);
 
+        // A plugin of an assembly's name would be referenced in its place, without a word.
+        foreach ((AsmDefFile file, CompilationUnit _) in asmdefUnits)
+            if (managedByFile.GetValueOrDefault(file.Name + ".dll") is { } same)
+                return ([], $"The assembly definition {file.Name} has the same name as the plugin {same.AbsolutePath}. Rename one of them.");
+
         // Set of unit names that actually produce a DLL (have scripts) - only these are referenceable.
         var producing = new HashSet<string>(units.Where(u => u.Scripts.Count > 0).Select(u => u.Name), StringComparer.OrdinalIgnoreCase);
 
