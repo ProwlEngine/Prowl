@@ -237,37 +237,28 @@ public sealed partial class PackageManagerPanel
             menu.Title(package.Title);
             // Built every frame it is open, so an operation that starts meanwhile disables what it would clash with.
             bool busy = manager.OperationFor(package.Name) != null || !CanChange(manager);
+            string? busyWhy = busy ? BusyTooltip(manager, package, busy) : null;
+            string notInstalled = Loc.Get("pkg.not_installed");
+            string? missingWhy = package.State == FolderState.Missing ? notInstalled : null;
             // An unusable entry has nothing to copy or export, and one that moved on elsewhere has no install to go back to.
-            // A disabled item says why on hover, as a disabled button does.
-            string busyTip = BusyTooltip(manager, package, busy);
-            string missingTip = package.State == FolderState.Missing ? Loc.Get("pkg.not_installed") : "";
             if (package.Source == PackageSource.Remote && package.State is not (FolderState.Invalid or FolderState.Unlisted))
-                menu.Item(Loc.Get("pkg.make_local_copy_ellipsis"), Act(p => ConfirmLocalCopy(manager, p)),
-                    enabled: !busy && package.State != FolderState.Missing, icon: EditorIcons.CodeFork,
-                    tooltip: busy ? busyTip : package.State == FolderState.Missing ? missingTip : "");
+                MenuItem(menu, Loc.Get("pkg.make_local_copy_ellipsis"), Act(p => ConfirmLocalCopy(manager, p)), EditorIcons.CodeFork, busyWhy ?? missingWhy);
             if (package.State == FolderState.Modified)
-                menu.Item(Loc.Get("pkg.review_changes_ellipsis"), Act(p => manager.ReviewChanges(p.Name)), enabled: !busy, icon: EditorIcons.PenToSquare, tooltip: busyTip);
+                MenuItem(menu, Loc.Get("pkg.review_changes_ellipsis"), Act(p => manager.ReviewChanges(p.Name)), EditorIcons.PenToSquare, busyWhy);
             if (PackageManager.CanRevert(package))
-                menu.Item(Loc.Get("pkg.revert_to_origin_ellipsis"), Act(p => ConfirmRevert(manager, p)), enabled: !busy, icon: EditorIcons.RotateLeft, tooltip: busyTip);
+                MenuItem(menu, Loc.Get("pkg.revert_to_origin_ellipsis"), Act(p => ConfirmRevert(manager, p)), EditorIcons.RotateLeft, busyWhy);
             if (package.State != FolderState.Invalid)
-                menu.Item(Loc.Get("pkg.export_copy"), Act(p => ExportCopy(manager, p)), enabled: !busy && package.State != FolderState.Missing, icon: EditorIcons.FileExport,
-                    tooltip: busy ? busyTip : missingTip);
+                MenuItem(menu, Loc.Get("pkg.export_copy"), Act(p => ExportCopy(manager, p)), EditorIcons.FileExport, busyWhy ?? missingWhy);
 
             menu.Separator();
             if (package.AssetFolder != null)
-                menu.Item(Loc.Get("pkg.reveal_in_project"), Act(RevealInProject), enabled: package.State != FolderState.Missing, icon: EditorIcons.FolderOpen, tooltip: missingTip);
+                MenuItem(menu, Loc.Get("pkg.reveal_in_project"), Act(RevealInProject), EditorIcons.FolderOpen, missingWhy);
             if (package.Folder != null)
-            {
-                bool there = Exists(package.Folder);
-                menu.Item(Loc.Get("pkg.show_in_explorer"), Act(p => EditorUtils.OpenFileSystemPath(p.Folder!)), enabled: there, icon: EditorIcons.FolderTree,
-                    tooltip: there ? "" : Loc.Get("pkg.not_installed"));
-            }
+                MenuItem(menu, Loc.Get("pkg.show_in_explorer"), Act(p => EditorUtils.OpenFileSystemPath(p.Folder!)), EditorIcons.FolderTree,
+                    Exists(package.Folder) ? null : notInstalled);
             if (package.State != FolderState.Invalid)
-            {
-                bool backups = Exists(manager.BackupRoot);
-                menu.Item(Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), enabled: backups, icon: EditorIcons.BoxArchive,
-                    tooltip: backups ? "" : Loc.Get("pkg.no_backups_yet"));
-            }
+                MenuItem(menu, Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), EditorIcons.BoxArchive,
+                    Exists(manager.BackupRoot) ? null : Loc.Get("pkg.no_backups_yet"));
             menu.Item(Loc.Get("pkg.copy_name"), Act(p => CopyToClipboard(paper, p.Name)), icon: EditorIcons.Copy);
             if (package.Source == PackageSource.Remote && package.Spec.Length > 0)
                 menu.Item(Loc.Get("pkg.copy_spec"), Act(p => CopyToClipboard(paper, p.Spec)), icon: EditorIcons.Link);
@@ -275,7 +266,7 @@ public sealed partial class PackageManagerPanel
             if (package.Source == PackageSource.Local && !package.IsLocalCopy)
             {
                 menu.Separator();
-                menu.Item(Loc.Get("pkg.remove_ellipsis"), Act(p => RequestRemove(manager, p)), enabled: !busy, icon: EditorIcons.Trash, tooltip: busyTip);
+                MenuItem(menu, Loc.Get("pkg.remove_ellipsis"), Act(p => RequestRemove(manager, p)), EditorIcons.Trash, busyWhy);
             }
         });
 

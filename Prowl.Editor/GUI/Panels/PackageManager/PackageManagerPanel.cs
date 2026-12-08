@@ -399,26 +399,28 @@ public sealed partial class PackageManagerPanel : DockPanel
         bool hasManifest = System.IO.File.Exists(manager.ManifestPath), hasFolder = System.IO.Directory.Exists(packagesFolder), hasBackups = System.IO.Directory.Exists(manager.BackupRoot);
         Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
-            // A disabled item says why on hover, as a disabled button does.
-            List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null)];
-            menu.Item(Loc.Get("pkg.restore_missing"), () => manager.RestoreMissing(null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
-                tooltip: !CanChange(manager) ? BlockedTooltip() : toRestore.Count == 0 ? Loc.Get("pkg.nothing_to_restore") : "");
-            menu.Item(Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), enabled: !manager.IsCheckingForUpdates,
-                shortcut: ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")), icon: EditorIcons.ArrowsRotate,
-                tooltip: manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : "");
+            bool toRestore = manager.Packages.Any(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null);
+            MenuItem(menu, Loc.Get("pkg.restore_missing"), () => manager.RestoreMissing(null), EditorIcons.Download,
+                !CanChange(manager) ? BlockedTooltip() : !toRestore ? Loc.Get("pkg.nothing_to_restore") : null);
+            MenuItem(menu, Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), EditorIcons.ArrowsRotate,
+                manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : null,
+                ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")));
             menu.Separator();
-            menu.Item(Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFileSystemPath(manager.ManifestPath),
-                enabled: hasManifest, icon: EditorIcons.FileCode, tooltip: hasManifest ? "" : Loc.Get("pkg.no_manifest_yet"));
-            menu.Item(Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(packagesFolder),
-                enabled: hasFolder, icon: EditorIcons.FolderOpen, tooltip: hasFolder ? "" : Loc.Get("pkg.no_folder_yet"));
-            menu.Item(Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot),
-                enabled: hasBackups, icon: EditorIcons.BoxArchive, tooltip: hasBackups ? "" : Loc.Get("pkg.no_backups_yet"));
+            MenuItem(menu, Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFileSystemPath(manager.ManifestPath), EditorIcons.FileCode,
+                hasManifest ? null : Loc.Get("pkg.no_manifest_yet"));
+            MenuItem(menu, Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(packagesFolder), EditorIcons.FolderOpen,
+                hasFolder ? null : Loc.Get("pkg.no_folder_yet"));
+            MenuItem(menu, Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), EditorIcons.BoxArchive,
+                hasBackups ? null : Loc.Get("pkg.no_backups_yet"));
             menu.Separator();
-            bool hasHistory = manager.Operations.Any(o => o.IsDone);
-            menu.Item(Loc.Get("pkg.history"), () => ShowHistory(manager), enabled: hasHistory, icon: EditorIcons.ClockRotateLeft,
-                tooltip: hasHistory ? "" : Loc.Get("pkg.no_history_yet"));
+            MenuItem(menu, Loc.Get("pkg.history"), () => ShowHistory(manager), EditorIcons.ClockRotateLeft,
+                manager.Operations.Any(o => o.IsDone) ? null : Loc.Get("pkg.no_history_yet"));
         });
     }
+
+    // A menu item, disabled when there is a reason why, which it says on hover as a disabled button does.
+    private static void MenuItem(ContextBuilder menu, string label, Action act, string icon, string? disabledWhy, string shortcut = "")
+        => menu.Item(label, act, enabled: disabledWhy == null, icon: icon, shortcut: shortcut, tooltip: disabledWhy ?? "");
 
     private void AddFromDisk(PackageManager manager)
         => EditorApplication.OpenFileDialog(FileDialogMode.SelectFolder, folder =>
