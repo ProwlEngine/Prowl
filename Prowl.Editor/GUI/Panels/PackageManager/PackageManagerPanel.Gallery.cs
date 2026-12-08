@@ -368,6 +368,8 @@ public sealed partial class PackageManagerPanel
         if (have.Length > 0 && !versions.Contains(have, StringComparer.OrdinalIgnoreCase)) versions.Insert(0, have);
         string fallback = have.Length > 0 || onDefaultBranch ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
         string chosen = _galleryVersion.TryGetValue(result.Spec, out string? v) && versions.Contains(v) ? v : fallback;
+        // A range or branch names no one version: the one installed stands in for it where an exact version is needed.
+        string exact = chosen.Length == 0 || PackageVersion.TryParse(chosen, out _) || installed == null ? chosen : installed.Version;
 
         void Actions()
         {
@@ -434,7 +436,7 @@ public sealed partial class PackageManagerPanel
                 }
 
                 if (op != null) DrawOperationCard(paper, font, op);
-                DrawVulnerabilities(paper, "pm_gd_vuln", name, releases, chosen);
+                DrawVulnerabilities(paper, "pm_gd_vuln", name, releases, exact);
 
                 if (installed is { Version.Length: > 0 })
                     Callout(paper, "pm_gd_inst", EditorIcons.CircleCheck, EditorTheme.Green400, Loc.Get("pkg.gallery_installed", new { version = installed.Version }), null);
@@ -447,7 +449,7 @@ public sealed partial class PackageManagerPanel
                 using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
                     if (GalleryScheme == "nuget")
                         LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
-                            () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, chosen)), font);
+                            () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, exact)), font);
                     else
                         LinkButton(paper, "pm_gd_l_gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_github"),
                             () => EditorUtils.OpenUrl("https://github.com/" + name), font);
@@ -466,7 +468,7 @@ public sealed partial class PackageManagerPanel
                         finally { if (busy) Origami.EndReadOnly(); }
                     });
                     if (result.LatestVersion.Length > 0) InfoRow(paper, "pm_gd_latest", Loc.Get("pkg.latest"), result.LatestVersion, mono: true);
-                    DrawReleaseNotes(paper, "pm_gd_rel", releases, chosen, releaseProblem);
+                    DrawReleaseNotes(paper, "pm_gd_rel", releases, exact, releaseProblem);
                 }, EditorIcons.Tag);
 
                 EditorGUI.Note(paper, "pm_gd_note", GalleryScheme == "nuget" ? Loc.Get("pkg.gallery_note") : Loc.Get("pkg.gallery_note_repo"));
