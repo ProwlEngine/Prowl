@@ -75,10 +75,18 @@ public sealed class ProjectManifest
     {
         if (node is not JsonObject obj || obj["source"] is not JsonValue sv || !sv.TryGetValue(out string? source) || string.IsNullOrWhiteSpace(source))
             throw new JsonException($"Dependency '{name}' needs a \"source\", such as \"git:owner/repo\".");
-        string? version = obj["version"] is JsonValue vv && vv.TryGetValue(out string? v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
-        string? range = obj["range"] is JsonValue rv && rv.TryGetValue(out string? r) && !string.IsNullOrWhiteSpace(r) ? r.Trim() : null;
-        return new PackageDependency(source.Trim(), version, range);
+        return new PackageDependency(source.Trim(), Text(obj["version"]), Text(obj["range"]));
     }
+
+    // A version written as a number (1.2) is kept as its text rather than dropped, and so rewritten as a string.
+    private static string? Text(JsonNode? node) => node is JsonValue value
+        ? value.GetValueKind() switch
+        {
+            JsonValueKind.String => value.GetValue<string>() is { } s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null,
+            JsonValueKind.Number => value.ToJsonString(),
+            _ => null,
+        }
+        : null;
 
     private static void ReadNames(JsonNode? node, ISet<string> into)
     {
