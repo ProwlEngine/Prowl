@@ -148,7 +148,8 @@ public sealed class PackageLock
 
     private sealed class FileModel
     {
-        public int Version { get; set; } = 1;
+        public const int CurrentVersion = 1;
+        public int Version { get; set; } = CurrentVersion;
         public SortedDictionary<string, PackageLockEntry> Packages { get; set; } = new(StringComparer.Ordinal);
     }
 
@@ -160,6 +161,8 @@ public sealed class PackageLock
         FileModel? model;
         try { model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), s_options); }
         catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
+        if (model != null && model.Version > FileModel.CurrentVersion)
+            throw new JsonException($"'{path}' was written by a newer editor (format {model.Version}). Update the editor to change packages.");
         if (model?.Packages != null)
             foreach ((string name, PackageLockEntry entry) in model.Packages)
             {
