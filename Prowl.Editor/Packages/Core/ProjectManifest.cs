@@ -30,18 +30,20 @@ public sealed class ProjectManifest
     /// <summary>How the manifest is parsed: hand edited, so comments and trailing commas are fine.</summary>
     internal static readonly JsonDocumentOptions s_readOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    public static ProjectManifest Load(string path)
+    public static ProjectManifest Load(string path) => Parse(File.Exists(path) ? File.ReadAllText(path) : null, path);
+
+    /// <summary>The manifest in <paramref name="text"/>, read from <paramref name="path"/>, or an empty one for null.</summary>
+    public static ProjectManifest Parse(string? text, string path)
     {
-        if (!File.Exists(path)) return new ProjectManifest();
+        if (text == null) return new ProjectManifest();
         // A key written twice, as a merge can leave, throws ArgumentException when the object is first read.
-        try { return Read(path); }
+        try { return Read(text, path); }
         catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
     }
 
-    private static ProjectManifest Read(string path)
+    private static ProjectManifest Read(string text, string path)
     {
         var manifest = new ProjectManifest();
-        string text = File.ReadAllText(path);
         // An empty file, as a tool that truncated it or a fresh checkout leaves, asks for nothing.
         if (string.IsNullOrWhiteSpace(text)) return manifest;
         JsonObject root = JsonNode.Parse(text, documentOptions: s_readOptions) as JsonObject
@@ -115,7 +117,9 @@ public sealed class ProjectManifest
                 into.Add(name.Trim());
     }
 
-    public void Save(string path)
+    public void Save(string path) => PackageJson.WriteAtomic(path, ToText());
+
+    public string ToText()
     {
         var root = new JsonObject { ["dependencies"] = WriteDependencies(Dependencies) };
         if (Editable.Count > 0) root["editable"] = new JsonArray([.. Editable.Select(n => (JsonNode?)JsonValue.Create(n))]);
@@ -124,7 +128,7 @@ public sealed class ProjectManifest
         foreach ((string key, JsonNode? value) in _extra)
             root[key] = value?.DeepClone();
 
-        PackageJson.WriteAtomic(path, root.ToJsonString(PackageJson.Indented) + "\n");
+        return root.ToJsonString(PackageJson.Indented) + "\n";
     }
 
     internal static JsonObject WriteDependencies(IEnumerable<KeyValuePair<string, PackageDependency>> dependencies)
@@ -164,12 +168,12 @@ public sealed class PackageLock
         public SortedDictionary<string, PackageLockEntry> Packages { get; set; } = new(StringComparer.Ordinal);
     }
 
-    public static PackageLock Load(string path)
+    public static PackageLock Load(string path) => Parse(File.Exists(path) ? File.ReadAllText(path) : null, path);
+
+    /// <summary>The lock in <paramref name="text"/>, read from <paramref name="path"/>, or an empty one for null.</summary>
+    public static PackageLock Parse(string? text, string path)
     {
         var result = new PackageLock();
-        if (!File.Exists(path)) return result;
-
-        string text = File.ReadAllText(path);
         // Empty, as a tool that truncated it leaves it, it records nothing, as an empty manifest asks for nothing.
         if (string.IsNullOrWhiteSpace(text)) return result;
         FileModel? model;
@@ -191,11 +195,13 @@ public sealed class PackageLock
         return result;
     }
 
-    public void Save(string path)
+    public void Save(string path) => PackageJson.WriteAtomic(path, ToText());
+
+    public string ToText()
     {
         var model = new FileModel();
         foreach ((string name, PackageLockEntry entry) in Packages) model.Packages[name] = entry;
-        PackageJson.WriteAtomic(path, JsonSerializer.Serialize(model, s_options) + "\n");
+        return JsonSerializer.Serialize(model, s_options) + "\n";
     }
 }
 
