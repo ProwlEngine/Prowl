@@ -241,8 +241,10 @@ public sealed class EditorPackageHost : IPackageHost
 
         if (manager.Packages.Any(p => p.State is FolderState.Missing or FolderState.NeedsRestore))
         {
-            // Not automatic, so a dependency the lock no longer has is removed rather than left to ship.
-            PackageOperation restore = manager.RestoreMissing();
+            // Not automatic, so a dependency the lock no longer has is removed rather than left to ship; still, a build
+            // nobody watches never opens a sign-in.
+            PackageOperation restore;
+            using (PackageSources.Unattended()) restore = manager.RestoreMissing();
             restore.Completion.GetAwaiter().GetResult();
             if (restore.State != PackageOperationState.Succeeded)
             {
