@@ -135,7 +135,7 @@ public sealed partial class PackageManager
     private void DropUnneededNow(PackageOperation op, PackageGraph before, bool remove)
     {
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        PackageGraph after = Graph(manifest, lockFile);
+        PackageGraph after = KeptGraph(manifest, lockFile, before);
         List<string> unneeded = [.. lockFile.Packages.Where(e => e.Value.Spec.Length > 0 && !manifest.Dependencies.ContainsKey(e.Key)
             && before.IsWanted(e.Key) && !after.IsWanted(e.Key)).Select(e => e.Key)];
         if (unneeded.Count == 0) return;
@@ -207,17 +207,18 @@ public sealed partial class PackageManager
     // for a package whose files aren't on disk as the lock has them.
     private void RecordNeeds(ProjectManifest manifest, PackageLock lockFile)
     {
-        PackageGraph graph = Graph(manifest, lockFile);
-        if (SetNeeds(manifest, lockFile, graph)) _installer.SaveState(lockFile, manifest, writeManifest: false);
+        PackageGraph graph = KeptGraph(manifest, lockFile, Graph(manifest, lockFile));
+        if (SetNeeds(lockFile, graph)) _installer.SaveState(lockFile, manifest, writeManifest: false);
     }
 
-    private static bool SetNeeds(ProjectManifest manifest, PackageLock lockFile, PackageGraph graph)
+    // Every entry's, a direct one's too, as it is still an edge from a package whose files aren't as the lock has them.
+    private static bool SetNeeds(PackageLock lockFile, PackageGraph graph)
     {
         bool changed = false;
         foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
         {
             if (entry.Spec.Length == 0) continue;
-            List<string>? needs = manifest.Dependencies.ContainsKey(name) || graph.NeededBy(name) is not { Count: > 0 } by ? null : [.. by];
+            List<string>? needs = graph.NeededBy(name) is { Count: > 0 } by ? [.. by] : null;
             if ((entry.AddedFor ?? []).SequenceEqual(needs ?? [], StringComparer.OrdinalIgnoreCase)) continue;
             entry.AddedFor = needs;
             changed = true;
@@ -502,13 +503,13 @@ public sealed partial class PackageManager
     public PackageOperation Remove(string name)
     {
         if (Find(name) is not { } package) return Failed($"Remove {name}", name, $"'{name}' is not installed.");
-        if (DependentsOf(package.Name) is { Count: > 0 } dependents)
+        if (NeededByInstalled(package.Name) is { Count: > 0 } dependents)
             return Failed($"Remove {package.Title}", package.Name, NeededMessage(package.Title, dependents));
 
         return Enqueue($"Remove {package.Title}", package.Name, (op, cancel) =>
         {
             // An operation queued before this one may have installed something that needs it.
-            if (DependentsOf(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
+            if (NeededByInstalled(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             RemoveNow(op, [package.Name], manifest, lockFile, Graph(manifest, lockFile));
             return Task.CompletedTask;
@@ -519,7 +520,7 @@ public sealed partial class PackageManager
     // graph from ahead of a change that dropped them) and isn't once they are gone. Each folder is set aside until the lock is saved.
     private void RemoveNow(PackageOperation op, List<string> remove, ProjectManifest manifest, PackageLock lockFile, PackageGraph before)
     {
-        PackageGraph after = Graph(manifest, lockFile, gone: remove);
+        PackageGraph after = KeptGraph(manifest, lockFile, before, gone: remove);
         foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
         {
             if (entry.Spec.Length == 0 || remove.Contains(other, StringComparer.OrdinalIgnoreCase) || manifest.Dependencies.ContainsKey(other)) continue;
@@ -527,7 +528,7 @@ public sealed partial class PackageManager
             remove.Add(other);
             op.Note($"Also removed {other}, which only {string.Join(", ", before.NeededBy(other))} needed.");
         }
-        SetNeeds(manifest, lockFile, after);
+        SetNeeds(lockFile, after);
 
         op.BeginCommit();
         try
@@ -558,8 +559,22 @@ public sealed partial class PackageManager
         Reconcile(remove);
     }
 
-    private static string NeededMessage(string title, IReadOnlyList<InstalledPackage> dependents)
-        => $"{title} can't be removed: {string.Join(", ", dependents.Select(d => d.Title))} needs it.";
+    // What still needs a package: what the project wants, or anything installed that compiles against it.
+    private IReadOnlyList<string> NeededByInstalled(string name)
+    {
+        try
+        {
+            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+            return KeptGraph(manifest, lockFile, Graph(manifest, lockFile)).NeededBy(name);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            return [.. DependentsOf(name).Select(d => d.Name)];
+        }
+    }
+
+    private string NeededMessage(string title, IReadOnlyList<string> dependents)
+        => $"{title} can't be removed: {string.Join(", ", dependents.Select(d => Find(d)?.Title ?? d))} needs it.";
 
     // ================================================================
     //  Looking for changes

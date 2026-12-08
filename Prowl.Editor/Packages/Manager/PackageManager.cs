@@ -305,8 +305,22 @@ public sealed partial class PackageManager : IDisposable
         return PackageGraph.Build(roots, Edges);
     }
 
+    /// <summary>
+    /// The graph with what is installed but nothing wanted in <paramref name="wanted"/> (left by an automatic restore, say)
+    /// as roots too: while such a package is on disk it still compiles, so what it needs stays.
+    /// </summary>
+    internal PackageGraph KeptGraph(ProjectManifest manifest, PackageLock lockFile, PackageGraph wanted, IReadOnlyCollection<string>? gone = null)
+    {
+        var leftovers = new List<string>();
+        if (Directory.Exists(Layout.PackagesFolder))
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
+                if (Path.GetFileName(folder) is var name && !name.StartsWith('.') && !wanted.IsWanted(name) && PackageMarker.Read(folder) != null)
+                    leftovers.Add(name);
+        return Graph(manifest, lockFile, gone, extraRoots: leftovers);
+    }
+
     // The project's own package: a folder with a package.json, not installed from a source.
-    private bool IsLocalFolder(string name, PackageLock lockFile)
+    internal bool IsLocalFolder(string name, PackageLock lockFile)
         => Layout.IsChildFolder(name) && File.Exists(Path.Combine(Layout.FolderOf(name), PackageDescriptor.FileName))
             && PackageMarker.Read(Layout.FolderOf(name)) == null && lockFile.Packages.GetValueOrDefault(name) is not { Spec.Length: > 0 };
 
