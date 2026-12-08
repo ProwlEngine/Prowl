@@ -1653,4 +1653,14 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.False(File.Exists(CodeFile("com.a.lib")));
     }
+
+    [Fact]
+    public void BuildsShareThePackageLockAndChangesWaitForThem()
+    {
+        using PackageOperationLock first = PackageOperationLock.AcquireForBuild(_layout.OperationLockPath);
+        using PackageOperationLock second = PackageOperationLock.AcquireForBuild(_layout.OperationLockPath);
+
+        Assert.True(PackageOperationLock.IsHeld(_layout.OperationLockPath));
+        Assert.Throws<NotNowException>(() => PackageOperationLock.Acquire(_layout.OperationLockPath));
+    }
 }

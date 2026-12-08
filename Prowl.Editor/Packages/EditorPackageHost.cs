@@ -268,7 +268,7 @@ public sealed class EditorPackageHost : IPackageHost
     /// </summary>
     public static IDisposable? HoldForBuild(Project project)
     {
-        try { return PackageOperationLock.Acquire(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).OperationLockPath); }
+        try { return PackageOperationLock.AcquireForBuild(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).OperationLockPath); }
         catch (PackageException ex)
         {
             Runtime.Debug.LogError($"[Packages] {ex.Message} The build was not started.");
