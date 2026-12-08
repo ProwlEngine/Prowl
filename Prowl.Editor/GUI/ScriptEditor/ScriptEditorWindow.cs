@@ -503,6 +503,14 @@ public class ScriptEditorWindow : DockPanel
     private static bool InAssets(string path)
         => Project.Current is { } project && Path.GetFullPath(path).StartsWith(Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
+    // Project files are editable unless a folder lock (an installed package) says otherwise.
+    private static bool Editable(string path)
+    {
+        if (InAssets(path)) return true;
+        if (Project.Current?.GetAssetPath(path) is not { } assetPath || !Project.IsPackagePath(assetPath)) return false;
+        return !FolderLock.IsLocked(assetPath, out _);
+    }
+
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static bool TryRead(string path, out string text, out bool bom, out DateTime time)
@@ -541,7 +549,7 @@ public class ScriptEditorWindow : DockPanel
             text = source.Text;
         }
         else if (!TryRead(path, out text, out bom, out time)) return null;
-        bool readOnly = library || !InAssets(path);
+        bool readOnly = library || !Editable(path);
 
         bool onFallback = false;
         ShaderFileKind? shaderKind = ShaderLanguage.KindFor(Path.GetExtension(path));
@@ -605,7 +613,7 @@ public class ScriptEditorWindow : DockPanel
                 .BackgroundColor(EditorTheme.Neutral200)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {
-                string shown = !active.ReadOnly && Project.Current is { } project ? Path.GetRelativePath(project.AssetsPath, active.Path) : active.Path;
+                string shown = !active.ReadOnly && Project.Current?.GetAssetPath(active.Path) is { } assetPath ? assetPath : active.Path;
                 paper.Box("se_path").Width(UnitValue.Stretch()).Height(toolbarH).IsNotInteractable()
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
@@ -952,7 +960,7 @@ public class ScriptEditorWindow : DockPanel
             ScriptTab? open = _tabs.Find(t => SamePath(t.Path, path));
             if (open is { ReadOnly: true }) continue;
             if (open != null) open.Editor.ApplyEdits(fileEdits);
-            else if (Path.IsPathRooted(path) && InAssets(path)) RewriteOnDisk(path, fileEdits);
+            else if (Path.IsPathRooted(path) && Editable(path)) RewriteOnDisk(path, fileEdits);
         }
     }
 
@@ -961,7 +969,7 @@ public class ScriptEditorWindow : DockPanel
         if (_tabs.Count == 0 || Project.Current is not { } project) return false;
         var scripts = new JsonArray();
         foreach (ScriptTab tab in _tabs)
-            if (!tab.ReadOnly) scripts.Add(Path.GetRelativePath(project.AssetsPath, tab.Path));
+            if (!tab.ReadOnly && project.GetAssetPath(tab.Path) is { } assetPath) scripts.Add(assetPath);
         state["scripts"] = scripts;
         state["active"] = _active;
         return true;
