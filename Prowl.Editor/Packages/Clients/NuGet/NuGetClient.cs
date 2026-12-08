@@ -148,11 +148,11 @@ public sealed class NuGetClient
         }).ConfigureAwait(false);
     }
 
-    // The registration data of the feed, or null for a feed that only lists versions.
+    // The release details of the feed, or null for a v3 feed that only lists versions. An older OData feed always has them.
     private async Task<PackageMetadataResource?> MetadataAsync(CancellationToken token)
     {
         ServiceIndexResourceV3? index = await _repository.GetResourceAsync<ServiceIndexResourceV3>(token).ConfigureAwait(false);
-        if (index == null || index.GetServiceEntryUris(ServiceTypes.RegistrationsBaseUrl).Count == 0) return null;
+        if (index != null && index.GetServiceEntryUris(ServiceTypes.RegistrationsBaseUrl).Count == 0) return null;
         return await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
     }
 
