@@ -183,11 +183,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (s_reveal is { } name)
         {
             s_reveal = null;
-            _scope = Scope.Project;
-            _filter = "";
-            _selected = name;
-            _collapsed.Clear();
-            _revealSelection = true;
+            GoToInstalled(name);
         }
     }
 
