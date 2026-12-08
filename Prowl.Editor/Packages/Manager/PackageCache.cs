@@ -63,10 +63,10 @@ internal sealed class PackageCache
     {
         string root = PrivateRoot ?? DefaultRoot();
         try { return MakePrivate(Path.Combine([root, .. path])); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
             try { return MakePrivate(Path.Combine([s_fallbackRoot.Value, .. path])); }
-            catch (Exception again) when (again is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException)
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
             {
                 throw new PackageException($"Prowl couldn't make a folder of its own in {root}: {ex.Message}");
             }
@@ -94,16 +94,23 @@ internal sealed class PackageCache
     [SupportedOSPlatform("windows")]
     private static void OpenOnlyToTheUser(DirectoryInfo folder)
     {
-        DirectorySecurity security = folder.GetAccessControl();
         SecurityIdentifier user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("The current user has no security identifier.");
-        AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
-        if (security.AreAccessRulesProtected && rules.Count > 0 && rules.Cast<FileSystemAccessRule>().All(r => user.Equals(r.IdentityReference))) return;
+        if (OpenOnlyTo(folder, user)) return;
 
-        security = new DirectorySecurity();
+        var security = new DirectorySecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         folder.SetAccessControl(security);
+        if (!OpenOnlyTo(folder, user)) throw new IOException($"{folder.FullName} can't be limited to its owner.");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool OpenOnlyTo(DirectoryInfo folder, SecurityIdentifier user)
+    {
+        DirectorySecurity security = folder.GetAccessControl();
+        AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+        return security.AreAccessRulesProtected && rules.Count > 0 && rules.Cast<FileSystemAccessRule>().All(r => user.Equals(r.IdentityReference));
     }
 
     /// <summary>
