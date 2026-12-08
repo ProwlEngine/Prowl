@@ -229,9 +229,16 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         if (a == null) return b;
         if (b == null) return a;
         if (!VersionRange.TryParse(a, out VersionRange? x) || !VersionRange.TryParse(b, out VersionRange? y)) return a;
-        // A floating one is kept as it is, once the versions it can float to meet the other request.
+        // A floating one is kept while the other request reaches as far, and is otherwise capped where the other ends.
         if (x.IsFloating || y.IsFloating)
-            return Empty(VersionRange.CommonSubSet([FloatSpan(x), FloatSpan(y)])) ? null : x.IsFloating ? a : b;
+        {
+            VersionRange span = VersionRange.CommonSubSet([FloatSpan(x), FloatSpan(y)]);
+            if (Empty(span)) return null;
+            foreach ((string text, VersionRange range) in new[] { (a, x), (b, y) })
+                if (range.IsFloating && SameUpperBound(FloatSpan(range), span)) return text;
+            VersionRange floating = x.IsFloating ? x : y;
+            return new VersionRange(floating.MinVersion, floating.IsMinInclusive, span.MaxVersion, span.IsMaxInclusive, floating.Float).ToNormalizedString();
+        }
 
         VersionRange both = VersionRange.CommonSubSet([x, y]);
         if (Empty(both)) return null;
@@ -254,8 +261,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             NuGetVersionFloatBehavior.Revision => new NuGetVersion(min.Major, min.Minor, min.Patch + 1),
             _ => null,
         };
-        return below == null ? range : new VersionRange(min, range.IsMinInclusive, below, includeMaxVersion: false);
+        if (below == null) return range;
+        return range.HasUpperBound && range.MaxVersion < below
+            ? new VersionRange(min, range.IsMinInclusive, range.MaxVersion, range.IsMaxInclusive)
+            : new VersionRange(min, range.IsMinInclusive, below, includeMaxVersion: false);
     }
+
+    private static bool SameUpperBound(VersionRange a, VersionRange b)
+        => a.HasUpperBound == b.HasUpperBound && (!a.HasUpperBound || a.MaxVersion == b.MaxVersion && a.IsMaxInclusive == b.IsMaxInclusive);
 
     public bool Satisfies(string resolved, string range)
         => !VersionRange.TryParse(range, out VersionRange? parsed)
