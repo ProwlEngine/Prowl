@@ -120,7 +120,10 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         // The versions came from the owner a moment ago, so it is not looked for again.
         NuGetClient? feed = _owners.TryGetValue(id, out NuGetClient? known) ? known : (await OwnerAsync(id, cancel))?.Feed;
         if (feed == null) return versions;
-        IReadOnlyList<NuGetClient.NuGetRelease> releases = await feed.GetReleasesAsync(id, cancel);
+        IReadOnlyList<NuGetClient.NuGetRelease> releases;
+        // A feed that only lists versions can't say which are unlisted, so every version stays a candidate.
+        try { releases = await feed.GetReleasesAsync(id, cancel); }
+        catch (InvalidOperationException) { return versions; }
         var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. PackageVersion.NewestFirst(versions.Where(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v))))];
     }
