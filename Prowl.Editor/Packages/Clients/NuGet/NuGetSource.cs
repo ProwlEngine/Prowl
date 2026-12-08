@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -35,14 +36,24 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public string CacheScope => string.Join('\n', Clients.Select(c => c.ServiceIndex));
 
     /// <summary>Reads packages from these feeds, in this order.</summary>
-    internal void UseFeeds(IReadOnlyList<NuGetClient> clients) => _clients = clients;
+    internal void UseFeeds(IReadOnlyList<NuGetClient> clients)
+    {
+        _clients = clients;
+        _owners.Clear();
+    }
+
+    private readonly ConcurrentDictionary<string, NuGetClient> _owners = new(StringComparer.OrdinalIgnoreCase);
 
     // The first feed that has the id at all, at any version, owns it: a later feed never supplies that id, so a public
     // package cannot stand in for a private one whose only versions are pre-releases or unlisted.
     private async Task<(NuGetClient Feed, IReadOnlyList<string> Versions)?> OwnerAsync(string id, CancellationToken cancel)
     {
         foreach (NuGetClient feed in Clients)
-            if (await feed.GetVersionsAsync(id, cancel).ConfigureAwait(false) is { Count: > 0 } versions) return (feed, versions);
+            if (await feed.GetVersionsAsync(id, cancel).ConfigureAwait(false) is { Count: > 0 } versions)
+            {
+                _owners[id] = feed;
+                return (feed, versions);
+            }
         return null;
     }
 
@@ -106,7 +117,9 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public async Task<IReadOnlyList<string>> UpdateCandidatesAsync(string spec, IReadOnlyList<string> versions, CancellationToken cancel)
     {
         string id = IdOf(Normalize(spec));
-        if (await OwnerAsync(id, cancel) is not var (feed, _)) return versions;
+        // The versions came from the owner a moment ago, so it is not looked for again.
+        NuGetClient? feed = _owners.TryGetValue(id, out NuGetClient? known) ? known : (await OwnerAsync(id, cancel))?.Feed;
+        if (feed == null) return versions;
         IReadOnlyList<NuGetClient.NuGetRelease> releases = await feed.GetReleasesAsync(id, cancel);
         var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. PackageVersion.NewestFirst(versions.Where(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v))))];
