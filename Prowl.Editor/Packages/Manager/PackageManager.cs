@@ -483,32 +483,34 @@ public sealed partial class PackageManager : IDisposable
             return;
         }
 
+        // The outcome is set only once the packages are read again, so nothing sees the operation done before its result.
+        (PackageOperationState State, string? Message) outcome = (PackageOperationState.Succeeded, null);
         try
         {
             operation.SetState(PackageOperationState.Running);
             operation.Report("Starting...");
             using (PackageOperationLock.Acquire(Layout.OperationLockPath))
                 await work(operation, operation.Token).ConfigureAwait(false);
-            operation.SetState(PackageOperationState.Succeeded);
         }
         catch (OperationCanceledException) when (operation.Token.IsCancellationRequested || _disposed)
         {
-            operation.SetState(PackageOperationState.Cancelled, "Cancelled.");
+            outcome = (PackageOperationState.Cancelled, "Cancelled.");
         }
         catch (NotNowException ex)
         {
             operation.Refused = true;
-            operation.SetState(PackageOperationState.Failed, ex.Message);
+            outcome = (PackageOperationState.Failed, ex.Message);
         }
         catch (Exception ex)
         {
             if (!IsExpected(ex)) Runtime.Debug.LogException($"[Packages] {operation.Title} failed unexpectedly", ex);
-            operation.SetState(PackageOperationState.Failed, Describe(ex));
+            outcome = (PackageOperationState.Failed, Describe(ex));
         }
         finally
         {
             try { Reload(); }
             catch (Exception ex) { Runtime.Debug.LogWarning($"[Packages] Reading packages after '{operation.Title}' failed: {ex.Message}"); }
+            operation.SetState(outcome.State, outcome.Message);
             Report(operation);
         }
     }
