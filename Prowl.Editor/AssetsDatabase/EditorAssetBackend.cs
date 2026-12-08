@@ -152,7 +152,7 @@ public class EditorAssetBackend : AssetBackend
 
         // Start file watching
         _watcher = new AssetWatcher();
-        _watcher.Start(_project.AssetRoots().Select(r => r.Folder).ToArray());
+        _watcher.Start(WatchedRoots);
 
         // Watch Directory.Build.props (project root, outside Assets) so adding a NuGet package there
         // triggers a recompile / package restore, the same as editing the Packages UI used to.
@@ -349,6 +349,11 @@ public class EditorAssetBackend : AssetBackend
     // ================================================================
     //  Scanning
     // ================================================================
+
+    // A watcher on a folder does not see into the folder links inside it, so each linked package gets its own.
+    private IEnumerable<string> WatchedRoots()
+        => _project.AssetRoots().Select(r => r.Folder)
+            .Concat(_project.PackageFolders().Where(p => new DirectoryInfo(p).LinkTarget != null));
 
     /// <summary> Every asset file in both roots. Under Packages/ only package folders count. </summary>
     private IEnumerable<string> AssetFiles(string pattern = "*")

@@ -28,14 +28,17 @@ public sealed class AssetWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly HashSet<FileSystemWatcher> _dead = [];
-    private string[] _roots = [];
+    private Func<IEnumerable<string>> _roots = () => [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
     private const double DebounceMs = 300;
 
     /// <summary> Creates a FileSystemWatcher on each existing root and begins monitoring for file changes. </summary>
-    public void Start(params string[] roots)
+    public void Start(params string[] roots) => Start(() => roots);
+
+    /// <summary> Like <see cref="Start(string[])"/>, with the roots asked for again each time <see cref="WatchNewRoots"/> runs. </summary>
+    public void Start(Func<IEnumerable<string>> roots)
     {
         // Dispose any existing watchers before creating new ones
         Stop();
@@ -49,14 +52,15 @@ public sealed class AssetWatcher : IDisposable
     /// </summary>
     public void WatchNewRoots()
     {
-        foreach (FileSystemWatcher dead in _watchers.Where(w => IsDead(w) || !Directory.Exists(w.Path)).ToList())
+        string[] roots = [.. _roots()];
+        foreach (FileSystemWatcher dead in _watchers.Where(w => IsDead(w) || !Directory.Exists(w.Path) || !roots.Contains(w.Path)).ToList())
         {
             dead.Dispose();
             _watchers.Remove(dead);
             lock (_lock) _dead.Remove(dead);
         }
 
-        foreach (string root in _roots)
+        foreach (string root in roots)
         {
             if (!Directory.Exists(root) || _watchers.Any(w => w.Path == root)) continue;
 
