@@ -838,4 +838,16 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Null(_manager.LoadError);
         Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!);
     }
+
+    [Fact]
+    public void ADependencyListedInOtherCaseInstallsUnderItsOwnName()
+    {
+        Publish("com.a.loud", "1.0.0", "\"COM.A.LIB\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\"}");
+
+        Run(_manager.Add("fake:com.a.loud", "1.0.0"));
+
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+        Assert.Equal("com.a.lib", PackageLock.Load(_layout.LockPath).Packages.Keys.Single(k => k != "com.a.loud"));
+    }
 }

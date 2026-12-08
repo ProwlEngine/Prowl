@@ -126,7 +126,8 @@ internal sealed class PackageResolver(IPackageStager stager)
                 else if (requester != Root && installed?.GetValueOrDefault(request.Name) is { } have && have.Spec == spec)
                     pin = source.Reconcile(have.Pin, pin) ?? pin;
                 StagedPackage staged = await stager.StageAsync(request.Name, spec, pin, cancel);
-                node = new Node { Name = request.Name, Spec = spec, Identity = identity, Pin = pin, Staged = staged, FirstChain = chain };
+                // The package's own spelling names its folder, not the dependent's ("COM.A.LIB" for com.a.lib).
+                node = new Node { Name = staged.Name, Spec = spec, Identity = identity, Pin = pin, Staged = staged, FirstChain = chain };
                 node.Requesters.Add(requester);
                 if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
                 nodes[request.Name] = node;
