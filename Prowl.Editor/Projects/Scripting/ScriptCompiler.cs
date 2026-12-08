@@ -408,6 +408,9 @@ public static partial class ScriptCompiler
                 pluginRefs = src.Definition.PrecompiledReferences
                     .Select(name => managedByFile.GetValueOrDefault(name))
                     .Where(p => p != null)!;
+                // Named by hand, it gets the check auto references get: a player never ships an editor-only plugin.
+                if (!unit.IsEditorOnly && pluginRefs.FirstOrDefault(p => p.EditorOnly) is { } editorPlugin)
+                    return ([], $"{unit.Name} references {editorPlugin.FileName}, which is editor-only and never ships in a player. Move the reference to an editor-only assembly.");
             }
             else
             {
