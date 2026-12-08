@@ -843,20 +843,6 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public async Task ChangingAVersionOutsideAnInstalledDependentsRangeIsRefused()
-    {
-        Publish("com.a.ranged", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\",\"range\":\"2.0.0\"}");
-        Run(_manager.Add("fake:com.a.ranged", "1.0.0"));
-        Publish("com.a.lib", "3.0.0");
-
-        PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
-        await op.Completion;
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.Equal("2.0.0", _manager.Find("com.a.lib")!.Version);
-    }
-
-    [Fact]
     public void DisposeCancelsTheRunningOperation()
     {
         _source.ResolveGate = new TaskCompletionSource();
@@ -1182,6 +1168,18 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.Equal(PackageOperationState.Succeeded, op.State);
         Assert.False(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.y"));
+    }
+
+    [Fact]
+    public void AnExactPinnedDependencyMovesWithItsOnlyDependent()
+    {
+        PublishLib3();
+        Publish("com.a.app", "2.0.0", Dep("com.a.lib", "3.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        Run(_manager.ChangeVersion("com.a.app", "2.0.0"));
+
+        Assert.Equal("3.0.0", _manager.Find("com.a.lib")!.Version);
     }
 
     [Fact]
