@@ -31,40 +31,46 @@ public class PackageCompileTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
     }
 
-    private static void EmitGenerator(string path, string source = GeneratorSource)
+    private static void EmitGenerator(string path, string source = GeneratorSource) => Emit(path, "PackageGen", source);
+
+    private static void Emit(string path, string assemblyName, string source, params string[] references)
     {
         string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         var refs = trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)).ToList();
         refs.Add(MetadataReference.CreateFromFile(typeof(ISourceGenerator).Assembly.Location));
-        CSharpCompilation compilation = CSharpCompilation.Create("PackageGen", [CSharpSyntaxTree.ParseText(source)], refs,
+        refs.AddRange(references.Select(r => MetadataReference.CreateFromFile(r)));
+        CSharpCompilation compilation = CSharpCompilation.Create(assemblyName, [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var result = compilation.Emit(path);
+        var result = compilation.Emit(path, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
     }
 
-    [Fact]
-    public void PackageScriptCompilesAgainstTheGeneratorOfAPackage()
+    private string Package(string name)
     {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.gen");
-        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.gen", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(package, "Runtime", "Use.cs"), "public static class Use { public static int Value => FromGenerator.Value; }");
-        EmitGenerator(Path.Combine(package, "Analyzers", "PackageGen.dll"));
+        string folder = Path.Combine(Project.PackagesPath, name);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
+        return folder;
+    }
 
-        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
-
-        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    // Installs name from a fake source, leaving no package manager attached.
+    private FakePackageSource Install(string name)
+    {
+        var source = new FakePackageSource();
+        PackageSources.Register(source);
+        source.Publish(name, "1.0.0", new() { ["package.json"] = $$"""{ "name": "{{name}}", "version": "1.0.0" }""" });
+        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:" + name, "1.0.0"));
+        PackageManager.Detach();
+        return source;
     }
 
     [Fact]
     public void GeneratorReplacedInPlaceIsPickedUp()
     {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.gen");
-        string use = Path.Combine(package, "Runtime", "Use.cs");
+        string package = Package("com.acme.gen");
+        string use = Path.Combine(package, "Use.cs");
         string generator = Path.Combine(package, "Analyzers", "PackageGen.dll");
-        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.gen", "version": "1.0.0" }""");
         File.WriteAllText(use, "public static class Use { public static int Value => FromGenerator.Value; }");
         EmitGenerator(generator);
         ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
@@ -81,22 +87,16 @@ public class PackageCompileTests : EditorTestHarness
     [Fact]
     public void EditorOnlyPackageScriptsCompileIntoTheEditorAssemblyWithTheirPlugins()
     {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.tool");
-        Directory.CreateDirectory(Path.Combine(package, "Runtime"));
-        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.tool", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(package, "Runtime", "Use.cs"), "public static class UseTool { public static int Value => ToolLib.Value; }");
+        string package = Package("com.acme.tool");
+        File.WriteAllText(Path.Combine(package, "Use.cs"), "public static class UseTool { public static int Value => ToolLib.Value; }");
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
-
-        string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
-        CSharpCompilation lib = CSharpCompilation.Create("ToolLib", [CSharpSyntaxTree.ParseText("public static class ToolLib { public const int Value = 3; }", cancellationToken: TestContext.Current.CancellationToken)],
-            trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.True(lib.Emit(Path.Combine(package, "Plugins", "ToolLib.dll"), cancellationToken: TestContext.Current.CancellationToken).Success);
+        Emit(Path.Combine(package, "Plugins", "ToolLib.dll"), "ToolLib", "public static class ToolLib { public const int Value = 3; }");
 
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
 
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
     }
+
     [Fact]
     public void ScriptsInAFolderThatIsNotAPackageAreNotCompiled()
     {
@@ -124,26 +124,6 @@ public class PackageCompileTests : EditorTestHarness
             Assert.Null(Prowl.Editor.Packages.NuGetSource.ProvidedVersion("Acme.ScriptLoaded"));
         }
         finally { context.Unload(); }
-    }
-
-    private string Package(string name)
-    {
-        string folder = Path.Combine(Project.PackagesPath, name);
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
-        return folder;
-    }
-
-    private static void Emit(string path, string assemblyName, string source, params string[] references)
-    {
-        string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
-        var refs = trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)).ToList();
-        refs.Add(MetadataReference.CreateFromFile(typeof(ISourceGenerator).Assembly.Location));
-        refs.AddRange(references.Select(r => MetadataReference.CreateFromFile(r)));
-        CSharpCompilation compilation = CSharpCompilation.Create(assemblyName, [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)], refs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        Assert.True(compilation.Emit(path, cancellationToken: TestContext.Current.CancellationToken).Success);
     }
 
     // The second package's helper is left out of the analyzer list, as the first package has one of its name.
@@ -230,11 +210,7 @@ public class PackageCompileTests : EditorTestHarness
     [Fact]
     public async Task OpeningWaitsForTheRestore()
     {
-        var source = new FakePackageSource();
-        PackageSources.Register(source);
-        source.Publish("com.acme.openwait", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.openwait", "version": "1.0.0" }""" });
-        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.openwait", "1.0.0"));
-        PackageManager.Detach();
+        FakePackageSource source = Install("com.acme.openwait");
         PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.openwait"));
         source.Offline = true;
         source.ResolveGate = new TaskCompletionSource();
@@ -257,42 +233,22 @@ public class PackageCompileTests : EditorTestHarness
         finally { PackageManager.Detach(); }
     }
 
-    [Fact]
-    public void ABuildStopsOnAPackageTheProjectNoLongerLists()
+    // A package the manifest no longer lists stops a build until it is removed, unless its folder is gone already.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABuildStopsOnAnUnlistedPackageOnlyIfItIsStillThere(bool folderGone)
     {
-        var source = new FakePackageSource();
-        PackageSources.Register(source);
-        source.Publish("com.acme.unlisted", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.unlisted", "version": "1.0.0" }""" });
-        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.unlisted", "1.0.0"));
-        PackageManager.Detach();
+        Install("com.acme.unlisted");
         string manifestPath = Path.Combine(Project.PackagesPath, "manifest.json");
         var manifest = ProjectManifest.Load(manifestPath);
         manifest.Dependencies.Remove("com.acme.unlisted");
         manifest.Save(manifestPath);
+        if (folderGone) PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.unlisted"));
         try
         {
-            Assert.False(EditorPackageHost.RestoreForBuild(Project));
-            Assert.Equal(FolderState.Unlisted, PackageManager.Instance!.Find("com.acme.unlisted")!.State);
-        }
-        finally { PackageManager.Detach(); }
-    }
-
-    [Fact]
-    public void ABuildGoesOnPastALockEntryWhoseFolderIsGone()
-    {
-        var source = new FakePackageSource();
-        PackageSources.Register(source);
-        source.Publish("com.acme.gone", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.gone", "version": "1.0.0" }""" });
-        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.gone", "1.0.0"));
-        PackageManager.Detach();
-        string manifestPath = Path.Combine(Project.PackagesPath, "manifest.json");
-        var manifest = ProjectManifest.Load(manifestPath);
-        manifest.Dependencies.Remove("com.acme.gone");
-        manifest.Save(manifestPath);
-        PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.gone"));
-        try
-        {
-            Assert.True(EditorPackageHost.RestoreForBuild(Project));
+            Assert.Equal(folderGone, EditorPackageHost.RestoreForBuild(Project));
+            if (!folderGone) Assert.Equal(FolderState.Unlisted, PackageManager.Instance!.Find("com.acme.unlisted")!.State);
         }
         finally { PackageManager.Detach(); }
     }
