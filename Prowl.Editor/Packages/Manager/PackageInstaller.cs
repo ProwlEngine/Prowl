@@ -21,6 +21,10 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
     public string BackupFolder => Path.Combine(LibraryFolder, "PackageBackups");
     public string OperationLockPath => Path.Combine(LibraryFolder, "packages.lock");
     public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
+
+    /// <summary>Whether <paramref name="name"/> names a folder right inside Packages, however badly, and not a path out of it.</summary>
+    public bool IsChildFolder(string name)
+        => name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0 && !Path.IsPathRooted(name);
 }
 
 /// <summary>
