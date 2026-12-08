@@ -111,19 +111,20 @@ public sealed class FodyWeaver : IWeaver
 
     // Each Fody version loads once and stays, as in MSBuild's reused nodes: Fody unloads the weavers itself, and its own
     // context can't hang off one that unloads. It runs from a copy of its folder, keyed by the task file's time and size,
-    // so an update in place loads anew and the package's files can still be replaced or removed. A copy another process
-    // pruned is loaded again from a fresh one.
+    // so an update in place loads anew and the package's files can still be replaced or removed. A copy that lost files is
+    // restored where it is, and one gone whole is loaded again from a fresh one.
     private static Type TaskType(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string key = FolderKey(folder);
         lock (s_tasks)
         {
-            if (s_tasks.TryGetValue(key, out (Type Type, string Shadow) loaded) && KeepAlive(loaded.Shadow)) return loaded.Type;
+            if (s_tasks.TryGetValue(key, out (Type Type, string Shadow) loaded) && Restore(folder, loaded.Shadow) && KeepAlive(loaded.Shadow))
+                return loaded.Type;
             string root = ShadowRoot();
             if (s_tasks.Count == 0) Prune(root, [Path.Combine(root, key)]);
             string shadow = ShadowCopy(folder, key, root);
-            Type type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
+            Type type = new TaskContext(shadow, folder).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
                 .GetType("Fody.WeavingTask", throwOnError: true)!;
             s_tasks[key] = (type, shadow);
             return type;
@@ -238,6 +239,28 @@ public sealed class FodyWeaver : IWeaver
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    // Copies back from the task folder each file the copy listed that is gone or cut short. True when the copy is whole.
+    internal static bool Restore(string folder, string copy)
+    {
+        string list = Path.Combine(copy, CopiedList);
+        try
+        {
+            if (!File.Exists(list)) return false;
+            foreach (string line in File.ReadAllLines(list))
+            {
+                int tab = line.LastIndexOf('\t');
+                if (tab < 0 || !long.TryParse(line.AsSpan(tab + 1), out long length)) return false;
+                string relative = line[..tab];
+                var target = new FileInfo(Path.Combine(copy, relative));
+                if (target.Exists && target.Length == length) continue;
+                Directory.CreateDirectory(target.DirectoryName!);
+                File.Copy(Path.Combine(folder, relative), target.FullName, overwrite: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return IsComplete(copy);
+    }
+
     private const string CopiedList = ".copied";
 
     // Every file the copy listed once it was written is still there at the same size.
@@ -255,13 +278,16 @@ public sealed class FodyWeaver : IWeaver
         return true;
     }
 
-    // Fody's task and what it ships load beside the host's own Mono.Cecil; MSBuild's interfaces are shared.
-    private sealed class TaskContext(string directory) : AssemblyLoadContext("Fody")
+    // Fody's task and what it ships load beside the host's own Mono.Cecil; MSBuild's interfaces are shared. A file the copy
+    // lost is copied again from the task folder, and never taken from the host instead.
+    internal sealed class TaskContext(string directory, string source) : AssemblyLoadContext("Fody")
     {
         protected override Assembly? Load(AssemblyName name)
         {
             if (name.Name == null || name.Name.StartsWith("Microsoft.Build", StringComparison.Ordinal)) return null;
             string beside = Path.Combine(directory, name.Name + ".dll");
+            if (!File.Exists(beside) && File.Exists(Path.Combine(source, name.Name + ".dll")) && !Restore(source, directory) && !File.Exists(beside))
+                throw new FileNotFoundException($"Fody's copy in {directory} lost {name.Name}.dll and it could not be copied again. Compile again.", beside);
             return File.Exists(beside) ? LoadFromAssemblyPath(beside) : null;
         }
     }
