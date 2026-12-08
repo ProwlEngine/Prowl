@@ -118,7 +118,9 @@ public sealed partial class PackageManagerPanel
     /// <summary>Says which package a spec is, or null when its source is unknown or switched off.</summary>
     internal static string? IdentityOf(string spec)
     {
-        try { return PackageSources.For(spec).Identity(spec); }
+        // Asked for every row each frame, so a source that is off or unknown is checked for rather than thrown about.
+        if (PackageSources.SchemeOf(spec) is not { } scheme || !PackageSources.IsEnabled(scheme) || PackageSources.Find(scheme) is not { } source) return null;
+        try { return source.Identity(spec); }
         catch (PackageException) { return null; }
     }
 
