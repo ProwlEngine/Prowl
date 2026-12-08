@@ -1,0 +1,206 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+
+namespace Prowl.Editor.Packages;
+
+/// <summary>
+/// One step of a package operation. Reads the manifest and lock once, gathers the folders to move and the edits to
+/// make, and commits them with one write of each file. A failure undoes the whole step; a crash is finished or undone
+/// on the next start, from the journal written before the first folder moves.
+/// </summary>
+internal sealed class PackageTransaction
+{
+    private readonly PackageManager _manager;
+    private readonly PackageInstaller _installer;
+    private readonly string? _manifestText;
+    private readonly string? _lockText;
+    private readonly List<PackageInstaller.SetAside> _aside = [];
+    private readonly List<PackageInstaller.SetAside> _dropAside = [];
+    private readonly List<(string Name, string From)> _placed = [];
+    private readonly List<PlannedPackage> _installs = [];
+    private readonly List<string> _removed = [];
+    private readonly List<string> _dropped = [];
+    private readonly List<string> _dropNotes = [];
+    private PackageGraph? _before;
+
+    public PackageTransaction(PackageManager manager, PackageInstaller installer)
+    {
+        _manager = manager;
+        _installer = installer;
+        Notes.AddRange(installer.Recover(leftovers: false));
+        (_manifestText, _lockText) = manager.ReadStateText();
+        (Manifest, Lock) = manager.ParseState(_manifestText, _lockText);
+    }
+
+    public ProjectManifest Manifest { get; }
+    public PackageLock Lock { get; }
+
+    /// <summary>Whether the commit writes the manifest. The lock is written whenever it changed.</summary>
+    public bool WritesManifest { get; set; }
+
+    public List<string> Notes { get; } = [];
+
+    /// <summary>Why the packages given to <see cref="Drop"/> stayed installed, when they did.</summary>
+    public Exception? DropFailure { get; private set; }
+
+    public IReadOnlyList<PlannedPackage> Installed => _installs;
+    public IReadOnlyList<string> Dropped => _dropped;
+
+    /// <summary>The packages whose folders the commit changed.</summary>
+    public IEnumerable<string> Changed => _placed.Select(p => p.Name).Concat(_removed).Concat(DropFailure == null ? _dropped : []);
+
+    /// <summary>What needed what when the step began, before any of its edits.</summary>
+    public PackageGraph Before => _before ??= Graph(_manager.ParseState(_manifestText, _lockText));
+
+    private PackageGraph Graph((ProjectManifest Manifest, PackageLock Lock) state) => _manager.Graph(state.Manifest, state.Lock);
+
+    /// <summary>Records the packages of <paramref name="plan"/> in the lock, and the direct ones in the manifest when <paramref name="listed"/>.</summary>
+    public void Install(IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel)
+    {
+        Dictionary<string, string> hashes = _installer.Prepare(plan, Manifest, cancel);
+        foreach (PlannedPackage p in plan)
+        {
+            SetAside(_aside, p.Name);
+            _placed.Add((p.Name, p.Staged.Folder));
+            _installs.Add(p);
+            Lock.Packages[p.Name] = new PackageLockEntry
+            {
+                Spec = p.Spec,
+                Pin = p.Pin,
+                Resolved = p.Staged.Resolved.Resolved,
+                Version = p.Staged.Metadata.Version,
+                Converter = PackageInstaller.ConverterOf(p),
+                ArchiveHash = p.Staged.ArchiveHash,
+                ContentHash = hashes[p.Name],
+                AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
+            };
+            // The entry the manifest already has keeps its spelling and range, with only its version moved, while the range admits it.
+            if (listed && p.AddedFor.Count == 0)
+                Manifest.Dependencies[p.Name] = Manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? had) && SameSource(had.Source, p.Spec)
+                    && (had.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
+                    ? had with { Version = p.Pin }
+                    : new PackageDependency(p.Spec, p.Pin);
+        }
+        WritesManifest |= listed;
+    }
+
+    private static bool SameSource(string listed, string spec)
+    {
+        try { return PackageSources.For(spec).Normalize(listed) == spec; }
+        catch (PackageException) { return false; }
+    }
+
+    /// <summary>Moves <paramref name="folder"/> in as the folder of <paramref name="name"/>, which has none.</summary>
+    public void Place(string name, string folder) => _placed.Add((name, folder));
+
+    /// <summary>Takes packages out of the manifest and lock, their folders set aside until the commit is done.</summary>
+    public void Remove(IEnumerable<string> names)
+    {
+        foreach (string name in names)
+        {
+            SetAside(_aside, name);
+            _removed.Add(name);
+            Forget(name);
+        }
+        WritesManifest = true;
+    }
+
+    /// <summary>Like <see cref="Remove"/>, but when a folder can't be moved they all stay installed and the rest goes ahead.</summary>
+    public void Drop(IEnumerable<string> names, IEnumerable<string> notes)
+    {
+        foreach (string name in names)
+        {
+            SetAside(_dropAside, name);
+            _dropped.Add(name);
+        }
+        _dropNotes.AddRange(notes);
+    }
+
+    private void SetAside(List<PackageInstaller.SetAside> into, string name)
+    {
+        string folder = _manager.Layout.FolderOf(name);
+        if (_manager.Layout.IsChildFolder(name) && Directory.Exists(folder))
+            into.Add(new(name, PackageInstaller.KeepsOld(name, folder, Lock)));
+    }
+
+    private void Forget(string name)
+    {
+        Manifest.Dependencies.Remove(name);
+        Manifest.Editable.Remove(name);
+        Manifest.EditorOnly.Remove(name);
+        Lock.Packages.Remove(name);
+    }
+
+    public void Commit()
+    {
+        var journal = new PackageInstaller.Journal
+        {
+            Aside = [.. _aside, .. _dropAside],
+            Placed = [.. _placed.Select(p => p.Name)],
+            Files = { [Path.GetFileName(_manager.Layout.LockPath)] = _lockText },
+        };
+        if (WritesManifest || _dropped.Count > 0) journal.Files[Path.GetFileName(_manager.Layout.ManifestPath)] = _manifestText;
+
+        _installer.Begin(journal, Notes);
+        try
+        {
+            foreach (PackageInstaller.SetAside a in _aside) _installer.MoveAside(a.Name);
+            DropOrKeep(journal);
+            foreach ((string name, string from) in _placed) _installer.Place(name, from);
+
+            SetNeeds(Lock, _manager.Needs(Manifest, Lock));
+            string lockText = Lock.ToText();
+            if (lockText != (_lockText ?? new PackageLock().ToText())) PackageJson.WriteAtomic(_manager.Layout.LockPath, lockText);
+            if (WritesManifest) Manifest.Save(_manager.Layout.ManifestPath);
+            _installer.MarkCommitted(journal);
+        }
+        catch
+        {
+            _installer.RollBack(journal);
+            throw;
+        }
+        _installer.Finish(journal, Notes);
+
+        foreach (PlannedPackage p in _installs.Where(p => p.AddedFor.Count > 0))
+            Notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
+        if (DropFailure == null) Notes.AddRange(_dropNotes);
+    }
+
+    private void DropOrKeep(PackageInstaller.Journal journal)
+    {
+        try
+        {
+            foreach (PackageInstaller.SetAside a in _dropAside) _installer.MoveAside(a.Name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (PackageInstaller.SetAside a in _dropAside)
+            {
+                try { _installer.PutBack(a.Name); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            journal.Aside.RemoveAll(_dropAside.Contains);
+            DropFailure = ex;
+            return;
+        }
+        foreach (string name in _dropped) Forget(name);
+        if (_dropped.Count > 0) WritesManifest = true;
+    }
+
+    // Every entry's, a direct one's too, as it is still an edge from a package whose files aren't as the lock has them.
+    private static void SetNeeds(PackageLock lockFile, PackageGraph graph)
+    {
+        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+        {
+            if (entry.Spec.Length == 0) continue;
+            List<string>? needs = graph.NeededBy(name) is { Count: > 0 } by ? [.. by] : null;
+            if (!(entry.AddedFor ?? []).SequenceEqual(needs ?? [], StringComparer.OrdinalIgnoreCase)) entry.AddedFor = needs;
+        }
+    }
+}
