@@ -162,13 +162,14 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 var paths = zip.Entries.Select(e => e.FullName.Replace('\\', '/').TrimStart('/')).ToList();
                 PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths, p => ReadEntryText(zip, p)), cancel: cancel);
             }
+
+            // Reading the manifest may change the folder (NuGet writes its package.json), and the lock hashed it after.
+            PackageMetadata meta = source.ReadManifest(folder, resolved);
             if (contentHash != null && PackageFiles.ContentHash(folder, cancel) != contentHash)
             {
                 PackageFiles.DeleteDirectory(folder);
                 return null;
             }
-
-            PackageMetadata meta = source.ReadManifest(folder, resolved);
             if (!PackageDescriptor.IsValidName(meta.Name, out string nameError))
                 throw new PackageException($"The package name '{meta.Name}' is not valid: {nameError}");
             if (name != null && !string.Equals(meta.Name, name, StringComparison.OrdinalIgnoreCase))
