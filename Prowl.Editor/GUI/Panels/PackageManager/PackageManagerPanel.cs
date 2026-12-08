@@ -401,7 +401,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         {
             // A disabled item says why on hover, as a disabled button does.
             List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null)];
-            menu.Item(Loc.Get("pkg.restore_missing"), () => Restore(manager, null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
+            menu.Item(Loc.Get("pkg.restore_missing"), () => manager.RestoreMissing(null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
                 tooltip: !CanChange(manager) ? BlockedTooltip() : toRestore.Count == 0 ? Loc.Get("pkg.nothing_to_restore") : "");
             menu.Item(Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), enabled: !manager.IsCheckingForUpdates,
                 shortcut: ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")), icon: EditorIcons.ArrowsRotate,
@@ -510,7 +510,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                     {
                         using (paper.Column("pm_restore_all_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
                         {
-                            Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => Restore(manager, null))
+                            Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null))
                                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
                                 .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort() : "").Show();
                             if (restoring != null)

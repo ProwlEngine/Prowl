@@ -322,11 +322,8 @@ public sealed partial class PackageManagerPanel
     private static void DrawMissingCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
         // Nothing on disk, so nothing to lose: restoring just this package needs no asking. After a failed try it says Retry.
         => Callout(paper, "pm_d_missing", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.missing_body"),
-            () => Origami.Button(paper, "pm_d_restore", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => Restore(manager, package.Name))
+            () => Origami.Button(paper, "pm_d_restore", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
-
-    // Restores the packages that need it (just one, when named). Nothing is asked: a package with edits of its own is asked about by the restore itself.
-    private static void Restore(PackageManager manager, string? only) => manager.RestoreMissing(only);
 
     // Its files were changed on this computer: Review asks whether to keep the changes, discard them or make a local copy.
     private static void DrawChangedCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
@@ -339,7 +336,7 @@ public sealed partial class PackageManagerPanel
     {
         if (package.State == FolderState.NeedsRestore)
             Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package),
-                () => Origami.Button(paper, "pm_d_sync_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => Restore(manager, package.Name))
+                () => Origami.Button(paper, "pm_d_sync_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
                     .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
         else
             Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package), () =>
