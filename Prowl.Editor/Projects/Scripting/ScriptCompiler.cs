@@ -112,7 +112,13 @@ public static partial class ScriptCompiler
         // A default assembly left without scripts drops its old build, which would otherwise still load beside the rest.
         if (result.Success)
             foreach (CompilationUnit unit in units.Where(u => u.Source == null && u.Scripts.Count == 0))
-                File.Delete(unit.OutputDllPath);
+            {
+                try { File.Delete(unit.OutputDllPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Runtime.Debug.LogWarning($"[ScriptCompiler] Could not delete the old {Path.GetFileName(unit.OutputDllPath)}: {ex.Message}");
+                }
+            }
         return result;
     }
 
