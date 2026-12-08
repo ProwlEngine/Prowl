@@ -71,19 +71,6 @@ public sealed class ProjectManifest
         return manifest;
     }
 
-    /// <summary>
-    /// The editor-only package names in the manifest at <paramref name="path"/>. A manifest that can't be read throws
-    /// rather than reading as none, which would ship editor-only packages in a player.
-    /// </summary>
-    public static HashSet<string> LoadEditorOnly(string path)
-    {
-        try { return new(Load(path).EditorOnly, StringComparer.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException($"Packages/manifest.json can't be read, so which packages are editor only is unknown: {ex.Message}", ex);
-        }
-    }
-
     internal static PackageDependency ReadDependency(string name, JsonNode? node)
     {
         if (node is not JsonObject obj || obj["source"] is not JsonValue sv || !sv.TryGetValue(out string? source) || string.IsNullOrWhiteSpace(source))
