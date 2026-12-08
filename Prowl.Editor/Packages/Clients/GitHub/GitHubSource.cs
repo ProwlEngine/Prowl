@@ -13,16 +13,13 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>A repository on github.com, through GitHub's API and downloads, falling back to git for private repositories and rate limits.</summary>
 public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = null) : GitFamilySource, IReleaseBrowser, IRepositoryIndex, IPackageCatalog
 {
     private GitHubClient? _github = github;
     private GitClient _git = git ?? new GitClient();
 
-    /// <summary>Runs git from another program path or name, for the fallback.</summary>
     internal void UseGit(GitClient client) => _git = client;
 
-    /// <summary>Whether a private repository, or the API's limit, is retried through git.</summary>
     internal bool FallBackToGit { get; set; } = true;
 
     public override string Scheme => "github";
@@ -45,7 +42,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         RepositoryLocator l = Parse(spec);
         return $"github:{l.Owner}/{l.Repository}{RepositoryLocator.PathQuery(l.SubPath)}";
     }
-
 
     // A private repository, a listing cut short, the API's limit, or a token GitHub refused (one left in the environment,
     // expired) still works through git and its credential helpers.
@@ -83,7 +79,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     private readonly Dictionary<string, IReadOnlyList<ReleaseInfo>> _releases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IReadOnlyList<string>> _folders = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Releases newest first, then the tags that have no release (marked <c>IsTag</c>).</summary>
     public async Task<IReadOnlyList<ReleaseInfo>> ListReleasesAsync(string spec, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
@@ -112,7 +107,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         return result;
     }
 
-    /// <summary>Searches GitHub repositories by text, most starred first. An empty query lists the popular ones that mention Prowl.</summary>
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
     {
         string q = string.IsNullOrWhiteSpace(query) ? "prowl in:name,description,topics" : query.Trim();
@@ -120,7 +114,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         return [.. found.Select(r => new CatalogEntry($"github:{r.Owner}/{r.Name}", r.Name, r.Description, "", r.Owner, null, r.AvatarUrl, r.Stars))];
     }
 
-    /// <summary>The folders of the repository that hold a package.json, for picking one in a monorepo.</summary>
     public async Task<IReadOnlyList<string>> FindPackageFoldersAsync(string spec, string? pin, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
@@ -151,7 +144,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     }
 }
 
-/// <summary>Options of the GitHub source.</summary>
 [PackageSource("GitHub", Order = 20)]
 public sealed class GitHubSourceSettings : PackageSourceSettings
 {

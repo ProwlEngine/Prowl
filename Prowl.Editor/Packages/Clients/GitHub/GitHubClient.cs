@@ -16,21 +16,13 @@ using Octokit.Internal;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>A repository from a GitHub search.</summary>
 public sealed record GitHubRepository(string Owner, string Name, string Description, long Stars, string? AvatarUrl);
 
-/// <summary>A published GitHub release: the tag it is on, its title and notes.</summary>
 public sealed record GitHubRelease(string Tag, string Name, string Body, DateTimeOffset? Published, bool PreRelease);
 
-/// <summary>
-/// The little of GitHub the package manager needs: turning a ref into a commit, listing tags, releases and folders,
-/// and downloading a commit as a zip. Octokit does the API calls; the zip is one streamed GET, because Octokit can
-/// only return an archive as a byte array. Works without an account for public repositories; set <c>GITHUB_TOKEN</c>,
-/// <c>GH_TOKEN</c> or <c>PROWL_GITHUB_TOKEN</c> for private ones and a higher rate limit.
-/// </summary>
+// Octokit does the API calls; a zip is one streamed GET, as Octokit only returns archives as byte arrays.
 public sealed class GitHubClient
 {
-    /// <summary>How to give the editor a token, for messages that need one.</summary>
     private const string TokenHint = "set GITHUB_TOKEN (or GH_TOKEN, or PROWL_GITHUB_TOKEN) and restart the editor";
 
     private const int MaxTagPages = 50;
@@ -41,7 +33,6 @@ public sealed class GitHubClient
     private readonly string _apiBase;
     private readonly string _codeloadBase;
 
-    /// <summary>Uses <paramref name="handler"/> for every request, which is how tests stand in for GitHub.</summary>
     public GitHubClient(HttpMessageHandler? handler = null, string? token = null, string apiBase = "https://api.github.com", string codeloadBase = "https://codeload.github.com")
     {
         handler ??= PackageHttp.CreateHandler();
@@ -57,7 +48,6 @@ public sealed class GitHubClient
         _api = new Octokit.GitHubClient(connection);
     }
 
-    /// <summary>The token from the environment, if the user has one set.</summary>
     public static string? TokenFromEnvironment()
         => new[] { "PROWL_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN" }
             .Select(Environment.GetEnvironmentVariable)
@@ -65,7 +55,6 @@ public sealed class GitHubClient
 
     public bool HasToken => _token != null;
 
-    /// <summary>The commit <paramref name="reference"/> (a tag, branch or commit; null for the default branch) points at.</summary>
     public async Task<string> ResolveCommitAsync(string owner, string repo, string? reference, CancellationToken cancel)
     {
         if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
@@ -79,7 +68,6 @@ public sealed class GitHubClient
         return sha.ToLowerInvariant();
     }
 
-    /// <summary>The repository's tags in the order GitHub lists them (not newest first), up to 5000.</summary>
     public async Task<IReadOnlyList<string>> ListTagsAsync(string owner, string repo, CancellationToken cancel)
     {
         var options = new ApiOptions { PageSize = 100, PageCount = MaxTagPages };
@@ -87,7 +75,6 @@ public sealed class GitHubClient
         return [.. found.Where(t => !string.IsNullOrEmpty(t.Name) && RepositoryLocator.IsCommitHash(t.Commit?.Sha)).Select(t => t.Name)];
     }
 
-    /// <summary>The repository's releases, newest first, drafts left out, up to 500.</summary>
     public async Task<IReadOnlyList<GitHubRelease>> ListReleasesAsync(string owner, string repo, CancellationToken cancel)
     {
         var options = new ApiOptions { PageSize = 100, PageCount = 5 };
@@ -96,7 +83,6 @@ public sealed class GitHubClient
             .Select(r => new GitHubRelease(r.TagName, r.Name ?? "", r.Body ?? "", r.PublishedAt, r.Prerelease))];
     }
 
-    /// <summary>The folders of the repository at <paramref name="reference"/> (null for the default branch) that hold a package.json, "" for the root.</summary>
     public async Task<IReadOnlyList<string>> ListPackageFoldersAsync(string owner, string repo, string? reference, CancellationToken cancel)
     {
         string target = string.IsNullOrEmpty(reference) ? "HEAD" : EscapeRef(reference);
@@ -109,7 +95,6 @@ public sealed class GitHubClient
         return folders;
     }
 
-    /// <summary>Searches repositories, most starred first. <paramref name="skip"/> should be a multiple of <paramref name="take"/> (at most 100).</summary>
     public async Task<IReadOnlyList<GitHubRepository>> SearchRepositoriesAsync(string query, int skip, int take, CancellationToken cancel)
     {
         take = Math.Clamp(take, 1, 100);
@@ -125,11 +110,6 @@ public sealed class GitHubClient
             .Select(r => new GitHubRepository(r.Owner.Login, r.Name, r.Description ?? "", r.StargazersCount, r.Owner.AvatarUrl))];
     }
 
-    /// <summary>
-    /// Downloads <paramref name="reference"/> as a zip into <paramref name="destination"/>, reporting the bytes received
-    /// and, when the server says, how many are coming. Anonymous downloads go to codeload, which does not count against
-    /// the API rate limit.
-    /// </summary>
     public async Task DownloadArchiveAsync(string owner, string repo, string reference, Stream destination,
         IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
     {
@@ -168,10 +148,7 @@ public sealed class GitHubClient
         }
     }
 
-    /// <summary>
-    /// Copies a response body to <paramref name="destination"/>, counting what arrives rather than trusting
-    /// Content-Length, and refusing past <paramref name="maxBytes"/>.
-    /// </summary>
+    // Counts what arrives rather than trusting Content-Length.
     internal static async Task CopyLimitedAsync(HttpResponseMessage response, Stream destination, long maxBytes, string what,
         IProgress<(long Received, long? Total)>? progress, CancellationToken timeout, CancellationToken cancel)
     {
