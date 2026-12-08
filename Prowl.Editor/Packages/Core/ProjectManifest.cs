@@ -46,7 +46,12 @@ public sealed class ProjectManifest
 
         if (root["dependencies"] is JsonObject deps)
             foreach ((string name, JsonNode? node) in deps)
+            {
+                // Names are folder names, which Windows and macOS don't tell apart by case.
+                if (manifest.Dependencies.ContainsKey(name))
+                    throw new JsonException($"'{path}' lists '{name}' twice, in different case.");
                 manifest.Dependencies[name] = ReadDependency(name, node);
+            }
 
         ReadNames(root["editable"], manifest.Editable);
         ReadNames(root["editorOnly"], manifest.EditorOnly);
