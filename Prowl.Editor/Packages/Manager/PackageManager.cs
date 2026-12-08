@@ -57,6 +57,7 @@ public sealed partial class PackageManager : IDisposable
     private string? _loadError;
     private string? _loadErrorFile;
     private long _revision;
+    private readonly object _reloadLock = new();
 
     /// <summary>For tests and headless use: a manager over a layout, without a <see cref="Projects.Project"/>.</summary>
     internal PackageManager(PackageLayout layout, IPackageHost host, PackageCache cache, Project? project = null)
@@ -170,7 +171,8 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Reads the manifest, the lock and the package folders again.</summary>
     public void Reload()
     {
-        using (ForProject()) ReloadNow();
+        lock (_reloadLock)
+            using (ForProject()) ReloadNow();
     }
 
     /// <summary>Makes relative local package paths start from this project for the work inside the scope.</summary>
