@@ -268,11 +268,13 @@ public sealed partial class PackageManager
     // The packages staying installed must still accept the versions the plan puts in.
     private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
     {
+        if (!Directory.Exists(Layout.PackagesFolder)) return;
         HashSet<string> dropped = DroppedBy(plan, manifest, lockFile);
-        foreach (string other in lockFile.Packages.Keys)
+        foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
         {
-            if (plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || dropped.Contains(other) || !PackageDescriptor.IsValidName(other)) continue;
-            if (PackageDescriptor.TryRead(Layout.FolderOf(other), out _) is not { } descriptor) continue;
+            string other = Path.GetFileName(folder);
+            if (other.StartsWith('.') || plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || dropped.Contains(other)) continue;
+            if (PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
                 if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
