@@ -411,20 +411,13 @@ public sealed partial class PackageManager : IDisposable
         static string Stamp(string path) => new FileInfo(path) is { Exists: true } info ? info.LastWriteTimeUtc.Ticks + ":" + info.Length : "";
     }
 
-    // What the compile reads outside Assets: which packages are editor only, the lock (whose packages bring weavers and
-    // targets) and the project's FodyWeavers.xml. Null while one is in use.
+    // What the compile reads outside Assets: which packages are editor only and the lock. Null while one is in use.
     private string? CompileStamp()
     {
         EditorOnlyPackages editorOnly = EditorOnlyPackages.Read(Layout.ManifestPath);
         if (editorOnly.InUse) return null;
-        try
-        {
-            string fody = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
-            return $"{editorOnly}|{Text(Layout.LockPath)}|{Text(fody)}";
-        }
+        try { return $"{editorOnly}|{(File.Exists(Layout.LockPath) ? File.ReadAllText(Layout.LockPath) : "")}"; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-
-        static string Text(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
     }
 
     internal (ProjectManifest Manifest, PackageLock Lock) ReadState()

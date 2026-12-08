@@ -292,7 +292,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         HashSet<string> assemblies = ManagedAssemblies(decoded);
         string? analyzers = AnalyzerFolder(decoded);
         string? content = BestContent(decoded);
-        string? fody = FodyFolder(decoded);
 
         return raw =>
         {
@@ -312,12 +311,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             }
 
             if (assemblies.Contains(lower)) return "Plugins/" + name;
-
-            if (fody != null && parts.Length == 2 && parts[0].Equals(fody, StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                return Ember.Weavers.Fody.FodyWeaver.WeaverFolder + "/" + name;
-
-            if (parts.Length == 2 && parts[0].Equals("weavers", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                return PackageWeavers.Folder + "/" + name;
 
             if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
                 && lower[analyzers.Length..] is var rest && (!rest.Contains('/') || rest.StartsWith("cs/", StringComparison.Ordinal) && rest.LastIndexOf('/') == 2))
@@ -441,14 +434,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return [.. list.Where(p => p[tfm].Equals(best, StringComparison.OrdinalIgnoreCase)
                 && (p[^1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || p[^1].EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
             .Select(p => string.Join('/', p).ToLowerInvariant())];
-    }
-
-    // A Fody weaver: weaver/<name>.Fody.dll since Fody 6, before that <framework>/<name>.Fody.dll with the best framework winning.
-    private static string? FodyFolder(IReadOnlyList<string> entries)
-    {
-        var folders = entries.Select(e => e.Split('/')).Where(p => p.Length == 2 && p[1].EndsWith(".Fody.dll", StringComparison.OrdinalIgnoreCase))
-            .Select(p => p[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return folders.FirstOrDefault(f => f.Equals("weaver", StringComparison.OrdinalIgnoreCase)) ?? NuGetFrameworks.BestMatch(folders, NuGetFrameworks.ScriptFramework);
     }
 
     // analyzers/dotnet[/roslynX.Y]/, whose .dll files and those in its cs/ folder are used, taking the newest roslyn folder

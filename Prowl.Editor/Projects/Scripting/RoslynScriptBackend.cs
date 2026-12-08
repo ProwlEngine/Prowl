@@ -58,7 +58,6 @@ internal static class RoslynScriptBackend
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
         public string[] SuccessAnalyzerKeys = Array.Empty<string>();
-        public string[] SuccessWeavers = Array.Empty<string>();
         public byte[]? Image;
         public MetadataReference? SelfReference;
         public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
@@ -120,13 +119,11 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
         IReadOnlyList<string>? analyzerPaths = null,
-        Packages.WeaveSetup? weaving = null,
-        IReadOnlyList<string>? peerPaths = null)
+        IReadOnlyDictionary<string, string>? buildProperties = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
-        var buildProperties = new Dictionary<string, string>(weaving?.Target.Properties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
-        string[] analyzerKeys = [.. analyzers.Select(FolderKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
-        string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
+        var properties = new Dictionary<string, string>(buildProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
+        string[] analyzerKeys = [.. analyzers.Select(FolderKey), .. properties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
         parseOptions ??= s_editorParseOptions;
         lock (s_lock)
         {
@@ -163,8 +160,7 @@ internal static class RoslynScriptBackend
                 && state.AllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
                 && SameReferences(state.SuccessReferences, references)
-                && state.SuccessAnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
-                && state.SuccessWeavers.SequenceEqual(weavers))
+                && state.SuccessAnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase))
             {
                 return new CompileOutcome
                 {
@@ -220,7 +216,7 @@ internal static class RoslynScriptBackend
             CSharpCompilation emitted = compilation;
             GeneratorDriver? driver = null;
             (ImmutableArray<ISourceGenerator> generators, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers) = LoadPackageAnalyzers(analyzers, generatorDiagnostics);
-            var options = new BuildPropertyOptions(buildProperties);
+            var options = new BuildPropertyOptions(properties);
             if (generators.Length > 0)
             {
                 driver = state?.Driver != null && state.AnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
@@ -247,18 +243,6 @@ internal static class RoslynScriptBackend
             // would report the problem and then hit it at run time regardless.
             bool blocked = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
             byte[]? image = result.Success && !blocked ? peStream.ToArray() : null;
-            MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
-
-            // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
-            if (image != null && weaving is { Weavers.Count: > 0 })
-            {
-                Ember.Weavers.WeaveResult woven = Ember.Weavers.WeavePipeline.Run(image, weaving.Target with
-                {
-                    References = [.. references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? [])],
-                }, weaving.Weavers);
-                diagnostics.AddRange(woven.Diagnostics.Select(WeaverDiagnostic));
-                image = woven.Success ? woven.Image : null;
-            }
 
             // 6. Update state. Compilation/trees/refs reflect what we just built; the success snapshot
             //    only advances when the emit actually succeeded (so a repeat of failing source does not
@@ -279,9 +263,8 @@ internal static class RoslynScriptBackend
                 state.SuccessHashes = currentHashes;
                 state.SuccessReferences = refArray;
                 state.SuccessAnalyzerKeys = analyzerKeys;
-                state.SuccessWeavers = weavers;
                 state.Image = image;
-                state.SelfReference = selfReference;
+                state.SelfReference = MetadataReference.CreateFromImage(image);
             }
             s_states[stateKey] = state;
 
@@ -296,14 +279,6 @@ internal static class RoslynScriptBackend
     }
 
     /// <summary>Prowl's script safety analyzers, also run live by the code editor.</summary>
-    private static Diagnostic WeaverDiagnostic(Ember.Weavers.WeaveDiagnostic d)
-    {
-        Location at = d.File == null ? Location.None : Location.Create(d.File, default,
-            new LinePositionSpan(new LinePosition(Math.Max(d.Line - 1, 0), Math.Max(d.Column - 1, 0)), new LinePosition(Math.Max(d.Line - 1, 0), Math.Max(d.Column - 1, 0))));
-        return Diagnostic.Create(new DiagnosticDescriptor("PROWLWEAVE001", "IL weaver", "{0}", "Compiler",
-            d.IsError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, true), at, d.Message);
-    }
-
     internal static readonly ImmutableArray<DiagnosticAnalyzer> s_scriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),

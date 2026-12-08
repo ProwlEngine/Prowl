@@ -19,11 +19,25 @@ public static class PackageAnalyzers
     /// </summary>
     public static IReadOnlyList<string> For(Project project, EditorOnlyPackages editorOnly, bool editorUnit, Action<string>? warn = null)
     {
-        IEnumerable<string> files = project.PackageFolders()
-            .Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))
+        IEnumerable<string> files = Folders(project, editorOnly, editorUnit)
             .Select(f => Path.Combine(f, "Analyzers"))
             .Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal));
         return SameAssembly.FirstOfEach(files, SameAssembly.NameOf, f => f, (kept, dropped) => warn?.Invoke(SameAssembly.Warning(kept, dropped)));
     }
+
+    /// <summary>The build_property.* values generators and analyzers of an assembly see.</summary>
+    public static Dictionary<string, string> BuildProperties(Project project, EditorOnlyPackages editorOnly, string assemblyName, bool editorUnit)
+    {
+        var seed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ProjectDir"] = Path.TrimEndingDirectorySeparator(project.RootPath) + Path.DirectorySeparatorChar,
+            ["TargetFramework"] = NuGetFrameworks.ScriptFramework,
+            ["RootNamespace"] = assemblyName,
+        };
+        return PackageBuildFiles.CompilerVisibleProperties(PackageBuildFiles.All(Folders(project, editorOnly, editorUnit), NuGetFrameworks.ScriptFramework), seed);
+    }
+
+    private static List<string> Folders(Project project, EditorOnlyPackages editorOnly, bool editorUnit)
+        => [.. project.PackageFolders().Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))];
 }

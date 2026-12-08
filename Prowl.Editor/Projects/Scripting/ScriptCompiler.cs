@@ -183,7 +183,6 @@ public static partial class ScriptCompiler
         var errors = new StringBuilder();
         var diagnostics = new List<CompileDiagnostic>();
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
-        var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
         var warned = new HashSet<string>();
         void Warn(string message)
@@ -192,30 +191,15 @@ public static partial class ScriptCompiler
             Runtime.Debug.LogWarning($"[ScriptCompiler] {message}");
             output.AppendLine(message);
         }
-        var unitsByName = compileUnits.ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (CompilationUnit? unit in compileUnits)
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
-            var weaverErrors = new List<string>();
-            Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
-                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
             IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn);
-            if (weaverErrors.Count > 0)
-            {
-                foreach (string message in weaverErrors)
-                {
-                    Runtime.Debug.LogError(message);
-                    output.AppendLine(message);
-                    errors.AppendLine(message);
-                    diagnostics.Add(new CompileDiagnostic("Error", "PROWLWEAVE002", "", 0, 0, message, unit.Name));
-                }
-                return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
-            }
 
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                analyzers, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
+                analyzers, Packages.PackageAnalyzers.BuildProperties(project, editorOnly, unit.Name, unit.IsEditorOnly));
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -254,22 +238,10 @@ public static partial class ScriptCompiler
 
             if (outcome.SelfReference != null)
                 peerRefs[unit.Name] = outcome.SelfReference;
-            peerPaths[unit.Name] = dllPath;
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
         return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
-    }
-
-    // Every unit a unit references, directly or through others, so a weaver can resolve base types further down.
-    private static HashSet<string> ReferencedPeers(CompilationUnit unit, Dictionary<string, CompilationUnit> unitsByName)
-    {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<string>(unit.AssemblyReferences);
-        while (pending.TryPop(out string? name))
-            if (found.Add(name) && unitsByName.TryGetValue(name, out CompilationUnit? peer))
-                foreach (string next in peer.AssemblyReferences) pending.Push(next);
-        return found;
     }
 
     /// <summary>
