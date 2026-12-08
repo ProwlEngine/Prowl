@@ -27,6 +27,8 @@ public enum ModalDismissReason
     Escape,
     /// <summary>A click on the backdrop behind the modal.</summary>
     Backdrop,
+    /// <summary>Every modal closed at once, by <see cref="Modal.PopAll"/>.</summary>
+    All,
 }
 
 public interface IModal
@@ -325,8 +327,14 @@ public static class Modal
         modal.OnDismissed?.Invoke(reason);
     }
 
-    /// <summary>Pop all modals.</summary>
-    public static void PopAll() => s_stack.Clear();
+    /// <summary>Dismisses every modal on the stack, topmost first. One pushed by a dismissal stays open.</summary>
+    public static void PopAll()
+    {
+        IModal[] closing = [.. s_stack];
+        s_stack.Clear();
+        for (int i = closing.Length - 1; i >= 0; i--)
+            closing[i].OnDismissed?.Invoke(ModalDismissReason.All);
+    }
 
     /// <summary>
     /// Render any embeddable modal INLINE in the current layout flow (no stack, no backdrop) — the
