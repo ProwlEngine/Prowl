@@ -242,7 +242,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             foreach (PlannedPackage p in plan)
             {
                 string dest = layout.FolderOf(p.Name);
-                PackageFiles.MoveDirectory(p.Staged.Folder, dest);
+                PackageFiles.MoveDirectory(p.Staged.Folder, dest, sourceMayStay: true);
                 placed.Add(dest);
             }
 

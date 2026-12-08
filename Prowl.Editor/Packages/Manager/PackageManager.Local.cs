@@ -219,7 +219,7 @@ public sealed partial class PackageManager
         try
         {
             Directory.CreateDirectory(Layout.PackagesFolder);
-            PackageFiles.MoveDirectory(staged, target);
+            PackageFiles.MoveDirectory(staged, target, sourceMayStay: true);
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             if (lockFile.Packages.Remove(name)) lockFile.Save(Layout.LockPath);
             if (manifest.Editable.Remove(name)) manifest.Save(Layout.ManifestPath);
