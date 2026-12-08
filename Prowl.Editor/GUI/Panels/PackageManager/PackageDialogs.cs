@@ -81,15 +81,12 @@ internal static class PackageDialogs
     //  Shared pieces
     // ================================================================
 
-    internal static void Paragraph(Paper paper, string id, string text, Color color)
+    internal static void Paragraph(Paper paper, string id, string text, Color color, float? size = null)
         => paper.Box(id).Height(UnitValue.Auto).IsNotInteractable()
-            .Text(text, EditorTheme.DefaultFont!).TextColor(color).FontSize(EditorTheme.FontSize)
+            .Text(text, EditorTheme.DefaultFont!).TextColor(color).FontSize(size ?? EditorTheme.FontSize)
             .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
 
-    internal static void Hint(Paper paper, string id, string text)
-        => paper.Box(id).Height(UnitValue.Auto).IsNotInteractable()
-            .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
-            .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
+    internal static void Hint(Paper paper, string id, string text) => Paragraph(paper, id, text, EditorTheme.Ink300, EditorTheme.FontSizeSmall);
 
     internal static void Note(Paper paper, string id, string icon, Color color, string text)
     {
