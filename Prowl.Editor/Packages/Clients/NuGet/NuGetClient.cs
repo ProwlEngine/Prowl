@@ -18,10 +18,6 @@ using NuGet.Versioning;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// Talks to a NuGet v3 feed (nuget.org by default) through NuGet.Protocol: search, the version list of a package, and
-/// its .nupkg. The library finds the endpoints through the feed's service index, so any v3 feed works.
-/// </summary>
 public sealed class NuGetClient
 {
     public const string NuGetOrgIndex = "https://api.nuget.org/v3/index.json";
@@ -35,11 +31,8 @@ public sealed class NuGetClient
     private readonly SourceCacheContext _cache = new() { NoCache = true, DirectDownload = true };
     private readonly ILogger _log = NullLogger.Instance;
 
-    /// <summary>
-    /// Uses <paramref name="handler"/> for every request, which is how tests stand in for a feed. A <paramref name="password"/>
-    /// is sent as basic authentication to the feed's own host only, and never over plain http except to localhost.
-    /// <paramref name="setupProblem"/> is an error to report on first use, for a feed that cannot be reached as configured.
-    /// </summary>
+    // A password is sent only to the feed's own host, and never over plain http except to localhost.
+    // setupProblem is reported on first use, for a feed that cannot be reached as configured.
     public NuGetClient(string serviceIndex = NuGetOrgIndex, HttpMessageHandler? handler = null, string? username = null, string? password = null, string? setupProblem = null)
     {
         var uri = new Uri(serviceIndex);
@@ -83,7 +76,6 @@ public sealed class NuGetClient
             => Task.FromResult(Tuple.Create<bool, INuGetResource?>(true, new HttpHandlerResourceV3(new HttpClientHandler(), handler)));
     }
 
-    /// <summary>The address of a package's page, for nuget.org.</summary>
     public static string GalleryUrl(string id, string? version = null)
         => $"https://www.nuget.org/packages/{Uri.EscapeDataString(id)}" + (string.IsNullOrEmpty(version) ? "" : "/" + Uri.EscapeDataString(version));
 
@@ -126,7 +118,6 @@ public sealed class NuGetClient
         return await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
     }
 
-    /// <summary>Every published version of the package, oldest first, unlisted ones included. Empty when the feed has no such package.</summary>
     public async Task<IReadOnlyList<string>> GetVersionsAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
@@ -138,7 +129,6 @@ public sealed class NuGetClient
         }).ConfigureAwait(false);
     }
 
-    /// <summary>Whether <paramref name="id"/> is a NuGet package id: letters, digits, '.', '-' and '_', at most 100 characters.</summary>
     public static bool IsValidId(string? id)
         => !string.IsNullOrEmpty(id) && id.Length <= 100 && char.IsLetterOrDigit(id[0])
         && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
@@ -149,7 +139,6 @@ public sealed class NuGetClient
         if (!IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
     }
 
-    /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>.</summary>
     public async Task DownloadPackageAsync(string id, string version, Stream destination, CancellationToken cancel)
     {
         CheckId(id);
@@ -159,7 +148,6 @@ public sealed class NuGetClient
         string what = $"{id} {version}";
         bool found = await CallAsync(PackageHttp.DownloadTimeout, what, cancel, async token =>
         {
-            // The flat container address, as the protocol lays it out, read with the limit counted as it arrives.
             ServiceIndexResourceV3? index = await _repository.GetResourceAsync<ServiceIndexResourceV3>(token).ConfigureAwait(false);
             Uri? baseAddress = index?.GetServiceEntryUri("PackageBaseAddress/3.0.0");
             if (baseAddress != null)
@@ -203,14 +191,10 @@ public sealed class NuGetClient
         }
     }
 
-    /// <summary>
-    /// A version the way the feed's file paths spell it: lowercase, at least three numbers, a fourth only when it is not
-    /// zero, and no build metadata. "13.0" becomes "13.0.0", "1.0.0.0" becomes "1.0.0".
-    /// </summary>
+    // As the feed's file paths spell it: "13.0" is "13.0.0", "1.0.0.0" is "1.0.0", lowercase, no build metadata.
     public static string NormalizeVersion(string version)
         => (PackageVersion.TryParse(version, out PackageVersion parsed) ? parsed.ToString() : version.Trim()).ToLowerInvariant();
 
-    /// <summary>The dependencies a .nuspec declares for the framework group closest to <paramref name="framework"/> (such as net11.0).</summary>
     public static IReadOnlyList<(string Id, string Version, string Range)> ReadDependencies(NuspecReader nuspec, string framework)
     {
         List<PackageDependencyGroup> groups = [.. nuspec.GetDependencyGroups(useStrictVersionCheck: false)];
@@ -225,13 +209,9 @@ public sealed class NuGetClient
     private static string AsRange(string range)
         => VersionRange.TryParse(range, out VersionRange? parsed) ? parsed.ToNormalizedString() : range.Trim();
 
-    /// <summary>One version in the feed's registration data.</summary>
     public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, IReadOnlyList<PackageVulnerability>? Vulnerabilities = null);
 
-    /// <summary>
-    /// Every version with its publish date, whether it is listed and its known vulnerabilities, oldest first. Empty when
-    /// the feed has no such package, and null when the feed keeps no release details, only a list of versions.
-    /// </summary>
+    // Null when the feed keeps no release details, only a list of versions.
     public async Task<IReadOnlyList<NuGetRelease>?> GetReleasesAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
@@ -245,14 +225,11 @@ public sealed class NuGetClient
         }).ConfigureAwait(false);
     }
 
-    // NuGet gives a severity as a number: 0 low, 1 moderate, 2 high, 3 critical.
     private static string SeverityName(int severity) => severity switch
     {
         0 => "low", 1 => "moderate", 2 => "high", 3 => "critical", _ => "",
     };
 
-    // A request that runs out of time says so rather than looking as if the user cancelled it, and a feed that answers
-    // with a status or not at all becomes the error the panel already knows how to show.
     private async Task<T> CallAsync<T>(TimeSpan limit, string what, CancellationToken cancel, Func<CancellationToken, Task<T>> call)
     {
         if (_setupProblem != null) throw new PackageException(_setupProblem);

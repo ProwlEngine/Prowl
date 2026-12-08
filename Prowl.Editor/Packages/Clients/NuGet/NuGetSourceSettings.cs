@@ -8,7 +8,6 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>An extra feed, public or needing a sign-in. The secret is read from an environment variable, never saved with the preferences.</summary>
 public sealed class NuGetFeedSettings
 {
     [Tooltip("The feed's service index, a v3 address ending in index.json.")]
@@ -24,7 +23,6 @@ public sealed class NuGetFeedSettings
     public bool AfterMainFeed;
 }
 
-/// <summary>Options of the NuGet source.</summary>
 [PackageSource("NuGet", Order = 30)]
 public sealed class NuGetSourceSettings : PackageSourceSettings
 {

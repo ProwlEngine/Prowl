@@ -21,10 +21,6 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// A NuGet package, downloaded as a .nupkg and written out as a Prowl package: managed assemblies under Plugins/,
-/// analyzers under Analyzers/, weavers under Weavers/, content files under Content/, and a package.json made from the nuspec. No restore.
-/// </summary>
 public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
     // Feeds in the order they are asked. The first one that has a package supplies it, so a private feed listed
@@ -36,7 +32,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
     public string CacheScope => string.Join('\n', Clients.Select(c => c.ServiceIndex));
 
-    /// <summary>Reads packages from these feeds, in this order.</summary>
     internal void UseFeeds(IReadOnlyList<NuGetClient> clients)
     {
         lock (_owners)
@@ -64,7 +59,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return null;
     }
 
-    /// <summary>The runtimes whose runtimes/&lt;rid&gt;/lib assemblies suit the editor, most specific first.</summary>
     internal static readonly string[] s_hostRuntimes = HostRuntimeChain();
 
     private static string[] HostRuntimeChain()
@@ -74,10 +68,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return os == "win" ? [os + "-" + arch, os] : [os + "-" + arch, os, "unix"];
     }
 
-    /// <summary>
-    /// The version of an assembly the shared .NET framework provides under a simple name, or null. The editor's own
-    /// app-local libraries do not count, as packages may need another version of them. Replaceable for tests.
-    /// </summary>
+    // The shared framework's assembly versions; the editor's app-local libraries don't count, as packages may need others.
     internal static Func<string, Version?> ProvidedVersion { get; set; } = name =>
     {
         try { return s_framework.Value.TryGetValue(name, out string? path) ? AssemblyName.GetAssemblyName(path).Version : null; }
@@ -336,10 +327,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     private static readonly HashSet<string> s_compiledFolders = new(StringComparer.OrdinalIgnoreCase)
         { "lib", "ref", "runtimes", "content", "contentFiles", "analyzers", "weavers", "_rels", "package" };
 
-    /// <summary>
-    /// A native runtime folder name as Prowl files it (win7-x64 and win10-x64 are win-x64, osx.10.12-x64 is osx-x64), or
-    /// null for a runtime it does not ship to.
-    /// </summary>
+    // win7-x64 and win10-x64 are win-x64, osx.10.12-x64 is osx-x64; null for a runtime Prowl does not ship to.
     internal static string? NativeRuntime(string rid)
     {
         string[] parts = rid.ToLowerInvariant().Split('-');
@@ -350,14 +338,12 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return parts[1] is "x64" or "arm64" ? os + "-" + parts[1] : null;
     }
 
-    // The runtimes/ folder standing for rid that holds a file at the lowercase path rest, the most specific first.
     private static string? BestRuntimeFolder(HashSet<string> present, string rid, string rest)
         => present.Where(p => p.StartsWith("runtimes/", StringComparison.Ordinal) && p.EndsWith("/" + rest, StringComparison.Ordinal))
             .Select(p => p["runtimes/".Length..^(rest.Length + 1)])
             .Where(f => !f.Contains('/') && NativeRuntime(f) == rid)
             .OrderByDescending(f => RuntimeRank(f, rid)).FirstOrDefault();
 
-    // The folder named exactly as the runtime ranks first, then the newest OS version (win10 over win81 over win7).
     private static Version RuntimeRank(string folder, string rid)
     {
         string lower = folder.ToLowerInvariant();
@@ -372,7 +358,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     // The icon is kept hidden, so it is read by the Package Manager and never imported as a texture.
     private static string IconName(string file) => ".icon" + Path.GetExtension(file).ToLowerInvariant();
 
-    // The icon, readme and license files the nuspec names, wherever they sit in the archive, keyed by lowercase decoded path.
     private static Dictionary<string, string> NuspecFiles(IReadOnlyList<string> raw, IReadOnlyList<string> decoded, Func<string, string?> readText)
     {
         var named = new Dictionary<string, string>();
@@ -422,7 +407,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return [.. split.Where(p => p.Length == 2 && Is(p[0], "lib") && p[1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(p => string.Join('/', p).ToLowerInvariant())];
     }
 
-    // The .dll and .xml files of the framework folder (at index tfm) that suits the editor best, or null when none does.
     private static HashSet<string>? BestGroup(IEnumerable<string[]> files, int tfm)
     {
         List<string[]> list = [.. files];
@@ -452,7 +436,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return candidates.OrderByDescending(c => c.Roslyn).Select(c => c.Folder).FirstOrDefault();
     }
 
-    // contentFiles/<lang>/<tfm>/..., for any language or c#, and a framework folder that suits or is "any".
     private static string? BestContent(IReadOnlyList<string> entries)
     {
         var tfms = entries.Select(e => e.Split('/')).Where(p => p.Length >= 4 && p[0].Equals("contentFiles", StringComparison.OrdinalIgnoreCase)
@@ -502,7 +485,6 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return descriptor;
     }
 
-    // An assembly the editor already has at the same or a newer version must not load a second time.
     private static void DropProvidedAssemblies(string folder)
     {
         string plugins = Path.Combine(folder, "Plugins");
