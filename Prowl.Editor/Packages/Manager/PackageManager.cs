@@ -1421,21 +1421,11 @@ public sealed class PackageManager : IDisposable
         if (descriptor == null) return Failed("Add from disk", null, error ?? $"'{source}' has no package.json.");
         if (!PackageDescriptor.IsValidName(descriptor.Name, out string nameError)) return Failed("Add from disk", null, nameError);
 
-        return Enqueue($"Add {descriptor.Title}", descriptor.Name, (op, cancel) =>
+        return Enqueue($"Add {descriptor.Title}", descriptor.Name, (op, cancel) => AddLocal(op, descriptor.Name, staged =>
         {
-            string name = descriptor.Name;
-            EnsureNameFree(name);
-            string staged = NewStaging();
-            try
-            {
-                PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit, skipFolder: ProjectInside(source));
-                StripInstallMarker(staged);
-                PlaceLocal(op, name, staged);
-            }
-            finally { TryDelete(staged); }
-            op.InstalledName = name;
-            return Task.CompletedTask;
-        });
+            PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit, skipFolder: ProjectInside(source));
+            StripInstallMarker(staged);
+        }));
     }
 
     /// <summary>Creates an empty local package: a package.json, a README, and optionally Runtime and Editor folders.</summary>
@@ -1445,51 +1435,47 @@ public sealed class PackageManager : IDisposable
             return Failed("Create package", null, nameError);
 
         string name = options.Name;
-        return Enqueue($"Create {(string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName)}", name, (op, _) =>
+        return Enqueue($"Create {(string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName)}", name, (op, _) => AddLocal(op, name, staged =>
         {
-            EnsureNameFree(name);
-            string staged = NewStaging();
-            try
+            var descriptor = new PackageDescriptor
             {
-                var descriptor = new PackageDescriptor
-                {
-                    Name = name,
-                    DisplayName = string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName.Trim(),
-                    Version = "0.1.0",
-                    Description = options.Description.Trim(),
-                    Author = options.Author.Trim(),
-                };
-                File.WriteAllText(Path.Combine(staged, PackageDescriptor.FileName), descriptor.ToJson());
-                File.WriteAllText(Path.Combine(staged, "README.md"), $"# {descriptor.Title}\n\n{(descriptor.Description.Length > 0 ? descriptor.Description : "Describe what this package does.")}\n");
-                if (options.WithAssemblies)
-                {
-                    Directory.CreateDirectory(Path.Combine(staged, "Runtime"));
-                    Directory.CreateDirectory(Path.Combine(staged, "Editor"));
-                }
-                PlaceLocal(op, name, staged);
+                Name = name,
+                DisplayName = string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName.Trim(),
+                Version = "0.1.0",
+                Description = options.Description.Trim(),
+                Author = options.Author.Trim(),
+            };
+            File.WriteAllText(Path.Combine(staged, PackageDescriptor.FileName), descriptor.ToJson());
+            File.WriteAllText(Path.Combine(staged, "README.md"), $"# {descriptor.Title}\n\n{(descriptor.Description.Length > 0 ? descriptor.Description : "Describe what this package does.")}\n");
+            if (options.WithAssemblies)
+            {
+                Directory.CreateDirectory(Path.Combine(staged, "Runtime"));
+                Directory.CreateDirectory(Path.Combine(staged, "Editor"));
             }
-            finally { TryDelete(staged); }
-            op.InstalledName = name;
-            return Task.CompletedTask;
-        });
+        }));
     }
 
-    private void PlaceLocal(PackageOperation op, string name, string staged)
-    {
-        PackageFiles.SeedMetaFiles(staged, name, null, _installer.ImporterFor);
-        _installer.CheckGuids([(name, staged)]);
-
-        var tx = new PackageTransaction(this, _installer);
-        tx.Place(name, staged);
-        tx.Lock.Packages.Remove(name);
-        tx.WritesManifest = tx.Manifest.Editable.Remove(name);
-        Commit(op, tx);
-    }
-
-    private void EnsureNameFree(string name)
+    // Fills a fresh staging folder and moves it in as the local package name.
+    private Task AddLocal(PackageOperation op, string name, Action<string> fill)
     {
         if (Directory.Exists(Layout.FolderOf(name)) || Find(name) != null)
             throw new PackageException($"A package named '{name}' is already in this project.");
+        string staged = Path.Combine(Layout.StagingFolder, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staged);
+        try
+        {
+            fill(staged);
+            PackageFiles.SeedMetaFiles(staged, name, null, _installer.ImporterFor);
+            _installer.CheckGuids([(name, staged)]);
+            var tx = new PackageTransaction(this, _installer);
+            tx.Place(name, staged);
+            tx.Lock.Packages.Remove(name);
+            tx.WritesManifest = tx.Manifest.Editable.Remove(name);
+            Commit(op, tx);
+        }
+        finally { TryDelete(staged); }
+        op.InstalledName = name;
+        return Task.CompletedTask;
     }
 
     // This project when it sits inside folder, as a sample project in a package repository does.
@@ -1498,13 +1484,6 @@ public sealed class PackageManager : IDisposable
         string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         return project.StartsWith(root + Path.DirectorySeparatorChar, PackageFiles.PathComparison) ? project : null;
-    }
-
-    private string NewStaging()
-    {
-        string path = Path.Combine(Layout.StagingFolder, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(path);
-        return path;
     }
 
     /// <summary>Removes the lock marker and the ignore-everything .gitignore an install puts in a package folder.</summary>
