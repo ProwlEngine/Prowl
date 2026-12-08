@@ -167,7 +167,12 @@ public sealed class ZipSource : IPackageSource
         lock (_downloads)
         {
             _downloads.TryGetValue(address, out previous);
-            if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return OpenShared(previous);
+            if (hash != null && previous != null && File.Exists(previous))
+            {
+                FileStream kept = OpenShared(previous);
+                if (HashOf(kept) == hash) return kept;
+                kept.Dispose();
+            }
         }
 
         string temp = Path.Combine(DownloadFolder(), Guid.NewGuid().ToString("N") + ".zip");
@@ -189,8 +194,10 @@ public sealed class ZipSource : IPackageSource
             throw;
         }
 
-        if (hash != null && PackageCache.HashFile(temp) != hash)
+        FileStream opened = OpenShared(temp);
+        if (hash != null && HashOf(opened) != hash)
         {
+            opened.Dispose();
             try { File.Delete(temp); }
             catch (IOException) { }
             throw Changed(address);
@@ -201,7 +208,6 @@ public sealed class ZipSource : IPackageSource
             // The download this one replaces is whichever is listed now: another resolve may have finished meanwhile.
             string? replaced = _downloads.GetValueOrDefault(address);
             _downloads[address] = temp;
-            FileStream opened = OpenShared(temp);
             if (replaced != null)
                 try { File.Delete(replaced); }
                 catch (IOException) { }
@@ -230,11 +236,12 @@ public sealed class ZipSource : IPackageSource
 
     private static int s_swept;
 
-    // Downloads live in one folder, and those an earlier run of the editor left there are cleared on the first one.
+    // Downloads live in a folder of the user's own, and those an earlier run of the editor left there are cleared on the first one.
     private static string DownloadFolder()
     {
-        string folder = Path.Combine(Path.GetTempPath(), "prowl-zip-downloads");
-        Directory.CreateDirectory(folder);
+        string folder = Path.Combine(PackageCache.DefaultRoot(), "zip-downloads");
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
+        else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (Interlocked.Exchange(ref s_swept, 1) == 0)
         {
             foreach (string old in Directory.EnumerateFiles(folder))
