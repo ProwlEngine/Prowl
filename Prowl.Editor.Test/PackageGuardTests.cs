@@ -36,7 +36,8 @@ public class PackageGuardTests : EditorTestHarness
         Assert.Equal(0, mklink.ExitCode);
     }
 
-    private string Outside(string name) => Path.Combine(Path.GetDirectoryName(Project.RootPath)!, name);
+    // A folder beside the project, deleted with the test.
+    private TempFolder Outside() => new(Path.Combine(Path.GetDirectoryName(Project.RootPath)!, "outside-" + Guid.NewGuid().ToString("N")));
 
     [Fact]
     public void ALockedPackageKeepsItsGuidWhenAnOlderAssetsCopyClaimsIt()
@@ -115,7 +116,6 @@ public class PackageGuardTests : EditorTestHarness
         Assert.False(Assets.CopyAsset("a.txt", "packages:/com.acme.tool/b.txt"));
         Assert.False(File.Exists(Path.Combine(Project.PackagesPath, "com.acme.tool", "b.txt")));
         Assert.False(Directory.Exists(AssetAbsolutePath("packages:")));
-        Assert.True(FolderLock.IsLocked("packages:/com.acme.tool/a.txt", out _));
     }
 
     [Fact]
@@ -129,7 +129,8 @@ public class PackageGuardTests : EditorTestHarness
     [Theory]
     [InlineData("Sub/../../Packages/com.acme.tool/a.txt")]
     [InlineData("Packages:/other/../com.acme.tool/a.txt")]
-    public void DotDotIntoALockedPackageIsLocked(string path)
+    [InlineData("packages:/com.acme.tool/a.txt")]
+    public void APathIntoALockedPackageIsLockedHoweverItIsSpelled(string path)
     {
         MakePackage("com.acme.tool", locked: true);
 
@@ -169,7 +170,7 @@ public class PackageGuardTests : EditorTestHarness
     [Fact]
     public void AnAssetsFolderNamedLikeTheRootIsNotAnAsset()
     {
-        if (OperatingSystem.IsWindows()) return; // a colon can't be in a name there
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A colon can't be in a name on Windows.");
         Directory.CreateDirectory(AssetAbsolutePath("Packages:"));
         File.WriteAllText(AssetAbsolutePath("Packages:/x.txt"), "x");
 
@@ -196,54 +197,43 @@ public class PackageGuardTests : EditorTestHarness
     [Fact]
     public void ChangesInsideALinkedPackageAreSeen()
     {
-        string cache = MakePackage("com.link", at: Outside("cache-" + Guid.NewGuid().ToString("N")));
-        try
-        {
-            Link(Path.Combine(Project.PackagesPath, "com.link"), cache);
-            Assets.Refresh();
-            File.WriteAllText(Path.Combine(Project.PackagesPath, "com.link", "new.txt"), "n");
+        using TempFolder cache = Outside();
+        Link(Path.Combine(Project.PackagesPath, "com.link"), MakePackage("com.link", at: cache));
+        Assets.Refresh();
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "com.link", "new.txt"), "n");
 
-            bool seen = false;
-            for (int i = 0; i < 60 && !seen; i++)
-            {
-                Thread.Sleep(50);
-                Assets.ProcessFileChanges(force: true);
-                seen = Assets.PathToGuid("Packages:/com.link/new.txt") != Guid.Empty;
-            }
-            Assert.True(seen);
+        bool seen = false;
+        for (int i = 0; i < 60 && !seen; i++)
+        {
+            Thread.Sleep(50);
+            Assets.ProcessFileChanges(force: true);
+            seen = Assets.PathToGuid("Packages:/com.link/new.txt") != Guid.Empty;
         }
-        finally { Directory.Delete(cache, true); }
+        Assert.True(seen);
     }
 
     [Fact]
     public void MigrationReadsLinkedPackages()
     {
-        string cache = MakePackage("com.link", at: Outside("cache-" + Guid.NewGuid().ToString("N")));
-        File.WriteAllText(Path.Combine(cache, "a.shader"), "s");
-        try
-        {
-            Link(Path.Combine(Project.PackagesPath, "com.link"), cache);
+        using TempFolder cache = Outside();
+        File.WriteAllText(Path.Combine(MakePackage("com.link", at: cache), "a.shader"), "s");
+        Link(Path.Combine(Project.PackagesPath, "com.link"), cache);
 
-            Assert.Contains(new MigrationContext(Project).AssetFiles(".shader"), f => f.EndsWith("a.shader", StringComparison.Ordinal));
-        }
-        finally { Directory.Delete(cache, true); }
+        Assert.Contains(new MigrationContext(Project).AssetFiles(".shader"), f => f.EndsWith("a.shader", StringComparison.Ordinal));
     }
 
     [Fact]
     public void ALockBehindAFolderLinkDoesNotBlockDeletingTheLink()
     {
-        string target = MakePackage("x", locked: true, at: Outside("locked-" + Guid.NewGuid().ToString("N")));
-        try
-        {
-            Directory.CreateDirectory(AssetAbsolutePath("Linked"));
-            Link(AssetAbsolutePath("Linked/inner"), target);
-            Assets.Refresh();
+        using TempFolder target = Outside();
+        MakePackage("x", locked: true, at: target);
+        Directory.CreateDirectory(AssetAbsolutePath("Linked"));
+        Link(AssetAbsolutePath("Linked/inner"), target);
+        Assets.Refresh();
 
-            Assets.DeleteAssetFolder("Linked");
+        Assets.DeleteAssetFolder("Linked");
 
-            Assert.False(Directory.Exists(AssetAbsolutePath("Linked")));
-            Assert.True(File.Exists(Path.Combine(target, "package.json")));
-        }
-        finally { Directory.Delete(target, true); }
+        Assert.False(Directory.Exists(AssetAbsolutePath("Linked")));
+        Assert.True(File.Exists(target["package.json"]));
     }
 }
