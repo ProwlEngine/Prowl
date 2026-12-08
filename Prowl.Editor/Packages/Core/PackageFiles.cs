@@ -471,12 +471,15 @@ public static class PackageFiles
         Directory.CreateDirectory(destination);
         string? skip = skipFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(skipFolder));
         // Breadth first, so each folder is listed, and made, before what is in it.
+        // A linked file is copied as the file it points at; a linked folder is left out, as it may loop back.
         var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
         {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) == 0
+                && (leaveOut == null || !leaveOut(entry.FileName.ToString()))
                 && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !(entry.IsDirectory && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                && (leaveOut == null || !leaveOut(entry.FileName.ToString()))
                 && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
         };
         foreach ((string path, bool isDirectory) in entries)
@@ -489,6 +492,7 @@ public static class PackageFiles
                 continue;
             }
             if (!includeMeta && path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!File.Exists(path)) continue; // a link to nothing
             File.Copy(path, target, overwrite: true);
             ClearReadOnly(target);
         }
