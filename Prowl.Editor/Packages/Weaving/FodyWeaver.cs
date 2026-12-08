@@ -232,15 +232,11 @@ public sealed class FodyWeaver : IWeaver
     // Copies back from the task folder each file the copy listed that is gone or cut short. True when the copy is whole.
     internal static bool Restore(string folder, string copy)
     {
-        string list = Path.Combine(copy, CopiedList);
         try
         {
-            if (!File.Exists(list)) return false;
-            foreach (string line in File.ReadAllLines(list))
+            if (Copied(copy) is not { } files) return false;
+            foreach ((string relative, long length) in files)
             {
-                int tab = line.LastIndexOf('\t');
-                if (tab < 0 || !long.TryParse(line.AsSpan(tab + 1), out long length)) return false;
-                string relative = line[..tab];
                 var target = new FileInfo(Path.Combine(copy, relative));
                 if (target.Exists && target.Length == length) continue;
                 Directory.CreateDirectory(target.DirectoryName!);
@@ -253,20 +249,23 @@ public sealed class FodyWeaver : IWeaver
 
     private const string CopiedList = ".copied";
 
-    // Every file the copy listed once it was written is still there at the same size.
-    private static bool IsComplete(string shadow)
+    // Each file and size the copy listed once it was written, or null when the list is missing or malformed.
+    private static List<(string Relative, long Length)>? Copied(string copy)
     {
-        string list = Path.Combine(shadow, CopiedList);
-        if (!File.Exists(list)) return false;
+        string list = Path.Combine(copy, CopiedList);
+        if (!File.Exists(list)) return null;
+        var files = new List<(string, long)>();
         foreach (string line in File.ReadAllLines(list))
         {
             int tab = line.LastIndexOf('\t');
-            if (tab < 0 || !long.TryParse(line.AsSpan(tab + 1), out long length)) return false;
-            var info = new FileInfo(Path.Combine(shadow, line[..tab]));
-            if (!info.Exists || info.Length != length) return false;
+            if (tab < 0 || !long.TryParse(line.AsSpan(tab + 1), out long length)) return null;
+            files.Add((line[..tab], length));
         }
-        return true;
+        return files;
     }
+
+    private static bool IsComplete(string shadow)
+        => Copied(shadow) is { } files && files.All(f => new FileInfo(Path.Combine(shadow, f.Relative)) is { Exists: true } info && info.Length == f.Length);
 
     // Fody's task and what it ships load beside the host's own Mono.Cecil; MSBuild's interfaces are shared. A file the copy
     // lost is copied again from the task folder, and never taken from the host instead.
