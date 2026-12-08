@@ -24,6 +24,10 @@ internal sealed class PackageOperationLock : IDisposable
         {
             throw new NotNowException("Another editor or build is changing this project's packages. Try again in a moment.");
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new PackageException($"'{path}' can't be opened, so packages can't be changed: {ex.Message} Check the Library folder's permissions.", ex);
+        }
     }
 
     public void Dispose()

@@ -104,7 +104,7 @@ public sealed partial class PackageManager : IDisposable
                 _installer.BackUpLeftovers();
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotNowException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PackageException) { }
         Reload();
         SyncMarkers();
     }
