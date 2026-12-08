@@ -200,7 +200,7 @@ public class EditorAssetBackend : AssetBackend
     private void CleanupOrphanedMetaTempFiles()
     {
         foreach (string pattern in new[] { "*.meta.tmp", "*.prefab.tmp" })
-            foreach (string tmp in AssetFiles(pattern))
+            foreach (string tmp in _project.EnumerateContent(pattern))
             {
                 try { File.Delete(tmp); }
                 catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to delete orphaned temp file '{tmp}': {ex.Message}"); }
@@ -380,22 +380,6 @@ public class EditorAssetBackend : AssetBackend
         => _project.AssetRoots().Select(r => r.Folder)
             .Concat(_project.PackageFolders().Where(p => new DirectoryInfo(p).LinkTarget != null));
 
-    /// <summary> Every asset file in both roots. Under Packages/ only package folders count. </summary>
-    private IEnumerable<string> AssetFiles(string pattern = "*")
-    {
-        foreach (string file in Project.EnumerateVisible(_project.AssetsPath, false, pattern)) yield return file;
-        foreach (string package in _project.PackageFolders())
-            foreach (string file in Project.EnumerateVisible(package, false, pattern)) yield return file;
-    }
-
-    /// <summary> Every folder that gets a .meta. A package's own root folder does not, so a package named tool.meta stays unambiguous. </summary>
-    private IEnumerable<string> AssetFolders()
-    {
-        foreach (string dir in Project.EnumerateVisible(_project.AssetsPath, true)) yield return dir;
-        foreach (string package in _project.PackageFolders())
-            foreach (string dir in Project.EnumerateVisible(package, true)) yield return dir;
-    }
-
     private static bool IsUnder(string assetPath, string prefix)
         => prefix.Length == 0
         || assetPath.Equals(prefix, StringComparison.OrdinalIgnoreCase)
@@ -408,7 +392,7 @@ public class EditorAssetBackend : AssetBackend
         // Track which paths we find on disk
         var foundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string file in AssetFiles())
+        foreach (string file in _project.EnumerateContent())
         {
             if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -429,7 +413,8 @@ public class EditorAssetBackend : AssetBackend
         }
 
         // Also scan for directories (they need .meta files too for folder GUIDs)
-        foreach (string dir in AssetFolders())
+        // A package's own root gets none, so a package named tool.meta stays unambiguous.
+        foreach (string dir in _project.EnumerateContent(directories: true))
         {
             if (!IsUnder(_project.GetAssetPath(dir)!, prefix)) continue;
             // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
