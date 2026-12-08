@@ -57,8 +57,8 @@ public static class PackageWeavers
         var weavers = new List<IWeaver>();
         var files = new List<string>();
         var diagnostics = new List<WeaveDiagnostic>();
-        // The same weaver shipped by two packages runs once, the first package's: the same weaver type, not the same file
-        // or assembly name, which two different weavers can share. Every file counts as an input all the same.
+        // The same weaver shipped by two packages runs once, the first package's: the same type in the same assembly, as
+        // a file name, an assembly name or a type name alone (Fody's ModuleWeaver) is shared by different weavers.
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (string folder in folders)
         {
@@ -67,7 +67,7 @@ public static class PackageWeavers
             foreach (string dll in Directory.EnumerateFiles(dir, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
             {
                 files.Add(dll);
-                weavers.AddRange(WeaverLoader.Load(dll, diagnostics).Where(w => names.Add(w.GetType().FullName ?? "")));
+                weavers.AddRange(WeaverLoader.Load(dll, diagnostics).Where(w => names.Add($"{w.GetType().Assembly.GetName().Name}|{w.GetType().FullName}")));
             }
         }
         errors.AddRange(diagnostics.Where(d => d.IsError).Select(d => d.ToString()));

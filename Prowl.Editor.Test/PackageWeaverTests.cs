@@ -103,16 +103,20 @@ public class PackageWeaverTests : EditorTestHarness
         Assert.DoesNotContain(setup.Inputs, i => i.EndsWith("weavers.json"));
     }
 
-    [Fact]
-    public void DifferentWeaversSharingANameBothRun()
+    // Two weavers share an assembly name, or a type name as Fody's ModuleWeaver does: both still run.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DifferentWeaversSharingANameBothRun(bool sameAssembly)
     {
         foreach (string name in new[] { "A", "B" })
         {
             string folder = Path.Combine(Project.PackagesPath, $"com.acme.{name.ToLowerInvariant()}");
             Directory.CreateDirectory(Path.Combine(folder, PackageWeavers.Folder));
             File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "com.acme.{{name.ToLowerInvariant()}}", "version": "1.0.0" }""");
-            File.WriteAllBytes(Path.Combine(folder, PackageWeavers.Folder, "Weaver.dll"), Emit("Weaver",
-                NoOpWeaver.Replace("class W", $"class W{name}"), [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
+            File.WriteAllBytes(Path.Combine(folder, PackageWeavers.Folder, "Weaver.dll"), Emit(sameAssembly ? "Weaver" : $"{name}.Weaver",
+                sameAssembly ? NoOpWeaver.Replace("class W", $"class W{name}") : NoOpWeaver,
+                [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
         }
 
         Assert.Equal(2, PackageWeavers.For(Project, "Game", editorUnit: false, []).Weavers.Count(w => !IsBuiltIn(w)));
