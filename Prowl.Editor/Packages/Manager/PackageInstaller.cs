@@ -125,15 +125,16 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         for (int attempt = 0; ; attempt++)
         {
-            bool checkContent = expectedContent != null && expectedHash != null;
+            // A lock that lost its archive hash still has the content hash, so the files are checked against that.
+            bool checkContent = expectedContent != null;
             (string hash, string archivePath, bool cached) = await AcquireAsync(source, resolved, checkContent ? null : expectedHash, cancel, freshOnly: attempt > 0);
             StagedPackage staged = Extract(name, source, resolved, hash, archivePath, cancel);
             if (!checkContent || string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase)) return staged;
-            if (PackageFiles.ContentHash(staged.Folder, cancel) == expectedContent) return staged with { ArchiveHash = expectedHash! };
+            if (PackageFiles.ContentHash(staged.Folder, cancel) == expectedContent) return expectedHash == null ? staged : staged with { ArchiveHash = expectedHash };
 
             Discard(staged);
             if (!cached) throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
-            TryCached(source, resolved, expectedHash);
+            if (expectedHash != null) TryCached(source, resolved, expectedHash);
         }
     }
 
