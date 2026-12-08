@@ -61,6 +61,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             if (!Directory.Exists(dest) && layout.IsChildFolder(name) && ours) PackageFiles.MoveDirectory(old, dest);
             else Retire(name, old, keep: true);
         }
+
+        // A copy across drives cut short: its source was only removed once the copy was in place, so this is scratch.
+        foreach (string partial in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.partial"))
+            PackageFiles.DeleteDirectory(partial);
     }
 
     // ================================================================
