@@ -108,6 +108,9 @@ public sealed record InstalledPackage
     /// <summary>For a package installed as someone's dependency, the packages that need it.</summary>
     public IReadOnlyList<string> AddedFor { get; init; } = [];
 
+    /// <summary>Only the lock file still names it: neither the manifest nor any package needs it.</summary>
+    public bool LockOnly { get; init; }
+
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
     public bool IsLocalCopy => Source == PackageSource.Local && Origin != null;
     public bool IsLocked => Source == PackageSource.Remote && !Editable;

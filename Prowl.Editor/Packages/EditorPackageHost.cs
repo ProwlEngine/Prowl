@@ -230,7 +230,7 @@ public sealed class EditorPackageHost : IPackageHost
         }
 
         // A manifest entry that cannot be used, or names a source that is switched off, cannot be restored.
-        if (manager.Packages.FirstOrDefault(p => p.State == FolderState.Invalid) is { } invalid)
+        if (manager.Packages.FirstOrDefault(p => p.State == FolderState.Invalid && !p.LockOnly) is { } invalid)
         {
             Runtime.Debug.LogError($"[Packages] {invalid.Title}: {invalid.Problem}");
             return false;
@@ -255,8 +255,8 @@ public sealed class EditorPackageHost : IPackageHost
             || p.State == FolderState.Modified && !p.Editable)];
         foreach (InstalledPackage package in stale)
             Runtime.Debug.LogError($"[Packages] {package.Title} doesn't match the project's lock file and may hold edits made on this computer, so the build stopped. Restore it in the Package Manager, or discard its changes, then build again.");
-        // One the project no longer lists would still ship with the build.
-        List<InstalledPackage> unlisted = [.. manager.Packages.Where(p => p.State == FolderState.Unlisted)];
+        // One the project no longer lists would still ship with the build, while its folder is there.
+        List<InstalledPackage> unlisted = [.. manager.Packages.Where(p => p.State == FolderState.Unlisted && Directory.Exists(p.Folder))];
         foreach (InstalledPackage package in unlisted)
             Runtime.Debug.LogError($"[Packages] {package.Title} is no longer in the project's packages, so the build stopped. Remove it in the Package Manager, then build again.");
         return stale.Count == 0 && unlisted.Count == 0;

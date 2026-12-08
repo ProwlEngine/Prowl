@@ -346,6 +346,7 @@ public sealed partial class PackageManager : IDisposable
             Problem = problem,
             InstalledHash = entry?.ContentHash,
             AddedFor = entry?.AddedFor ?? neededBy ?? [],
+            LockOnly = unlisted,
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? entry?.Version ?? "",
             Description = descriptor?.Description ?? "",
