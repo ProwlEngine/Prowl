@@ -94,8 +94,13 @@ public sealed partial class PackageManager
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             bool bumped = MergeWithInstalled(ref plan, manifest, lockFile);
             op.Report($"Installing {name}...");
-            CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
-            DropUnneeded(op, plan);
+            op.BeginCommit();
+            try
+            {
+                CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
+                DropUnneeded(op, plan);
+            }
+            finally { op.EndCommit(); }
         }
         finally
         {

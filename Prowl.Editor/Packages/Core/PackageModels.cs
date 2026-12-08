@@ -258,6 +258,7 @@ public sealed class PackageOperation
     internal CancellationToken Token => _cancel.Token;
 
     private volatile bool _committing;
+    private int _commitDepth;
     private bool _cancelAfterStep;
     private readonly object _commitGate = new();
 
@@ -293,12 +294,16 @@ public sealed class PackageOperation
         lock (_notes) _notes.Add(note);
     }
 
-    /// <summary>From here on the operation changes the project, so it runs to the end rather than stopping halfway.</summary>
+    /// <summary>
+    /// From here on the operation changes the project, so it runs to the end rather than stopping halfway. Calls nest:
+    /// only the outermost one can be refused by a cancel.
+    /// </summary>
     internal void BeginCommit()
     {
         lock (_commitGate)
         {
-            _cancel.Token.ThrowIfCancellationRequested();
+            if (_commitDepth == 0) _cancel.Token.ThrowIfCancellationRequested();
+            _commitDepth++;
             _committing = true;
         }
     }
@@ -308,6 +313,7 @@ public sealed class PackageOperation
     {
         lock (_commitGate)
         {
+            if (--_commitDepth > 0) return;
             _committing = false;
             if (_cancelAfterStep) _cancel.Cancel();
         }
