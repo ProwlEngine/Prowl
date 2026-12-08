@@ -316,7 +316,7 @@ public sealed partial class PackageManagerPanel
 
     // Why a disabled action can't be used now, or nothing when it can.
     private static string BusyTooltip(PackageManager manager, InstalledPackage package, bool busy)
-        => !busy ? "" : manager.OperationFor(package.Name) != null ? Loc.Get("pkg.busy_op") : BlockedShort(manager);
+        => !busy ? "" : manager.OperationFor(package.Name) != null ? Loc.Get("pkg.busy_op") : BlockedShort();
 
     // Only a package from a source can be missing: a local one is its folder.
     private static void DrawMissingCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)

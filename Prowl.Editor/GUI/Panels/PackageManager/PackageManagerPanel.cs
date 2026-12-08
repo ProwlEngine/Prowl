@@ -301,7 +301,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 Origami.Button(paper, "pm_add", Loc.Get("pkg.add"), () => OpenAddMenu(paper, manager))
                     .Primary().Small().LeadingIcon(EditorIcons.Plus)
                     .Disabled(!CanChange(manager))
-                    .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip(manager)).Show();
+                    .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip()).Show();
 
             // In Project, then one tab for each source that has a catalog to browse.
             List<string> catalogs = CatalogSchemes();
@@ -402,7 +402,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             // A disabled item says why on hover, as a disabled button does.
             List<InstalledPackage> toRestore = [.. manager.Packages.Where(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null)];
             menu.Item(Loc.Get("pkg.restore_missing"), () => Restore(manager, null), enabled: toRestore.Count > 0 && CanChange(manager), icon: EditorIcons.Download,
-                tooltip: !CanChange(manager) ? BlockedTooltip(manager) : toRestore.Count == 0 ? Loc.Get("pkg.nothing_to_restore") : "");
+                tooltip: !CanChange(manager) ? BlockedTooltip() : toRestore.Count == 0 ? Loc.Get("pkg.nothing_to_restore") : "");
             menu.Item(Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), enabled: !manager.IsCheckingForUpdates,
                 shortcut: ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")), icon: EditorIcons.ArrowsRotate,
                 tooltip: manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : "");
@@ -458,13 +458,13 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     // Why the gallery's Add or Switch can't be used now, or nothing when it can.
     private static string GalleryBusyTip(PackageOperation? op, bool busy)
-        => !busy ? "" : op != null ? Loc.Get("pkg.busy_op") : BlockedShort(PackageManager.Instance);
+        => !busy ? "" : op != null ? Loc.Get("pkg.busy_op") : BlockedShort();
 
     // Why nothing can be changed now, for a disabled button's tooltip: the files can't be read.
-    internal static string BlockedShort(PackageManager? manager) => Loc.Get("pkg.busy_load");
+    internal static string BlockedShort() => Loc.Get("pkg.busy_load");
 
     // The same, at more length, for the toolbar's Add.
-    private static string BlockedTooltip(PackageManager manager) => Loc.Get("pkg.blocked_by_load_error");
+    private static string BlockedTooltip() => Loc.Get("pkg.blocked_by_load_error");
 
     private static bool Matches(InstalledPackage? package, string filter)
     {
@@ -512,7 +512,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                         {
                             Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => Restore(manager, null))
                                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
-                                .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort(manager) : "").Show();
+                                .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort() : "").Show();
                             if (restoring != null)
                                 Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
                                     .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();
@@ -739,7 +739,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         {
             // During a build nothing can be added yet; browsing can go ahead.
             bool can = CanChange(manager);
-            string why = can ? "" : BlockedTooltip(manager);
+            string why = can ? "" : BlockedTooltip();
             Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
             if (PackageSources.IsEnabled(_galleryScheme))
