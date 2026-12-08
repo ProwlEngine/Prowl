@@ -569,6 +569,7 @@ public class PackageManagerFacadeTests : IDisposable
     [Theory]
     [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
     [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
+    [InlineData("""{"dependencies":{"com.a.lib":{"source":"fake:com.a.lib"},"com.a.lib":{"source":"fake:com.a.lib"}}}""")]
     public void AnUnreadableManifestRefusesChanges(string manifest)
     {
         Directory.CreateDirectory(_layout.PackagesFolder);

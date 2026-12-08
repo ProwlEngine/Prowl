@@ -62,7 +62,7 @@ public sealed class EditorPackageHost : IPackageHost
                 ? $"{root["editorOnly"]?.ToJsonString()}|{key}"
                 : key;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return s_compileKey; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException) { return s_compileKey; }
     }
 
     private static DateTime s_nextCheck;
