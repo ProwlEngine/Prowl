@@ -392,6 +392,9 @@ internal static class NuGetReferenceResolver
 {
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
 
+    // Replaced by tests so no real dotnet process runs.
+    internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
+
     /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
     {
@@ -418,7 +421,7 @@ internal static class NuGetReferenceResolver
         foreach (CompilationUnit unit in units)
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
-            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand(["restore", unit.CsprojPath], project.RootPath);
+            (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");
@@ -433,7 +436,7 @@ internal static class NuGetReferenceResolver
         return result;
     }
 
-    private static List<string> ParseAssetsFile(string assetsPath)
+    internal static List<string> ParseAssetsFile(string assetsPath)
     {
         var result = new List<string>();
         if (!File.Exists(assetsPath)) return result;
@@ -471,7 +474,7 @@ internal static class NuGetReferenceResolver
                         string relNative = rel.Replace('/', Path.DirectorySeparatorChar);
                         foreach (string folder in folders)
                         {
-                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version, relNative);
+                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version.ToLowerInvariant(), relNative);
                             if (File.Exists(abs)) { result.Add(abs); break; }
                         }
                     }
