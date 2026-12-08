@@ -11,7 +11,7 @@ using System.Xml.Linq;
 
 using NuGet.Frameworks;
 
-namespace Prowl.Ember.Weavers.MSBuild;
+namespace Prowl.Editor.Packages;
 
 /// <summary>The props and targets NuGet would import for installed packages, and what can be read from them without MSBuild.</summary>
 public static class PackageBuildFiles

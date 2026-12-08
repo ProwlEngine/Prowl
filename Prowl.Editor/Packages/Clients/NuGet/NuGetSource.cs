@@ -337,7 +337,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
                 return "Content/" + path[content.Length..];
 
             // What only MSBuild reads (build/, tools/, a task folder) keeps the package's own layout, so its targets find their files.
-            return s_compiledFolders.Contains(parts[0]) ? null : Ember.Weavers.MSBuild.PackageBuildFiles.Folder + "/" + path;
+            return s_compiledFolders.Contains(parts[0]) ? null : PackageBuildFiles.Folder + "/" + path;
         };
     }
 

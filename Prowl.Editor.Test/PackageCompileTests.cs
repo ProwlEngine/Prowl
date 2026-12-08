@@ -344,7 +344,7 @@ public class PackageCompileTests : EditorTestHarness
                 }
             }
             """);
-        string build = Path.Combine(package, Prowl.Ember.Weavers.MSBuild.PackageBuildFiles.Folder, "build");
+        string build = Path.Combine(package, Prowl.Editor.Packages.PackageBuildFiles.Folder, "build");
         Directory.CreateDirectory(build);
         File.WriteAllText(Path.Combine(build, "com.acme.gen.props"), """
             <Project>
