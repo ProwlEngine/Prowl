@@ -492,7 +492,7 @@ internal static class RoslynScriptBackend
 
         // Managed plugins.
         foreach (string pluginPath in unit.ManagedPluginPaths)
-            AddFileReference(refs, seen, Path.GetFileNameWithoutExtension(pluginPath), pluginPath);
+            AddFileReference(refs, seen, Ember.Weavers.SameAssembly.NameOf(pluginPath), pluginPath);
 
         // Peer user assemblies compiled earlier this run (in dependency order), referenced in memory.
         foreach (string refName in unit.AssemblyReferences)

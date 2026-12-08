@@ -598,7 +598,7 @@ public static partial class ScriptCompiler
 
         // Managed plugin references.
         foreach (string pluginPath in unit.ManagedPluginPaths)
-            AppendReference(sb, emitted, Path.GetFileNameWithoutExtension(pluginPath), pluginPath, copyLocal: true);
+            AppendReference(sb, emitted, Ember.Weavers.SameAssembly.NameOf(pluginPath), pluginPath, copyLocal: true);
 
         // Other user assemblies (built earlier; share OutputPath so they must not be copied over).
         foreach (string refName in unit.AssemblyReferences)
