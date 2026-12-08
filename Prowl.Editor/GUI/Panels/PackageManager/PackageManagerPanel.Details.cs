@@ -245,7 +245,7 @@ public sealed partial class PackageManagerPanel
                     enabled: !busy && package.State != FolderState.Missing, icon: EditorIcons.CodeFork,
                     tooltip: busy ? busyTip : package.State == FolderState.Missing ? missingTip : "");
             if (package.State == FolderState.Modified)
-                menu.Item(Loc.Get("pkg.review_changes_ellipsis"), Act(p => manager.ReviewChanges(p.Name)), enabled: !busy, icon: EditorIcons.PenToSquare, tooltip: busyTip);
+                menu.Item(Loc.Get("pkg.review_changes_ellipsis"), Act(p => EditorPackageHost.ReviewChanges(manager, p.Name)), enabled: !busy, icon: EditorIcons.PenToSquare, tooltip: busyTip);
             if (PackageManager.CanRevert(package))
                 menu.Item(Loc.Get("pkg.revert_to_origin_ellipsis"), Act(p => ConfirmRevert(manager, p)), enabled: !busy, icon: EditorIcons.RotateLeft, tooltip: busyTip);
             if (package.State != FolderState.Invalid)
@@ -327,7 +327,7 @@ public sealed partial class PackageManagerPanel
     // Its files were changed on this computer: Review asks whether to keep the changes, discard them or make a local copy.
     private static void DrawChangedCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
         => Callout(paper, "pm_d_changed", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.changed_card_body"),
-            () => Origami.Button(paper, "pm_d_review", Loc.Get("pkg.review_changes"), () => manager.ReviewChanges(package.Name))
+            () => Origami.Button(paper, "pm_d_review", Loc.Get("pkg.review_changes"), () => EditorPackageHost.ReviewChanges(manager, package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.PenToSquare).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
     // The project's files and this computer's disagree, as after a pull: one step puts them back in line.
@@ -437,7 +437,7 @@ public sealed partial class PackageManagerPanel
                     {
                         ValueText(paper, "pm_d_edit_mod_t", $"{icon}  {text}", color: color);
                         if (package.State == FolderState.Modified)
-                            Origami.Button(paper, "pm_d_edit_review", Loc.Get("pkg.review_changes_ellipsis"), () => manager.ReviewChanges(package.Name))
+                            Origami.Button(paper, "pm_d_edit_review", Loc.Get("pkg.review_changes_ellipsis"), () => EditorPackageHost.ReviewChanges(manager, package.Name))
                                 .Small().Ghost().Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
                     }
                 });

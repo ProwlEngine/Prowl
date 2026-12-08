@@ -163,7 +163,7 @@ public sealed class EditorPackageHost : IPackageHost
             s_nextModifiedLook = DateTime.UtcNow.AddSeconds(5);
             _ = manager.RefreshModifiedAsync();
             foreach (InstalledPackage p in manager.Packages)
-                if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name);
+                if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) ReviewChanges(manager, p.Name, automatic: true);
         }
 
         // A broken dependency chain is put back without asking, once each time it breaks.
@@ -265,33 +265,66 @@ public sealed class EditorPackageHost : IPackageHost
         foreach (string note in operation.Notes)
             Runtime.Debug.Log($"[Packages] {operation.Title}: {note}");
 
+        Action? show = null;
+        bool done = false, problem = false;
         switch (operation.State)
         {
             case PackageOperationState.Succeeded:
                 Runtime.Debug.Log($"[Packages] {operation.Title}: done.");
                 // A warning is worth the amber; what it did on the side is told plainly.
                 if (operation.Warnings.Count > 0)
-                    Toast(() => Toasts.Show(operation.Title, operation.Warnings[0], ToastType.Warning, 6f));
+                    show = () => Toasts.Show(operation.Title, operation.Warnings[0], ToastType.Warning, 6f);
                 else if (operation.Notes.Count > 0)
-                    Toast(() => Toasts.Show(operation.Title, string.Join("\n", operation.Notes), ToastType.Info, 6f));
+                    show = () => Toasts.Show(operation.Title, string.Join("\n", operation.Notes), ToastType.Info, 6f);
                 else if (!operation.Quiet)
-                    Toast(() => Toasts.Show(operation.Title, Loc.Get("pkg.op_done"), ToastType.Success, 3f));
+                {
+                    show = () => Toasts.Show(operation.Title, Loc.Get("pkg.op_done"), ToastType.Success, 3f);
+                    done = true;
+                }
                 break;
             case PackageOperationState.Failed when operation.Refused:
                 // Not now, rather than failed: a warning, gone once read. One the editor started itself (resuming on
                 // its own, beaten to it by another editor) goes to the console only.
                 Runtime.Debug.LogWarning($"[Packages] {operation.Title}: {operation.Error}");
                 if (!operation.Quiet)
-                    Toast(() => Toasts.Show(Loc.Get("pkg.op_refused_title", new { title = operation.Title }), operation.Error ?? "", ToastType.Warning, 5f));
+                    show = () => Toasts.Show(Loc.Get("pkg.op_refused_title", new { title = operation.Title }), operation.Error ?? "", ToastType.Warning, 5f);
+                problem = true;
                 break;
             case PackageOperationState.Failed:
                 Runtime.Debug.LogError($"[Packages] {operation.Title} failed: {operation.Error}");
-                Toast(() => Toasts.Error(Loc.Get("pkg.op_failed_title", new { title = operation.Title }), operation.Error ?? ""));
+                show = () => Toasts.Error(Loc.Get("pkg.op_failed_title", new { title = operation.Title }), operation.Error ?? "");
+                problem = true;
                 break;
             case PackageOperationState.Cancelled:
                 Runtime.Debug.Log($"[Packages] {operation.Title}: cancelled.");
                 break;
         }
+
+        // A review says Done only when the edits were acted on, and one the editor started itself leaves its problems to the console.
+        Toast(() =>
+        {
+            ChangedFilesChoice? answer = operation.PackageName is { } name && s_answers.Remove(name, out ChangedFilesChoice choice) ? choice : null;
+            if (s_reviews.Remove(operation, out bool automatic))
+            {
+                if (done && answer is null or ChangedFilesChoice.Later) return;
+                if (problem && automatic) return;
+            }
+            show?.Invoke();
+        });
+    }
+
+    // Reviews started here, and whether the editor started them on its own.
+    private static readonly Dictionary<PackageOperation, bool> s_reviews = [];
+
+    // The last answer about a package's changed files, until the operation that asked finishes.
+    private static readonly Dictionary<string, ChangedFilesChoice> s_answers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Asks what to do about a package's edits, through the manager, and tells the outcome only when something was done.</summary>
+    public static PackageOperation ReviewChanges(PackageManager manager, string name, bool automatic = false)
+    {
+        PackageOperation operation = manager.ReviewChanges(name);
+        s_reviews[operation] = automatic;
+        return operation;
     }
 
     // Queued without waiting: a toast is never worth holding a worker on the main thread, which may be waiting for it.
@@ -327,6 +360,7 @@ public sealed class EditorPackageHost : IPackageHost
 
             void Pick(ChangedFilesChoice choice)
             {
+                s_answers[package] = choice;
                 Modal.Remove(dialog!);
                 answer.TrySetResult(choice);
             }
