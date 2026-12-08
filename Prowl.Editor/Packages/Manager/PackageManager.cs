@@ -229,7 +229,7 @@ public sealed partial class PackageManager : IDisposable
         // from what the packages needing it ask for: missing without a folder, to restore with one left from a source.
         foreach (string name in graph.Wanted.Where(n => !listed.Contains(n) && !IsLocalFolder(n, lockFile)).Order(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            if (graph.Requests(name).Select(r => r.Declared).FirstOrDefault(d => d != null) is not { } first) continue;
+            if (graph.Requests(name).Select(r => r.Declared).FirstOrDefault(d => d.Source.Length > 0) is not { } first) continue;
             VersionChoice? choice = null;
             try { choice = graph.Choose(name, first.Source); }
             catch (PackageException) { }
@@ -270,11 +270,11 @@ public sealed partial class PackageManager : IDisposable
             foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
                 if (Path.GetFileName(folder) is var name && !name.StartsWith('.') && !Gone(name) && IsLocalFolder(name, lockFile)) roots.Add(name);
 
-        IEnumerable<(string, PackageDependency?)> Edges(string name)
+        IEnumerable<(string, PackageDependency)> Edges(string name)
         {
             if (Gone(name)) return [];
             if (planned != null && planned.TryGetValue(name, out IReadOnlyDictionary<string, PackageDependency>? deps))
-                return deps.Where(d => !Gone(d.Key)).Select(d => (d.Key, (PackageDependency?)d.Value));
+                return deps.Where(d => !Gone(d.Key)).Select(d => (d.Key, d.Value));
             lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
             if (Layout.IsChildFolder(name) && Directory.Exists(Layout.FolderOf(name)))
             {
@@ -282,10 +282,11 @@ public sealed partial class PackageManager : IDisposable
                 PackageMarker? marker = PackageMarker.Read(folder);
                 bool asLocked = marker == null || entry is not { Spec.Length: > 0 } || marker.Spec == entry.Spec && marker.Resolved == entry.Resolved;
                 if (asLocked && PackageDescriptor.TryRead(folder, out _) is { } descriptor)
-                    return descriptor.Dependencies.Where(d => !Gone(d.Key)).Select(d => (d.Key, (PackageDependency?)d.Value));
+                    return descriptor.Dependencies.Where(d => !Gone(d.Key)).Select(d => (d.Key, d.Value));
             }
+            // Without its package.json, what it asked for is what the lock installed for it.
             return lockFile.Packages.Where(e => !Gone(e.Key) && e.Value.AddedFor?.Contains(name, StringComparer.OrdinalIgnoreCase) == true)
-                .Select(e => (e.Key, (PackageDependency?)null));
+                .Select(e => (e.Key, new PackageDependency(e.Value.Spec, e.Value.Pin)));
         }
         return PackageGraph.Build(roots, Edges);
     }

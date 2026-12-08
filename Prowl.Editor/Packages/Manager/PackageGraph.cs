@@ -16,7 +16,7 @@ internal sealed class PackageGraph
     public static readonly PackageGraph Empty = new();
 
     private readonly HashSet<string> _wanted = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, List<(string Parent, PackageDependency? Declared)>> _requests = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<(string Parent, PackageDependency Declared)>> _requests = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a root or something reached from one needs <paramref name="name"/>.</summary>
     public bool IsWanted(string name) => _wanted.Contains(name);
@@ -27,8 +27,8 @@ internal sealed class PackageGraph
     public IReadOnlyList<string> NeededBy(string name)
         => _requests.TryGetValue(name, out var requests) ? [.. requests.Select(r => r.Parent).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] : [];
 
-    /// <summary>What each package that needs <paramref name="name"/> asks for, where its package.json says.</summary>
-    public IReadOnlyList<(string Parent, PackageDependency? Declared)> Requests(string name)
+    /// <summary>What each package that needs <paramref name="name"/> asks for.</summary>
+    public IReadOnlyList<(string Parent, PackageDependency Declared)> Requests(string name)
         => _requests.TryGetValue(name, out var requests) ? requests : [];
 
     /// <summary>
@@ -36,10 +36,10 @@ internal sealed class PackageGraph
     /// with <paramref name="also"/> asked first. Requests from another source are left out.
     /// </summary>
     public VersionChoice? Choose(string name, string spec, params (string By, PackageDependency Dep)[] also)
-        => VersionChoice.Combine(name, spec, [.. also, .. Requests(name).Where(r => r.Declared != null).Select(r => (r.Parent, r.Declared!))]);
+        => VersionChoice.Combine(name, spec, [.. also, .. Requests(name)]);
 
-    /// <param name="edges">What a package depends on, with the dependency as declared when it is known.</param>
-    public static PackageGraph Build(IEnumerable<string> roots, Func<string, IEnumerable<(string Name, PackageDependency? Declared)>> edges)
+    /// <param name="edges">What a package depends on, and what it asks for.</param>
+    public static PackageGraph Build(IEnumerable<string> roots, Func<string, IEnumerable<(string Name, PackageDependency Declared)>> edges)
     {
         var graph = new PackageGraph();
         var queue = new Queue<string>();
@@ -48,7 +48,7 @@ internal sealed class PackageGraph
 
         while (queue.TryDequeue(out string? name))
         {
-            foreach ((string dependency, PackageDependency? declared) in edges(name))
+            foreach ((string dependency, PackageDependency declared) in edges(name))
             {
                 if (dependency.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!graph._requests.TryGetValue(dependency, out var requests)) graph._requests[dependency] = requests = [];
