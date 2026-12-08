@@ -405,12 +405,13 @@ public static partial class ScriptCompiler
 
         // Resolve plugin and assembly references.
         List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnlyPackages);
-        var autoManaged = plugins.Where(p => p.IsManaged && p.AutoReferenced).ToList();
-        // The editor loads a plugin by its name alone, so two of a name could run other code than scripts compiled against.
-        var managedByFile = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (PluginInfo p in plugins.Where(p => p.IsManaged))
-            if (!managedByFile.TryAdd(p.FileName, p))
-                return ([], $"The plugins {managedByFile[p.FileName].AbsolutePath} and {p.AbsolutePath} have the same name. Remove or rename one of them.");
+        // The editor loads a plugin by its name alone, so scripts compile against the one of each name it loads.
+        (Dictionary<string, PluginInfo> managedByFile, string? duplicateError, List<string> duplicateWarnings) = PluginScanner.ChooseManaged(plugins);
+        if (duplicateError != null)
+            return ([], duplicateError);
+        foreach (string warning in duplicateWarnings)
+            Runtime.Debug.LogWarning($"[ScriptCompiler] {warning}");
+        var autoManaged = plugins.Where(p => p.IsManaged && p.AutoReferenced && ReferenceEquals(managedByFile[p.FileName], p)).ToList();
 
         // A plugin of an assembly's name would be referenced in its place, without a word.
         foreach ((AsmDefFile file, CompilationUnit _) in asmdefUnits)
