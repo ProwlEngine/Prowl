@@ -89,11 +89,8 @@ public sealed partial class PackageManagerPanel
                     Callout(paper, "pm_d_failed", EditorIcons.CircleXmark, EditorTheme.Red400,
                         Loc.Get("pkg.op_failed", new { title = failure.Title, error = failure.Error ?? "" }), () =>
                         {
-                            using (paper.Column("pm_d_failed_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
-                            {
-                                Origami.Button(paper, "pm_d_failed_det", Loc.Get("pkg.details"), () => ShowOperationDetails(failure)).Small().Outline().Show();
-                                Origami.Button(paper, "pm_d_failed_x", Loc.Get("pkg.dismiss"), () => failure.Dismissed = true).Small().Ghost().Show();
-                            }
+                            Origami.Button(paper, "pm_d_failed_det", Loc.Get("pkg.details"), () => ShowOperationDetails(failure)).Small().Outline().Show();
+                            Origami.Button(paper, "pm_d_failed_x", Loc.Get("pkg.dismiss"), () => failure.Dismissed = true).Small().Ghost().Show();
                         });
 
                 if (!string.IsNullOrWhiteSpace(package.Description))
@@ -341,15 +338,12 @@ public sealed partial class PackageManagerPanel
         else
             Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package), () =>
             {
-                using (paper.Column("pm_d_orphan_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
-                {
-                    // Most often a teammate removed it on purpose, so neither way is pushed.
-                    Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
-                        .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
-                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
-                    Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
-                        .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
-                }
+                // Most often a teammate removed it on purpose, so neither way is pushed.
+                Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
+                    .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
+                    .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
+                Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
+                    .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
             });
     }
 
@@ -367,7 +361,7 @@ public sealed partial class PackageManagerPanel
                 .Text(text, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeSmall)
                 .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
             if (action != null)
-                using (Centered(paper, $"{id}_a"))
+                using (paper.Column($"{id}_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(6).Enter())
                     action();
         }
     }

@@ -508,15 +508,12 @@ public sealed partial class PackageManagerPanel : DockPanel
                     string text = manual ? Loc.GetPlural("pkg.need_restore_manual", toRestore) : Loc.GetPlural("pkg.need_restore", toRestore);
                     Callout(paper, "pm_restore_all", EditorIcons.TriangleExclamation, EditorTheme.Amber400, text, () =>
                     {
-                        using (paper.Column("pm_restore_all_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
-                        {
-                            Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null))
-                                .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
-                                .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort() : "").Show();
-                            if (restoring != null)
-                                Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
-                                    .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();
-                        }
+                        Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null))
+                            .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
+                            .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort() : "").Show();
+                        if (restoring != null)
+                            Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
+                                .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();
                     });
                 }
             }
@@ -584,19 +581,16 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static void DrawLoadError(Paper paper, PackageManager manager, string error)
         => Callout(paper, "pm_lerr", BlockIcon(manager.Block), BlockColor(manager.Block), error, () =>
             {
-                using (paper.Column("pm_lerr_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6).Enter())
+                // The file that couldn't be read, so it can be fixed by hand.
+                if (manager.LoadErrorFile is { } file)
                 {
-                    // The file that couldn't be read, so it can be fixed by hand.
-                    if (manager.LoadErrorFile is { } file)
-                    {
-                        bool gone = !Exists(file);
-                        Origami.Button(paper, "pm_lerr_open", Loc.Get("pkg.open_file", new { file = System.IO.Path.GetFileName(file) }),
-                                () => EditorUtils.OpenFileSystemPath(file))
-                            .Small().Outline().Disabled(gone).Tooltip(gone ? Loc.Get("pkg.file_gone", new { file = System.IO.Path.GetFileName(file) }) : "").Show();
-                    }
-                    // Reading again is what picks up a file put right by hand; restoring then goes ahead on its own.
-                    Origami.Button(paper, "pm_lerr_reload", Loc.Get("pkg.reload"), manager.Reload).Small().Ghost().LeadingIcon(EditorIcons.ArrowsRotate).Show();
+                    bool gone = !Exists(file);
+                    Origami.Button(paper, "pm_lerr_open", Loc.Get("pkg.open_file", new { file = System.IO.Path.GetFileName(file) }),
+                            () => EditorUtils.OpenFileSystemPath(file))
+                        .Small().Outline().Disabled(gone).Tooltip(gone ? Loc.Get("pkg.file_gone", new { file = System.IO.Path.GetFileName(file) }) : "").Show();
                 }
+                // Reading again is what picks up a file put right by hand; restoring then goes ahead on its own.
+                Origami.Button(paper, "pm_lerr_reload", Loc.Get("pkg.reload"), manager.Reload).Small().Ghost().LeadingIcon(EditorIcons.ArrowsRotate).Show();
             });
 
     private void DrawGroupHeader(Paper paper, FontFile font, PackageManager manager, Group source, List<InstalledPackage> group)
