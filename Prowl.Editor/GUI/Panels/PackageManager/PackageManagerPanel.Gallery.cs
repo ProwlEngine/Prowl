@@ -58,8 +58,8 @@ public sealed partial class PackageManagerPanel
         return DateTime.UtcNow - _settledSince >= SearchDelay;
     }
 
-    /// <summary>One fetch per key. A failed one is tried again once <see cref="FailedRetry"/> has passed.</summary>
-    private sealed class FetchCache<T>
+    /// <summary>One fetch per key. A failed one is tried again once <see cref="FailedRetry"/> has passed, a canceled one at once.</summary>
+    internal sealed class FetchCache<T>
     {
         private readonly Dictionary<string, (Task<T> Task, DateTime Started)> _entries = new(StringComparer.OrdinalIgnoreCase);
 
@@ -67,7 +67,8 @@ public sealed partial class PackageManagerPanel
 
         public Task<T> Get(string key, Func<Task<T>> start)
         {
-            if (_entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry) && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > FailedRetry))
+            if (_entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry)
+                && !entry.Task.IsCanceled && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > FailedRetry))
                 return entry.Task;
             Task<T> task = Observed(start());
             _entries[key] = (task, DateTime.UtcNow);

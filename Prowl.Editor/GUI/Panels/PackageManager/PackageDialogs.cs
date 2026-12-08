@@ -261,7 +261,7 @@ internal static class AddFromAddressDialog
         {
             if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
             string key = normalized + "#" + version;
-            if (folderFetches.TryGetValue(key, out Task<IReadOnlyList<string>>? known)) return known;
+            if (folderFetches.TryGetValue(key, out Task<IReadOnlyList<string>>? known) && !known.IsCanceled) return known;
             if (closing.IsCancellationRequested || DateTime.UtcNow - edited < TypingPause) return null;
             try
             {
