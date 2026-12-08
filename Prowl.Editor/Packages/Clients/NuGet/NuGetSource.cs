@@ -140,7 +140,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         (NuGetClient feed, IReadOnlyList<string> known) = await OwnerAsync(id, cancel) ?? throw new PackageException($"NuGet has no package {id}.");
         string version;
         if (string.IsNullOrWhiteSpace(pin))
-            version = await feed.GetLatestListedAsync(id, includePreRelease: false, cancel)
+            version = await feed.GetLatestListedAsync(id, cancel)
                 ?? throw new PackageException($"NuGet has no listed version of {id}. Ask for one by number.");
         else
         {

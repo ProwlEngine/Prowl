@@ -106,23 +106,19 @@ public sealed class NuGetClient
         }).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The newest version of <paramref name="id"/> that the feed lists, or null when it has none. Unlike
-    /// <see cref="GetVersionsAsync"/>, this leaves out versions the author unlisted, so it is the one to install by default.
-    /// A feed that keeps no release details can't say which are unlisted, so its newest version is taken.
-    /// </summary>
-    public async Task<string?> GetLatestListedAsync(string id, bool includePreRelease, CancellationToken cancel)
+    // The newest stable version not unlisted; a feed with no release details can't tell, so its newest is taken.
+    public async Task<string?> GetLatestListedAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
         return await CallAsync(s_apiTimeout, id, cancel, async token =>
         {
             IEnumerable<NuGetVersion> versions;
             if (await MetadataAsync(token).ConfigureAwait(false) is { } resource)
-                versions = (await resource.GetMetadataAsync(id, includePreRelease, includeUnlisted: false, _cache, _log, token).ConfigureAwait(false)).Select(m => m.Identity.Version);
+                versions = (await resource.GetMetadataAsync(id, includePrerelease: false, includeUnlisted: false, _cache, _log, token).ConfigureAwait(false)).Select(m => m.Identity.Version);
             else
             {
                 FindPackageByIdResource flat = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
-                versions = (await flat.GetAllVersionsAsync(id, _cache, _log, token).ConfigureAwait(false) ?? []).Where(v => includePreRelease || !v.IsPrerelease);
+                versions = (await flat.GetAllVersionsAsync(id, _cache, _log, token).ConfigureAwait(false) ?? []).Where(v => !v.IsPrerelease);
             }
             return versions.Order().LastOrDefault()?.ToNormalizedString();
         }).ConfigureAwait(false);

@@ -275,6 +275,6 @@ public sealed class NuGetFeedTests : IDisposable
         Assert.NotNull(releases);
         Assert.Contains(releases, r => r.Version == "1.0.0" && r.Listed && r.Published?.Year == 2020);
         Assert.Contains(releases, r => r.Version == "1.1.0" && !r.Listed);
-        Assert.Equal("1.0.0", await client.GetLatestListedAsync("Acme.Lib", false, TestContext.Current.CancellationToken));
+        Assert.Equal("1.0.0", await client.GetLatestListedAsync("Acme.Lib", TestContext.Current.CancellationToken));
     }
 }
