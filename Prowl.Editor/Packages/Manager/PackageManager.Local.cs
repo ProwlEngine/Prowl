@@ -271,7 +271,7 @@ public sealed partial class PackageManager
                 throw new PackageException($"'{target}' already exists and is not empty.");
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Layout.PackagesFolder));
             string projectRoot = Path.GetDirectoryName(root)!;
-            if (target.StartsWith(projectRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (target.StartsWith(projectRoot + Path.DirectorySeparatorChar, PackageFiles.PathComparison))
                 throw new PackageException("A package cannot be exported into this project. Pick a folder outside it.");
 
             string partial = $"{target}.partial-{Guid.NewGuid().ToString("N")[..8]}";
