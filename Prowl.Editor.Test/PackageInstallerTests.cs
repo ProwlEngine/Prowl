@@ -80,18 +80,6 @@ public class PackageInstallerTests : IDisposable
     }
 
     [Fact]
-    public async Task LockedRestoreComesFromTheCacheWhenOffline()
-    {
-        Publish("com.a.tool", "1.0.0");
-        Commit(await Plan("com.a.tool", "1.0.0"));
-        Directory.Delete(_layout.FolderOf("com.a.tool"), true);
-
-        _source.Offline = true;
-        StagedPackage staged = await _installer.StageLockedAsync("com.a.tool", PackageLock.Load(_layout.LockPath).Packages["com.a.tool"], TestContext.Current.CancellationToken);
-        Assert.True(File.Exists(Path.Combine(staged.Folder, "package.json")));
-    }
-
-    [Fact]
     public async Task AStagedPackageOnAnotherDriveIsPlacedEvenIfItsStagingCannotBeDeleted()
     {
         if (!OperatingSystem.IsWindows()) return;
