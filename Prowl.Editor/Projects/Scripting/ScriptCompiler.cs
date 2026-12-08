@@ -288,7 +288,8 @@ public static partial class ScriptCompiler
     /// </summary>
     public static List<string> GetEditorAssemblyPaths(Project project)
     {
-        (List<CompilationUnit>? units, string _) = BuildPlan(project);
+        // The assemblies already built are loaded even while the manifest can't be read; only a compile needs it.
+        (List<CompilationUnit>? units, string _) = BuildPlan(project, manifestMayFail: true);
         return [.. units.Where(u => u.Scripts.Count > 0).Select(u => u.OutputDllPath)];
     }
 
@@ -302,7 +303,7 @@ public static partial class ScriptCompiler
     //  Build plan
     // ================================================================
 
-    private static (List<CompilationUnit> units, string? error) BuildPlan(Project project, IReadOnlyCollection<string>? defines = null)
+    private static (List<CompilationUnit> units, string? error) BuildPlan(Project project, IReadOnlyCollection<string>? defines = null, bool manifestMayFail = false)
     {
         List<AsmDefFile> asmdefs = AssemblyDefinitionDatabase.LoadAll(project);
 
@@ -321,7 +322,11 @@ public static partial class ScriptCompiler
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
         HashSet<string> editorOnlyPackages;
         try { editorOnlyPackages = PluginScanner.EditorOnlyPackages(project); }
-        catch (InvalidOperationException ex) { return ([], ex.Message); }
+        catch (InvalidOperationException ex)
+        {
+            if (!manifestMayFail) return ([], ex.Message);
+            editorOnlyPackages = [];
+        }
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);

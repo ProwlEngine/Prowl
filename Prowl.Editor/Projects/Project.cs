@@ -92,11 +92,14 @@ public class Project
     /// <summary> Whether the asset database keeps a file at this asset path: anywhere in Assets, or inside a package folder. </summary>
     public bool KeepsAssetPath(string assetPath)
     {
-        if (!IsPackagePath(assetPath)) return !assetPath.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(assetPath);
-        string rest = assetPath[PackagesPrefix.Length..].TrimStart('/');
-        int slash = rest.IndexOf('/');
-        return slash > 0 && PackageFolders().Any(f => Path.GetFileName(f).Equals(rest[..slash], StringComparison.OrdinalIgnoreCase));
+        if (!IsPackagePath(assetPath) && Path.IsPathRooted(assetPath)) return false;
+        // Resolved first, so a ".." anywhere in the path can't lead out of the folder it names.
+        string full = Path.GetFullPath(GetAbsolutePath(assetPath));
+        return IsInside(full, AssetsPath) || PackageFolders().Any(f => IsInside(full, f));
     }
+
+    private static bool IsInside(string fullPath, string folder)
+        => fullPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary> True for the Packages: root itself and anything under it, in any letter case. "Packages:x" is not one. </summary>
     public static bool IsPackagePath(string assetPath)
