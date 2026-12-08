@@ -406,11 +406,16 @@ public sealed partial class PackageManager
                     int at = entry.AddedFor.FindIndex(a => a.Equals(remove[i], StringComparison.OrdinalIgnoreCase));
                     if (at < 0) continue;
                     entry.AddedFor.RemoveAt(at);
-                    if (entry.AddedFor.Count == 0 && !manifest.Dependencies.ContainsKey(other) && !remove.Contains(other, StringComparer.OrdinalIgnoreCase))
+                    if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || remove.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
+                    // Another package that lists it, a local one say, still needs it and becomes what it was added for.
+                    List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name).Where(d => !remove.Contains(d, StringComparer.OrdinalIgnoreCase))];
+                    if (stillNeeding.Count > 0)
                     {
-                        remove.Add(other);
-                        op.Note($"Also removed {other}, which only {remove[i]} needed.");
+                        entry.AddedFor.AddRange(stillNeeding);
+                        continue;
                     }
+                    remove.Add(other);
+                    op.Note($"Also removed {other}, which only {remove[i]} needed.");
                 }
             }
 
