@@ -152,10 +152,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         bool shorthand = false;
         if (s.StartsWith("git@github.com:", StringComparison.OrdinalIgnoreCase)) s = s["git@github.com:".Length..];
         else if (s.StartsWith("github:", StringComparison.OrdinalIgnoreCase)) s = s["github:".Length..];
-        else if (TryStripPrefix(ref s, "https://github.com/") || TryStripPrefix(ref s, "http://github.com/")
-            || TryStripPrefix(ref s, "https://www.github.com/") || TryStripPrefix(ref s, "www.github.com/")
-            || TryStripPrefix(ref s, "github.com/") || TryStripPrefix(ref s, "git+https://github.com/")
-            || TryStripPrefix(ref s, "ssh://git@github.com/") || TryStripPrefix(ref s, "git://github.com/")) { }
+        // Other spellings of github.com come back here through OnGitHub, in this form.
+        else if (s.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) s = s["https://github.com/".Length..];
         else if (s.Contains("://", StringComparison.Ordinal) || ScpPattern().IsMatch(s))
             return TryParseGit(s, reference, subPath, out locator, out error);
         // gitlab.com/group/repo: a host without its https://.
@@ -352,13 +350,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         => path.Replace('\\', '/').Split('/').Any(s => s.StartsWith('.'))
             ? $"'{path}' has a folder starting with '.', which is hidden and never installed. Point ?path= at a visible folder."
             : $"'{path}' is not a valid folder inside the repository.";
-
-    private static bool TryStripPrefix(ref string s, string prefix)
-    {
-        if (!s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-        s = s[prefix.Length..];
-        return true;
-    }
 
     public override string ToString() => ToSpec();
 }
