@@ -577,7 +577,11 @@ public static partial class ScriptCompiler
             }
         }
 
-        foreach (string analyzer in Packages.PackageAnalyzers.For(project, unit.IsEditorOnly))
+        // The IDE's project only: a manifest unreadable since the plan was made is the compile's to report.
+        IReadOnlyList<string> packageAnalyzers;
+        try { packageAnalyzers = Packages.PackageAnalyzers.For(project, unit.IsEditorOnly); }
+        catch (InvalidOperationException) { packageAnalyzers = []; }
+        foreach (string analyzer in packageAnalyzers)
             sb.AppendLine($"    <Analyzer Include=\"{Xml(analyzer)}\" />");
 
         // Managed plugin references.
