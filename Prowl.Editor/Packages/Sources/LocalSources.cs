@@ -183,10 +183,12 @@ public sealed class ZipSource : IPackageSource
 
         lock (_downloads)
         {
+            // The download this one replaces is whichever is listed now: another resolve may have finished meanwhile.
+            string? replaced = _downloads.GetValueOrDefault(address);
             _downloads[address] = temp;
             FileStream opened = OpenShared(temp);
-            if (previous != null)
-                try { File.Delete(previous); }
+            if (replaced != null)
+                try { File.Delete(replaced); }
                 catch (IOException) { }
             return opened;
         }
