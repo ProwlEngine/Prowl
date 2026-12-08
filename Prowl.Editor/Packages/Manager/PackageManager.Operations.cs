@@ -643,6 +643,7 @@ public sealed partial class PackageManager
             {
                 status.UpdateCheckError = Describe(ex);
             }
+                if (!IsExpected(ex)) Runtime.Debug.LogException($"[Packages] Checking {p.Name} for updates failed unexpectedly", ex);
             status.LastChecked = DateTime.Now;
         }
     }
