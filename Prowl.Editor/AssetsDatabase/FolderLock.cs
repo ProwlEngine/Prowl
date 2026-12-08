@@ -68,7 +68,8 @@ public static class FolderLock
         if (extra != null)
             foreach (var pair in extra)
                 json[pair.Key] = pair.Value?.DeepClone();
-        File.WriteAllText(Path.Combine(folder, FileName), json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // Whole or not at all: a reader halfway through a plain write sees no lock, and a package that needs restoring.
+        Packages.PackageJson.WriteAtomic(Path.Combine(folder, FileName), json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     public static void Clear(string folder)
