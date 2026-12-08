@@ -353,6 +353,7 @@ public sealed class EditorPackageHost : IPackageHost
     /// <summary>Asks what to do about a package's edits, through the manager, and tells the outcome only when something was done.</summary>
     public static PackageOperation ReviewChanges(PackageManager manager, string name, bool automatic = false)
     {
+        s_answers.Remove(name);
         PackageOperation operation = manager.ReviewChanges(name);
         s_reviews[operation] = automatic;
         return operation;
@@ -379,6 +380,7 @@ public sealed class EditorPackageHost : IPackageHost
 
         GameTask.Post(() =>
         {
+            s_answers.Remove(package);
             if (answer.Task.IsCompleted) return;
             dialog = Origami.Dialog(Loc.Get("pkg.changed_title", new { name = package }), paper =>
             {
@@ -400,7 +402,10 @@ public sealed class EditorPackageHost : IPackageHost
             dialog.Button(Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard), OrigamiVariant.Danger);
             dialog.Button(Loc.Get("pkg.changed_later"), () => Pick(ChangedFilesChoice.Later));
             dialog.CloseOnEscape = false;
-            dialog.OnDismissed = _ => answer.TrySetResult(ChangedFilesChoice.Later);
+            dialog.OnDismissed = _ =>
+            {
+                if (answer.TrySetResult(ChangedFilesChoice.Later)) s_answers[package] = ChangedFilesChoice.Later;
+            };
         });
         return answer.Task;
     }
