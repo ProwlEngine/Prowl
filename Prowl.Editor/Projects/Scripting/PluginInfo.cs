@@ -28,6 +28,7 @@ public sealed class PluginInfo
         public const string Linux = "platLinux";
         public const string MacOS = "platMacOS";
         public const string Cpu = "cpu"; // "AnyCPU" | "x64" | "arm64"
+        public const string PlatformChosen = "platformChosen";
     }
 
     public required string AbsolutePath { get; init; }
@@ -50,6 +51,9 @@ public sealed class PluginInfo
 
     /// <summary>Native CPU architecture: "x64", "arm64", or "AnyCPU".</summary>
     public string Cpu { get; init; } = "x64";
+
+    /// <summary>True when <see cref="Cpu"/> was taken from the runtimes folder the native sits in.</summary>
+    public bool CpuFromRuntimeFolder { get; init; }
 
     public bool IsManaged => !IsNative;
 
@@ -146,6 +150,8 @@ public static class PluginScanner
         bool anyPlatform = true;
         var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string cpu = "x64";
+        bool platformChosen = false;
+        bool cpuFromFolder = false;
 
         string metaPath = MetaFile.GetMetaPath(file);
         if (File.Exists(metaPath))
@@ -162,9 +168,21 @@ public static class PluginScanner
                     if (settings.TryGet(PluginInfo.Keys.Linux, out EchoObject? l) && l.BoolValue) platforms.Add(BuildPlatforms.Linux);
                     if (settings.TryGet(PluginInfo.Keys.MacOS, out EchoObject? m) && m.BoolValue) platforms.Add(BuildPlatforms.MacOS);
                     if (settings.TryGet(PluginInfo.Keys.Cpu, out EchoObject? c) && !string.IsNullOrWhiteSpace(c.StringValue)) cpu = c.StringValue;
+                    if (settings.TryGet(PluginInfo.Keys.PlatformChosen, out EchoObject? pc)) platformChosen = pc.BoolValue;
                 }
             }
             catch { /* fall back to defaults */ }
+        }
+
+        // A NuGet package lays natives out as runtimes/<rid>/native, which names their platform and CPU unless the meta
+        // was changed from its defaults.
+        bool platformDefaults = !platformChosen && anyPlatform && platforms.Count == 0 && cpu.Equals("x64", StringComparison.OrdinalIgnoreCase);
+        if (isNative && platformDefaults && RuntimeFolder(segments) is ({ } platform, { } arch))
+        {
+            anyPlatform = false;
+            platforms.Add(platform);
+            cpu = arch;
+            cpuFromFolder = true;
         }
 
         return new PluginInfo
@@ -176,7 +194,26 @@ public static class PluginScanner
             AnyPlatform = anyPlatform,
             Platforms = platforms,
             Cpu = cpu,
+            CpuFromRuntimeFolder = cpuFromFolder,
         };
+    }
+
+    // The platform and CPU of a runtimes/<os>-<arch>/native or runtimes/<os>/native folder, or nulls when the file isn't in one.
+    private static (string? Platform, string? Cpu) RuntimeFolder(string[] segments)
+    {
+        int at = Array.FindLastIndex(segments, s => s.Equals("runtimes", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 2 >= segments.Length || !segments[at + 2].Equals("native", StringComparison.OrdinalIgnoreCase)) return (null, null);
+        string[] rid = segments[at + 1].ToLowerInvariant().Split('-');
+        string? platform = rid[0] switch
+        {
+            "win" => BuildPlatforms.Windows,
+            "linux" => BuildPlatforms.Linux,
+            "osx" => BuildPlatforms.MacOS,
+            _ => null,
+        };
+        // An OS only rid, like the universal binaries of osx, runs on any CPU of that OS.
+        string? cpu = rid.Length == 1 ? "AnyCPU" : rid.Length == 2 && rid[1] is "x64" or "arm64" ? rid[1] : null;
+        return platform == null || cpu == null ? (null, null) : (platform, cpu);
     }
 
     /// <summary>True when the file is a managed .NET assembly (false for native libraries).</summary>

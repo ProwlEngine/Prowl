@@ -128,4 +128,44 @@ public class PluginTests : EditorTestHarness
         Exception? ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
         Assert.Null(ex);
     }
+
+    [Theory]
+    [InlineData("none", "linux-arm64")]
+    [InlineData("default", "linux-arm64")]
+    [InlineData("linux-x64", "linux-x64")]
+    [InlineData("chosen", "linux-x64")]
+    public void RuntimeFolderSetsANativesCpuUnlessItsMetaChoseOne(string meta, string rid)
+    {
+        Assert.Equal(rid, ScanNative(Path.Combine("runtimes", "linux-arm64", "native"), meta).RuntimeIdentifierFor(BuildPlatforms.Linux));
+    }
+
+    [Fact]
+    public void NativesUnderAnOsOnlyRuntimeFolderTakeItsPlatformForAnyCpu()
+    {
+        PluginInfo plugin = ScanNative(Path.Combine("runtimes", "osx", "native"), "none");
+
+        Assert.True(plugin.AppliesToBuild(BuildPlatforms.MacOS));
+        Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
+        Assert.Equal("AnyCPU", plugin.Cpu);
+    }
+
+    private PluginInfo ScanNative(string folder, string meta)
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins", folder);
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "libacme.so");
+        File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        if (meta != "none")
+        {
+            Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+            if (meta == "chosen") settings[PluginInfo.Keys.PlatformChosen] = new Prowl.Echo.EchoObject(true);
+            if (meta == "linux-x64")
+            {
+                settings[PluginInfo.Keys.AnyPlatform] = new Prowl.Echo.EchoObject(false);
+                settings[PluginInfo.Keys.Linux] = new Prowl.Echo.EchoObject(true);
+            }
+            MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
+        }
+        return PluginScanner.ScanAll(Project).Single(p => p.AbsolutePath == file);
+    }
 }
