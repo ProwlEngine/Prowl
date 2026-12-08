@@ -33,6 +33,9 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
 /// </summary>
 internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
 {
+    /// <summary>Written into a .removed folder once the removal is saved, so a leftover one without it is put back.</summary>
+    internal const string RemovalSavedFile = ".removal-saved";
+
     public PackageCache Cache => cache;
 
     /// <summary>Deletes staging folders an earlier run left behind.</summary>
@@ -42,33 +45,58 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     /// <summary>
-    /// Deals with the .old folders an interrupted change left behind: one whose package never got its new folder, and
-    /// that the lock still has or the project owns, goes back in place; the rest go to the backup folder, as do the
-    /// .removed folders of a removal.
+    /// Deals with the folders an interrupted change left behind. An .old folder whose package never got its new folder,
+    /// and that the lock still has or the project owns, goes back in place, as does a .removed folder whose removal was
+    /// never saved; the rest go to the backup folder. Returns what was kept where.
     /// </summary>
-    public void BackUpLeftovers()
+    public List<string> BackUpLeftovers()
     {
-        if (!Directory.Exists(layout.PackagesFolder)) return;
+        var notes = new List<string>();
+        if (!Directory.Exists(layout.PackagesFolder)) return notes;
         PackageLock? lockFile;
         try { lockFile = PackageLock.Load(layout.LockPath); }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { lockFile = null; }
+        ProjectManifest? manifest;
+        try { manifest = ProjectManifest.Load(layout.ManifestPath); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { manifest = null; }
 
         foreach (string old in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.old"))
         {
             string name = Path.GetFileName(old)[1..^".old".Length];
-            string dest = layout.FolderOf(name);
             bool ours = File.Exists(Path.Combine(old, PackageDescriptor.FileName))
                 && (PackageMarker.Read(old) == null || lockFile?.Packages.ContainsKey(name) == true);
-            if (!Directory.Exists(dest) && layout.IsChildFolder(name) && ours) PackageFiles.MoveDirectory(old, dest);
-            else Retire(name, old, keep: true);
+            PutBackOrRetire(name, old, ours, notes);
         }
 
         foreach (string removed in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.removed"))
-            Retire(Path.GetFileName(removed)[1..^".removed".Length], removed, keep: true);
+        {
+            string name = Path.GetFileName(removed)[1..^".removed".Length];
+            bool named = lockFile?.Packages.ContainsKey(name) == true || manifest?.Dependencies.ContainsKey(name) == true;
+            bool unsaved = !File.Exists(Path.Combine(removed, RemovalSavedFile)) && (PackageMarker.Read(removed) == null || named);
+            PutBackOrRetire(name, removed, unsaved && File.Exists(Path.Combine(removed, PackageDescriptor.FileName)), notes);
+        }
 
         // A copy across drives cut short: its source was only removed once the copy was in place, so this is scratch.
         foreach (string partial in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.partial"))
             PackageFiles.DeleteDirectory(partial);
+        return notes;
+    }
+
+    private void PutBackOrRetire(string name, string folder, bool putBack, List<string> notes)
+    {
+        string dest = layout.FolderOf(name);
+        if (putBack && !Directory.Exists(dest) && layout.IsChildFolder(name)) PackageFiles.MoveDirectory(folder, dest);
+        else if (Retire(name, folder, keep: true) is { } note) notes.Add(note);
+    }
+
+    /// <summary>Marks each .removed folder as removed for good, once the removal is saved.</summary>
+    public static void MarkRemovalSaved(IEnumerable<SetAside> aside)
+    {
+        foreach (SetAside a in aside)
+        {
+            try { File.WriteAllText(Path.Combine(a.Old, RemovalSavedFile), ""); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     // ================================================================
@@ -399,6 +427,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}");
         Directory.CreateDirectory(layout.BackupFolder);
         PackageFiles.MoveDirectory(folder, backup);
+        File.Delete(Path.Combine(backup, RemovalSavedFile));
         return $"Kept the old files of {name} in {backup}.";
     }
 

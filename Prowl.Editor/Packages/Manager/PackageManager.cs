@@ -103,7 +103,8 @@ public sealed partial class PackageManager : IDisposable
             using (PackageOperationLock.Acquire(Layout.OperationLockPath))
             {
                 _installer.CleanStaging();
-                _installer.BackUpLeftovers();
+                foreach (string note in _installer.BackUpLeftovers())
+                    Runtime.Debug.LogWarning($"[Packages] {note}");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PackageException) { }

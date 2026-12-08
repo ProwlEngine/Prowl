@@ -576,6 +576,7 @@ public sealed partial class PackageManager
                 PackageInstaller.PutBack(aside);
                 throw;
             }
+            PackageInstaller.MarkRemovalSaved(aside);
             var notes = new List<string>();
             _installer.Retire(aside, notes);
             foreach (string note in notes) op.Note(note);
