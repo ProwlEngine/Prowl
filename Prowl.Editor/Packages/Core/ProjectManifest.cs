@@ -169,8 +169,11 @@ public sealed class PackageLock
         var result = new PackageLock();
         if (!File.Exists(path)) return result;
 
+        string text = File.ReadAllText(path);
+        // Empty, as a tool that truncated it leaves it, it records nothing, as an empty manifest asks for nothing.
+        if (string.IsNullOrWhiteSpace(text)) return result;
         FileModel? model;
-        try { model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), s_options); }
+        try { model = JsonSerializer.Deserialize<FileModel>(text, s_options); }
         catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
         if (model != null && model.Version > FileModel.CurrentVersion)
             throw new JsonException($"'{path}' was written by a newer editor (format {model.Version}). Update the editor to change packages.");
