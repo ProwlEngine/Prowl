@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 using Prowl.Cli;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
@@ -375,6 +376,60 @@ public class CliTests : EditorTestHarness
         Directory.CreateDirectory(Path.Combine(repo, ".git"));
         Directory.CreateDirectory(repoChild);
         Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, repoChild));
+    }
+
+    [Fact]
+    public void FindProjectRootNeedsProwlFileWhenSearching()
+    {
+        string root = Path.Combine(Project.RootPath, "LaunchSearch");
+        string nested = Path.Combine(root, "Assets", "Scripts");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(root, ".git"), "gitdir: elsewhere\n");
+
+        // An Assets folder alone (as in a Unity project) is not enough when searching.
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(null, nested));
+
+        File.WriteAllText(Path.Combine(root, "LaunchSearch.prowl"), "");
+        Assert.Equal(Path.GetFullPath(root), Prowl.Cli.Program.FindProjectRoot(null, nested));
+    }
+
+    [Fact]
+    public void FindProjectRootAcceptsNamedFolderWithAssets()
+    {
+        string root = Path.Combine(Project.RootPath, "LaunchNamed");
+        Directory.CreateDirectory(root);
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(root, null));
+
+        // A named folder needs only an Assets folder; the editor writes the .prowl file when it opens it.
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        Assert.Equal(Path.GetFullPath(root), Prowl.Cli.Program.FindProjectRoot(root, null));
+
+        // --project takes a folder, not the .prowl file inside it.
+        string prowlFile = Path.Combine(root, "LaunchNamed.prowl");
+        File.WriteAllText(prowlFile, "");
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(prowlFile, null));
+    }
+
+    [Fact]
+    public void FindEditorExecutablePrefersOverrideThenCliFolder()
+    {
+        string cliDir = Path.Combine(Project.RootPath, "LaunchCli");
+        Directory.CreateDirectory(cliDir);
+        string editorName = OperatingSystem.IsWindows() ? "Prowl.Editor.exe" : "Prowl.Editor";
+
+        CliUsageException missing = Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditorExecutable(null, cliDir));
+        Assert.Contains(Prowl.Cli.Program.EditorPathVariable, missing.Message);
+
+        string beside = Path.Combine(cliDir, editorName);
+        File.WriteAllText(beside, "");
+        Assert.Equal(Path.GetFullPath(beside), Prowl.Cli.Program.FindEditorExecutable(null, cliDir));
+        Assert.Equal(Path.GetFullPath(beside), Prowl.Cli.Program.FindEditorExecutable("  ", cliDir));
+
+        string custom = Path.Combine(Project.RootPath, "LaunchCustom", "MyEditor.exe");
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditorExecutable(custom, cliDir));
+        Directory.CreateDirectory(Path.GetDirectoryName(custom)!);
+        File.WriteAllText(custom, "");
+        Assert.Equal(Path.GetFullPath(custom), Prowl.Cli.Program.FindEditorExecutable(custom, cliDir));
     }
 }
 
@@ -891,6 +946,68 @@ public class CliEditorCommandTests : EditorTestHarness
         finally
         {
             if (PrefabEditingMode.IsEditing) PrefabEditingMode.Exit();
+        }
+    }
+
+    [Fact]
+    public void QuitClosesAfterReplyWhenNothingIsUnsaved()
+    {
+        CliServer.TakeCloseRequest();
+        JsonNode result = Ok("quit")!;
+
+        Assert.Equal(Environment.ProcessId, result["processId"]!.GetValue<int>());
+        Assert.Empty(result["discarded"]!.AsArray());
+        Assert.True(CliServer.TakeCloseRequest());
+        Assert.False(CliServer.TakeCloseRequest());
+    }
+
+    [Fact]
+    public void QuitRefusesUnsavedChangesUnlessDiscarded()
+    {
+        // The editor's own unsaved-change sources are not wired up in tests, so stand in for one.
+        Action<List<string>> collect = unsaved => unsaved.Add("Scene: Pending");
+        SaveManager.CollectUnsaved += collect;
+        try
+        {
+            CliServer.TakeCloseRequest();
+            Assert.Contains("Unsaved changes: Scene: Pending", Fails("quit"));
+            Assert.Contains("not both", Fails("quit", "--save", "--discard"));
+            Assert.False(CliServer.TakeCloseRequest());
+
+            JsonNode result = Ok("quit", "--discard")!;
+            Assert.Equal(["Scene: Pending"], result["discarded"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.True(CliServer.TakeCloseRequest());
+        }
+        finally
+        {
+            SaveManager.CollectUnsaved -= collect;
+            CliServer.TakeCloseRequest();
+        }
+    }
+
+    [Fact]
+    public void QuitSaveWritesDirtyScenesAndRefusesUntitledOnes()
+    {
+        try
+        {
+            EditorSceneManager.MarkDirty(EditorSceneManager.ActiveScene);
+            Assert.Null(EditorSceneManager.ActiveScene.Path);
+            Assert.Contains("never been saved", Fails("quit", "--save"));
+            Assert.False(CliServer.TakeCloseRequest());
+
+            EditorSceneManager.ActiveScene.Dirty = false;
+            CreateSceneAsset(new Scene(SceneMode.Edit), "QuitSave.scene");
+            Ok("scene", "--action", "open", "--path", "QuitSave.scene");
+            Ok("go", "create", "--name", "MadeBeforeQuit");
+            Assert.True(EditorSceneManager.ActiveScene.IsDirty);
+
+            Ok("quit", "--save");
+            Assert.False(EditorSceneManager.ActiveScene.IsDirty);
+            Assert.True(CliServer.TakeCloseRequest());
+        }
+        finally
+        {
+            CliServer.TakeCloseRequest();
         }
     }
 }
