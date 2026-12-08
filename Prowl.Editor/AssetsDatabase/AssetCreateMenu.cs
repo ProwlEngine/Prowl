@@ -119,6 +119,7 @@ public static class AssetCreateMenu
         string absFolder = GetAbsoluteFolder(relativeFolder);
         if (!Directory.Exists(absFolder)) return null;
         string name = FindUniqueName(absFolder, defaultName, extension);
+        if (EditorAssetBackend.RefusesWrite(string.IsNullOrEmpty(relativeFolder) ? name : relativeFolder + "/" + name)) return null;
         try
         {
             if (!write(Path.Combine(absFolder, name), Path.GetFileNameWithoutExtension(name))) return null;
