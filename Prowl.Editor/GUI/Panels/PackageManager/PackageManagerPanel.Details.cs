@@ -505,12 +505,6 @@ public sealed partial class PackageManagerPanel
             ConfirmLock(manager, package, op => FlipSwitch(package.Name, false, op));
     }
 
-    /// <summary>Locks a package from outside the Package Manager, as from the Project panel.</summary>
-    internal static void LockPackage(InstalledPackage package)
-    {
-        if (PackageManager.Instance is { } manager) ConfirmLock(manager, package, null);
-    }
-
     /// <summary>A package's folder as the project has it: Packages/&lt;name&gt;.</summary>
     internal static string FolderShown(InstalledPackage package)
         => (package.AssetFolder ?? package.Name).Replace(":/", "/");
@@ -1039,12 +1033,6 @@ public sealed partial class PackageManagerPanel
         PackageDialogs.Confirm(Loc.Get("pkg.revert_title", new { name = package.Title }),
             Loc.Get("pkg.revert_body", new { origin = OriginText(package) }), [],
             Loc.Get("pkg.revert"), danger: true, () => WithScriptsSaved(package, () => manager.RevertToOrigin(package.Name)), info: info);
-    }
-
-    /// <summary>The Make Local Copy confirmation for a GitHub package, from elsewhere in the editor (the Project panel's chip).</summary>
-    internal static void MakeLocalCopy(InstalledPackage package)
-    {
-        if (PackageManager.Instance is { } manager && package.Source == PackageSource.Remote) ConfirmLocalCopy(manager, package);
     }
 
     private static void ConfirmLocalCopy(PackageManager manager, InstalledPackage package)
