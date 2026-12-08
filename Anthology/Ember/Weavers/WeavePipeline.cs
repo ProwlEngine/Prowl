@@ -30,7 +30,7 @@ public static class WeavePipeline
             try { weaver.Execute(new WeaveContext(state, name)); }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                state.Diagnostics.Add(new WeaveDiagnostic(true, $"{name} failed: {(ex is TargetInvocationException { InnerException: { } inner } ? inner : ex)}"));
+                state.Diagnostics.Add(new WeaveDiagnostic(true, $"{name} failed: {(ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message}"));
             }
             if (state.Diagnostics.Any(d => d.IsError)) return new WeaveResult(image, state.Diagnostics);
         }
