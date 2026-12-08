@@ -646,7 +646,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task CopyPluginsStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        CopyPlugins(_project, plan.OutputDirectory, plan.TargetPlatform, _progress, ct);
+        CopyPlugins(_project, plan.OutputDirectory, plan.TargetPlatform, ArchitectureOf(plan.Profile.RuntimeIdentifier), _progress, ct);
         return Task.CompletedTask;
     }
 
@@ -1130,7 +1130,7 @@ public class DesktopBuildPipeline : BuildPipeline
     /// by the managed assembly resolver), native plugins go to <c>runtimes/{rid}/native</c> (probed by
     /// the native resolver). Editor-only plugins and plugins not targeting this platform are skipped.
     /// </summary>
-    private static void CopyPlugins(Project project, string outputDir, string platform, BuildProgress? progress, CancellationToken ct)
+    private static void CopyPlugins(Project project, string outputDir, string platform, string architecture, BuildProgress? progress, CancellationToken ct)
     {
         string runtimesDir = Path.Combine(outputDir, "runtimes");
         int managed = 0, native = 0;
@@ -1157,7 +1157,7 @@ public class DesktopBuildPipeline : BuildPipeline
             }
             else
             {
-                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform), "native");
+                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native");
                 Directory.CreateDirectory(nativeDir);
                 dest = Path.Combine(nativeDir, plugin.FileName);
                 native++;
