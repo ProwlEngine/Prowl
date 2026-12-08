@@ -119,7 +119,7 @@ public sealed partial class GitClient
         if (commit != null) return commit;
 
         throw new PackageException(ShortHash().IsMatch(reference)
-            ? $"'{reference}' looks like a shortened commit, which git can't look up in {what} without downloading it. Use the full 40 character commit hash."
+            ? $"'{reference}' looks like a shortened commit, which git can't look up in {what} without downloading it. Use the full commit hash."
             : $"{what} has no tag or branch named '{reference}'.");
     }
 
@@ -502,7 +502,7 @@ public sealed partial class GitClient
 
     private static string Display(string url) => RepositoryLocator.TryParse(url, out RepositoryLocator locator) ? locator.Slug : url;
 
-    [GeneratedRegex("^[0-9a-fA-F]{7,39}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[0-9a-fA-F]{7,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex ShortHash();
 
     [GeneratedRegex(@"^(?<stage>Receiving objects|Resolving deltas|Counting objects|Compressing objects):\s+(?<pct>\d+)%", RegexOptions.CultureInvariant)]

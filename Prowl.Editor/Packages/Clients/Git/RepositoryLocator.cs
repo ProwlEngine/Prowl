@@ -26,7 +26,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     [GeneratedRegex("^[A-Za-z0-9._-]{1,100}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepositoryPattern();
 
-    [GeneratedRegex("^[0-9a-fA-F]{40}\\z", RegexOptions.CultureInvariant)]
+    // SHA-1, or SHA-256 for a repository made with --object-format=sha256.
+    [GeneratedRegex("^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\\z", RegexOptions.CultureInvariant)]
     private static partial Regex CommitPattern();
 
     // git's short form for SSH, user@host:path. Both start with a letter or digit, so neither can pass for an option.
@@ -113,7 +114,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             : string.Equals(WithoutGitSuffix(Url!), WithoutGitSuffix(other.Url!), StringComparison.OrdinalIgnoreCase))
         && string.Equals(SubPath ?? "", other.SubPath ?? "", StringComparison.Ordinal);
 
-    /// <summary>Whether <paramref name="reference"/> is a full 40 character commit hash.</summary>
+    /// <summary>Whether <paramref name="reference"/> is a full commit hash.</summary>
     public static bool IsCommitHash(string? reference) => reference != null && CommitPattern().IsMatch(reference);
 
     /// <summary>
