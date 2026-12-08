@@ -375,7 +375,7 @@ public sealed partial class PackageManager : IDisposable
             PackageMarker? marker = PackageMarker.Read(p.Folder);
             if (marker == null || marker.Locked == !p.Editable) continue;
             try { PackageMarker.SetLocked(p.Folder, !p.Editable, LockReason(p.Name)); }
-            catch (IOException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
         }
     }
 
