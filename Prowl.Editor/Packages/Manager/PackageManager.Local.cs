@@ -40,7 +40,8 @@ public sealed partial class PackageManager
         manifest.Save(Layout.ManifestPath);
 
         string folder = Layout.FolderOf(name);
-        if (Directory.Exists(folder) && PackageMarker.Read(folder) != null) PackageMarker.SetLocked(folder, !editable, LockReason(name));
+        if (PackageDescriptor.IsValidName(name) && Directory.Exists(folder) && PackageMarker.Read(folder) != null)
+            PackageMarker.SetLocked(folder, !editable, LockReason(name));
     }
 
     // ================================================================
@@ -66,6 +67,7 @@ public sealed partial class PackageManager
     {
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
         string folder = Layout.FolderOf(name);
+        if (!Layout.IsChildFolder(name)) throw new PackageException($"'{name}' is not a package folder in this project.");
         if (!Directory.Exists(folder))
             throw new PackageException($"'{name}' is not on disk, so there is nothing to keep. Restore it first.");
         PackageMarker? marker = PackageMarker.Read(folder);
