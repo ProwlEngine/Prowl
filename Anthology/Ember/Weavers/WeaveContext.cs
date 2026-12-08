@@ -31,7 +31,6 @@ public sealed class WeaveContext
     /// <summary>The assembly in memory, read with its symbols. Every weaver that uses it shares one read and one write.</summary>
     public ModuleDefinition Module => _state.Module;
 
-    /// <summary>The assembly as a file named after it, for tools that rewrite it in place.</summary>
     public string AssemblyPath => _state.AssemblyPath;
 
     /// <summary>A scratch folder for this weave, deleted afterwards.</summary>
@@ -44,7 +43,6 @@ public sealed class WeaveContext
 
     public void ReportWarning(string message, IMemberDefinition? at = null) => Report(false, message, at);
 
-    /// <summary>A diagnostic at a known file position, for weavers that run tools reporting their own locations.</summary>
     public void Report(WeaveDiagnostic diagnostic) => _state.Diagnostics.Add(diagnostic);
 
     private void Report(bool error, string message, IMemberDefinition? at)
