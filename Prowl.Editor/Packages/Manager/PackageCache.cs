@@ -103,7 +103,8 @@ internal sealed class PackageCache
         Directory.CreateDirectory(_index);
 
         string path = ArchivePath(hex);
-        if (File.Exists(path)) File.Delete(downloadedFile);
+        // An archive already under this name is kept only while its bytes still are what the name says.
+        if (File.Exists(path) && HashEquals(HashFile(path), hex)) File.Delete(downloadedFile);
         else
         {
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
