@@ -179,9 +179,13 @@ public static class PackageSources
     /// <summary>The scheme of a spec: the text before the first colon, or null when there is none.</summary>
     public static string? SchemeOf(string spec)
     {
+        if (IsDrivePath(spec)) return null;
         int colon = spec.IndexOf(':');
         return colon > 0 && spec[..colon].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '+') ? spec[..colon] : null;
     }
+
+    // "C:\x" is a Windows drive, not a source named C.
+    private static bool IsDrivePath(string spec) => spec.Length > 2 && char.IsAsciiLetter(spec[0]) && spec[1] == ':' && spec[2] is '\\' or '/';
 
     /// <summary>The source that reads <paramref name="spec"/>. An unknown scheme throws, naming it and the known ones.</summary>
     /// <param name="evenIfOff">For reading what is already installed, which contacts nothing: a source switched off is still given.</param>
@@ -197,7 +201,9 @@ public static class PackageSources
                 return source;
             }
             string known = string.Join(", ", s_sources.Keys.Order(StringComparer.OrdinalIgnoreCase));
-            throw new PackageException(scheme == null
+            throw new PackageException(scheme == null && (IsDrivePath(spec) || Path.IsPathFullyQualified(spec))
+                ? $"'{spec}' is a folder on disk. Write it as folder:{spec}, or zip:{spec} for an archive."
+                : scheme == null
                 ? $"'{spec}' does not name a source. Start it with one of: {known} (for example git:owner/repo)."
                 : $"Unknown package source '{scheme}'. Known sources: {known}.");
         }
