@@ -340,18 +340,23 @@ public static class PackageFiles
         if (pendingCr) hash.AppendData([(byte)'\r']);
     }
 
-    /// <summary>A cheap stand-in for <see cref="ContentHash"/>: it changes whenever a file is added, removed, resized or rewritten.</summary>
+    /// <summary>
+    /// A cheap stand-in for <see cref="ContentHash"/>: it changes whenever a file is added, removed, renamed, resized or
+    /// rewritten. Only comparable within one run of the editor.
+    /// </summary>
     public static string QuickFingerprint(string folder)
     {
-        long count = 0, size = 0, newest = 0;
+        long count = 0, size = 0, newest = 0, files = 0;
         foreach (string relative in ContentFiles(folder))
         {
             var info = new FileInfo(Path.Combine(folder, relative));
             count++;
             size += info.Length;
             newest = Math.Max(newest, info.LastWriteTimeUtc.Ticks);
+            // Summed, so the order files are listed in doesn't matter.
+            files += HashCode.Combine(relative, info.Length, info.LastWriteTimeUtc.Ticks);
         }
-        return $"{count}:{size}:{newest}";
+        return $"{count}:{size}:{newest}:{files}";
     }
 
     // ================================================================

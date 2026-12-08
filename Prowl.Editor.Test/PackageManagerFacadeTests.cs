@@ -921,4 +921,16 @@ public class PackageManagerFacadeTests : IDisposable
         }
         finally { PackageSources.Providers.Enable("fake"); }
     }
+
+    [Fact]
+    public void ARenamedFileCountsAsAChange()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        _manager.RefreshModifiedAsync().Wait();
+
+        File.Move(CodeFile("com.a.lib"), Path.Combine(_layout.FolderOf("com.a.lib"), "Runtime", "Renamed.cs"));
+        _manager.RefreshModifiedAsync().Wait();
+
+        Assert.True(_manager.StatusOf("com.a.lib").Modified);
+    }
 }
