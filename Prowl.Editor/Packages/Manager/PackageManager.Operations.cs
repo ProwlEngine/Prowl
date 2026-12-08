@@ -387,7 +387,13 @@ public sealed partial class PackageManager
         try
         {
             bool bumped = !fromLock && MergeWithInstalled(ref plan, manifest, lockFile);
-            CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
+            op.BeginCommit();
+            try
+            {
+                CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
+                if (!fromLock) DropUnneeded(op, plan);
+            }
+            finally { op.EndCommit(); }
         }
         finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
         return true;
