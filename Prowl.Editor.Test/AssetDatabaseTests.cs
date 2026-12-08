@@ -393,6 +393,21 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
+    public void ChangingWeaverSettingsRequestsARecompile()
+    {
+        string config = Path.Combine(Project.AssetsPath, Packages.Weaving.FodyWeaver.ConfigFile);
+        File.WriteAllText(config, "<Weavers />");
+        Assets.Refresh();
+        Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;
+
+        File.WriteAllText(config, "<Weavers><PropertyChanged /></Weavers>");
+        File.SetLastWriteTimeUtc(config, DateTime.UtcNow.AddMinutes(1));
+        Assets.Refresh();
+
+        Assert.True(Projects.Scripting.ScriptAssemblyManager.RecompilePending);
+    }
+
+    [Fact]
     public void FolderLinksInsideAPackageAreNotFollowed()
     {
         string outside = Path.Combine(Path.GetDirectoryName(Project.RootPath)!, "Outside");
