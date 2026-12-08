@@ -43,12 +43,6 @@ public static class FolderLock
     }
 
     /// <summary> Like IsLocked, but a folder that contains a locked folder also blocks removal. </summary>
-    public static bool BlocksRemoval(string assetPath, out string reason)
-    {
-        reason = "";
-        return Project.Current is { } project && BlocksRemoval(project, assetPath, out reason);
-    }
-
     public static bool BlocksRemoval(Project project, string assetPath, out string reason)
     {
         if (IsLocked(project, assetPath, out reason)) return true;
