@@ -60,6 +60,9 @@ public partial class EditorApplication : Game
     private bool _wasCliActive;
     // A project's scene is queued here and opened by the frame loop once its scripts have been built.
     private bool _sceneLoadPending;
+
+    /// <summary>Whether the project's first scene, or play only start, is still waiting to open.</summary>
+    public bool SceneLoadPending => _sceneLoadPending;
     private bool _quitRequested;
     private IDisposable? _origamiScope;
 

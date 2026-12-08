@@ -114,12 +114,12 @@ public sealed class EditorPackageHost : IPackageHost
     /// </summary>
     public static void Tick()
     {
-        if (s_openRestore is { Completion.IsCompleted: true } && PackageManager.Instance is { } attached)
+        if (s_openRestore is { Completion.IsCompleted: true } restore && PackageManager.Instance is { } attached)
         {
             s_openRestore = null;
             s_openRestoreSettled = true;
             s_compileKey = CompileKey(attached.Layout.ManifestPath);
-            Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: true);
+            OpenRestoreFinished(restore, EditorApplication.Instance?.SceneLoadPending == true);
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
@@ -181,6 +181,14 @@ public sealed class EditorPackageHost : IPackageHost
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
         s_outOfLine = outOfLine;
         s_outOfLineUntold = untold;
+    }
+
+    // Compiles what the restore brought back: as a startup compile only while opening still waits on it, otherwise as any
+    // change is, so a restore ending during play follows the Play Mode preference.
+    internal static void OpenRestoreFinished(PackageOperation restore, bool startupPending)
+    {
+        if (restore.State != PackageOperationState.Succeeded) return;
+        Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: startupPending);
     }
 
     // A package whose files no longer match what the project lists, as after pulling someone else's change, and that no
