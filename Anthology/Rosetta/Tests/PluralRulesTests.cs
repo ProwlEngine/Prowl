@@ -10,7 +10,7 @@ public class PluralRulesTests
     // PluralRules is internal, so we call it via reflection
     private static string GetCategory(string locale, int count)
     {
-        var method = typeof(PluralRules).GetMethod("GetCategory", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var method = typeof(PluralRules).GetMethod(nameof(PluralRules.GetCategory), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         return (string)method.Invoke(null, new object[] { locale, count })!;
     }
 

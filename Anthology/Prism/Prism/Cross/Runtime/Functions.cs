@@ -231,8 +231,8 @@ internal static partial class CrossFunctions
         {
             if (ReferenceEquals(target, source))
                 return;
-            t.GetMethod("Clear")!.Invoke(target, null);
-            t.GetMethod("UnionWith")!.Invoke(target, [source]);
+            t.GetMethod(nameof(ISet<>.Clear))!.Invoke(target, null);
+            t.GetMethod(nameof(ISet<>.UnionWith))!.Invoke(target, [source]);
             return;
         }
         throw new InvalidOperationException($"CopyInto does not support {t}");

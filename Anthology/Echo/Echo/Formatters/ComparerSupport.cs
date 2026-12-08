@@ -56,9 +56,9 @@ internal static class ComparerSupport
 
     private static bool IsDefault(object comparer, Type elementType)
     {
-        object? eqDefault = typeof(EqualityComparer<>).MakeGenericType(elementType).GetProperty("Default")!.GetValue(null);
+        object? eqDefault = typeof(EqualityComparer<>).MakeGenericType(elementType).GetProperty(nameof(EqualityComparer<>.Default))!.GetValue(null);
         if (ReferenceEquals(comparer, eqDefault)) return true;
-        object? cmpDefault = typeof(Comparer<>).MakeGenericType(elementType).GetProperty("Default")!.GetValue(null);
+        object? cmpDefault = typeof(Comparer<>).MakeGenericType(elementType).GetProperty(nameof(Comparer<>.Default))!.GetValue(null);
         return ReferenceEquals(comparer, cmpDefault);
     }
 
