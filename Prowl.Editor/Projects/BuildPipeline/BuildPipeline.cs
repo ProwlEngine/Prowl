@@ -65,7 +65,7 @@ public abstract class BuildPipeline
     // ================================================================
 
     /// <summary>Collect assets based on build settings.</summary>
-    protected AssetCollector.CollectionResult CollectAssets(BuildSettings settings, BuildProgress? progress)
+    protected AssetCollector.CollectionResult CollectAssets(BuildSettings settings, Packages.EditorOnlyPackages editorOnly, BuildProgress? progress)
     {
         progress?.Log("Collecting assets...");
 
@@ -81,7 +81,7 @@ public abstract class BuildPipeline
         if (source == null)
             return new AssetCollector.CollectionResult { AllAssets = [], ResourcesMap = [] };
 
-        return AssetCollector.Collect(source, sceneGuids, depsOnly);
+        return AssetCollector.Collect(source, editorOnly, sceneGuids, depsOnly);
     }
 
     /// <summary>

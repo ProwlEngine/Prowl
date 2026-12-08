@@ -27,9 +27,10 @@ public static class AssetCollector
     /// Walks dependencies transitively and includes all Resources/ folder assets. Throws InvalidOperationException
     /// when Packages/manifest.json can't be read, since then which packages stay out of the player is unknown.
     /// </summary>
-    public static CollectionResult Collect(EditorAssetBackend db, List<Guid> sceneGuids, bool dependenciesOnly)
+    public static CollectionResult Collect(EditorAssetBackend db, Packages.EditorOnlyPackages editorOnlyPackages, List<Guid> sceneGuids, bool dependenciesOnly)
     {
         ArgumentNullException.ThrowIfNull(db);
+        editorOnlyPackages.ThrowIfUnreadable();
 
         var allAssets = new HashSet<Guid>();
         var resourcesMap = new List<ResourceEntry>();
@@ -103,7 +104,6 @@ public static class AssetCollector
         // itself might also be editor-only (e.g. two files under Editor/ referencing each other, where
         // neither should ship unless something outside Editor/ needs the chain).
         var editorOnlyImporters = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project);
         var editorOnly = new HashSet<Guid>();
         foreach (AssetEntry? entry in entries)
         {
@@ -138,12 +138,12 @@ public static class AssetCollector
         return new CollectionResult { AllAssets = allAssets, ResourcesMap = resourcesMap };
     }
 
-    private static bool InEditorOnlyPackage(string assetPath, HashSet<string> editorOnlyPackages)
+    private static bool InEditorOnlyPackage(string assetPath, Packages.EditorOnlyPackages editorOnly)
     {
-        if (editorOnlyPackages.Count == 0 || !assetPath.StartsWith(Project.PackagesPrefix + "/", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!assetPath.StartsWith(Project.PackagesPrefix + "/", StringComparison.OrdinalIgnoreCase)) return false;
         string rest = assetPath[(Project.PackagesPrefix.Length + 1)..];
         int slash = rest.IndexOf('/');
-        return editorOnlyPackages.Contains(slash < 0 ? rest : rest[..slash]);
+        return editorOnly.Contains(slash < 0 ? rest : rest[..slash]);
     }
 
     /// <summary>
