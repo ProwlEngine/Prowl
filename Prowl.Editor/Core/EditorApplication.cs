@@ -63,6 +63,8 @@ public partial class EditorApplication : Game
 
     /// <summary>Whether the project's first scene, or play only start, is still waiting to open.</summary>
     public bool SceneLoadPending => _sceneLoadPending;
+
+    private bool _toldAwaitingRestore;
     private bool _quitRequested;
     private IDisposable? _origamiScope;
 
@@ -712,8 +714,13 @@ public partial class EditorApplication : Game
 
         // The project's scene opens only once its scripts have been built, so it is never deserialized
         // against types that do not exist yet. Play only also waits for the packages restored on opening.
-        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile
-            && !(Program.PlayMode && Packages.EditorPackageHost.AwaitingOpenRestore))
+        bool awaitingRestore = Program.PlayMode && Packages.EditorPackageHost.AwaitingOpenRestore;
+        if (_sceneLoadPending && awaitingRestore && !_toldAwaitingRestore)
+        {
+            _toldAwaitingRestore = true;
+            Runtime.Debug.Log("[Play] Waiting for the project's packages to restore before playing.");
+        }
+        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile && !awaitingRestore)
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;
