@@ -81,6 +81,9 @@ public sealed partial class PackageManagerPanel : DockPanel
     // and a request to focus the search box (Ctrl+F, or switching to the gallery).
     private bool _keyboard, _pointerOver, _searchFocused, _listFocused, _focusSearch, _revealSelection;
 
+    // A dropdown or popup was open at the end of last frame, and has the arrow keys.
+    private bool _popupOpen;
+
     // The height the notes above the installed list took last frame.
     private float _bannerH;
     private float _galleryBannerH;
@@ -150,6 +153,16 @@ public sealed partial class PackageManagerPanel : DockPanel
             EditorGUI.Divider(paper, "pm_st_div");
             DrawStatusBar(paper, font, manager, width);
         }
+
+        _popupOpen = IsPopupOpen(paper);
+    }
+
+    // Whether a dropdown or other popup is open: its backdrop or popover, on the popup layers, has the pointer.
+    private static bool IsPopupOpen(Paper paper)
+    {
+        for (ElementHandle e = paper.FindElementHandleByID(paper.HoveredElementId); e.IsValid; e = e.GetParentHandle())
+            if (e.Data.Layer >= Origami.PopupLayer - 1) return true;
+        return false;
     }
 
     // Housekeeping that keeps the window current without the user pressing anything.
@@ -308,7 +321,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     /// </summary>
     private bool Navigate(Paper paper, IReadOnlyList<string> ids, ref string? selected)
     {
-        if (!_keyboard || ids.Count == 0) return false;
+        if (!_keyboard || _popupOpen || ids.Count == 0) return false;
         // Another text input (a dropdown's search, say) owns the arrows.
         if (paper.WantsCaptureKeyboard && !_searchFocused) return false;
 
