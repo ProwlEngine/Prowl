@@ -16,7 +16,7 @@ namespace Prowl.Editor.Test;
 /// </summary>
 public class HandleContextTests
 {
-    private static readonly Rect Viewport = new(0, 0, 800, 600);
+    private static readonly Rect s_viewport = new(0, 0, 800, 600);
 
     private static (HandleContext ctx, Camera cam) MakeContext()
     {
@@ -36,7 +36,7 @@ public class HandleContextTests
     {
         (HandleContext? ctx, Camera? cam) = MakeContext();
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         ControlID handle = ctx.GetControlID("handle");
         ControlID pick = ctx.GetControlID("pick");
 
@@ -44,13 +44,13 @@ public class HandleContextTests
         ctx.AddControl(handle, ctx.DistanceToScreenPoint(new Float2(400, 300), 8f));
         ctx.AddDefaultControl(pick);
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         Assert.True(ctx.IsNearest(pick));
 
         // ...and it still wins when the cursor is genuinely on it.
         ctx.AddControl(handle, ctx.DistanceToScreenPoint(new Float2(3, 0), 8f));
         ctx.AddDefaultControl(pick);
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         Assert.True(ctx.IsNearest(handle));
     }
 
@@ -67,13 +67,13 @@ public class HandleContextTests
     {
         (HandleContext? ctx, Camera? cam) = MakeContext();
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         ControlID absent = ctx.GetControlID("absent");
         ControlID pick = ctx.GetControlID("pick");
         ctx.AddControl(absent, distance);
         ctx.AddDefaultControl(pick);
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         Assert.True(ctx.IsNearest(pick));
     }
 
@@ -89,7 +89,7 @@ public class HandleContextTests
     {
         (HandleContext? ctx, Camera? cam) = MakeContext();
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         ControlID near = ctx.GetControlID("near");
         ControlID far = ctx.GetControlID("far");
 
@@ -105,7 +105,7 @@ public class HandleContextTests
             ctx.AddControl(near, 2f, depth: 5f);
         }
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         Assert.True(ctx.IsNearest(near));
     }
 
@@ -118,14 +118,14 @@ public class HandleContextTests
     {
         (HandleContext? ctx, Camera? cam) = MakeContext();
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         ControlID onCursor = ctx.GetControlID("on_cursor");
         ControlID inFront = ctx.GetControlID("in_front");
 
         ctx.AddControl(inFront, 30f, depth: 1f);
         ctx.AddControl(onCursor, 1f, depth: 900f);
 
-        ctx.BeginFrame(cam, Viewport, Float2.Zero, true);
+        ctx.BeginFrame(cam, s_viewport, Float2.Zero, true);
         Assert.True(ctx.IsNearest(onCursor));
     }
 }

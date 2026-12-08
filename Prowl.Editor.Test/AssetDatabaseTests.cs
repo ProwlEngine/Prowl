@@ -662,7 +662,7 @@ public class AssetDatabaseTests : EditorTestHarness
         CreateScene("Good.scene");
         File.WriteAllText(AssetAbsolutePath("Bad.throwtest"), "junk");
 
-        Exception ex = Record.Exception(() => ReopenDatabase());
+        Exception? ex = Record.Exception(() => ReopenDatabase());
 
         Assert.Null(ex);
         Assert.NotEqual(Guid.Empty, Assets.PathToGuid("Good.scene"));

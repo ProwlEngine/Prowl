@@ -425,11 +425,13 @@ public sealed class PokePaperPointer : PaperPointer
     [SerializeIgnore] private Float3 _pressTip;
     [SerializeIgnore] private Float2 _pressPoint;
 
+#pragma warning disable PROWLCO001 // Sets field defaults only, serialized values overwrite them
     public PokePaperPointer()
     {
         MaxDistance = 0.1f;
         DragThreshold = 8f;
     }
+#pragma warning restore PROWLCO001
 
     public override PaperPointerKind Kind => PaperPointerKind.Touch;
 
@@ -529,11 +531,13 @@ public sealed class RayPaperPointer : PaperPointer
     /// <summary>Scrolling this frame, positive up.</summary>
     [SerializeIgnore] public float ScrollAmount;
 
+#pragma warning disable PROWLCO001 // Sets field defaults only, serialized values overwrite them
     public RayPaperPointer()
     {
         MaxDistance = 10f;
         DragThreshold = 16f;
     }
+#pragma warning restore PROWLCO001
 
     public override PaperPointerKind Kind => PaperPointerKind.Ray;
 

@@ -231,7 +231,7 @@ public static class Props
             int or float or long or double or decimal or short or byte when type == typeof(UnitValue) => UnitValue.Pixels(Convert.ToSingle(value, System.Globalization.CultureInfo.InvariantCulture)),
             Color32 c when type == typeof(Color) => (Color)c,
             System.Drawing.Color c when type == typeof(Color) => new Color(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f),
-            string text when type.IsEnum && Enum.TryParse(type, text, true, out object? parsed) => parsed!,
+            string text when type.IsEnum && Enum.TryParse(type, text, true, out object parsed) => parsed,
             int number when type.IsEnum => Enum.ToObject(type, number),
             _ => null,
         };

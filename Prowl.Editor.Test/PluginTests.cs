@@ -27,7 +27,7 @@ public class PluginTests : EditorTestHarness
     [Fact]
     public void ManagedPlugin_IsReferenced_Shipped_AndUsedAtRuntime()
     {
-        const string marker = "MANAGED_PLUGIN_OK";
+        const string Marker = "MANAGED_PLUGIN_OK";
 
         string pluginDll = CompileLibrary("Acme.Greeter",
             "namespace Acme.Greeter { public static class Greeter { public static string Message => \"MANAGED_PLUGIN_OK\"; } }");
@@ -50,7 +50,7 @@ public class PluginTests : EditorTestHarness
         try
         {
             Assert.True(File.Exists(Path.Combine(outDir, "runtimes", "Acme.Greeter.dll")), "Managed plugin was not shipped.");
-            Assert.Contains(marker, RunPlayerHeadless(outDir));
+            Assert.Contains(Marker, RunPlayerHeadless(outDir));
         }
         finally { TryDeleteDir(outDir); }
     }
@@ -125,7 +125,7 @@ public class PluginTests : EditorTestHarness
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Plugins", "A", "Common.dll"));
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "B", "Common.dll"));
 
-        Exception ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
+        Exception? ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
         Assert.Null(ex);
     }
 }

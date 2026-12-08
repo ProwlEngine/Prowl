@@ -1015,7 +1015,7 @@ public class ProjectMigrationTests : IDisposable
     [Fact]
     public void ShadersUsingOldLitNames_AreListed_AndLeftAlone()
     {
-        const string source = """
+        const string Source = """
             #include "Prowl/Lit.glsl"
             uniform vec4 _MainColor;
             uniform sampler2D _SurfaceTex;
@@ -1023,7 +1023,7 @@ public class ProjectMigrationTests : IDisposable
             uniform float _MyRoughness;
             uniform float _ParallaxSteps;
             """;
-        List<string> found = Release_1_0.OldShaderNames(source);
+        List<string> found = Release_1_0.OldShaderNames(Source);
         Assert.Contains("the Prowl/Lit.glsl include", found);
         Assert.Contains("_MainColor is now base_color", found);
         Assert.Contains(found, f => f.StartsWith("_SurfaceTex is now", StringComparison.Ordinal));
@@ -1032,7 +1032,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.DoesNotContain(found, f => f.StartsWith("_Parallax ", StringComparison.Ordinal));
         Assert.Empty(Release_1_0.OldShaderNames("uniform vec4 base_color;"));
 
-        string shader = WriteAsset("Custom.shader", source, "ShaderImporter");
+        string shader = WriteAsset("Custom.shader", Source, "ShaderImporter");
         var warnings = new List<string>();
         void Collect(LogEvent e)
         {
@@ -1043,7 +1043,7 @@ public class ProjectMigrationTests : IDisposable
         try { ProjectMigration.Migrate(Project.Open(_root)); }
         finally { Prowl.Runtime.Debug.OnLog -= Collect; }
 
-        Assert.Equal(source, File.ReadAllText(shader));
+        Assert.Equal(Source, File.ReadAllText(shader));
         Assert.Contains("_MainColor is now base_color", Assert.Single(warnings));
     }
 

@@ -12,6 +12,11 @@ using Prowl.OrigamiUI;
 
 namespace Prowl.Editor.Theming;
 
+// 'M_' reads as a prefix, but this is the M icon
+// 'S_' reads as a prefix, but this is the S icon
+// 'T_' reads as a prefix, but this is the T icon
+#pragma warning disable IDE1006
+
 public class EditorIcons
 {
     public const string FontIconFileNameFAR = "fa-regular-400.ttf";

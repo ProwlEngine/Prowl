@@ -154,10 +154,10 @@ public class AnimatorRagdollTests : RuntimeTestBase
         scene.Physics.UseMultithreading = false;
         Tick(scene, 3);
 
-        const float speed = 4f;
+        const float Speed = 4f;
         for (int frame = 0; frame < 60; frame++)
         {
-            root.Transform.Position += new Float3(0f, 0f, speed * FixedDeltaTime);
+            root.Transform.Position += new Float3(0f, 0f, Speed * FixedDeltaTime);
             Tick(scene, 1);
         }
 
@@ -169,11 +169,11 @@ public class AnimatorRagdollTests : RuntimeTestBase
     // ever fold back, arms pump.
     private static AnimationClip RunClip(MotionSkeleton skeleton, Avatar avatar)
     {
-        const int frames = 31;
-        var poses = new Pose[frames];
-        for (int f = 0; f < frames; f++)
+        const int Frames = 31;
+        var poses = new Pose[Frames];
+        for (int f = 0; f < Frames; f++)
         {
-            float phase = f / (float)(frames - 1) * MathF.PI * 2f;
+            float phase = f / (float)(Frames - 1) * MathF.PI * 2f;
             var pose = new Pose(skeleton);
             pose.SetToReferencePose();
             void Swing(string bone, float degrees) => TestHumanoid.Turn(pose, skeleton, bone, TestHumanoid.About(1f, 0f, 0f, degrees));
@@ -185,7 +185,7 @@ public class AnimatorRagdollTests : RuntimeTestBase
             Swing("RightUpperArm", 50f * MathF.Sin(phase));
             poses[f] = pose;
         }
-        var clip = new Motion.AnimationClip(skeleton, poses, (frames - 1) / 60f);
+        var clip = new Motion.AnimationClip(skeleton, poses, (Frames - 1) / 60f);
         return AnimationClip.FromSkeletal(clip, avatar, "Run");
     }
 
@@ -288,11 +288,11 @@ public class AnimatorRagdollTests : RuntimeTestBase
     // knees bending, arms swing.
     private static AnimationClip WalkClip(MotionSkeleton skeleton, Avatar avatar)
     {
-        const int frames = 61;
-        var poses = new Pose[frames];
-        for (int f = 0; f < frames; f++)
+        const int Frames = 61;
+        var poses = new Pose[Frames];
+        for (int f = 0; f < Frames; f++)
         {
-            float t = f / (float)(frames - 1) * MathF.PI * 2f;
+            float t = f / (float)(Frames - 1) * MathF.PI * 2f;
             var pose = new Pose(skeleton);
             pose.SetToReferencePose();
             void Set(string bone, Quaternion rotation, Float3 shift = default) => TestHumanoid.Turn(pose, skeleton, bone, rotation, shift);

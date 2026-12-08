@@ -157,7 +157,7 @@ public class InputBinding : InputInteractionSettings
     public static InputBinding CreateXRStickBinding(XRHand hand)
         => new() { BindingType = InputBindingType.XRStick, XRHand = hand };
 
-    /// <summary>Whether this button style binding is held. Triggers and XR axes count once past <see cref="PressPoint"/>.</summary>
+    /// <summary>Whether this button style binding is held. Triggers and XR axes count once past <see cref="InputInteractionSettings.PressPoint"/>.</summary>
     internal bool IsPressed(IInputHandler inputHandler) => BindingType switch
     {
         InputBindingType.Key => Key.HasValue && inputHandler.GetKey(Key.Value),
