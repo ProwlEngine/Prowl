@@ -260,7 +260,7 @@ public sealed partial class PackageManager
     /// A package moved to a newer pin keeps its dependents, and a direct one stays direct with its manifest pin moved too.
     /// Returns whether the manifest changed.
     /// </summary>
-    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
+    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
     {
         var result = new List<PlannedPackage>();
         bool manifestChanged = false;
@@ -295,11 +295,8 @@ public sealed partial class PackageManager
                     foreach ((string range, string chain) in p.Ranges ?? [])
                         if (!PackageSources.For(p.Spec).Satisfies(have.Resolved, range))
                             throw new PackageException($"'{p.Name}' is installed at {have.Resolved}, but {chain} only works with {range}.");
-                    if (have.AddedFor != null || !manifest.Dependencies.ContainsKey(p.Name))
-                        have.AddedFor = [.. (have.AddedFor ?? []).Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+                    // In the lock but missing from disk, it is installed again as what it was.
                     if (Directory.Exists(Layout.FolderOf(p.Name))) continue;
-                    // In the lock but missing from disk: installed again as what it was.
-                    p = p with { AddedFor = have.AddedFor ?? [] };
                 }
 
                 // Direct only when the manifest lists it: a lock entry the manifest lost becomes the new dependent's.
@@ -309,28 +306,27 @@ public sealed partial class PackageManager
                     manifest.Dependencies[p.Name] = listed with { Version = p.Pin };
                     manifestChanged = true;
                 }
-                else
-                {
-                    p = p with { AddedFor = [.. (have.AddedFor ?? []).Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
-                }
             }
             result.Add(p);
         }
-        CheckInstalledRanges(result, manifest, lockFile);
+        CheckInstalledRanges(result, manifest, lockFile, listsPlan);
         plan = result;
         return manifestChanged;
     }
 
-    // The packages staying installed must still accept the versions the plan puts in.
-    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
+    // The packages staying installed must still accept the versions the plan puts in. Ones nothing needs once the plan
+    // is in (left over, or dropped by it) don't count.
+    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
     {
         if (!Directory.Exists(Layout.PackagesFolder)) return;
-        HashSet<string> dropped = DroppedBy(plan, manifest, lockFile);
+        PackageGraph after = Graph(manifest, lockFile,
+            planned: plan.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
+            extraRoots: listsPlan ? plan.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
         foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
         {
             string other = Path.GetFileName(folder);
-            if (other.StartsWith('.') || plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || dropped.Contains(other)) continue;
-            if (IsLeftover(other, folder, manifest, lockFile) || PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
+            if (other.StartsWith('.') || plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || !after.IsWanted(other)) continue;
+            if (PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
                 if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
@@ -342,38 +338,6 @@ public sealed partial class PackageManager
                     throw new PackageException($"'{p.Name}' would be installed at {p.Pin}, but the installed '{other}' needs {dep.Version}.");
             }
         }
-    }
-
-    // A folder installed from a source that neither the manifest nor any package in the lock asks for.
-    private static bool IsLeftover(string name, string folder, ProjectManifest manifest, PackageLock lockFile)
-        => !manifest.Dependencies.ContainsKey(name) && lockFile.Packages.GetValueOrDefault(name)?.AddedFor is not { Count: > 0 }
-            && PackageMarker.Read(folder) != null;
-
-    // The installed dependencies only the planned packages added, and that nothing needs once the plan is in.
-    private HashSet<string> DroppedBy(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
-    {
-        var planned = plan.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var needs = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase);
-        if (Directory.Exists(Layout.PackagesFolder))
-            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
-                if (!Path.GetFileName(folder).StartsWith('.') && PackageDescriptor.TryRead(folder, out _) is { } descriptor)
-                    needs[Path.GetFileName(folder)] = descriptor.Dependencies.Keys;
-        foreach (PlannedPackage p in plan) needs[p.Name] = p.Staged.Metadata.Dependencies.Keys;
-
-        var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (bool grew = true; grew;)
-        {
-            grew = false;
-            foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
-            {
-                if (dropped.Contains(name) || planned.Contains(name) || manifest.Dependencies.ContainsKey(name) || entry.AddedFor is not { Count: > 0 }) continue;
-                if (!entry.AddedFor.All(a => planned.Contains(a) || dropped.Contains(a))) continue;
-                if (needs.Any(n => !dropped.Contains(n.Key) && n.Value.Contains(name, StringComparer.OrdinalIgnoreCase))) continue;
-                dropped.Add(name);
-                grew = true;
-            }
-        }
-        return dropped;
     }
 
     // ================================================================
