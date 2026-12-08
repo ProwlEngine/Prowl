@@ -159,21 +159,17 @@ public sealed partial class PackageManager
     }
 
     // A package left installed that nothing needs may no longer accept the versions now installed beside it.
-    private void WarnOutOfRange(PackageOperation op, IEnumerable<string> names)
+    private void WarnOutOfRange(PackageOperation op, IReadOnlyCollection<string> names)
     {
-        PackageLock lockFile = ReadState().Lock;
-        foreach (string name in names)
+        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+        PackageGraph kept = KeptGraph(manifest, lockFile, Graph(manifest, lockFile));
+        foreach ((string dep, PackageLockEntry installed) in lockFile.Packages.Where(e => e.Value.Spec.Length > 0 && e.Value.Resolved != null))
         {
-            if (!PackageDescriptor.IsValidName(name) || PackageDescriptor.TryRead(Layout.FolderOf(name), out _) is not { } descriptor) continue;
-            foreach ((string dep, PackageDependency wanted) in descriptor.Dependencies)
-            {
-                if (wanted.Range == null || lockFile.Packages.GetValueOrDefault(dep) is not { Spec.Length: > 0, Resolved: { } resolved } installed) continue;
-                bool satisfied;
-                try { satisfied = PackageSources.For(installed.Spec).Satisfies(resolved, wanted.Range); }
-                catch (PackageException) { continue; }
-                if (!satisfied)
-                    op.Warn($"{name} is still installed but only works with {dep} {wanted.Range}, and {dep} is now {resolved}. Remove {name}.");
-            }
+            IEnumerable<(string Range, string By)> unmet;
+            try { unmet = [.. kept.Choose(dep, installed.Spec)?.Unmet(installed.Resolved) ?? []]; }
+            catch (PackageException) { continue; }
+            foreach ((string range, string name) in unmet.Where(u => names.Contains(u.By, StringComparer.OrdinalIgnoreCase)))
+                op.Warn($"{name} is still installed but only works with {dep} {range}, and {dep} is now {installed.Resolved}. Remove {name}.");
         }
     }
 
