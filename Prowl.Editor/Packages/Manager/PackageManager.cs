@@ -291,8 +291,8 @@ public sealed partial class PackageManager : IDisposable
         string folders = Directory.Exists(Layout.PackagesFolder) ? Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks.ToString() : "";
         string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}|{folders}";
         if (stamp == _stamp) return;
-        _stamp = stamp;
         Reload();
+        _stamp = stamp;
     }
 
     private string? _stamp;
