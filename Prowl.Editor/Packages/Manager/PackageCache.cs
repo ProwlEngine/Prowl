@@ -46,6 +46,22 @@ internal sealed class PackageCache
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
+    /// <summary>A folder under <see cref="DefaultRoot"/> that only the user can open, made if missing.</summary>
+    public static string PrivateFolder(params string[] path)
+    {
+        string folder = Path.Combine([DefaultRoot(), .. path]);
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+        const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(folder, OwnerOnly);
+        // An existing folder keeps its mode, so it is set again.
+        File.SetUnixFileMode(folder, OwnerOnly);
+        return folder;
+    }
+
     /// <summary>
     /// The cached archive for a resolved package, or null. An archive whose bytes no longer match its hash is dropped, and
     /// so is a different archive than <paramref name="expectedHash"/>.

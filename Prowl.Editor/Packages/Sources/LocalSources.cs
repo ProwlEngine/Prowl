@@ -240,9 +240,7 @@ public sealed class ZipSource : IPackageSource
     // Downloads live in a folder of the user's own, and those an earlier run of the editor left there are cleared on the first one.
     private static string DownloadFolder()
     {
-        string folder = Path.Combine(PackageCache.DefaultRoot(), "zip-downloads");
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
-        else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string folder = PackageCache.PrivateFolder("zip-downloads");
         if (Interlocked.Exchange(ref s_swept, 1) == 0)
         {
             foreach (string old in Directory.EnumerateFiles(folder))
