@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.Loader;
 
 using Prowl.Ember.Weavers;
@@ -244,5 +245,31 @@ public class FodyWeaverTests : WeaverTestBase
         Directory.Delete(shadow, recursive: true);
 
         Assert.False(FodyWeaver.KeepAlive(shadow));
+    }
+
+    [Fact]
+    public void ACopyLosingAFileIsRestoredInPlace()
+    {
+        string folder = TaskFolder();
+        string shadow = FodyWeaver.ShadowCopy(folder, "key", ShadowRoot);
+        File.Delete(Path.Combine(shadow, "sub", "b.dll"));
+
+        Assert.True(FodyWeaver.Restore(folder, shadow));
+        Assert.True(File.Exists(Path.Combine(shadow, "sub", "b.dll")));
+        Assert.Single(Directory.GetDirectories(ShadowRoot));
+    }
+
+    [Fact]
+    public void TheTaskLoadsAnAssemblyItsCopyLostFromTheCopyNotTheHost()
+    {
+        string folder = Path.Combine(Root, "task");
+        Directory.CreateDirectory(folder);
+        File.Copy(typeof(Mono.Cecil.AssemblyDefinition).Assembly.Location, Path.Combine(folder, "Mono.Cecil.dll"));
+        string shadow = FodyWeaver.ShadowCopy(folder, "key", ShadowRoot);
+        File.Delete(Path.Combine(shadow, "Mono.Cecil.dll"));
+
+        Assembly cecil = new FodyWeaver.TaskContext(shadow, folder).LoadFromAssemblyName(new AssemblyName("Mono.Cecil"));
+
+        Assert.StartsWith(Path.GetFullPath(shadow), Path.GetFullPath(cecil.Location), System.StringComparison.OrdinalIgnoreCase);
     }
 }

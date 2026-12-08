@@ -171,6 +171,79 @@ public class PopupStateTests
         Modal.Remove(modal);
     }
 
+    [Fact]
+    public void Escape_ModalPushedWhileTopClosesOnEscapeStaysOpen()
+    {
+        using var ui = new Harness();
+        var next = new CustomDrawModal((_, _, _) => { });
+        CustomDrawModal? first = null;
+        first = new CustomDrawModal((p, _, _) =>
+        {
+            if (!p.IsKeyPressed(PaperKey.Escape)) return;
+            Modal.Remove(first!);
+            Modal.Push(next);
+        }) { CloseOnEscape = false };
+        Modal.Push(first);
+
+        ui.Frame(null);
+        ui.PressEscape(null);
+
+        Assert.False(Modal.Contains(first));
+        Assert.True(Modal.Contains(next));
+        Modal.Remove(next);
+    }
+
+    [Fact]
+    public void Draw_ModalPushingItselfAgainDoesNotSkipTheOnesAbove()
+    {
+        using var ui = new Harness();
+        bool moved = false;
+        int bottomDraws = 0, middleDraws = 0, topDraws = 0;
+        CustomDrawModal? bottom = null;
+        bottom = new CustomDrawModal((_, _, _) =>
+        {
+            bottomDraws++;
+            if (moved) return;
+            moved = true;
+            Modal.Remove(bottom!);
+            Modal.Push(bottom!);
+        });
+        var middle = new CustomDrawModal((_, _, _) => middleDraws++);
+        var top = new CustomDrawModal((_, _, _) => topDraws++);
+        Modal.Push(bottom);
+        Modal.Push(middle);
+        Modal.Push(top);
+
+        ui.Frame(null);
+
+        Assert.Equal(1, bottomDraws);
+        Assert.Equal(1, middleDraws);
+        Assert.Equal(1, topDraws);
+        Modal.Remove(bottom);
+        Modal.Remove(middle);
+        Modal.Remove(top);
+    }
+
+    [Fact]
+    public void Draw_BackdropModalStaysOpenWhenOneBelowCloses()
+    {
+        using var ui = new Harness();
+        var below = new CustomDrawModal((_, _, _) => { });
+        var menu = new CustomDrawModal((_, _, _) => { }) { CloseOnBackdrop = true };
+        Modal.Push(below);
+        Modal.Push(menu);
+
+        ui.Frame(null);
+        ui.Frame(null);
+        ui.Frame(null);
+        Modal.Remove(below);
+        ui.Frame(null);
+        ui.Frame(null);
+
+        Assert.True(Modal.Contains(menu));
+        Modal.Remove(menu);
+    }
+
     private sealed class Harness : IDisposable
     {
         private readonly Stream _stream;

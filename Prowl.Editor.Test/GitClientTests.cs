@@ -417,6 +417,8 @@ public sealed class GitClientTests
                 .Cast<System.Security.AccessControl.FileSystemAccessRule>()];
             Assert.NotEmpty(rules);
             foreach (System.Security.AccessControl.FileSystemAccessRule rule in rules) Assert.Equal(user, rule.IdentityReference);
+            Assert.StartsWith(root, folder, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(user, security.GetOwner(typeof(System.Security.Principal.SecurityIdentifier)));
         }
         finally
         {

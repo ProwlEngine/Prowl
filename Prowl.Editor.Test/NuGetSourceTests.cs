@@ -264,6 +264,40 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("1.2.*", source.Reconcile("1.*", "1.2.*"));
     }
 
+    [Fact]
+    public async Task AFloatCappedAboveEveryPublishedVersionInTheOtherRangeFails()
+    {
+        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies(("Acme.D0", "1.0.0"), ("Acme.D1", "1.0.0"))));
+        _feed.Add("acme.d0", "1.0.0", NuGetTestFeed.Nupkg("Acme.D0", NuGetTestFeed.Dependencies(("Acme.Lib", "1.*"))));
+        _feed.Add("acme.d1", "1.0.0", NuGetTestFeed.Nupkg("Acme.D1", NuGetTestFeed.Dependencies(("Acme.Lib", "[1.5, 1.8)"))));
+        foreach (string v in new[] { "1.0.0", "1.4.0" }) _feed.Add("acme.lib", v, NuGetTestFeed.Nupkg("Acme.Lib"));
+
+        PackageOperation op = _bed.Manager.Add("nuget:acme.app", "1.0.0");
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Null(_bed.Manager.Find("acme.lib"));
+    }
+
+    [Fact]
+    public void ACappedFloatKeepsTheOtherRequestsMinimum()
+    {
+        var source = new NuGetSource();
+        string? combined = source.Reconcile("1.*", "[1.5, 1.8)");
+        Assert.NotNull(combined);
+        Assert.False(source.Satisfies("1.4.0", combined));
+        Assert.True(source.Satisfies("1.7.0", combined));
+        Assert.Equal(combined, source.Reconcile(combined, "1.*"));
+        Assert.Equal(combined, source.Reconcile(combined, "[1.5, 1.8)"));
+
+        string? floats = source.Reconcile("[1.*, 1.3.5)", "1.3.*");
+        Assert.NotNull(floats);
+        Assert.False(source.Satisfies("1.2.0", floats));
+        Assert.True(source.Satisfies("1.3.4", floats));
+        Assert.Equal(floats, source.Reconcile(floats, "1.3.*"));
+        Assert.Equal(floats, source.Reconcile(floats, "[1.*, 1.3.5)"));
+    }
+
     // Each range is one dependent's requirement on acme.lib; the feed has no 1.0.0.
     [Theory]
     [InlineData("1.0.0", "1.0.1")]

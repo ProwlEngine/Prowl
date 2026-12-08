@@ -279,6 +279,40 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
+    public void ABuildGoesOnPastALockEntryWhoseFolderIsGone()
+    {
+        var source = new FakePackageSource();
+        PackageSources.Register(source);
+        source.Publish("com.acme.gone", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.gone", "version": "1.0.0" }""" });
+        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.gone", "1.0.0"));
+        PackageManager.Detach();
+        string manifestPath = Path.Combine(Project.PackagesPath, "manifest.json");
+        var manifest = ProjectManifest.Load(manifestPath);
+        manifest.Dependencies.Remove("com.acme.gone");
+        manifest.Save(manifestPath);
+        PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.gone"));
+        try
+        {
+            Assert.True(EditorPackageHost.RestoreForBuild(Project));
+        }
+        finally { PackageManager.Detach(); }
+    }
+
+    [Fact]
+    public void ABuildGoesOnPastAnUnusableLockEntryWhoseFolderIsGone()
+    {
+        string lockPath = Path.Combine(Project.PackagesPath, "packages-lock.json");
+        var lockFile = new PackageLock();
+        lockFile.Packages["Not A Name"] = new PackageLockEntry { Spec = "fake:Not A Name", Pin = "1.0.0" };
+        lockFile.Save(lockPath);
+        try
+        {
+            Assert.True(EditorPackageHost.RestoreForBuild(Project));
+        }
+        finally { PackageManager.Detach(); }
+    }
+
+    [Fact]
     public void RuntimeAssemblyReferencingAnEditorOnlyPackageFails()
     {
         string tool = Package("com.acme.tool");

@@ -236,6 +236,37 @@ public class PluginTests : EditorTestHarness
     }
 
     [Fact]
+    public void IdenticalManagedPluginsOfTheSameNameCompile()
+    {
+        string library = CompileLibrary("Common", "namespace CommonA { public class A { } }");
+        CopyIntoAssets(library, Path.Combine("Plugins", "A", "Common.dll"));
+        CopyIntoAssets(library, Path.Combine("Plugins", "B", "Common.dll"));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonA.A Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    }
+
+    [Fact]
+    public void ManagedPluginsOfTheSameNameForOtherPlatformsCompileAgainstTheEditorsOwn()
+    {
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Plugins", "A", "Common.dll"));
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "B", "Common.dll"));
+        string otherPlatform = OperatingSystem.IsWindows() ? PluginInfo.Keys.Linux : PluginInfo.Keys.Windows;
+        Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.AnyPlatform] = new Prowl.Echo.EchoObject(false);
+        settings[otherPlatform] = new Prowl.Echo.EchoObject(true);
+        string other = Path.Combine(Project.AssetsPath, "Plugins", "A", "Common.dll");
+        MetaFile.Write(MetaFile.GetMetaPath(other), MetaFile.CreateNew("PluginImporter", 1, settings));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonB.B Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    }
+
+    [Fact]
     public void NativesUnderRuntimeFoldersTakeTheirPlatformAndCpuFromThem()
     {
         foreach (string rid in new[] { "linux-x64", "linux-arm64" })
@@ -283,6 +314,23 @@ public class PluginTests : EditorTestHarness
     }
 
     [Fact]
+    public void AChosenAnyPlatformX64WinsOverTheRuntimeFolder()
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", "linux-arm64", "native");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "libacme.so");
+        File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.PlatformChosen] = new Prowl.Echo.EchoObject(true);
+        MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+
+        Assert.Equal("linux-x64", plugin.RuntimeIdentifierFor(BuildPlatforms.Linux));
+        Assert.False(plugin.CpuFromRuntimeFolder);
+    }
+
+    [Fact]
     public void NativesUnderAnOsOnlyRuntimeFolderTakeItsPlatformForAnyCpu()
     {
         string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", "osx", "native");
@@ -295,5 +343,39 @@ public class PluginTests : EditorTestHarness
         Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
         Assert.False(plugin.AnyPlatform);
         Assert.Equal("AnyCPU", plugin.Cpu);
+    }
+
+    [Fact]
+    public void ABuildTakesOnlyTheRuntimeFolderNativeOfItsOwnCpu()
+    {
+        foreach (string rid in new[] { "linux-x64", "linux-arm64" })
+        {
+            string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", rid, "native");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "libacme.so"), [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        }
+
+        List<PluginInfo> plugins = PluginScanner.ScanAll(Project);
+
+        foreach (string arch in new[] { "x64", "arm64" })
+        {
+            PluginInfo chosen = Assert.Single(PluginScanner.ForBuild(plugins, BuildPlatforms.Linux, arch));
+            Assert.Equal("linux-" + arch, chosen.RuntimeIdentifierFor(BuildPlatforms.Linux, arch));
+        }
+    }
+
+    [Fact]
+    public void AUserNativeSetToTheWrongCpuStillReachesTheBuild()
+    {
+        string dir = Path.Combine(Project.AssetsPath, "Plugins");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "libacme.so");
+        File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.Cpu] = new Prowl.Echo.EchoObject("arm64");
+        MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        PluginInfo plugin = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, "x64"));
+        Assert.Equal("arm64", plugin.Cpu);
     }
 }

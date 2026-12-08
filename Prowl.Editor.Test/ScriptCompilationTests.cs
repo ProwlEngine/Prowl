@@ -359,4 +359,12 @@ public class ScriptCompilationTests : EditorTestHarness
                 return true;
         return false;
     }
+
+    [Fact]
+    public void AnAnalyzerWhoseFolderWasRemovedStillHasAKey()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "prowl-gone-" + Guid.NewGuid().ToString("N"), "Gone.dll");
+
+        Assert.StartsWith(path, RoslynScriptBackend.FolderKey(path));
+    }
 }

@@ -300,6 +300,67 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void StartingPutsBackALocalPackageWhoseRemovalWasNeverSaved()
+    {
+        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.mine.removed");
+        Directory.CreateDirectory(removed);
+        File.WriteAllText(Path.Combine(removed, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
+
+        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
+            other.Start();
+
+        Assert.False(Directory.Exists(removed));
+        Assert.True(File.Exists(Path.Combine(_layout.FolderOf("com.a.mine"), "package.json")));
+    }
+
+    [Fact]
+    public void StartingPutsBackAPackageTheLockStillNames()
+    {
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        File.WriteAllText(CodeFile("com.a.lib"), "class Edited {}");
+        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.lib.removed");
+        Directory.Move(_layout.FolderOf("com.a.lib"), removed);
+
+        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
+            other.Start();
+
+        Assert.False(Directory.Exists(removed));
+        Assert.Equal("class Edited {}", File.ReadAllText(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void StartingBacksUpAPackageWhoseRemovalWasSaved()
+    {
+        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.mine.removed");
+        Directory.CreateDirectory(removed);
+        File.WriteAllText(Path.Combine(removed, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(removed, PackageInstaller.RemovalSavedFile), "");
+
+        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
+            other.Start();
+
+        Assert.False(Directory.Exists(removed));
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.mine")));
+        Assert.Single(Directory.EnumerateFiles(_layout.BackupFolder, "package.json", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void RemovingAPackageKeepsNoTraceOfTheRemovalInItsBackup()
+    {
+        string mine = _layout.FolderOf("com.a.mine");
+        Directory.CreateDirectory(mine);
+        File.WriteAllText(Path.Combine(mine, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
+        _manager.Reload();
+
+        Run(_manager.Remove("com.a.mine"));
+
+        Assert.False(Directory.Exists(mine));
+        Assert.Single(Directory.EnumerateFiles(_layout.BackupFolder, "package.json", SearchOption.AllDirectories));
+        Assert.Empty(Directory.EnumerateFiles(_layout.BackupFolder, PackageInstaller.RemovalSavedFile, SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public void RestoringAPackageThatRaisesAMissingDependencyKeepsTheRaise()
     {
         _source.CombinesToHighest = true;

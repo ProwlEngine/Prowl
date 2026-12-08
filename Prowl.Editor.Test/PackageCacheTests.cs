@@ -79,6 +79,37 @@ public class PackageCacheTests : IDisposable
     }
 
     [Fact]
+    public void OldFallbackFoldersAreSweptButNotOthers()
+    {
+        string temp = Path.GetTempPath();
+        string stale = Path.Combine(temp, "prowl-" + Guid.NewGuid().ToString("N"));
+        string inUse = Path.Combine(temp, "prowl-" + Guid.NewGuid().ToString("N"));
+        string fresh = Path.Combine(temp, "prowl-" + Guid.NewGuid().ToString("N"));
+        string unrelated = Path.Combine(temp, "prowl-other-" + Guid.NewGuid().ToString("N"));
+        string[] all = [stale, inUse, fresh, unrelated];
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(stale, "git"));
+            Directory.CreateDirectory(Path.Combine(inUse, "git", "work"));
+            Directory.CreateDirectory(fresh);
+            Directory.CreateDirectory(unrelated);
+            foreach (string folder in new[] { stale, Path.Combine(stale, "git"), inUse, Path.Combine(inUse, "git"), unrelated })
+                Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-2));
+
+            PackageCache.DeleteOldFallbackFolders();
+
+            Assert.False(Directory.Exists(stale));
+            Assert.True(Directory.Exists(inUse));
+            Assert.True(Directory.Exists(fresh));
+            Assert.True(Directory.Exists(unrelated));
+        }
+        finally
+        {
+            foreach (string folder in all) if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void IndexThatIsNotAHashIsIgnored_AndNothingOutsideTheCacheIsDeleted()
     {
         string cacheRoot = Path.Combine(_root, "c");
