@@ -247,11 +247,13 @@ public sealed partial class PackageManager
     private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
     {
         var result = new List<PlannedPackage>();
-        var versions = new List<(PlannedPackage P, string Resolved)>();
+        var versions = new List<(PlannedPackage P, string Resolved, PackageDependency? Listed)>();
         bool manifestChanged = false;
         foreach (PlannedPackage planned in plan)
         {
             PlannedPackage p = planned;
+            // A dependency the manifest also lists keeps the manifest's pin as a request of its own.
+            PackageDependency? manifestPin = p.AddedFor.Count > 0 ? manifest.Dependencies.GetValueOrDefault(p.Name) : null;
             string identity = PackageSources.For(p.Spec).Identity(p.Spec);
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
                 if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.IdentityOf(entry.Spec) == identity)
@@ -276,7 +278,7 @@ public sealed partial class PackageManager
                 // In the lock but missing from disk, it is installed again as what it was.
                 if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)))
                 {
-                    versions.Add((p, have.Resolved));
+                    versions.Add((p, have.Resolved, manifestPin));
                     continue;
                 }
 
@@ -289,15 +291,19 @@ public sealed partial class PackageManager
                 }
             }
             result.Add(p);
-            versions.Add((p, p.Staged.Resolved.Resolved));
+            versions.Add((planned, p.Staged.Resolved.Resolved, manifestPin));
         }
 
         // Every package wanted once the plan is in, planned or staying installed, must accept each version it puts in.
         PackageGraph after = Graph(manifest, lockFile,
             planned: result.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
             extraRoots: listsPlan ? result.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
-        foreach ((PlannedPackage p, string resolved) in versions)
-            after.Choose(p.Name, p.Spec, (p.AddedFor.Count > 0 ? string.Join(", ", p.AddedFor) : "this change", new PackageDependency(p.Spec, p.Pin)))!.Check(resolved);
+        foreach ((PlannedPackage p, string resolved, PackageDependency? listed) in versions)
+        {
+            (string, PackageDependency)[] asked = [(p.AddedFor.Count > 0 ? string.Join(", ", p.AddedFor) : "this change", new PackageDependency(p.Spec, p.Pin))];
+            if (listed != null) asked = [.. asked, ("the manifest", listed)];
+            after.Choose(p.Name, p.Spec, asked)!.Check(resolved);
+        }
         plan = result;
         return manifestChanged;
     }
