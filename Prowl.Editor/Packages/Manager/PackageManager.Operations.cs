@@ -170,6 +170,7 @@ public sealed partial class PackageManager
         foreach (PlannedPackage p in plan)
             if (_status.TryGetValue(p.Name, out PackageStatus? status))
             {
+                Interlocked.Increment(ref status.Generation);
                 status.Modified = null;
                 status.HashedFingerprint = null;
             }
@@ -553,6 +554,8 @@ public sealed partial class PackageManager
     private readonly object _modifiedScanLock = new();
     private Task? _modifiedScan;
 
+    internal Func<string, CancellationToken, string> ContentHasher { get; set; } = PackageFiles.ContentHash;
+
     /// <summary>
     /// Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged. A call
     /// while a scan is running gets that scan.
@@ -577,12 +580,14 @@ public sealed partial class PackageManager
                 if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
                 if ((PackageMarker.Read(p.Folder)?.ContentHash ?? p.InstalledHash) is not { } installed) continue;
                 PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+                int generation = Volatile.Read(ref status.Generation);
                 string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
                 if (fingerprint == status.HashedFingerprint && status.HashedAgainst == installed) continue;
 
-                bool modified = PackageFiles.ContentHash(p.Folder, cancel) != installed;
+                bool modified = ContentHasher(p.Folder, cancel) != installed;
                 // An operation that started meanwhile, or came and went, may have replaced the folder: its answer is stale.
                 if (IsBusy) break;
+                if (Volatile.Read(ref status.Generation) != generation) continue;
                 if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != installed) continue;
                 changed |= status.Modified != modified;
                 status.Modified = modified;
@@ -641,9 +646,9 @@ public sealed partial class PackageManager
             }
             catch (Exception ex) when (!cancel.IsCancellationRequested)
             {
+                if (!IsExpected(ex)) Runtime.Debug.LogException($"[Packages] Checking {p.Name} for updates failed unexpectedly", ex);
                 status.UpdateCheckError = Describe(ex);
             }
-                if (!IsExpected(ex)) Runtime.Debug.LogException($"[Packages] Checking {p.Name} for updates failed unexpectedly", ex);
             status.LastChecked = DateTime.Now;
         }
     }

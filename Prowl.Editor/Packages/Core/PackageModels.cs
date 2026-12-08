@@ -160,6 +160,9 @@ public sealed class PackageStatus
     // What Modified was worked out from: the files as QuickFingerprint saw them, and the install hash compared against.
     internal string? HashedFingerprint;
     internal string? HashedAgainst;
+
+    // Bumped each time an operation writes the package's files.
+    internal int Generation;
 }
 
 public enum PackageOperationState { Queued, Running, Succeeded, Failed, Cancelled }
