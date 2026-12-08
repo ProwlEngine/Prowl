@@ -260,6 +260,7 @@ public static class ContextMenu
 
         var builder = new ContextBuilder();
         s_buildMenu(builder);
+        if (!s_isOpen) return;
 
         RenderMenu(paper, "octx", builder, new Rect(s_x, s_y, s_x, s_y), Close, layer: layer);
     }

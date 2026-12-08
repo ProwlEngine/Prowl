@@ -225,7 +225,11 @@ public sealed partial class PackageManagerPanel
     private void OpenPackageMenu(Paper paper, PackageManager manager, InstalledPackage opened)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
-            InstalledPackage package = manager.Find(opened.Name) ?? opened;
+            if (manager.Find(opened.Name) is not { } package)
+            {
+                ContextMenu.Close();
+                return;
+            }
 
             // Actions run on the package as it is when picked, and not at all once it is gone.
             Action Act(Action<InstalledPackage> action) => () =>
