@@ -133,18 +133,9 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             s = s[..query];
         }
 
-        if (reference != null)
-        {
-            reference = reference.Trim();
-            if (reference.Length == 0 || reference == "HEAD") reference = null;
-            else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
-        }
-
-        if (subPath != null)
-        {
-            if (!TryNormalizeSubPath(subPath, out string normalized)) { error = SubPathError(subPath); return false; }
-            subPath = normalized.Length == 0 ? null : normalized;
-        }
+        if (reference != null) reference = OrDefaultBranch(reference);
+        if (IsBadRef(reference, out error)) return false;
+        if (subPath != null && !TryFolder(subPath, subPath, out subPath, out error)) return false;
 
         // A folder on this computer may have spaces in its path; a URL may not.
         if (LocalPathPattern().IsMatch(s))
@@ -175,10 +166,9 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         // owner/repo@ref, the shorthand npm uses. The ref may hold slashes (feature/x).
         if (shorthand && reference == null && s.IndexOf('@') is > 0 and var at)
         {
-            reference = s[(at + 1)..].Trim();
+            reference = OrDefaultBranch(s[(at + 1)..]);
             s = s[..at];
-            if (reference.Length == 0 || reference == "HEAD") reference = null;
-            else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
+            if (IsBadRef(reference, out error)) return false;
         }
 
         string[] parts = s.Trim('/').Split('/');
@@ -194,16 +184,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         {
             if (parts.Length >= 4 && (parts[2] == "tree" || parts[2] == "blob") && !shorthand)
             {
-                if (reference == null)
-                {
-                    reference = parts[3];
-                    if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
-                }
-                if (parts.Length > 4 && parts[2] == "tree" && subPath == null)
-                {
-                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', parts.Skip(4))), out string normalized)) { error = SubPathError(string.Join('/', parts.Skip(4))); return false; }
-                    subPath = normalized.Length == 0 ? null : normalized;
-                }
+                if (reference == null && IsBadRef(reference = parts[3], out error)) return false;
+                if (parts.Length > 4 && parts[2] == "tree" && subPath == null && !TryFolder(string.Join('/', parts.Skip(4)), out subPath, out error)) return false;
             }
             else
             {
@@ -264,16 +246,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             int dash = Array.IndexOf(browse, "-");
             if (!uri.IsFile && dash > 0 && browse.Length > dash + 2 && browse[dash + 1] is "tree" or "blob")
             {
-                if (reference == null)
-                {
-                    reference = Uri.UnescapeDataString(browse[dash + 2]);
-                    if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
-                }
-                if (browse[dash + 1] == "tree" && subPath == null)
-                {
-                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', browse.Skip(dash + 3))), out string normalized)) { error = SubPathError(string.Join('/', browse.Skip(dash + 3))); return false; }
-                    subPath = normalized.Length == 0 ? null : normalized;
-                }
+                if (reference == null && IsBadRef(reference = Uri.UnescapeDataString(browse[dash + 2]), out error)) return false;
+                if (browse[dash + 1] == "tree" && subPath == null && !TryFolder(string.Join('/', browse.Skip(dash + 3)), out subPath, out error)) return false;
                 repoPath = "/" + string.Join('/', browse.Take(dash));
             }
 
@@ -353,6 +327,25 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 return false;
         normalized = string.Join('/', segments);
         return true;
+    }
+
+    // HEAD, or nothing, names the default branch.
+    private static string? OrDefaultBranch(string reference) => reference.Trim() is "" or "HEAD" ? null : reference.Trim();
+
+    private static bool IsBadRef(string? reference, out string error)
+    {
+        error = reference == null || IsValidRef(reference) ? "" : $"'{reference}' is not a valid tag, branch or commit.";
+        return error.Length > 0;
+    }
+
+    private static bool TryFolder(string escaped, out string? subPath, out string error)
+        => TryFolder(escaped, Uri.UnescapeDataString(escaped), out subPath, out error);
+
+    private static bool TryFolder(string raw, string path, out string? subPath, out string error)
+    {
+        error = TryNormalizeSubPath(path, out string normalized) ? "" : SubPathError(raw);
+        subPath = normalized.Length == 0 ? null : normalized;
+        return error.Length == 0;
     }
 
     private static string SubPathError(string path)
