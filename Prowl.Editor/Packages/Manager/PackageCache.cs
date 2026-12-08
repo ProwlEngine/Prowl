@@ -5,7 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 
 namespace Prowl.Editor.Packages;
@@ -70,7 +73,7 @@ internal sealed class PackageCache
     {
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(folder);
+            OpenOnlyToTheUser(Directory.CreateDirectory(folder));
             return folder;
         }
         const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -82,6 +85,21 @@ internal sealed class PackageCache
             if (File.GetUnixFileMode(folder) != OwnerOnly) throw new IOException($"{folder} can't be limited to its owner.");
         }
         return folder;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void OpenOnlyToTheUser(DirectoryInfo folder)
+    {
+        DirectorySecurity security = folder.GetAccessControl();
+        SecurityIdentifier user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("The current user has no security identifier.");
+        AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+        if (security.AreAccessRulesProtected && rules.Count > 0 && rules.Cast<FileSystemAccessRule>().All(r => user.Equals(r.IdentityReference))) return;
+
+        security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        folder.SetAccessControl(security);
     }
 
     /// <summary>
