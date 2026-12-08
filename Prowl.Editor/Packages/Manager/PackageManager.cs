@@ -301,12 +301,19 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Reloads when the manifest or lock changed on disk, as after a pull.</summary>
     public void ReloadIfChanged()
     {
-        string folders = Directory.Exists(Layout.PackagesFolder) ? Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks.ToString() : "";
-        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}|{folders}";
-        if (stamp == _stamp) return;
+        var stamp = new System.Text.StringBuilder($"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}");
+        if (Directory.Exists(Layout.PackagesFolder))
+        {
+            stamp.Append('|').Append(Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks);
+            // What a pull can change inside a package that decides how it reads: its package.json and its install marker.
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.Ordinal))
+                stamp.Append('|').Append(Stamp(Path.Combine(folder, PackageDescriptor.FileName))).Append(':').Append(Stamp(Path.Combine(folder, FolderLock.FileName)));
+        }
+        string now = stamp.ToString();
+        if (now == _stamp) return;
         Reload();
-        // A file that was in use is read again on the next check, though it has not changed.
-        _stamp = _loadFailedOnAccess ? null : stamp;
+        // Only once read, so a reload that failed, or met a file in use, is tried again on the next check.
+        _stamp = _loadFailedOnAccess ? null : now;
     }
 
     private string? _stamp;
