@@ -373,7 +373,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 string dest = layout.FolderOf(name);
                 if (!Directory.Exists(dest)) continue;
                 string old = Path.Combine(layout.PackagesFolder, $".{name}.{(removing ? "removed" : "old")}");
-                bool keep = KeepsOld(name, dest, lockFile);
+                bool keep = KeepsOld(dest);
                 if (Directory.Exists(old)) Retire(name, old, keep: true);
                 PackageFiles.MoveDirectory(dest, old);
                 aside.Add(new SetAside(name, dest, old, keep));
@@ -412,12 +412,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
     }
 
-    private static bool KeepsOld(string name, string folder, PackageLock lockFile)
-        => InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is not { } hash || PackageFiles.ContentHash(folder) != hash;
+    private static bool KeepsOld(string folder)
+        => InstalledHash(folder) is not { } hash || PackageFiles.ContentHash(folder) != hash;
 
-    /// <summary>The content hash a folder was installed with: its marker's, else the lock entry's.</summary>
-    internal static string? InstalledHash(string folder, PackageLockEntry? entry)
-        => PackageMarker.Read(folder)?.ContentHash ?? entry?.ContentHash;
+    /// <summary>The content hash a folder was installed with, from its marker: the only record of what is on disk.</summary>
+    internal static string? InstalledHash(string folder) => PackageMarker.Read(folder)?.ContentHash;
 
     private string? Retire(string name, string folder, bool keep)
     {

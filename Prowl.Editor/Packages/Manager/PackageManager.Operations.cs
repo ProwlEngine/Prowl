@@ -388,7 +388,7 @@ public sealed partial class PackageManager
 
         // Without its package.json there is no package left to keep, so it is replaced; what is left goes to the backup folder.
         if (Directory.Exists(folder) && File.Exists(Path.Combine(folder, PackageDescriptor.FileName))
-            && PackageInstaller.InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is { } installedHash
+            && PackageInstaller.InstalledHash(folder) is { } installedHash
             && PackageFiles.ContentHash(folder, cancel) != installedHash)
         {
             IReadOnlyList<string> changed;
@@ -614,7 +614,7 @@ public sealed partial class PackageManager
             {
                 cancel.ThrowIfCancellationRequested();
                 if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
-                if ((PackageMarker.Read(p.Folder)?.ContentHash ?? p.InstalledHash) is not { } installed) continue;
+                if (PackageInstaller.InstalledHash(p.Folder) is not { } installed) continue;
                 PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
                 int generation = Volatile.Read(ref status._generation);
                 string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
