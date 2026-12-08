@@ -145,6 +145,11 @@ public sealed class GitHubClient
         bool limited;
         lock (_limitLock) limited = _limits.TryGetValue(CoreLimit, out (DateTimeOffset Until, string Message) core) && DateTimeOffset.Now < core.Until;
         bool viaApi = _token != null && !limited;
+        // codeload keeps a limit of its own, which says nothing about the API's.
+        string limit = viaApi ? CoreLimit : CodeloadLimit;
+        lock (_limitLock)
+            if (_limits.TryGetValue(limit, out (DateTimeOffset Until, string Message) used) && DateTimeOffset.Now < used.Until)
+                throw new PackageRateLimitException(used.Message, used.Until);
         using var request = new HttpRequestMessage(HttpMethod.Get, viaApi
             ? $"{_apiBase}/repos/{owner}/{repo}/zipball/{EscapeRef(reference)}"
             : $"{_codeloadBase}/{owner}/{repo}/zip/{EscapeRef(reference)}");
@@ -169,7 +174,7 @@ public sealed class GitHubClient
                     || response.Headers.TryGetValues("x-ratelimit-remaining", out IEnumerable<string>? remaining) && remaining.FirstOrDefault() == "0";
                 DateTimeOffset? reset = response.Headers.TryGetValues("x-ratelimit-reset", out IEnumerable<string>? resets) && long.TryParse(resets.FirstOrDefault(), out long epoch)
                     ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
-                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, CoreLimit);
+                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, limit);
             }
             await CopyLimitedAsync(response, destination, MaxArchiveBytes, $"{owner}/{repo}", progress, timeout.Token, cancel).ConfigureAwait(false);
         }
@@ -219,6 +224,7 @@ public sealed class GitHubClient
     // batch is answered here rather than spending requests to hear it again. Search has a limit of its own.
     private const string CoreLimit = "core";
     private const string SearchLimit = "search";
+    private const string CodeloadLimit = "codeload";
     private readonly object _limitLock = new();
     private readonly Dictionary<string, (DateTimeOffset Until, string Message)> _limits = [];
 
