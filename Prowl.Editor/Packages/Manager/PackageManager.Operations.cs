@@ -304,7 +304,7 @@ public sealed partial class PackageManager
         {
             string other = Path.GetFileName(folder);
             if (other.StartsWith('.') || plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || dropped.Contains(other)) continue;
-            if (PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
+            if (IsLeftover(other, folder, manifest, lockFile) || PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
                 if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
@@ -317,6 +317,11 @@ public sealed partial class PackageManager
             }
         }
     }
+
+    // A folder installed from a source that neither the manifest nor any package in the lock asks for.
+    private static bool IsLeftover(string name, string folder, ProjectManifest manifest, PackageLock lockFile)
+        => !manifest.Dependencies.ContainsKey(name) && lockFile.Packages.GetValueOrDefault(name)?.AddedFor is not { Count: > 0 }
+            && PackageMarker.Read(folder) != null;
 
     // The installed dependencies only the planned packages added, and that nothing needs once the plan is in.
     private HashSet<string> DroppedBy(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
