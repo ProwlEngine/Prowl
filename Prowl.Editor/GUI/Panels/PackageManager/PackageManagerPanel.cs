@@ -747,7 +747,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             string why = can ? "" : BlockedTooltip(manager);
             Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
-            if (PackageSources.IsEnabled(GalleryScheme))
+            if (PackageSources.IsEnabled(_galleryScheme))
                 Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
                     .Small().Outline().LeadingIcon(EditorIcons.Globe).Show();
             Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new_short"), () => CreatePackageDialog.Open(manager, SelectWhenDone))

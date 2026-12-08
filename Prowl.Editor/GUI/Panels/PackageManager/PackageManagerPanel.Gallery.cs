@@ -28,7 +28,6 @@ public sealed partial class PackageManagerPanel
 
     // The gallery browses one source's catalog; a source without one, or switched off, shows why instead.
     private string _galleryScheme = "nuget";
-    private string GalleryScheme => _galleryScheme;
     private const int SearchPageSize = 30;
 
     private string _galleryQuery = "";
@@ -81,8 +80,8 @@ public sealed partial class PackageManagerPanel
     // Why the gallery can't be browsed, or null when it can: its source is switched off or has no catalog.
     private string? GalleryUnavailable()
     {
-        if (!PackageSources.IsEnabled(GalleryScheme)) return Loc.Get("pkg.gallery_off");
-        try { return PackageSources.For(GalleryScheme + ":") is IPackageCatalog ? null : Loc.Get("pkg.gallery_unavailable"); }
+        if (!PackageSources.IsEnabled(_galleryScheme)) return Loc.Get("pkg.gallery_off");
+        try { return PackageSources.For(_galleryScheme + ":") is IPackageCatalog ? null : Loc.Get("pkg.gallery_unavailable"); }
         catch (PackageException) { return Loc.Get("pkg.gallery_unavailable"); }
     }
 
@@ -150,9 +149,9 @@ public sealed partial class PackageManagerPanel
             {
                 _searchError = done.Exception?.GetBaseException() switch
                 {
-                    System.Net.Http.HttpRequestException => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(GalleryScheme) }),
+                    System.Net.Http.HttpRequestException => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(_galleryScheme) }),
                     { } ex => ex.Message,
-                    null => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(GalleryScheme) }),
+                    null => Loc.Get("pkg.source_unreachable", new { source = SchemeLabel(_galleryScheme) }),
                 };
             }
         }
@@ -169,7 +168,7 @@ public sealed partial class PackageManagerPanel
         _searched = wanted;
         CancelSearch();
         _searchCancel = new CancellationTokenSource();
-        try { _searchTask = Observed(manager.SearchAsync(GalleryScheme, wanted.Item1, wanted.Item2, 0, SearchPageSize, _searchCancel.Token)); }
+        try { _searchTask = Observed(manager.SearchAsync(_galleryScheme, wanted.Item1, wanted.Item2, 0, SearchPageSize, _searchCancel.Token)); }
         catch (PackageException ex) { _searchTask = Task.FromException<IReadOnlyList<CatalogEntry>>(ex); }
     }
 
@@ -219,8 +218,8 @@ public sealed partial class PackageManagerPanel
         {
             // The caption describes the results on screen, which stay up while the next search runs.
             // A full page means nuget.org has more: the caption says these are the best matches, not all of them.
-            string popular = GalleryScheme == "nuget" ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
-                : Loc.Get("pkg.popular_on_source", new { count = SearchPageSize, source = SchemeLabel(GalleryScheme) });
+            string popular = _galleryScheme == "nuget" ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
+                : Loc.Get("pkg.popular_on_source", new { count = SearchPageSize, source = SchemeLabel(_galleryScheme) });
             string caption = _resultsQuery.Length == 0 ? popular
                 : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
                 : Loc.GetPlural("pkg.results", _results.Count);
@@ -295,7 +294,7 @@ public sealed partial class PackageManagerPanel
             .OnClick(result.Spec, (r, _) => _gallerySelected = r)
             .Enter())
         {
-            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(GalleryScheme), 28f, image: result.IconUrl);
+            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(_galleryScheme), 28f, image: result.IconUrl);
 
             using (paper.Column($"{id}_txt").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
@@ -407,7 +406,7 @@ public sealed partial class PackageManagerPanel
                 {
                     using (paper.Row("pm_gd_head").Height(UnitValue.Auto).Gap(12).Enter())
                     {
-                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(GalleryScheme), 40f, SchemeLabel(GalleryScheme), result.IconUrl);
+                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(_galleryScheme), 40f, SchemeLabel(_galleryScheme), result.IconUrl);
                         using (paper.Column("pm_gd_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
                             .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                         {
@@ -449,7 +448,7 @@ public sealed partial class PackageManagerPanel
                         .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
 
                 using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
-                    if (GalleryScheme == "nuget")
+                    if (_galleryScheme == "nuget")
                         LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
                             () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, exact)), font);
                     else
@@ -473,7 +472,7 @@ public sealed partial class PackageManagerPanel
                     DrawReleaseNotes(paper, "pm_gd_rel", releases, exact, releaseProblem);
                 }, EditorIcons.Tag);
 
-                EditorGUI.Note(paper, "pm_gd_note", GalleryScheme == "nuget" ? Loc.Get("pkg.gallery_note") : Loc.Get("pkg.gallery_note_repo"));
+                EditorGUI.Note(paper, "pm_gd_note", _galleryScheme == "nuget" ? Loc.Get("pkg.gallery_note") : Loc.Get("pkg.gallery_note_repo"));
             }
         });
     }
