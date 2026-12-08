@@ -172,7 +172,7 @@ public sealed class EditorPackageHost : IPackageHost
         s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
         if (PackageManager.RestoreMode == RestoreOnOpenMode.Automatic && block == PackageBlock.None && !manager.IsBusy)
         {
-            string[] broken = [.. manager.Packages.Where(p => p.State == FolderState.Missing && p.AddedFor.Count > 0 && !s_chainRestores.Contains(p.Name)).Select(p => p.Name)];
+            string[] broken = [.. manager.Packages.Where(p => p.State == FolderState.Missing && manager.DependentsOf(p.Name).Count > 0 && !s_chainRestores.Contains(p.Name)).Select(p => p.Name)];
             // Not while a command line build holds the packages: refused, it would never be tried again.
             if (broken.Length > 0 && PackageOperationLock.IsHeld(manager.Layout.OperationLockPath)) broken = [];
             foreach (string name in broken) s_chainRestores.Add(name);
