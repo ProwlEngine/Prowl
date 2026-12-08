@@ -850,4 +850,18 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
         Assert.Equal("com.a.lib", PackageLock.Load(_layout.LockPath).Packages.Keys.Single(k => k != "com.a.loud"));
     }
+
+    [Fact]
+    public void AMissingPackageCannotBeMadeALocalCopy()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        _manager.Reload();
+
+        PackageOperation op = _manager.MakeLocalCopy("com.a.lib");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
+    }
 }

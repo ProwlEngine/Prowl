@@ -66,6 +66,8 @@ public sealed partial class PackageManager
     {
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
         string folder = Layout.FolderOf(name);
+        if (!Directory.Exists(folder))
+            throw new PackageException($"'{name}' is not on disk, so there is nothing to keep. Restore it first.");
         PackageMarker? marker = PackageMarker.Read(folder);
 
         lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
