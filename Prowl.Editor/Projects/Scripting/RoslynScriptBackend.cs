@@ -353,6 +353,10 @@ internal static class RoslynScriptBackend
         return info.Exists ? $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}" : path;
     }
 
+    // An analyzer's key with every assembly beside it, which it may load, so an updated helper gets a fresh context.
+    private static string FolderKey(string path)
+        => string.Join("||", [FileKey(path), .. Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.dll").Order(StringComparer.Ordinal).Select(FileKey)]);
+
     // One reference per version of an analyzer file: loading an assembly is for good.
     private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AnalyzerLoader s_analyzerLoader = new();
@@ -366,7 +370,7 @@ internal static class RoslynScriptBackend
         var analyzers = ImmutableArray.CreateBuilder<DiagnosticAnalyzer>();
         foreach (string path in analyzerPaths)
         {
-            string key = FileKey(path);
+            string key = FolderKey(path);
             if (!s_analyzerCache.TryGetValue(key, out AnalyzerFileReference? reference))
             {
                 reference = new AnalyzerFileReference(path, s_analyzerLoader);
@@ -402,7 +406,7 @@ internal static class RoslynScriptBackend
         {
             lock (_loaded)
             {
-                string key = FileKey(fullPath);
+                string key = FolderKey(fullPath);
                 if (_loaded.TryGetValue(key, out Assembly? known)) return known;
                 var context = new AnalyzerLoadContext(Path.GetDirectoryName(fullPath)!);
                 return _loaded[key] = context.LoadFromBytes(fullPath);
