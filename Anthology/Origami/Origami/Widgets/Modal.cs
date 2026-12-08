@@ -434,10 +434,13 @@ public static class Modal
     {
         if (s_stack.Count == 0) return;
 
+        // Counts backdrops drawn, which differs from the stack index once a modal closes during its own draw.
+        int slot = -1;
         for (int i = 0; i < s_stack.Count; i++)
         {
             IModal modal = s_stack[i];
-            int layer = BaseLayer + i * LayerStep;
+            slot++;
+            int layer = BaseLayer + slot * LayerStep;
 
             // It's relatively common for the user to double-click to open a modal.
             // So we momentarily (300ms) block input from reaching anything outside the modal.
@@ -447,7 +450,7 @@ public static class Modal
             // Create a backdrop parent element.
             // If CloseOnBackdrop = False, it always covers everything, preventing event bubbling, and getting progressively darker for each stacked modal.
             // If CloseOnBackdrop = True, it covers everything, but only temporarily, and it's invisible.
-            using (paper.Box($"omd_bg_{i}")
+            using (paper.Box($"omd_bg_{slot}")
                 .PositionType(PositionType.SelfDirected)
                 .Position(0, 0)
                 .Size(blockInput ? UnitValue.Stretch() : 0, blockInput ? UnitValue.Stretch() : 0)
@@ -482,6 +485,14 @@ public static class Modal
                 Origami.PopupLayer = layer + 3;
                 try { modal.Draw(paper, layer + 1, i); }
                 finally { Origami.PopupLayer = outerPopupLayer; }
+            }
+
+            // A modal closed during its own draw shifts the ones above it down, so the next one is at this index now.
+            int at = s_stack.IndexOf(modal);
+            if (at != i)
+            {
+                i = at < 0 ? i - 1 : at;
+                continue;
             }
 
             // Escape handling for the topmost modal only
