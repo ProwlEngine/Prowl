@@ -86,11 +86,11 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
         string[] b = other.PreRelease.Split('.');
         for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
         {
-            bool aNum = int.TryParse(a[i], NumberStyles.None, CultureInfo.InvariantCulture, out int an);
-            bool bNum = int.TryParse(b[i], NumberStyles.None, CultureInfo.InvariantCulture, out int bn);
+            bool aNum = a[i].Length > 0 && a[i].All(char.IsAsciiDigit);
+            bool bNum = b[i].Length > 0 && b[i].All(char.IsAsciiDigit);
             int part = (aNum, bNum) switch
             {
-                (true, true) => an.CompareTo(bn),
+                (true, true) => CompareDigits(a[i], b[i]),
                 (true, false) => -1,
                 (false, true) => 1,
                 _ => string.Compare(a[i], b[i], StringComparison.OrdinalIgnoreCase),
@@ -98,6 +98,14 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
             if (part != 0) return part;
         }
         return a.Length.CompareTo(b.Length);
+    }
+
+    // Numbers of any length, compared by value: fewer digits is smaller once leading zeros are gone.
+    private static int CompareDigits(string a, string b)
+    {
+        a = a.TrimStart('0');
+        b = b.TrimStart('0');
+        return a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);
     }
 
     /// <summary>
