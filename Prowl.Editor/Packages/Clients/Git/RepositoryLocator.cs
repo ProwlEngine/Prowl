@@ -100,7 +100,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
             // The server's part ignores case, as GitHub does; the folder inside the repository doesn't. The folder is
             // set apart from the repository's path, as a repository in a subgroup (group/repo/tool) is another one.
             string repo = Url == null ? $"github.com/{Owner}/{Repository}".ToLowerInvariant() : Describe(Url).Display;
-            if (Url != null) repo = repo.ToLowerInvariant();
+            if (Url != null) repo = Describe(Url).Host.Length > 0 || PackageFiles.PathComparison != StringComparison.Ordinal ? repo.ToLowerInvariant() : repo;
             return repo + (string.IsNullOrEmpty(SubPath) ? "" : "?path=" + SubPath);
         }
     }
