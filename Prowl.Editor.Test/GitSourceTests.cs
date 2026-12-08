@@ -313,6 +313,7 @@ public sealed class GitSourceTests : IDisposable
     [Theory]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.Unauthorized)]
     public void GitHubFallsBackToGitWhenTheApiDeniesAccess(HttpStatusCode status)
     {
         if (!s_hasGit) return;
@@ -330,6 +331,22 @@ public sealed class GitSourceTests : IDisposable
         Assert.Equal(commit, Lock());
         Assert.Equal("github:acme/tool", PackageLock.Load(_bed.Layout.LockPath).Packages["com.acme.gittool"].Spec);
         Assert.Equal("// private", File.ReadAllText(_bed.FileOf("com.acme.gittool", "Runtime/Tool.cs")));
+    }
+
+    [Fact]
+    public async Task AMistypedGitHubRepositoryKeepsGitHubsHint()
+    {
+        if (!s_hasGit) return;
+        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(github);
+        _folders.Add(github);
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.NotFound), null, "http://api.test", "http://codeload.test");
+        PackageSources.Register(new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" }));
+
+        PackageOperation op = _bed.Manager.Add("github:acme/tpyo");
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+        Assert.Contains("Check the spelling", op.Error);
     }
 
     [Fact]
