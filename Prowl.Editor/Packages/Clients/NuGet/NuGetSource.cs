@@ -102,6 +102,16 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return [.. PackageVersion.NewestFirst((await OwnerAsync(id, cancel))?.Versions ?? [])];
     }
 
+    // Unlisted versions are never installed by default, so they aren't offered as updates either.
+    public async Task<IReadOnlyList<string>> UpdateCandidatesAsync(string spec, IReadOnlyList<string> versions, CancellationToken cancel)
+    {
+        string id = IdOf(Normalize(spec));
+        if (await OwnerAsync(id, cancel) is not var (feed, _)) return versions;
+        IReadOnlyList<NuGetClient.NuGetRelease> releases = await feed.GetReleasesAsync(id, cancel);
+        var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. PackageVersion.NewestFirst(versions.Where(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v))))];
+    }
+
     public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
         string normalized = Normalize(spec);

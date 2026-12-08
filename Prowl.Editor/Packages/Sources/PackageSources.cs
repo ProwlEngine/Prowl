@@ -23,6 +23,9 @@ public interface IPackageSource
     /// <summary>The versions (tags, releases) that can be asked for, newest first.</summary>
     Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel);
 
+    /// <summary>Which of <paramref name="versions"/> are worth offering as an update: by default all of them.</summary>
+    Task<IReadOnlyList<string>> UpdateCandidatesAsync(string spec, IReadOnlyList<string> versions, CancellationToken cancel) => Task.FromResult(versions);
+
     /// <summary>Turns a pin (a tag, branch, revision or exact version; null for the default) into an exact id.</summary>
     Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel);
 
