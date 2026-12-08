@@ -46,13 +46,22 @@ public sealed partial class GitClient
         if (Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") != null || Environment.GetEnvironmentVariable("GIT_SSH") != null) return true;
         try
         {
-            using Process? config = Process.Start(new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
+            // The user's and the system's settings, read from outside any repository as the packages' own git runs.
+            var start = new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
             {
-                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-            });
+                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(),
+            };
+            foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
+            using Process? config = Process.Start(start);
             if (config == null) return false;
-            string output = config.StandardOutput.ReadToEnd();
-            return config.WaitForExit(5000) && config.ExitCode == 0 && output.Trim().Length > 0;
+            Task<string> output = config.StandardOutput.ReadToEndAsync();
+            if (!config.WaitForExit(5000))
+            {
+                try { config.Kill(); }
+                catch (InvalidOperationException) { }
+                return false;
+            }
+            return config.ExitCode == 0 && output.Result.Trim().Length > 0;
         }
         catch (Win32Exception) { return false; }
     }
