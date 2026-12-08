@@ -264,11 +264,12 @@ public sealed partial class PackageManager
 
             if (p.AddedFor.Count > 0 && Directory.Exists(Layout.FolderOf(p.Name)) && lockFile.Packages.GetValueOrDefault(p.Name) is not { Spec.Length: > 0 })
             {
-                // A folder installed from a source but no longer in the lock is replaced when it came from the same place.
+                // A folder installed from a source but no longer in the lock is replaced when it came from the same place;
+                // one with neither a package.json nor a marker is no package at all, and goes to the backup folder.
                 PackageMarker? marker = PackageMarker.Read(Layout.FolderOf(p.Name));
-                if (marker == null)
+                if (IsLocalFolder(p.Name, lockFile))
                     throw new PackageException($"'{p.Name}' is a local package in this project, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove or rename the local package first.");
-                if (marker.Spec != p.Spec)
+                if (marker != null && marker.Spec != p.Spec)
                     throw new PackageException($"'{p.Name}' is in this project from {marker.Spec}, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove it first.");
             }
 
