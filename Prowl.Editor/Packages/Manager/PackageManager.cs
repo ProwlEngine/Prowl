@@ -385,7 +385,9 @@ public sealed partial class PackageManager : IDisposable
         string folder = Layout.FolderOf(name);
         string scheme = PackageSources.SchemeOf(source) ?? "";
         // A name that isn't a package name may point anywhere ("../x"), so nothing is read from there.
-        PackageDescriptor? descriptor = PackageDescriptor.IsValidName(name) && Directory.Exists(folder) ? PackageDescriptor.TryRead(folder, out _) : null;
+        bool readable = PackageDescriptor.IsValidName(name) && Directory.Exists(folder);
+        PackageDescriptor? descriptor = readable ? PackageDescriptor.TryRead(folder, out _) : null;
+        PackageMarker? marker = readable ? PackageMarker.Read(folder) : null;
 
         InstalledPackage Make(FolderState state, string? problem = null) => new()
         {
@@ -401,7 +403,7 @@ public sealed partial class PackageManager : IDisposable
             Editable = manifest.Editable.Contains(name),
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
-            InstalledHash = entry?.ContentHash,
+            InstalledHash = marker?.ContentHash,
             AddedFor = neededBy ?? [],
             LockOnly = unlisted,
             DisplayName = descriptor?.DisplayName ?? "",
@@ -429,7 +431,6 @@ public sealed partial class PackageManager : IDisposable
         if (descriptor == null)
             return File.Exists(Path.Combine(folder, PackageDescriptor.FileName)) ? Make(FolderState.Invalid, "Its package.json could not be read.") : Make(FolderState.NeedsRestore);
 
-        PackageMarker? marker = PackageMarker.Read(folder);
         bool lockMatchesManifest = entry != null && entry.Spec == normalized && entry.Pin == pin;
         if (marker == null || entry == null || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
             return Make(FolderState.NeedsRestore);
@@ -465,7 +466,7 @@ public sealed partial class PackageManager : IDisposable
             Editable = marker == null || !marker.Locked,
             Problem = descriptor == null ? error : mismatch,
             ProblemLevel = descriptor == null ? ProblemLevel.Error : ProblemLevel.Warning,
-            InstalledHash = entry?.ContentHash,
+            InstalledHash = marker?.ContentHash,
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? "",
             Description = descriptor?.Description ?? "",
