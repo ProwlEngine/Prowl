@@ -28,6 +28,7 @@ public sealed class PluginInfo
         public const string Linux = "platLinux";
         public const string MacOS = "platMacOS";
         public const string Cpu = "cpu"; // "AnyCPU" | "x64" | "arm64"
+        public const string PlatformChosen = "platformChosen";
     }
 
     public required string AbsolutePath { get; init; }
@@ -233,6 +234,7 @@ public static class PluginScanner
         bool anyPlatform = true;
         var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string cpu = "x64";
+        bool platformChosen = false;
         bool cpuFromFolder = false;
 
         string metaPath = MetaFile.GetMetaPath(file);
@@ -250,6 +252,7 @@ public static class PluginScanner
                     if (settings.TryGet(PluginInfo.Keys.Linux, out EchoObject? l) && l.BoolValue) platforms.Add(BuildPlatforms.Linux);
                     if (settings.TryGet(PluginInfo.Keys.MacOS, out EchoObject? m) && m.BoolValue) platforms.Add(BuildPlatforms.MacOS);
                     if (settings.TryGet(PluginInfo.Keys.Cpu, out EchoObject? c) && !string.IsNullOrWhiteSpace(c.StringValue)) cpu = c.StringValue;
+                    if (settings.TryGet(PluginInfo.Keys.PlatformChosen, out EchoObject? pc)) platformChosen = pc.BoolValue;
                 }
             }
             catch { /* fall back to defaults */ }
@@ -257,7 +260,7 @@ public static class PluginScanner
 
         // A NuGet package lays natives out as runtimes/<rid>/native, which names their platform and CPU unless the meta
         // was changed from its defaults.
-        bool platformDefaults = anyPlatform && platforms.Count == 0 && cpu.Equals("x64", StringComparison.OrdinalIgnoreCase);
+        bool platformDefaults = !platformChosen && anyPlatform && platforms.Count == 0 && cpu.Equals("x64", StringComparison.OrdinalIgnoreCase);
         if (isNative && platformDefaults && RuntimeFolder(segments) is ({ } platform, { } arch))
         {
             anyPlatform = false;
