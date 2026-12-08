@@ -227,26 +227,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     /// <summary>Whether package changes are stopped until something is put right, rather than only for a build.</summary>
     internal static bool ChangesStopped(PackageBlock block) => block == PackageBlock.Unreadable;
 
-    /// <summary>
-    /// Why a package's lock can't be changed now, as the Unlock buttons elsewhere in the editor say: a change to it is
-    /// running, or package changes are paused or blocked. Null when it can.
-    /// </summary>
-    internal static string? LockChangeBlocked(InstalledPackage package)
-    {
-        PackageManager? manager = PackageManager.Instance;
-        if (manager == null) return null;
-        if (manager.OperationFor(package.Name) != null) return Loc.Get("pkg.busy_op");
-        return CanChange(manager) ? null : BlockedShort(manager);
-    }
-
-    /// <summary>
-    /// How a protected package file is labelled, by the Project panel's chip and the Script Editor alike: by the
-    /// package's own lock, or by why package changes are stopped, when that is why.
-    /// </summary>
-    internal static (string Icon, string Label) ProtectionLabel(PackageBlock block) => ChangesStopped(block)
-        ? (BlockIcon(block), Loc.Get("project.protected_chip"))
-        : (EditorIcons.Lock, Loc.Get("project.locked_chip"));
-
     /// <summary>The glyph for why package changes are blocked, as the window and the status bar show it.</summary>
     internal static string BlockIcon(PackageBlock block) => block switch
     {

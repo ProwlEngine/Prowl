@@ -1689,7 +1689,5 @@
   "pkg.view_on_nuget": "View on nuget.org",
   "pkg.warnings.one": "{{count}} warning",
   "pkg.warnings.other": "{{count}} warnings",
-  "project.locked_chip": "Locked",
-  "project.protected_chip": "Protected",
   "project.unlock": "Unlock"
 }
