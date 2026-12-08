@@ -120,14 +120,22 @@ internal static class RoslynScriptBackend
             // 1. Read + hash every source file.
             var currentHashes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
             var fileBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            var unreadable = new List<Diagnostic>();
             foreach (string file in unit.Scripts)
             {
                 byte[] bytes;
                 try { bytes = File.ReadAllBytes(file); }
-                catch { bytes = Array.Empty<byte>(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Compiled as empty, it would build without its types and call that a success.
+                    unreadable.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLSRC001", "Script not readable",
+                        "'{0}' could not be read: {1}", "Compiler", DiagnosticSeverity.Error, true), Location.None, file, ex.Message));
+                    continue;
+                }
                 fileBytes[file] = bytes;
                 currentHashes[file] = Fnv1a64(bytes);
             }
+            if (unreadable.Count > 0) return new CompileOutcome { Diagnostics = unreadable, Recompiled = true };
 
             List<MetadataReference> references = BuildReferences(unit, peerRefs, nugetDllPaths);
             s_states.TryGetValue(stateKey, out UnitState? state);
