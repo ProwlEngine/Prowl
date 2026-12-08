@@ -174,7 +174,7 @@ public sealed class GitHubClient
                     || response.Headers.TryGetValues("x-ratelimit-remaining", out IEnumerable<string>? remaining) && remaining.FirstOrDefault() == "0";
                 DateTimeOffset? reset = response.Headers.TryGetValues("x-ratelimit-reset", out IEnumerable<string>? resets) && long.TryParse(resets.FirstOrDefault(), out long epoch)
                     ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
-                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, limit);
+                throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, limit, tokenSent: viaApi);
             }
             await CopyLimitedAsync(response, destination, MaxArchiveBytes, $"{owner}/{repo}", progress, timeout.Token, cancel).ConfigureAwait(false);
         }
@@ -261,7 +261,7 @@ public sealed class GitHubClient
     // A branch such as feature/x keeps its slashes; GitHub reads an escaped one as part of a single name.
     private static string EscapeRef(string reference) => string.Join('/', reference.Split('/').Select(Uri.EscapeDataString));
 
-    private PackageException Failure(HttpStatusCode status, bool rateLimited, DateTimeOffset? reset, string? detail, string repo, string? reference, string limit)
+    private PackageException Failure(HttpStatusCode status, bool rateLimited, DateTimeOffset? reset, string? detail, string repo, string? reference, string limit, bool tokenSent = true)
     {
         string what = reference == null ? repo : $"'{reference}' in {repo}";
         switch (status)
@@ -269,7 +269,7 @@ public sealed class GitHubClient
             case HttpStatusCode.NotFound:
                 return new GitHubAccessException(_token == null
                     ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
-                    : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.");
+                    : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.", tokenLacksAccess: tokenSent);
 
             // GitHub read the repository but found no commit for the ref.
             case HttpStatusCode.UnprocessableEntity:
