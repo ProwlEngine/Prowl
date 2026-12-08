@@ -110,7 +110,8 @@ public sealed class FodyWeaver : IWeaver
     private static readonly Dictionary<string, Type> s_tasks = new(StringComparer.Ordinal);
 
     // Each Fody version loads once and stays, as in MSBuild's reused nodes: Fody unloads the weavers itself, and its own
-    // context can't hang off one that unloads.
+    // context can't hang off one that unloads. It runs from a copy of its folder, keyed by the task file's time and size,
+    // so an update in place loads anew and the package's files can still be replaced or removed.
     private static Type TaskType(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -146,8 +147,12 @@ public sealed class FodyWeaver : IWeaver
         if (Directory.Exists(shadow)) return shadow;
         string partial = shadow + "." + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(partial);
-        foreach (string file in Directory.EnumerateFiles(folder))
-            File.Copy(file, Path.Combine(partial, Path.GetFileName(file)));
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            string dest = Path.Combine(partial, Path.GetRelativePath(folder, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest);
+        }
         try { Directory.Move(partial, shadow); }
         catch (IOException) when (Directory.Exists(shadow)) { Directory.Delete(partial, recursive: true); }
         return shadow;
