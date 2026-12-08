@@ -47,7 +47,7 @@ public sealed class GitClientTests
         });
 
         var git = new GitClient { GitHubBase = $"http://127.0.0.1:{port}/", GitHubToken = "secret-token" };
-        await Assert.ThrowsAnyAsync<PackageException>(() => git.ResolveCommitAsync(git.GitHubUrl("acme", "tool"), null, CancellationToken.None, interactive: false));
+        await Assert.ThrowsAnyAsync<PackageException>(() => git.ResolveCommitAsync(git.GitHubUrl("acme", "tool"), null, CancellationToken.None));
 
         string sent = await request.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         string expected = Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:secret-token"));
@@ -73,7 +73,7 @@ public sealed class GitClientTests
         Environment.SetEnvironmentVariable("GIT_SSH_COMMAND", null);
         try
         {
-            await Assert.ThrowsAnyAsync<PackageException>(() => new GitClient().ResolveCommitAsync("ssh://git@example.invalid/acme/tool.git", null, CancellationToken.None, interactive: false));
+            await Assert.ThrowsAnyAsync<PackageException>(() => new GitClient().ResolveCommitAsync("ssh://git@example.invalid/acme/tool.git", null, CancellationToken.None));
             Assert.True(File.Exists(marker), "git ran another ssh than the one the user set up.");
         }
         finally
@@ -278,7 +278,7 @@ public sealed class GitClientTests
         try
         {
             var client = new GitClient(script);
-            Task run = client.ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None, interactive: false);
+            Task run = client.ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None);
             try { await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken); }
             catch (PackageException) { }
         }
