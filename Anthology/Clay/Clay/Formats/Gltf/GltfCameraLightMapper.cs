@@ -18,6 +18,12 @@ internal static class GltfCameraLightMapper
 {
     /// <summary>Extension key carrying both the document's light list and a node's reference into it.</summary>
     public const string LightsExtension = "KHR_lights_punctual";
+    private static readonly GltfJsonContext s_jsonCtx = new(new()
+    {
+        PropertyNameCaseInsensitive = false,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    });
 
     public static void MapCameras(GltfDom dom, IntermediateScene scene, ImportContext ctx)
     {
@@ -80,7 +86,7 @@ internal static class GltfCameraLightMapper
         GltfPunctualLights? parsed;
         try
         {
-            parsed = ext.Deserialize<GltfPunctualLights>(s_jsonOptions);
+            parsed = ext.Deserialize<GltfPunctualLights>(s_jsonCtx.GltfPunctualLights);
         }
         catch (JsonException e)
         {
@@ -147,7 +153,7 @@ internal static class GltfCameraLightMapper
         int index;
         try
         {
-            index = ext.Deserialize<GltfNodeLightRef>(s_jsonOptions)?.Light ?? -1;
+            index = ext.Deserialize<GltfNodeLightRef>(s_jsonCtx.GltfNodeLightRef)?.Light ?? -1;
         }
         catch (JsonException)
         {
@@ -167,10 +173,4 @@ internal static class GltfCameraLightMapper
         return index;
     }
 
-    private static readonly JsonSerializerOptions s_jsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = false,
-        AllowTrailingCommas = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-    };
 }
