@@ -227,11 +227,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     internal static bool ChangesStopped(PackageBlock block) => block == PackageBlock.Unreadable;
 
     /// <summary>The glyph for why package changes are blocked, as the window and the status bar show it.</summary>
-    internal static string BlockIcon(PackageBlock block) => block switch
-    {
-        PackageBlock.None => EditorIcons.Cubes,
-        _ => EditorIcons.CircleXmark,
-    };
+    internal static string BlockIcon(PackageBlock block) => block == PackageBlock.None ? EditorIcons.Cubes : EditorIcons.CircleXmark;
 
     internal static Color BlockColor(PackageBlock block) => block == PackageBlock.None ? EditorTheme.Ink300 : EditorTheme.Red400;
 
