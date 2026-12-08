@@ -151,11 +151,17 @@ public class Project
     public bool IsOutsidePackage(string assetPath)
     {
         assetPath = ResolveDots(assetPath);
-        if (!IsPackagePath(assetPath)) return false;
-        string rest = assetPath[PackagesPrefix.Length..].Trim('/', '\\');
+        if (PackageNameOf(assetPath) is not { } package) return IsPackagePath(assetPath);
+        return package.StartsWith('.') || !IsPackageFolder(Path.Combine(PackagesPath, package));
+    }
+
+    /// <summary> The first folder name under Packages: in an asset path, or null for the root and non-package paths. </summary>
+    public static string? PackageNameOf(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return null;
+        string rest = assetPath[PackagesPrefix.Length..].TrimStart('/', '\\');
         int slash = rest.IndexOfAny(['/', '\\']);
-        string package = slash < 0 ? rest : rest[..slash];
-        return package.Length == 0 || package.StartsWith('.') || !IsPackageFolder(Path.Combine(PackagesPath, package));
+        return slash >= 0 ? rest[..slash] : rest.Length > 0 ? rest : null;
     }
 
     public string GetAbsolutePath(string assetPath)
