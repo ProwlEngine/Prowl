@@ -31,10 +31,10 @@ public class N_AnimationPose_Tests
         AnimationGraphInstance i = g.CreateInstance(skeleton);
 
         i.Update(0.016f);
-        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(5.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
 
         i.SetFloat("T", 0.8f);
         i.Update(0.016f);
-        Assert.Equal(8.0, (double)i.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(8.0, (double)i.Pose.GetTransform(0).Position.Z, 3);
     }
 }

@@ -163,6 +163,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public void SetVector(string name, Float4 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetVector(name, value); Push(name); }
     public void SetFloat(string name, float value) { EnsureLoaded(); Overrides.Add(name); Properties.SetFloat(name, value); Push(name); }
     public void SetInt(string name, int value) { EnsureLoaded(); Overrides.Add(name); Properties.SetInt(name, value); Push(name); }
+    public void SetBool(string name, bool value) => SetInt(name, value ? 1 : 0);
     public void SetMatrix(string name, Float4x4 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetMatrix(name, value); Push(name); }
     public void SetTexture(string name, Texture2D? value) { EnsureLoaded(); Overrides.Add(name); Properties.SetTexture(name, value); Push(name); }
     public void SetTexture3D(string name, Texture3D? value) { EnsureLoaded(); Overrides.Add(name); Properties.SetTexture3D(name, value); Push(name); }
@@ -194,6 +195,8 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         if (_parent.IsValid()) return _parent.GetInt(name);
         return Default(name)?.Default.Int ?? 0;
     }
+
+    public bool GetBool(string name) => GetInt(name) != 0;
 
     public Float4 GetVector(string name)
     {
@@ -420,6 +423,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public static void SetGlobalVector(string name, Float4 value) => Graphics.Renderer?.Globals.SetFloat4(name, value);
     public static void SetGlobalFloat(string name, float value) => Graphics.Renderer?.Globals.SetFloat(name, value);
     public static void SetGlobalInt(string name, int value) => Graphics.Renderer?.Globals.SetInt(name, value);
+    public static void SetGlobalBool(string name, bool value) => Graphics.Renderer?.Globals.SetBool(name, value);
     public static void SetGlobalMatrix(string name, Float4x4 value) => Graphics.Renderer?.Globals.SetMatrix(name, value);
     public static void SetGlobalTexture(string name, Texture2D value) => Graphics.Renderer?.Globals.SetTexture(name, value.GpuTexture, value.Sampler);
     public static void SetGlobalTexture3D(string name, Texture3D value) => Graphics.Renderer?.Globals.SetTexture(name, value.GpuTexture, value.Sampler);
@@ -536,11 +540,12 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         return null;
     }
 
-    // Older materials store ints and floats under either kind, so the value follows the shader's type
+    // Older materials store ints and floats under either kind, so the value follows the shader's type. A bool is an int of 1 or 0.
     private void PushNumber(string name, float value)
     {
         MaterialPropertyType type = _gpu!.Shader.Properties[_gpu.Shader.FindProperty(name)].Type;
         if (type == MaterialPropertyType.Int) _gpu.SetInt(name, (int)value);
+        else if (type == MaterialPropertyType.Bool) _gpu.SetBool(name, value != 0);
         else _gpu.SetFloat(name, value);
     }
 

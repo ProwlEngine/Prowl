@@ -13,7 +13,7 @@ public class StringConverterTests
         // Arrange
         var compound = EchoObject.NewCompound();
         compound.Add("byte", new EchoObject(EchoType.Byte, (byte)255));
-        compound.Add("sbyte", new EchoObject(EchoType.sByte, (sbyte)-128));
+        compound.Add("sbyte", new EchoObject(EchoType.SByte, (sbyte)-128));
         compound.Add("short", new EchoObject(EchoType.Short, (short)-32768));
         compound.Add("ushort", new EchoObject(EchoType.UShort, (ushort)65535));
         compound.Add("int", new EchoObject(EchoType.Int, -1000000));
@@ -34,7 +34,7 @@ public class StringConverterTests
         // Assert
         Assert.Equal(compound.Count, deserialized.Count);
         Assert.Equal((byte)255, deserialized.Get("byte").ByteValue);
-        Assert.Equal((sbyte)-128, deserialized.Get("sbyte").sByteValue);
+        Assert.Equal((sbyte)-128, deserialized.Get("sbyte").SByteValue);
         Assert.Equal((short)-32768, deserialized.Get("short").ShortValue);
         Assert.Equal((ushort)65535, deserialized.Get("ushort").UShortValue);
         Assert.Equal(-1000000, deserialized.Get("int").IntValue);

@@ -169,10 +169,10 @@ public sealed class DialogModal : IModal
                 paper.Box($"{idp}_hico").Width(15).Height(headH).IsNotInteractable()
                     .OnPostLayout((h, r) => paper.Draw(ref h, (canvas, rr) =>
                     {
-                        const float sz = 15f;
-                        float ix = (float)(rr.Min.X + (rr.Size.X - sz) * 0.5f);
-                        float iy = (float)(rr.Min.Y + (rr.Size.Y - sz) * 0.5f);
-                        icon.Draw(canvas, new Prowl.Vector.Rect(ix, iy, ix + sz, iy + sz), ink.C500);
+                        const float Sz = 15f;
+                        float ix = (float)(rr.Min.X + (rr.Size.X - Sz) * 0.5f);
+                        float iy = (float)(rr.Min.Y + (rr.Size.Y - Sz) * 0.5f);
+                        icon.Draw(canvas, new Prowl.Vector.Rect(ix, iy, ix + Sz, iy + Sz), ink.C500);
                     }));
             }
 
@@ -281,52 +281,52 @@ public sealed class CustomDrawModal : IModal
 /// </summary>
 public static class Modal
 {
-    private static readonly List<IModal> _stack = [];
+    private static readonly List<IModal> s_stack = [];
 
     // A backdrop click this soon after opening is the second click of the double click that opened the modal.
     // TODO: unify this with Paper's MaxDoubleClickTime?
     private const int BackdropGraceMs = 300;
 
     // Keeps track of the most recently focused IModal.
-    private static IModal? _focusedModal;
+    private static IModal? s_focusedModal;
 
     // Keeps track of how long the _focusedModal has been active.
-    private static long _focusedTime;
+    private static long s_focusedTime;
 
-    public static int Count => _stack.Count;
-    public static bool IsOpen => _stack.Count > 0;
+    public static int Count => s_stack.Count;
+    public static bool IsOpen => s_stack.Count > 0;
 
     /// <summary>Whether <paramref name="modal"/> is still on the stack.</summary>
-    public static bool Contains(IModal modal) => _stack.Contains(modal);
+    public static bool Contains(IModal modal) => s_stack.Contains(modal);
 
     /// <summary>Whether <paramref name="modal"/> is the one on top, the only one keys should reach.</summary>
-    public static bool IsTop(IModal modal) => _stack.Count > 0 && ReferenceEquals(_stack[^1], modal);
+    public static bool IsTop(IModal modal) => s_stack.Count > 0 && ReferenceEquals(s_stack[^1], modal);
 
     /// <summary>Push any modal onto the stack.</summary>
     public static void Push(IModal modal)
     {
-        _stack.Add(modal);
+        s_stack.Add(modal);
     }
 
     /// <summary>Pop the topmost modal.</summary>
     public static void Pop()
     {
-        if (_stack.Count > 0) _stack.RemoveAt(_stack.Count - 1);
+        if (s_stack.Count > 0) s_stack.RemoveAt(s_stack.Count - 1);
     }
 
     /// <summary>Pop a specific modal from the stack (regardless of position).</summary>
-    public static void Remove(IModal modal) => _stack.Remove(modal);
+    public static void Remove(IModal modal) => s_stack.Remove(modal);
 
     /// <summary>Closes <paramref name="modal"/> as a dismissal, running <see cref="IModal.OnDismissed"/>.
     /// For a modal drawing its own close affordance rather than using the built-in title bar.</summary>
     public static void Dismiss(IModal modal, ModalDismissReason reason)
     {
-        if (!_stack.Remove(modal)) return;
+        if (!s_stack.Remove(modal)) return;
         modal.OnDismissed?.Invoke(reason);
     }
 
     /// <summary>Pop all modals.</summary>
-    public static void PopAll() => _stack.Clear();
+    public static void PopAll() => s_stack.Clear();
 
     /// <summary>
     /// Render any embeddable modal INLINE in the current layout flow (no stack, no backdrop) — the
@@ -418,17 +418,17 @@ public static class Modal
 
     public static void Draw(Paper paper)
     {
-        if (_stack.Count == 0) return;
+        if (s_stack.Count == 0) return;
 
-        for (int i = 0; i < _stack.Count; i++)
+        for (int i = 0; i < s_stack.Count; i++)
         {
-            IModal modal = _stack[i];
+            IModal modal = s_stack[i];
             int layer = BaseLayer + i * LayerStep;
 
             // It's relatively common for the user to double-click to open a modal.
             // So we momentarily (300ms) block input from reaching anything outside the modal.
             // Only the top-most modal blocks input.
-            bool blockInput = i == _stack.Count - 1 && (!modal.CloseOnBackdrop || modal != _focusedModal || Stopwatch.GetElapsedTime(_focusedTime).TotalMilliseconds < BackdropGraceMs);
+            bool blockInput = i == s_stack.Count - 1 && (!modal.CloseOnBackdrop || modal != s_focusedModal || Stopwatch.GetElapsedTime(s_focusedTime).TotalMilliseconds < BackdropGraceMs);
 
             // Create a backdrop parent element.
             // If CloseOnBackdrop = False, it always covers everything, preventing event bubbling, and getting progressively darker for each stacked modal.
@@ -446,14 +446,14 @@ public static class Modal
                 // 1. If the modal is the top-most modal, and it wasn't last frame, set the focus to the modal.
                 // 2. Then, in subsequent frames the modal is top-most, check the focused element is the modal or a child of it.
                 //    If it's not, that can only have been because the user clicked outside the modal, so dismiss it.
-                if (modal.CloseOnBackdrop && i == _stack.Count - 1)
+                if (modal.CloseOnBackdrop && i == s_stack.Count - 1)
                 {
-                    if (modal != _focusedModal)
+                    if (modal != s_focusedModal)
                     {
                         // This modal is either new, or another modal was dismissed, leaving one this as the top-most.
                         paper.SetFocus();   // This affects IsParentFocusWithin next frame.
-                        _focusedModal = modal;
-                        _focusedTime = Stopwatch.GetTimestamp();
+                        s_focusedModal = modal;
+                        s_focusedTime = Stopwatch.GetTimestamp();
                     }
                     else if(!paper.IsParentFocusWithin)
                     {
@@ -471,9 +471,9 @@ public static class Modal
             }
 
             // Escape handling for the topmost modal only
-            if (i == _stack.Count - 1 && modal.CloseOnEscape && paper.IsKeyPressed(PaperKey.Escape))
+            if (i == s_stack.Count - 1 && modal.CloseOnEscape && paper.IsKeyPressed(PaperKey.Escape))
             {
-                _stack.RemoveAt(i);
+                s_stack.RemoveAt(i);
                 modal.OnDismissed?.Invoke(ModalDismissReason.Escape);
                 break;
             }

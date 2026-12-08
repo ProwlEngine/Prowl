@@ -37,7 +37,7 @@ public sealed class Display
 
     /// <summary>
     /// Gets the display's position in the system's list of displays, counting from 0 with the primary display first.
-    /// The list is renumbered when a monitor is connected or removed (as indicated by <see cref="ConfigurationChanged"/>,
+    /// The list is renumbered when a monitor is connected or removed (as indicated by <see cref="ConfigurationChanged"/>),
     /// so the same index may then mean a different monitor.
     /// </summary>
     public int Index { get; }

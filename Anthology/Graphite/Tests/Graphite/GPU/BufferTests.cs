@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Prowl.Graphite.Tests;
 
-public abstract class BufferTestBase<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class BufferTestBase<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     [Theory]
     [InlineData(

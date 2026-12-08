@@ -6,20 +6,20 @@ namespace Prowl.Vector;
 public static partial class Noise
 {
     // Classic Perlin noise 4D
-    public static float CNoise(Float4 P)
+    public static float CNoise(Float4 p)
     {
-        Float4 Pi0 = Maths.Floor(P); // Integer part for indexing
-        Float4 Pi1 = Pi0 + 1.0f; // Integer part + 1
-        Pi0 = Mod289(Pi0);
-        Pi1 = Mod289(Pi1);
-        Float4 Pf0 = Maths.Frac(P); // Fractional part for interpolation
-        Float4 Pf1 = Pf0 - 1.0f; // Fractional part - 1.0
-        Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
-        Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);
-        Float4 iz0 = new Float4(Pi0.Z);
-        Float4 iz1 = new Float4(Pi1.Z);
-        Float4 iw0 = new Float4(Pi0.W);
-        Float4 iw1 = new Float4(Pi1.W);
+        Float4 pi0 = Maths.Floor(p); // Integer part for indexing
+        Float4 pi1 = pi0 + 1.0f; // Integer part + 1
+        pi0 = Mod289(pi0);
+        pi1 = Mod289(pi1);
+        Float4 pf0 = Maths.Frac(p); // Fractional part for interpolation
+        Float4 pf1 = pf0 - 1.0f; // Fractional part - 1.0
+        Float4 ix = new Float4(pi0.X, pi1.X, pi0.X, pi1.X);
+        Float4 iy = new Float4(pi0.Y, pi0.Y, pi1.Y, pi1.Y);
+        Float4 iz0 = new Float4(pi0.Z);
+        Float4 iz1 = new Float4(pi1.Z);
+        Float4 iw0 = new Float4(pi0.W);
+        Float4 iw1 = new Float4(pi1.W);
 
         Float4 ixy = Permute(Permute(ix) + iy);
         Float4 ixy0 = Permute(ixy + iz0);
@@ -115,24 +115,24 @@ public static partial class Noise
             Float4.Dot(g1111, g1111)
         ));
 
-        float n0000 = norm00.X * Float4.Dot(g0000, Pf0);
-        float n0100 = norm00.Y * Float4.Dot(g0100, new Float4(Pf0.X, Pf1.Y, Pf0.Z, Pf0.W));
-        float n1000 = norm00.Z * Float4.Dot(g1000, new Float4(Pf1.X, Pf0.Y, Pf0.Z, Pf0.W));
-        float n1100 = norm00.W * Float4.Dot(g1100, new Float4(Pf1.X, Pf1.Y, Pf0.Z, Pf0.W));
-        float n0010 = norm10.X * Float4.Dot(g0010, new Float4(Pf0.X, Pf0.Y, Pf1.Z, Pf0.W));
-        float n0110 = norm10.Y * Float4.Dot(g0110, new Float4(Pf0.X, Pf1.Y, Pf1.Z, Pf0.W));
-        float n1010 = norm10.Z * Float4.Dot(g1010, new Float4(Pf1.X, Pf0.Y, Pf1.Z, Pf0.W));
-        float n1110 = norm10.W * Float4.Dot(g1110, new Float4(Pf1.X, Pf1.Y, Pf1.Z, Pf0.W));
-        float n0001 = norm01.X * Float4.Dot(g0001, new Float4(Pf0.X, Pf0.Y, Pf0.Z, Pf1.W));
-        float n0101 = norm01.Y * Float4.Dot(g0101, new Float4(Pf0.X, Pf1.Y, Pf0.Z, Pf1.W));
-        float n1001 = norm01.Z * Float4.Dot(g1001, new Float4(Pf1.X, Pf0.Y, Pf0.Z, Pf1.W));
-        float n1101 = norm01.W * Float4.Dot(g1101, new Float4(Pf1.X, Pf1.Y, Pf0.Z, Pf1.W));
-        float n0011 = norm11.X * Float4.Dot(g0011, new Float4(Pf0.X, Pf0.Y, Pf1.Z, Pf1.W));
-        float n0111 = norm11.Y * Float4.Dot(g0111, new Float4(Pf0.X, Pf1.Y, Pf1.Z, Pf1.W));
-        float n1011 = norm11.Z * Float4.Dot(g1011, new Float4(Pf1.X, Pf0.Y, Pf1.Z, Pf1.W));
-        float n1111 = norm11.W * Float4.Dot(g1111, Pf1);
+        float n0000 = norm00.X * Float4.Dot(g0000, pf0);
+        float n0100 = norm00.Y * Float4.Dot(g0100, new Float4(pf0.X, pf1.Y, pf0.Z, pf0.W));
+        float n1000 = norm00.Z * Float4.Dot(g1000, new Float4(pf1.X, pf0.Y, pf0.Z, pf0.W));
+        float n1100 = norm00.W * Float4.Dot(g1100, new Float4(pf1.X, pf1.Y, pf0.Z, pf0.W));
+        float n0010 = norm10.X * Float4.Dot(g0010, new Float4(pf0.X, pf0.Y, pf1.Z, pf0.W));
+        float n0110 = norm10.Y * Float4.Dot(g0110, new Float4(pf0.X, pf1.Y, pf1.Z, pf0.W));
+        float n1010 = norm10.Z * Float4.Dot(g1010, new Float4(pf1.X, pf0.Y, pf1.Z, pf0.W));
+        float n1110 = norm10.W * Float4.Dot(g1110, new Float4(pf1.X, pf1.Y, pf1.Z, pf0.W));
+        float n0001 = norm01.X * Float4.Dot(g0001, new Float4(pf0.X, pf0.Y, pf0.Z, pf1.W));
+        float n0101 = norm01.Y * Float4.Dot(g0101, new Float4(pf0.X, pf1.Y, pf0.Z, pf1.W));
+        float n1001 = norm01.Z * Float4.Dot(g1001, new Float4(pf1.X, pf0.Y, pf0.Z, pf1.W));
+        float n1101 = norm01.W * Float4.Dot(g1101, new Float4(pf1.X, pf1.Y, pf0.Z, pf1.W));
+        float n0011 = norm11.X * Float4.Dot(g0011, new Float4(pf0.X, pf0.Y, pf1.Z, pf1.W));
+        float n0111 = norm11.Y * Float4.Dot(g0111, new Float4(pf0.X, pf1.Y, pf1.Z, pf1.W));
+        float n1011 = norm11.Z * Float4.Dot(g1011, new Float4(pf1.X, pf0.Y, pf1.Z, pf1.W));
+        float n1111 = norm11.W * Float4.Dot(g1111, pf1);
 
-        Float4 fade_xyzw = Fade(Pf0);
+        Float4 fade_xyzw = Fade(pf0);
         Float4 n_0w = Maths.Lerp(new Float4(n0000, n1000, n0100, n1100), new Float4(n0001, n1001, n0101, n1101), fade_xyzw.W);
         Float4 n_1w = Maths.Lerp(new Float4(n0010, n1010, n0110, n1110), new Float4(n0011, n1011, n0111, n1111), fade_xyzw.W);
         Float4 n_zw = Maths.Lerp(n_0w, n_1w, fade_xyzw.Z);
@@ -142,20 +142,20 @@ public static partial class Noise
     }
 
     // Classic Perlin noise 4D, periodic version
-    public static float PNoise(Float4 P, Float4 rep)
+    public static float PNoise(Float4 p, Float4 period)
     {
-        Float4 Pi0 = Mod(Maths.Floor(P), rep); // Integer part modulo rep
-        Float4 Pi1 = Mod(Pi0 + 1.0f, rep); // Integer part + 1 mod rep
-        Pi0 = Mod289(Pi0);
-        Pi1 = Mod289(Pi1);
-        Float4 Pf0 = Maths.Frac(P); // Fractional part for interpolation
-        Float4 Pf1 = Pf0 - 1.0f; // Fractional part - 1.0
-        Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
-        Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);
-        Float4 iz0 = new Float4(Pi0.Z);
-        Float4 iz1 = new Float4(Pi1.Z);
-        Float4 iw0 = new Float4(Pi0.W);
-        Float4 iw1 = new Float4(Pi1.W);
+        Float4 pi0 = Mod(Maths.Floor(p), period); // Integer part modulo rep
+        Float4 pi1 = Mod(pi0 + 1.0f, period); // Integer part + 1 mod rep
+        pi0 = Mod289(pi0);
+        pi1 = Mod289(pi1);
+        Float4 pf0 = Maths.Frac(p); // Fractional part for interpolation
+        Float4 pf1 = pf0 - 1.0f; // Fractional part - 1.0
+        Float4 ix = new Float4(pi0.X, pi1.X, pi0.X, pi1.X);
+        Float4 iy = new Float4(pi0.Y, pi0.Y, pi1.Y, pi1.Y);
+        Float4 iz0 = new Float4(pi0.Z);
+        Float4 iz1 = new Float4(pi1.Z);
+        Float4 iw0 = new Float4(pi0.W);
+        Float4 iw1 = new Float4(pi1.W);
 
         Float4 ixy = Permute(Permute(ix) + iy);
         Float4 ixy0 = Permute(ixy + iz0);
@@ -251,24 +251,24 @@ public static partial class Noise
             Float4.Dot(g1111, g1111)
         ));
 
-        float n0000 = norm00.X * Float4.Dot(g0000, Pf0);
-        float n0100 = norm00.Y * Float4.Dot(g0100, new Float4(Pf0.X, Pf1.Y, Pf0.Z, Pf0.W));
-        float n1000 = norm00.Z * Float4.Dot(g1000, new Float4(Pf1.X, Pf0.Y, Pf0.Z, Pf0.W));
-        float n1100 = norm00.W * Float4.Dot(g1100, new Float4(Pf1.X, Pf1.Y, Pf0.Z, Pf0.W));
-        float n0010 = norm10.X * Float4.Dot(g0010, new Float4(Pf0.X, Pf0.Y, Pf1.Z, Pf0.W));
-        float n0110 = norm10.Y * Float4.Dot(g0110, new Float4(Pf0.X, Pf1.Y, Pf1.Z, Pf0.W));
-        float n1010 = norm10.Z * Float4.Dot(g1010, new Float4(Pf1.X, Pf0.Y, Pf1.Z, Pf0.W));
-        float n1110 = norm10.W * Float4.Dot(g1110, new Float4(Pf1.X, Pf1.Y, Pf1.Z, Pf0.W));
-        float n0001 = norm01.X * Float4.Dot(g0001, new Float4(Pf0.X, Pf0.Y, Pf0.Z, Pf1.W));
-        float n0101 = norm01.Y * Float4.Dot(g0101, new Float4(Pf0.X, Pf1.Y, Pf0.Z, Pf1.W));
-        float n1001 = norm01.Z * Float4.Dot(g1001, new Float4(Pf1.X, Pf0.Y, Pf0.Z, Pf1.W));
-        float n1101 = norm01.W * Float4.Dot(g1101, new Float4(Pf1.X, Pf1.Y, Pf0.Z, Pf1.W));
-        float n0011 = norm11.X * Float4.Dot(g0011, new Float4(Pf0.X, Pf0.Y, Pf1.Z, Pf1.W));
-        float n0111 = norm11.Y * Float4.Dot(g0111, new Float4(Pf0.X, Pf1.Y, Pf1.Z, Pf1.W));
-        float n1011 = norm11.Z * Float4.Dot(g1011, new Float4(Pf1.X, Pf0.Y, Pf1.Z, Pf1.W));
-        float n1111 = norm11.W * Float4.Dot(g1111, Pf1);
+        float n0000 = norm00.X * Float4.Dot(g0000, pf0);
+        float n0100 = norm00.Y * Float4.Dot(g0100, new Float4(pf0.X, pf1.Y, pf0.Z, pf0.W));
+        float n1000 = norm00.Z * Float4.Dot(g1000, new Float4(pf1.X, pf0.Y, pf0.Z, pf0.W));
+        float n1100 = norm00.W * Float4.Dot(g1100, new Float4(pf1.X, pf1.Y, pf0.Z, pf0.W));
+        float n0010 = norm10.X * Float4.Dot(g0010, new Float4(pf0.X, pf0.Y, pf1.Z, pf0.W));
+        float n0110 = norm10.Y * Float4.Dot(g0110, new Float4(pf0.X, pf1.Y, pf1.Z, pf0.W));
+        float n1010 = norm10.Z * Float4.Dot(g1010, new Float4(pf1.X, pf0.Y, pf1.Z, pf0.W));
+        float n1110 = norm10.W * Float4.Dot(g1110, new Float4(pf1.X, pf1.Y, pf1.Z, pf0.W));
+        float n0001 = norm01.X * Float4.Dot(g0001, new Float4(pf0.X, pf0.Y, pf0.Z, pf1.W));
+        float n0101 = norm01.Y * Float4.Dot(g0101, new Float4(pf0.X, pf1.Y, pf0.Z, pf1.W));
+        float n1001 = norm01.Z * Float4.Dot(g1001, new Float4(pf1.X, pf0.Y, pf0.Z, pf1.W));
+        float n1101 = norm01.W * Float4.Dot(g1101, new Float4(pf1.X, pf1.Y, pf0.Z, pf1.W));
+        float n0011 = norm11.X * Float4.Dot(g0011, new Float4(pf0.X, pf0.Y, pf1.Z, pf1.W));
+        float n0111 = norm11.Y * Float4.Dot(g0111, new Float4(pf0.X, pf1.Y, pf1.Z, pf1.W));
+        float n1011 = norm11.Z * Float4.Dot(g1011, new Float4(pf1.X, pf0.Y, pf1.Z, pf1.W));
+        float n1111 = norm11.W * Float4.Dot(g1111, pf1);
 
-        Float4 fade_xyzw = Fade(Pf0);
+        Float4 fade_xyzw = Fade(pf0);
         Float4 n_0w = Maths.Lerp(new Float4(n0000, n1000, n0100, n1100), new Float4(n0001, n1001, n0101, n1101), fade_xyzw.W);
         Float4 n_1w = Maths.Lerp(new Float4(n0010, n1010, n0110, n1110), new Float4(n0011, n1011, n0111, n1111), fade_xyzw.W);
         Float4 n_zw = Maths.Lerp(n_0w, n_1w, fade_xyzw.Z);

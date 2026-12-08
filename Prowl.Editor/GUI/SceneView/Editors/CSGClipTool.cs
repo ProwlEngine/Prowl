@@ -390,7 +390,7 @@ public sealed class CSGClipTool : SceneTool
 
         // A plane normal goes back through the transpose of the forward transform, which stays right under non uniform scale
         Float3 n = world.Normal;
-        Float3 local = new(Float3.Dot(toWorld.c0.XYZ, n), Float3.Dot(toWorld.c1.XYZ, n), Float3.Dot(toWorld.c2.XYZ, n));
+        Float3 local = new(Float3.Dot(toWorld.C0.XYZ, n), Float3.Dot(toWorld.C1.XYZ, n), Float3.Dot(toWorld.C2.XYZ, n));
         Float3 normal = Float3.NormalizeSafe(local, Float3.UnitY);
 
         return new Plane(normal, Float3.Dot(normal, origin));

@@ -211,6 +211,9 @@ public sealed class ShaderDefinition
                 case ShaderPropertyType.Integer:
                     set.SetInt(id, (int)property.Value.X);
                     break;
+                case ShaderPropertyType.Bool:
+                    set.SetBool(id, property.Value.X != 0);
+                    break;
                 case ShaderPropertyType.Color:
                 case ShaderPropertyType.Vector:
                     set.SetFloat4(id, property.Value);

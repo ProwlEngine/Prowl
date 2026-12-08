@@ -302,12 +302,12 @@ public sealed class ButtonGroupBuilder
 
         // Content: optional icon then label, centred.
         float iconSize = s.FontSize;
-        const float gap = 6f;
+        const float Gap = 6f;
         bool drawIcon = !string.IsNullOrEmpty(s.LeadingIcon) || s.IconDraw != null;
         bool drawLabel = !string.IsNullOrEmpty(s.Label);
 
         Float2 labelSize = drawLabel ? canvas.MeasureText(s.Label, s.FontSize, s.Font) : new Float2(0, 0);
-        float contentW = (drawIcon ? iconSize : 0) + (drawIcon && drawLabel ? gap : 0) + (float)labelSize.X;
+        float contentW = (drawIcon ? iconSize : 0) + (drawIcon && drawLabel ? Gap : 0) + (float)labelSize.X;
         float cx = x + (w - contentW) * 0.5f;
         float cy = y + (h - s.FontSize) * 0.5f;
 
@@ -318,7 +318,7 @@ public sealed class ButtonGroupBuilder
                 s.IconDraw.Draw(canvas, new Rect(new Float2(cx, iy), new Float2(cx + iconSize, iy + iconSize)), labelCol);
             else
                 canvas.DrawText(s.LeadingIcon!, cx, iy, labelCol, s.FontSize, s.Font);
-            cx += iconSize + (drawLabel ? gap : 0);
+            cx += iconSize + (drawLabel ? Gap : 0);
         }
         if (drawLabel)
             canvas.DrawText(s.Label, cx, cy, labelCol, s.FontSize, s.Font);

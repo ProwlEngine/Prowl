@@ -590,10 +590,10 @@ public class Camera : Component
         if (_customProjectionMatrix)
         {
             Float4x4 p = _projectionMatrix;
-            p.c0.Z = p.c0.W - p.c0.Z;
-            p.c1.Z = p.c1.W - p.c1.Z;
-            p.c2.Z = p.c2.W - p.c2.Z;
-            p.c3.Z = p.c3.W - p.c3.Z;
+            p.C0.Z = p.C0.W - p.C0.Z;
+            p.C1.Z = p.C1.W - p.C1.Z;
+            p.C2.Z = p.C2.W - p.C2.Z;
+            p.C3.Z = p.C3.W - p.C3.Z;
             return p;
         }
         return ReversedProjection(aspect);

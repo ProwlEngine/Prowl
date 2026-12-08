@@ -66,7 +66,7 @@ public class HumanPoseBlending_Tests
             RotateLocal(avatar, p, HumanBodyBone.Spine, Quaternion.AxisAngle(Up, 0.3f));
             int hips = Index(avatar, HumanBodyBone.Hips);
             Transform3D t = p.GetTransform(hips);
-            p.SetTransform(hips, new Transform3D(t.position + new Float3(0.2f, 0f, 0.4f), Quaternion.AxisAngle(Up, 0.5f), t.scale));
+            p.SetTransform(hips, new Transform3D(t.Position + new Float3(0.2f, 0f, 0.4f), Quaternion.AxisAngle(Up, 0.5f), t.Scale));
         });
         a.LookAtPosition = new Float3(1f, 2f, 3f);
         a.LookAtHeadWeight = 0.7f;
@@ -86,13 +86,13 @@ public class HumanPoseBlending_Tests
         Pose actual = Decode(avatar, rebuilt);
         for (int i = 0; i < avatar.Skeleton.BoneCount; i++)
         {
-            Assert.True(AngleDeg(expected.GetModelSpaceTransform(i).rotation, actual.GetModelSpaceTransform(i).rotation) < 0.5f, $"bone {i} rotation differs");
-            Assert.True(Float3.Distance(expected.GetModelSpaceTransform(i).position, actual.GetModelSpaceTransform(i).position) < 1e-3f, $"bone {i} position differs");
+            Assert.True(AngleDeg(expected.GetModelSpaceTransform(i).Rotation, actual.GetModelSpaceTransform(i).Rotation) < 0.5f, $"bone {i} rotation differs");
+            Assert.True(Float3.Distance(expected.GetModelSpaceTransform(i).Position, actual.GetModelSpaceTransform(i).Position) < 1e-3f, $"bone {i} position differs");
         }
         Assert.True(Float3.Distance(a.LookAtPosition, rebuilt.LookAtPosition) < 1e-4f);
         Assert.Equal((double)a.LookAtHeadWeight, (double)rebuilt.LookAtHeadWeight, 4);
-        Float3 goalA = a.GetGoal(HumanGoal.LeftHand).Transform.position;
-        Float3 goalR = rebuilt.GetGoal(HumanGoal.LeftHand).Transform.position;
+        Float3 goalA = a.GetGoal(HumanGoal.LeftHand).Transform.Position;
+        Float3 goalR = rebuilt.GetGoal(HumanGoal.LeftHand).Transform.Position;
         Assert.True(Float3.Distance(goalA, goalR) < 1e-4f, "hand goal was not layered");
     }
 

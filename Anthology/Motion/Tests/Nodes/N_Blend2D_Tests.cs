@@ -44,7 +44,7 @@ public class N_Blend2D_Tests
         instance.SetFloat("X", 0f);
         instance.SetFloat("Y", 1f); // exactly sample c
         instance.Update(0.016f);
-        Assert.Equal(3.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(3.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class N_Blend2D_Tests
         instance.SetFloat("X", 1.8f); // close to b
         instance.SetFloat("Y", 0f);
         instance.Update(0.016f);
-        Assert.True(instance.Pose.GetTransform(0).position.Z > 8f);
+        Assert.True(instance.Pose.GetTransform(0).Position.Z > 8f);
     }
 
     [Theory]
@@ -131,7 +131,7 @@ public class N_Blend2D_Tests
         instance.Update(0.1f);
 
         Assert.Equal(0, TestClips.CountId(instance.Events, "step"));
-        Assert.Equal(0.1, (double)instance.RootMotionDelta.position.Z, 3);
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
     }
 
     [Fact]

@@ -78,12 +78,12 @@ internal static class PrimitiveCollections
         }
     }
 
-    private static readonly Dictionary<Type, Codec> Codecs = new()
+    private static readonly Dictionary<Type, Codec> s_codecs = new()
     {
         [typeof(bool)] = new Codec<bool>(EchoType.Bool, v => new EchoObject(v), t => t.BoolValue),
         [typeof(char)] = new Codec<char>(EchoType.UShort, v => new EchoObject((ushort)v), t => (char)t.UShortValue),
         [typeof(byte)] = new Codec<byte>(EchoType.Byte, v => new EchoObject(v), t => t.ByteValue),
-        [typeof(sbyte)] = new Codec<sbyte>(EchoType.sByte, v => new EchoObject(v), t => t.sByteValue),
+        [typeof(sbyte)] = new Codec<sbyte>(EchoType.SByte, v => new EchoObject(v), t => t.SByteValue),
         [typeof(short)] = new Codec<short>(EchoType.Short, v => new EchoObject(v), t => t.ShortValue),
         [typeof(ushort)] = new Codec<ushort>(EchoType.UShort, v => new EchoObject(v), t => t.UShortValue),
         [typeof(int)] = new Codec<int>(EchoType.Int, v => new EchoObject(v), t => t.IntValue),
@@ -97,11 +97,11 @@ internal static class PrimitiveCollections
     };
 
     public static List<EchoObject>? TryWrite(object collection, Type elementType) =>
-        Codecs.TryGetValue(elementType, out Codec? codec) ? codec.Write(collection) : null;
+        s_codecs.TryGetValue(elementType, out Codec? codec) ? codec.Write(collection) : null;
 
     public static Array? TryReadArray(List<EchoObject> tags, Type elementType, SerializationContext context) =>
-        context.OnDeserialize == null && Codecs.TryGetValue(elementType, out Codec? codec) ? codec.ReadArray(tags) : null;
+        context.OnDeserialize == null && s_codecs.TryGetValue(elementType, out Codec? codec) ? codec.ReadArray(tags) : null;
 
     public static bool TryReadList(object list, List<EchoObject> tags, Type elementType, SerializationContext context) =>
-        context.OnDeserialize == null && Codecs.TryGetValue(elementType, out Codec? codec) && codec.ReadList(list, tags);
+        context.OnDeserialize == null && s_codecs.TryGetValue(elementType, out Codec? codec) && codec.ReadList(list, tags);
 }

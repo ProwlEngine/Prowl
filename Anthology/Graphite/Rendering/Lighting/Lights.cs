@@ -1112,14 +1112,14 @@ internal sealed class WorldLighting
     private DecalLook Look(in DecalDesc decal, uint sequence)
     {
         Double4x4 m = decal.Transform;
-        Double3 x = new(m.c0.X, m.c0.Y, m.c0.Z), y = new(m.c1.X, m.c1.Y, m.c1.Z), z = new(m.c2.X, m.c2.Y, m.c2.Z);
+        Double3 x = new(m.C0.X, m.C0.Y, m.C0.Z), y = new(m.C1.X, m.C1.Y, m.C1.Z), z = new(m.C2.X, m.C2.Y, m.C2.Z);
         double zLength = Math.Sqrt(z.X * z.X + z.Y * z.Y + z.Z * z.Z);
         Float3 axis = zLength > 0 ? new Float3((float)(z.X / zLength), (float)(z.Y / zLength), (float)(z.Z / zLength)) : new Float3(0, 0, 1);
         uint flags = (decal.Albedo != null ? 1u : 0) | (decal.Normal != null ? 2u : 0) | (decal.Mask != null ? 4u : 0);
         return new DecalLook
         {
             Inverse = m.Invert(),
-            Center = new Double3(m.c3.X, m.c3.Y, m.c3.Z),
+            Center = new Double3(m.C3.X, m.C3.Y, m.C3.Z),
             Radius = (float)(0.5 * Math.Max(Math.Max(Length(x + y + z), Length(x + y - z)), Math.Max(Length(x - y + z), Length(y + z - x)))),
             Sequence = sequence,
             Color = decal.Color,
@@ -1143,9 +1143,9 @@ internal sealed class WorldLighting
         Double3 c = look.Center - origin;
         return new DecalRecord
         {
-            Row0 = new Float4((float)inv.c0.X, (float)inv.c1.X, (float)inv.c2.X, (float)c.X),
-            Row1 = new Float4((float)inv.c0.Y, (float)inv.c1.Y, (float)inv.c2.Y, (float)c.Y),
-            Row2 = new Float4((float)inv.c0.Z, (float)inv.c1.Z, (float)inv.c2.Z, (float)c.Z),
+            Row0 = new Float4((float)inv.C0.X, (float)inv.C1.X, (float)inv.C2.X, (float)c.X),
+            Row1 = new Float4((float)inv.C0.Y, (float)inv.C1.Y, (float)inv.C2.Y, (float)c.Y),
+            Row2 = new Float4((float)inv.C0.Z, (float)inv.C1.Z, (float)inv.C2.Z, (float)c.Z),
             Sequence = look.Sequence,
             Color = look.Color,
             Albedo = look.Albedo,
@@ -1251,7 +1251,7 @@ internal sealed class WorldLighting
         Double4x4 local = volume.Transform.Invert();
         (Float3 high, Float3 low) = Precise.Split(volume.Transform.Translation.XYZ);
         float cone = Math.Clamp(volume.ConeAngle, 0.1f, 89.9f) * (MathF.PI / 180f);
-        Float4 Row(int i) => new((float)local.c0[i], (float)local.c1[i], (float)local.c2[i], i == 0 ? MathF.Max(volume.Falloff, 1e-3f) : i == 1 ? MathF.Cos(cone) : MathF.Sin(cone));
+        Float4 Row(int i) => new((float)local.C0[i], (float)local.C1[i], (float)local.C2[i], i == 0 ? MathF.Max(volume.Falloff, 1e-3f) : i == 1 ? MathF.Cos(cone) : MathF.Sin(cone));
         return new FogVolumeRecord
         {
             CentreHigh = new Float4(high.X, high.Y, high.Z, (float)volume.Shape),

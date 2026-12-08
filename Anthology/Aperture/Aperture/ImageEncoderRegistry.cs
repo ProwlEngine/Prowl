@@ -11,20 +11,20 @@ namespace Prowl.Aperture;
 /// </summary>
 public static class ImageEncoderRegistry
 {
-    private static readonly Dictionary<ImageFormat, IImageEncoder> Encoders = new()
+    private static readonly Dictionary<ImageFormat, IImageEncoder> s_encoders = new()
     {
         [ImageFormat.Png] = new PngEncoder(),
     };
 
-    private static readonly object Gate = new();
+    private static readonly object s_gate = new();
 
     /// <summary>Every format that currently has an encoder.</summary>
     public static IReadOnlyCollection<ImageFormat> RegisteredFormats
     {
         get
         {
-            lock (Gate)
-                return Encoders.Keys.ToArray();
+            lock (s_gate)
+                return s_encoders.Keys.ToArray();
         }
     }
 
@@ -32,22 +32,22 @@ public static class ImageEncoderRegistry
     public static void Register(IImageEncoder encoder)
     {
         ArgumentNullException.ThrowIfNull(encoder);
-        lock (Gate)
-            Encoders[encoder.Format] = encoder;
+        lock (s_gate)
+            s_encoders[encoder.Format] = encoder;
     }
 
     /// <summary>Removes the encoder for a format, so saves of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
     public static bool Unregister(ImageFormat format)
     {
-        lock (Gate)
-            return Encoders.Remove(format);
+        lock (s_gate)
+            return s_encoders.Remove(format);
     }
 
     /// <summary>Looks up the encoder for a format.</summary>
     public static bool TryGet(ImageFormat format, out IImageEncoder? encoder)
     {
-        lock (Gate)
-            return Encoders.TryGetValue(format, out encoder);
+        lock (s_gate)
+            return s_encoders.TryGetValue(format, out encoder);
     }
 
     /// <summary>Looks up the encoder for a format, or null when none is registered.</summary>

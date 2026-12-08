@@ -17,7 +17,7 @@ public class N_Mirror_Tests
         pose.SetToReferencePose();
         int arm = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D bind = skeleton.GetBoneParentSpaceTransform(arm);
-        pose.SetTransform(arm, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.9f), bind.scale));
+        pose.SetTransform(arm, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.9f), bind.Scale));
         var clip = new AnimationClip(skeleton, new[] { pose, pose }, 1f);
 
         Quaternion Run(bool enabled)
@@ -26,12 +26,12 @@ public class N_Mirror_Tests
             graph.SetRoot(graph.AddMirror(graph.AddClip(clip), graph.AddConstBool(enabled)));
             AnimationGraphInstance instance = graph.CreateInstance(avatar);
             instance.Update(0.016f);
-            return instance.Pose.GetTransform(arm).rotation;
+            return instance.Pose.GetTransform(arm).Rotation;
         }
 
         Quaternion off = Run(false);
         Quaternion on = Run(true);
-        Quaternion authored = pose.GetTransform(arm).rotation;
+        Quaternion authored = pose.GetTransform(arm).Rotation;
 
         Assert.True(MathF.Abs(Quaternion.Dot(off, authored)) > 0.9999f);
         Assert.True(MathF.Abs(Quaternion.Dot(on, authored)) < 0.9999f);
@@ -49,7 +49,7 @@ public class N_Mirror_Tests
         raised.SetToReferencePose();
         int leftUpper = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D bind = skeleton.GetBoneParentSpaceTransform(leftUpper);
-        raised.SetTransform(leftUpper, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.scale));
+        raised.SetTransform(leftUpper, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.Scale));
         var clip = new AnimationClip(skeleton, new[] { raised, raised }, 1f);
 
         var graph = new AnimationGraph();
@@ -68,8 +68,8 @@ public class N_Mirror_Tests
         var direct = new Pose(skeleton);
         clip.GetPose(0f, direct);
         direct.CalculateModelSpaceTransforms();
-        float clipLeftHandY = direct.GetModelSpaceTransform(leftHand).position.Y;
-        float mirroredRightHandY = instance.Pose.GetModelSpaceTransform(rightHand).position.Y;
+        float clipLeftHandY = direct.GetModelSpaceTransform(leftHand).Position.Y;
+        float mirroredRightHandY = instance.Pose.GetModelSpaceTransform(rightHand).Position.Y;
         Assert.Equal((double)clipLeftHandY, (double)mirroredRightHandY, 2);
     }
 
@@ -88,8 +88,8 @@ public class N_Mirror_Tests
 
         instance.Update(0.1f);
 
-        Assert.True(instance.RootMotionDelta.position.X < 0f);
-        Assert.True(instance.RootMotionDelta.rotation.Y < 0f);
+        Assert.True(instance.RootMotionDelta.Position.X < 0f);
+        Assert.True(instance.RootMotionDelta.Rotation.Y < 0f);
         FootEvent foot = Assert.Single(instance.Events.FootEvents());
         Assert.Equal(FootPhase.RightFootDown, foot.Phase);
         Assert.Same(clip.Events[0], foot.Mirrored);

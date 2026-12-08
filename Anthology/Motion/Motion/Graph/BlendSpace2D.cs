@@ -251,10 +251,10 @@ public sealed class BlendSpace2D
         var all = new Float2[n + 3];
         for (int i = 0; i < n; i++)
             all[i] = new Float2((points[i].X - minX) / spanX, (points[i].Y - minY) / spanY);
-        const float size = 1000f;
-        all[n] = new Float2(0.5f - size, 0.5f - size);
-        all[n + 1] = new Float2(0.5f + size, 0.5f - size);
-        all[n + 2] = new Float2(0.5f, 0.5f + size);
+        const float Size = 1000f;
+        all[n] = new Float2(0.5f - Size, 0.5f - Size);
+        all[n + 1] = new Float2(0.5f + Size, 0.5f - Size);
+        all[n + 2] = new Float2(0.5f, 0.5f + Size);
 
         var triangles = new List<(int A, int B, int C)> { (n, n + 1, n + 2) };
         var bad = new List<int>();

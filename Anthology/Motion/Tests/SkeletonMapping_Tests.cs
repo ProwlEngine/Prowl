@@ -61,7 +61,7 @@ public class SkeletonMapping_Tests
 
         Pose pose = Sample(clip, target, 1f);
 
-        Assert.Equal(4f, pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).position.Z, 3);
+        Assert.Equal(4f, pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).Position.Z, 3);
     }
 
     // The clip has nothing to say about a bone the source rig lacks, so it must stay at its bind.
@@ -74,7 +74,7 @@ public class SkeletonMapping_Tests
 
         Pose pose = Sample(clip, target, 1f);
 
-        Assert.Equal(target.GetBoneParentSpaceTransform(tail).position, pose.GetTransform(tail).position);
+        Assert.Equal(target.GetBoneParentSpaceTransform(tail).Position, pose.GetTransform(tail).Position);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class SkeletonMapping_Tests
 
         Pose pose = Sample(compressed, target, 0.5f);
 
-        Assert.Equal(2f, pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).position.Z, 2);
+        Assert.Equal(2f, pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).Position.Z, 2);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class SkeletonMapping_Tests
 
         animator.Update(1f);
 
-        Assert.Equal(4f, animator.Pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).position.Z, 2);
+        Assert.Equal(4f, animator.Pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).Position.Z, 2);
     }
 
     [Fact]
@@ -135,6 +135,6 @@ public class SkeletonMapping_Tests
 
         instance.Update(1f, Transform3D.Identity);
 
-        Assert.Equal(4f, instance.Pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).position.Z, 2);
+        Assert.Equal(4f, instance.Pose.GetTransform(target.GetBoneIndex(new StringID("Root"))).Position.Z, 2);
     }
 }

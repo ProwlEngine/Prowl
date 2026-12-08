@@ -53,8 +53,8 @@ public class N_CopyConstraint_Tests
         instance.Pose.CalculateModelSpaceTransforms();
 
         Assert.Equal(
-            instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Turret)).position,
-            instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).position);
+            instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Turret)).Position,
+            instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).Position);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class N_CopyConstraint_Tests
         Run(instance);
         instance.Pose.CalculateModelSpaceTransforms();
 
-        Assert.Equal(1.5f, instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).position.Y, 4);
+        Assert.Equal(1.5f, instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).Position.Y, 4);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class N_CopyConstraint_Tests
         Run(instance);
         instance.Pose.CalculateModelSpaceTransforms();
 
-        Assert.Equal(2f, instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).position.X, 4);
+        Assert.Equal(2f, instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).Position.X, 4);
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class N_CopyConstraint_Tests
         Run(instance);
         instance.Pose.CalculateModelSpaceTransforms();
 
-        Float3 position = instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).position;
+        Float3 position = instance.Pose.GetModelSpaceTransform(skeleton.GetBoneIndex(Prop)).Position;
         Assert.Equal(1f, position.X, 4);
         Assert.Equal(0.5f, position.Y, 4);
     }

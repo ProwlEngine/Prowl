@@ -24,7 +24,7 @@ public class Skeleton_Tests
         var pose = new Pose(skeleton);
         pose.SetToReferencePose();
 
-        Assert.Equal(count, (double)pose.GetModelSpaceTransform(0).position.Y, 1);
+        Assert.Equal(count, (double)pose.GetModelSpaceTransform(0).Position.Y, 1);
     }
 
     [Fact]
@@ -35,8 +35,8 @@ public class Skeleton_Tests
         var skeleton = new Skeleton(ids, new[] { 1, 0 }, local);
 
         Assert.False(skeleton.IsValid);
-        Assert.Equal(1.0, (double)skeleton.GetBoneModelSpaceTransform(0).scale.X, 5);
-        Assert.Equal(1.0, (double)skeleton.GetBoneModelSpaceTransform(1).scale.X, 5);
+        Assert.Equal(1.0, (double)skeleton.GetBoneModelSpaceTransform(0).Scale.X, 5);
+        Assert.Equal(1.0, (double)skeleton.GetBoneModelSpaceTransform(1).Scale.X, 5);
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public class Skeleton_Tests
         pose.SetToReferencePose(false);
         pose.CalculateModelSpaceTransforms(SkeletonLOD.Low);
 
-        Assert.Equal(1.0, (double)pose.GetModelSpaceTransform(1).position.Y, 4); // hip model Y
+        Assert.Equal(1.0, (double)pose.GetModelSpaceTransform(1).Position.Y, 4); // hip model Y
     }
 
     [Fact]
@@ -109,6 +109,6 @@ public class Skeleton_Tests
     {
         var s = TestSkeletons.MakeChain();
         // Root(0) + Hip(+1) + Knee(+1) along Y => Knee at Y = 2 in model space.
-        Assert.Equal(2.0, (double)s.GetBoneModelSpaceTransform(2).position.Y, 4);
+        Assert.Equal(2.0, (double)s.GetBoneModelSpaceTransform(2).Position.Y, 4);
     }
 }

@@ -24,13 +24,13 @@ public class ContentPipeline_Tests
             switch (binding.Property)
             {
                 case AnimatedProperty.Position:
-                    local = new Transform3D(binding.Curve.EvaluateFloat3(time), local.rotation, local.scale);
+                    local = new Transform3D(binding.Curve.EvaluateFloat3(time), local.Rotation, local.Scale);
                     break;
                 case AnimatedProperty.Rotation:
-                    local = new Transform3D(local.position, binding.Curve.EvaluateQuaternion(time), local.scale);
+                    local = new Transform3D(local.Position, binding.Curve.EvaluateQuaternion(time), local.Scale);
                     break;
                 case AnimatedProperty.Scale:
-                    local = new Transform3D(local.position, local.rotation, binding.Curve.EvaluateFloat3(time));
+                    local = new Transform3D(local.Position, local.Rotation, binding.Curve.EvaluateFloat3(time));
                     break;
                 default:
                     continue;
@@ -81,7 +81,7 @@ public class ContentPipeline_Tests
         bool anyMoved = false;
         for (int b = 0; b < skeleton.BoneCount; b++)
         {
-            float dot = MathF.Abs(Quaternion.Dot(rest.GetTransform(b).rotation, mid.GetTransform(b).rotation));
+            float dot = MathF.Abs(Quaternion.Dot(rest.GetTransform(b).Rotation, mid.GetTransform(b).Rotation));
             if (dot < 0.999f)
             {
                 anyMoved = true;
@@ -158,7 +158,7 @@ public class ContentPipeline_Tests
         Retargeter.RetargetTo(avatar, human, result);
 
         int spine = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.Spine);
-        float dot = MathF.Abs(Quaternion.Dot(source.GetTransform(spine).rotation, result.GetTransform(spine).rotation));
+        float dot = MathF.Abs(Quaternion.Dot(source.GetTransform(spine).Rotation, result.GetTransform(spine).Rotation));
         Assert.True(dot > 0.99f);
     }
 

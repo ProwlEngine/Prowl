@@ -9,7 +9,7 @@ public class MatchTarget_Tests
     private static readonly Transform3D PartOffset = new(new Float3(0f, 0f, 1f), Quaternion.Identity, Float3.One);
 
     private static Transform3D Compose(Transform3D parent, Transform3D child)
-        => new(parent.TransformPoint(child.position), parent.rotation * child.rotation, Float3.One);
+        => new(parent.TransformPoint(child.Position), parent.Rotation * child.Rotation, Float3.One);
 
     // Runs a still clip at the given frame rate while matching the body part onto the target, returning the part error at each checkpoint.
     private static float[] Simulate(int fps, Transform3D target, float rotationWeight, params float[] checkpoints)
@@ -28,7 +28,7 @@ public class MatchTarget_Tests
 
             for (int c = 0; c < checkpoints.Length; c++)
                 if (MathF.Abs(time - checkpoints[c]) < 1e-4f)
-                    errors[c] = Float3.Distance(Compose(character, PartOffset).position, target.position);
+                    errors[c] = Float3.Distance(Compose(character, PartOffset).Position, target.Position);
         }
         return errors;
     }
@@ -50,10 +50,10 @@ public class MatchTarget_Tests
         var target = new Transform3D(new Float3(2f, 0f, 0f), Quaternion.Identity, Float3.One);
 
         Transform3D full = MatchTarget.ComputeCorrection(part, target, new Float3(1f, 1f, 1f), 0f, 1f);
-        Assert.Equal(2.0, (double)full.position.X, 4);
+        Assert.Equal(2.0, (double)full.Position.X, 4);
 
         Transform3D half = MatchTarget.ComputeCorrection(part, target, new Float3(1f, 1f, 1f), 0f, 0.5f);
-        Assert.Equal(1.0, (double)half.position.X, 4);
+        Assert.Equal(1.0, (double)half.Position.X, 4);
     }
 
     [Fact]
@@ -62,8 +62,8 @@ public class MatchTarget_Tests
         var part = new Transform3D(new Float3(0f, 0f, 0f), Quaternion.Identity, Float3.One);
         var target = new Transform3D(new Float3(2f, 3f, 0f), Quaternion.Identity, Float3.One);
         Transform3D c = MatchTarget.ComputeCorrection(part, target, new Float3(1f, 0f, 1f), 0f, 1f); // Y disabled
-        Assert.Equal(2.0, (double)c.position.X, 4);
-        Assert.Equal(0.0, (double)c.position.Y, 4);
+        Assert.Equal(2.0, (double)c.Position.X, 4);
+        Assert.Equal(0.0, (double)c.Position.Y, 4);
     }
 
     [Fact]
@@ -83,14 +83,14 @@ public class MatchTarget_Tests
     public void Correction_RotatesAboutTheBodyPart()
     {
         Transform3D part = PartOffset;
-        var target = new Transform3D(part.position, Quaternion.AxisAngle(Up, MathF.PI / 2f), Float3.One);
+        var target = new Transform3D(part.Position, Quaternion.AxisAngle(Up, MathF.PI / 2f), Float3.One);
 
         Transform3D correction = MatchTarget.ComputeCorrection(part, target, Float3.One, 1f, 1f);
         Transform3D character = Compose(correction, Transform3D.Identity);
         Transform3D corrected = Compose(character, PartOffset);
 
-        Assert.True(Float3.Distance(corrected.position, part.position) < 1e-4f, $"part moved to {corrected.position}");
-        Assert.True(Quaternion.Angle(corrected.rotation, target.rotation) < 1e-3f);
+        Assert.True(Float3.Distance(corrected.Position, part.Position) < 1e-4f, $"part moved to {corrected.Position}");
+        Assert.True(Quaternion.Angle(corrected.Rotation, target.Rotation) < 1e-3f);
     }
 
     [Fact]

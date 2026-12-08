@@ -291,7 +291,7 @@ internal class ElementStyle
     // Resolved current values as typed fields (see StyleValues) - what layout/render read every
     // frame. Reset to the defaults at the start of each frame (BeginFrame); the builder then
     // re-declares this frame's values, so anything not re-declared naturally reverts to default.
-    private StyleValues _current = _defaultStyleValues;
+    private StyleValues _current = s_defaultStyleValues;
 
     // Lazily allocated, and only for elements that actually configure a transition. Non-animated
     // elements carry none of the transition machinery.
@@ -361,7 +361,7 @@ internal class ElementStyle
 
     // The default value for every property, as a single StyleValues (mask left at 0 = "unset").
     // BeginFrame reverts an element's set properties to these each frame. Not readonly so it can be passed by ref.
-    private static StyleValues _defaultStyleValues = CreateDefaults();
+    private static StyleValues s_defaultStyleValues = CreateDefaults();
 
     #endregion
 
@@ -374,7 +374,7 @@ internal class ElementStyle
     /// </summary>
     public void BeginFrame()
     {
-        StyleValues.ResetSet(ref _current, ref _defaultStyleValues);
+        StyleValues.ResetSet(ref _current, ref s_defaultStyleValues);
         // Previously declared layout properties are dirty until redeclared identically;
         // omitted declarations therefore revert to defaults without scanning every field.
         _layoutDirtyMask = _previousLayoutMask;

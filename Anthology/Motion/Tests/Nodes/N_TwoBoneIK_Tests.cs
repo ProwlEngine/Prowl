@@ -20,10 +20,10 @@ public class N_TwoBoneIK_Tests
         var pose = new Pose(skeleton);
         pose.SetToReferencePose();
         Transform3D ub = skeleton.GetBoneParentSpaceTransform(upper);
-        pose.SetTransform(upper, new Transform3D(ub.position, ub.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.8f), ub.scale));
+        pose.SetTransform(upper, new Transform3D(ub.Position, ub.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), 0.8f), ub.Scale));
         Transform3D lb = skeleton.GetBoneParentSpaceTransform(lower);
-        pose.SetTransform(lower, new Transform3D(lb.position, lb.rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.4f), lb.scale));
-        Float3 lifted = pose.GetModelSpaceTransform(foot).position;
+        pose.SetTransform(lower, new Transform3D(lb.Position, lb.Rotation * Quaternion.AxisAngle(new Float3(1f, 0f, 0f), -1.4f), lb.Scale));
+        Float3 lifted = pose.GetModelSpaceTransform(foot).Position;
 
         return new Leg(avatar, new AnimationClip(skeleton, new[] { pose, pose }, 1f), upper, lower, foot, lifted);
     }
@@ -33,7 +33,7 @@ public class N_TwoBoneIK_Tests
         AnimationGraphInstance instance = graph.CreateInstance(leg.Avatar);
         setup?.Invoke(instance);
         instance.Update(0.016f);
-        return instance.Pose.GetModelSpaceTransform(leg.Foot).position;
+        return instance.Pose.GetModelSpaceTransform(leg.Foot).Position;
     }
 
     [Fact]
@@ -84,13 +84,13 @@ public class N_TwoBoneIK_Tests
             Avatar = leg.Avatar,
             UpdateId = 1,
             WorldTransform = world,
-            WorldTransformInverse = new Transform3D(Quaternion.Inverse(world.rotation) * -world.position, Quaternion.Inverse(world.rotation), Float3.One),
+            WorldTransformInverse = new Transform3D(Quaternion.Inverse(world.Rotation) * -world.Position, Quaternion.Inverse(world.Rotation), Float3.One),
             Parameters = new[] { ParameterValue.FromTarget(Target.FromWorld(new Transform3D(goalWorld, Quaternion.Identity, Float3.One))) },
         };
         var node = (PoseNodeInstance)instance.GetNodeInstance(root);
         node.Update(context);
 
-        Float3 foot = node.Pose.GetModelSpaceTransform(leg.Foot).position;
+        Float3 foot = node.Pose.GetModelSpaceTransform(leg.Foot).Position;
         Assert.True(Float3.Distance(foot, goal) < 1e-3f, $"foot {foot} missed {goal}");
     }
 
@@ -108,7 +108,7 @@ public class N_TwoBoneIK_Tests
         instance.Update(0.016f);
         instance.Pose.CalculateModelSpaceTransforms();
 
-        Float3 end = instance.Pose.GetModelSpaceTransform(2).position;
+        Float3 end = instance.Pose.GetModelSpaceTransform(2).Position;
         Assert.True(Float3.Distance(end, new Float3(1f, 1f, 0f)) < 1e-2f, $"end {end}");
     }
 
@@ -129,7 +129,7 @@ public class N_TwoBoneIK_Tests
         AnimationGraphInstance instance = graph.CreateInstance(avatar);
         instance.SetTarget("T", Target.FromWorld(new Transform3D(goal, Quaternion.Identity, Float3.One)));
         instance.Update(0.016f);
-        return (instance.Pose.GetModelSpaceTransform(hand).position + instance.Pose.GetModelSpaceTransform(knuckle).position) * 0.5f;
+        return (instance.Pose.GetModelSpaceTransform(hand).Position + instance.Pose.GetModelSpaceTransform(knuckle).Position) * 0.5f;
     }
 
     [Fact]

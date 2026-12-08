@@ -322,10 +322,10 @@ internal sealed class SceneRenderer : System.IDisposable
     private static unsafe void SetMatrix4(int loc, Float4x4 m)
     {
         float* p = stackalloc float[16];
-        p[0]  = m.c0.X; p[1]  = m.c0.Y; p[2]  = m.c0.Z; p[3]  = m.c0.W;
-        p[4]  = m.c1.X; p[5]  = m.c1.Y; p[6]  = m.c1.Z; p[7]  = m.c1.W;
-        p[8]  = m.c2.X; p[9]  = m.c2.Y; p[10] = m.c2.Z; p[11] = m.c2.W;
-        p[12] = m.c3.X; p[13] = m.c3.Y; p[14] = m.c3.Z; p[15] = m.c3.W;
+        p[0]  = m.C0.X; p[1]  = m.C0.Y; p[2]  = m.C0.Z; p[3]  = m.C0.W;
+        p[4]  = m.C1.X; p[5]  = m.C1.Y; p[6]  = m.C1.Z; p[7]  = m.C1.W;
+        p[8]  = m.C2.X; p[9]  = m.C2.Y; p[10] = m.C2.Z; p[11] = m.C2.W;
+        p[12] = m.C3.X; p[13] = m.C3.Y; p[14] = m.C3.Z; p[15] = m.C3.W;
         GL.UniformMatrix4(loc, 1, false, p);
     }
 

@@ -29,17 +29,17 @@ internal static class ExrDct
     static ExrDct()
     {
         const float Pi = 3.14159f;
-        Constants[0] = 0.5f * MathF.Cos(Pi / 4.0f);
-        Constants[1] = 0.5f * MathF.Cos(Pi / 16.0f);
-        Constants[2] = 0.5f * MathF.Cos(Pi / 8.0f);
-        Constants[3] = 0.5f * MathF.Cos(3.0f * Pi / 16.0f);
-        Constants[4] = 0.5f * MathF.Cos(5.0f * Pi / 16.0f);
-        Constants[5] = 0.5f * MathF.Cos(3.0f * Pi / 8.0f);
-        Constants[6] = 0.5f * MathF.Cos(7.0f * Pi / 16.0f);
+        s_constants[0] = 0.5f * MathF.Cos(Pi / 4.0f);
+        s_constants[1] = 0.5f * MathF.Cos(Pi / 16.0f);
+        s_constants[2] = 0.5f * MathF.Cos(Pi / 8.0f);
+        s_constants[3] = 0.5f * MathF.Cos(3.0f * Pi / 16.0f);
+        s_constants[4] = 0.5f * MathF.Cos(5.0f * Pi / 16.0f);
+        s_constants[5] = 0.5f * MathF.Cos(3.0f * Pi / 8.0f);
+        s_constants[6] = 0.5f * MathF.Cos(7.0f * Pi / 16.0f);
     }
 
     /// <summary>The seven cosines, in the order the transform below names them.</summary>
-    private static readonly float[] Constants = new float[7];
+    private static readonly float[] s_constants = new float[7];
 
     /// <summary>Undoes the zig zag, turning the stored halves into a block of floats.</summary>
     public static void FromZigZag(ReadOnlySpan<ushort> source, Span<float> destination)
@@ -56,13 +56,13 @@ internal static class ExrDct
     /// </summary>
     public static void Inverse(Span<float> data, int zeroedRows)
     {
-        float a = Constants[0];
-        float b = Constants[1];
-        float c = Constants[2];
-        float d = Constants[3];
-        float e = Constants[4];
-        float f = Constants[5];
-        float g = Constants[6];
+        float a = s_constants[0];
+        float b = s_constants[1];
+        float c = s_constants[2];
+        float d = s_constants[3];
+        float e = s_constants[4];
+        float f = s_constants[5];
+        float g = s_constants[6];
 
         Span<float> alpha = stackalloc float[4];
         Span<float> beta = stackalloc float[4];

@@ -122,7 +122,7 @@ internal sealed class SinkRecorder : ICommandStreamProfiler, IPassCommandSink
     public void PopMarker() => Log.Add("PopMarker");
 }
 
-public abstract class FrameGraphTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class FrameGraphTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private static readonly RenderResourceID ColorId = RenderResourceID.Intern("frame_graph_test_color");
     private static readonly RenderResourceID Hist = RenderResourceID.Intern("frame_graph_test_history");

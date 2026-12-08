@@ -337,7 +337,7 @@ public sealed class Job
                     if (!sparse.IsPoint[i]) { roles[i] = 1; continue; }
                     roles[i] = sparse.IsContact[i] ? (byte)3 : (byte)2;
                 }
-                _targets[t].SamplePointMask = roles;
+                _targets[t]._samplePointMask = roles;
             }
 
             for (int t = 0; t < workspaces.Length; t++) ReportChartPadding(workspaces[t]);
@@ -349,7 +349,7 @@ public sealed class Job
                 TargetWorkspace ws = workspaces[t];
                 byte[] mask = new byte[ws.Width * ws.Height];
                 for (int i = 0; i < mask.Length; i++) mask[i] = ws.Covered[i] ? (byte)1 : (byte)0;
-                _targets[t].CoverageMask = mask;
+                _targets[t]._coverageMask = mask;
             }
 
             // 4) Integrate ----------------------------------------------------------------------
@@ -392,15 +392,15 @@ public sealed class Job
         {
             TargetWorkspace ws = workspaces[ti];
             ws.AllocateContinuousBuffers();
-            int W = ws.Width, H = ws.Height;
+            int w = ws.Width, h = ws.Height;
             SparseTexelSet? sparseSet = ti < _sparse.Length ? _sparse[ti] : null;
             try
             {
-                System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+                System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
                 {
-                    for (int x = 0; x < W; x++)
+                    for (int x = 0; x < w; x++)
                     {
-                        int idx = y * W + x;
+                        int idx = y * w + x;
                         if (!ws.Covered[idx]) continue;
                         if (sparseSet is not null && _options.SparseIncludesDirect && !sparseSet.IsPoint[idx]) continue;
                         TexelSample s = ws.Samples[idx];
@@ -453,7 +453,7 @@ public sealed class Job
             {
                 if (_cts.IsCancellationRequested) break;
                 TargetWorkspace ws = workspaces[ti];
-                int W = ws.Width, H = ws.Height;
+                int w = ws.Width, h = ws.Height;
                 Float3[] sums = ws.IndirectSum!;
                 int[] counts = ws.IndirectSampleCount!;
                 Float3[] direct = ws.DirectCache!;
@@ -465,7 +465,7 @@ public sealed class Job
 
                 void IntegrateTexel(int idx)
                 {
-                    int x = idx % W, y = idx / W;
+                    int x = idx % w, y = idx / w;
                     TexelSample s = ws.Samples[idx];
 
                     // Per-texel-per-iter deterministic seed so paths are reproducible.
@@ -499,11 +499,11 @@ public sealed class Job
                 {
                     if (sparse is null)
                     {
-                        System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+                        System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
                         {
-                            for (int x = 0; x < W; x++)
+                            for (int x = 0; x < w; x++)
                             {
-                                int idx = y * W + x;
+                                int idx = y * w + x;
                                 if (ws.Covered[idx]) IntegrateTexel(idx);
                             }
                         });

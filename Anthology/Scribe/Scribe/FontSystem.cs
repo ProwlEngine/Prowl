@@ -26,35 +26,35 @@ public enum FontQuality
 
 public class FontSystem
 {
-    private readonly IFontRenderer renderer;
-    private readonly BinPacker binPacker;
-    private readonly List<FontFile> fallbackFonts;
-    private readonly Dictionary<AtlasGlyph.CacheKey, AtlasGlyph> glyphCache;
+    private readonly IFontRenderer _renderer;
+    private readonly BinPacker _binPacker;
+    private readonly List<FontFile> _fallbackFonts;
+    private readonly Dictionary<AtlasGlyph.CacheKey, AtlasGlyph> _glyphCache;
 
-    readonly LruCache<LayoutCacheKey, TextLayout> layoutCache;
+    readonly LruCache<LayoutCacheKey, TextLayout> _layoutCache;
 
-    private object atlasTexture;
-    private int atlasWidth;
-    private int atlasHeight;
+    private object _atlasTexture;
+    private int _atlasWidth;
+    private int _atlasHeight;
 
     // Reusable scratch buffers for DrawLayout. Every draw starts at vertex 0, so the index
     // pattern is the same each time and is only ever extended.
-    private IFontRenderer.Vertex[] drawVertices = new IFontRenderer.Vertex[1024];
-    private int[] drawIndices = Array.Empty<int>();
+    private IFontRenderer.Vertex[] _drawVertices = new IFontRenderer.Vertex[1024];
+    private int[] _drawIndices = Array.Empty<int>();
 
     // Glyphs of the line a layout is currently building, shared so a new layout allocates no scratch.
     internal readonly List<GlyphInstance> _lineScratch = [with(256)];
 
-    private bool useWhiteRect;
-    private float whiteU0, whiteV0, whiteU1, whiteV1;
+    private bool _useWhiteRect;
+    private float _whiteU0, _whiteV0, _whiteU1, _whiteV1;
 
     // A distance field for a horizontal bar, used to draw underlines and strikethroughs. It is
     // uniform along X, so a quad can be stretched to any length without distorting the field;
     // only the top and bottom edges carry a gradient, and those are the edges that need to
     // antialias. BandInset is how much of the tile above and below the bar is margin, as a
     // fraction of the tile, so a caller knows how much taller than the bar to draw the quad.
-    private float bandU0, bandV0, bandU1, bandV1;
-    private bool hasBand;
+    private float _bandU0, _bandV0, _bandU1, _bandV1;
+    private bool _hasBand;
 
     private const int BandTexels = 8;
 
@@ -75,15 +75,15 @@ public class FontSystem
     int _maxLayout = 256;
     public int MaxLayoutCacheSize {
         get => _maxLayout;
-        set { _maxLayout = Math.Max(1, value); layoutCache.Capacity = _maxLayout; }
+        set { _maxLayout = Math.Max(1, value); _layoutCache.Capacity = _maxLayout; }
     }
     public bool CacheLayouts { get; set; } = false;
 
-    public IEnumerable<FontFile> FallbackFonts => fallbackFonts;
-    public int Width => atlasWidth;
-    public int Height => atlasHeight;
-    public object Texture => atlasTexture;
-    public int FontCount => fallbackFonts.Count;
+    public IEnumerable<FontFile> FallbackFonts => _fallbackFonts;
+    public int Width => _atlasWidth;
+    public int Height => _atlasHeight;
+    public object Texture => _atlasTexture;
+    public int FontCount => _fallbackFonts.Count;
 
     /// <summary>
     /// Monotonically-increasing counter bumped every time the atlas is rebuilt/resized.
@@ -104,22 +104,22 @@ public class FontSystem
 
     public FontSystem(IFontRenderer renderer, int initialWidth = 512, int initialHeight = 512, bool includeWhiteRect = true, int padding = 1)
     {
-        this.renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
+        this._renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
         Padding = padding;
 
-        atlasWidth = initialWidth;
-        atlasHeight = initialHeight;
+        _atlasWidth = initialWidth;
+        _atlasHeight = initialHeight;
 
-        this.useWhiteRect = includeWhiteRect;
+        this._useWhiteRect = includeWhiteRect;
 
-        atlasTexture = renderer.CreateTexture(atlasWidth, atlasHeight);
-        binPacker = new BinPacker(atlasWidth, atlasHeight);
-        fallbackFonts = [];
-        glyphCache = [];
-        layoutCache = new LruCache<LayoutCacheKey, TextLayout>(_maxLayout);
+        _atlasTexture = renderer.CreateTexture(_atlasWidth, _atlasHeight);
+        _binPacker = new BinPacker(_atlasWidth, _atlasHeight);
+        _fallbackFonts = [];
+        _glyphCache = [];
+        _layoutCache = new LruCache<LayoutCacheKey, TextLayout>(_maxLayout);
 
         // Add a small white rectangle for rendering
-        if (useWhiteRect)
+        if (_useWhiteRect)
             AddWhiteRect();
 
         AddDecorationBand();
@@ -136,9 +136,9 @@ public class FontSystem
         int height = BandTexels + margin * 2;
         const int Width = 4;
 
-        if (!binPacker.TryPack(Width + Padding * 2, height + Padding * 2, out int x, out int y))
+        if (!_binPacker.TryPack(Width + Padding * 2, height + Padding * 2, out int x, out int y))
         {
-            hasBand = false;
+            _hasBand = false;
             return;
         }
 
@@ -168,11 +168,11 @@ public class FontSystem
         // Texel centres, not the tile's outer edges. Sampling at an edge blends the first texel
         // with whatever is packed next to it, and on a quad stretched to the width of a line of
         // text that half-texel of bleed becomes tens of pixels of fade at each end.
-        bandU0 = (x + 0.5f) / atlasWidth;
-        bandV0 = (y + 0.5f) / atlasHeight;
-        bandU1 = (x + Width - 0.5f) / atlasWidth;
-        bandV1 = (y + height - 0.5f) / atlasHeight;
-        hasBand = true;
+        _bandU0 = (x + 0.5f) / _atlasWidth;
+        _bandV0 = (y + 0.5f) / _atlasHeight;
+        _bandU1 = (x + Width - 0.5f) / _atlasWidth;
+        _bandV1 = (y + height - 0.5f) / _atlasHeight;
+        _hasBand = true;
     }
 
     /// <summary>
@@ -181,17 +181,17 @@ public class FontSystem
     /// </summary>
     public bool TryGetDecorationBand(out float u0, out float v0, out float u1, out float v1, out float marginRatio)
     {
-        u0 = bandU0; v0 = bandV0; u1 = bandU1; v1 = bandV1;
+        u0 = _bandU0; v0 = _bandV0; u1 = _bandU1; v1 = _bandV1;
 
         // The sampled span runs between texel centres, so it is half a texel shorter than the
         // tile at each end; the margin the caller has to leave shrinks to match.
         marginRatio = (MathF.Ceiling(DistanceRange) - 0.5f) / BandTexels;
-        return hasBand;
+        return _hasBand;
     }
 
     public void AddWhiteRect()
     {
-        if (binPacker.TryPack(4 + Padding * 2, 4 + Padding * 2, out int x, out int y))
+        if (_binPacker.TryPack(4 + Padding * 2, 4 + Padding * 2, out int x, out int y))
         {
             // RGBA, fully opaque white. A distance of 1 reads as fully inside the shape, so the
             // text shader draws this rect as a solid fill.
@@ -202,10 +202,10 @@ public class FontSystem
             x += Padding;
             y += Padding;
 
-            whiteU0 = (float)x / atlasWidth;
-            whiteV0 = (float)y / atlasHeight;
-            whiteU1 = (float)(x + 1) / atlasWidth;
-            whiteV1 = (float)(y + 1) / atlasHeight;
+            _whiteU0 = (float)x / _atlasWidth;
+            _whiteV0 = (float)y / _atlasHeight;
+            _whiteU1 = (float)(x + 1) / _atlasWidth;
+            _whiteV1 = (float)(y + 1) / _atlasHeight;
         }
     }
 
@@ -214,28 +214,28 @@ public class FontSystem
     {
         if (Padding <= 0)
         {
-            renderer.UpdateTextureRegion(atlasTexture, new AtlasRect(x, y, width, height), rgba);
+            _renderer.UpdateTextureRegion(_atlasTexture, new AtlasRect(x, y, width, height), rgba);
             return;
         }
 
-        int cellWidth = Math.Min(width + Padding * 2, atlasWidth - cellX);
-        int cellHeight = Math.Min(height + Padding * 2, atlasHeight - cellY);
+        int cellWidth = Math.Min(width + Padding * 2, _atlasWidth - cellX);
+        int cellHeight = Math.Min(height + Padding * 2, _atlasHeight - cellY);
         byte[] cell = new byte[cellWidth * cellHeight * 4];
         int dx = x - cellX, dy = y - cellY;
         for (int row = 0; row < height && row + dy < cellHeight; row++)
             Buffer.BlockCopy(rgba, row * width * 4, cell, ((row + dy) * cellWidth + dx) * 4, Math.Min(width, cellWidth - dx) * 4);
-        renderer.UpdateTextureRegion(atlasTexture, new AtlasRect(cellX, cellY, cellWidth, cellHeight), cell);
+        _renderer.UpdateTextureRegion(_atlasTexture, new AtlasRect(cellX, cellY, cellWidth, cellHeight), cell);
     }
 
     public void AddFallbackFont(FontFile font)
     {
-        if (fallbackFonts.Contains(font)) return;
-        fallbackFonts.Add(font);
+        if (_fallbackFonts.Contains(font)) return;
+        _fallbackFonts.Add(font);
 
         // Fallback list changed -> cached glyphs may resolve to different fonts now.
-        glyphCache.Clear();
+        _glyphCache.Clear();
         ClearWords();
-        layoutCache.Clear();
+        _layoutCache.Clear();
         AtlasVersion++;
     }
 
@@ -368,7 +368,7 @@ public class FontSystem
 
     private AtlasGlyph? FindInFallbacks(int codepoint, FontFile requested, FontQuality quality, FontStyle? style)
     {
-        foreach (FontFile f in fallbackFonts)
+        foreach (FontFile f in _fallbackFonts)
         {
             if (f == requested) continue;
             if (style.HasValue && f.Style != style.Value) continue;
@@ -396,24 +396,24 @@ public class FontSystem
     private AtlasGlyph GetOrAddGlyph(FontFile font, int glyphIndex, FontQuality quality)
     {
         var key = new AtlasGlyph.CacheKey(glyphIndex, quality, font);
-        if (glyphCache.TryGetValue(key, out AtlasGlyph? cachedGlyph))
+        if (_glyphCache.TryGetValue(key, out AtlasGlyph? cachedGlyph))
             return cachedGlyph;
 
         var glyph = AtlasGlyph.FromGlyphIndex(font, glyphIndex, quality);
 
         if (TryAddGlyphToAtlas(glyph))
         {
-            glyphCache[key] = glyph;
+            _glyphCache[key] = glyph;
             return glyph;
         }
 
         if (AllowExpansion && TryExpandAtlas(glyph) && TryAddGlyphToAtlas(glyph))
         {
-            glyphCache[key] = glyph;
+            _glyphCache[key] = glyph;
             return glyph;
         }
 
-        glyphCache[key] = glyph;
+        _glyphCache[key] = glyph;
         return glyph;
     }
 
@@ -427,7 +427,7 @@ public class FontSystem
         int packWidth = result.Width + Padding * 2;
         int packHeight = result.Height + Padding * 2;
 
-        if (binPacker.TryPack(packWidth, packHeight, out int x, out int y))
+        if (_binPacker.TryPack(packWidth, packHeight, out int x, out int y))
         {
             glyph.AtlasX = x + Padding;
             glyph.AtlasY = y + Padding;
@@ -435,10 +435,10 @@ public class FontSystem
             glyph.AtlasHeight = result.Height;
 
             // Calculate texture coordinates
-            glyph.U0 = (float)glyph.AtlasX / atlasWidth;
-            glyph.V0 = (float)glyph.AtlasY / atlasHeight;
-            glyph.U1 = (float)(glyph.AtlasX + glyph.AtlasWidth) / atlasWidth;
-            glyph.V1 = (float)(glyph.AtlasY + glyph.AtlasHeight) / atlasHeight;
+            glyph.U0 = (float)glyph.AtlasX / _atlasWidth;
+            glyph.V0 = (float)glyph.AtlasY / _atlasHeight;
+            glyph.U1 = (float)(glyph.AtlasX + glyph.AtlasWidth) / _atlasWidth;
+            glyph.V1 = (float)(glyph.AtlasY + glyph.AtlasHeight) / _atlasHeight;
 
             // Padded glyph region in font units (Y up) - scaled per display size at draw time.
             glyph.RegionX0 = result.Rx0;
@@ -462,41 +462,41 @@ public class FontSystem
         int requiredWidth = result.Width + Padding * 2;
         int requiredHeight = result.Height + Padding * 2;
 
-        int newWidth = Math.Max(atlasWidth, (int)(atlasWidth * ExpansionFactor));
-        int newHeight = Math.Max(atlasHeight, (int)(atlasHeight * ExpansionFactor));
+        int newWidth = Math.Max(_atlasWidth, (int)(_atlasWidth * ExpansionFactor));
+        int newHeight = Math.Max(_atlasHeight, (int)(_atlasHeight * ExpansionFactor));
 
         // Ensure we can fit the glyph
-        newWidth = Math.Max(newWidth, atlasWidth + requiredWidth);
-        newHeight = Math.Max(newHeight, atlasHeight + requiredHeight);
+        newWidth = Math.Max(newWidth, _atlasWidth + requiredWidth);
+        newHeight = Math.Max(newHeight, _atlasHeight + requiredHeight);
 
         // Full at the largest size: start over at this size, and the glyphs still in use are packed again as they are drawn
         if (newWidth > MaxAtlasSize || newHeight > MaxAtlasSize)
         {
-            if (glyphCache.Count == 0)
+            if (_glyphCache.Count == 0)
                 return false;
-            newWidth = atlasWidth;
-            newHeight = atlasHeight;
+            newWidth = _atlasWidth;
+            newHeight = _atlasHeight;
         }
 
-        object oldTexture = atlasTexture;
-        atlasWidth = newWidth;
-        atlasHeight = newHeight;
-        atlasTexture = renderer.CreateTexture(atlasWidth, atlasHeight);
-        renderer.DestroyTexture(oldTexture);
+        object oldTexture = _atlasTexture;
+        _atlasWidth = newWidth;
+        _atlasHeight = newHeight;
+        _atlasTexture = _renderer.CreateTexture(_atlasWidth, _atlasHeight);
+        _renderer.DestroyTexture(oldTexture);
 
         // Clear bin packer and glyph cache
-        binPacker.Clear(atlasWidth, atlasHeight);
-        glyphCache.Clear();
+        _binPacker.Clear(_atlasWidth, _atlasHeight);
+        _glyphCache.Clear();
         ClearWords();
 
         // Clear the Layout Cache
-        layoutCache.Clear();
+        _layoutCache.Clear();
 
         // Bump version so any externally-held TextLayout knows it's stale.
         AtlasVersion++;
 
         // Re-add white rect
-        if (useWhiteRect)
+        if (_useWhiteRect)
             AddWhiteRect();
 
         AddDecorationBand();
@@ -830,13 +830,13 @@ public class FontSystem
 
         LayoutCacheKey key = GenerateLayoutCacheKey(text, settings);
 
-        if (layoutCache.TryGetValue(key, out TextLayout? cached))
+        if (_layoutCache.TryGetValue(key, out TextLayout? cached))
             return cached;
 
         var layout = new TextLayout();
         layout.UpdateLayout(text, settings, this);
 
-        layoutCache.Add(key, layout);
+        _layoutCache.Add(key, layout);
         return layout;
     }
 
@@ -930,7 +930,7 @@ public class FontSystem
         if (quads.Count == 0) return;
 
         EnsureDrawCapacity(quads.Count);
-        IFontRenderer.Vertex[] vertices = drawVertices;
+        IFontRenderer.Vertex[] vertices = _drawVertices;
         int vertexCount = 0;
         float px = position.X, py = position.Y;
 
@@ -985,9 +985,9 @@ public class FontSystem
 
         if (vertexCount > 0)
         {
-            renderer.DrawQuads(atlasTexture,
+            _renderer.DrawQuads(_atlasTexture,
                 new ReadOnlySpan<IFontRenderer.Vertex>(vertices, 0, vertexCount),
-                new ReadOnlySpan<int>(drawIndices, 0, vertexCount / 4 * 6));
+                new ReadOnlySpan<int>(_drawIndices, 0, vertexCount / 4 * 6));
         }
     }
 
@@ -1004,23 +1004,23 @@ public class FontSystem
     // Makes room for a draw of this many quads and extends the shared index pattern to cover it.
     private void EnsureDrawCapacity(int quadCount)
     {
-        if (drawVertices.Length < quadCount * 4)
-            drawVertices = new IFontRenderer.Vertex[Math.Max(quadCount * 4, drawVertices.Length * 2)];
+        if (_drawVertices.Length < quadCount * 4)
+            _drawVertices = new IFontRenderer.Vertex[Math.Max(quadCount * 4, _drawVertices.Length * 2)];
 
-        int have = drawIndices.Length / 6;
+        int have = _drawIndices.Length / 6;
         if (have >= quadCount) return;
 
         int want = Math.Max(quadCount, Math.Max(256, have * 2));
-        Array.Resize(ref drawIndices, want * 6);
+        Array.Resize(ref _drawIndices, want * 6);
         for (int q = have; q < want; q++)
         {
             int v = q * 4, o = q * 6;
-            drawIndices[o] = v;
-            drawIndices[o + 1] = v + 1;
-            drawIndices[o + 2] = v + 2;
-            drawIndices[o + 3] = v + 1;
-            drawIndices[o + 4] = v + 3;
-            drawIndices[o + 5] = v + 2;
+            _drawIndices[o] = v;
+            _drawIndices[o + 1] = v + 1;
+            _drawIndices[o + 2] = v + 2;
+            _drawIndices[o + 3] = v + 1;
+            _drawIndices[o + 4] = v + 3;
+            _drawIndices[o + 5] = v + 2;
         }
     }
 

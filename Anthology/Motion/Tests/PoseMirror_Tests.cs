@@ -30,8 +30,8 @@ public class PoseMirror_Tests
         Quaternion facing = Quaternion.AxisAngle(Up, facingDegrees * MathF.PI / 180f);
         Avatar avatar = new HumanoidTestRig { ArmatureRotation = facing }.BuildAvatar();
         Skeleton skeleton = avatar.Skeleton;
-        Float3 leftLeg = skeleton.GetBoneModelSpaceTransform(HumanoidTestRig.Index(avatar, HumanBodyBone.LeftUpperLeg)).position;
-        Float3 rightLeg = skeleton.GetBoneModelSpaceTransform(HumanoidTestRig.Index(avatar, HumanBodyBone.RightUpperLeg)).position;
+        Float3 leftLeg = skeleton.GetBoneModelSpaceTransform(HumanoidTestRig.Index(avatar, HumanBodyBone.LeftUpperLeg)).Position;
+        Float3 rightLeg = skeleton.GetBoneModelSpaceTransform(HumanoidTestRig.Index(avatar, HumanBodyBone.RightUpperLeg)).Position;
         return (avatar, Float3.Normalize(leftLeg - rightLeg), facing * Forward);
     }
 
@@ -52,8 +52,8 @@ public class PoseMirror_Tests
         float rotation = 0f, position = 0f;
         for (int i = 0; i < a.BoneCount; i++)
         {
-            rotation = MathF.Max(rotation, AngleDeg(a.GetModelSpaceTransform(i).rotation, b.GetModelSpaceTransform(i).rotation));
-            position = MathF.Max(position, Float3.Distance(a.GetModelSpaceTransform(i).position, b.GetModelSpaceTransform(i).position));
+            rotation = MathF.Max(rotation, AngleDeg(a.GetModelSpaceTransform(i).Rotation, b.GetModelSpaceTransform(i).Rotation));
+            position = MathF.Max(position, Float3.Distance(a.GetModelSpaceTransform(i).Position, b.GetModelSpaceTransform(i).Position));
         }
         return (rotation, position);
     }
@@ -72,12 +72,12 @@ public class PoseMirror_Tests
             local[i] = skeleton.GetBoneParentSpaceTransform(i);
         }
 
-        Float3 parentModel = skeleton.GetBoneModelSpaceTransform(parent).position;
+        Float3 parentModel = skeleton.GetBoneModelSpaceTransform(parent).Position;
         ids[n] = new StringID(name);
         parents[n] = parent;
         local[n] = new Transform3D(model - parentModel, Quaternion.Identity, Float3.One);
         parents[child] = n;
-        local[child] = new Transform3D(skeleton.GetBoneModelSpaceTransform(child).position - model, local[child].rotation, local[child].scale);
+        local[child] = new Transform3D(skeleton.GetBoneModelSpaceTransform(child).Position - model, local[child].Rotation, local[child].Scale);
         return new Skeleton(ids, parents, local);
     }
 
@@ -89,7 +89,7 @@ public class PoseMirror_Tests
         {
             int lower = description.GetSkeletonBoneIndex(Enum.Parse<HumanBodyBone>(side + "LowerArm"));
             int hand = description.GetSkeletonBoneIndex(Enum.Parse<HumanBodyBone>(side + "Hand"));
-            Float3 middle = (skeleton.GetBoneModelSpaceTransform(lower).position + skeleton.GetBoneModelSpaceTransform(hand).position) * 0.5f;
+            Float3 middle = (skeleton.GetBoneModelSpaceTransform(lower).Position + skeleton.GetBoneModelSpaceTransform(hand).Position) * 0.5f;
             skeleton = InsertBone(skeleton, side + "ForeArmTwist", lower, hand, middle);
         }
         return AvatarBuilder.BuildHumanoid(skeleton, description);
@@ -197,8 +197,8 @@ public class PoseMirror_Tests
         PoseMirror.Apply(avatar, pose, mirroredPose);
         HumanPose reencoded = Encode(avatar, mirroredPose);
 
-        Quaternion a = mirrored.GetGoal(HumanGoal.RightFoot).Transform.rotation;
-        Quaternion b = reencoded.GetGoal(HumanGoal.RightFoot).Transform.rotation;
+        Quaternion a = mirrored.GetGoal(HumanGoal.RightFoot).Transform.Rotation;
+        Quaternion b = reencoded.GetGoal(HumanGoal.RightFoot).Transform.Rotation;
         Assert.True(AngleDeg(a, b) < 1f, $"mirrored goal rotation is {AngleDeg(a, b):N1} degrees off");
     }
 
@@ -209,7 +209,7 @@ public class PoseMirror_Tests
         Pose source = BindPose(avatar);
         int hips = Index(avatar, HumanBodyBone.Hips);
         Transform3D t = source.GetTransform(hips);
-        source.SetTransform(hips, new Transform3D(t.position + new Float3(0.3f, 0f, 0f), t.rotation, t.scale));
+        source.SetTransform(hips, new Transform3D(t.Position + new Float3(0.3f, 0f, 0f), t.Rotation, t.Scale));
 
         var mirrored = new Pose(avatar.Skeleton);
         PoseMirror.Apply(avatar, source, mirrored);
@@ -248,7 +248,7 @@ public class PoseMirror_Tests
         source.SetToReferencePose();
         int leftUpper = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D bind = source.GetTransform(leftUpper);
-        source.SetTransform(leftUpper, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.scale));
+        source.SetTransform(leftUpper, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.Scale));
         var result = new Pose(avatar.Skeleton);
 
         PoseMirror.Apply(avatar, source, result);
@@ -280,16 +280,16 @@ public class PoseMirror_Tests
         var delta = new Transform3D(left * 0.5f + forward * 0.2f + Up * 0.05f, leftTurn, new Float3(1f, 2f, 3f));
         Transform3D mirrored = PoseMirror.MirrorRootMotion(avatar, delta);
 
-        Assert.Equal(-0.5, (double)Float3.Dot(mirrored.position, left), 4);
-        Assert.Equal(0.2, (double)Float3.Dot(mirrored.position, forward), 4);
-        Assert.Equal(0.05, (double)Float3.Dot(mirrored.position, Up), 4);
+        Assert.Equal(-0.5, (double)Float3.Dot(mirrored.Position, left), 4);
+        Assert.Equal(0.2, (double)Float3.Dot(mirrored.Position, forward), 4);
+        Assert.Equal(0.05, (double)Float3.Dot(mirrored.Position, Up), 4);
 
-        Float3 turned = mirrored.rotation * forward;
+        Float3 turned = mirrored.Rotation * forward;
         Assert.Equal(-0.5, (double)Float3.Dot(turned, left), 4);
         Assert.Equal((double)MathF.Cos(30f * MathF.PI / 180f), (double)Float3.Dot(turned, forward), 4);
-        Assert.Equal(1.0, (double)Float3.Dot(mirrored.rotation * Up, Up), 4);
+        Assert.Equal(1.0, (double)Float3.Dot(mirrored.Rotation * Up, Up), 4);
 
-        Assert.Equal(delta.scale, mirrored.scale);
+        Assert.Equal(delta.Scale, mirrored.Scale);
     }
 
     [Fact]
@@ -300,8 +300,8 @@ public class PoseMirror_Tests
 
         Transform3D twice = PoseMirror.MirrorRootMotion(avatar, PoseMirror.MirrorRootMotion(avatar, delta));
 
-        Assert.True(Float3.Distance(delta.position, twice.position) < 1e-5f);
-        Assert.True(MathF.Abs(Quaternion.Dot(delta.rotation, twice.rotation)) > 0.99999f);
+        Assert.True(Float3.Distance(delta.Position, twice.Position) < 1e-5f);
+        Assert.True(MathF.Abs(Quaternion.Dot(delta.Rotation, twice.Rotation)) > 0.99999f);
     }
 
     [Fact]
@@ -314,12 +314,12 @@ public class PoseMirror_Tests
         var source = new Pose(avatar.Skeleton);
         source.SetToReferencePose();
         Transform3D hipsLocal = source.GetTransform(hips);
-        source.SetTransform(hips, new Transform3D(hipsLocal.position, leftTurn * hipsLocal.rotation, hipsLocal.scale));
+        source.SetTransform(hips, new Transform3D(hipsLocal.Position, leftTurn * hipsLocal.Rotation, hipsLocal.Scale));
         var mirrored = new Pose(avatar.Skeleton);
         PoseMirror.Apply(avatar, source, mirrored);
 
-        Quaternion poseTurn = mirrored.GetModelSpaceTransform(hips).rotation * Quaternion.Inverse(avatar.Skeleton.GetBoneModelSpaceTransform(hips).rotation);
-        Quaternion motionTurn = PoseMirror.MirrorRootMotion(avatar, new Transform3D(Float3.Zero, leftTurn, Float3.One)).rotation;
+        Quaternion poseTurn = mirrored.GetModelSpaceTransform(hips).Rotation * Quaternion.Inverse(avatar.Skeleton.GetBoneModelSpaceTransform(hips).Rotation);
+        Quaternion motionTurn = PoseMirror.MirrorRootMotion(avatar, new Transform3D(Float3.Zero, leftTurn, Float3.One)).Rotation;
         Assert.True(HumanoidTestRig.AngleDeg(poseTurn, motionTurn) < 0.5f, $"pose turn {poseTurn}, root motion turn {motionTurn}");
     }
 
@@ -335,7 +335,7 @@ public class PoseMirror_Tests
         source.SetToReferencePose();
         int leftUpper = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftUpperArm);
         Transform3D bind = skeleton.GetBoneParentSpaceTransform(leftUpper);
-        source.SetTransform(leftUpper, new Transform3D(bind.position, bind.rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.scale));
+        source.SetTransform(leftUpper, new Transform3D(bind.Position, bind.Rotation * Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 0.6f), bind.Scale));
         source.CalculateModelSpaceTransforms();
 
         var mirrored = new Pose(skeleton);
@@ -345,8 +345,8 @@ public class PoseMirror_Tests
         int leftHand = rig.GetSkeletonBoneIndex(HumanBodyBone.LeftHand);
         int rightHand = rig.GetSkeletonBoneIndex(HumanBodyBone.RightHand);
 
-        Float3 sourceLeftHand = source.GetModelSpaceTransform(leftHand).position;
-        Float3 mirroredRightHand = mirrored.GetModelSpaceTransform(rightHand).position;
+        Float3 sourceLeftHand = source.GetModelSpaceTransform(leftHand).Position;
+        Float3 mirroredRightHand = mirrored.GetModelSpaceTransform(rightHand).Position;
 
         // The mirrored right hand should sit at the source left hand's position with X negated.
         Assert.Equal((double)(-sourceLeftHand.X), (double)mirroredRightHand.X, 2);
@@ -369,8 +369,8 @@ public class PoseMirror_Tests
         mirrored.CalculateModelSpaceTransforms();
 
         int rightHand = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.RightHand);
-        Float3 a = source.GetModelSpaceTransform(rightHand).position;
-        Float3 b = mirrored.GetModelSpaceTransform(rightHand).position;
+        Float3 a = source.GetModelSpaceTransform(rightHand).Position;
+        Float3 b = mirrored.GetModelSpaceTransform(rightHand).Position;
         Assert.True(Float3.Distance(a, b) < 1e-2f, $"rest mirror moved the right hand: {a} -> {b}");
     }
 
@@ -388,13 +388,13 @@ public class PoseMirror_Tests
 
         Pose source = BindPose(avatar);
         Transform3D n = source.GetTransform(neck);
-        source.SetTransform(neck, new Transform3D(n.position, Quaternion.AxisAngle(X, 30f * Deg), n.scale));
+        source.SetTransform(neck, new Transform3D(n.Position, Quaternion.AxisAngle(X, 30f * Deg), n.Scale));
         source.CalculateModelSpaceTransforms();
 
         Pose mirrored = Mirrored(avatar, source);
 
-        Assert.True(AngleDeg(source.GetModelSpaceTransform(head).rotation, mirrored.GetModelSpaceTransform(head).rotation) < 0.5f);
-        Assert.True(Float3.Distance(source.GetModelSpaceTransform(head).position, mirrored.GetModelSpaceTransform(head).position) < 1e-3f);
+        Assert.True(AngleDeg(source.GetModelSpaceTransform(head).Rotation, mirrored.GetModelSpaceTransform(head).Rotation) < 0.5f);
+        Assert.True(Float3.Distance(source.GetModelSpaceTransform(head).Position, mirrored.GetModelSpaceTransform(head).Position) < 1e-3f);
     }
 
     [Fact]
@@ -407,7 +407,7 @@ public class PoseMirror_Tests
         Pose mirrored = Mirrored(avatar, source);
 
         Assert.True(Float3.Distance(ModelPos(avatar, source, HumanBodyBone.Hips), ModelPos(avatar, mirrored, HumanBodyBone.Hips)) < 1e-3f);
-        Assert.True(Float3.Distance(mirrored.GetModelSpaceTransform(0).position, new Float3(0f, 0f, 1f)) < 1e-4f);
+        Assert.True(Float3.Distance(mirrored.GetModelSpaceTransform(0).Position, new Float3(0f, 0f, 1f)) < 1e-4f);
     }
 
     [Fact]
@@ -433,8 +433,8 @@ public class PoseMirror_Tests
         Pose mirrored = Mirrored(avatar, source);
 
         Transform3D root = mirrored.GetTransform(0);
-        Assert.True(Float3.Distance(root.position, new Float3(-0.4f, 0f, 0f)) < 1e-4f);
-        Assert.True(AngleDeg(root.rotation, Quaternion.AxisAngle(new Float3(0f, 1f, 0f), -0.6f)) < 0.1f);
+        Assert.True(Float3.Distance(root.Position, new Float3(-0.4f, 0f, 0f)) < 1e-4f);
+        Assert.True(AngleDeg(root.Rotation, Quaternion.AxisAngle(new Float3(0f, 1f, 0f), -0.6f)) < 0.1f);
         Float3 hips = ModelPos(avatar, source, HumanBodyBone.Hips);
         Assert.True(Float3.Distance(new Float3(-hips.X, hips.Y, hips.Z), ModelPos(avatar, mirrored, HumanBodyBone.Hips)) < 1e-3f);
     }
@@ -450,12 +450,12 @@ public class PoseMirror_Tests
         Pose source = BindPose(avatar);
         Transform3D t = source.GetTransform(leftTwist);
         Quaternion swing = Quaternion.AxisAngle(new Float3(0f, 0f, 1f), 25f * Deg);
-        source.SetTransform(leftTwist, new Transform3D(t.position, swing, t.scale));
+        source.SetTransform(leftTwist, new Transform3D(t.Position, swing, t.Scale));
 
         Pose mirrored = Mirrored(avatar, source);
 
-        Assert.True(AngleDeg(mirrored.GetTransform(leftTwist).rotation, Quaternion.Identity) < 0.1f);
-        Assert.True(AngleDeg(mirrored.GetTransform(rightTwist).rotation, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), -25f * Deg)) < 0.1f);
+        Assert.True(AngleDeg(mirrored.GetTransform(leftTwist).Rotation, Quaternion.Identity) < 0.1f);
+        Assert.True(AngleDeg(mirrored.GetTransform(rightTwist).Rotation, Quaternion.AxisAngle(new Float3(0f, 0f, 1f), -25f * Deg)) < 0.1f);
 
         Float3 hand = ModelPos(avatar, source, HumanBodyBone.LeftHand);
         Float3 mirroredHand = ModelPos(avatar, mirrored, HumanBodyBone.RightHand);
@@ -480,7 +480,7 @@ public class PoseMirror_Tests
             foreach (int twist in new[] { leftTwist, rightTwist })
             {
                 Transform3D t = source.GetTransform(twist);
-                source.SetTransform(twist, new Transform3D(t.position, Quaternion.AxisAngle(X, (float)(rng.NextDouble() - 0.5)), t.scale));
+                source.SetTransform(twist, new Transform3D(t.Position, Quaternion.AxisAngle(X, (float)(rng.NextDouble() - 0.5)), t.Scale));
             }
 
             Pose once = Mirrored(avatar, source);

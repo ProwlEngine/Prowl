@@ -244,7 +244,7 @@ public sealed class HumanoidRig
     {
         Float3 sum = Float3.Zero;
         for (int i = 0; i < _massBones.Length; i++)
-            sum += pose.GetModelSpaceTransform(_massBones[i]).position * _massWeights[i];
+            sum += pose.GetModelSpaceTransform(_massBones[i]).Position * _massWeights[i];
         return sum;
     }
 

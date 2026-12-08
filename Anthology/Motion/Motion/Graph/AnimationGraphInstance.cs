@@ -12,7 +12,7 @@ namespace Prowl.Motion;
 /// </summary>
 public sealed class AnimationGraphInstance
 {
-    [ThreadStatic] private static List<AnimationGraph>? _instantiating;
+    [ThreadStatic] private static List<AnimationGraph>? s_instantiating;
 
     private readonly AnimationGraph _graph;
     private readonly Skeleton _skeleton;
@@ -29,11 +29,11 @@ public sealed class AnimationGraphInstance
 
     internal AnimationGraphInstance(AnimationGraph graph, Skeleton skeleton, Avatar? avatar = null)
     {
-        _instantiating ??= [];
-        if (_instantiating.Contains(graph))
+        s_instantiating ??= [];
+        if (s_instantiating.Contains(graph))
             throw new GraphValidationException(-1, null, "the graph references itself as a sub graph (directly or through other sub graphs).");
 
-        _instantiating.Add(graph);
+        s_instantiating.Add(graph);
         try
         {
             _graph = graph;
@@ -74,7 +74,7 @@ public sealed class AnimationGraphInstance
         }
         finally
         {
-            _instantiating.Remove(graph);
+            s_instantiating.Remove(graph);
         }
 
         _previousPose = new Pose(skeleton);

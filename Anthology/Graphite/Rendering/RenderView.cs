@@ -321,7 +321,7 @@ public sealed class RenderView : IDisposable
         {
             float aspect = target.Width * Viewport.Z / Math.Max(target.Height * Viewport.W, 1);
             for (int l = 0; l < camera.LayerCount; l++)
-                camera.Layers[l].Projection.c0.X /= aspect;
+                camera.Layers[l].Projection.C0.X /= aspect;
         }
         ViewDesc view = new()
         {

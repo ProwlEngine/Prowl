@@ -907,9 +907,9 @@ public sealed partial class CodeEditor
 
                 canvas.BeginPath();
                 canvas.MoveTo(x0, y + 1.5f);
-                const float step = 2f;
+                const float Step = 2f;
                 bool up = true;
-                for (float x = x0 + step; x <= x1 + 0.01f; x += step, up = !up)
+                for (float x = x0 + Step; x <= x1 + 0.01f; x += Step, up = !up)
                     canvas.LineTo(x, up ? y - 0.5f : y + 1.5f);
                 canvas.SetStrokeColor(color);
                 canvas.SetStrokeWidth(1f);

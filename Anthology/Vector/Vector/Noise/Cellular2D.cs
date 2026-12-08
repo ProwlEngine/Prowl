@@ -107,34 +107,34 @@ public static partial class Noise
 {
     // Cellular noise, returning F1 and F2 in a vec2.
     // Standard 3x3 search window for good F1 and F2 values
-    public static Float2 Cellular2D(Float2 P)
+    public static Float2 Cellular2D(Float2 position)
     {
         const float K = 0.142857142857f; // 1/7
         const float Ko = 0.428571428571f; // 3/7
-        const float jitter = 1.0f; // Less gives more regular pattern
+        const float Jitter = 1.0f; // Less gives more regular pattern
 
-        Float2 Pi = Mod289(Maths.Floor(P));
-        Float2 Pf = Maths.Frac(P);
+        Float2 pi = Mod289(Maths.Floor(position));
+        Float2 pf = Maths.Frac(position);
         Float3 oi = new Float3(-1.0f, 0.0f, 1.0f);
         Float3 of = new Float3(-0.5f, 0.5f, 1.5f);
-        Float3 px = Permute(Pi.X + oi);
-        Float3 p = Permute(px.X + Pi.Y + oi); // p11, p12, p13
+        Float3 px = Permute(pi.X + oi);
+        Float3 p = Permute(px.X + pi.Y + oi); // p11, p12, p13
         Float3 ox = Maths.Frac(p * K) - Ko;
         Float3 oy = Mod7(Maths.Floor(p * K)) * K - Ko;
-        Float3 dx = Pf.X + 0.5f + jitter * ox;
-        Float3 dy = Pf.Y - of + jitter * oy;
+        Float3 dx = pf.X + 0.5f + Jitter * ox;
+        Float3 dy = pf.Y - of + Jitter * oy;
         Float3 d1 = dx * dx + dy * dy; // d11, d12 and d13, squared
-        p = Permute(px.Y + Pi.Y + oi); // p21, p22, p23
+        p = Permute(px.Y + pi.Y + oi); // p21, p22, p23
         ox = Maths.Frac(p * K) - Ko;
         oy = Mod7(Maths.Floor(p * K)) * K - Ko;
-        dx = Pf.X - 0.5f + jitter * ox;
-        dy = Pf.Y - of + jitter * oy;
+        dx = pf.X - 0.5f + Jitter * ox;
+        dy = pf.Y - of + Jitter * oy;
         Float3 d2 = dx * dx + dy * dy; // d21, d22 and d23, squared
-        p = Permute(px.Z + Pi.Y + oi); // p31, p32, p33
+        p = Permute(px.Z + pi.Y + oi); // p31, p32, p33
         ox = Maths.Frac(p * K) - Ko;
         oy = Mod7(Maths.Floor(p * K)) * K - Ko;
-        dx = Pf.X - 1.5f + jitter * ox;
-        dy = Pf.Y - of + jitter * oy;
+        dx = pf.X - 1.5f + Jitter * ox;
+        dy = pf.Y - of + Jitter * oy;
         Float3 d3 = dx * dx + dy * dy; // d31, d32 and d33, squared
                                        // Sort out the two smallest distances (F1, F2)
         Float3 d1a = Maths.Min(d1, d2);

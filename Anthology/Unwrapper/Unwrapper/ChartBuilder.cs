@@ -314,21 +314,21 @@ internal sealed class ChartBuilder
         while (true)
         {
             sharedTopChart.Clear();
-            const double errorEpsilon = 1e-6;
+            const double ErrorEpsilon = 1e-6;
 
             double minError = 1e30;
             for (int i = 0; i < _charts.Count; ++i)
             {
                 ChartState chart = _charts[i];
                 double chartError = chart.Frontier.Count > 0 ? chart.Frontier[^1].Priority : 1e32;
-                if (NumericHelpers.ApproxLess(chartError, minError, errorEpsilon))
+                if (NumericHelpers.ApproxLess(chartError, minError, ErrorEpsilon))
                     minError = chartError;
             }
 
             for (int i = 0; i < _charts.Count; ++i)
             {
                 ChartState chart = _charts[i];
-                if (chart.Frontier.Count > 0 && System.Math.Abs(chart.Frontier[^1].Priority - minError) < errorEpsilon)
+                if (chart.Frontier.Count > 0 && System.Math.Abs(chart.Frontier[^1].Priority - minError) < ErrorEpsilon)
                     sharedTopChart.Add(i);
             }
 
@@ -605,8 +605,8 @@ internal sealed class ChartBuilder
         // Geometric pre-sort + stable sort by fit error.
         output.Sort((a, b) =>
         {
-            const double eps = 1e-6;
-            static int Cmp(double x, double y) => System.Math.Abs(x - y) > eps ? (x > y ? 1 : -1) : 0;
+            const double Eps = 1e-6;
+            static int Cmp(double x, double y) => System.Math.Abs(x - y) > Eps ? (x > y ? 1 : -1) : 0;
             int r;
             if ((r = Cmp(a.FirstCentre.X, b.FirstCentre.X)) != 0) return r;
             if ((r = Cmp(a.FirstCentre.Y, b.FirstCentre.Y)) != 0) return r;

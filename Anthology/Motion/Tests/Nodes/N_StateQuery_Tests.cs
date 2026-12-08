@@ -53,12 +53,12 @@ public class N_StateQuery_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
 
         instance.Update(0.1f); // 0.1s in -> still idle
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         for (int i = 0; i < 8; i++)
             instance.Update(0.1f); // well past 0.5s
 
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 
     [Fact]
@@ -78,11 +78,11 @@ public class N_StateQuery_Tests
         AnimationGraphInstance instance = graph.CreateInstance(skeleton);
 
         instance.Update(0.5f); // halfway through the 1s clip -> not finished
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         for (int i = 0; i < 4; i++)
             instance.Update(0.2f); // run the clip past its end
 
-        Assert.Equal(7.0, (double)instance.Pose.GetTransform(0).position.Z, 2);
+        Assert.Equal(7.0, (double)instance.Pose.GetTransform(0).Position.Z, 2);
     }
 }

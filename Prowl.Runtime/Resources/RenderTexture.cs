@@ -123,7 +123,11 @@ public sealed class RenderTexture : Asset, ISerializable
         var colors = new Graphite.Texture[numTextures];
         for (int i = 0; i < numTextures; i++)
         {
-            _internalTextures[i] = new Texture2D((uint)_width, (uint)_height, _textureFormats[i], srgb: _srgb, randomWrite: _enableRandomWrite) { Name = Name };
+            _internalTextures[i] = new Texture2D((uint)_width, (uint)_height, _textureFormats[i], srgb: _srgb, randomWrite: _enableRandomWrite)
+            {
+                Name = Name,
+                IsPremultiplied = true
+            };
             _internalTextures[i].SetWrap(WrapMode.Clamp);
             colors[i] = _internalTextures[i].GpuTexture!;
         }

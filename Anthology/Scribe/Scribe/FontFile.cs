@@ -12,36 +12,36 @@ namespace Prowl.Scribe;
 
 public partial class FontFile
 {
-    private Buf cff = null!;
-    private Buf charstrings = null!;
-    private FakePtr<byte> data;
-    private Buf fdselect = null!;
-    private Buf fontdicts = null!;
-    private int fontstart;
-    private int glyf;
-    private int gpos;
-    private int gsub;
-    private int gdef;
-    private int os2;
-    private Buf gsubrs = null!;
-    private int head;
-    private int hhea;
-    private int hmtx;
-    private int index_map;
+    private Buf _cff = null!;
+    private Buf _charstrings = null!;
+    private FakePtr<byte> _data;
+    private Buf _fdselect = null!;
+    private Buf _fontdicts = null!;
+    private int _fontstart;
+    private int _glyf;
+    private int _gpos;
+    private int _gsub;
+    private int _gdef;
+    private int _os2;
+    private Buf _gsubrs = null!;
+    private int _head;
+    private int _hhea;
+    private int _hmtx;
+    private int _index_map;
     private bool _cmapSymbol; // selected cmap is an MS Symbol subtable (glyphs live at 0xF000+)
-    private int indexToLocFormat;
-    private int kern;
-    private int loca;
-    private int numGlyphs;
-    private int post;
-    private Buf subrs = null!;
+    private int _indexToLocFormat;
+    private int _kern;
+    private int _loca;
+    private int _numGlyphs;
+    private int _post;
+    private Buf _subrs = null!;
 
     // Lookup-list indices of the GPOS 'kern' feature (latn/DFLT), resolved lazily. Empty when the
     // font has no GPOS kerning (the legacy 'kern' table is used instead).
     private List<int>? _kernLookups;
 
-    private readonly Dictionary<int, int> unicodeMapCache = [];
-    private readonly Dictionary<(int, int), int> kerningMapCache = [];
+    private readonly Dictionary<int, int> _unicodeMapCache = [];
+    private readonly Dictionary<(int, int), int> _kerningMapCache = [];
 
     public string FamilyName { get; internal set; } = string.Empty;
     public FontStyle Style { get; internal set; } = FontStyle.Regular;
@@ -154,26 +154,26 @@ public partial class FontFile
         int i = 0;
         int numTables = 0;
 			var ptr = new FakePtr<byte>(data);
-			this.data = ptr;
-			this.fontstart = fontstart;
-			this.cff = new Buf(FakePtr<byte>.Null, 0);
+			this._data = ptr;
+			this._fontstart = fontstart;
+			this._cff = new Buf(FakePtr<byte>.Null, 0);
 			cmap = FindTable(ptr, (uint)fontstart, "cmap");
-			this.loca = (int)FindTable(ptr, (uint)fontstart, "loca");
-			this.head = (int)FindTable(ptr, (uint)fontstart, "head");
-			this.glyf = (int)FindTable(ptr, (uint)fontstart, "glyf");
-			this.hhea = (int)FindTable(ptr, (uint)fontstart, "hhea");
-			this.hmtx = (int)FindTable(ptr, (uint)fontstart, "hmtx");
-			this.kern = (int)FindTable(ptr, (uint)fontstart, "kern");
-			this.gpos = (int)FindTable(ptr, (uint)fontstart, "GPOS");
-			this.gsub = (int)FindTable(ptr, (uint)fontstart, "GSUB");
-			this.gdef = (int)FindTable(ptr, (uint)fontstart, "GDEF");
-			this.os2 = (int)FindTable(ptr, (uint)fontstart, "OS/2");
-			this.post = (int)FindTable(ptr, (uint)fontstart, "post");
-			if (cmap == 0 || this.head == 0 || this.hhea == 0 || this.hmtx == 0)
+			this._loca = (int)FindTable(ptr, (uint)fontstart, "loca");
+			this._head = (int)FindTable(ptr, (uint)fontstart, "head");
+			this._glyf = (int)FindTable(ptr, (uint)fontstart, "glyf");
+			this._hhea = (int)FindTable(ptr, (uint)fontstart, "hhea");
+			this._hmtx = (int)FindTable(ptr, (uint)fontstart, "hmtx");
+			this._kern = (int)FindTable(ptr, (uint)fontstart, "kern");
+			this._gpos = (int)FindTable(ptr, (uint)fontstart, "GPOS");
+			this._gsub = (int)FindTable(ptr, (uint)fontstart, "GSUB");
+			this._gdef = (int)FindTable(ptr, (uint)fontstart, "GDEF");
+			this._os2 = (int)FindTable(ptr, (uint)fontstart, "OS/2");
+			this._post = (int)FindTable(ptr, (uint)fontstart, "post");
+			if (cmap == 0 || this._head == 0 || this._hhea == 0 || this._hmtx == 0)
 				return 0;
-			if (this.glyf != 0)
+			if (this._glyf != 0)
 			{
-				if (this.loca == 0)
+				if (this._loca == 0)
 					return 0;
 			}
 			else
@@ -189,22 +189,22 @@ public partial class FontFile
 				cff = FindTable(ptr, (uint)fontstart, "CFF ");
 				if (cff == 0)
 					return 0;
-				this.fontdicts = new Buf(FakePtr<byte>.Null, 0);
-				this.fdselect = new Buf(FakePtr<byte>.Null, 0);
-				this.cff = new Buf(new FakePtr<byte>(ptr, (int)cff), 512 * 1024 * 1024);
-				b = this.cff;
+				this._fontdicts = new Buf(FakePtr<byte>.Null, 0);
+				this._fdselect = new Buf(FakePtr<byte>.Null, 0);
+				this._cff = new Buf(new FakePtr<byte>(ptr, (int)cff), 512 * 1024 * 1024);
+				b = this._cff;
 				b.stbtt__buf_skip(2);
 				b.stbtt__buf_seek(b.stbtt__buf_get8());
 				b.stbtt__cff_get_index();
 				topdictidx = b.stbtt__cff_get_index();
 				topdict = topdictidx.stbtt__cff_index_get(0);
 				b.stbtt__cff_get_index();
-				this.gsubrs = b.stbtt__cff_get_index();
+				this._gsubrs = b.stbtt__cff_get_index();
 				topdict.stbtt__dict_get_ints(17, out charstrings);
 				topdict.stbtt__dict_get_ints(0x100 | 6, out cstype);
 				topdict.stbtt__dict_get_ints(0x100 | 36, out fdarrayoff);
 				topdict.stbtt__dict_get_ints(0x100 | 37, out fdselectoff);
-				this.subrs = Buf.stbtt__get_subrs(b, topdict);
+				this._subrs = Buf.stbtt__get_subrs(b, topdict);
 
 				if (cstype != 2)
 					return 0;
@@ -215,21 +215,21 @@ public partial class FontFile
 					if (fdselectoff == 0)
 						return 0;
 					b.stbtt__buf_seek((int)fdarrayoff);
-					this.fontdicts = b.stbtt__cff_get_index();
-					this.fdselect = b.stbtt__buf_range((int)fdselectoff, (int)(b.size - fdselectoff));
+					this._fontdicts = b.stbtt__cff_get_index();
+					this._fdselect = b.stbtt__buf_range((int)fdselectoff, (int)(b.size - fdselectoff));
 				}
 
 				b.stbtt__buf_seek((int)charstrings);
-				this.charstrings = b.stbtt__cff_get_index();
+				this._charstrings = b.stbtt__cff_get_index();
 			}
 
 			t = FindTable(ptr, (uint)fontstart, "maxp");
 			if (t != 0)
-				this.numGlyphs = ttUSHORT(ptr + t + 4);
+				this._numGlyphs = ttUSHORT(ptr + t + 4);
 			else
-				this.numGlyphs = 0xffff;
+				this._numGlyphs = 0xffff;
 			numTables = ttUSHORT(ptr + cmap + 2);
-			this.index_map = 0;
+			this._index_map = 0;
 			int fallbackMap = 0;      // Symbol (MS 3/0) or Mac (1/0), used only if no Unicode subtable.
 			bool fallbackSymbol = false;
 			for (i = 0; i < numTables; ++i)
@@ -242,7 +242,7 @@ public partial class FontFile
 				{
 					case STBTT_PLATFORM_ID_MICROSOFT:
 						if (encoding == STBTT_MS_EID_UNICODE_BMP || encoding == STBTT_MS_EID_UNICODE_FULL)
-							this.index_map = subtable;
+							this._index_map = subtable;
 						else if (encoding == 0 && fallbackMap == 0) // MS Symbol
 						{
 							fallbackMap = subtable;
@@ -250,7 +250,7 @@ public partial class FontFile
 						}
 						break;
 					case STBTT_PLATFORM_ID_UNICODE:
-						this.index_map = subtable;
+						this._index_map = subtable;
 						break;
 					case 1: // Macintosh
 						if (fallbackMap == 0)
@@ -259,16 +259,16 @@ public partial class FontFile
 				}
 			}
 
-			if (this.index_map == 0)
+			if (this._index_map == 0)
 			{
 				// No Unicode cmap; fall back to a Symbol or Mac subtable so symbol/legacy fonts map.
 				if (fallbackMap == 0)
 					return 0;
-				this.index_map = fallbackMap;
+				this._index_map = fallbackMap;
 				this._cmapSymbol = fallbackSymbol;
 			}
-			this.indexToLocFormat = ttUSHORT(ptr + this.head + 50);
-			this.UnitsPerEm = ttUSHORT(ptr + this.head + 18);
+			this._indexToLocFormat = ttUSHORT(ptr + this._head + 50);
+			this.UnitsPerEm = ttUSHORT(ptr + this._head + 18);
 			ReadDecorationMetrics();
 
         GetFontVerticalMetrics(out int a, out int d, out int l);
@@ -296,16 +296,16 @@ public partial class FontFile
 
 		private int FindGlyphIndexRaw(int codepoint)
 		{
-			if (unicodeMapCache.TryGetValue(codepoint, out int cached))
+			if (_unicodeMapCache.TryGetValue(codepoint, out int cached))
 				return cached;
 
 			// 0 by default
-        unicodeMapCache[codepoint] = 0;
+        _unicodeMapCache[codepoint] = 0;
 
         int glyphIndex = 0;
 
-        FakePtr<byte> data = this.data;
-        uint index_map = (uint)this.index_map;
+        FakePtr<byte> data = this._data;
+        uint index_map = (uint)this._index_map;
         ushort format = ttUSHORT(data + index_map + 0);
 			if (format == 0)
 			{
@@ -313,7 +313,7 @@ public partial class FontFile
 				if (codepoint < bytes - 6)
             {
 					glyphIndex = data[index_map + 6 + codepoint];
-                unicodeMapCache[codepoint] = glyphIndex;
+                _unicodeMapCache[codepoint] = glyphIndex;
                 return glyphIndex;
 				}
             return 0;
@@ -326,7 +326,7 @@ public partial class FontFile
 				if ((uint)codepoint >= first && (uint)codepoint < first + count)
 				{
                 glyphIndex = ttUSHORT(data + index_map + 10 + (codepoint - first) * 2);
-                unicodeMapCache[codepoint] = glyphIndex;
+                _unicodeMapCache[codepoint] = glyphIndex;
                 return glyphIndex;
             }
             return 0;
@@ -370,11 +370,11 @@ public partial class FontFile
 					if (offset == 0)
 					{
                     glyphIndex = (ushort)(codepoint + ttSHORT(data + index_map + 14 + segcount * 4 + 2 + 2 * item));
-                    unicodeMapCache[codepoint] = glyphIndex;
+                    _unicodeMapCache[codepoint] = glyphIndex;
                     return glyphIndex;
                 }
                 glyphIndex = ttUSHORT(data + offset + (codepoint - start) * 2 + index_map + 14 + segcount * 6 + 2 + 2 * item);
-                unicodeMapCache[codepoint] = glyphIndex;
+                _unicodeMapCache[codepoint] = glyphIndex;
                 return glyphIndex;
             }
 			}
@@ -405,11 +405,11 @@ public partial class FontFile
 						if (format == 12)
 						{
                         glyphIndex = (int)(start_glyph + codepoint - start_char);
-                        unicodeMapCache[codepoint] = glyphIndex;
+                        _unicodeMapCache[codepoint] = glyphIndex;
                         return glyphIndex;
                     }
                     glyphIndex = (int)start_glyph;
-                    unicodeMapCache[codepoint] = glyphIndex;
+                    _unicodeMapCache[codepoint] = glyphIndex;
                     return glyphIndex;
                 }
 				}
@@ -422,7 +422,7 @@ public partial class FontFile
 
 		public int GetGlyphBox(int glyph_index, ref int x0, ref int y0, ref int x1, ref int y1)
 		{
-			if (this.cff.size != 0)
+			if (this._cff.size != 0)
 			{
 				GetGlyphInfoT2(glyph_index, ref x0, ref y0, ref x1, ref y1);
 			}
@@ -431,10 +431,10 @@ public partial class FontFile
             int g = GetGlyfOffset(glyph_index);
 				if (g < 0)
 					return 0;
-				x0 = ttSHORT(this.data + g + 2);
-				y0 = ttSHORT(this.data + g + 4);
-				x1 = ttSHORT(this.data + g + 6);
-				y1 = ttSHORT(this.data + g + 8);
+				x0 = ttSHORT(this._data + g + 2);
+				y0 = ttSHORT(this._data + g + 4);
+				x1 = ttSHORT(this._data + g + 6);
+				y1 = ttSHORT(this._data + g + 8);
 			}
 
 			return 1;
@@ -446,18 +446,18 @@ public partial class FontFile
         int g = 0;
 
 			int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-			if (this.cff.size != 0)
+			if (this._cff.size != 0)
 				return GetGlyphInfoT2(glyph_index, ref x0, ref y0, ref x1, ref y1) == 0 ? 1 : 0;
 			g = GetGlyfOffset(glyph_index);
 			if (g < 0)
 				return 1;
-			numberOfContours = ttSHORT(this.data + g);
+			numberOfContours = ttSHORT(this._data + g);
 			return numberOfContours == 0 ? 1 : 0;
 		}
 
 		public int GetGlyphShape(int glyph_index, out GlyphVertex[]? pvertices)
 		{
-			if (this.cff.size == 0)
+			if (this._cff.size == 0)
 				return GetGlyphShapeTT(glyph_index, out pvertices);
 			return GetGlyphShapeT2(glyph_index, out pvertices);
 		}
@@ -465,7 +465,7 @@ public partial class FontFile
 		public int GetGlyphKerningAdvance(int g1, int g2)
 		{
         (int g1, int g2) key = (g1, g2);
-        if (kerningMapCache.TryGetValue(key, out int kern))
+        if (_kerningMapCache.TryGetValue(key, out int kern))
             return kern;
 
         // Precedence: GPOS 'kern' feature (pair adjustment) if the font has one, else the legacy
@@ -473,9 +473,9 @@ public partial class FontFile
         int xAdvance = 0;
 			if (EnsureKernLookups().Count > 0)
 				xAdvance = GetGlyphGPOSInfoAdvance(g1, g2);
-			else if (this.kern != 0)
+			else if (this._kern != 0)
 				xAdvance = GetGlyphKernInfoAdvance(g1, g2);
-			kerningMapCache[key] = xAdvance;
+			_kerningMapCache[key] = xAdvance;
 			return xAdvance;
 		}
 
@@ -486,9 +486,9 @@ public partial class FontFile
 			if (_kernLookups != null)
 				return _kernLookups;
 			_kernLookups = [];
-			if (this.gpos == 0)
+			if (this._gpos == 0)
 				return _kernLookups;
-        FakePtr<byte> table = this.data + this.gpos;
+        FakePtr<byte> table = this._data + this._gpos;
 			if (!GetFeatureLookups(table, "latn", null, "kern", _kernLookups))
 				GetFeatureLookups(table, "DFLT", null, "kern", _kernLookups);
 			return _kernLookups;
@@ -496,37 +496,37 @@ public partial class FontFile
 
     public void GetGlyphHorizontalMetrics(int glyph_index, ref int advanceWidth, ref int leftSideBearing)
     {
-        ushort numOfLongHorMetrics = ttUSHORT(this.data + this.hhea + 34);
+        ushort numOfLongHorMetrics = ttUSHORT(this._data + this._hhea + 34);
         if (glyph_index < numOfLongHorMetrics)
         {
-            advanceWidth = ttSHORT(this.data + this.hmtx + 4 * glyph_index);
-            leftSideBearing = ttSHORT(this.data + this.hmtx + 4 * glyph_index + 2);
+            advanceWidth = ttSHORT(this._data + this._hmtx + 4 * glyph_index);
+            leftSideBearing = ttSHORT(this._data + this._hmtx + 4 * glyph_index + 2);
         }
         else
         {
-            advanceWidth = ttSHORT(this.data + this.hmtx + 4 * (numOfLongHorMetrics - 1));
-            leftSideBearing = ttSHORT(this.data + this.hmtx + 4 * numOfLongHorMetrics +
+            advanceWidth = ttSHORT(this._data + this._hmtx + 4 * (numOfLongHorMetrics - 1));
+            leftSideBearing = ttSHORT(this._data + this._hmtx + 4 * numOfLongHorMetrics +
                                       2 * (glyph_index - numOfLongHorMetrics));
         }
     }
 
 		public void GetFontBoundingBox(ref int x0, ref int y0, ref int x1, ref int y1)
 		{
-			x0 = ttSHORT(this.data + this.head + 36);
-			y0 = ttSHORT(this.data + this.head + 38);
-			x1 = ttSHORT(this.data + this.head + 40);
-			y1 = ttSHORT(this.data + this.head + 42);
+			x0 = ttSHORT(this._data + this._head + 36);
+			y0 = ttSHORT(this._data + this._head + 38);
+			x1 = ttSHORT(this._data + this._head + 40);
+			y1 = ttSHORT(this._data + this._head + 42);
 		}
 
 		public float ScaleForPixelHeight(float height)
 		{
-        int fheight = ttSHORT(this.data + this.hhea + 4) - ttSHORT(this.data + this.hhea + 6);
+        int fheight = ttSHORT(this._data + this._hhea + 4) - ttSHORT(this._data + this._hhea + 6);
 			return height / fheight;
 		}
 
 		public float ScaleForMappingEmToPixels(float pixels)
 		{
-        int unitsPerEm = (int)ttUSHORT(this.data + this.head + 18);
+        int unitsPerEm = (int)ttUSHORT(this._data + this._head + 18);
 			return pixels / unitsPerEm;
 		}
 
@@ -548,20 +548,20 @@ public partial class FontFile
 
 		public FakePtr<byte> GetFontNameString(ref int length, int platformID, int encodingID, int languageID, int nameID)
 		{
-        uint offset = (uint)fontstart;
-        uint nm = FindTable(data, offset, "name");
+        uint offset = (uint)_fontstart;
+        uint nm = FindTable(_data, offset, "name");
 			if (nm == 0)
 				return FakePtr<byte>.Null;
-        int count = ttUSHORT(data + nm + 2);
-        int stringOffset = (int)(nm + ttUSHORT(data + nm + 4));
+        int count = ttUSHORT(_data + nm + 2);
+        int stringOffset = (int)(nm + ttUSHORT(_data + nm + 4));
 			for (int i = 0; i < count; ++i)
 			{
             uint loc = (uint)(nm + 6 + 12 * i);
-				if (platformID == ttUSHORT(data + loc + 0) && encodingID == ttUSHORT(data + loc + 2) &&
-					languageID == ttUSHORT(data + loc + 4) && nameID == ttUSHORT(data + loc + 6))
+				if (platformID == ttUSHORT(_data + loc + 0) && encodingID == ttUSHORT(_data + loc + 2) &&
+					languageID == ttUSHORT(_data + loc + 4) && nameID == ttUSHORT(_data + loc + 6))
 				{
-					length = ttUSHORT(data + loc + 8);
-					return data + stringOffset + ttUSHORT(data + loc + 10);
+					length = ttUSHORT(_data + loc + 8);
+					return _data + stringOffset + ttUSHORT(_data + loc + 10);
 				}
 			}
 
@@ -621,21 +621,21 @@ public partial class FontFile
         // Prefer the OS/2 typographic metrics when the font requests them (fsSelection bit 7,
         // USE_TYPO_METRICS); otherwise fall back to hhea. The OS/2 sTypo fields exist in every
         // OS/2 version, and bit 7 is 0 on pre-v4 fonts so this is safe.
-        if (this.os2 != 0)
+        if (this._os2 != 0)
         {
-            int fsSelection = ttUSHORT(this.data + this.os2 + 62);
+            int fsSelection = ttUSHORT(this._data + this._os2 + 62);
             if ((fsSelection & 0x0080) != 0)
             {
-                ascent = ttSHORT(this.data + this.os2 + 68);  // sTypoAscender
-                descent = ttSHORT(this.data + this.os2 + 70); // sTypoDescender (negative)
-                lineGap = ttSHORT(this.data + this.os2 + 72);  // sTypoLineGap
+                ascent = ttSHORT(this._data + this._os2 + 68);  // sTypoAscender
+                descent = ttSHORT(this._data + this._os2 + 70); // sTypoDescender (negative)
+                lineGap = ttSHORT(this._data + this._os2 + 72);  // sTypoLineGap
                 return;
             }
         }
 
-        ascent = ttSHORT(this.data + this.hhea + 4);
-        descent = ttSHORT(this.data + this.hhea + 6);
-        lineGap = ttSHORT(this.data + this.hhea + 8);
+        ascent = ttSHORT(this._data + this._hhea + 4);
+        descent = ttSHORT(this._data + this._hhea + 6);
+        lineGap = ttSHORT(this._data + this._hhea + 8);
     }
 
     // Where the designer put the underline and the strikeout. Both tables are optional, so a font
@@ -649,18 +649,18 @@ public partial class FontFile
         StrikeoutPosition = em / 4;
         StrikeoutThickness = UnderlineThickness;
 
-        if (post != 0)
+        if (_post != 0)
         {
-            UnderlinePosition = ttSHORT(this.data + post + 8);
-            int thickness = ttSHORT(this.data + post + 10);
+            UnderlinePosition = ttSHORT(this._data + _post + 8);
+            int thickness = ttSHORT(this._data + _post + 10);
             if (thickness > 0) UnderlineThickness = thickness;
         }
 
         // OS/2 version 0 already carries both strikeout fields, so no version check is needed.
-        if (os2 != 0)
+        if (_os2 != 0)
         {
-            int size = ttSHORT(this.data + os2 + 26);   // yStrikeoutSize
-            int pos = ttSHORT(this.data + os2 + 28);    // yStrikeoutPosition
+            int size = ttSHORT(this._data + _os2 + 26);   // yStrikeoutSize
+            int pos = ttSHORT(this._data + _os2 + 28);    // yStrikeoutPosition
             if (size > 0) StrikeoutThickness = size;
             if (pos != 0) StrikeoutPosition = pos;
         }
@@ -670,19 +670,19 @@ public partial class FontFile
     {
         int g1 = 0;
         int g2 = 0;
-        if (glyph_index >= this.numGlyphs)
+        if (glyph_index >= this._numGlyphs)
             return -1;
-        if (this.indexToLocFormat >= 2)
+        if (this._indexToLocFormat >= 2)
             return -1;
-        if (this.indexToLocFormat == 0)
+        if (this._indexToLocFormat == 0)
         {
-            g1 = this.glyf + ttUSHORT(this.data + this.loca + glyph_index * 2) * 2;
-            g2 = this.glyf + ttUSHORT(this.data + this.loca + glyph_index * 2 + 2) * 2;
+            g1 = this._glyf + ttUSHORT(this._data + this._loca + glyph_index * 2) * 2;
+            g2 = this._glyf + ttUSHORT(this._data + this._loca + glyph_index * 2 + 2) * 2;
         }
         else
         {
-            g1 = (int)(this.glyf + ttULONG(this.data + this.loca + glyph_index * 4));
-            g2 = (int)(this.glyf + ttULONG(this.data + this.loca + glyph_index * 4 + 4));
+            g1 = (int)(this._glyf + ttULONG(this._data + this._loca + glyph_index * 4));
+            g2 = (int)(this._glyf + ttULONG(this._data + this._loca + glyph_index * 4 + 4));
         }
 
         return g1 == g2 ? -1 : g1;
@@ -692,7 +692,7 @@ public partial class FontFile
     {
         short numberOfContours = 0;
         FakePtr<byte> endPtsOfContours;
-        FakePtr<byte> data = this.data;
+        FakePtr<byte> data = this._data;
         GlyphVertex[]? vertices = null;
         int num_vertices = 0;
         int g = GetGlyfOffset(glyph_index);
@@ -744,13 +744,13 @@ public partial class FontFile
                     --flagcount;
                 }
 
-                vertices[off + i].type = flags;
+                vertices[off + i].Type = flags;
             }
 
             x = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
+                flags = vertices[off + i].Type;
                 if ((flags & 2) != 0)
                 {
                     short dx = (short)points.GetAndIncrease();
@@ -765,13 +765,13 @@ public partial class FontFile
                     }
                 }
 
-                vertices[off + i].x = (short)x;
+                vertices[off + i].X = (short)x;
             }
 
             y = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
+                flags = vertices[off + i].Type;
                 if ((flags & 4) != 0)
                 {
                     short dy = (short)points.GetAndIncrease();
@@ -786,16 +786,16 @@ public partial class FontFile
                     }
                 }
 
-                vertices[off + i].y = (short)y;
+                vertices[off + i].Y = (short)y;
             }
 
             num_vertices = 0;
             sx = sy = cx = cy = scx = scy = 0;
             for (i = 0; i < n; ++i)
             {
-                flags = vertices[off + i].type;
-                x = vertices[off + i].x;
-                y = vertices[off + i].y;
+                flags = vertices[off + i].Type;
+                x = vertices[off + i].X;
+                y = vertices[off + i].Y;
                 if (next_move == i)
                 {
                     if (i != 0)
@@ -815,15 +815,15 @@ public partial class FontFile
                             sx = x;
                             sy = y;
                         }
-                        else if ((vertices[off + i + 1].type & 1) == 0)
+                        else if ((vertices[off + i + 1].Type & 1) == 0)
                         {
-                            sx = (x + vertices[off + i + 1].x) >> 1;
-                            sy = (y + vertices[off + i + 1].y) >> 1;
+                            sx = (x + vertices[off + i + 1].X) >> 1;
+                            sy = (y + vertices[off + i + 1].Y) >> 1;
                         }
                         else
                         {
-                            sx = vertices[off + i + 1].x;
-                            sy = vertices[off + i + 1].y;
+                            sx = vertices[off + i + 1].X;
+                            sy = vertices[off + i + 1].Y;
                             ++i;
                         }
                     }
@@ -941,14 +941,14 @@ public partial class FontFile
                     {
                         short x = 0;
                         short y = 0;
-                        x = comp_verts![i].x;
-                        y = comp_verts[i].y;
-                        comp_verts[i].x = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
-                        comp_verts[i].y = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
-                        x = comp_verts[i].cx;
-                        y = comp_verts[i].cy;
-                        comp_verts[i].cx = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
-                        comp_verts[i].cy = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
+                        x = comp_verts![i].X;
+                        y = comp_verts[i].Y;
+                        comp_verts[i].X = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
+                        comp_verts[i].Y = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
+                        x = comp_verts[i].CX;
+                        y = comp_verts[i].CY;
+                        comp_verts[i].CX = (short)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
+                        comp_verts[i].CY = (short)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
 
                         //v->x = (stbtt_vertex_type)(mtx[0] * x + mtx[2] * y + mtx[4] * m);
                         //v->y = (stbtt_vertex_type)(mtx[1] * x + mtx[3] * y + mtx[5] * n);
@@ -976,7 +976,7 @@ public partial class FontFile
 
     private Buf CidGetGlyphSubrs(int glyph_index)
     {
-        Buf fdselect = this.fdselect;
+        Buf fdselect = this._fdselect;
         int nranges = 0;
         int start = 0;
         int end = 0;
@@ -1011,7 +1011,7 @@ public partial class FontFile
 
         if (fdselector == -1)
             return new Buf(FakePtr<byte>.Null, 0);
-        return Buf.stbtt__get_subrs(this.cff, fontdicts.stbtt__cff_index_get(fdselector));
+        return Buf.stbtt__get_subrs(this._cff, _fontdicts.stbtt__cff_index_get(fdselector));
     }
 
     private int RunCharstring(int glyph_index, CharStringContext c)
@@ -1028,9 +1028,9 @@ public partial class FontFile
         float[] s = new float[48];
         var subr_stack = new Buf[10];
 
-        Buf subrs = this.subrs;
+        Buf subrs = this._subrs;
         float f = 0;
-        Buf b = this.charstrings.stbtt__cff_index_get(glyph_index);
+        Buf b = this._charstrings.stbtt__cff_index_get(glyph_index);
         while (b.cursor < b.size)
         {
             i = 0;
@@ -1173,7 +1173,7 @@ public partial class FontFile
                     if (b0 == 0x0A)
                         if (has_subrs == 0)
                         {
-                            if (this.fdselect.size != 0)
+                            if (this._fdselect.size != 0)
                                 subrs = CidGetGlyphSubrs(glyph_index);
                             has_subrs = 1;
                         }
@@ -1184,7 +1184,7 @@ public partial class FontFile
                     if (subr_stack_height >= 10)
                         return 0;
                     subr_stack[subr_stack_height++] = b;
-                    b = b0 == 0x0A ? subrs.stbtt__get_subr(v) : this.gsubrs.stbtt__get_subr(v);
+                    b = b0 == 0x0A ? subrs.stbtt__get_subr(v) : this._gsubrs.stbtt__get_subr(v);
                     if (b.size == 0)
                         return 0;
                     b.cursor = 0;
@@ -1355,8 +1355,8 @@ public partial class FontFile
 
     private int GetGlyphKernInfoAdvance(int glyph1, int glyph2)
     {
-        FakePtr<byte> data = this.data + this.kern;
-        if (this.kern == 0)
+        FakePtr<byte> data = this._data + this._kern;
+        if (this._kern == 0)
             return 0;
         if (ttUSHORT(data + 2) < 1)
             return 0;
@@ -1388,7 +1388,7 @@ public partial class FontFile
         if (kernLookups.Count == 0)
             return 0;
 
-        FakePtr<byte> table = this.data + this.gpos;
+        FakePtr<byte> table = this._data + this._gpos;
         foreach (int lookupIndex in kernLookups)
         {
             FakePtr<byte> lookup = GetLookup(table, lookupIndex, out int lookupType, out int subtableCount);

@@ -117,7 +117,7 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
     /// Creates a quaternion from a 4x4 rotation matrix.
     /// The matrix must be orthonormal in its upper-left 3x3 part.
     /// </summary>
-    public static Quaternion FromMatrix(Float4x4 m) => FromMatrix(new Float3x3(m.c0.XYZ, m.c1.XYZ, m.c2.XYZ));
+    public static Quaternion FromMatrix(Float4x4 m) => FromMatrix(new Float3x3(m.C0.XYZ, m.C1.XYZ, m.C2.XYZ));
 
     /// <summary>
     /// Creates a quaternion from a 3x3 rotation matrix.
@@ -125,39 +125,39 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
     /// </summary>
     public static Quaternion FromMatrix(Float3x3 m)
     {
-        float trace = m.c0.X + m.c1.Y + m.c2.Z;
+        float trace = m.C0.X + m.C1.Y + m.C2.Z;
         float x, y, z, w;
 
         if (trace > 0.0)
         {
             float s = Maths.Sqrt(trace + 1.0f) * 2.0f;
             w = 0.25f * s;
-            x = (m.c1.Z - m.c2.Y) / s;
-            y = (m.c2.X - m.c0.Z) / s;
-            z = (m.c0.Y - m.c1.X) / s;
+            x = (m.C1.Z - m.C2.Y) / s;
+            y = (m.C2.X - m.C0.Z) / s;
+            z = (m.C0.Y - m.C1.X) / s;
         }
-        else if ((m.c0.X > m.c1.Y) && (m.c0.X > m.c2.Z))
+        else if ((m.C0.X > m.C1.Y) && (m.C0.X > m.C2.Z))
         {
-            float s = Maths.Sqrt(1.0f + m.c0.X - m.c1.Y - m.c2.Z) * 2.0f;
-            w = (m.c1.Z - m.c2.Y) / s;
+            float s = Maths.Sqrt(1.0f + m.C0.X - m.C1.Y - m.C2.Z) * 2.0f;
+            w = (m.C1.Z - m.C2.Y) / s;
             x = 0.25f * s;
-            y = (m.c0.Y + m.c1.X) / s;
-            z = (m.c0.Z + m.c2.X) / s;
+            y = (m.C0.Y + m.C1.X) / s;
+            z = (m.C0.Z + m.C2.X) / s;
         }
-        else if (m.c1.Y > m.c2.Z)
+        else if (m.C1.Y > m.C2.Z)
         {
-            float s = Maths.Sqrt(1.0f + m.c1.Y - m.c0.X - m.c2.Z) * 2.0f;
-            w = (m.c2.X - m.c0.Z) / s;
-            x = (m.c0.Y + m.c1.X) / s;
+            float s = Maths.Sqrt(1.0f + m.C1.Y - m.C0.X - m.C2.Z) * 2.0f;
+            w = (m.C2.X - m.C0.Z) / s;
+            x = (m.C0.Y + m.C1.X) / s;
             y = 0.25f * s;
-            z = (m.c2.Y + m.c1.Z) / s;
+            z = (m.C2.Y + m.C1.Z) / s;
         }
         else
         {
-            float s = Maths.Sqrt(1.0f + m.c2.Z - m.c0.X - m.c1.Y) * 2.0f;
-            w = (m.c0.Y - m.c1.X) / s;
-            x = (m.c2.X + m.c0.Z) / s;
-            y = (m.c2.Y + m.c1.Z) / s;
+            float s = Maths.Sqrt(1.0f + m.C2.Z - m.C0.X - m.C1.Y) * 2.0f;
+            w = (m.C0.Y - m.C1.X) / s;
+            x = (m.C2.X + m.C0.Z) / s;
+            y = (m.C2.Y + m.C1.Z) / s;
             z = 0.25f * s;
         }
         return new Quaternion(x, y, z, w);
@@ -193,7 +193,7 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
 
     public static Float3 ToEuler(Quaternion q)
     {
-        float CUTOFF = (1.0f - 2.0f * float.Epsilon) * (1.0f - 2.0f * float.Epsilon);
+        float cutoff = (1.0f - 2.0f * float.Epsilon) * (1.0f - 2.0f * float.Epsilon);
 
         Float4 qv = new Float4(q.X, q.Y, q.Z, q.W);
 
@@ -204,7 +204,7 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         Float3 euler = Float3.Zero;
         float y1 = d2.Y - d1.X;
 
-        if (y1 * y1 < CUTOFF)
+        if (y1 * y1 < cutoff)
         {
             float x1 = d2.X + d1.Z;
             float x2 = d3.Y + d3.W - d3.X - d3.Z;

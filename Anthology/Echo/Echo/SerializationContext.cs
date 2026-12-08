@@ -35,31 +35,31 @@ public delegate (bool handled, object? result) DeserializeOverride(EchoObject da
 /// </remarks>
 public class SerializationContext
 {
-    internal TypeMode TypeMode = TypeMode.Auto;
+    internal TypeMode _typeMode = TypeMode.Auto;
 
-    public Dictionary<object, int> objectToId = [with(ReferenceEqualityComparer.Instance)];
-    public Dictionary<int, object> idToObject = [];
-    public int nextId = 1;
+    public Dictionary<object, int> ObjectToId { get; } = [with(ReferenceEqualityComparer.Instance)];
+    public Dictionary<int, object> IdToObject { get; } = [];
+    public int NextId { get; set; } = 1;
 
     /// <summary>
     /// Reads the definition with this reference id into <paramref name="target"/> instead of a new object, and
     /// resolves every reference to that id to it. Call before deserializing, with ids taken from the write's
-    /// <see cref="objectToId"/>, to copy a graph onto objects that already exist.
+    /// <see cref="ObjectToId"/>, to copy a graph onto objects that already exist.
     /// </summary>
-    public void ReadInto(int id, object target) => idToObject[id] = target;
+    public void ReadInto(int id, object target) => IdToObject[id] = target;
 
     /// <summary>
     /// Reference ids whose full definition has already been deserialized. Lets the deserializer tell a
     /// forward-reference placeholder (still awaiting its definition) apart from an already-populated
     /// instance, and detect a duplicate definition for the same id.
     /// </summary>
-    public HashSet<int> fullyDefinedIds = [];
+    public HashSet<int> FullyDefinedIds { get; } = [];
 
     /// <summary>
     /// Definitions whose <c>$type</c> could not be resolved, by reference id. Lets a caller that can
     /// stand in for a missing type recover the data when only a reference to it reached that caller.
     /// </summary>
-    public Dictionary<int, EchoObject> unresolvedDefinitions = [];
+    public Dictionary<int, EchoObject> UnresolvedDefinitions { get; } = [];
 
     private List<Action>? _deferredActions;
     private int _deserializeDepth;
@@ -149,7 +149,7 @@ public class SerializationContext
     {
         // Ids start at 1; id 0 is left free so external/hand-authored data using a 0-based id scheme
         // resolves normally instead of colliding with a reserved sentinel.
-        TypeMode = typeMode;
-        nextId = 1;
+        _typeMode = typeMode;
+        NextId = 1;
     }
 }

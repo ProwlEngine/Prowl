@@ -569,15 +569,15 @@ internal static class DropdownInternal
     // Rounded multi-select checkbox: accent fill + white tick when on, else a subtle rim.
     internal static void DrawMenuCheckbox(Prowl.Quill.Canvas canvas, Prowl.Vector.Rect rect, bool isOn, OrigamiTheme theme)
     {
-        const float sz = 15f;
-        float x = (float)(rect.Min.X + (rect.Size.X - sz) / 2);
-        float y = (float)(rect.Min.Y + (rect.Size.Y - sz) / 2);
+        const float Sz = 15f;
+        float x = (float)(rect.Min.X + (rect.Size.X - Sz) / 2);
+        float y = (float)(rect.Min.Y + (rect.Size.Y - Sz) / 2);
         float rad = theme.Metrics.SmallRounding;
 
         if (isOn)
         {
-            canvas.RoundedRectFilled(x, y, sz, sz, rad, theme.Primary.C500);
-            float cx = x + sz / 2, cy = y + sz / 2;
+            canvas.RoundedRectFilled(x, y, Sz, Sz, rad, theme.Primary.C500);
+            float cx = x + Sz / 2, cy = y + Sz / 2;
             canvas.SaveState();
             canvas.SetStrokeColor(Color.FromArgb(255, 255, 255, 255));
             canvas.SetStrokeWidth(1.5f);
@@ -594,7 +594,7 @@ internal static class DropdownInternal
             canvas.SetStrokeColor(Color.FromArgb(90, theme.BorderStrong.R, theme.BorderStrong.G, theme.BorderStrong.B));
             canvas.SetStrokeWidth(1f);
             canvas.BeginPath();
-            canvas.RoundedRect(x + 0.5f, y + 0.5f, sz - 1f, sz - 1f, rad);
+            canvas.RoundedRect(x + 0.5f, y + 0.5f, Sz - 1f, Sz - 1f, rad);
             canvas.Stroke();
             canvas.RestoreState();
         }

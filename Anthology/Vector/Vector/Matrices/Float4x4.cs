@@ -19,13 +19,13 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
 
     /// <summary>Column 0 of the matrix.</summary>
-    public Float4 c0;
+    public Float4 C0;
     /// <summary>Column 1 of the matrix.</summary>
-    public Float4 c1;
+    public Float4 C1;
     /// <summary>Column 2 of the matrix.</summary>
-    public Float4 c2;
+    public Float4 C2;
     /// <summary>Column 3 of the matrix.</summary>
-    public Float4 c3;
+    public Float4 C3;
 
 
 
@@ -33,8 +33,8 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <summary>Gets or sets the translation component of the matrix.</summary>
     public Float4 Translation
     {
-        get => c3;
-        set => c3 = value;
+        get => C3;
+        set => C3 = value;
     }
 
     /// <summary>Returns a reference to the Float4 (column) at a specified index.</summary>
@@ -45,7 +45,7 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
             if ((uint)index >= 4)
                 throw new System.ArgumentOutOfRangeException(nameof(index), $"Column index must be between 0 and 3, but was {index}.");
 
-            fixed (Float4* pC0 = &this.c0)
+            fixed (Float4* pC0 = &this.C0)
             {
                 return ref pC0[index];
             }
@@ -77,53 +77,53 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     #region Constructors
     public Float4x4(Float4 col0, Float4 col1, Float4 col2, Float4 col3)
     {
-        this.c0 = col0;
-        this.c1 = col1;
-        this.c2 = col2;
-        this.c3 = col3;
+        this.C0 = col0;
+        this.C1 = col1;
+        this.C2 = col2;
+        this.C3 = col3;
     }
 
     public Float4x4(float m00, float m01, float m02, float m03, float m10, float m11, float m12, float m13, float m20, float m21, float m22, float m23, float m30, float m31, float m32, float m33)
     {
-        this.c0 = new Float4(m00, m10, m20, m30);
-        this.c1 = new Float4(m01, m11, m21, m31);
-        this.c2 = new Float4(m02, m12, m22, m32);
-        this.c3 = new Float4(m03, m13, m23, m33);
+        this.C0 = new Float4(m00, m10, m20, m30);
+        this.C1 = new Float4(m01, m11, m21, m31);
+        this.C2 = new Float4(m02, m12, m22, m32);
+        this.C3 = new Float4(m03, m13, m23, m33);
     }
 
     public Float4x4(float v)
     {
-        this.c0 = new Float4(v);
-        this.c1 = new Float4(v);
-        this.c2 = new Float4(v);
-        this.c3 = new Float4(v);
+        this.C0 = new Float4(v);
+        this.C1 = new Float4(v);
+        this.C2 = new Float4(v);
+        this.C3 = new Float4(v);
     }
 
     public Float4x4(Double4x4 m)
     {
-        this.c0 = new Float4(m.c0);
-        this.c1 = new Float4(m.c1);
-        this.c2 = new Float4(m.c2);
-        this.c3 = new Float4(m.c3);
+        this.C0 = new Float4(m.C0);
+        this.C1 = new Float4(m.C1);
+        this.C2 = new Float4(m.C2);
+        this.C3 = new Float4(m.C3);
     }
 
     /// <summary>Constructs a Float4x4 from a Float3x3 rotation matrix and a Float3 translation vector.</summary>
     public Float4x4(Float3x3 rotation, Float3 translation)
     {
-        c0 = new Float4(rotation.c0, 0.0f);
-        c1 = new Float4(rotation.c1, 0.0f);
-        c2 = new Float4(rotation.c2, 0.0f);
-        c3 = new Float4(translation, 1.0f);
+        C0 = new Float4(rotation.C0, 0.0f);
+        C1 = new Float4(rotation.C1, 0.0f);
+        C2 = new Float4(rotation.C2, 0.0f);
+        C3 = new Float4(translation, 1.0f);
     }
 
     /// <summary>Constructs a Float4x4 from a Quaternion rotation and a Float3 translation vector.</summary>
     public Float4x4(Quaternion rotation, Float3 translation)
     {
         Float3x3 rotMatrix = Float3x3.FromQuaternion(rotation);
-        c0 = new Float4(rotMatrix.c0, 0.0f);
-        c1 = new Float4(rotMatrix.c1, 0.0f);
-        c2 = new Float4(rotMatrix.c2, 0.0f);
-        c3 = new Float4(translation, 1.0f);
+        C0 = new Float4(rotMatrix.C0, 0.0f);
+        C1 = new Float4(rotMatrix.C1, 0.0f);
+        C2 = new Float4(rotMatrix.C2, 0.0f);
+        C3 = new Float4(translation, 1.0f);
     }
 
     #endregion
@@ -131,40 +131,40 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
     #region Public Methods
 
-    public Float4 GetRow0() => new Float4(c0.X, c1.X, c2.X, c3.X);
+    public Float4 GetRow0() => new Float4(C0.X, C1.X, C2.X, C3.X);
     public void SetRow0(Float4 value)
     {
-        c0.X = value.X;
-        c1.X = value.Y;
-        c2.X = value.Z;
-        c3.X = value.W;
+        C0.X = value.X;
+        C1.X = value.Y;
+        C2.X = value.Z;
+        C3.X = value.W;
     }
 
-    public Float4 GetRow1() => new Float4(c0.Y, c1.Y, c2.Y, c3.Y);
+    public Float4 GetRow1() => new Float4(C0.Y, C1.Y, C2.Y, C3.Y);
     public void SetRow1(Float4 value)
     {
-        c0.Y = value.X;
-        c1.Y = value.Y;
-        c2.Y = value.Z;
-        c3.Y = value.W;
+        C0.Y = value.X;
+        C1.Y = value.Y;
+        C2.Y = value.Z;
+        C3.Y = value.W;
     }
 
-    public Float4 GetRow2() => new Float4(c0.Z, c1.Z, c2.Z, c3.Z);
+    public Float4 GetRow2() => new Float4(C0.Z, C1.Z, C2.Z, C3.Z);
     public void SetRow2(Float4 value)
     {
-        c0.Z = value.X;
-        c1.Z = value.Y;
-        c2.Z = value.Z;
-        c3.Z = value.W;
+        C0.Z = value.X;
+        C1.Z = value.Y;
+        C2.Z = value.Z;
+        C3.Z = value.W;
     }
 
-    public Float4 GetRow3() => new Float4(c0.W, c1.W, c2.W, c3.W);
+    public Float4 GetRow3() => new Float4(C0.W, C1.W, C2.W, C3.W);
     public void SetRow3(Float4 value)
     {
-        c0.W = value.X;
-        c1.W = value.Y;
-        c2.W = value.Z;
-        c3.W = value.W;
+        C0.W = value.X;
+        C1.W = value.Y;
+        C2.W = value.Z;
+        C3.W = value.W;
     }
 
     /// <summary>Calculates the inverse of this matrix.</summary>
@@ -253,12 +253,12 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// </summary>
     public static Float4x4 CreateTRS(Float3 translation, Quaternion rotation, Float3 scale)
     {
-        var S = Float4x4.CreateScale(scale);
-        var R = Float4x4.CreateFromQuaternion(rotation);
-        var T = Float4x4.CreateTranslation(translation);
+        var s = Float4x4.CreateScale(scale);
+        var r = Float4x4.CreateFromQuaternion(rotation);
+        var t = Float4x4.CreateTranslation(translation);
 
         // Column-vector convention: apply S, then R, then T
-        return T * (R * S); // Maths.Mul(T, Maths.Mul(R, S))
+        return t * (r * s); // Maths.Mul(T, Maths.Mul(R, S))
     }
 
     /// <summary>
@@ -267,12 +267,12 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// </summary>
     public void Decompose(out Float3 translation, out Quaternion rotation, out Float3 scale)
     {
-        translation = c3.XYZ;
-        scale = new Float3(Float3.Length(c0.XYZ), Float3.Length(c1.XYZ), Float3.Length(c2.XYZ));
+        translation = C3.XYZ;
+        scale = new Float3(Float3.Length(C0.XYZ), Float3.Length(C1.XYZ), Float3.Length(C2.XYZ));
         if (Determinant(this) < 0f) scale.X = -scale.X;
-        Float3 x = scale.X != 0f ? c0.XYZ / scale.X : Float3.UnitX;
-        Float3 y = scale.Y != 0f ? c1.XYZ / scale.Y : Float3.UnitY;
-        Float3 z = scale.Z != 0f ? c2.XYZ / scale.Z : Float3.UnitZ;
+        Float3 x = scale.X != 0f ? C0.XYZ / scale.X : Float3.UnitX;
+        Float3 y = scale.Y != 0f ? C1.XYZ / scale.Y : Float3.UnitY;
+        Float3 z = scale.Z != 0f ? C2.XYZ / scale.Z : Float3.UnitZ;
         rotation = Quaternion.Normalize(Quaternion.FromMatrix(new Float3x3(x, y, z)));
     }
 
@@ -296,20 +296,20 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
         float yz = (float)(quaternion.Y * quaternion.Z);
         float wx = (float)(quaternion.X * quaternion.W);
 
-        result.c0.X = 1.0f - 2.0f * (yy + zz);
-        result.c0.Y = 2.0f * (xy + wz);
-        result.c0.Z = 2.0f * (xz - wy);
-        result.c0.W = 0.0f;
-        result.c1.X = 2.0f * (xy - wz);
-        result.c1.Y = 1.0f - 2.0f * (zz + xx);
-        result.c1.Z = 2.0f * (yz + wx);
-        result.c1.W = 0.0f;
-        result.c2.X = 2.0f * (xz + wy);
-        result.c2.Y = 2.0f * (yz - wx);
-        result.c2.Z = 1.0f - 2.0f * (yy + xx);
-        result.c2.W = 0.0f;
+        result.C0.X = 1.0f - 2.0f * (yy + zz);
+        result.C0.Y = 2.0f * (xy + wz);
+        result.C0.Z = 2.0f * (xz - wy);
+        result.C0.W = 0.0f;
+        result.C1.X = 2.0f * (xy - wz);
+        result.C1.Y = 1.0f - 2.0f * (zz + xx);
+        result.C1.Z = 2.0f * (yz + wx);
+        result.C1.W = 0.0f;
+        result.C2.X = 2.0f * (xz + wy);
+        result.C2.Y = 2.0f * (yz - wx);
+        result.C2.Z = 1.0f - 2.0f * (yy + xx);
+        result.C2.W = 0.0f;
 
-        result.c3 = new Float4(0.0f, 0.0f, 0.0f, 1.0f);
+        result.C3 = new Float4(0.0f, 0.0f, 0.0f, 1.0f);
 
         return result;
     }
@@ -361,18 +361,18 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
         Float4x4 result = default;
 
-        result.c0.X = 2.0f / width;
-        result.c0.Y = result.c0.Z = result.c0.W = 0.0f;
+        result.C0.X = 2.0f / width;
+        result.C0.Y = result.C0.Z = result.C0.W = 0.0f;
 
-        result.c1.Y = 2.0f / height;
-        result.c1.X = result.c1.Z = result.c1.W = 0.0f;
+        result.C1.Y = 2.0f / height;
+        result.C1.X = result.C1.Z = result.C1.W = 0.0f;
 
-        result.c2.Z = range;
-        result.c2.X = result.c2.Y = result.c2.W = 0.0f;
+        result.C2.Z = range;
+        result.C2.X = result.C2.Y = result.C2.W = 0.0f;
 
-        result.c3.X = result.c3.Y = 0.0f;
-        result.c3.Z = -range * nearPlane;
-        result.c3.W = 1f;
+        result.C3.X = result.C3.Y = 0.0f;
+        result.C3.Z = -range * nearPlane;
+        result.C3.W = 1f;
 
         return result;
     }
@@ -389,10 +389,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
         Float4x4 result = default;
 
-        result.c0 = new Float4(reciprocalWidth + reciprocalWidth, 0, 0, 0);
-        result.c1 = new Float4(0, reciprocalHeight + reciprocalHeight, 0, 0);
-        result.c2 = new Float4(0, 0, range, 0);
-        result.c3 = new Float4(
+        result.C0 = new Float4(reciprocalWidth + reciprocalWidth, 0, 0, 0);
+        result.C1 = new Float4(0, reciprocalHeight + reciprocalHeight, 0, 0);
+        result.C2 = new Float4(0, 0, range, 0);
+        result.C3 = new Float4(
             -(left + right) * reciprocalWidth,
             -(top + bottom) * reciprocalHeight,
             -range * nearPlane,
@@ -421,10 +421,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
         Float4x4 result = default;
 
-        result.c0 = new Float4(width, 0, 0, 0);
-        result.c1 = new Float4(0, height, 0, 0);
-        result.c2 = new Float4(0, 0, range, 1.0f);
-        result.c3 = new Float4(0, 0, -range * nearPlane, 0);
+        result.C0 = new Float4(width, 0, 0, 0);
+        result.C1 = new Float4(0, height, 0, 0);
+        result.C2 = new Float4(0, 0, range, 1.0f);
+        result.C3 = new Float4(0, 0, -range * nearPlane, 0);
 
         return result;
     }
@@ -433,10 +433,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <param name="m">The matrix to transpose.</param>
     /// <returns>The transposed matrix (Float4x4).</returns>
     public static Float4x4 Transpose(Float4x4 m) => new Float4x4(
-            new Float4(m.c0.X, m.c1.X, m.c2.X, m.c3.X),
-            new Float4(m.c0.Y, m.c1.Y, m.c2.Y, m.c3.Y),
-            new Float4(m.c0.Z, m.c1.Z, m.c2.Z, m.c3.Z),
-            new Float4(m.c0.W, m.c1.W, m.c2.W, m.c3.W)
+            new Float4(m.C0.X, m.C1.X, m.C2.X, m.C3.X),
+            new Float4(m.C0.Y, m.C1.Y, m.C2.Y, m.C3.Y),
+            new Float4(m.C0.Z, m.C1.Z, m.C2.Z, m.C3.Z),
+            new Float4(m.C0.W, m.C1.W, m.C2.W, m.C3.W)
         );
 
     /// <summary>Transforms a 3D point using a 4x4 matrix (treating point as homogeneous with w=1).</summary>
@@ -479,10 +479,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <returns>True if the source matrix could be inverted; False otherwise.</returns>
     public static bool Invert(Float4x4 matrix, out Float4x4 result)
     {
-        float a = matrix.c0.X; float b = matrix.c1.X; float c = matrix.c2.X; float d = matrix.c3.X;
-        float e = matrix.c0.Y; float f = matrix.c1.Y; float g = matrix.c2.Y; float h = matrix.c3.Y;
-        float i = matrix.c0.Z; float j = matrix.c1.Z; float k = matrix.c2.Z; float l = matrix.c3.Z;
-        float m = matrix.c0.W; float n = matrix.c1.W; float o = matrix.c2.W; float p = matrix.c3.W;
+        float a = matrix.C0.X; float b = matrix.C1.X; float c = matrix.C2.X; float d = matrix.C3.X;
+        float e = matrix.C0.Y; float f = matrix.C1.Y; float g = matrix.C2.Y; float h = matrix.C3.Y;
+        float i = matrix.C0.Z; float j = matrix.C1.Z; float k = matrix.C2.Z; float l = matrix.C3.Z;
+        float m = matrix.C0.W; float n = matrix.C1.W; float o = matrix.C2.W; float p = matrix.C3.W;
 
         float kp_lo = k * p - l * o;
         float jp_ln = j * p - l * n;
@@ -560,10 +560,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     {
         // Components are laid out in column-major order, but the formula is often shown in row-major.
         // We'll use component names a,b,c... for clarity, mapping from the column vectors.
-        float a = m.c0.X, b = m.c1.X, c = m.c2.X, d = m.c3.X;
-        float e = m.c0.Y, f = m.c1.Y, g = m.c2.Y, h = m.c3.Y;
-        float i = m.c0.Z, j = m.c1.Z, k = m.c2.Z, l = m.c3.Z;
-        float mm = m.c0.W, n = m.c1.W, o = m.c2.W, p = m.c3.W;
+        float a = m.C0.X, b = m.C1.X, c = m.C2.X, d = m.C3.X;
+        float e = m.C0.Y, f = m.C1.Y, g = m.C2.Y, h = m.C3.Y;
+        float i = m.C0.Z, j = m.C1.Z, k = m.C2.Z, l = m.C3.Z;
+        float mm = m.C0.W, n = m.C1.W, o = m.C2.W, p = m.C3.W;
 
         // Pre-calculate 2x2 determinants for cofactors
         float kp_lo = k * p - l * o;
@@ -591,20 +591,20 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <returns>Order matters, so the result of A * B is that B is applied first, then A.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Float4x4 operator *(Float4x4 a, Float4x4 b) => new Float4x4(
-            a.c0 * b.c0.X + a.c1 * b.c0.Y + a.c2 * b.c0.Z + a.c3 * b.c0.W,
-            a.c0 * b.c1.X + a.c1 * b.c1.Y + a.c2 * b.c1.Z + a.c3 * b.c1.W,
-            a.c0 * b.c2.X + a.c1 * b.c2.Y + a.c2 * b.c2.Z + a.c3 * b.c2.W,
-            a.c0 * b.c3.X + a.c1 * b.c3.Y + a.c2 * b.c3.Z + a.c3 * b.c3.W
+            a.C0 * b.C0.X + a.C1 * b.C0.Y + a.C2 * b.C0.Z + a.C3 * b.C0.W,
+            a.C0 * b.C1.X + a.C1 * b.C1.Y + a.C2 * b.C1.Z + a.C3 * b.C1.W,
+            a.C0 * b.C2.X + a.C1 * b.C2.Y + a.C2 * b.C2.Z + a.C3 * b.C2.W,
+            a.C0 * b.C3.X + a.C1 * b.C3.Y + a.C2 * b.C3.Z + a.C3 * b.C3.W
         );
 
     /// <summary>Returns the result of a matrix-vector multiplication.</summary>
     /// <param name="m">The matrix.</param>
     /// <param name="v">The vector.</param>
     /// <returns>The result of m * v.</returns>
-    public static Float4 operator *(Float4x4 m, Float4 v) => m.c0 * v.X +
-            m.c1 * v.Y +
-            m.c2 * v.Z +
-            m.c3 * v.W;
+    public static Float4 operator *(Float4x4 m, Float4 v) => m.C0 * v.X +
+            m.C1 * v.Y +
+            m.C2 * v.Z +
+            m.C3 * v.W;
 
     #endregion
 
@@ -615,10 +615,10 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     public static implicit operator System.Numerics.Matrix4x4(Float4x4 m)
     {
         return new System.Numerics.Matrix4x4(
-            m.c0.X, m.c1.X, m.c2.X, m.c3.X,
-            m.c0.Y, m.c1.Y, m.c2.Y, m.c3.Y,
-            m.c0.Z, m.c1.Z, m.c2.Z, m.c3.Z,
-            m.c0.W, m.c1.W, m.c2.W, m.c3.W);
+            m.C0.X, m.C1.X, m.C2.X, m.C3.X,
+            m.C0.Y, m.C1.Y, m.C2.Y, m.C3.Y,
+            m.C0.Z, m.C1.Z, m.C2.Z, m.C3.Z,
+            m.C0.W, m.C1.W, m.C2.W, m.C3.W);
     }
 
     public static implicit operator Float4x4(System.Numerics.Matrix4x4 m)
@@ -633,26 +633,26 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
     public static explicit operator Float4x4(Double4x4 m)
     {
-        return new Float4x4((Float4)m.c0, (Float4)m.c1, (Float4)m.c2, (Float4)m.c3);
+        return new Float4x4((Float4)m.C0, (Float4)m.C1, (Float4)m.C2, (Float4)m.C3);
     }
 
     #endregion
 
 
     #region Equals and GetHashCode
-    public static bool operator ==(Float4x4 lhs, Float4x4 rhs) => lhs.c0 == rhs.c0 && lhs.c1 == rhs.c1 && lhs.c2 == rhs.c2 && lhs.c3 == rhs.c3;
+    public static bool operator ==(Float4x4 lhs, Float4x4 rhs) => lhs.C0 == rhs.C0 && lhs.C1 == rhs.C1 && lhs.C2 == rhs.C2 && lhs.C3 == rhs.C3;
     public static bool operator !=(Float4x4 lhs, Float4x4 rhs) => !(lhs == rhs);
-    public bool Equals(Float4x4 rhs) => this.c0.Equals(rhs.c0) && this.c1.Equals(rhs.c1) && this.c2.Equals(rhs.c2) && this.c3.Equals(rhs.c3);
+    public bool Equals(Float4x4 rhs) => this.C0.Equals(rhs.C0) && this.C1.Equals(rhs.C1) && this.C2.Equals(rhs.C2) && this.C3.Equals(rhs.C3);
     public override bool Equals(object? o) => o is Float4x4 converted && Equals(converted);
     public override int GetHashCode()
     {
         unchecked // Overflow is fine, just wrap
         {
             int hash = 17;
-            hash = hash * 23 + c0.GetHashCode();
-            hash = hash * 23 + c1.GetHashCode();
-            hash = hash * 23 + c2.GetHashCode();
-            hash = hash * 23 + c3.GetHashCode();
+            hash = hash * 23 + C0.GetHashCode();
+            hash = hash * 23 + C1.GetHashCode();
+            hash = hash * 23 + C2.GetHashCode();
+            hash = hash * 23 + C3.GetHashCode();
             return hash;
         }
     }
@@ -677,40 +677,40 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("Float4x4(");
-        sb.Append(this.c0.X.ToString(format, formatProvider));
+        sb.Append(this.C0.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.X.ToString(format, formatProvider));
+        sb.Append(this.C1.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c2.X.ToString(format, formatProvider));
+        sb.Append(this.C2.X.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c3.X.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append("  ");
-        sb.Append(this.c0.Y.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append(this.c1.Y.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append(this.c2.Y.ToString(format, formatProvider));
-        sb.Append(", ");
-        sb.Append(this.c3.Y.ToString(format, formatProvider));
+        sb.Append(this.C3.X.ToString(format, formatProvider));
         sb.Append(", ");
         sb.Append("  ");
-        sb.Append(this.c0.Z.ToString(format, formatProvider));
+        sb.Append(this.C0.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.Z.ToString(format, formatProvider));
+        sb.Append(this.C1.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c2.Z.ToString(format, formatProvider));
+        sb.Append(this.C2.Y.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c3.Z.ToString(format, formatProvider));
+        sb.Append(this.C3.Y.ToString(format, formatProvider));
         sb.Append(", ");
         sb.Append("  ");
-        sb.Append(this.c0.W.ToString(format, formatProvider));
+        sb.Append(this.C0.Z.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c1.W.ToString(format, formatProvider));
+        sb.Append(this.C1.Z.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c2.W.ToString(format, formatProvider));
+        sb.Append(this.C2.Z.ToString(format, formatProvider));
         sb.Append(", ");
-        sb.Append(this.c3.W.ToString(format, formatProvider));
+        sb.Append(this.C3.Z.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append("  ");
+        sb.Append(this.C0.W.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append(this.C1.W.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append(this.C2.W.ToString(format, formatProvider));
+        sb.Append(", ");
+        sb.Append(this.C3.W.ToString(format, formatProvider));
         sb.Append(')');
         return sb.ToString();
     }

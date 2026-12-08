@@ -346,7 +346,7 @@ public sealed class TreeBuilder
         // Capture a stable handle for expand state storage. We use a hidden box
         // that lives outside the scroll so its handle doesn't shift with scroll content.
         ElementBuilder stateBox = _paper.Box($"{_id}_state").Height(0).Width(0);
-        ElementHandle stateHandle = stateBox._handle;
+        ElementHandle stateHandle = stateBox.Handle;
 
         // Full-width rows (no side inset) with a small top gap so the first row's selection doesn't
         // butt up against the tab bar / container edge above it.
@@ -717,7 +717,7 @@ public sealed class TreeBuilder
         // Accent (#A855F7) for drop tints / indicators.
         Color accentColor = _theme.Primary.C500;
         // Full-width, square rows (matches the Nebula tree: solid selection edge-to-edge, no inset).
-        const float rowRounding = 0f;
+        const float RowRounding = 0f;
 
         // Selection is a solid accent fill; hover is a soft purple wash; drop-into a translucent tint.
         Color selFill = Color.FromArgb(230, _theme.Primary.C500.R, _theme.Primary.C500.G, _theme.Primary.C500.B);
@@ -735,7 +735,7 @@ public sealed class TreeBuilder
             .Height(_rowHeight)
             .BackgroundColor(rowBg)
             .Hovered.BackgroundColor(hoverBg).End()
-            .Rounded(rowRounding)
+            .Rounded(RowRounding)
             .Clip()   // keep long labels from spilling under the overlay scrollbar
             .Padding(indent, 6, 0, 0);
 
@@ -874,7 +874,7 @@ public sealed class TreeBuilder
                 {
                     float x = (float)r.Min.X, y = (float)r.Min.Y;
                     float w = (float)r.Size.X, h = (float)r.Size.Y;
-                    canvas.RoundedRectFilled(x, y, w, h, rowRounding, selFill);
+                    canvas.RoundedRectFilled(x, y, w, h, RowRounding, selFill);
                 });
             }
 
@@ -993,12 +993,12 @@ public sealed class TreeBuilder
             {
                 _paper.Draw((canvas, r) =>
                 {
-                    const float size = 13f;
+                    const float IconSize = 13f;
                     float cx = (float)(r.Min.X + r.Size.X * 0.5);
                     float cy = (float)(r.Min.Y + r.Size.Y * 0.5);
                     icon.Draw(canvas, new Rect(
-                        new Float2(cx - size * 0.5f, cy - size * 0.5f),
-                        new Float2(cx + size * 0.5f, cy + size * 0.5f)), iconCol);
+                        new Float2(cx - IconSize * 0.5f, cy - IconSize * 0.5f),
+                        new Float2(cx + IconSize * 0.5f, cy + IconSize * 0.5f)), iconCol);
                 });
             }
         }

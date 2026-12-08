@@ -34,8 +34,8 @@ public sealed class HumanPose
         get => new(BodyPosition, BodyRotation, Float3.One);
         set
         {
-            BodyPosition = value.position;
-            BodyRotation = value.rotation;
+            BodyPosition = value.Position;
+            BodyRotation = value.Rotation;
         }
     }
 

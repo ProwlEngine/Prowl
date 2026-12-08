@@ -27,19 +27,19 @@ public sealed class BsonFileFormat : IFileFormat
     private const byte TypeInt64 = 0x12;
 
     // Documents are written into one buffer and their length prefixes filled in afterwards.
-    [ThreadStatic] private static MemoryStream? _documentBuffer;
-    [ThreadStatic] private static byte[]? _scratch;
+    [ThreadStatic] private static MemoryStream? s_documentBuffer;
+    [ThreadStatic] private static byte[]? s_scratch;
 
     private static byte[] Scratch(int size)
     {
-        if (_scratch == null || _scratch.Length < size)
-            _scratch = new byte[Math.Max(size, 256)];
-        return _scratch;
+        if (s_scratch == null || s_scratch.Length < size)
+            s_scratch = new byte[Math.Max(size, 256)];
+        return s_scratch;
     }
 
     public void WriteTo(EchoObject tag, Stream stream)
     {
-        MemoryStream buffer = _documentBuffer ??= new MemoryStream();
+        MemoryStream buffer = s_documentBuffer ??= new MemoryStream();
         buffer.SetLength(0);
 
         using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
@@ -59,7 +59,7 @@ public sealed class BsonFileFormat : IFileFormat
 
         buffer.WriteTo(stream);
         if (buffer.Capacity > 16 * 1024 * 1024)
-            _documentBuffer = null;
+            s_documentBuffer = null;
     }
 
     public EchoObject ReadFrom(Stream stream)
@@ -125,7 +125,7 @@ public sealed class BsonFileFormat : IFileFormat
         {
             EchoType.Null => TypeNull,
             EchoType.Bool => TypeBoolean,
-            EchoType.Byte or EchoType.sByte or EchoType.Short or EchoType.UShort or EchoType.Int => TypeInt32,
+            EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.UShort or EchoType.Int => TypeInt32,
             EchoType.UInt or EchoType.Long or EchoType.ULong => TypeInt64,
             EchoType.Float or EchoType.Double => TypeDouble,
             EchoType.Decimal or EchoType.String => TypeString,
@@ -144,7 +144,7 @@ public sealed class BsonFileFormat : IFileFormat
                 break;
 
             case EchoType.Byte:
-            case EchoType.sByte:
+            case EchoType.SByte:
             case EchoType.Short:
             case EchoType.UShort:
             case EchoType.Int:
@@ -316,8 +316,8 @@ public sealed class BsonFileFormat : IFileFormat
         {
             if (count == bytes.Length)
             {
-                Array.Resize(ref _scratch, count * 2);
-                bytes = _scratch;
+                Array.Resize(ref s_scratch, count * 2);
+                bytes = s_scratch;
             }
             bytes[count++] = b;
         }

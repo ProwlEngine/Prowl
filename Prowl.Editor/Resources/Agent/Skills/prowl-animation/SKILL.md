@@ -65,8 +65,8 @@ public sealed class RootMotionMover : Component
     public override void LateUpdate()
     {
         var delta = _animator.RootMotionDelta;
-        _controller.Move(Transform.Rotation * delta.position);
-        Transform.Rotation = Transform.Rotation * delta.rotation;
+        _controller.Move(Transform.Rotation * delta.Position);
+        Transform.Rotation = Transform.Rotation * delta.Rotation;
     }
 }
 ```

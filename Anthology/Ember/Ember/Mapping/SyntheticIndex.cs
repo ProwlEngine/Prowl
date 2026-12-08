@@ -189,14 +189,14 @@ internal sealed class SyntheticIndex
 
     private static bool TryReadAnonymousPropertyName(string parameterName, out string propertyName)
     {
-        const string suffix = ">j__TPar";
+        const string Suffix = ">j__TPar";
         propertyName = string.Empty;
 
-        if (parameterName.Length <= suffix.Length + 1) return false;
+        if (parameterName.Length <= Suffix.Length + 1) return false;
         if (parameterName[0] != '<') return false;
-        if (!parameterName.EndsWith(suffix, StringComparison.Ordinal)) return false;
+        if (!parameterName.EndsWith(Suffix, StringComparison.Ordinal)) return false;
 
-        propertyName = parameterName[1..^suffix.Length];
+        propertyName = parameterName[1..^Suffix.Length];
         return propertyName.Length > 0 && !propertyName.Contains('>');
     }
 

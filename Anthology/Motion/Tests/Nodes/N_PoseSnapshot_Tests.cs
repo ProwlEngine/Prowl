@@ -8,7 +8,7 @@ public class N_PoseSnapshot_Tests
 {
     private static Skeleton Rig() => TestSkeletons.MakeChain();
 
-    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).position.Z;
+    private static float RootZ(AnimationGraphInstance instance) => instance.Pose.GetTransform(0).Position.Z;
 
     private static void Run(AnimationGraphInstance instance, int frames, float step = 1f / 60f)
     {

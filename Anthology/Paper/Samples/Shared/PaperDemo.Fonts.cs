@@ -7,22 +7,22 @@ namespace Shared
 {
     public static class Fonts
     {
-        public static FontFile arial;
-        public static FontFile arialb;
-        public static FontFile ariali;
-        public static FontFile arialbi;
+        public static FontFile Arial;
+        public static FontFile ArialB;
+        public static FontFile ArialI;
+        public static FontFile ArialBI;
 
-        public static FontFile consola;
+        public static FontFile Consola;
 
         public static void Initialize(Paper gui)
         {
             // Load fonts with different sizes
-            arial = LoadEmbeddedFont("arial");
-            arialb = LoadEmbeddedFont("arialb");
-            ariali = LoadEmbeddedFont("ariali");
-            arialbi = LoadEmbeddedFont("arialbi");
+            Arial = LoadEmbeddedFont("arial");
+            ArialB = LoadEmbeddedFont("arialb");
+            ArialI = LoadEmbeddedFont("ariali");
+            ArialBI = LoadEmbeddedFont("arialbi");
 
-            consola = LoadEmbeddedFont("consola");
+            Consola = LoadEmbeddedFont("consola");
 
             // Add FontAwesome as a Fallback font
             var faReg = LoadEmbeddedFont("fa-regular-400");

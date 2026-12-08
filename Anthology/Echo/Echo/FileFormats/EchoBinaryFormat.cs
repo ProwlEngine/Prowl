@@ -98,7 +98,7 @@ public sealed class EchoBinaryFormat : IFileFormat
     private const int InitialDictionarySize = 256;
     private const int HashSize = 8192;
 
-    [ThreadStatic] private static LzwBuffers? _lzw;
+    [ThreadStatic] private static LzwBuffers? s_lzw;
 
     private sealed class LzwBuffers
     {
@@ -126,7 +126,7 @@ public sealed class EchoBinaryFormat : IFileFormat
         }
     }
 
-    private static LzwBuffers Lzw => _lzw ??= new LzwBuffers();
+    private static LzwBuffers Lzw => s_lzw ??= new LzwBuffers();
 
     // Compresses the UTF-8 bytes rather than the chars, so any Unicode text works with a 256 symbol dictionary.
     private static void WriteLZWCompressed(BinaryWriter writer, string input)
@@ -375,7 +375,7 @@ public sealed class EchoBinaryFormat : IFileFormat
 
         if (type == EchoType.Null) { } // Nothing for Null
         else if (type == EchoType.Byte) writer.Write(tag.ByteValue);
-        else if (type == EchoType.sByte) writer.Write(tag.sByteValue);
+        else if (type == EchoType.SByte) writer.Write(tag.SByteValue);
         else if (type == EchoType.Short) writer.Write(tag.ShortValue);
         else if (type == EchoType.Int) writer.Write(tag.IntValue);
         else if (type == EchoType.Long) writer.Write(tag.LongValue);
@@ -410,7 +410,7 @@ public sealed class EchoBinaryFormat : IFileFormat
 
         if (type == EchoType.Null) { } // Nothing for Null
         else if (type == EchoType.Byte) writer.Write(tag.ByteValue);
-        else if (type == EchoType.sByte) writer.Write(tag.sByteValue);
+        else if (type == EchoType.SByte) writer.Write(tag.SByteValue);
         else if (type == EchoType.Short) LEB128.WriteSigned(writer, tag.ShortValue);
         else if (type == EchoType.Int) LEB128.WriteSigned(writer, tag.IntValue);
         else if (type == EchoType.Long) LEB128.WriteSigned(writer, tag.LongValue);
@@ -559,7 +559,7 @@ public sealed class EchoBinaryFormat : IFileFormat
 
         if (type == EchoType.Null) return new(EchoType.Null, null);
         else if (type == EchoType.Byte) return new(reader.ReadByte());
-        else if (type == EchoType.sByte) return new(reader.ReadSByte());
+        else if (type == EchoType.SByte) return new(reader.ReadSByte());
         else if (type == EchoType.Short) return new(reader.ReadInt16());
         else if (type == EchoType.Int) return new(reader.ReadInt32());
         else if (type == EchoType.Long) return new(reader.ReadInt64());
@@ -596,7 +596,7 @@ public sealed class EchoBinaryFormat : IFileFormat
 
         if (type == EchoType.Null) return new(EchoType.Null, null);
         else if (type == EchoType.Byte) return new(reader.ReadByte());
-        else if (type == EchoType.sByte) return new(reader.ReadSByte());
+        else if (type == EchoType.SByte) return new(reader.ReadSByte());
         else if (type == EchoType.Short) return new((short)LEB128.ReadSigned(reader));
         else if (type == EchoType.Int) return new((int)LEB128.ReadSigned(reader));
         else if (type == EchoType.Long) return new(LEB128.ReadSigned(reader));

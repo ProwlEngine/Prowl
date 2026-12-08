@@ -1063,6 +1063,7 @@ public static partial class CliEditorCommands
         {
             MaterialPropertyType.Float => () => material.SetFloat(name, (float)Convert(typeof(float))!),
             MaterialPropertyType.Int => () => material.SetInt(name, (int)Convert(typeof(int))!),
+            MaterialPropertyType.Bool => () => material.SetBool(name, (bool)Convert(typeof(bool))!),
             MaterialPropertyType.Float2 => () => material.SetVector(name, (Float2)Convert(typeof(Float2))!),
             MaterialPropertyType.Float3 => () => material.SetVector(name, (Float3)Convert(typeof(Float3))!),
             MaterialPropertyType.Float4 => () => material.SetVector(name, (Float4)Convert(typeof(Float4))!),
@@ -1084,6 +1085,7 @@ public static partial class CliEditorCommands
         {
             MaterialPropertyType.Float => set ? state.GetFloat(name) : fallback.X,
             MaterialPropertyType.Int => set ? state.GetInt(name) : property.Default.Int,
+            MaterialPropertyType.Bool => (set ? state.GetInt(name) : property.Default.Int) != 0,
             MaterialPropertyType.Float2 => set ? state.GetVector2(name) : new Float2(fallback.X, fallback.Y),
             MaterialPropertyType.Float3 => set ? state.GetVector3(name) : new Float3(fallback.X, fallback.Y, fallback.Z),
             MaterialPropertyType.Float4 => set ? state.GetVector4(name) : fallback,

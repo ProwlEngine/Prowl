@@ -65,13 +65,13 @@ public sealed class GraphContext
 
     /// <summary>A world space transform in character space: the position exact for any scale, the rotation relative to the character.</summary>
     public Transform3D WorldToCharacter(Transform3D transform)
-        => new(WorldToCharacter(transform.position), Quaternion.Inverse(WorldTransform.rotation) * transform.rotation, transform.scale);
+        => new(WorldToCharacter(transform.Position), Quaternion.Inverse(WorldTransform.Rotation) * transform.Rotation, transform.Scale);
 
     /// <summary>A world space surface normal in character space.</summary>
     public Float3 WorldNormalToCharacter(Float3 normal)
     {
-        Float3 local = Quaternion.Inverse(WorldTransform.rotation) * normal;
-        Float3 scale = WorldTransform.scale;
+        Float3 local = Quaternion.Inverse(WorldTransform.Rotation) * normal;
+        Float3 scale = WorldTransform.Scale;
         return TransformOps.SafeNormalize(new Float3(local.X * scale.X, local.Y * scale.Y, local.Z * scale.Z));
     }
 

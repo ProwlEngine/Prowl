@@ -116,17 +116,17 @@ public sealed class ContextBuilder
 /// </summary>
 public static class ContextMenu
 {
-    private static bool _isOpen;
-    private static float _x, _y;
-    private static Action<ContextBuilder>? _buildMenu;
-    private static bool _openedThisDraw;
-    private static IModal? _modalHandle;
+    private static bool s_isOpen;
+    private static float s_x, s_y;
+    private static Action<ContextBuilder>? s_buildMenu;
+    private static bool s_openedThisDraw;
+    private static IModal? s_modalHandle;
 
     // Nebula .w2menu container literals.
     private static float MenuRadius => Origami.Current.Metrics.ContainerRounding;
     private const float MenuPad = 5f;
 
-    public static bool IsOpen => _isOpen;
+    public static bool IsOpen => s_isOpen;
 
     // Keyboard navigation. The path holds the highlighted item at each open menu depth, so a submenu
     // is open by keyboard while the path runs deeper than its parent menu.
@@ -205,32 +205,32 @@ public static class ContextMenu
     {
         Close(); // close any existing
         s_keyPath.Clear();
-        _openedThisDraw = true; // an explicit open counts as this frame's open (dedups with RightClickMenu)
-        _isOpen = true;
-        _x = x;
-        _y = y;
-        _buildMenu = build;
+        s_openedThisDraw = true; // an explicit open counts as this frame's open (dedups with RightClickMenu)
+        s_isOpen = true;
+        s_x = x;
+        s_y = y;
+        s_buildMenu = build;
 
-        _modalHandle = new CustomDrawModal((paper, layer, _) => DrawMenu(paper, layer))
+        s_modalHandle = new CustomDrawModal((paper, layer, _) => DrawMenu(paper, layer))
         {
             CloseOnBackdrop = true,
             CloseOnEscape = true,
             // A click outside or Escape removes the modal without going through Close.
-            OnDismissed = _ => { _isOpen = false; _modalHandle = null; _buildMenu = null; },
+            OnDismissed = _ => { s_isOpen = false; s_modalHandle = null; s_buildMenu = null; },
         };
-        Modal.Push(_modalHandle);
+        Modal.Push(s_modalHandle);
     }
 
     /// <summary>Close the current context menu.</summary>
     public static void Close()
     {
-        if (_modalHandle != null)
+        if (s_modalHandle != null)
         {
-            Modal.Remove(_modalHandle);
-            _modalHandle = null;
+            Modal.Remove(s_modalHandle);
+            s_modalHandle = null;
         }
-        _isOpen = false;
-        _buildMenu = null;
+        s_isOpen = false;
+        s_buildMenu = null;
     }
 
     /// <summary>
@@ -241,8 +241,8 @@ public static class ContextMenu
     {
         paper.CurrentParent.Data.OnRightClick += e =>
         {
-            if (_openedThisDraw) return;
-            _openedThisDraw = true;
+            if (s_openedThisDraw) return;
+            s_openedThisDraw = true;
             Show((float)paper.PointerPos.X, (float)paper.PointerPos.Y, build);
         };
     }
@@ -250,18 +250,18 @@ public static class ContextMenu
     /// <summary>Call once per frame to reset dedup state. The actual rendering is done by the modal system.</summary>
     public static void Tick()
     {
-        _openedThisDraw = false;
+        s_openedThisDraw = false;
     }
 
     /// <summary>Called by the modal system via CustomDrawModal.</summary>
     private static void DrawMenu(Paper paper, int layer)
     {
-        if (!_isOpen || _buildMenu == null) return;
+        if (!s_isOpen || s_buildMenu == null) return;
 
         var builder = new ContextBuilder();
-        _buildMenu(builder);
+        s_buildMenu(builder);
 
-        RenderMenu(paper, "octx", builder, new Rect(_x, _y, _x, _y), Close, layer: layer);
+        RenderMenu(paper, "octx", builder, new Rect(s_x, s_y, s_x, s_y), Close, layer: layer);
     }
 
     /// <summary>Render a positioned menu panel at the given screen position. Used for popups and submenus.</summary>
@@ -348,7 +348,7 @@ public static class ContextMenu
         if (depth == 0)
         {
             // The context menu is modal, so a menu bar's dropdown left open beneath it gets no keys.
-            s_keysOn = keys && (!_isOpen || id == "octx") && !paper.WantsCaptureKeyboard;
+            s_keysOn = keys && (!s_isOpen || id == "octx") && !paper.WantsCaptureKeyboard;
             if (s_keysOn)
             {
                 s_keyHandled = false;

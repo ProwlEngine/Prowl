@@ -26,6 +26,7 @@ uniform vec4 _BrushParams;
 uniform vec4 _BrushParams2;
 uniform vec4 _TextureTransform;
 uniform vec4 _TextureTranslation;
+uniform float _TexturePremultiplied;
 uniform float _SdfRange;
 uniform float _Luminance;
 uniform float _DoubleSided;
@@ -113,7 +114,11 @@ void main()
     else
     {
         float edge = clamp(vTexCoord.x, 0.0, 1.0);
-        color *= texture(_MainTex, Paper_Affine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
+
+        // The blend expects premultiplied colour, which canvas colours are but straight images are not.
+        vec4 texel = texture(_MainTex, Paper_Affine(_TextureTransform, _TextureTranslation.xy, vCanvasPos));
+        if (_TexturePremultiplied == 0) texel.rgb *= texel.a;
+        color *= texel;
 #ifdef PAPER_SURFACE_BLUR
         finalColor = vec4(Prowl_Backdrop() * (1.0 - color.a) + Prowl_Lit(color), 1.0) * (edge * mask);
         return;

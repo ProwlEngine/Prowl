@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Prowl.Graphite.Tests;
 
-public abstract class FrameLifecycleTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class FrameLifecycleTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     [Fact]
     public void BeginExecution_NeverExceedsMaxExecutingTasks()

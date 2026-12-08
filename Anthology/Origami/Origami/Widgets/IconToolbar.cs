@@ -67,7 +67,7 @@ public sealed class IconToolbarBuilder
         OrigamiRamp ink = _theme.Ink;
         Color acc = _theme.Primary.C500;
         float btn = _button;
-        const float gap = 3f;
+        const float Gap = 3f;
         float pad = _container ? 4f : 0f;
 
         IDisposable? centerScope = null;
@@ -76,7 +76,7 @@ public sealed class IconToolbarBuilder
 
         ElementBuilder bar = _vertical ? _paper.Column(_id) : _paper.Row(_id);
         bar.Width(UnitValue.Auto).Height(UnitValue.Auto);
-        bar.Gap(gap);
+        bar.Gap(Gap);
         if (_center && !_vertical) bar.Margin(UnitValue.Stretch(), UnitValue.Stretch(), 0, 0);
         if (_container)
             bar.Rounded(_theme.Metrics.ContainerRounding).Padding(pad, pad, pad, pad)

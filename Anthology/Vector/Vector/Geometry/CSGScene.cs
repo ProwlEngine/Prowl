@@ -25,12 +25,12 @@ public enum CSGOperation
 /// </summary>
 public sealed class CSGGroupHandle
 {
-    internal readonly CSGScene.SceneGroup Group;
-    internal CSGGroupHandle(CSGScene.SceneGroup group) => Group = group;
+    internal readonly CSGScene.SceneGroup _group;
+    internal CSGGroupHandle(CSGScene.SceneGroup group) => _group = group;
 
-    public bool IsValid => Group.Attached;
-    public CSGOperation Operation => Group.Op;
-    public int Count => Group.Children.Count;
+    public bool IsValid => _group.Attached;
+    public CSGOperation Operation => _group.Op;
+    public int Count => _group.Children.Count;
 }
 
 /// <summary>
@@ -39,21 +39,21 @@ public sealed class CSGGroupHandle
 /// </summary>
 public sealed class CSGBrushHandle
 {
-    internal CSGScene.SceneBrush Brush;
-    internal CSGBrushHandle(CSGScene.SceneBrush brush) => Brush = brush;
+    internal CSGScene.SceneBrush _brush;
+    internal CSGBrushHandle(CSGScene.SceneBrush brush) => _brush = brush;
 
     /// <summary>True while the brush is still part of its scene.</summary>
-    public bool IsValid => Brush is { Attached: true };
+    public bool IsValid => _brush is { Attached: true };
 
     /// <summary>Stable identity, unchanged by re-ordering. Matches
     /// <see cref="CSGScene.BrushIdAttribute"/> on faces this brush produced.</summary>
-    public int Id => Brush.Id;
+    public int Id => _brush.Id;
 
     /// <summary>The brush's current operation.</summary>
-    public CSGOperation Operation => Brush.Op;
+    public CSGOperation Operation => _brush.Op;
 
     /// <summary>The brush's current world transform.</summary>
-    public Float4x4 Transform => Brush.Transform;
+    public Float4x4 Transform => _brush.Transform;
 }
 
 /// <summary>
@@ -88,12 +88,12 @@ public sealed class CSGScene
     public const string SourceFaceAttribute = "csg:face";
 
     private const float DegenerateEpsilon = 0.0001f;
-    private float DistanceEpsilon = 0.0001f;
+    private float _distanceEpsilon = 0.0001f;
     private const float NormalEpsilon = 1.0f / 65535.0f;
     // A corner within the distance tolerance of a plane counts as on it but is not moved there, so two
     // brushes can place the same corner that far apart. Welding has to reach across that.
     private const float WeldReach = 3.0f;
-    private float WeldTolerance = 0.0001f * WeldReach;
+    private float _weldTolerance = 0.0001f * WeldReach;
 
     /// <summary>
     /// How far apart two points or planes may be and still count as the same, in world units.
@@ -102,12 +102,12 @@ public sealed class CSGScene
     /// </summary>
     public float Tolerance
     {
-        get => DistanceEpsilon;
+        get => _distanceEpsilon;
         set
         {
-            if (DistanceEpsilon == value) return;
-            DistanceEpsilon = value;
-            WeldTolerance = value * WeldReach;
+            if (_distanceEpsilon == value) return;
+            _distanceEpsilon = value;
+            _weldTolerance = value * WeldReach;
             MarkEvaluationDirty();
             InvalidateOutput(reweld: true);
         }
@@ -495,7 +495,7 @@ public sealed class CSGScene
             foreach (AABB region in _pendingDirtyRegions)
             {
                 hits.Clear();
-                bvh.QueryAABB(region.Expanded(DistanceEpsilon), hits);
+                bvh.QueryAABB(region.Expanded(_distanceEpsilon), hits);
                 foreach (SceneBrush b in hits) b.Dirty = true;
             }
             _pendingDirtyRegions.Clear();
@@ -528,7 +528,7 @@ public sealed class CSGScene
             foreach (SceneBrush brush in changed)
             {
                 neighborBuffer.Clear();
-                bvh.QueryAABB(BrushBox(brush).Expanded(WeldTolerance), neighborBuffer);
+                bvh.QueryAABB(BrushBox(brush).Expanded(_weldTolerance), neighborBuffer);
                 foreach (SceneBrush n in neighborBuffer) n.WeldDirty = true;
             }
         }
@@ -543,9 +543,9 @@ public sealed class CSGScene
 
     private static SceneBrush Validate(CSGBrushHandle handle)
     {
-        if (handle == null || handle.Brush == null || !handle.Brush.Attached)
+        if (handle == null || handle._brush == null || !handle._brush.Attached)
             throw new InvalidOperationException("The brush handle is not valid for this scene.");
-        return handle.Brush;
+        return handle._brush;
     }
 
     private void MarkTreeDirty()
@@ -614,9 +614,9 @@ public sealed class CSGScene
 
     internal static SceneGroup Validate(CSGGroupHandle handle)
     {
-        if (handle == null || handle.Group == null || !handle.Group.Attached)
+        if (handle == null || handle._group == null || !handle._group.Attached)
             throw new InvalidOperationException("The group handle is not valid for this scene.");
-        return handle.Group;
+        return handle._group;
     }
 
     private static bool IsAncestorOf(SceneGroup possibleAncestor, SceneGroup node)
@@ -843,7 +843,7 @@ public sealed class CSGScene
 
         // Boxes are widened by the tolerance, or two faces a hair apart would never be tested against each other
         neighborBuffer.Clear();
-        bvh.QueryAABB(BrushBox(self).Expanded(DistanceEpsilon), neighborBuffer);
+        bvh.QueryAABB(BrushBox(self).Expanded(_distanceEpsilon), neighborBuffer);
 
         // In a flat scene a fragment inside a brush is decided by that brush and the ones after it,
         // so walking the neighbours latest first lets such a fragment stop early.
@@ -860,7 +860,7 @@ public sealed class CSGScene
             foreach (SceneBrush b in neighborBuffer)
             {
                 if (b == self) continue;
-                if (!face.Bounds.Expanded(DistanceEpsilon).Intersects(b.Bounds))
+                if (!face.Bounds.Expanded(_distanceEpsilon).Intersects(b.Bounds))
                     continue;
 
                 next.Clear();
@@ -955,7 +955,7 @@ public sealed class CSGScene
     private bool LiesOn(IReadOnlyList<Float3> poly, Plane plane)
     {
         foreach (Float3 p in poly)
-            if (Maths.Abs(Float3.Dot(plane.Normal, p) - plane.D) > DistanceEpsilon) return false;
+            if (Maths.Abs(Float3.Dot(plane.Normal, p) - plane.D) > _distanceEpsilon) return false;
         return true;
     }
 
@@ -967,9 +967,9 @@ public sealed class CSGScene
             min = Maths.Min(min, poly[i]);
             max = Maths.Max(max, poly[i]);
         }
-        return min.X <= box.Max.X + DistanceEpsilon && max.X >= box.Min.X - DistanceEpsilon
-            && min.Y <= box.Max.Y + DistanceEpsilon && max.Y >= box.Min.Y - DistanceEpsilon
-            && min.Z <= box.Max.Z + DistanceEpsilon && max.Z >= box.Min.Z - DistanceEpsilon;
+        return min.X <= box.Max.X + _distanceEpsilon && max.X >= box.Min.X - _distanceEpsilon
+            && min.Y <= box.Max.Y + _distanceEpsilon && max.Y >= box.Min.Y - _distanceEpsilon
+            && min.Z <= box.Max.Z + _distanceEpsilon && max.Z >= box.Min.Z - _distanceEpsilon;
     }
 
     // Splits a face fragment by a neighbour brush into the piece inside/on the brush (tagged with the
@@ -1039,13 +1039,13 @@ public sealed class CSGScene
     /// </summary>
     private void SplitByConcave(Fragment frag, SceneBrush b, Plane facePlane, SceneBrush self, List<Fragment> results)
     {
-        AABB fragBox = PolyBounds(frag.Poly).Expanded(DistanceEpsilon);
+        AABB fragBox = PolyBounds(frag.Poly).Expanded(_distanceEpsilon);
         var cuts = new List<(Plane Plane, Float3 A, Float3 B)>();
         var coplanar = new List<(FaceData Face, Relation Relation)>();
 
         foreach (FaceData f in b.Faces)
         {
-            if (!f.Bounds.Expanded(DistanceEpsilon).Intersects(fragBox)) continue;
+            if (!f.Bounds.Expanded(_distanceEpsilon).Intersects(fragBox)) continue;
 
             float dn = Float3.Dot(f.Plane.Normal, facePlane.Normal);
             if (Maths.Abs(dn) >= 1.0f - NormalEpsilon && (LiesOn(frag.Poly, f.Plane) || LiesOn(f.World, facePlane)))
@@ -1144,8 +1144,8 @@ public sealed class CSGScene
             float dp = Float3.Dot(plane.Normal, p) - plane.D, dq = Float3.Dot(plane.Normal, q) - plane.D;
 
             Float3? point = null;
-            if (Maths.Abs(dp) <= DistanceEpsilon) point = p;
-            else if ((dp > DistanceEpsilon && dq < -DistanceEpsilon) || (dp < -DistanceEpsilon && dq > DistanceEpsilon))
+            if (Maths.Abs(dp) <= _distanceEpsilon) point = p;
+            else if ((dp > _distanceEpsilon && dq < -_distanceEpsilon) || (dp < -_distanceEpsilon && dq > _distanceEpsilon))
                 point = p + (q - p) * (dp / (dp - dq));
             if (point is not Float3 at) continue;
 
@@ -1154,7 +1154,7 @@ public sealed class CSGScene
             if (t > max) { max = t; c = at; }
         }
 
-        return max - min > DistanceEpsilon * Float3.Length(along);
+        return max - min > _distanceEpsilon * Float3.Length(along);
     }
 
     /// <summary>Whether another piece of the same face in the plane has the edge too, run the other way, so it lies inside the face.</summary>
@@ -1188,7 +1188,7 @@ public sealed class CSGScene
             if (Float3.Dot(inward, centre - p) < 0f) inward = -inward;
 
             // Inside by more than the tolerance, so a segment lying along an edge does not count
-            float start = Float3.Dot(inward, a - p) - DistanceEpsilon;
+            float start = Float3.Dot(inward, a - p) - _distanceEpsilon;
             float rate = Float3.Dot(inward, d);
             if (Maths.Abs(rate) < 1e-12f)
             {
@@ -1202,7 +1202,7 @@ public sealed class CSGScene
             if (t0 >= t1) return false;
         }
 
-        return (t1 - t0) * Float3.Length(d) > DistanceEpsilon;
+        return (t1 - t0) * Float3.Length(d) > _distanceEpsilon;
     }
 
     private static AABB PolyBounds(List<Float3> poly)
@@ -1223,8 +1223,8 @@ public sealed class CSGScene
         foreach (Float3 p in poly)
         {
             float d = Float3.Dot(plane.Normal, p) - plane.D;
-            if (d <= DistanceEpsilon) below = true;
-            if (d >= -DistanceEpsilon) above = true;
+            if (d <= _distanceEpsilon) below = true;
+            if (d >= -_distanceEpsilon) above = true;
         }
         return below && above;
     }
@@ -1238,7 +1238,7 @@ public sealed class CSGScene
             Float3 inward = Float3.Cross(normal, c - a);
             float length = Float3.Length(inward);
             if (length < DegenerateEpsilon) continue;
-            if (Float3.Dot(inward / length, point - a) < -DistanceEpsilon) return false;
+            if (Float3.Dot(inward / length, point - a) < -_distanceEpsilon) return false;
         }
         return true;
     }
@@ -1376,8 +1376,8 @@ public sealed class CSGScene
             Float3 b = poly[(i + 1) % n];
             float da = Float3.Dot(plane.Normal, a) - plane.D;
             float db = Float3.Dot(plane.Normal, b) - plane.D;
-            int sa = da > DistanceEpsilon ? 1 : da < -DistanceEpsilon ? -1 : 0;
-            int sb = db > DistanceEpsilon ? 1 : db < -DistanceEpsilon ? -1 : 0;
+            int sa = da > _distanceEpsilon ? 1 : da < -_distanceEpsilon ? -1 : 0;
+            int sb = db > _distanceEpsilon ? 1 : db < -_distanceEpsilon ? -1 : 0;
 
             if (sa <= 0) back.Add(a);
             if (sa >= 0) front.Add(a);
@@ -1483,7 +1483,7 @@ public sealed class CSGScene
             foreach (RepPoint rep in bucket)
             {
                 all.Add(rep);
-                boxes.Add(new AABB(rep.Point, rep.Point).Expanded(WeldTolerance));
+                boxes.Add(new AABB(rep.Point, rep.Point).Expanded(_weldTolerance));
             }
 
         int[] handles = _representativeTree.Rebuild(all, boxes);
@@ -1533,7 +1533,7 @@ public sealed class CSGScene
         var verts = new List<GeometryData.Vertex>();
         foreach (GeometryData.Face face in brush.Emitted)
         {
-            if (face.Owner != output) continue;
+            if (face._owner != output) continue;
             GeometryData.Loop? loop = face.Loop;
             if (loop != null)
             {
@@ -1549,12 +1549,12 @@ public sealed class CSGScene
         brush.Emitted.Clear();
 
         foreach (GeometryData.Edge edge in edges)
-            if (edge.Owner == output && edge.Loop == null)
+            if (edge._owner == output && edge.Loop == null)
                 output.RemoveEdge(edge);
 
         foreach (GeometryData.Vertex vertex in verts)
         {
-            if (vertex.Owner != output || vertex.Edge != null) continue;
+            if (vertex._owner != output || vertex.Edge != null) continue;
             SnapKey home = VertexHome(vertex.Point);
             if (_vertexGrid.TryGetValue(home, out List<GeometryData.Vertex>? bucket) && bucket.Remove(vertex) && bucket.Count == 0)
                 _vertexGrid.Remove(home);
@@ -1566,7 +1566,7 @@ public sealed class CSGScene
     // independent cuts subdivide a shared face.
     private List<Float3> InsertCollinearPoints(List<Float3> ring, List<RepPoint> candidates)
     {
-        float tol2 = WeldTolerance * WeldTolerance;
+        float tol2 = _weldTolerance * _weldTolerance;
         int n = ring.Count;
         var output = new List<Float3>(n);
         var inserts = new List<(float t, Float3 point)>();
@@ -1582,7 +1582,7 @@ public sealed class CSGScene
             if (abLen2 < tol2) continue;
 
             candidates.Clear();
-            _representativeTree.QueryAABB(new AABB(Maths.Min(a, b), Maths.Max(a, b)).Expanded(WeldTolerance), candidates);
+            _representativeTree.QueryAABB(new AABB(Maths.Min(a, b), Maths.Max(a, b)).Expanded(_weldTolerance), candidates);
 
             inserts.Clear();
             foreach (RepPoint rep in candidates)
@@ -1734,8 +1734,8 @@ public sealed class CSGScene
             {
                 Float3 v0 = source.World[k];
                 Float3 v1 = source.World[(k + 1) % sn];
-                if (Intersection.DistanceSqPointToLineSegment(v0, v1, positions[i]) >= WeldTolerance * WeldTolerance) continue;
-                if (Intersection.DistanceSqPointToLineSegment(v0, v1, positions[j]) >= WeldTolerance * WeldTolerance) continue;
+                if (Intersection.DistanceSqPointToLineSegment(v0, v1, positions[i]) >= _weldTolerance * _weldTolerance) continue;
+                if (Intersection.DistanceSqPointToLineSegment(v0, v1, positions[j]) >= _weldTolerance * _weldTolerance) continue;
 
                 GeometryData.Edge? sourceEdge = source.SrcLoops[k]?.Edge;
                 if (sourceEdge == null) break;
@@ -1821,10 +1821,10 @@ public sealed class CSGScene
     /// </summary>
     private RepPoint Representative(Float3 point)
     {
-        float cell = WeldTolerance * 4;
-        int x0 = (int)MathF.Floor((point.X - WeldTolerance) / cell), x1 = (int)MathF.Floor((point.X + WeldTolerance) / cell);
-        int y0 = (int)MathF.Floor((point.Y - WeldTolerance) / cell), y1 = (int)MathF.Floor((point.Y + WeldTolerance) / cell);
-        int z0 = (int)MathF.Floor((point.Z - WeldTolerance) / cell), z1 = (int)MathF.Floor((point.Z + WeldTolerance) / cell);
+        float cell = _weldTolerance * 4;
+        int x0 = (int)MathF.Floor((point.X - _weldTolerance) / cell), x1 = (int)MathF.Floor((point.X + _weldTolerance) / cell);
+        int y0 = (int)MathF.Floor((point.Y - _weldTolerance) / cell), y1 = (int)MathF.Floor((point.Y + _weldTolerance) / cell);
+        int z0 = (int)MathF.Floor((point.Z - _weldTolerance) / cell), z1 = (int)MathF.Floor((point.Z + _weldTolerance) / cell);
 
         for (int x = x0; x <= x1; x++)
             for (int y = y0; y <= y1; y++)
@@ -1834,7 +1834,7 @@ public sealed class CSGScene
                     foreach (RepPoint candidate in bucket)
                     {
                         Float3 d = candidate.Point - point;
-                        if (MathF.Abs(d.X) <= WeldTolerance && MathF.Abs(d.Y) <= WeldTolerance && MathF.Abs(d.Z) <= WeldTolerance)
+                        if (MathF.Abs(d.X) <= _weldTolerance && MathF.Abs(d.Y) <= _weldTolerance && MathF.Abs(d.Z) <= _weldTolerance)
                         {
                             candidate.Count++;
                             return candidate;
@@ -1845,7 +1845,7 @@ public sealed class CSGScene
         var rep = new RepPoint { Point = point, Home = VertexHome(point), Count = 1 };
         if (!_representatives.TryGetValue(rep.Home, out List<RepPoint>? list)) _representatives[rep.Home] = list = [with(1)];
         list.Add(rep);
-        if (!_deferRepresentativeTree) rep.TreeHandle = _representativeTree.Add(rep, new AABB(point, point).Expanded(WeldTolerance));
+        if (!_deferRepresentativeTree) rep.TreeHandle = _representativeTree.Add(rep, new AABB(point, point).Expanded(_weldTolerance));
         return rep;
     }
 
@@ -1859,7 +1859,7 @@ public sealed class CSGScene
 
     private SnapKey VertexHome(Float3 point)
     {
-        float cell = WeldTolerance * 4;
+        float cell = _weldTolerance * 4;
         return new SnapKey((int)MathF.Floor(point.X / cell), (int)MathF.Floor(point.Y / cell), (int)MathF.Floor(point.Z / cell));
     }
 
@@ -1877,10 +1877,10 @@ public sealed class CSGScene
     private GeometryData.Vertex GetOrAddVertex(GeometryData result,
         Dictionary<SnapKey, List<GeometryData.Vertex>> weld, Float3 point)
     {
-        float cell = WeldTolerance * 4;
-        int x0 = (int)MathF.Floor((point.X - WeldTolerance) / cell), x1 = (int)MathF.Floor((point.X + WeldTolerance) / cell);
-        int y0 = (int)MathF.Floor((point.Y - WeldTolerance) / cell), y1 = (int)MathF.Floor((point.Y + WeldTolerance) / cell);
-        int z0 = (int)MathF.Floor((point.Z - WeldTolerance) / cell), z1 = (int)MathF.Floor((point.Z + WeldTolerance) / cell);
+        float cell = _weldTolerance * 4;
+        int x0 = (int)MathF.Floor((point.X - _weldTolerance) / cell), x1 = (int)MathF.Floor((point.X + _weldTolerance) / cell);
+        int y0 = (int)MathF.Floor((point.Y - _weldTolerance) / cell), y1 = (int)MathF.Floor((point.Y + _weldTolerance) / cell);
+        int z0 = (int)MathF.Floor((point.Z - _weldTolerance) / cell), z1 = (int)MathF.Floor((point.Z + _weldTolerance) / cell);
 
         for (int x = x0; x <= x1; x++)
             for (int y = y0; y <= y1; y++)
@@ -1890,7 +1890,7 @@ public sealed class CSGScene
                     foreach (GeometryData.Vertex candidate in bucket)
                     {
                         Float3 d = candidate.Point - point;
-                        if (MathF.Abs(d.X) <= WeldTolerance && MathF.Abs(d.Y) <= WeldTolerance && MathF.Abs(d.Z) <= WeldTolerance)
+                        if (MathF.Abs(d.X) <= _weldTolerance && MathF.Abs(d.Y) <= _weldTolerance && MathF.Abs(d.Z) <= _weldTolerance)
                             return candidate;
                     }
                 }

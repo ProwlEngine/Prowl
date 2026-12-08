@@ -316,45 +316,45 @@ namespace Prowl.Quill.External
                 // Since the sweep goes from left to right, face->anEdge should
                 // be close to the edge we want.
                 MeshUtils.Edge up = face._anEdge;
-                Debug.Assert(up._Lnext != up && up._Lnext._Lnext != up);
+                Debug.Assert(up._lnext != up && up._lnext._lnext != up);
 
-                while (Geom.VertLeq(up._Dst, up._Org)) up = up._Lprev;
-                while (Geom.VertLeq(up._Org, up._Dst)) up = up._Lnext;
+                while (Geom.VertLeq(up._Dst, up._org)) up = up._Lprev;
+                while (Geom.VertLeq(up._org, up._Dst)) up = up._lnext;
 
                 MeshUtils.Edge lo = up._Lprev;
 
-                while (up._Lnext != lo)
+                while (up._lnext != lo)
                 {
-                    if (Geom.VertLeq(up._Dst, lo._Org))
+                    if (Geom.VertLeq(up._Dst, lo._org))
                     {
                         // up.Dst is on the left. It is safe to form triangles from lo.Org.
                         // The EdgeGoesLeft test guarantees progress even when some triangles
                         // are CW, given that the upper and lower chains are truly monotone.
-                        while (lo._Lnext != up && (Geom.EdgeGoesLeft(lo._Lnext)
-                            || Geom.EdgeSign(lo._Org, lo._Dst, lo._Lnext._Dst) <= 0.0f))
+                        while (lo._lnext != up && (Geom.EdgeGoesLeft(lo._lnext)
+                            || Geom.EdgeSign(lo._org, lo._Dst, lo._lnext._Dst) <= 0.0f))
                         {
-                            lo = Mesh.Connect(lo._Lnext, lo)._Sym;
+                            lo = Mesh.Connect(lo._lnext, lo)._sym;
                         }
                         lo = lo._Lprev;
                     }
                     else
                     {
                         // lo.Org is on the left.  We can make CCW triangles from up.Dst.
-                        while (lo._Lnext != up && (Geom.EdgeGoesRight(up._Lprev)
-                            || Geom.EdgeSign(up._Dst, up._Org, up._Lprev._Org) >= 0.0f))
+                        while (lo._lnext != up && (Geom.EdgeGoesRight(up._Lprev)
+                            || Geom.EdgeSign(up._Dst, up._org, up._Lprev._org) >= 0.0f))
                         {
-                            up = Mesh.Connect(up, up._Lprev)._Sym;
+                            up = Mesh.Connect(up, up._Lprev)._sym;
                         }
-                        up = up._Lnext;
+                        up = up._lnext;
                     }
                 }
 
                 // Now lo.Org == up.Dst == the leftmost vertex.  The remaining region
                 // can be tessellated in a fan from this leftmost vertex.
-                Debug.Assert(lo._Lnext != up);
-                while (lo._Lnext._Lnext != up)
+                Debug.Assert(lo._lnext != up);
+                while (lo._lnext._lnext != up)
                 {
-                    lo = Mesh.Connect(lo._Lnext, lo)._Sym;
+                    lo = Mesh.Connect(lo._lnext, lo)._sym;
                 }
             }
 
@@ -414,11 +414,11 @@ namespace Prowl.Quill.External
                 for (e = _mesh._eHead._next; e != _mesh._eHead; e = eNext)
                 {
                     eNext = e._next;
-                    if (e._Rface._inside != e._Lface._inside)
+                    if (e._Rface._inside != e._lface._inside)
                     {
 
                         /* This is a boundary edge (one side is interior, one is exterior). */
-                        e._winding = (e._Lface._inside) ? value : -value;
+                        e._winding = (e._lface._inside) ? value : -value;
                     }
                     else
                     {
@@ -489,14 +489,14 @@ namespace Prowl.Quill.External
                     faceVerts = 0;
                     do
                     {
-                        v = edge._Org;
+                        v = edge._org;
                         if (v._n == MeshUtils.Undef)
                         {
                             v._n = maxVertexCount;
                             maxVertexCount++;
                         }
                         faceVerts++;
-                        edge = edge._Lnext;
+                        edge = edge._lnext;
                     }
                     while (edge != f._anEdge);
 
@@ -545,10 +545,10 @@ namespace Prowl.Quill.External
                     faceVerts = 0;
                     do
                     {
-                        v = edge._Org;
+                        v = edge._org;
                         _elements[elementIndex++] = v._n;
                         faceVerts++;
-                        edge = edge._Lnext;
+                        edge = edge._lnext;
                     } while (edge != f._anEdge);
                     // Fill unused.
                     for (i = faceVerts; i < polySize; ++i)
@@ -563,7 +563,7 @@ namespace Prowl.Quill.External
                         do
                         {
                             _elements[elementIndex++] = GetNeighbourFace(edge);
-                            edge = edge._Lnext;
+                            edge = edge._lnext;
                         } while (edge != f._anEdge);
                         // Fill unused.
                         for (i = faceVerts; i < polySize; ++i)
@@ -592,7 +592,7 @@ namespace Prowl.Quill.External
                     do
                     {
                         ++_vertexCount;
-                        edge = edge._Lnext;
+                        edge = edge._lnext;
                     }
                     while (edge != start);
 
@@ -615,11 +615,11 @@ namespace Prowl.Quill.External
                     start = edge = f._anEdge;
                     do
                     {
-                        _vertices[vertIndex].Position = edge._Org._coords;
-                        _vertices[vertIndex].Data = edge._Org._data;
+                        _vertices[vertIndex].Position = edge._org._coords;
+                        _vertices[vertIndex].Data = edge._org._data;
                         ++vertIndex;
                         ++vertCount;
-                        edge = edge._Lnext;
+                        edge = edge._lnext;
                     } while (edge != start);
 
                     _elements[elementIndex++] = startVert;
@@ -670,27 +670,27 @@ namespace Prowl.Quill.External
                     if (e == null)
                     {
                         e = _mesh.MakeEdge();
-                        Mesh.Splice(e, e._Sym);
+                        Mesh.Splice(e, e._sym);
                     }
                     else
                     {
                         // Create a new vertex and edge which immediately follow e
                         // in the ordering around the left face.
                         Mesh.SplitEdge(e);
-                        e = e._Lnext;
+                        e = e._lnext;
                     }
 
                     int index = reverse ? vertices.Length - 1 - i : i;
                     // The new vertex is now e._Org.
-                    e._Org._coords = vertices[index].Position;
-                    e._Org._data = vertices[index].Data;
+                    e._org._coords = vertices[index].Position;
+                    e._org._data = vertices[index].Data;
 
                     // The winding of an edge says how the winding number changes as we
                     // cross from the edge's right face to its left face.  We add the
                     // vertices in such an order that a CCW contour will add +1 to
                     // the winding number of the region inside the contour.
                     e._winding = 1;
-                    e._Sym._winding = -1;
+                    e._sym._winding = -1;
                 }
             }
 

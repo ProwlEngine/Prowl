@@ -8,7 +8,7 @@ namespace Prowl.Echo.Formatters;
 
 internal sealed class DictionaryFormat : ISerializationFormat
 {
-    private static readonly ConcurrentDictionary<Type, (Type keyType, Type valueType)> _typeArgCache = new();
+    private static readonly ConcurrentDictionary<Type, (Type keyType, Type valueType)> s_typeArgCache = new();
 
     public bool CanHandle(Type type) =>
         type.IsAssignableTo(typeof(IDictionary)) &&
@@ -16,11 +16,11 @@ internal sealed class DictionaryFormat : ISerializationFormat
 
     private static (Type keyType, Type valueType) GetTypeArgs(Type dictType)
     {
-        if (_typeArgCache.TryGetValue(dictType, out (Type keyType, Type valueType) cached))
+        if (s_typeArgCache.TryGetValue(dictType, out (Type keyType, Type valueType) cached))
             return cached;
         Type[] args = dictType.GetGenericArguments();
         (Type, Type) result = (args[0], args[1]);
-        _typeArgCache.TryAdd(dictType, result);
+        s_typeArgCache.TryAdd(dictType, result);
         return result;
     }
 

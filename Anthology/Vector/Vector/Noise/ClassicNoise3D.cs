@@ -6,18 +6,18 @@ namespace Prowl.Vector;
 public static partial class Noise
 {
     // Classic Perlin noise 3D
-    public static float CNoise(Float3 P)
+    public static float CNoise(Float3 position)
     {
-        Float3 Pi0 = Maths.Floor(P); // Integer part for indexing
-        Float3 Pi1 = Pi0 + new Float3(1.0f); // Integer part + 1
-        Pi0 = Mod289(Pi0);
-        Pi1 = Mod289(Pi1);
-        Float3 Pf0 = Maths.Frac(P); // Fractional part for interpolation
-        Float3 Pf1 = Pf0 - new Float3(1.0f); // Fractional part - 1.0
-        Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
-        Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);
-        Float4 iz0 = new Float4(Pi0.Z);
-        Float4 iz1 = new Float4(Pi1.Z);
+        Float3 pi0 = Maths.Floor(position); // Integer part for indexing
+        Float3 pi1 = pi0 + new Float3(1.0f); // Integer part + 1
+        pi0 = Mod289(pi0);
+        pi1 = Mod289(pi1);
+        Float3 pf0 = Maths.Frac(position); // Fractional part for interpolation
+        Float3 pf1 = pf0 - new Float3(1.0f); // Fractional part - 1.0
+        Float4 ix = new Float4(pi0.X, pi1.X, pi0.X, pi1.X);
+        Float4 iy = new Float4(pi0.Y, pi0.Y, pi1.Y, pi1.Y);
+        Float4 iz0 = new Float4(pi0.Z);
+        Float4 iz1 = new Float4(pi1.Z);
 
         Float4 ixy = Permute(Permute(ix) + iy);
         Float4 ixy0 = Permute(ixy + iz0);
@@ -61,16 +61,16 @@ public static partial class Noise
             Float3.Dot(g111, g111)
         ));
 
-        float n000 = norm0.X * Float3.Dot(g000, Pf0);
-        float n010 = norm0.Y * Float3.Dot(g010, new Float3(Pf0.X, Pf1.Y, Pf0.Z));
-        float n100 = norm0.Z * Float3.Dot(g100, new Float3(Pf1.X, Pf0.Y, Pf0.Z));
-        float n110 = norm0.W * Float3.Dot(g110, new Float3(Pf1.X, Pf1.Y, Pf0.Z));
-        float n001 = norm1.X * Float3.Dot(g001, new Float3(Pf0.X, Pf0.Y, Pf1.Z));
-        float n011 = norm1.Y * Float3.Dot(g011, new Float3(Pf0.X, Pf1.Y, Pf1.Z));
-        float n101 = norm1.Z * Float3.Dot(g101, new Float3(Pf1.X, Pf0.Y, Pf1.Z));
-        float n111 = norm1.W * Float3.Dot(g111, Pf1);
+        float n000 = norm0.X * Float3.Dot(g000, pf0);
+        float n010 = norm0.Y * Float3.Dot(g010, new Float3(pf0.X, pf1.Y, pf0.Z));
+        float n100 = norm0.Z * Float3.Dot(g100, new Float3(pf1.X, pf0.Y, pf0.Z));
+        float n110 = norm0.W * Float3.Dot(g110, new Float3(pf1.X, pf1.Y, pf0.Z));
+        float n001 = norm1.X * Float3.Dot(g001, new Float3(pf0.X, pf0.Y, pf1.Z));
+        float n011 = norm1.Y * Float3.Dot(g011, new Float3(pf0.X, pf1.Y, pf1.Z));
+        float n101 = norm1.Z * Float3.Dot(g101, new Float3(pf1.X, pf0.Y, pf1.Z));
+        float n111 = norm1.W * Float3.Dot(g111, pf1);
 
-        Float3 fade_xyz = Fade(Pf0);
+        Float3 fade_xyz = Fade(pf0);
         Float4 n_z = Maths.Lerp(new Float4(n000, n100, n010, n110), new Float4(n001, n101, n011, n111), fade_xyz.Z);
         Float2 n_yz = Maths.Lerp(n_z.XY, n_z.ZW, fade_xyz.Y);
         float n_xyz = Maths.Lerp(n_yz.X, n_yz.Y, fade_xyz.X);
@@ -78,18 +78,18 @@ public static partial class Noise
     }
 
     // Classic Perlin noise 3D, periodic variant
-    public static float PNoise(Float3 P, Float3 rep)
+    public static float PNoise(Float3 position, Float3 period)
     {
-        Float3 Pi0 = Mod(Maths.Floor(P), rep); // Integer part, modulo period
-        Float3 Pi1 = Mod(Pi0 + new Float3(1.0f), rep); // Integer part + 1, mod period
-        Pi0 = Mod289(Pi0);
-        Pi1 = Mod289(Pi1);
-        Float3 Pf0 = Maths.Frac(P); // Fractional part for interpolation
-        Float3 Pf1 = Pf0 - new Float3(1.0f); // Fractional part - 1.0
-        Float4 ix = new Float4(Pi0.X, Pi1.X, Pi0.X, Pi1.X);
-        Float4 iy = new Float4(Pi0.Y, Pi0.Y, Pi1.Y, Pi1.Y);
-        Float4 iz0 = new Float4(Pi0.Z);
-        Float4 iz1 = new Float4(Pi1.Z);
+        Float3 pi0 = Mod(Maths.Floor(position), period); // Integer part, modulo period
+        Float3 pi1 = Mod(pi0 + new Float3(1.0f), period); // Integer part + 1, mod period
+        pi0 = Mod289(pi0);
+        pi1 = Mod289(pi1);
+        Float3 pf0 = Maths.Frac(position); // Fractional part for interpolation
+        Float3 pf1 = pf0 - new Float3(1.0f); // Fractional part - 1.0
+        Float4 ix = new Float4(pi0.X, pi1.X, pi0.X, pi1.X);
+        Float4 iy = new Float4(pi0.Y, pi0.Y, pi1.Y, pi1.Y);
+        Float4 iz0 = new Float4(pi0.Z);
+        Float4 iz1 = new Float4(pi1.Z);
 
         Float4 ixy = Permute(Permute(ix) + iy);
         Float4 ixy0 = Permute(ixy + iz0);
@@ -133,16 +133,16 @@ public static partial class Noise
             Float3.Dot(g111, g111)
         ));
 
-        float n000 = norm0.X * Float3.Dot(g000, Pf0);
-        float n010 = norm0.Y * Float3.Dot(g010, new Float3(Pf0.X, Pf1.Y, Pf0.Z));
-        float n100 = norm0.Z * Float3.Dot(g100, new Float3(Pf1.X, Pf0.Y, Pf0.Z));
-        float n110 = norm0.W * Float3.Dot(g110, new Float3(Pf1.X, Pf1.Y, Pf0.Z));
-        float n001 = norm1.X * Float3.Dot(g001, new Float3(Pf0.X, Pf0.Y, Pf1.Z));
-        float n011 = norm1.Y * Float3.Dot(g011, new Float3(Pf0.X, Pf1.Y, Pf1.Z));
-        float n101 = norm1.Z * Float3.Dot(g101, new Float3(Pf1.X, Pf0.Y, Pf1.Z));
-        float n111 = norm1.W * Float3.Dot(g111, Pf1);
+        float n000 = norm0.X * Float3.Dot(g000, pf0);
+        float n010 = norm0.Y * Float3.Dot(g010, new Float3(pf0.X, pf1.Y, pf0.Z));
+        float n100 = norm0.Z * Float3.Dot(g100, new Float3(pf1.X, pf0.Y, pf0.Z));
+        float n110 = norm0.W * Float3.Dot(g110, new Float3(pf1.X, pf1.Y, pf0.Z));
+        float n001 = norm1.X * Float3.Dot(g001, new Float3(pf0.X, pf0.Y, pf1.Z));
+        float n011 = norm1.Y * Float3.Dot(g011, new Float3(pf0.X, pf1.Y, pf1.Z));
+        float n101 = norm1.Z * Float3.Dot(g101, new Float3(pf1.X, pf0.Y, pf1.Z));
+        float n111 = norm1.W * Float3.Dot(g111, pf1);
 
-        Float3 fade_xyz = Fade(Pf0);
+        Float3 fade_xyz = Fade(pf0);
         Float4 n_z = Maths.Lerp(new Float4(n000, n100, n010, n110), new Float4(n001, n101, n011, n111), fade_xyz.Z);
         Float2 n_yz = Maths.Lerp(n_z.XY, n_z.ZW, fade_xyz.Y);
         float n_xyz = Maths.Lerp(n_yz.X, n_yz.Y, fade_xyz.X);

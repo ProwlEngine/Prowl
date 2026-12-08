@@ -84,22 +84,22 @@ namespace LibTessDotNet
                 {
                     // Two edges right of the sweep line which meet at the sweep event.
                     // Sort them by slope.
-                    if (Geom.VertLeq(e1._Org, e2._Org))
+                    if (Geom.VertLeq(e1._org, e2._org))
                     {
-                        return Geom.EdgeSign(e2._Dst, e1._Org, e2._Org) <= 0.0f;
+                        return Geom.EdgeSign(e2._Dst, e1._org, e2._org) <= 0.0f;
                     }
-                    return Geom.EdgeSign(e1._Dst, e2._Org, e1._Org) >= 0.0f;
+                    return Geom.EdgeSign(e1._Dst, e2._org, e1._org) >= 0.0f;
                 }
-                return Geom.EdgeSign(e2._Dst, _event, e2._Org) <= 0.0f;
+                return Geom.EdgeSign(e2._Dst, _event, e2._org) <= 0.0f;
             }
             if (e2._Dst == _event)
             {
-                return Geom.EdgeSign(e1._Dst, _event, e1._Org) >= 0.0f;
+                return Geom.EdgeSign(e1._Dst, _event, e1._org) >= 0.0f;
             }
 
                 // General case - compute signed distance *from* e1, e2 to event
-                float t1 = Geom.EdgeEval(e1._Dst, _event, e1._Org);
-                float t2 = Geom.EdgeEval(e2._Dst, _event, e2._Org);
+                float t1 = Geom.EdgeEval(e1._Dst, _event, e1._org);
+                float t2 = Geom.EdgeEval(e2._Dst, _event, e2._org);
             return (t1 >= t2);
         }
 
@@ -130,18 +130,18 @@ namespace LibTessDotNet
 
         private static ActiveRegion TopLeftRegion(ActiveRegion reg)
         {
-                MeshUtils.Vertex org = reg._eUp._Org;
+                MeshUtils.Vertex org = reg._eUp._org;
 
             // Find the region above the uppermost edge with the same origin
             do {
                 reg = RegionAbove(reg);
-            } while (reg._eUp._Org == org);
+            } while (reg._eUp._org == org);
 
             // If the edge above was a temporary edge introduced by ConnectRightVertex,
             // now is the time to fix it.
             if (reg._fixUpperEdge)
             {
-                    MeshUtils.Edge e = Mesh.Connect(RegionBelow(reg)._eUp._Sym, reg._eUp._Lnext);
+                    MeshUtils.Edge e = Mesh.Connect(RegionBelow(reg)._eUp._sym, reg._eUp._lnext);
                 FixUpperEdge(reg, e);
                 reg = RegionAbove(reg);
             }
@@ -199,7 +199,7 @@ namespace LibTessDotNet
         private static void FinishRegion(ActiveRegion reg)
         {
                 MeshUtils.Edge e = reg._eUp;
-                MeshUtils.Face f = e._Lface;
+                MeshUtils.Face f = e._lface;
 
             f._inside = reg._inside;
             f._anEdge = e;
@@ -228,7 +228,7 @@ namespace LibTessDotNet
                 regPrev._fixUpperEdge = false;  // placement was OK
                     ActiveRegion reg = RegionBelow(regPrev);
                     MeshUtils.Edge e = reg._eUp;
-                if (e._Org != ePrev._Org)
+                if (e._org != ePrev._org)
                 {
                     if (!reg._fixUpperEdge)
                     {
@@ -242,12 +242,12 @@ namespace LibTessDotNet
                     }
                     // If the edge below was a temporary edge introduced by
                     // ConnectRightVertex, now is the time to fix it.
-                    e = Mesh.Connect(ePrev._Lprev, e._Sym);
+                    e = Mesh.Connect(ePrev._Lprev, e._sym);
                     FixUpperEdge(reg, e);
                 }
 
                 // Relink edges so that ePrev.Onext == e
-                if (ePrev._Onext != e)
+                if (ePrev._onext != e)
                 {
                     Mesh.Splice(e._Oprev, e);
                     Mesh.Splice(ePrev, e);
@@ -276,9 +276,9 @@ namespace LibTessDotNet
 
                 MeshUtils.Edge e = eFirst; do
             {
-                Debug.Assert(Geom.VertLeq(e._Org, e._Dst));
-                AddRegionBelow(regUp, e._Sym);
-                e = e._Onext;
+                Debug.Assert(Geom.VertLeq(e._org, e._Dst));
+                AddRegionBelow(regUp, e._sym);
+                e = e._onext;
             } while (e != eLast);
 
             // Walk *all* right-going edges from e.Org, in the dictionary order,
@@ -294,10 +294,10 @@ namespace LibTessDotNet
             while (true)
             {
                 reg = RegionBelow(regPrev);
-                e = reg._eUp._Sym;
-                if (e._Org != ePrev._Org) break;
+                e = reg._eUp._sym;
+                if (e._org != ePrev._org) break;
 
-                if (e._Onext != ePrev)
+                if (e._onext != ePrev)
                 {
                     // Unlink e from its current position, and relink below ePrev
                     Mesh.Splice(e._Oprev, e);
@@ -411,38 +411,38 @@ namespace LibTessDotNet
                 MeshUtils.Edge eUp = regUp._eUp;
                 MeshUtils.Edge eLo = regLo._eUp;
 
-            if (Geom.VertLeq(eUp._Org, eLo._Org))
+            if (Geom.VertLeq(eUp._org, eLo._org))
             {
-                if (Geom.EdgeSign(eLo._Dst, eUp._Org, eLo._Org) > 0.0f)
+                if (Geom.EdgeSign(eLo._Dst, eUp._org, eLo._org) > 0.0f)
                 {
                     return false;
                 }
 
                 // eUp.Org appears to be below eLo
-                if (!Geom.VertEq(eUp._Org, eLo._Org))
+                if (!Geom.VertEq(eUp._org, eLo._org))
                 {
                     // Splice eUp._Org into eLo
-                    Mesh.SplitEdge(eLo._Sym);
+                    Mesh.SplitEdge(eLo._sym);
                     Mesh.Splice(eUp, eLo._Oprev);
                     regUp._dirty = regLo._dirty = true;
                 }
-                else if (eUp._Org != eLo._Org)
+                else if (eUp._org != eLo._org)
                 {
                     // merge the two vertices, discarding eUp.Org
-                    _pq.Remove(eUp._Org._pqHandle);
+                    _pq.Remove(eUp._org._pqHandle);
                     SpliceMergeVertices(eLo._Oprev, eUp);
                 }
             }
             else
             {
-                if (Geom.EdgeSign(eUp._Dst, eLo._Org, eUp._Org) < 0.0f)
+                if (Geom.EdgeSign(eUp._Dst, eLo._org, eUp._org) < 0.0f)
                 {
                     return false;
                 }
 
                 // eLo.Org appears to be above eUp, so splice eLo.Org into eUp
                 RegionAbove(regUp)._dirty = regUp._dirty = true;
-                Mesh.SplitEdge(eUp._Sym);
+                Mesh.SplitEdge(eUp._sym);
                 Mesh.Splice(eLo._Oprev, eUp);
             }
             return true;
@@ -476,7 +476,7 @@ namespace LibTessDotNet
 
             if (Geom.VertLeq(eUp._Dst, eLo._Dst))
             {
-                if (Geom.EdgeSign(eUp._Dst, eLo._Dst, eUp._Org) < 0.0f)
+                if (Geom.EdgeSign(eUp._Dst, eLo._Dst, eUp._org) < 0.0f)
                 {
                     return false;
                 }
@@ -484,12 +484,12 @@ namespace LibTessDotNet
                 // eLo.Dst is above eUp, so splice eLo.Dst into eUp
                 RegionAbove(regUp)._dirty = regUp._dirty = true;
                     MeshUtils.Edge e = Mesh.SplitEdge(eUp);
-                Mesh.Splice(eLo._Sym, e);
-                e._Lface._inside = regUp._inside;
+                Mesh.Splice(eLo._sym, e);
+                e._lface._inside = regUp._inside;
             }
             else
             {
-                if (Geom.EdgeSign(eLo._Dst, eUp._Dst, eLo._Org) > 0.0f)
+                if (Geom.EdgeSign(eLo._Dst, eUp._Dst, eLo._org) > 0.0f)
                 {
                     return false;
                 }
@@ -497,7 +497,7 @@ namespace LibTessDotNet
                 // eUp.Dst is below eLo, so splice eUp.Dst into eLo
                 regUp._dirty = regLo._dirty = true;
                     MeshUtils.Edge e = Mesh.SplitEdge(eLo);
-                Mesh.Splice(eUp._Lnext, eLo._Sym);
+                Mesh.Splice(eUp._lnext, eLo._sym);
                 e._Rface._inside = regUp._inside;
             }
             return true;
@@ -517,8 +517,8 @@ namespace LibTessDotNet
                 ActiveRegion regLo = RegionBelow(regUp);
                 MeshUtils.Edge eUp = regUp._eUp;
                 MeshUtils.Edge eLo = regLo._eUp;
-                MeshUtils.Vertex orgUp = eUp._Org;
-                MeshUtils.Vertex orgLo = eLo._Org;
+                MeshUtils.Vertex orgUp = eUp._org;
+                MeshUtils.Vertex orgLo = eLo._org;
                 MeshUtils.Vertex dstUp = eUp._Dst;
                 MeshUtils.Vertex dstLo = eLo._Dst;
 
@@ -607,8 +607,8 @@ namespace LibTessDotNet
                 if (dstLo == _event)
                 {
                     // Splice dstLo into eUp, and process the new region(s)
-                    Mesh.SplitEdge(eUp._Sym);
-                    Mesh.Splice(eLo._Sym, eUp);
+                    Mesh.SplitEdge(eUp._sym);
+                    Mesh.Splice(eLo._sym, eUp);
                     regUp = TopLeftRegion(regUp);
                     eUp = RegionBelow(regUp)._eUp;
                     FinishLeftRegions(RegionBelow(regUp), regLo);
@@ -617,14 +617,14 @@ namespace LibTessDotNet
                 }
                 if( dstUp == _event ) {
                     /* Splice dstUp into eLo, and process the new region(s) */
-                    Mesh.SplitEdge(eLo._Sym);
-                    Mesh.Splice(eUp._Lnext, eLo._Oprev);
+                    Mesh.SplitEdge(eLo._sym);
+                    Mesh.Splice(eUp._lnext, eLo._Oprev);
                     regLo = regUp;
                     regUp = TopRightRegion(regUp);
                         MeshUtils.Edge e = RegionBelow(regUp)._eUp._Rprev;
                     regLo._eUp = eLo._Oprev;
                     eLo = FinishLeftRegions(regLo, null);
-                    AddRightEdges(regUp, eLo._Onext, eUp._Rprev, e, true);
+                    AddRightEdges(regUp, eLo._onext, eUp._Rprev, e, true);
                     return true;
                 }
                 // Special case: called from ConnectRightVertex. If either
@@ -633,16 +633,16 @@ namespace LibTessDotNet
                 if (Geom.EdgeSign( dstUp, _event, isect ) >= 0.0f)
                 {
                     RegionAbove(regUp)._dirty = regUp._dirty = true;
-                    Mesh.SplitEdge(eUp._Sym);
-                    eUp._Org._s = _event._s;
-                    eUp._Org._t = _event._t;
+                    Mesh.SplitEdge(eUp._sym);
+                    eUp._org._s = _event._s;
+                    eUp._org._t = _event._t;
                 }
                 if (Geom.EdgeSign(dstLo, _event, isect) <= 0.0f)
                 {
                     regUp._dirty = regLo._dirty = true;
-                    Mesh.SplitEdge(eLo._Sym);
-                    eLo._Org._s = _event._s;
-                    eLo._Org._t = _event._t;
+                    Mesh.SplitEdge(eLo._sym);
+                    eLo._org._s = _event._s;
+                    eLo._org._t = _event._t;
                 }
                 // leave the rest for ConnectRightVertex
                 return false;
@@ -655,17 +655,17 @@ namespace LibTessDotNet
             // the new face.  We expect the faces in the processed part of
             // the mesh (ie. eUp._Lface) to be smaller than the faces in the
             // unprocessed original contours (which will be eLo._Oprev._Lface).
-            Mesh.SplitEdge(eUp._Sym);
-            Mesh.SplitEdge(eLo._Sym);
+            Mesh.SplitEdge(eUp._sym);
+            Mesh.SplitEdge(eLo._sym);
             Mesh.Splice(eLo._Oprev, eUp);
-            eUp._Org._s = isect._s;
-            eUp._Org._t = isect._t;
-            eUp._Org._pqHandle = _pq.Insert(eUp._Org);
-            if (eUp._Org._pqHandle._handle == PQHandle.Invalid)
+            eUp._org._s = isect._s;
+            eUp._org._t = isect._t;
+            eUp._org._pqHandle = _pq.Insert(eUp._org);
+            if (eUp._org._pqHandle._handle == PQHandle.Invalid)
             {
                 throw new InvalidOperationException("PQHandle should not be invalid");
             }
-            GetIntersectData(eUp._Org, orgUp, dstUp, orgLo, dstLo);
+            GetIntersectData(eUp._org, orgUp, dstUp, orgLo, dstLo);
             RegionAbove(regUp)._dirty = regUp._dirty = regLo._dirty = true;
             return false;
         }
@@ -730,7 +730,7 @@ namespace LibTessDotNet
                         }
                     }
                 }
-                if (eUp._Org != eLo._Org)
+                if (eUp._org != eLo._org)
                 {
                     if(    eUp._Dst != eLo._Dst
                         && ! regUp._fixUpperEdge && ! regLo._fixUpperEdge
@@ -756,7 +756,7 @@ namespace LibTessDotNet
                         CheckForRightSplice(regUp);
                     }
                 }
-                if (eUp._Org == eLo._Org && eUp._Dst == eLo._Dst)
+                if (eUp._org == eLo._org && eUp._Dst == eLo._Dst)
                 {
                     // A degenerate loop consisting of only two edges -- delete it.
                     Geom.AddWinding(eLo, eUp);
@@ -800,7 +800,7 @@ namespace LibTessDotNet
         /// </summary>
         private void ConnectRightVertex(ActiveRegion regUp, MeshUtils.Edge eBottomLeft)
         {
-                MeshUtils.Edge eTopLeft = eBottomLeft._Onext;
+                MeshUtils.Edge eTopLeft = eBottomLeft._onext;
                 ActiveRegion regLo = RegionBelow(regUp);
                 MeshUtils.Edge eUp = regUp._eUp;
                 MeshUtils.Edge eLo = regLo._eUp;
@@ -813,7 +813,7 @@ namespace LibTessDotNet
 
             // Possible new degeneracies: upper or lower edge of regUp may pass
             // through vEvent, or may coincide with new intersection vertex
-            if (Geom.VertEq(eUp._Org, _event))
+            if (Geom.VertEq(eUp._org, _event))
             {
                 Mesh.Splice(eTopLeft._Oprev, eUp);
                 regUp = TopLeftRegion(regUp);
@@ -821,7 +821,7 @@ namespace LibTessDotNet
                 FinishLeftRegions(RegionBelow(regUp), regLo);
                 degenerate = true;
             }
-            if (Geom.VertEq(eLo._Org, _event))
+            if (Geom.VertEq(eLo._org, _event))
             {
                 Mesh.Splice(eBottomLeft, eLo._Oprev);
                 eBottomLeft = FinishLeftRegions(regLo, null);
@@ -829,14 +829,14 @@ namespace LibTessDotNet
             }
             if (degenerate)
             {
-                AddRightEdges(regUp, eBottomLeft._Onext, eTopLeft, eTopLeft, true);
+                AddRightEdges(regUp, eBottomLeft._onext, eTopLeft, eTopLeft, true);
                 return;
             }
 
             // Non-degenerate situation -- need to add a temporary, fixable edge.
             // Connect to the closer of eLo.Org, eUp.Org.
             MeshUtils.Edge eNew;
-            if (Geom.VertLeq(eLo._Org, eUp._Org))
+            if (Geom.VertLeq(eLo._org, eUp._org))
             {
                 eNew = eLo._Oprev;
             }
@@ -848,8 +848,8 @@ namespace LibTessDotNet
 
             // Prevent cleanup, otherwise eNew might disappear before we've even
             // had a chance to mark it as a temporary edge.
-            AddRightEdges(regUp, eNew, eNew._Onext, eNew._Onext, false);
-            eNew._Sym._activeRegion._fixUpperEdge = true;
+            AddRightEdges(regUp, eNew, eNew._onext, eNew._onext, false);
+            eNew._sym._activeRegion._fixUpperEdge = true;
             WalkDirtyRegions(regUp);
         }
 
@@ -861,7 +861,7 @@ namespace LibTessDotNet
         private void ConnectLeftDegenerate(ActiveRegion regUp, MeshUtils.Vertex vEvent)
         {
                 MeshUtils.Edge e = regUp._eUp;
-            if (Geom.VertEq(e._Org, vEvent))
+            if (Geom.VertEq(e._org, vEvent))
             {
                 // e.Org is an unprocessed vertex - just combine them, and wait
                 // for e.Org to be pulled from the queue
@@ -873,11 +873,11 @@ namespace LibTessDotNet
             if (!Geom.VertEq(e._Dst, vEvent))
             {
                 // General case -- splice vEvent into edge e which passes through it
-                Mesh.SplitEdge(e._Sym);
+                Mesh.SplitEdge(e._sym);
                 if (regUp._fixUpperEdge)
                 {
                     // This edge was fixable -- delete unused portion of original edge
-                    Mesh.Delete(e._Onext);
+                    Mesh.Delete(e._onext);
                     regUp._fixUpperEdge = false;
                 }
                 Mesh.Splice(vEvent._anEdge, e);
@@ -909,7 +909,7 @@ namespace LibTessDotNet
                 var tmp = new ActiveRegion
                 {
                     // Get a pointer to the active region containing vEvent
-                    _eUp = vEvent._anEdge._Sym
+                    _eUp = vEvent._anEdge._sym
                 };
                 ActiveRegion regUp = _dict.Find(tmp).Key;
                 ActiveRegion regLo = RegionBelow(regUp);
@@ -922,7 +922,7 @@ namespace LibTessDotNet
                 MeshUtils.Edge eLo = regLo._eUp;
 
             // Try merging with U or L first
-            if (Geom.EdgeSign(eUp._Dst, vEvent, eUp._Org) == 0.0f)
+            if (Geom.EdgeSign(eUp._Dst, vEvent, eUp._org) == 0.0f)
             {
                 ConnectLeftDegenerate(regUp, vEvent);
                 return;
@@ -937,11 +937,11 @@ namespace LibTessDotNet
                 MeshUtils.Edge eNew;
                 if (reg == regUp)
                 {
-                    eNew = Mesh.Connect(vEvent._anEdge._Sym, eUp._Lnext);
+                    eNew = Mesh.Connect(vEvent._anEdge._sym, eUp._lnext);
                 }
                 else
                 {
-                    eNew = Mesh.Connect(eLo._Dnext, vEvent._anEdge)._Sym;
+                    eNew = Mesh.Connect(eLo._Dnext, vEvent._anEdge)._sym;
                 }
                 if (reg._fixUpperEdge)
                 {
@@ -975,7 +975,7 @@ namespace LibTessDotNet
                 MeshUtils.Edge e = vEvent._anEdge;
             while (e._activeRegion == null)
             {
-                e = e._Onext;
+                e = e._onext;
                 if (e == vEvent._anEdge)
                 {
                     // All edges go right -- not incident to any processed edges
@@ -999,14 +999,14 @@ namespace LibTessDotNet
             // involves adding the edges to the dictionary, and creating the
             // associated "active regions" which record information about the
             // regions between adjacent dictionary edges.
-            if (eBottomLeft._Onext == eTopLeft)
+            if (eBottomLeft._onext == eTopLeft)
             {
                 // No right-going edges -- add a temporary "fixable" edge
                 ConnectRightVertex(regUp, eBottomLeft);
             }
             else
             {
-                AddRightEdges(regUp, eBottomLeft._Onext, eTopLeft, eTopLeft, true);
+                AddRightEdges(regUp, eBottomLeft._onext, eTopLeft, eTopLeft, true);
             }
         }
 
@@ -1020,8 +1020,8 @@ namespace LibTessDotNet
         private void AddSentinel(Real smin, Real smax, Real t)
         {
                 MeshUtils.Edge e = _mesh.MakeEdge();
-            e._Org._s = smax;
-            e._Org._t = t;
+            e._org._s = smax;
+            e._org._t = t;
             e._Dst._s = smin;
             e._Dst._t = t;
             _event = e._Dst; // initialize it
@@ -1082,30 +1082,30 @@ namespace LibTessDotNet
             for (e = eHead._next; e != eHead; e = eNext)
             {
                 eNext = e._next;
-                eLnext = e._Lnext;
+                eLnext = e._lnext;
 
-                if (Geom.VertEq(e._Org, e._Dst) && e._Lnext._Lnext != e)
+                if (Geom.VertEq(e._org, e._Dst) && e._lnext._lnext != e)
                 {
                     // Zero-length edge, contour has at least 3 edges
 
                     SpliceMergeVertices(eLnext, e);	// deletes e.Org
                     Mesh.Delete(e); // e is a self-loop
                     e = eLnext;
-                    eLnext = e._Lnext;
+                    eLnext = e._lnext;
                 }
-                if (eLnext._Lnext == e)
+                if (eLnext._lnext == e)
                 {
                     // Degenerate contour (one or two edges)
 
                     if (eLnext != e)
                     {
-                        if (eLnext == eNext || eLnext == eNext._Sym)
+                        if (eLnext == eNext || eLnext == eNext._sym)
                         {
                             eNext = eNext._next;
                         }
                         Mesh.Delete(eLnext);
                     }
-                    if (e == eNext || e == eNext._Sym)
+                    if (e == eNext || e == eNext._sym)
                     {
                         eNext = eNext._next;
                     }
@@ -1171,12 +1171,12 @@ namespace LibTessDotNet
             {
                 fNext = f._next;
                 e = f._anEdge;
-                Debug.Assert(e._Lnext != e);
+                Debug.Assert(e._lnext != e);
 
-                if (e._Lnext._Lnext == e)
+                if (e._lnext._lnext == e)
                 {
                     // A face with only two edges
-                    Geom.AddWinding(e._Onext, e);
+                    Geom.AddWinding(e._onext, e);
                     Mesh.Delete(e);
                 }
             }

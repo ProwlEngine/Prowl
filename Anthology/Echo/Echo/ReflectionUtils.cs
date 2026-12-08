@@ -68,12 +68,12 @@ internal readonly struct CachedFieldInfo
 
     private static Func<object, bool> BuildSerializeIf(Type type, string conditionMemberName)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
         Func<object, bool>? read = null;
-        PropertyInfo? property = type.GetProperty(conditionMemberName, flags);
-        FieldInfo? field = type.GetField(conditionMemberName, flags);
-        MethodInfo? method = type.GetMethod(conditionMemberName, flags, null, Type.EmptyTypes, null);
+        PropertyInfo? property = type.GetProperty(conditionMemberName, Flags);
+        FieldInfo? field = type.GetField(conditionMemberName, Flags);
+        MethodInfo? method = type.GetMethod(conditionMemberName, Flags, null, Type.EmptyTypes, null);
         if (property != null && property.PropertyType == typeof(bool) && property.CanRead)
             read = instance => (bool)property.GetValue(instance)!;
         else if (field != null && field.FieldType == typeof(bool))
@@ -108,7 +108,7 @@ internal readonly struct CachedFieldInfo
     {
         var list = new List<string>();
         foreach (FormerlySerializedAsAttribute attr in attrs)
-            list.Add(attr.oldName);
+            list.Add(attr.OldName);
         return list.ToArray();
     }
 }
@@ -132,19 +132,19 @@ public readonly struct SerializedMember
 public static class ReflectionUtils
 {
     // Cache for type lookups.
-    private static readonly GenerationalCache<string, Type?> TypeCache = new();
+    private static readonly GenerationalCache<string, Type?> s_typeCache = new();
     // Cache for serializable fields (with pre-computed attribute data).
-    private static readonly GenerationalCache<RuntimeTypeHandle, CachedFieldInfo[]> SerializableFieldsCache = new();
+    private static readonly GenerationalCache<RuntimeTypeHandle, CachedFieldInfo[]> s_serializableFieldsCache = new();
 
     internal static void ClearCache()
     {
-        TypeCache.Clear();
-        SerializableFieldsCache.Clear();
+        s_typeCache.Clear();
+        s_serializableFieldsCache.Clear();
     }
 
     internal static Type? FindTypeByName(string qualifiedTypeName)
     {
-        return TypeCache.GetOrAdd(qualifiedTypeName, typeName =>
+        return s_typeCache.GetOrAdd(qualifiedTypeName, typeName =>
         {
             // First try direct type lookup (works for types in the default AssemblyLoadContext)
             Type? t = Type.GetType(typeName);
@@ -247,7 +247,7 @@ public static class ReflectionUtils
             {
                 foreach (FormerlySerializedAsAttribute attr in type.GetCustomAttributes<FormerlySerializedAsAttribute>(false))
                 {
-                    if (attr.oldName == typeNameOnly || attr.oldName == shortName)
+                    if (attr.OldName == typeNameOnly || attr.OldName == shortName)
                         return type;
                 }
             }
@@ -269,13 +269,13 @@ public static class ReflectionUtils
     internal static CachedFieldInfo[] GetSerializableFields(this object target)
     {
         Type targetType = target.GetType();
-        return SerializableFieldsCache.GetOrAdd(targetType.TypeHandle, static (_, type) => CollectSerializableFields(type), targetType);
+        return s_serializableFieldsCache.GetOrAdd(targetType.TypeHandle, static (_, type) => CollectSerializableFields(type), targetType);
     }
 
     /// <summary>Collects the members Echo serializes for a type, most derived first, with their cached attribute data.</summary>
     private static CachedFieldInfo[] CollectSerializableFields(Type targetType)
     {
-        const BindingFlags flags = BindingFlags.Public |
+        const BindingFlags Flags = BindingFlags.Public |
                                  BindingFlags.NonPublic |
                                  BindingFlags.Instance |
                                  BindingFlags.DeclaredOnly;
@@ -285,11 +285,11 @@ public static class ReflectionUtils
         Type? currentType = targetType;
         while (currentType != null && currentType != typeof(object))
         {
-            foreach (FieldInfo field in currentType.GetFields(flags))
+            foreach (FieldInfo field in currentType.GetFields(Flags))
                 if (IsFieldSerializable(field))
                     members.Add(field);
 
-            foreach (PropertyInfo property in currentType.GetProperties(flags))
+            foreach (PropertyInfo property in currentType.GetProperties(Flags))
                 if (IsPropertySerializable(property))
                     members.Add(property);
 

@@ -201,8 +201,8 @@ public class TextRenderer : IFontRenderer
         // is transformed once and written straight into the canvas buffers.
         GeometryBuffer<Vertex> vbuf = _canvas._vertices;
         vbuf.Reserve(vertices.Length);
-        Vertex[] dst = vbuf.Array;
-        int baseVertex = vbuf.Count;
+        Vertex[] dst = vbuf._array;
+        int baseVertex = vbuf._count;
         uint baseIndex = (uint)baseVertex;
 
         // A run is nearly always one colour, so it is converted and premultiplied once per change.
@@ -232,39 +232,39 @@ public class TextRenderer : IFontRenderer
             ref Vertex d = ref dst[baseVertex + i];
             if (translationOnly)
             {
-                d.x = v.Position.X + ox;
-                d.y = v.Position.Y + oy;
+                d.X = v.Position.X + ox;
+                d.Y = v.Position.Y + oy;
             }
             else
             {
                 Float2 p = _canvas.TransformPoint(new Float2(v.Position.X * invScale, v.Position.Y * invScale));
-                d.x = p.X;
-                d.y = p.Y;
+                d.X = p.X;
+                d.Y = p.Y;
             }
 
             // UV offset of 2.0 signals text mode to shader (UV >= 2 means text)
-            d.u = v.TextureCoordinate.X + FillLayer;
-            d.v = v.TextureCoordinate.Y + FillLayer;
-            d.r = r;
-            d.g = g;
-            d.b = b;
-            d.a = a;
+            d.U = v.TextureCoordinate.X + FillLayer;
+            d.V = v.TextureCoordinate.Y + FillLayer;
+            d.R = r;
+            d.G = g;
+            d.B = b;
+            d.A = a;
         }
-        vbuf.Count = baseVertex + vertices.Length;
+        vbuf._count = baseVertex + vertices.Length;
 
         // Each source triangle (i0,i1,i2) is emitted as (i0,i2,i1), the winding the canvas expects.
         int indexCount = indices.Length / 3 * 3;
         GeometryBuffer<uint> ibuf = _canvas._indices;
         ibuf.Reserve(indexCount);
-        uint[] idst = ibuf.Array;
-        int io = ibuf.Count;
+        uint[] idst = ibuf._array;
+        int io = ibuf._count;
         for (int i = 0; i < indexCount; i += 3)
         {
             idst[io + i] = baseIndex + (uint)indices[i];
             idst[io + i + 1] = baseIndex + (uint)indices[i + 2];
             idst[io + i + 2] = baseIndex + (uint)indices[i + 1];
         }
-        ibuf.Count = io + indexCount;
+        ibuf._count = io + indexCount;
         return indexCount / 3;
     }
 
@@ -289,8 +289,8 @@ public class TextRenderer : IFontRenderer
         vbuf.Reserve(quads * 4);
         GeometryBuffer<uint> ibuf = _canvas._indices;
         ibuf.Reserve(quads * 6);
-        Vertex[] dst = vbuf.Array;
-        uint[] idst = ibuf.Array;
+        Vertex[] dst = vbuf._array;
+        uint[] idst = ibuf._array;
         int written = 0;
 
         for (int q = 0; q < quads; q++)
@@ -308,7 +308,7 @@ public class TextRenderer : IFontRenderer
             float fy = Grow(pad, ly, uvy, atlasSize, border) / ly;
 
             byte a = (byte)Math.Clamp((int)(tl.Color.A * globalAlpha), 0, 255);
-            int baseVertex = vbuf.Count;
+            int baseVertex = vbuf._count;
             for (int corner = 0; corner < 4; corner++)
             {
                 float sx = (corner & 1) == 0 ? -1f : 1f;
@@ -320,30 +320,30 @@ public class TextRenderer : IFontRenderer
                 ref Vertex d = ref dst[baseVertex + corner];
                 if (translationOnly)
                 {
-                    d.x = p.X + ox;
-                    d.y = p.Y + oy;
+                    d.X = p.X + ox;
+                    d.Y = p.Y + oy;
                 }
                 else
                 {
                     Float2 t = _canvas.TransformPoint(p * invScale);
-                    d.x = t.X;
-                    d.y = t.Y;
+                    d.X = t.X;
+                    d.Y = t.Y;
                 }
-                d.u = uv.X + layer;
-                d.v = uv.Y + layer;
-                d.r = a;
-                d.g = a;
-                d.b = a;
-                d.a = a;
+                d.U = uv.X + layer;
+                d.V = uv.Y + layer;
+                d.R = a;
+                d.G = a;
+                d.B = a;
+                d.A = a;
             }
-            vbuf.Count = baseVertex + 4;
+            vbuf._count = baseVertex + 4;
 
             // The glyph pattern (0,1,2),(1,3,2) in the winding the canvas expects.
             uint bv = (uint)baseVertex;
-            int io = ibuf.Count;
+            int io = ibuf._count;
             idst[io] = bv; idst[io + 1] = bv + 2; idst[io + 2] = bv + 1;
             idst[io + 3] = bv + 1; idst[io + 4] = bv + 2; idst[io + 5] = bv + 3;
-            ibuf.Count = io + 6;
+            ibuf._count = io + 6;
             written += 2;
         }
         return written;

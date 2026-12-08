@@ -63,7 +63,7 @@ internal static class UnwrapPipeline
 
         sw.Restart();
         int attempts = 0, successes = 0;
-        const double mergeAcceptanceThreshold = 2.9; // "180-45 degree" cutoff
+        const double MergeAcceptanceThreshold = 2.9; // "180-45 degree" cutoff
         // Hard wall-clock budget so the merge phase can't dominate the unwrap on dirty input.
         long mergeBudgetMs = options.Conformal.MergeTimeBudgetMs;
         for (int bi = 0; bi < boundaries.Count; ++bi)
@@ -74,7 +74,7 @@ internal static class UnwrapPipeline
                 break;
             }
             ChartBuilder.ChartBoundary boundary = boundaries[bi];
-            if (boundary.FitError < mergeAcceptanceThreshold && boundary.First != boundary.Second)
+            if (boundary.FitError < MergeAcceptanceThreshold && boundary.First != boundary.Second)
             {
                 ++attempts;
                 MeshRegion mergedRegion = builder.BuildMergedRegion(boundary);

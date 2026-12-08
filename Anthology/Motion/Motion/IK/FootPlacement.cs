@@ -109,16 +109,16 @@ public sealed class FootPlacement
         (HumanBodyBone upper, HumanBodyBone mid, HumanBodyBone end) = HumanTrait.GetGoalChain(goal);
         int foot = rig.GetSkeletonBoneIndex(end);
 
-        Float3 target = animated.position + Float3.UnitY * offset;
+        Float3 target = animated.Position + Float3.UnitY * offset;
         TwoBoneIK.Solve(pose, rig.GetSkeletonBoneIndex(upper), rig.GetSkeletonBoneIndex(mid), foot, target);
 
         // Only a foot near its floor tilts, so a foot swinging through the air keeps its animated angle.
-        float ankleHeight = MathF.Max(0f, rig.Skeleton.GetBoneModelSpaceTransform(foot).position.Y);
-        float lift = animated.position.Y - ankleHeight;
+        float ankleHeight = MathF.Max(0f, rig.Skeleton.GetBoneModelSpaceTransform(foot).Position.Y);
+        float lift = animated.Position.Y - ankleHeight;
         float planted = FootLiftHeight > 0f ? 1f - Maths.Clamp(lift / FootLiftHeight, 0f, 1f) : 1f;
 
         Quaternion tilt = LimitedTilt(normal, MaxFootAngle);
-        Quaternion rotation = Quaternion.Slerp(Quaternion.Identity, tilt, planted * weight) * animated.rotation;
+        Quaternion rotation = Quaternion.Slerp(Quaternion.Identity, tilt, planted * weight) * animated.Rotation;
         BoneWriter.SetModelRotation(pose, foot, rotation);
     }
 
@@ -129,9 +129,9 @@ public sealed class FootPlacement
 
         Transform3D parent = BoneWriter.ParentModel(pose, hips);
         Transform3D local = pose.GetTransform(hips);
-        Float3 model = pose.GetModelSpaceTransform(hips).position + Float3.UnitY * offset;
+        Float3 model = pose.GetModelSpaceTransform(hips).Position + Float3.UnitY * offset;
         Float3 position = TransformOps.InverseTransformPoint(parent, model);
-        pose.SetTransform(hips, new Transform3D(position, local.rotation, local.scale));
+        pose.SetTransform(hips, new Transform3D(position, local.Rotation, local.Scale));
     }
 
     private static Quaternion LimitedTilt(Float3 normal, float maxDegrees)

@@ -241,6 +241,8 @@ public sealed class Material : IDisposable
 
     public void SetInt(PropertyID name, int value) => Set(name, MaterialValue.FromInt(value));
 
+    public void SetBool(PropertyID name, bool value) => Set(name, MaterialValue.FromBool(value));
+
     public void SetMatrix(PropertyID name, Float4x4 value) => Set(name, MaterialValue.FromMatrix(value));
 
     /// <summary>Sets a texture, keeping its scale offset, rotation, channel and UV set. A null texture means the schema default.</summary>
@@ -400,7 +402,9 @@ public sealed class Material : IDisposable
             if (binding.Kind == KeywordBindingKind.Enum)
                 return space.Values[Math.Clamp(value.Type == MaterialPropertyType.Int ? value.Int : (int)value.Float, 0, space.Values.Count - 1)];
             bound = true;
-            on |= binding.Kind == KeywordBindingKind.Texture ? value.Texture != null : (value.Type == MaterialPropertyType.Int ? value.Int : value.Float) != 0;
+            on |= binding.Kind == KeywordBindingKind.Texture ? value.Texture != null
+                : value.Type is MaterialPropertyType.Int or MaterialPropertyType.Bool ? value.Int != 0
+                : value.Float != 0;
         }
         if (bound)
             return VariantSpace.ToggleValues[on ? 1 : 0];

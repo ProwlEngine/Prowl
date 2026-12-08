@@ -6,18 +6,18 @@ using System.Collections.Generic;
 
 namespace Prowl.Scribe;
 
-sealed class LruCache<K, V> where K : notnull
+sealed class LruCache<TK, TV> where TK : notnull
 {
     int _capacity;
-    readonly Dictionary<K, LinkedListNode<(K key, V val)>> _map = [];
-    readonly LinkedList<(K key, V val)> _lru = new LinkedList<(K key, V val)>();
+    readonly Dictionary<TK, LinkedListNode<(TK key, TV val)>> _map = [];
+    readonly LinkedList<(TK key, TV val)> _lru = new LinkedList<(TK key, TV val)>();
 
     public LruCache(int capacity) { _capacity = Math.Max(1, capacity); }
     public int Capacity { get => _capacity; set { _capacity = Math.Max(1, value); Trim(); } }
 
-    public bool TryGetValue(K k, out V v)
+    public bool TryGetValue(TK k, out TV v)
     {
-        if (_map.TryGetValue(k, out LinkedListNode<(K key, V val)>? node))
+        if (_map.TryGetValue(k, out LinkedListNode<(TK key, TV val)>? node))
         {
             _lru.Remove(node); _lru.AddFirst(node);
             v = node.Value.val; return true;
@@ -25,16 +25,16 @@ sealed class LruCache<K, V> where K : notnull
         v = default!; return false;
     }
 
-    public void Add(K k, V v)
+    public void Add(TK k, TV v)
     {
-        if (_map.TryGetValue(k, out LinkedListNode<(K key, V val)>? node))
+        if (_map.TryGetValue(k, out LinkedListNode<(TK key, TV val)>? node))
         {
             node.Value = (k, v);
             _lru.Remove(node); _lru.AddFirst(node);
         }
         else
         {
-            var nn = new LinkedListNode<(K, V)>((k, v));
+            var nn = new LinkedListNode<(TK, TV)>((k, v));
             _lru.AddFirst(nn);
             _map[k] = nn;
             Trim();
@@ -45,7 +45,7 @@ sealed class LruCache<K, V> where K : notnull
     {
         while (_map.Count > _capacity)
         {
-            LinkedListNode<(K key, V val)>? last = _lru.Last; if (last == null) break;
+            LinkedListNode<(TK key, TV val)>? last = _lru.Last; if (last == null) break;
             _map.Remove(last.Value.key);
             _lru.RemoveLast();
         }

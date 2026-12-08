@@ -38,7 +38,7 @@ public static class HumanPoseBlender
             HumanGoalState gb = b.GetGoal((HumanGoal)g);
             result.SetGoal((HumanGoal)g, new HumanGoalState
             {
-                Transform = new Transform3D(ga.Transform.position - gb.Transform.position, Quaternion.Normalize(Quaternion.Inverse(gb.Transform.rotation) * ga.Transform.rotation), Float3.One),
+                Transform = new Transform3D(ga.Transform.Position - gb.Transform.Position, Quaternion.Normalize(Quaternion.Inverse(gb.Transform.Rotation) * ga.Transform.Rotation), Float3.One),
                 PositionWeight = ga.PositionWeight - gb.PositionWeight,
                 RotationWeight = ga.RotationWeight - gb.RotationWeight,
                 Pole = ga.Pole - gb.Pole,
@@ -73,7 +73,7 @@ public static class HumanPoseBlender
             HumanGoalState ga = additive.GetGoal((HumanGoal)g);
             basePose.SetGoal((HumanGoal)g, new HumanGoalState
             {
-                Transform = new Transform3D(gb.Transform.position + ga.Transform.position * w, Quaternion.Normalize(gb.Transform.rotation * Quaternion.Slerp(Quaternion.Identity, ga.Transform.rotation, w)), Float3.One),
+                Transform = new Transform3D(gb.Transform.Position + ga.Transform.Position * w, Quaternion.Normalize(gb.Transform.Rotation * Quaternion.Slerp(Quaternion.Identity, ga.Transform.Rotation, w)), Float3.One),
                 PositionWeight = gb.PositionWeight + ga.PositionWeight * w,
                 RotationWeight = gb.RotationWeight + ga.RotationWeight * w,
                 Pole = gb.Pole + ga.Pole * w,
@@ -120,7 +120,7 @@ public static class HumanPoseBlender
     // A pole only one side has is kept as is rather than blended toward an unset zero.
     private static HumanGoalState LerpGoal(HumanGoalState a, HumanGoalState b, float t) => new()
     {
-        Transform = new Transform3D(Maths.Lerp(a.Transform.position, b.Transform.position, t), Quaternion.Slerp(a.Transform.rotation, b.Transform.rotation, t), Float3.One),
+        Transform = new Transform3D(Maths.Lerp(a.Transform.Position, b.Transform.Position, t), Quaternion.Slerp(a.Transform.Rotation, b.Transform.Rotation, t), Float3.One),
         PositionWeight = Maths.Lerp(a.PositionWeight, b.PositionWeight, t),
         RotationWeight = Maths.Lerp(a.RotationWeight, b.RotationWeight, t),
         Pole = a.HasPole && b.HasPole ? Maths.Lerp(a.Pole, b.Pole, t) : a.HasPole ? a.Pole : b.Pole,

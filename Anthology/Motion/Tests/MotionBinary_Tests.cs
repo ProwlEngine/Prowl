@@ -35,8 +35,8 @@ public class MotionBinary_Tests
             actual.GetPose(t, b);
             for (int bone = 0; bone < skeleton.BoneCount; bone++)
             {
-                Assert.Equal(a.GetTransform(bone).position.Z, b.GetTransform(bone).position.Z, 5);
-                Assert.True(Quaternion.Dot(a.GetTransform(bone).rotation, b.GetTransform(bone).rotation) > 0.99999f);
+                Assert.Equal(a.GetTransform(bone).Position.Z, b.GetTransform(bone).Position.Z, 5);
+                Assert.True(Quaternion.Dot(a.GetTransform(bone).Rotation, b.GetTransform(bone).Rotation) > 0.99999f);
             }
             for (int channel = 0; channel < skeleton.FloatChannelCount; channel++)
                 Assert.Equal(a.GetFloat(channel), b.GetFloat(channel), 5);
@@ -55,7 +55,7 @@ public class MotionBinary_Tests
         {
             Assert.Equal(original.GetBoneID(b).DebugName, loaded.GetBoneID(b).DebugName);
             Assert.Equal(original.GetParentBoneIndex(b), loaded.GetParentBoneIndex(b));
-            Assert.Equal(original.GetBoneParentSpaceTransform(b).position, loaded.GetBoneParentSpaceTransform(b).position);
+            Assert.Equal(original.GetBoneParentSpaceTransform(b).Position, loaded.GetBoneParentSpaceTransform(b).Position);
         }
     }
 
@@ -85,7 +85,7 @@ public class MotionBinary_Tests
         Assert.IsType<AnimationClip>(loaded);
         Assert.Equal(original.FrameCount, loaded.FrameCount);
         Assert.Equal(original.Duration, loaded.Duration, 5);
-        Assert.Equal(2f, loaded.RootMotion!.TotalDelta.position.Z, 4);
+        Assert.Equal(2f, loaded.RootMotion!.TotalDelta.Position.Z, 4);
         Assert.Equal(2, loaded.SyncTrack.EventCount);
         AssertSamplesMatch(original, loaded, skeleton);
     }
@@ -177,7 +177,7 @@ public class MotionBinary_Tests
 
         Assert.Equal(original.FrameCount, loaded.FrameCount);
         Assert.Equal(original.SourceScale, loaded.SourceScale, 5);
-        Assert.Equal(1f, loaded.RootMotion!.TotalDelta.position.Z, 4);
+        Assert.Equal(1f, loaded.RootMotion!.TotalDelta.Position.Z, 4);
 
         var a = new HumanPose();
         var b = new HumanPose();

@@ -564,11 +564,11 @@ public struct Color : IEquatable<Color>
     /// <summary>Adjusts the contrast of a color.</summary>
     public static Color Contrast(Color color, float contrast)
     {
-        const float midpoint = 0.5f;
+        const float Midpoint = 0.5f;
         return new Color(
-            Maths.Clamp((color.R - midpoint) * contrast + midpoint, 0f, 1f),
-            Maths.Clamp((color.G - midpoint) * contrast + midpoint, 0f, 1f),
-            Maths.Clamp((color.B - midpoint) * contrast + midpoint, 0f, 1f), color.A
+            Maths.Clamp((color.R - Midpoint) * contrast + Midpoint, 0f, 1f),
+            Maths.Clamp((color.G - Midpoint) * contrast + Midpoint, 0f, 1f),
+            Maths.Clamp((color.B - Midpoint) * contrast + Midpoint, 0f, 1f), color.A
         );
     }
 

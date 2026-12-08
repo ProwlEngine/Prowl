@@ -93,7 +93,7 @@ public class ModelRigImportTests
         Assert.NotEqual(Skeleton.InvalidIndex, bone);
         Assert.Equal(root, skeleton.GetParentBoneIndex(bone));
         Assert.Equal(Skeleton.InvalidIndex, skeleton.GetParentBoneIndex(skeleton.GetParentBoneIndex(root)));
-        Assert.Equal(1.0, skeleton.GetBoneParentSpaceTransform(bone).position.Y, 3);
+        Assert.Equal(1.0, skeleton.GetBoneParentSpaceTransform(bone).Position.Y, 3);
     }
 
     // The point of resampling: the clip has to play back what the curve described.
@@ -115,7 +115,7 @@ public class ModelRigImportTests
         clip!.GetPose(time, pose);
 
         int bone = skeleton.GetBoneIndex(new StringID("Bone"));
-        Assert.Equal(expectedY, pose.GetTransform(bone).position.Y, 1);
+        Assert.Equal(expectedY, pose.GetTransform(bone).Position.Y, 1);
     }
 
     [Fact]
@@ -176,8 +176,8 @@ public class ModelRigImportTests
         runtime.GetPose(0f, start);
         runtime.GetPose(1f, end);
 
-        Assert.Equal(1.0, start.GetTransform(bone).position.Y, 2);
-        Assert.Equal(start.GetTransform(bone).position.Y, end.GetTransform(bone).position.Y, 3);
+        Assert.Equal(1.0, start.GetTransform(bone).Position.Y, 2);
+        Assert.Equal(start.GetTransform(bone).Position.Y, end.GetTransform(bone).Position.Y, 3);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public class ModelRigImportTests
         clip.GetClip(result.Avatar.Runtime)!.GetPose(0f, pose);
 
         // Half way along a slide from 1 to 3.
-        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).position.Y, 1);
+        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).Position.Y, 1);
     }
 
     // Some files key every bone, so a root that stands still has a position track too. The hips moving under it are the body.
@@ -422,14 +422,14 @@ public class ModelRigImportTests
         MotionClip clip = result.Animations[0].GetClip(result.Avatar.Runtime)!;
 
         Assert.True(clip.HasRootMotion);
-        Assert.Equal(2.0, clip.RootMotion!.TotalDelta.position.Z, 2);
+        Assert.Equal(2.0, clip.RootMotion!.TotalDelta.Position.Z, 2);
 
         // The rise stays in the pose, since height is left alone unless asked for.
         var pose = new Pose(skeleton);
         clip.GetPose(1f, pose);
         int bone = skeleton.GetBoneIndex(new StringID("Bone"));
-        Assert.Equal(0.0, pose.GetTransform(bone).position.Z, 2);
-        Assert.Equal(3.0, pose.GetTransform(bone).position.Y, 2);
+        Assert.Equal(0.0, pose.GetTransform(bone).Position.Z, 2);
+        Assert.Equal(3.0, pose.GetTransform(bone).Position.Y, 2);
     }
 
     [Fact]
@@ -440,11 +440,11 @@ public class ModelRigImportTests
         Skeleton skeleton = result.Avatar!.Skeleton!;
         MotionClip clip = result.Animations[0].GetClip(result.Avatar.Runtime)!;
 
-        Assert.Equal(0.0, clip.RootMotion!.TotalDelta.position.Z, 3);
+        Assert.Equal(0.0, clip.RootMotion!.TotalDelta.Position.Z, 3);
 
         var pose = new Pose(skeleton);
         clip.GetPose(1f, pose);
-        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).position.Z, 2);
+        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).Position.Z, 2);
     }
 
     // ---- rotational root motion -----------------------------------------------------------------
@@ -496,7 +496,7 @@ public class ModelRigImportTests
     {
         var pose = new Pose(skeleton);
         clip.GetPose(time, pose);
-        return pose.GetTransform(1).rotation;
+        return pose.GetTransform(1).Rotation;
     }
 
     [Fact]
@@ -507,7 +507,7 @@ public class ModelRigImportTests
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(0f), Yaw(90f), root);
 
         Assert.True(clip.HasRootMotion);
-        Assert.Equal(0.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(0.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
         Assert.Equal(90.0, HeadingOf(HipsAt(clip, skeleton, 1f)), 1);
     }
 
@@ -518,7 +518,7 @@ public class ModelRigImportTests
         var root = new ModelRigBuilder.RootExtraction(1, Travel: false, Turn: true, Height: false);
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(90f), Yaw(150f), root);
 
-        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
 
         // The body begins facing 90 degrees off the root, and that offset is the pose's to keep.
         Assert.Equal(90.0, HeadingOf(HipsAt(clip, skeleton, 0f)), 1);
@@ -534,7 +534,7 @@ public class ModelRigImportTests
         // 0 -> 40 -> 60 degrees. An even sweep would be at 30 half way along, 10 degrees short of the body.
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(0f), Yaw(60f), root, middle: Yaw(40f));
 
-        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 0.25f)), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 0.5f)), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 1f)), 1);

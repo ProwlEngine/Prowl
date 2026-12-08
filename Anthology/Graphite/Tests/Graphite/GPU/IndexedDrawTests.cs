@@ -8,7 +8,7 @@ namespace Prowl.Graphite.Tests;
 
 // Indexed draws over two quads, the left and right half of the target: explicit index ranges, several
 // draws per indirect call, and draw counts the GPU reads from a buffer.
-public abstract class IndexedDrawTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class IndexedDrawTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     private const uint Size = 8;
 

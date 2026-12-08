@@ -13,7 +13,7 @@ namespace Prowl.Aperture.Decoders.Exr;
 internal static class ExrImageReader
 {
     /// <summary>Which of the named channels a reader will show, and in what order.</summary>
-    private static readonly string[] ColourNames = ["R", "G", "B", "A"];
+    private static readonly string[] s_colourNames = ["R", "G", "B", "A"];
 
     public static bool IsSupported(ExrHeader header) =>
         !header.Deep && header.SamplingIsSane &&
@@ -53,7 +53,7 @@ internal static class ExrImageReader
         {
             for (int c = 0; c < 4; c++)
             {
-                if (map[c] < 0 && Matches(channels[i].Name, ColourNames[c]))
+                if (map[c] < 0 && Matches(channels[i].Name, s_colourNames[c]))
                     map[c] = i;
             }
         }

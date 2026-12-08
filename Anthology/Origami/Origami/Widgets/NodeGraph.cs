@@ -29,9 +29,12 @@ public sealed class GraphPort
     public string Id = "";
     public string Label = "";
     public Color? Color;
+
     /// <summary>Edge to place the port on. Null = auto (inputs Left, outputs Right).</summary>
     public PortSide? Side;
+
     public PortShape Shape = PortShape.Circle;
+
     /// <summary>Hover text for the socket, e.g. what the port expects.</summary>
     public string? Tooltip;
 
@@ -646,7 +649,7 @@ public sealed class NodeGraphBuilder
             .Rounded(_theme.Metrics.ContainerRounding)
             .BorderColor(borderSoft).BorderWidth(1f)
             .Clip();
-        ElementHandle handle = container._handle;
+        ElementHandle handle = container.Handle;
 
         GraphState st = _paper.GetElementStorage<GraphState>(handle, "state", null!);
         if (st == null) { st = new GraphState(); _paper.SetElementStorage(handle, "state", st); }
@@ -989,8 +992,8 @@ public sealed class NodeGraphBuilder
     // Fit a graph-space rect (pos, size) into the viewport with padding; centre it.
     private void FrameRect(GraphState st, Float2 pos, Float2 size, bool capAtOne)
     {
-        const float pad = 60f;
-        float bw = Math.Max(1f, size.X) + pad * 2f, bh = Math.Max(1f, size.Y) + pad * 2f;
+        const float Pad = 60f;
+        float bw = Math.Max(1f, size.X) + Pad * 2f, bh = Math.Max(1f, size.Y) + Pad * 2f;
         float zoom = Math.Clamp(Math.Min(_width / bw, _height / bh), _minZoom, capAtOne ? Math.Min(1f, _maxZoom) : _maxZoom);
         st.Zoom = zoom;
         CenterGraphPoint(st, new Float2(pos.X + size.X * 0.5f, pos.Y + size.Y * 0.5f));
@@ -1017,10 +1020,10 @@ public sealed class NodeGraphBuilder
         if (n.Pinned) return n.Position;
         if (st.Mode == DragMode.MoveNodes && st.SelNodes.Contains(n.Id)) return n.Position + st.DragOffset;
         if (st.Mode == DragMode.MoveGroup && st.ActiveGroup != null
-            && groupOfId(st.ActiveGroup) is { } g && NodeInGroup(n, g)) return n.Position + st.DragOffset;
+            && GroupOfId(st.ActiveGroup) is { } g && NodeInGroup(n, g)) return n.Position + st.DragOffset;
         return n.Position;
 
-        GraphGroup? groupOfId(string id) { foreach (GraphGroup gg in _groups) if (gg.Id == id) return gg; return null; }
+        GraphGroup? GroupOfId(string id) { foreach (GraphGroup gg in _groups) if (gg.Id == id) return gg; return null; }
     }
 
     // Spatial membership: a node belongs to a group if its centre lies inside the group's rect.
@@ -1294,8 +1297,8 @@ public sealed class NodeGraphBuilder
         // beside a labelled chip, loud enough to be seen.
         if (badge.Icon is { } lone && badge.Text.Length == 0)
         {
-            const float size = 20f;
-            ElementBuilder mark = _paper.Box(id).Width(size).Height(size).Margin(6f, 0, UnitValue.Stretch(), UnitValue.Stretch());
+            const float LargeSize = 20f;
+            ElementBuilder mark = _paper.Box(id).Width(LargeSize).Height(LargeSize).Margin(6f, 0, UnitValue.Stretch(), UnitValue.Stretch());
             if (badge.Content != null) mark.Tooltip(badge.Content);
             else if (!string.IsNullOrEmpty(badge.Tooltip)) mark.Tooltip(badge.Tooltip!);
 
@@ -1630,7 +1633,7 @@ public sealed class NodeGraphBuilder
             });
             pb.OnDragEnd(st, (state, e) => EndConnect(state, snap.Layouts));
 
-            bool hov = _paper.IsElementHovered(pb._handle.Data.ID);
+            bool hov = _paper.IsElementHovered(pb.Handle.Data.ID);
             Color pc = s.Port.Color ?? snap.Accent;
             PortShape shape = s.Port.Shape;
             bool placeholder = s.Port.IsPlaceholder;
@@ -1677,7 +1680,7 @@ public sealed class NodeGraphBuilder
             });
             box.OnRightClick(st, (s, e) => { if (!_readOnly) _onWireRemovePoint?.Invoke(c, idx); });
 
-            bool hov = _paper.IsElementHovered(box._handle.Data.ID);
+            bool hov = _paper.IsElementHovered(box.Handle.Data.ID);
             float pointR = Math.Max(1.5f, (hov ? 5.5f : 4.5f) * zoom);
             using (box.Enter())
                 _paper.Draw((canvas, rr) =>

@@ -73,7 +73,7 @@ public abstract class AnimationClipBase
     public bool HasSecondaryClips => _secondaryClips.Length > 0;
 
     /// <summary>Average linear root speed (units per second) over the clip, 0 without root motion.</summary>
-    public float AverageLinearSpeed => RootMotion is null ? 0f : Float3.Length(RootMotion.TotalDelta.position) / Duration;
+    public float AverageLinearSpeed => RootMotion is null ? 0f : Float3.Length(RootMotion.TotalDelta.Position) / Duration;
 
     /// <summary>Returns the secondary clip authored for the given skeleton, or null if none.</summary>
     public AnimationClipBase? GetSecondaryForSkeleton(Skeleton skeleton)

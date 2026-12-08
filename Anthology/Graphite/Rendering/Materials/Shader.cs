@@ -61,6 +61,7 @@ public enum MaterialPropertyType : byte
     Int2,
     Int3,
     Int4,
+    Bool,
     Matrix,
     Texture2D,
     Texture2DArray,
@@ -140,6 +141,8 @@ public readonly struct MaterialValue
     public static MaterialValue FromColor(Float4 value) => new(MaterialPropertyType.Color, value);
 
     public static MaterialValue FromInt(int value) => new(MaterialPropertyType.Int, new Float4(value, 0, 0, 0), value);
+
+    public static MaterialValue FromBool(bool value) => new(MaterialPropertyType.Bool, new Float4(value ? 1 : 0, 0, 0, 0), value ? 1 : 0);
 
     // Integer vectors keep their exact bits in the vector's words.
     public static MaterialValue FromInt2(Int2 value) => new(MaterialPropertyType.Int2, IntBits(value.X, value.Y, 0, 0));
@@ -345,6 +348,9 @@ public sealed class MaterialSchema
             case MaterialPropertyType.Int:
                 record[word] = (uint)(value.Type == MaterialPropertyType.Int ? value.Int : (int)value.Vector.X);
                 break;
+            case MaterialPropertyType.Bool:
+                record[word] = (value.Type == MaterialPropertyType.Int ? value.Int != 0 : value.Vector.X != 0) ? 1u : 0u;
+                break;
             case MaterialPropertyType.Float2:
             case MaterialPropertyType.Int2:
                 WriteFloats(record, word, value.Vector, 2);
@@ -366,10 +372,10 @@ public sealed class MaterialSchema
                 break;
             case MaterialPropertyType.Matrix:
                 Float4x4 matrix = value.Matrix;
-                WriteFloats(record, word, matrix.c0, 4);
-                WriteFloats(record, word + 4, matrix.c1, 4);
-                WriteFloats(record, word + 8, matrix.c2, 4);
-                WriteFloats(record, word + 12, matrix.c3, 4);
+                WriteFloats(record, word, matrix.C0, 4);
+                WriteFloats(record, word + 4, matrix.C1, 4);
+                WriteFloats(record, word + 8, matrix.C2, 4);
+                WriteFloats(record, word + 12, matrix.C3, 4);
                 break;
         }
     }
@@ -377,7 +383,7 @@ public sealed class MaterialSchema
     /// <summary>Bytes and std430 alignment of a property. A texture is its texture and sampler index, without the scale offset.</summary>
     internal static (uint Size, uint Alignment) Std430(MaterialPropertyType type) => type switch
     {
-        MaterialPropertyType.Float or MaterialPropertyType.Int => (4u, 4u),
+        MaterialPropertyType.Float or MaterialPropertyType.Int or MaterialPropertyType.Bool => (4u, 4u),
         MaterialPropertyType.Float2 or MaterialPropertyType.Int2 => (8u, 8u),
         MaterialPropertyType.Float3 or MaterialPropertyType.Int3 => (12u, 16u),
         MaterialPropertyType.Float4 or MaterialPropertyType.Color or MaterialPropertyType.Int4 => (16u, 16u),
@@ -413,6 +419,7 @@ public sealed class MaterialSchema
     {
         ShaderPropertyType.Float => MaterialPropertyType.Float,
         ShaderPropertyType.Integer => MaterialPropertyType.Int,
+        ShaderPropertyType.Bool => MaterialPropertyType.Bool,
         ShaderPropertyType.Color => MaterialPropertyType.Color,
         ShaderPropertyType.Vector => MaterialPropertyType.Float4,
         ShaderPropertyType.Vector2 => MaterialPropertyType.Float2,
@@ -430,6 +437,7 @@ public sealed class MaterialSchema
     {
         MaterialPropertyType.Float => MaterialValue.FromFloat(source.Value.X),
         MaterialPropertyType.Int => MaterialValue.FromInt((int)source.Value.X),
+        MaterialPropertyType.Bool => MaterialValue.FromInt(source.Value.X != 0 ? 1 : 0),
         MaterialPropertyType.Float2 => MaterialValue.FromFloat2(new Float2(source.Value.X, source.Value.Y)),
         MaterialPropertyType.Float3 => MaterialValue.FromFloat3(new Float3(source.Value.X, source.Value.Y, source.Value.Z)),
         MaterialPropertyType.Float4 => MaterialValue.FromFloat4(source.Value),
@@ -781,7 +789,7 @@ public sealed partial class Shader
 
     /// <summary>
     /// Material axes that properties drive: a texture with [Keyword(AXIS)] turns its toggle on while a texture is set, a
-    /// number with [Toggle(AXIS)] while it is not zero, and an integer with [KeywordEnum(AXIS)] picks the value at its index.
+    /// number with [Toggle(AXIS)] while it is not zero (a Bool while it is true), and an integer with [KeywordEnum(AXIS)] picks the value at its index.
     /// A toggle several properties drive is on while any of them is.
     /// </summary>
     public IReadOnlyList<KeywordBinding> KeywordBindings { get; }
@@ -817,8 +825,8 @@ public sealed partial class Shader
             {
                 PassStateBinding binding = passes[p].Bindings[i];
                 int property = FindProperty(binding.Property);
-                if (property < 0 || Properties[property].Type is not (MaterialPropertyType.Float or MaterialPropertyType.Int))
-                    throw new InvalidOperationException($"The pass {passes[p].Name} of {Name} reads its state from [{binding.Property}], which is not a Float or Integer property of the shader.");
+                if (property < 0 || Properties[property].Type is not (MaterialPropertyType.Float or MaterialPropertyType.Int or MaterialPropertyType.Bool))
+                    throw new InvalidOperationException($"The pass {passes[p].Name} of {Name} reads its state from [{binding.Property}], which is not a Float, Integer or Bool property of the shader.");
                 bound[p][i] = (binding.Fields, property);
                 HasStateBindings = true;
             }

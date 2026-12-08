@@ -20,7 +20,7 @@ public class N_DebugPose_Tests
             instance.Update(1f / 60f, Transform3D.Identity);
 
         Assert.Equal(5, seen);
-        Assert.Equal(3f, instance.Pose.GetTransform(0).position.Z, 4);
+        Assert.Equal(3f, instance.Pose.GetTransform(0).Position.Z, 4);
     }
 
     // One bad solve upstream should not spread through everything downstream.
@@ -38,6 +38,6 @@ public class N_DebugPose_Tests
 
         instance.Update(1f / 60f, Transform3D.Identity);
 
-        Assert.Equal(s_skeleton.GetBoneParentSpaceTransform(1).position, instance.Pose.GetTransform(1).position);
+        Assert.Equal(s_skeleton.GetBoneParentSpaceTransform(1).Position, instance.Pose.GetTransform(1).Position);
     }
 }

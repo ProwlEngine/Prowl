@@ -242,7 +242,7 @@ public class ShrinkTests
     private static ElementBuilder Named(Paper p, string name, bool row = false, bool container = false)
     {
         var b = container ? (row ? p.Row(name) : p.Column(name)) : p.Box(name);
-        Ids[name] = b._handle.Data.ID;
+        Ids[name] = b.Handle.Data.ID;
         return b;
     }
 

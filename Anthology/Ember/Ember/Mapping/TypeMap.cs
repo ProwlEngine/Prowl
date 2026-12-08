@@ -24,7 +24,7 @@ public readonly record struct TypeResolution(TypeResolutionKind Kind, Type? Targ
 
     internal static TypeResolution Unchanged(Type type) => new(TypeResolutionKind.Unchanged, type);
     internal static TypeResolution Substituted(Type type) => new(TypeResolutionKind.Substituted, type);
-    internal static readonly TypeResolution Removed = new(TypeResolutionKind.Removed, null);
+    internal static readonly TypeResolution s_removed = new(TypeResolutionKind.Removed, null);
 }
 
 /// <summary>
@@ -86,7 +86,7 @@ public sealed class TypeMap
             "Resolving this type requires resolving itself, so it cannot be matched. Treated as removed.",
             type.FullName ?? type.Name);
 
-        return TypeResolution.Removed;
+        return TypeResolution.s_removed;
     }
 
     private TypeResolution ResolveUncached(Type type)
@@ -102,7 +102,7 @@ public sealed class TypeMap
         {
             AssemblyResolutionKind.Removed => Removed(type),
             AssemblyResolutionKind.Substituted => Substitute(type, assembly.Target!),
-            _ => Validate(type) ? TypeResolution.Unchanged(type) : TypeResolution.Removed,
+            _ => Validate(type) ? TypeResolution.Unchanged(type) : TypeResolution.s_removed,
         };
     }
 
@@ -110,13 +110,13 @@ public sealed class TypeMap
     {
         _report.Report(ReloadCode.TypeRemoved, ReloadSeverity.Info,
             "Type no longer exists. References to its instances become null.", type.FullName ?? type.Name);
-        return TypeResolution.Removed;
+        return TypeResolution.s_removed;
     }
 
     private TypeResolution ResolveArray(Type type)
     {
         TypeResolution element = Resolve(type.GetElementType()!);
-        if (element.IsRemoved) return TypeResolution.Removed;
+        if (element.IsRemoved) return TypeResolution.s_removed;
         if (element.IsUnchanged) return TypeResolution.Unchanged(type);
 
         int rank = type.GetArrayRank();
@@ -126,14 +126,14 @@ public sealed class TypeMap
     private TypeResolution ResolveWrapped(Type type, Func<Type, Type> wrap)
     {
         TypeResolution element = Resolve(type.GetElementType()!);
-        if (element.IsRemoved) return TypeResolution.Removed;
+        if (element.IsRemoved) return TypeResolution.s_removed;
         return element.IsUnchanged ? TypeResolution.Unchanged(type) : TypeResolution.Substituted(wrap(element.Target!));
     }
 
     private TypeResolution ResolveConstructedGeneric(Type type)
     {
         TypeResolution definition = Resolve(type.GetGenericTypeDefinition());
-        if (definition.IsRemoved) return TypeResolution.Removed;
+        if (definition.IsRemoved) return TypeResolution.s_removed;
 
         Type[] arguments = type.GetGenericArguments();
         bool changed = definition.IsSubstituted;
@@ -141,7 +141,7 @@ public sealed class TypeMap
         for (int i = 0; i < arguments.Length; i++)
         {
             TypeResolution argument = Resolve(arguments[i]);
-            if (argument.IsRemoved) return TypeResolution.Removed;
+            if (argument.IsRemoved) return TypeResolution.s_removed;
 
             changed |= argument.IsSubstituted;
             arguments[i] = argument.Target!;
@@ -163,7 +163,7 @@ public sealed class TypeMap
         Type? candidate = target.GetType(type.FullName);
         if (candidate == null) return Removed(type);
 
-        return Validate(candidate) ? TypeResolution.Substituted(candidate) : TypeResolution.Removed;
+        return Validate(candidate) ? TypeResolution.Substituted(candidate) : TypeResolution.s_removed;
     }
 
     private TypeResolution SubstituteSynthetic(Type type, Assembly target, in SyntheticName name)
@@ -174,8 +174,8 @@ public sealed class TypeMap
             SyntheticKind.AnonymousType => SubstituteAnonymous(type, target),
             SyntheticKind.ReadOnlyList or SyntheticKind.InlineArray => type.FullName is { } fullName && target.GetType(fullName) is { } found
                                 ? TypeResolution.Substituted(found)
-                                : TypeResolution.Removed,
-            _ => TypeResolution.Removed,// Other synthetic kinds are not structurally matched, so they cannot be carried over.
+                                : TypeResolution.s_removed,
+            _ => TypeResolution.s_removed,// Other synthetic kinds are not structurally matched, so they cannot be carried over.
         };
     }
 
@@ -184,15 +184,15 @@ public sealed class TypeMap
     private TypeResolution SubstituteNested(Type type, in SyntheticName name)
     {
         Type? declaring = type.DeclaringType;
-        if (declaring == null) return TypeResolution.Removed;
+        if (declaring == null) return TypeResolution.s_removed;
 
         TypeResolution newDeclaring = Resolve(declaring);
-        if (newDeclaring.Target is not { } target) return TypeResolution.Removed;
+        if (newDeclaring.Target is not { } target) return TypeResolution.s_removed;
 
         if (name.Ordinal < 0 && name.SubOrdinal < 0)
         {
             Type? byName = target.GetNestedType(type.Name, AnyNested);
-            return byName == null ? TypeResolution.Removed : TypeResolution.Substituted(byName);
+            return byName == null ? TypeResolution.s_removed : TypeResolution.Substituted(byName);
         }
 
         SyntheticIndex previousIndex = _indexes.For(declaring.Assembly);
@@ -203,10 +203,10 @@ public sealed class TypeMap
             _report.Report(ReloadCode.ScopeMethodUnmatched, ReloadSeverity.Warning,
                 $"No method with lambda scope ordinal {name.Ordinal} was found, so its {name.Kind} cannot be matched.",
                 declaring.FullName);
-            return TypeResolution.Removed;
+            return TypeResolution.s_removed;
         }
 
-        if (_members.ResolveMethod(scope) is not { } newScope) return TypeResolution.Removed;
+        if (_members.ResolveMethod(scope) is not { } newScope) return TypeResolution.s_removed;
 
         SyntheticIndex currentIndex = _indexes.For(target.Assembly);
         var key = new SyntheticTypeKey(
@@ -218,7 +218,7 @@ public sealed class TypeMap
 
         _report.Report(ReloadCode.SyntheticTypeUnmatched, ReloadSeverity.Warning,
             $"No counterpart for this {name.Kind}. Anything it held is dropped.", type.FullName ?? type.Name);
-        return TypeResolution.Removed;
+        return TypeResolution.s_removed;
     }
 
     private TypeResolution SubstituteAnonymous(Type type, Assembly target)
@@ -226,14 +226,14 @@ public sealed class TypeMap
         if (!type.IsGenericTypeDefinition) return TypeResolution.Unchanged(type);
 
         string[]? properties = AnonymousPropertyNames(type);
-        if (properties == null) return TypeResolution.Removed;
+        if (properties == null) return TypeResolution.s_removed;
 
         Type? matched = _indexes.For(target).FindAnonymous(properties);
         if (matched != null) return TypeResolution.Substituted(matched);
 
         _report.Report(ReloadCode.AnonymousTypeUnmatched, ReloadSeverity.Warning,
             $"No anonymous type with properties {{ {string.Join(", ", properties)} }} exists after the reload.", null);
-        return TypeResolution.Removed;
+        return TypeResolution.s_removed;
     }
 
     private static string[]? AnonymousPropertyNames(Type type)
@@ -245,11 +245,11 @@ public sealed class TypeMap
         for (int i = 0; i < parameters.Length; i++)
         {
             string name = parameters[i].Name;
-            const string suffix = ">j__TPar";
-            if (name.Length <= suffix.Length + 1 || name[0] != '<' || !name.EndsWith(suffix, StringComparison.Ordinal))
+            const string Suffix = ">j__TPar";
+            if (name.Length <= Suffix.Length + 1 || name[0] != '<' || !name.EndsWith(Suffix, StringComparison.Ordinal))
                 return null;
 
-            names[i] = name[1..^suffix.Length];
+            names[i] = name[1..^Suffix.Length];
         }
         return names;
     }
@@ -257,7 +257,7 @@ public sealed class TypeMap
     // Generic parameters and some nested types have no full name, so they are located through their owner.
     private TypeResolution SubstituteUnnamed(Type type)
     {
-        if (type.DeclaringType == null) return TypeResolution.Removed;
+        if (type.DeclaringType == null) return TypeResolution.s_removed;
 
         if (type.IsGenericMethodParameter)
         {
@@ -265,22 +265,22 @@ public sealed class TypeMap
             Type[]? arguments = method?.GetGenericArguments();
             return arguments != null && type.GenericParameterPosition < arguments.Length
                 ? TypeResolution.Substituted(arguments[type.GenericParameterPosition])
-                : TypeResolution.Removed;
+                : TypeResolution.s_removed;
         }
 
         TypeResolution declaring = Resolve(type.DeclaringType);
-        if (declaring.Target is not { } target) return TypeResolution.Removed;
+        if (declaring.Target is not { } target) return TypeResolution.s_removed;
 
         if (type.IsGenericTypeParameter)
         {
             Type[] arguments = target.GetGenericArguments();
             return type.GenericParameterPosition < arguments.Length
                 ? TypeResolution.Substituted(arguments[type.GenericParameterPosition])
-                : TypeResolution.Removed;
+                : TypeResolution.s_removed;
         }
 
         Type? nested = target.GetNestedType(type.Name, AnyNested);
-        return nested == null ? TypeResolution.Removed : TypeResolution.Substituted(nested);
+        return nested == null ? TypeResolution.s_removed : TypeResolution.Substituted(nested);
     }
 
     /// <summary>

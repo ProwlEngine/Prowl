@@ -91,7 +91,7 @@ public class N_SubGraph_Tests
 
         instance.Pose.CalculateModelSpaceTransforms();
         int foot = avatar.Humanoid!.GetSkeletonBoneIndex(HumanBodyBone.LeftFoot);
-        Assert.Equal(0.2, (double)instance.Pose.GetModelSpaceTransform(foot).position.Y, 2);
+        Assert.Equal(0.2, (double)instance.Pose.GetModelSpaceTransform(foot).Position.Y, 2);
     }
 
     [Fact]
@@ -146,14 +146,14 @@ public class N_SubGraph_Tests
 
         instance.SetFloat("HostBlend", 0f);
         instance.Update(0.016f);
-        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(0.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetFloat("HostBlend", 1f);
         instance.Update(0.016f);
-        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(10.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
 
         instance.SetFloat("HostBlend", 0.5f);
         instance.Update(0.016f);
-        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).position.Z, 3);
+        Assert.Equal(5.0, (double)instance.Pose.GetTransform(0).Position.Z, 3);
     }
 }

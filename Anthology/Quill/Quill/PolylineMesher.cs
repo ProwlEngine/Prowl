@@ -85,24 +85,24 @@ internal static class PolylineMesher
     private const float MiterAngleLimitCos = -0.9999619f; // cos(179.5 degrees)
 
     // Per-call scratch state (one set per thread).
-    [ThreadStatic] private static List<Float2>? _points;
-    [ThreadStatic] private static List<Float2>? _normals;
-    [ThreadStatic] private static List<float>? _segLenSqr;
-    [ThreadStatic] private static List<Arc>? _arcs;
-    [ThreadStatic] private static List<Vertex>? _vtx;
-    [ThreadStatic] private static List<uint>? _idx;
+    [ThreadStatic] private static List<Float2>? s_points;
+    [ThreadStatic] private static List<Float2>? s_normals;
+    [ThreadStatic] private static List<float>? s_segLenSqr;
+    [ThreadStatic] private static List<Arc>? s_arcs;
+    [ThreadStatic] private static List<Vertex>? s_vtx;
+    [ThreadStatic] private static List<uint>? s_idx;
 
-    [ThreadStatic] private static Color32 _color;
-    [ThreadStatic] private static float _covCore; // peak coverage of the solid core (1, or < 1 for sub-pixel lines)
-    [ThreadStatic] private static int _base;       // base vertex index of the current sliding window (slot 0)
-    [ThreadStatic] private static float _roundingMinDistance;
+    [ThreadStatic] private static Color32 s_color;
+    [ThreadStatic] private static float s_covCore; // peak coverage of the solid core (1, or < 1 for sub-pixel lines)
+    [ThreadStatic] private static int s_base;       // base vertex index of the current sliding window (slot 0)
+    [ThreadStatic] private static float s_roundingMinDistance;
 
-    private static List<Float2> Points => _points ??= [];
-    private static List<Float2> Normals => _normals ??= [];
-    private static List<float> SegLenSqr => _segLenSqr ??= [];
-    private static List<Arc> Arcs => _arcs ??= [];
-    private static List<Vertex> Vtx => _vtx ??= [];
-    private static List<uint> Idx => _idx ??= [];
+    private static List<Float2> Points => s_points ??= [];
+    private static List<Float2> Normals => s_normals ??= [];
+    private static List<float> SegLenSqr => s_segLenSqr ??= [];
+    private static List<Arc> Arcs => s_arcs ??= [];
+    private static List<Vertex> Vtx => s_vtx ??= [];
+    private static List<uint> Idx => s_idx ??= [];
 
     // netstandard2.1 has no List.EnsureCapacity, so grow via the Capacity setter.
     private static void Reserve<T>(List<T> list, int capacity)
@@ -138,7 +138,7 @@ internal static class PolylineMesher
         if (points.Count < 2 || thickness <= 0 || color.A == 0)
             return;
 
-        _roundingMinDistance = roundingMinDistance > 0.5f ? roundingMinDistance : 2.0f;
+        s_roundingMinDistance = roundingMinDistance > 0.5f ? roundingMinDistance : 2.0f;
 
         // Drop consecutive duplicate points (zero-length segments break the normals).
         for (int i = 0; i < points.Count; i++)
@@ -165,18 +165,18 @@ internal static class PolylineMesher
         ComputeNormalsAndLengths(closed);
 
         // Set up colour, thickness and fringe exactly like the reference dispatcher.
-        _color = color;
+        s_color = color;
         float coreThickness = thickness - fringeWidth;
         float fringeThickness;
-        _covCore = 1.0f;
+        s_covCore = 1.0f;
 
         if (coreThickness < 0.0f)
         {
             // Sub-pixel line: keep a one-pixel-wide footprint and fade the peak coverage instead
             // of shrinking the geometry to nothing. This keeps thin lines crisp while letting them
             // fade out smoothly as they get thinner than a pixel.
-            _covCore = thickness / fringeWidth;
-            if (_covCore <= 0.0f)
+            s_covCore = thickness / fringeWidth;
+            if (s_covCore <= 0.0f)
                 return;
             coreThickness = 0.0f;
             fringeThickness = fringeWidth * 2.0f;
@@ -238,8 +238,8 @@ internal static class PolylineMesher
 
     private static void SetSlot(int slot, float x, float y, float coverage)
     {
-        int a = _base + slot;
-        var v = new Vertex(F(x, y), F(coverage, 0f), _color);
+        int a = s_base + slot;
+        var v = new Vertex(F(x, y), F(coverage, 0f), s_color);
         if (a < Vtx.Count)
             Vtx[a] = v;
         else
@@ -249,30 +249,30 @@ internal static class PolylineMesher
         }
     }
 
-    private static void Vc(int slot, float x, float y) => SetSlot(slot, x, y, _covCore); // core vertex
+    private static void Vc(int slot, float x, float y) => SetSlot(slot, x, y, s_covCore); // core vertex
     private static void Vf(int slot, float x, float y) => SetSlot(slot, x, y, 0f);        // fringe vertex
 
     private static void Tri(int a, int b, int c)
     {
-        Idx.Add((uint)(_base + a));
-        Idx.Add((uint)(_base + b));
-        Idx.Add((uint)(_base + c));
+        Idx.Add((uint)(s_base + a));
+        Idx.Add((uint)(s_base + b));
+        Idx.Add((uint)(s_base + c));
     }
 
-    private static void Commit(int n) => _base += n;
+    private static void Commit(int n) => s_base += n;
 
     private static Float2 SlotPos(int slot)
     {
-        Vertex v = Vtx[_base + slot];
-        return F(v.x, v.y);
+        Vertex v = Vtx[s_base + slot];
+        return F(v.X, v.Y);
     }
 
     private static void OffsetSlot(int slot, float dx, float dy)
     {
-        int a = _base + slot;
+        int a = s_base + slot;
         Vertex v = Vtx[a];
-        v.x += (float)dx;
-        v.y += (float)dy;
+        v.X += (float)dx;
+        v.Y += (float)dy;
         Vtx[a] = v;
     }
 
@@ -341,8 +341,8 @@ internal static class PolylineMesher
         if (arms == 0)
             return;
 
-        float covInner = coreRadius > 0.0f ? _covCore : 0f;
-        float covOuter = fringeRadius > 0.0f ? 0f : _covCore;
+        float covInner = coreRadius > 0.0f ? s_covCore : 0f;
+        float covOuter = fringeRadius > 0.0f ? 0f : s_covCore;
 
         foreach (Arc arc in Arcs)
         {
@@ -361,10 +361,10 @@ internal static class PolylineMesher
                 float dy = arc.From.Y * maxRadius;
 
                 // Center (full coverage) + ring (fringe coverage).
-                Vtx.Add(new Vertex(arc.Center, F(_covCore, 0f), _color));
+                Vtx.Add(new Vertex(arc.Center, F(s_covCore, 0f), s_color));
                 for (int j = 0; j <= seg; j++)
                 {
-                    Vtx.Add(new Vertex(F(arc.Center.X + dx, arc.Center.Y + dy), F(covInner, 0f), _color));
+                    Vtx.Add(new Vertex(F(arc.Center.X + dx, arc.Center.Y + dy), F(covInner, 0f), s_color));
                     float nx = dx * stepCos - dy * stepSin;
                     float ny = dx * stepSin + dy * stepCos;
                     dx = nx; dy = ny;
@@ -381,11 +381,11 @@ internal static class PolylineMesher
                 float dx = arc.From.X;
                 float dy = arc.From.Y;
 
-                Vtx.Add(new Vertex(arc.Center, F(_covCore, 0f), _color)); // 0 = center
+                Vtx.Add(new Vertex(arc.Center, F(s_covCore, 0f), s_color)); // 0 = center
                 for (int j = 0; j <= seg; j++)
                 {
-                    Vtx.Add(new Vertex(F(arc.Center.X + dx * coreRadius, arc.Center.Y + dy * coreRadius), F(covInner, 0f), _color));
-                    Vtx.Add(new Vertex(F(arc.Center.X + dx * fringeRadius, arc.Center.Y + dy * fringeRadius), F(covOuter, 0f), _color));
+                    Vtx.Add(new Vertex(F(arc.Center.X + dx * coreRadius, arc.Center.Y + dy * coreRadius), F(covInner, 0f), s_color));
+                    Vtx.Add(new Vertex(F(arc.Center.X + dx * fringeRadius, arc.Center.Y + dy * fringeRadius), F(covOuter, 0f), s_color));
                     float nx = dx * stepCos - dy * stepSin;
                     float ny = dx * stepSin + dy * stepCos;
                     dx = nx; dy = ny;
@@ -444,7 +444,7 @@ internal static class PolylineMesher
         CapType endCap = MapCap(endCapStyle);
 
         int b0 = Vtx.Count;
-        _base = b0;
+        s_base = b0;
 
         Float2 p0 = pts[closed ? count - 1 : 0];
         Float2 n0 = normals[closed ? count - 1 : 0];
@@ -683,7 +683,7 @@ internal static class PolylineMesher
         CapType endCap = MapCap(endCapStyle);
 
         int b0 = Vtx.Count;
-        _base = b0;
+        s_base = b0;
 
         Float2 p0 = pts[closed ? count - 1 : 0];
         Float2 n0 = normals[closed ? count - 1 : 0];
@@ -828,7 +828,7 @@ internal static class PolylineMesher
             }
             else // ThickButt (overlap)
             {
-                ThickButt(p1, n0, n1, cosTheta, sinThetaOf(n0, n1), preferred, miterOffX, miterOffY,
+                ThickButt(p1, n0, n1, cosTheta, SinThetaOf(n0, n1), preferred, miterOffX, miterOffY,
                     fringeMiterOffX, fringeMiterOffY, halfThickness, halfFringe, fringeWidth, miterDistLimit);
             }
         }
@@ -843,7 +843,7 @@ internal static class PolylineMesher
         }
     }
 
-    private static float sinThetaOf(Float2 n0, Float2 n1) => n0.Y * n1.X - n0.X * n1.Y;
+    private static float SinThetaOf(Float2 n0, Float2 n1) => n0.Y * n1.X - n0.X * n1.Y;
 
     private static void ThickButt(Float2 p1, Float2 n0, Float2 n1, float cosTheta, float sinTheta,
         JointStyle preferred, float miterOffX, float miterOffY, float fringeMiterOffX, float fringeMiterOffY,
@@ -1021,10 +1021,10 @@ internal static class PolylineMesher
     {
         for (int k = 0; k < slotCount; k++)
         {
-            Vertex src = Vtx[_base + k];
+            Vertex src = Vtx[s_base + k];
             Vertex dst = Vtx[startBase + k];
-            dst.x = src.x;
-            dst.y = src.y;
+            dst.X = src.X;
+            dst.Y = src.Y;
             Vtx[startBase + k] = dst;
         }
     }

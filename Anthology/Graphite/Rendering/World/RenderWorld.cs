@@ -204,10 +204,10 @@ internal struct ObjectTransform
 
     public ObjectTransform(in Double4x4 m)
     {
-        (Float3 high, Float3 low) = Precise.Split(new Double3(m.c3.X, m.c3.Y, m.c3.Z));
-        Row0 = new Float4((float)m.c0.X, (float)m.c1.X, (float)m.c2.X, high.X);
-        Row1 = new Float4((float)m.c0.Y, (float)m.c1.Y, (float)m.c2.Y, high.Y);
-        Row2 = new Float4((float)m.c0.Z, (float)m.c1.Z, (float)m.c2.Z, high.Z);
+        (Float3 high, Float3 low) = Precise.Split(new Double3(m.C3.X, m.C3.Y, m.C3.Z));
+        Row0 = new Float4((float)m.C0.X, (float)m.C1.X, (float)m.C2.X, high.X);
+        Row1 = new Float4((float)m.C0.Y, (float)m.C1.Y, (float)m.C2.Y, high.Y);
+        Row2 = new Float4((float)m.C0.Z, (float)m.C1.Z, (float)m.C2.Z, high.Z);
         TranslationLow = new Float4(low.X, low.Y, low.Z, 0);
     }
 }
@@ -1466,13 +1466,13 @@ public sealed partial class RenderWorld : IDisposable
             Float3 c = (local.Min + local.Max) * 0.5f;
             Float3 e = (local.Max - local.Min) * 0.5f;
             Double3 center = new(
-                m.c0.X * c.X + m.c1.X * c.Y + m.c2.X * c.Z + m.c3.X,
-                m.c0.Y * c.X + m.c1.Y * c.Y + m.c2.Y * c.Z + m.c3.Y,
-                m.c0.Z * c.X + m.c1.Z * c.Y + m.c2.Z * c.Z + m.c3.Z);
+                m.C0.X * c.X + m.C1.X * c.Y + m.C2.X * c.Z + m.C3.X,
+                m.C0.Y * c.X + m.C1.Y * c.Y + m.C2.Y * c.Z + m.C3.Y,
+                m.C0.Z * c.X + m.C1.Z * c.Y + m.C2.Z * c.Z + m.C3.Z);
             Float3 extents = new(
-                (float)(Math.Abs(m.c0.X) * e.X + Math.Abs(m.c1.X) * e.Y + Math.Abs(m.c2.X) * e.Z),
-                (float)(Math.Abs(m.c0.Y) * e.X + Math.Abs(m.c1.Y) * e.Y + Math.Abs(m.c2.Y) * e.Z),
-                (float)(Math.Abs(m.c0.Z) * e.X + Math.Abs(m.c1.Z) * e.Y + Math.Abs(m.c2.Z) * e.Z));
+                (float)(Math.Abs(m.C0.X) * e.X + Math.Abs(m.C1.X) * e.Y + Math.Abs(m.C2.X) * e.Z),
+                (float)(Math.Abs(m.C0.Y) * e.X + Math.Abs(m.C1.Y) * e.Y + Math.Abs(m.C2.Y) * e.Z),
+                (float)(Math.Abs(m.C0.Z) * e.X + Math.Abs(m.C1.Z) * e.Y + Math.Abs(m.C2.Z) * e.Z));
             return (center, extents);
         }
 
@@ -1601,9 +1601,9 @@ public sealed partial class RenderWorld : IDisposable
         }
 
         internal static double Determinant3(in Double4x4 m)
-            => m.c0.X * (m.c1.Y * m.c2.Z - m.c2.Y * m.c1.Z)
-             - m.c1.X * (m.c0.Y * m.c2.Z - m.c2.Y * m.c0.Z)
-             + m.c2.X * (m.c0.Y * m.c1.Z - m.c1.Y * m.c0.Z);
+            => m.C0.X * (m.C1.Y * m.C2.Z - m.C2.Y * m.C1.Z)
+             - m.C1.X * (m.C0.Y * m.C2.Z - m.C2.Y * m.C0.Z)
+             + m.C2.X * (m.C0.Y * m.C1.Z - m.C1.Y * m.C0.Z);
 
         private void Grow(int capacity)
         {

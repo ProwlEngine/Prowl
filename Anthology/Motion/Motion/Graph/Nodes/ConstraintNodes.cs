@@ -17,13 +17,13 @@ internal static class BoneWriter
 
     /// <summary>Writes a model space rotation onto a bone, keeping its local position and scale.</summary>
     public static void SetModelRotation(Pose pose, int bone, Quaternion model)
-        => SetModelRotation(pose, bone, ParentModel(pose, bone).rotation, model);
+        => SetModelRotation(pose, bone, ParentModel(pose, bone).Rotation, model);
 
     /// <summary>The same write for a caller that already knows the parent's model rotation.</summary>
     public static void SetModelRotation(Pose pose, int bone, Quaternion parentModelRotation, Quaternion model)
     {
         Transform3D local = pose.GetTransform(bone);
-        pose.SetTransform(bone, new Transform3D(local.position, Quaternion.Normalize(Quaternion.Inverse(parentModelRotation) * model), local.scale));
+        pose.SetTransform(bone, new Transform3D(local.Position, Quaternion.Normalize(Quaternion.Inverse(parentModelRotation) * model), local.Scale));
     }
 }
 
@@ -88,15 +88,15 @@ public sealed class AimConstraintDefinition : PoseNodeDefinition
                 return;
 
             Transform3D model = Pose.GetModelSpaceTransform(_bone);
-            Float3 toGoal = goal - model.position;
+            Float3 toGoal = goal - model.Position;
             if (Float3.LengthSquared(toGoal) < 1e-10f)
                 return;
 
-            Quaternion aimed = Quaternion.Normalize(Quaternion.FromToRotation(model.rotation * _def.AimAxis, Float3.Normalize(toGoal)) * model.rotation);
+            Quaternion aimed = Quaternion.Normalize(Quaternion.FromToRotation(model.Rotation * _def.AimAxis, Float3.Normalize(toGoal)) * model.Rotation);
             if (_def.MaxAngleDegrees > 0f)
-                aimed = Limit(model.rotation, aimed, _def.MaxAngleDegrees * MathF.PI / 180f);
+                aimed = Limit(model.Rotation, aimed, _def.MaxAngleDegrees * MathF.PI / 180f);
 
-            BoneWriter.SetModelRotation(Pose, _bone, Quaternion.Slerp(model.rotation, aimed, weight));
+            BoneWriter.SetModelRotation(Pose, _bone, Quaternion.Slerp(model.Rotation, aimed, weight));
         }
 
         private static Quaternion Limit(Quaternion from, Quaternion to, float maxRadians)
@@ -196,9 +196,9 @@ public sealed class CopyConstraintDefinition : PoseNodeDefinition
             Transform3D goal = TransformOps.Combine(source, _def.Offset);
             Transform3D model = Pose.GetModelSpaceTransform(_bone);
 
-            Float3 position = (_def.Channels & TransformChannels.Position) != 0 ? Maths.Lerp(model.position, goal.position, weight) : model.position;
-            Quaternion rotation = (_def.Channels & TransformChannels.Rotation) != 0 ? Quaternion.Slerp(model.rotation, goal.rotation, weight) : model.rotation;
-            Float3 scale = (_def.Channels & TransformChannels.Scale) != 0 ? Maths.Lerp(model.scale, goal.scale, weight) : model.scale;
+            Float3 position = (_def.Channels & TransformChannels.Position) != 0 ? Maths.Lerp(model.Position, goal.Position, weight) : model.Position;
+            Quaternion rotation = (_def.Channels & TransformChannels.Rotation) != 0 ? Quaternion.Slerp(model.Rotation, goal.Rotation, weight) : model.Rotation;
+            Float3 scale = (_def.Channels & TransformChannels.Scale) != 0 ? Maths.Lerp(model.Scale, goal.Scale, weight) : model.Scale;
 
             Transform3D parent = BoneWriter.ParentModel(Pose, _bone);
             Pose.SetTransform(_bone, TransformOps.Delta(parent, new Transform3D(position, rotation, scale)));
@@ -273,7 +273,7 @@ public sealed class TwistDistributionDefinition : PoseNodeDefinition
                 _shares[i] = _def.TwistBones[i].Share;
             }
 
-            _driverReference = _driver == Skeleton.InvalidIndex ? Quaternion.Identity : context.Skeleton.GetBoneParentSpaceTransform(_driver).rotation;
+            _driverReference = _driver == Skeleton.InvalidIndex ? Quaternion.Identity : context.Skeleton.GetBoneParentSpaceTransform(_driver).Rotation;
             _axis = TransformOps.SafeNormalize(_def.Axis);
             BuildBoneAxes(context.Skeleton);
         }
@@ -286,13 +286,13 @@ public sealed class TwistDistributionDefinition : PoseNodeDefinition
                 return;
 
             IReadOnlyList<Transform3D> model = skeleton.ModelSpaceReferencePose;
-            Float3 modelAxis = model[_driver].rotation * _axis;
+            Float3 modelAxis = model[_driver].Rotation * _axis;
 
             for (int i = 0; i < _bones.Length; i++)
             {
                 if (_bones[i] == Skeleton.InvalidIndex)
                     continue;
-                _boneAxes[i] = TransformOps.SafeNormalize(Quaternion.Inverse(model[_bones[i]].rotation) * modelAxis);
+                _boneAxes[i] = TransformOps.SafeNormalize(Quaternion.Inverse(model[_bones[i]].Rotation) * modelAxis);
             }
         }
 
@@ -302,7 +302,7 @@ public sealed class TwistDistributionDefinition : PoseNodeDefinition
             if (_driver == Skeleton.InvalidIndex || Float3.LengthSquared(_axis) < 0.5f)
                 return;
 
-            float roll = Roll(Quaternion.Normalize(Quaternion.Inverse(_driverReference) * Pose.GetTransform(_driver).rotation), _axis);
+            float roll = Roll(Quaternion.Normalize(Quaternion.Inverse(_driverReference) * Pose.GetTransform(_driver).Rotation), _axis);
             for (int i = 0; i < _bones.Length; i++)
             {
                 int bone = _bones[i];
@@ -311,7 +311,7 @@ public sealed class TwistDistributionDefinition : PoseNodeDefinition
 
                 Transform3D local = Pose.GetTransform(bone);
                 Quaternion twist = Quaternion.AxisAngle(_boneAxes[i], roll * _shares[i]);
-                Pose.SetTransform(bone, new Transform3D(local.position, Quaternion.Normalize(local.rotation * twist), local.scale));
+                Pose.SetTransform(bone, new Transform3D(local.Position, Quaternion.Normalize(local.Rotation * twist), local.Scale));
             }
         }
 

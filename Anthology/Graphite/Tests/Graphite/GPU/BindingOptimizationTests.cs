@@ -11,7 +11,7 @@ namespace Prowl.Graphite.Tests;
 // transient-UBO reuse, resolve-once, and command-buffer pooling. These exercise the code paths that
 // only trigger across multiple draws in one recording (fast-path skips, per-set identity caching),
 // and assert results stay correct - a stale cached set or reused transient would produce wrong values.
-public abstract class BindingOptimizationTests<T> : GraphicsDeviceTestBase<T> where T : GraphicsDeviceCreator
+public abstract class BindingOptimizationTests<T> : GraphicsDeviceTestBase<T> where T : IGraphicsDeviceCreator
 {
     // ---- Compute: two sets, each with a loose-uniform UBO plus a structured output ----
 
