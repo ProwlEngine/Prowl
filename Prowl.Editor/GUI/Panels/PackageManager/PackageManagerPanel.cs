@@ -456,14 +456,10 @@ public sealed partial class PackageManagerPanel : DockPanel
         _ => (EditorIcons.CircleXmark, EditorTheme.Red400),
     };
 
-    // Why the gallery's Add or Switch can't be used now, or nothing when it can.
-    private static string GalleryBusyTip(PackageOperation? op, bool busy)
-        => !busy ? "" : op != null ? Loc.Get("pkg.busy_op") : BlockedShort();
+    // Why a disabled action can't be used now, or nothing when it can: a change to it runs, or the files can't be read.
+    private static string BusyTip(PackageOperation? op, bool busy) => !busy ? "" : Loc.Get(op != null ? "pkg.busy_op" : "pkg.busy_load");
 
-    // Why nothing can be changed now, for a disabled button's tooltip: the files can't be read.
-    internal static string BlockedShort() => Loc.Get("pkg.busy_load");
-
-    // The same, at more length, for the toolbar's Add.
+    // Why the files block changes, at more length, for the Add buttons.
     private static string BlockedTooltip() => Loc.Get("pkg.blocked_by_load_error");
 
     private static bool Matches(InstalledPackage? package, string filter)
@@ -510,7 +506,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                     {
                         Origami.Button(paper, "pm_restore_all_b", Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null))
                             .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(restoring != null || !CanChange(manager)).Loading(restoring != null)
-                            .Tooltip(restoring != null ? Loc.Get("pkg.busy_op") : !CanChange(manager) ? BlockedShort() : "").Show();
+                            .Tooltip(BusyTip(restoring, restoring != null || !CanChange(manager))).Show();
                         if (restoring != null)
                             Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
                                 .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();

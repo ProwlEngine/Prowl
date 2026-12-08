@@ -348,7 +348,7 @@ public sealed partial class PackageManagerPanel
                         SelectWhenDone(add);
                     })
                     .Primary().Small().LeadingIcon(EditorIcons.Plus).Disabled(busy).Loading(op != null)
-                    .Tooltip(busy ? GalleryBusyTip(op, busy) : "").Show();
+                    .Tooltip(BusyTip(op, busy)).Show();
             else
             {
                 // A local copy is the project's own now: it is gone to, not switched.
@@ -356,7 +356,7 @@ public sealed partial class PackageManagerPanel
                     Origami.Button(paper, "pm_gd_change", Loc.Get("pkg.switch_to", new { version = chosen.Length == 0 ? Loc.Get("pkg.default_branch_short") : chosen }),
                             () => ConfirmChangeVersion(manager, installed, manager.StatusOf(installed.Name), chosen.Length == 0 ? null : chosen))
                         .Primary().Small().Disabled(busy).Loading(op != null)
-                        .Tooltip(GalleryBusyTip(op, busy)).Show();
+                        .Tooltip(BusyTip(op, busy)).Show();
                 Origami.Button(paper, "pm_gd_open", Loc.Get("pkg.go_to_installed"), () => GoToInstalled(installed.Name))
                     .Small().Outline().LeadingIcon(EditorIcons.ArrowRight).Show();
             }
