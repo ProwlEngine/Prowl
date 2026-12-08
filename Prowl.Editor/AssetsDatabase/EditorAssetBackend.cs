@@ -2468,17 +2468,10 @@ public class EditorAssetBackend : AssetBackend
             Runtime.Debug.LogWarning("AssetDatabase.Refresh must run on the main thread; ignoring.");
             return;
         }
-
-        _watcher?.WatchNewRoots();
-        ProcessFileChanges(force: true);
-        ScanAssets();
-        ImportDirty();
-        MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
-        RefreshResourcesMap();
-        InvalidateFolderIndex();
+        Reconcile("");
     }
 
-    /// <summary> Imports what changed under an asset path prefix after folders were swapped on disk. Entries for files that are gone become missing. </summary>
+    /// <summary> Imports what changed under an asset path prefix. Entries for files that are gone become missing. </summary>
     public void Reconcile(string assetPathPrefix)
     {
         if (!AssetLoader.IsMainThread) return;
