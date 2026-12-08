@@ -204,7 +204,8 @@ internal static class PackageJson
         catch
         {
             // The file is open elsewhere, say: the old one is whole, and no half step is left beside it.
-            PackageFiles.TryDelete(temp);
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             throw;
         }
     }
