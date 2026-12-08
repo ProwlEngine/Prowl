@@ -70,6 +70,7 @@ internal static class ShaderSyntax
     {
         ["Float"] = "Float property, default = 0.5.",
         ["Integer"] = "Integer property, stored as a float, default = 1.",
+        ["Bool"] = "Bool property for a GLSL bool uniform, default = true or false.",
         ["Color"] = "Colour property, default = (r, g, b, a).",
         ["Vector"] = "Four component vector, default = (x, y, z, w).",
         ["Vector2"] = "Two component vector.",
@@ -87,7 +88,7 @@ internal static class ShaderSyntax
         ["Gamma"] = "Gamma. The colour is entered in gamma space and stored linear.",
         ["Range"] = "Range(min, max). Shown as a slider between the bounds.",
         ["Keyword"] = "Keyword(AXIS). The material toggle AXIS is on while a texture is set.",
-        ["Toggle"] = "Toggle(AXIS). The material toggle AXIS is on while the value is not zero.",
+        ["Toggle"] = "Toggle(AXIS). The material toggle AXIS is on while the value is not zero, or while a Bool is true.",
         ["KeywordEnum"] = "KeywordEnum(AXIS). The material axis AXIS takes the value at the integer's index.",
         ["Enum"] = "Enum(A, B, C). Shown as a dropdown of the names, stored as their index.",
         ["Header"] = "Header(\"Text\"). A heading drawn above the property.",

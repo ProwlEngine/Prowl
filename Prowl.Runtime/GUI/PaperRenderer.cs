@@ -459,13 +459,13 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat2("brushParams2", call.BrushParams2);
                 _properties.SetFloat4("textureTransform", call.TextureTransform);
                 _properties.SetFloat2("textureTranslation", call.TextureTranslation);
-                _properties.SetInt("texturePremultiplied", call.TexturePremultiplied ? 1 : 0);
+                _properties.SetBool("texturePremultiplied", call.TexturePremultiplied);
                 _properties.SetFloat2("viewportSize", extent);
                 _properties.SetFloat2("viewportOrigin", origin);
                 _properties.SetFloat("backdropBlurAmount", call.Blur);
                 _properties.SetFloat("backdropMix", blurMix);
-                _properties.SetInt("linearOutput", draw.Linear ? 1 : 0);
-                _properties.SetInt("topRowFirst", draw.TopRowFirst ? 1 : 0);
+                _properties.SetBool("linearOutput", draw.Linear);
+                _properties.SetBool("topRowFirst", draw.TopRowFirst);
                 _properties.SetTexture("backdropTexture", backdrop ?? view.White, view.LinearClamp);
                 _properties.SetTexture("backdropSharpTexture", backdrop != null ? _capture! : view.White, view.LinearClamp);
 

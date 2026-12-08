@@ -630,10 +630,10 @@ public sealed class ScreenSpaceReflections : PostEffect
         _properties.SetFloat(s_brdfBias, _settings.BrdfBias);
         _properties.SetFloat(s_edgeFactor, _settings.ScreenFade);
         _properties.SetFloat(s_maxMipMap, MaxMip);
-        _properties.SetInt(s_rayReuse, _settings.RayReuse ? 1 : 0);
-        _properties.SetInt(s_useNormalization, _settings.Normalization ? 1 : 0);
-        _properties.SetInt(s_fireflies, _settings.Fireflies ? 1 : 0);
-        _properties.SetInt(s_reflectionVelocity, _settings.ReflectionVelocity ? 1 : 0);
+        _properties.SetBool(s_rayReuse, _settings.RayReuse);
+        _properties.SetBool(s_useNormalization, _settings.Normalization);
+        _properties.SetBool(s_fireflies, _settings.Fireflies);
+        _properties.SetBool(s_reflectionVelocity, _settings.ReflectionVelocity);
 
         // The reflected scene: last frame's opaques moved by motion, nothing before the view has kept a frame
         Texture? copy = context.SceneColorCopy;

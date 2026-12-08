@@ -80,11 +80,11 @@ public static class MaterialPropertyDrawer
         {
             OverrideRow(paper, $"{id}_surface_use", overridden, () => { material.Surface = null; onChanged?.Invoke(); }, () =>
                 EditorGUI.Row(paper, $"{id}_surface_use", "Override Render State", () =>
-                    Origami.Checkbox(paper, $"{id}_surface_use_v", current != null, on =>
+                    Origami.Switch(paper, $"{id}_surface_use_v", current != null, on =>
                     {
                         material.Surface = on ? new SurfaceSettings() : null;
                         onChanged?.Invoke();
-                    }).Show()));
+                    }).Primary().Show()));
             if (current == null) return;
         }
 
@@ -126,11 +126,11 @@ public static class MaterialPropertyDrawer
                     if (axis.IsToggle)
                     {
                         EditorGUI.Row(paper, rowId, Pretty(name), () =>
-                            Origami.Checkbox(paper, $"{rowId}_v", value == VariantSpace.ToggleValues[1], on =>
+                            Origami.Switch(paper, $"{rowId}_v", value == VariantSpace.ToggleValues[1], on =>
                             {
                                 material.SetKeyword(name, on);
                                 onChanged?.Invoke();
-                            }).Show());
+                            }).Primary().Show());
                         return;
                     }
                     int index = Math.Max(0, IndexOf(axis.Values, value));
@@ -157,11 +157,11 @@ public static class MaterialPropertyDrawer
                         onChanged?.Invoke();
                     }).Show()));
             EditorGUI.Row(paper, $"{id}_shadows", "Cast Shadows", () =>
-                Origami.Checkbox(paper, $"{id}_shadows_v", material.CastShadows, v =>
+                Origami.Switch(paper, $"{id}_shadows_v", material.CastShadows, v =>
                 {
                     material.CastShadows = v;
                     onChanged?.Invoke();
-                }).Show());
+                }).Primary().Show());
         });
     }
 
@@ -282,6 +282,13 @@ public static class MaterialPropertyDrawer
             case MaterialPropertyType.Int:
                 DrawNumber(paper, id, material, prop, name, label, onChanged);
                 break;
+            case MaterialPropertyType.Bool:
+                {
+                    bool on = material.GetBool(name);
+                    EditorGUI.Row(paper, id, label, () =>
+                        Origami.Switch(paper, $"{id}_v", on, v => { material.SetBool(name, v); onChanged?.Invoke(); }).Primary().Show());
+                    break;
+                }
             case MaterialPropertyType.Color:
                 {
                     Color val = material.GetColor(name);
@@ -354,7 +361,7 @@ public static class MaterialPropertyDrawer
         if (prop.HasAttribute("Toggle") && (isInt || !TryGetRange(prop, out _, out _)))
         {
             bool on = material.GetFloat(name) != 0;
-            EditorGUI.Row(paper, id, label, () => Origami.Checkbox(paper, $"{id}_v", on, v => Set(v ? 1 : 0)).Show());
+            EditorGUI.Row(paper, id, label, () => Origami.Switch(paper, $"{id}_v", on, v => Set(v ? 1 : 0)).Primary().Show());
             return;
         }
 

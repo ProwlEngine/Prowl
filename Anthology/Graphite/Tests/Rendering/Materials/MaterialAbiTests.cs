@@ -272,6 +272,24 @@ public sealed class MaterialAbiTests : IDisposable
     }
 
     [Fact]
+    public void BoolProperties_AreDeclaredAsGlslBools()
+    {
+        string source = Source
+            .Replace("_Scale(\"Scale\", Float) = 1", "_Scale(\"Scale\", Float) = 1\n                _Flip(\"Flip\", Bool) = true")
+            .Replace("uniform float _Scale;", "uniform float _Scale;\n                    uniform bool _Flip;")
+            .Replace("* _Scale + vec4(_Wind)", "* (_Flip ? -_Scale : _Scale) + vec4(_Wind)");
+        Build(source, out _);
+
+        string boolGlobal = Source.Replace("#pragma global float _Wind", "#pragma global bool _Calm").Replace("+ vec4(_Wind)", "+ vec4(_Calm ? 1.0 : 0.0)");
+        Build(boolGlobal, out _);
+        Assert.True(_registry.TryGet("_Calm", out GlobalProperty calm));
+        Assert.Equal(MaterialPropertyType.Bool, calm.Type);
+
+        string asInt = source.Replace("uniform bool _Flip;", "uniform int _Flip;").Replace("(_Flip ?", "(_Flip != 0 ?");
+        Assert.Contains("_Flip", Assert.Throws<ShaderCompileException>(() => Build(asInt, out _)).Message);
+    }
+
+    [Fact]
     public void LooseUniforms_ThatAreNeitherPropertiesNorGlobals_FailWhereTheyAreRead()
     {
         string source = Source.Replace("#pragma global float _Wind", "uniform float _Wind;");

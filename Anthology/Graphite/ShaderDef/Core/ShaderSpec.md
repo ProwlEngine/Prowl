@@ -74,6 +74,7 @@ The default value is optional. If omitted, the property is zero-initialized.
 |----------------------|-----------------------------------|--------------------------------------|
 | `Integer`            | `= 1`                             | 32-bit integer (stored as float)     |
 | `Float`              | `= 0.5`                           | 32-bit floating-point scalar         |
+| `Bool`               | `= true` or `= false`             | GLSL `bool` (a 32-bit uint of 1 or 0)|
 | `Vector`             | `= (x, y, z, w)`                  | Four-component floating-point vector |
 | `Color`              | `= (r, g, b, a)`                  | Four-component color (same as Vector)|
 | `Matrix`             | `= ((row0)(row1)(row2)(row3))`    | 4×4 floating-point matrix            |
@@ -91,6 +92,7 @@ Properties
     _Color("Tint Color", Color) = (1, 1, 1, 1)
     _Roughness("Roughness", Float) = 0.5
     _Count("Sample Count", Integer) = 4
+    _UseFog("Use Fog", Bool) = true
     _Offset("UV Offset", Vector) = (0, 0, 0, 0)
     _AlbedoMap("Albedo", Texture2D) = "" {}
     _Cubemap("Environment", TextureCubemap) = "" {}
@@ -108,9 +110,9 @@ inspectors built on it read.
 | `Gamma`                | `Color`            | The value is entered in gamma space and stored linear                  |
 | `Range(min, max)`      | `Float`, `Integer` | Shown as a slider between the bounds                                   |
 | `Keyword(AXIS)`        | textures           | The material toggle `AXIS` is on while a texture is set                |
-| `Toggle(AXIS)`         | `Float`, `Integer` | The material toggle `AXIS` is on while the value is not zero, or any of them when several drive it |
-| `TwoSided`             | `Float`, `Integer` | With `Toggle(AXIS)`: while that toggle is on the material draws both sides whatever its culling, back faces with the normal flipped |
-| `Transmissive`         | `Float`, `Integer` | With `Toggle(AXIS)`: while that toggle is on the material draws as transparent whatever its surface, through its `Transmission` pass in place of `Forward`, and unless it also draws two sided, through its `BackDepth` pass before the transparent surfaces |
+| `Toggle(AXIS)`         | `Float`, `Integer`, `Bool` | The material toggle `AXIS` is on while the value is not zero (a `Bool` while it is true), or any of them when several drive it |
+| `TwoSided`             | `Float`, `Integer`, `Bool` | With `Toggle(AXIS)`: while that toggle is on the material draws both sides whatever its culling, back faces with the normal flipped |
+| `Transmissive`         | `Float`, `Integer`, `Bool` | With `Toggle(AXIS)`: while that toggle is on the material draws as transparent whatever its surface, through its `Transmission` pass in place of `Forward`, and unless it also draws two sided, through its `BackDepth` pass before the transparent surfaces |
 | `KeywordEnum(AXIS)`    | `Integer`          | The material axis `AXIS` takes the value at the integer's index        |
 | `Enum(A, B, C)`        | `Float`, `Integer` | Shown as a dropdown of the names, stored as their index                |
 | `Enum(A, 0, B, 1)`     | `Float`, `Integer` | Shown as a dropdown of the names, stored as the value after each       |
