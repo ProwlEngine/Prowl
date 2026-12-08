@@ -149,6 +149,27 @@ public class PluginTests : EditorTestHarness
         Assert.Equal("AnyCPU", plugin.Cpu);
     }
 
+    [Fact]
+    public void ABuildTakesOnlyTheRuntimeFolderNativeOfItsOwnCpu()
+    {
+        ScanNative(Path.Combine("runtimes", "linux-x64", "native"), "none");
+        ScanNative(Path.Combine("runtimes", "linux-arm64", "native"), "none");
+
+        foreach (string arch in new[] { "x64", "arm64" })
+        {
+            PluginInfo chosen = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, arch));
+            Assert.Equal("linux-" + arch, chosen.RuntimeIdentifierFor(BuildPlatforms.Linux, arch));
+        }
+    }
+
+    [Fact]
+    public void AUserNativeSetToTheWrongCpuStillReachesTheBuild()
+    {
+        ScanNative("", "arm64");
+
+        Assert.Equal("arm64", Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, "x64")).Cpu);
+    }
+
     private PluginInfo ScanNative(string folder, string meta)
     {
         string dir = Path.Combine(Project.AssetsPath, "Plugins", folder);
@@ -158,6 +179,7 @@ public class PluginTests : EditorTestHarness
         if (meta != "none")
         {
             Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+            if (meta == "arm64") settings[PluginInfo.Keys.Cpu] = new Prowl.Echo.EchoObject("arm64");
             if (meta == "chosen") settings[PluginInfo.Keys.PlatformChosen] = new Prowl.Echo.EchoObject(true);
             if (meta == "linux-x64")
             {

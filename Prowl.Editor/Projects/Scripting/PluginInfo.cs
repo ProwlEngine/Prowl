@@ -57,6 +57,10 @@ public sealed class PluginInfo
 
     public bool IsManaged => !IsNative;
 
+    /// <summary>Whether this plugin runs on the given CPU architecture.</summary>
+    public bool RunsOn(string architecture)
+        => Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase) || Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Whether this plugin should be shipped when building for the given player platform.</summary>
     /// <remarks>
     /// "Any platform" is taken literally for a managed assembly and not for a native one, because a
@@ -87,7 +91,8 @@ public sealed class PluginInfo
     }
 
     /// <summary>Runtime identifier this native plugin maps to for a given player platform.</summary>
-    public string RuntimeIdentifierFor(string platform)
+    /// <param name="buildArchitecture">The architecture being built, where a plugin for any CPU goes.</param>
+    public string RuntimeIdentifierFor(string platform, string buildArchitecture = "x64")
     {
         // Case insensitive because platform names travel through target metadata and project files, and
         // a mismatch here silently files a macOS plugin under runtimes/win-x64 where nothing looks.
@@ -95,7 +100,8 @@ public sealed class PluginInfo
             platform.Equals(BuildPlatforms.Linux, StringComparison.OrdinalIgnoreCase) ? "linux" :
             platform.Equals(BuildPlatforms.MacOS, StringComparison.OrdinalIgnoreCase) ? "osx" :
             "win";
-        string arch = Cpu.Equals("arm64", StringComparison.OrdinalIgnoreCase) ? "arm64" : "x64";
+        string arch = Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase) ? buildArchitecture
+            : Cpu.Equals("arm64", StringComparison.OrdinalIgnoreCase) ? "arm64" : "x64";
         return $"{prefix}-{arch}";
     }
 }
@@ -137,6 +143,22 @@ public static class PluginScanner
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The plugins a build of this platform and architecture ships. A native of another CPU is left out
+    /// when its CPU came from a runtimes folder or another plugin of its file name matches the build.
+    /// </summary>
+    public static List<PluginInfo> ForBuild(IEnumerable<PluginInfo> plugins, string platform, string architecture)
+    {
+        List<PluginInfo> applicable = plugins.Where(p => p.AppliesToBuild(platform)).ToList();
+        var matched = applicable.Where(p => p.IsNative && p.RunsOn(architecture))
+            .Select(p => p.FileName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return applicable
+            .Where(p => !p.IsNative || p.RunsOn(architecture) || (!p.CpuFromRuntimeFolder && !matched.Contains(p.FileName)))
+            .ToList();
     }
 
     private static PluginInfo Build(string file, string[] segments, string ext)

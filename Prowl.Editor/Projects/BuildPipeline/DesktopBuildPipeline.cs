@@ -322,10 +322,8 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         string architecture = ArchitectureOf(target.RuntimeIdentifiers[0]);
 
-        var wrong = PluginScanner.ScanAll(_project)
-            .Where(p => p.IsNative && p.AppliesToBuild(PlatformOf(target)))
-            .Where(p => !p.Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase)
-                     && !p.Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase))
+        var wrong = PluginScanner.ForBuild(PluginScanner.ScanAll(_project), PlatformOf(target), architecture)
+            .Where(p => p.IsNative && !p.RunsOn(architecture))
             .Select(p => $"{p.FileName} ({p.Cpu})")
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -646,7 +644,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task CopyPluginsStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        CopyPlugins(_project, plan.OutputDirectory, plan.TargetPlatform, _progress, ct);
+        CopyPlugins(_project, plan.OutputDirectory, plan.TargetPlatform, ArchitectureOf(plan.Profile.RuntimeIdentifier), _progress, ct);
         return Task.CompletedTask;
     }
 
@@ -1130,17 +1128,15 @@ public class DesktopBuildPipeline : BuildPipeline
     /// by the managed assembly resolver), native plugins go to <c>runtimes/{rid}/native</c> (probed by
     /// the native resolver). Editor-only plugins and plugins not targeting this platform are skipped.
     /// </summary>
-    private static void CopyPlugins(Project project, string outputDir, string platform, BuildProgress? progress, CancellationToken ct)
+    private static void CopyPlugins(Project project, string outputDir, string platform, string architecture, BuildProgress? progress, CancellationToken ct)
     {
         string runtimesDir = Path.Combine(outputDir, "runtimes");
         int managed = 0, native = 0;
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (PluginInfo plugin in PluginScanner.ScanAll(project))
+        foreach (PluginInfo plugin in PluginScanner.ForBuild(PluginScanner.ScanAll(project), platform, architecture))
         {
             ct.ThrowIfCancellationRequested();
-
-            if (!plugin.AppliesToBuild(platform)) continue;
 
             string dest;
             if (plugin.IsManaged)
@@ -1157,7 +1153,7 @@ public class DesktopBuildPipeline : BuildPipeline
             }
             else
             {
-                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform), "native");
+                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native");
                 Directory.CreateDirectory(nativeDir);
                 dest = Path.Combine(nativeDir, plugin.FileName);
                 native++;
