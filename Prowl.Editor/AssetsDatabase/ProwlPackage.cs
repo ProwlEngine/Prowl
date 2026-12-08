@@ -279,15 +279,6 @@ public static partial class ProwlPackage
             catch (Exception) { } // unreadable: the package manager says so, and a folder on disk still counts
         }
 
-        /// <summary>The package an asset path is in (<c>Packages:/name/...</c>), or null.</summary>
-        public static string? PackageOf(string assetPath)
-        {
-            if (!Project.IsPackagePath(assetPath)) return null;
-            string rest = assetPath[Project.PackagesPrefix.Length..].TrimStart('/', '\\');
-            int slash = rest.IndexOfAny(['/', '\\']);
-            return slash > 0 ? rest[..slash] : null;
-        }
-
         /// <summary>Whether the project has the package <paramref name="name"/> on disk or listed.</summary>
         public bool Has(string name) => _listed.Contains(name) || Directory.Exists(Path.Combine(_project.PackagesPath, name));
 
@@ -315,7 +306,7 @@ public static partial class ProwlPackage
         public string? FileOf(string assetPath)
         {
             assetPath = assetPath.Replace('\\', '/');
-            if (PackageOf(assetPath) is not { } name)
+            if (Project.PackageNameOf(assetPath) is not { } name)
             {
                 // A drive ("C:/x") is relative on Linux and macOS, so it would land in Assets there and outside it on Windows.
                 if (Project.IsPackagePath(assetPath) || assetPath.Contains(':')) return null;

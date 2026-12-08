@@ -86,7 +86,7 @@ public static class PackageImportDialog
                 ImportAction action = ProwlPackage.DetermineAction(s_archive, asset, s_targets);
                 s_assetActions[asset.Path] = action;
 
-                if (action == ImportAction.Unavailable) needed.Add(ProwlPackage.ImportTargets.PackageOf(asset.Path) ?? asset.Path);
+                if (action == ImportAction.Unavailable) needed.Add(Project.PackageNameOf(asset.Path) ?? asset.Path);
                 else s_enabledPaths.Add(asset.Path);
             }
 
@@ -505,7 +505,7 @@ public static class PackageImportDialog
                 ImportAction.Add => Loc.Get("package.status_add"),
                 ImportAction.Replace => Loc.Get("package.status_replace"),
                 ImportAction.Skip => Loc.Get("package.status_skip"),
-                ImportAction.Unavailable => Loc.Get("package.status_unavailable", new { package = ProwlPackage.ImportTargets.PackageOf(asset.Path) ?? "" }),
+                ImportAction.Unavailable => Loc.Get("package.status_unavailable", new { package = Project.PackageNameOf(asset.Path) ?? "" }),
                 _ => Loc.Get("inspector.unknown")
             };
             Color statusColor = GetActionColor(action);
