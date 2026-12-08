@@ -21,13 +21,8 @@ using TextAlignment = Prowl.PaperUI.TextAlignment;
 
 namespace Prowl.Editor.GUI.Panels;
 
-/// <summary>The Package Manager's dialogs: confirmations for anything that loses work, and the forms that add packages.</summary>
 internal static class PackageDialogs
 {
-    /// <summary>
-    /// Asks before doing something. <paramref name="alternative"/> offers another way out beside the action, never in
-    /// its place. Enter accepts unless the action is dangerous.
-    /// </summary>
     public static void Confirm(string title, string body, string confirmLabel, bool danger, Action onConfirm,
         (string Label, Action Run)? alternative = null, IReadOnlyList<string>? info = null)
     {
@@ -58,11 +53,8 @@ internal static class PackageDialogs
         if (danger) dialog.Icon = EditorIcons.TriangleExclamation_I;
     }
 
-    /// <summary>
-    /// Unlocks <paramref name="package"/> by running <paramref name="unlock"/>. A GitHub package asks first, from
-    /// wherever it is unlocked: the switch is the whole project's, but edits to its files stay on this computer, and
-    /// a local copy is what keeps and shares them.
-    /// </summary>
+    // A GitHub package asks first: the switch is the whole project's, but edits to its files stay on this computer,
+    // and a local copy is what keeps and shares them.
     public static void Unlock(PackageManager manager, InstalledPackage package, Action unlock)
     {
         if (package.Source != PackageSource.Remote)
@@ -70,16 +62,11 @@ internal static class PackageDialogs
             unlock();
             return;
         }
-        // The alternative is a change for the whole project, so the dialog says what it means, as everywhere it is offered.
         Confirm(Loc.Get("pkg.unlock_github_title", new { name = package.Title }), Loc.Get("pkg.unlock_github_body"),
             Loc.Get("project.unlock"), danger: false, unlock,
             alternative: (Loc.Get("pkg.make_local_copy_instead"), () => manager.MakeLocalCopy(package.Name)),
             info: [Loc.Get("pkg.local_copy_alt_note")]);
     }
-
-    // ================================================================
-    //  Shared pieces
-    // ================================================================
 
     internal static void Paragraph(Paper paper, string id, string text, Color color, float? size = null)
         => paper.Box(id).Height(UnitValue.Auto).IsNotInteractable()
@@ -106,7 +93,6 @@ internal static class PackageDialogs
             .Text(text, EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
             .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.BottomLeft);
 
-    /// <summary>A key/value line in a dialog's preview card.</summary>
     internal static void PreviewLine(Paper paper, string id, string key, string value, bool mono = false)
     {
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(20).Gap(10).Enter())
@@ -125,11 +111,8 @@ internal static class PackageDialogs
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter();
 }
 
-/// <summary>
-/// Enter as a dialog's shortcut for its main button. It answers a frame late, so a footer button that has the
-/// keyboard focus acts on the same press first, closing the dialog before this can also fire, and it ignores the
-/// press that opened the dialog (the Enter that confirmed one dialog must not also accept the next).
-/// </summary>
+// Enter answers a frame late, so a focused footer button acts on the same press first and closes the dialog. The
+// press that opened the dialog is ignored, so the Enter that confirmed one dialog never also accepts the next.
 internal sealed class DialogEnter
 {
     private readonly long _opened = Environment.TickCount64;
@@ -137,7 +120,6 @@ internal sealed class DialogEnter
 
     public bool Pressed(Paper paper, IModal? owner)
     {
-        // Under another dialog, keys belong to that one.
         if (owner != null && !Modal.IsTop(owner))
         {
             _pending = false;
@@ -157,15 +139,12 @@ internal sealed class DialogEnter
     }
 }
 
-/// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
 internal static class AddFromAddressDialog
 {
     private static readonly TimeSpan s_typingPause = TimeSpan.FromMilliseconds(400);
 
-    /// <summary>
-    /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
-    /// <c>github:</c> while that source is on, and any other repository address gets <c>git:</c>.
-    /// </summary>
+    // An explicit scheme stays as it is, a github.com address or owner/repo gets github: while that source is on,
+    // and any other repository address gets git:.
     internal static string ToSpec(string text)
     {
         string trimmed = text.Trim();
@@ -175,10 +154,8 @@ internal static class AddFromAddressDialog
         return (github ? "github:" : "git:") + trimmed;
     }
 
-    /// <param name="switchTo">
-    /// Moves a package the project already has from that source to the version typed, through the same checks as the
-    /// version picker, so edits in it are asked about rather than refused after the download.
-    /// </param>
+    // switchTo moves an installed package to the version typed through the version picker's checks, so edits in it
+    // are asked about rather than refused after the download.
     public static void Open(PackageManager manager, Action<PackageOperation> started, Action<InstalledPackage, string?> switchTo)
     {
         string text = "";
@@ -188,7 +165,6 @@ internal static class AddFromAddressDialog
         DateTime edited = DateTime.MinValue;
         var closing = new CancellationTokenSource();
 
-        // What the pasted address means, or why it does not: a source that is off or an address it can't read says so.
         static (string Spec, string Normalized, string? Version, string? Identity, string? Error) Read(string text)
         {
             string spec = ToSpec(text);
@@ -204,8 +180,8 @@ internal static class AddFromAddressDialog
             }
         }
 
-        // What the project already has of that package: installed, copied into the project, or left on this computer
-        // after the manifest dropped it. Each has its own next step, rather than a download that then fails.
+        // Installed, copied into the project, or left on disk after the manifest dropped it: each has its own next
+        // step, rather than a download that then fails.
         (InstalledPackage? Installed, InstalledPackage? Copy, InstalledPackage? Unlisted) Existing(string identity)
         {
             InstalledPackage? installed = null, copy = null, unlisted = null;
@@ -289,7 +265,6 @@ internal static class AddFromAddressDialog
             else started(manager.Add(spec));
         }
 
-        // The footer's main button says what it will do.
         void Action(string label)
         {
             if (dialog!.Buttons.Count > 0) dialog.Buttons[0] = (label, Submit, OrigamiVariant.Primary, Valid);
@@ -335,7 +310,6 @@ internal static class AddFromAddressDialog
                         PackageDialogs.Hint(paper, "pkd_gh_folders_failed", Loc.Get("pkg.folders_failed", new { reason = folderTask.Exception?.GetBaseException().Message ?? "" }));
                     else if (folderTask.IsCompletedSuccessfully && folderTask.Result.Count > 1 || folderTask.IsCompletedSuccessfully && folderTask.Result.Count == 1 && folderTask.Result[0].Length > 0)
                     {
-                        // A repository with several packages: pick the folder rather than typing ?path=.
                         List<string> folders = [.. folderTask.Result];
                         PackageDialogs.FieldLabel(paper, "pkd_gh_folder_l", Loc.Get("pkg.folder_in_repo"));
                         Origami.Dropdown(paper, "pkd_gh_folder", -1, i => text = WithFolder(text, folders[i]),
@@ -406,7 +380,6 @@ internal static class AddFromAddressDialog
     }
 }
 
-/// <summary>Start a new package in the project, with the files a package needs and, if wanted, its own assemblies.</summary>
 internal static class CreatePackageDialog
 {
     public static void Open(PackageManager manager, Action<PackageOperation> started)
@@ -487,7 +460,6 @@ internal static class CreatePackageDialog
     }
 }
 
-/// <summary>One line of text with validation, for small questions such as which branch to switch to.</summary>
 internal static class TextPromptDialog
 {
     public static void Open(string title, string label, string initial, string placeholder, Func<string, string?> validate,
