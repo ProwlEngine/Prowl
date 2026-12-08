@@ -364,6 +364,8 @@ public sealed partial class GitClient
         foreach (string arg in args) start.ArgumentList.Add(arg);
         // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
         foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
+        // Files kept in Git LFS are always downloaded whole.
+        start.Environment.Remove("GIT_LFS_SKIP_SMUDGE");
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
