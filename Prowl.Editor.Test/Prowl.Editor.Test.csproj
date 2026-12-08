@@ -13,14 +13,6 @@
 
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
-    <!-- Only as files: the weaver tests lay them out as installed packages. -->
-    <PackageReference Include="Fody" Version="6.9.3" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
-    <PackageReference Include="PropertyChanged.Fody" Version="4.1.0" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <AssemblyMetadata Include="PkgFody" Value="$(PkgFody)" />
-    <AssemblyMetadata Include="PkgPropertyChanged_Fody" Value="$(PkgPropertyChanged_Fody)" />
   </ItemGroup>
 
   <ItemGroup>
