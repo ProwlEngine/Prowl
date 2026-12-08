@@ -320,7 +320,7 @@ internal static class AddFromAddressDialog
                 {
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.preview_source"), PackageManagerPanel.BuiltInLabel(scheme));
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_repo", Loc.Get("pkg.preview_repository"), PackageSources.AddressOf(normalized), mono: true);
-                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_ref", Loc.Get("pkg.preview_version"),
+                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_ref", Loc.Get("pkg.version"),
                         version ?? Loc.Get("pkg.preview_default_branch"), mono: version != null);
                     if (installed == null && copy == null && unlisted == null)
                         PackageDialogs.PreviewLine(paper, "pkd_gh_p_into", Loc.Get("pkg.preview_into"), "Packages/...", mono: true);

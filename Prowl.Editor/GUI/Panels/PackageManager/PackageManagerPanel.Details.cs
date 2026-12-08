@@ -582,7 +582,7 @@ public sealed partial class PackageManagerPanel
 
     private void DrawVersionSection(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
     {
-        EditorGUI.Group(paper, "pm_d_ver_g", Loc.Get("pkg.section_version"), () =>
+        EditorGUI.Group(paper, "pm_d_ver_g", Loc.Get("pkg.version"), () =>
         {
             string installed = package.State == FolderState.Missing ? Loc.Get("pkg.not_installed") : InstalledText(package);
             InfoRow(paper, "pm_d_ver_inst", Loc.Get("pkg.installed"), installed, mono: package.State != FolderState.Missing, tooltip: package.Resolved);

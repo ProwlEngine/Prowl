@@ -393,7 +393,7 @@ public sealed partial class PackageManagerPanel
                         LinkButton(paper, "pm_gd_l_gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_github"),
                             () => EditorUtils.OpenUrl("https://github.com/" + name), font);
 
-                EditorGUI.Group(paper, "pm_gd_opts", installed == null ? Loc.Get("pkg.section_add") : Loc.Get("pkg.section_version"), () =>
+                EditorGUI.Group(paper, "pm_gd_opts", installed == null ? Loc.Get("pkg.section_add") : Loc.Get("pkg.version"), () =>
                 {
                     EditorGUI.Row(paper, "pm_gd_ver", Loc.Get("pkg.version"), () =>
                     {
