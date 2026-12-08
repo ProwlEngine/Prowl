@@ -34,6 +34,8 @@ internal sealed class PackageTransaction
         _manager = manager;
         _installer = installer;
         Notes.AddRange(installer.Recover(leftovers: false));
+        if (installer.HasJournal)
+            throw new PackageException("An earlier package change could not be finished or undone. Close programs using the Packages folder, then try again.");
         (_manifestText, _lockText) = manager.ReadStateText();
         (Manifest, Lock) = manager.ParseState(_manifestText, _lockText);
     }
@@ -117,11 +119,11 @@ internal sealed class PackageTransaction
     /// <summary>Like <see cref="Remove"/>, but when a folder can't be moved they all stay installed and the rest goes ahead.</summary>
     public void Drop(IEnumerable<string> names, IEnumerable<string> notes)
     {
-        foreach (string name in names)
-        {
-            SetAside(_dropAside, name);
-            _dropped.Add(name);
-        }
+        // All or none, as hashing a folder can fail partway.
+        var aside = new List<PackageInstaller.SetAside>();
+        foreach (string name in names) SetAside(aside, name);
+        _dropAside.AddRange(aside);
+        _dropped.AddRange(names);
         _dropNotes.AddRange(notes);
     }
 
@@ -142,6 +144,8 @@ internal sealed class PackageTransaction
 
     public void Commit()
     {
+        try { _installer.ClearAside(_dropAside.Select(a => a.Name), Notes); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { KeepDropped(ex); }
         var journal = new PackageInstaller.Journal
         {
             Aside = [.. _aside, .. _dropAside],
@@ -172,11 +176,12 @@ internal sealed class PackageTransaction
 
         foreach (PlannedPackage p in _installs.Where(p => p.AddedFor.Count > 0))
             Notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
-        if (DropFailure == null) Notes.AddRange(_dropNotes);
+        Notes.AddRange(_dropNotes);
     }
 
     private void DropOrKeep(PackageInstaller.Journal journal)
     {
+        if (DropFailure != null) return;
         try
         {
             foreach (PackageInstaller.SetAside a in _dropAside) _installer.MoveAside(a.Name);
@@ -189,11 +194,18 @@ internal sealed class PackageTransaction
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
             journal.Aside.RemoveAll(_dropAside.Contains);
-            DropFailure = ex;
+            KeepDropped(ex);
             return;
         }
         foreach (string name in _dropped) Forget(name);
         if (_dropped.Count > 0) WritesManifest = true;
+    }
+
+    private void KeepDropped(Exception ex)
+    {
+        DropFailure ??= ex;
+        _dropAside.Clear();
+        _dropNotes.Clear();
     }
 
     // Every entry's, a direct one's too, as it is still an edge from a package whose files aren't as the lock has them.

@@ -240,11 +240,19 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     /// <summary>Records <paramref name="journal"/>, once anything left aside under its names before is backed up.</summary>
     public void Begin(Journal journal, List<string> notes)
     {
-        foreach (SetAside a in journal.Aside)
-            if (Directory.Exists(AsideOf(a.Name)) && Retire(a.Name, AsideOf(a.Name), keep: true) is { } note) notes.Add(note);
+        ClearAside(journal.Aside.Select(a => a.Name), notes);
         Directory.CreateDirectory(layout.PackagesFolder);
         Save(journal);
     }
+
+    /// <summary>Backs up what was left aside under <paramref name="names"/> before, so a roll back never takes it for theirs.</summary>
+    public void ClearAside(IEnumerable<string> names, List<string> notes)
+    {
+        foreach (string name in names)
+            if (Directory.Exists(AsideOf(name)) && Retire(name, AsideOf(name), keep: true) is { } note) notes.Add(note);
+    }
+
+    public bool HasJournal => File.Exists(layout.JournalPath);
 
     private void Save(Journal journal) => PackageJson.WriteAtomic(layout.JournalPath, JsonSerializer.Serialize(journal));
 
