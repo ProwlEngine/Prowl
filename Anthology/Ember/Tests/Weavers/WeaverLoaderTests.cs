@@ -58,9 +58,9 @@ public class WeaverLoaderTests : WeaverTestBase
         string dir = Path.Combine(Root, "Weavers");
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "native.dll"), [0x7F, 0x45, 0x4C, 0x46, 1, 2, 3]);
-        byte[] helper = Emit("Acme.Helpers", "public class WeaverBase { }");
+        string helper = EmitFile(Path.Combine(Root, "elsewhere", "Acme.Helpers.dll"), "public class WeaverBase { }");
         string weaver = EmitFile(Path.Combine(dir, "Acme.Weave.dll"), Weaver("Woven").Replace("public class AddField : IWeaver", "public class AddField : WeaverBase, IWeaver"),
-            [.. WeaverReferences, WriteTemp("Acme.Helpers.dll", helper)]);
+            [.. WeaverReferences, helper]);
         var diagnostics = new List<WeaveDiagnostic>();
 
         Assert.Empty(WeaverLoader.Load(Path.Combine(dir, "native.dll"), diagnostics));
@@ -89,14 +89,5 @@ public class WeaverLoaderTests : WeaverTestBase
         File.SetLastWriteTimeUtc(dll, DateTime.UtcNow.AddMinutes(1));
 
         Assert.Equal(["Second"], WeaveWith(dll));
-    }
-
-    private string WriteTemp(string name, byte[] bytes)
-    {
-        string dir = Path.Combine(Root, "elsewhere");
-        Directory.CreateDirectory(dir);
-        string path = Path.Combine(dir, name);
-        File.WriteAllBytes(path, bytes);
-        return path;
     }
 }
