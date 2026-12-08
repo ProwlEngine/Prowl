@@ -83,6 +83,10 @@ public class Project
         foreach (string package in PackageFolders()) yield return package;
     }
 
+    /// <summary> Every visible file (or folder) matching the pattern in Assets and each package folder. </summary>
+    public IEnumerable<string> EnumerateContent(string pattern = "*", bool directories = false)
+        => ContentFolders().SelectMany(folder => EnumerateVisible(folder, directories, pattern));
+
     /// <summary> The folders that hold assets, each with the asset path prefix that names it. </summary>
     public IEnumerable<(string Folder, string AssetPath)> AssetRoots()
     {
