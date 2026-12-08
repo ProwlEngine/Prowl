@@ -166,11 +166,8 @@ internal sealed class PackageCache
         return security.AreAccessRulesProtected && rules.Count > 0 && rules.Cast<FileSystemAccessRule>().All(r => user.Equals(r.IdentityReference));
     }
 
-    /// <summary>
-    /// The cached archive for a resolved package, or null. An archive whose bytes no longer match its hash is dropped, and
-    /// so is a different archive than <paramref name="expectedHash"/>.
-    /// </summary>
-    public string? TryGet(ResolvedPackage package, string? expectedHash = null, string scope = "")
+    /// <summary>The cached archive for a resolved package, or null. An archive whose bytes no longer match its name is dropped.</summary>
+    public string? TryGet(ResolvedPackage package, string scope = "")
     {
         string indexFile = IndexFile(package, scope);
         if (!File.Exists(indexFile)) return null;
@@ -178,15 +175,8 @@ internal sealed class PackageCache
         string hash;
         try { hash = File.ReadAllText(indexFile).Trim(); }
         catch (IOException) { return null; }
-        if (!IsHash(hash))
-        {
-            TryDelete(indexFile);
-            return null;
-        }
-
         string path = ArchivePath(hash);
-        // Another archive than the one expected is only forgotten for this package: other packages may share it.
-        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)))
+        if (!IsHash(hash) || !File.Exists(path))
         {
             TryDelete(indexFile);
             return null;
@@ -203,17 +193,8 @@ internal sealed class PackageCache
         return path;
     }
 
-    /// <summary>Forgets a resolved package and deletes its archive, for one that turned out to be unreadable.</summary>
-    public void Remove(ResolvedPackage package, string scope = "")
-    {
-        string indexFile = IndexFile(package, scope);
-        try
-        {
-            if (File.Exists(indexFile) && File.ReadAllText(indexFile).Trim() is var hash && IsHash(hash)) TryDelete(ArchivePath(hash));
-        }
-        catch (IOException) { }
-        TryDelete(indexFile);
-    }
+    /// <summary>Forgets which archive a resolved package has, leaving the archive for others that share it.</summary>
+    public void Forget(ResolvedPackage package, string scope = "") => TryDelete(IndexFile(package, scope));
 
     /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
     public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile, string scope = "")
@@ -302,7 +283,7 @@ internal sealed class PackageCache
     private static bool IsHash(string hash) => hash.Length == 64 && hash.All(char.IsAsciiHexDigit);
 
     private static string StripPrefix(string hash) => hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? hash[7..] : hash;
-    private static bool HashEquals(string a, string b) => string.Equals(StripPrefix(a), StripPrefix(b), StringComparison.OrdinalIgnoreCase);
+    internal static bool HashEquals(string a, string b) => string.Equals(StripPrefix(a), StripPrefix(b), StringComparison.OrdinalIgnoreCase);
 
     private static void TryDelete(string path)
     {
