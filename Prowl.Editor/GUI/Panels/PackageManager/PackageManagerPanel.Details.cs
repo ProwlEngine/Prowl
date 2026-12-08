@@ -67,7 +67,7 @@ public sealed partial class PackageManagerPanel
 
                 if (op != null) DrawOperationCard(paper, font, op);
                 if (package.SourceScheme == "nuget" && package.Version.Length > 0)
-                    DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _), package.Version);
+                    DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _, Settled(package.Spec)), package.Version);
                 if (package.State == FolderState.Missing) DrawMissingCard(paper, manager, package, busy);
                 else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted) DrawOutOfLineCard(paper, manager, package, busy);
                 else if (package.State == FolderState.Modified) DrawChangedCard(paper, manager, package, busy);
@@ -683,9 +683,11 @@ public sealed partial class PackageManagerPanel
         string? fetchError = null;
         if (available.Count == 0 && package.Spec.Length > 0)
         {
-            if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch))
+            // Asked for once the selection settles, so moving through the list doesn't spend requests.
+            if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch) && Settled(package.Spec))
                 _versionFetches[package.Spec] = fetch = Observed(FetchVersions(manager, package.Spec));
-            if (fetch.IsCompletedSuccessfully) available = fetch.Result;
+            if (fetch == null) loading = true;
+            else if (fetch.IsCompletedSuccessfully) available = fetch.Result;
             else if (fetch.IsCompleted) fetchError = fetch.Exception?.GetBaseException().Message ?? "";
             else loading = true;
         }
@@ -698,7 +700,7 @@ public sealed partial class PackageManagerPanel
         if (repo) choices.Add(OtherRefChoice);
         if (choices.Count == 0) choices.Add(NoChoice);
 
-        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem);
+        IReadOnlyList<ReleaseInfo> releases = ReleasesFor(package.Spec, out string? releaseProblem, Settled(package.Spec));
         string selfChoice = current ?? (repo ? DefaultBranchChoice : NoChoice);
         _versionChoice.TryGetValue(package.Spec, out string? picked);
         picked ??= selfChoice;
