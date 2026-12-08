@@ -85,10 +85,7 @@ public sealed partial class PackageManager
         manifest.Editable.Remove(name);
         tx.WritesManifest = true;
         Commit(op, tx);
-
-        FolderLock.Clear(folder);
-        string ignore = Path.Combine(folder, ".gitignore");
-        if (File.Exists(ignore) && File.ReadAllText(ignore).Trim() == "*") File.Delete(ignore);
+        StripInstallMarker(folder);
     }
 
     public static bool CanRevert(InstalledPackage package) => package.IsLocalCopy && package.Origin != null && package.OriginResolved != null;
