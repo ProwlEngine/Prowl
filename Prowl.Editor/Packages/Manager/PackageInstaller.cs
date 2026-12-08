@@ -107,42 +107,51 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         IPackageSource source = PackageSources.For(spec);
         ResolvedPackage resolved = await source.ResolveAsync(spec, pin, cancel);
-        return await StageResolvedAsync(name, source, resolved, null, cancel);
+        return await StageResolvedAsync(name, source, resolved, null, null, cancel);
     }
 
-    /// <summary>Stages exactly what the lock recorded, from the cache when it is there.</summary>
-    public Task<StagedPackage> StageLockedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
+    /// <summary>
+    /// Stages exactly what the lock recorded, from the cache when it is there. Its files must hash to the lock's content
+    /// hash; files made by another converter hash differently, so then the archive must be the lock's instead.
+    /// </summary>
+    public async Task<StagedPackage> StageLockedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(entry.Spec);
-        var resolved = new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
-        if (entry.Converter == source.ConverterVersion) return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.ContentHash);
-        // Files made by another converter hash differently, so only the archive can be checked, and without one nothing can.
-        if (entry.ArchiveHash == null && entry.ContentHash != null)
-            throw new PackageVerificationException($"{entry.Spec} was installed by another version of the editor and its lock entry has no archive hash, so what is fetched can't be checked. Add it again, or change its version, to install it anew.");
-        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel);
+        string? content = entry.Converter == source.ConverterVersion ? entry.ContentHash : null;
+        if (content == null && entry.ArchiveHash == null)
+            throw new PackageVerificationException(entry.Converter == source.ConverterVersion
+                ? $"{entry.Spec} has no hash in the lock file, so what is fetched can't be checked. Add it again, or change its version, to install it anew."
+                : $"{entry.Spec} was installed by another version of the editor and its lock entry has no archive hash, so what is fetched can't be checked. Add it again, or change its version, to install it anew.");
+        StagedPackage staged = await StageResolvedAsync(name, source, Resolved(source, entry), content == null ? entry.ArchiveHash : null, content, cancel);
+        return staged with { ArchiveHash = entry.ArchiveHash ?? staged.ArchiveHash };
     }
 
-    // With expectedContent, an archive whose bytes differ from expectedHash (another transport, another zip writer) is
-    // accepted when its files hash to expectedContent, and keeps the lock's archive hash.
-    private async Task<StagedPackage> StageResolvedAsync(string? name, IPackageSource source, ResolvedPackage resolved, string? expectedHash,
-        CancellationToken cancel, string? expectedContent = null)
+    /// <summary>Stages what an entry names without checking it, for a local copy going back to the version it came from.</summary>
+    public Task<StagedPackage> StageUncheckedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
     {
-        for (int attempt = 0; ; attempt++)
-        {
-            // A lock that lost its archive hash still has the content hash, so the files are checked against that.
-            bool checkContent = expectedContent != null;
-            (string hash, string archivePath, bool cached) = await AcquireAsync(source, resolved, checkContent ? null : expectedHash, cancel, freshOnly: attempt > 0);
-            StagedPackage staged = Extract(name, source, resolved, hash, archivePath, cancel);
-            if (!checkContent || string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase)) return staged;
-            if (PackageFiles.ContentHash(staged.Folder, cancel) == expectedContent) return expectedHash == null ? staged : staged with { ArchiveHash = expectedHash };
+        IPackageSource source = PackageSources.For(entry.Spec);
+        return StageResolvedAsync(name, source, Resolved(source, entry), null, null, cancel);
+    }
 
-            Discard(staged);
+    private static ResolvedPackage Resolved(IPackageSource source, PackageLockEntry entry) => new(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
+
+    // A cached archive that fails the check is forgotten and fetched once more; a fetched one that fails is final.
+    private async Task<StagedPackage> StageResolvedAsync(string? name, IPackageSource source, ResolvedPackage resolved, string? archiveHash, string? contentHash,
+        CancellationToken cancel)
+    {
+        for (bool fresh = false; ; fresh = true)
+        {
+            (string hash, string path, bool cached) = await AcquireAsync(source, resolved, fresh, cancel);
+            if ((archiveHash == null || PackageCache.HashEquals(hash, archiveHash)) && Extract(name, source, resolved, hash, path, contentHash, cancel) is { } staged)
+                return staged;
+            try { cache.Forget(resolved, source.CacheScope); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (!cached) throw new PackageVerificationException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
-            if (expectedHash != null) TryCached(source, resolved, expectedHash);
         }
     }
 
-    private StagedPackage Extract(string? name, IPackageSource source, ResolvedPackage resolved, string hash, string archivePath, CancellationToken cancel)
+    // Null when the files don't hash to contentHash.
+    private StagedPackage? Extract(string? name, IPackageSource source, ResolvedPackage resolved, string hash, string archivePath, string? contentHash, CancellationToken cancel)
     {
         string folder = Path.Combine(layout.StagingFolder, Guid.NewGuid().ToString("N"));
         try
@@ -152,6 +161,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             {
                 var paths = zip.Entries.Select(e => e.FullName.Replace('\\', '/').TrimStart('/')).ToList();
                 PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths, p => ReadEntryText(zip, p)), cancel: cancel);
+            }
+            if (contentHash != null && PackageFiles.ContentHash(folder, cancel) != contentHash)
+            {
+                PackageFiles.DeleteDirectory(folder);
+                return null;
             }
 
             PackageMetadata meta = source.ReadManifest(folder, resolved);
@@ -178,16 +192,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return reader.ReadToEnd();
     }
 
-    private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash,
-        CancellationToken cancel, bool freshOnly = false)
+    private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, bool fresh, CancellationToken cancel)
     {
-        string? cached = freshOnly ? null : TryCached(source, resolved, expectedHash);
-        if (cached != null && IsZip(cached)) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
-        if (cached != null)
-        {
-            try { cache.Remove(resolved, source.CacheScope); }
-            catch (UnauthorizedAccessException) { }
-        }
+        // An archive cached before downloads were checked may be an error page.
+        if (!fresh && TryCached(source, resolved) is { } cached && IsZip(cached)) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
 
         Directory.CreateDirectory(cache.Root);
         string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");
@@ -197,13 +205,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 await source.FetchAsync(resolved, stream, null, cancel);
             if (!IsZip(temp))
                 throw new PackageException($"The download of {resolved.Spec} is not a package archive. The server may have sent an error page.");
-
             (string hash, string path) = cache.Add(resolved, temp, source.CacheScope);
-            if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
-            {
-                TryCached(source, resolved, expectedHash);
-                throw new PackageVerificationException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
-            }
             return (hash, path, false);
         }
         finally
@@ -213,9 +215,9 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     // The cached archive, or null when the cache can't be read or tidied: it is then fetched again.
-    private string? TryCached(IPackageSource source, ResolvedPackage resolved, string? expectedHash)
+    private string? TryCached(IPackageSource source, ResolvedPackage resolved)
     {
-        try { return cache.TryGet(resolved, expectedHash, source.CacheScope); }
+        try { return cache.TryGet(resolved, source.CacheScope); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
