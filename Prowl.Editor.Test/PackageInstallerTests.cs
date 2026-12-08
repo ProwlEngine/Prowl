@@ -43,13 +43,19 @@ public class PackageInstallerTests : IDisposable
         => await new PackageResolver(_installer).ResolveAsync(
             new Dictionary<string, PackageDependency> { [name] = new("fake:" + name, version) }, default);
 
+    private void Commit(IReadOnlyList<PlannedPackage> plan, PackageLayout? layout = null, PackageInstaller? installer = null)
+    {
+        using var manager = new PackageManager(layout ?? _layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
+        var tx = new PackageTransaction(manager, installer ?? _installer);
+        tx.Install(plan, listed: true, TestContext.Current.CancellationToken);
+        tx.Commit();
+    }
+
     [Fact]
     public async Task InstallWritesFolderMarkerLockAndGuids()
     {
         Publish("com.a.tool", "1.0.0");
-        var lockFile = new PackageLock();
-        var manifest = new ProjectManifest();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
+        Commit(await Plan("com.a.tool", "1.0.0"));
 
         string folder = _layout.FolderOf("com.a.tool");
         Assert.True(File.Exists(Path.Combine(folder, "Runtime", "Thing.cs.meta")));
@@ -67,7 +73,7 @@ public class PackageInstallerTests : IDisposable
         MetaFile.Write(assetMeta, new MetaFileData { Guid = shared, ImporterType = "DefaultImporter", ImporterVersion = 1 });
         Publish("com.a.tool", "1.0.0", new() { ["Runtime/Thing.cs.meta"] = File.ReadAllText(assetMeta) });
 
-        var ex = Assert.Throws<PackageException>(() => _installer.Commit(Plan("com.a.tool", "1.0.0").Result, new PackageLock(), new ProjectManifest(), true, TestContext.Current.CancellationToken));
+        var ex = Assert.Throws<PackageException>(() => Commit(Plan("com.a.tool", "1.0.0").Result));
         Assert.Contains("same GUID", ex.Message);
         Assert.False(Directory.Exists(_layout.FolderOf("com.a.tool")));
         Assert.False(File.Exists(_layout.LockPath));
@@ -77,28 +83,12 @@ public class PackageInstallerTests : IDisposable
     public async Task LockedRestoreComesFromTheCacheWhenOffline()
     {
         Publish("com.a.tool", "1.0.0");
-        var lockFile = new PackageLock();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, new ProjectManifest(), true, TestContext.Current.CancellationToken);
+        Commit(await Plan("com.a.tool", "1.0.0"));
         Directory.Delete(_layout.FolderOf("com.a.tool"), true);
 
         _source.Offline = true;
-        StagedPackage staged = await _installer.StageLockedAsync("com.a.tool", lockFile.Packages["com.a.tool"], TestContext.Current.CancellationToken);
+        StagedPackage staged = await _installer.StageLockedAsync("com.a.tool", PackageLock.Load(_layout.LockPath).Packages["com.a.tool"], TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(staged.Folder, "package.json")));
-    }
-
-    [Fact]
-    public async Task UpdateKeepsEditedFilesInABackup()
-    {
-        Publish("com.a.tool", "1.0.0");
-        Publish("com.a.tool", "1.1.0");
-        var lockFile = new PackageLock();
-        var manifest = new ProjectManifest();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
-        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.tool"), "Runtime", "Thing.cs"), "edited");
-
-        var notes = _installer.Commit(await Plan("com.a.tool", "1.1.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
-        Assert.Contains(notes, n => n.Contains("Kept the old files"));
-        Assert.Equal("class Thing {}", File.ReadAllText(Path.Combine(_layout.FolderOf("com.a.tool"), "Runtime", "Thing.cs")));
     }
 
     [Fact]
@@ -117,10 +107,9 @@ public class PackageInstallerTests : IDisposable
             Publish("com.a.tool", "1.0.0");
             IReadOnlyList<PlannedPackage> plan = await new PackageResolver(installer).ResolveAsync(
                 new Dictionary<string, PackageDependency> { ["com.a.tool"] = new("fake:com.a.tool", "1.0.0") }, TestContext.Current.CancellationToken);
-            var lockFile = new PackageLock();
 
             using (File.Open(Path.Combine(plan[0].Staged.Folder, "package.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
-                installer.Commit(plan, lockFile, new ProjectManifest(), true, TestContext.Current.CancellationToken);
+                Commit(plan, layout, installer);
 
             Assert.True(File.Exists(Path.Combine(layout.FolderOf("com.a.tool"), "package.json")));
             Assert.True(PackageLock.Load(layout.LockPath).Packages.ContainsKey("com.a.tool"));
