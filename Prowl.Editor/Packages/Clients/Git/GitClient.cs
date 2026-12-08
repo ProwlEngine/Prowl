@@ -181,10 +181,16 @@ public sealed partial class GitClient
     /// the commit as its comment, as a GitHub archive has. Only that commit is fetched where the server allows it; a
     /// server that doesn't has its branches and tags fetched instead, and <paramref name="reference"/> when it is a full ref.
     /// </summary>
-    public async Task DownloadArchiveAsync(string url, string commit, string work, Stream destination,
+    public async Task DownloadArchiveAsync(string url, string commit, Stream destination,
         IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, string? reference = null)
     {
         if (!RepositoryLocator.IsCommitHash(commit)) throw new ArgumentException("A full commit hash is needed.", nameof(commit));
+        await InWorkFolderAsync(work => DownloadIntoAsync(url, commit, work, destination, status, progress, cancel, reference)).ConfigureAwait(false);
+    }
+
+    private async Task<bool> DownloadIntoAsync(string url, string commit, string work, Stream destination,
+        IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, string? reference)
+    {
         string what = Display(url);
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
@@ -238,6 +244,7 @@ public sealed partial class GitClient
 
         KeepFresh(work);
         WriteZip(repo, commit, destination, what, progress, cancel, exported);
+        return true;
     }
 
     /// <summary>The folders at <paramref name="reference"/> (null for the default branch) that hold a package.json, read without downloading the files.</summary>
@@ -245,8 +252,7 @@ public sealed partial class GitClient
     {
         string commit = await ResolveCommitAsync(url, reference, cancel).ConfigureAwait(false);
         string what = Display(url);
-        string repo = NewWorkFolder();
-        try
+        return await InWorkFolderAsync<IReadOnlyList<string>>(async repo =>
         {
             await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, InitFor(commit)).ConfigureAwait(false);
             (int exit, _, string error) = await RunAsync(repo, url, s_fetchTimeout, cancel, null,
@@ -255,10 +261,16 @@ public sealed partial class GitClient
             KeepFresh(repo);
             string listed = await RunOrThrowAsync(repo, null, s_listTimeout, $"read {what}", cancel, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
             return PackageFoldersIn(listed.Split('\0', StringSplitOptions.RemoveEmptyEntries));
-        }
+        }).ConfigureAwait(false);
+    }
+
+    private static async Task<T> InWorkFolderAsync<T>(Func<string, Task<T>> use)
+    {
+        string work = NewWorkFolder();
+        try { return await use(work).ConfigureAwait(false); }
         finally
         {
-            try { PackageFiles.DeleteDirectory(repo); }
+            try { PackageFiles.DeleteDirectory(work); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }

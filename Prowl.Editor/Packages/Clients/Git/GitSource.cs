@@ -68,17 +68,8 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
 
     public override async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
-        string work = GitClient.NewWorkFolder();
-        try
-        {
-            var status = progress == null ? null : new Progress<string>(s => progress.Report((s, null)));
-            await _git.DownloadArchiveAsync(Parse(package.Spec).Url, package.Resolved, work, archive, status, null, cancel, package.Version);
-        }
-        finally
-        {
-            try { PackageFiles.DeleteDirectory(work); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        var status = progress == null ? null : new Progress<string>(s => progress.Report((s, null)));
+        await _git.DownloadArchiveAsync(Parse(package.Spec).Url, package.Resolved, archive, status, null, cancel, package.Version);
     }
 }
 

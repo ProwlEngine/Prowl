@@ -137,7 +137,7 @@ public sealed class GitClientTests
             try
             {
                 using var stream = new MemoryStream();
-                await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+                await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, stream, null, null, CancellationToken.None);
                 return stream.ToArray();
             }
             finally
@@ -166,7 +166,7 @@ public sealed class GitClientTests
         try
         {
             using var stream = new MemoryStream();
-            await new GitClient { GitHubToken = null }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+            await new GitClient { GitHubToken = null }.DownloadArchiveAsync(repo.Url, commit, stream, null, null, CancellationToken.None);
         }
         finally
         {
@@ -220,7 +220,7 @@ public sealed class GitClientTests
         try
         {
             using var stream = new MemoryStream();
-            await git.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, TestContext.Current.CancellationToken);
+            await git.DownloadArchiveAsync(repo.Url, commit, stream, null, null, TestContext.Current.CancellationToken);
             stream.Position = 0;
             using var zip = new System.IO.Compression.ZipArchive(stream);
             Assert.Equal(commit, zip.Comment);
@@ -239,7 +239,7 @@ public sealed class GitClientTests
         try
         {
             using var stream = new MemoryStream();
-            await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+            await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, stream, null, null, CancellationToken.None);
             stream.Position = 0;
             using var zip = new System.IO.Compression.ZipArchive(stream);
 
