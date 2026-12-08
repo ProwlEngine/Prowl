@@ -44,8 +44,15 @@ public sealed partial class GitClient
         _userSsh = userSsh;
     }
 
-    // Where git runs when it has no repository of its own, so no project's local settings apply.
-    private static string OutsideAnyRepository => Path.GetTempPath();
+    // Where git runs when it has no repository of its own: an empty folder git is kept from searching above, so no
+    // repository's local settings apply.
+    private static string OutsideAnyRepository => PackageCache.PrivateFolder("git", "outside");
+
+    private static void StayOutsideAnyRepository(ProcessStartInfo start)
+    {
+        start.WorkingDirectory = OutsideAnyRepository;
+        start.Environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(start.WorkingDirectory);
+    }
 
     // Whether the user chose how git runs ssh, which is then left alone.
     private readonly Lazy<bool> _userSsh;
@@ -58,9 +65,10 @@ public sealed partial class GitClient
             // The user's and the system's settings, read from outside any repository as the packages' own git runs.
             var start = new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
             {
-                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = OutsideAnyRepository,
+                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
             };
             foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
+            StayOutsideAnyRepository(start);
             using Process? config = Process.Start(start);
             if (config == null) return false;
             Task<string> output = config.StandardOutput.ReadToEndAsync();
@@ -376,10 +384,11 @@ public sealed partial class GitClient
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        start.WorkingDirectory = directory ?? OutsideAnyRepository;
         foreach (string arg in args) start.ArgumentList.Add(arg);
         // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
         foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
+        if (directory != null) start.WorkingDirectory = directory;
+        else StayOutsideAnyRepository(start);
         // Files kept in Git LFS are always downloaded whole.
         start.Environment.Remove("GIT_LFS_SKIP_SMUDGE");
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
