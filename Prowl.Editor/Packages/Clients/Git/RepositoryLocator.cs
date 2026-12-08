@@ -8,16 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// Where a package lives in a git repository: the repository, optionally a ref (tag, branch or commit) and the folder
-/// inside it that holds the package. A repository on github.com is reached through GitHub's API and named by owner and
-/// repository; any other (GitLab, Bitbucket, a server of one's own, a folder on disk) by its <see cref="Url"/>, which
-/// git itself fetches. Written to the manifest in the Unity form, <c>https://github.com/owner/repo.git?path=Packages/tool#v1.2.0</c>
-/// or <c>https://gitlab.com/group/repo.git?path=Packages/tool#v1.2.0</c>.
-/// </summary>
-/// <param name="Owner">The GitHub owner; for another repository, the folder above it on its server, as a display name.</param>
-/// <param name="Repository">The repository's name, without <c>.git</c>.</param>
-/// <param name="Url">The address git fetches, for a repository not on github.com; null for one on github.com.</param>
+// A null Url means github.com, reached through its API and named by owner and repository; any other is fetched by git.
 public readonly partial record struct RepositoryLocator(string Owner, string Repository, string? Ref = null, string? SubPath = null, string? Url = null)
 {
     [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\z", RegexOptions.CultureInvariant)]
@@ -38,17 +29,14 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     [GeneratedRegex(@"^(?:[A-Za-z]:[\\/]|\\\\|/)", RegexOptions.CultureInvariant)]
     private static partial Regex LocalPathPattern();
 
-    /// <summary>The schemes git is let use: no <c>ext::</c> or other helper that runs a command.</summary>
+    // No ext:: or other transport that runs a command.
     internal static readonly string[] s_allowedSchemes = ["https", "http", "ssh", "git", "file"];
 
-    /// <summary>Whether the repository is on github.com, reached through its API; otherwise git fetches <see cref="Url"/>.</summary>
     public bool IsGitHub => Url == null;
 
-    /// <summary>The <c>?path=</c> part of a spec for a folder in the repository, or empty for the root.</summary>
     internal static string PathQuery(string? subPath)
         => string.IsNullOrEmpty(subPath) ? "" : "?path=" + string.Join('/', subPath.Split('/').Select(Uri.EscapeDataString));
 
-    /// <summary>The canonical spec stored in the manifest.</summary>
     public string ToSpec()
     {
         string spec = Url ?? $"https://github.com/{Owner}/{Repository}.git";
@@ -57,10 +45,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         return spec;
     }
 
-    /// <summary>Short form for display: <c>owner/repo</c> on GitHub, the host and path elsewhere (<c>gitlab.com/group/repo</c>).</summary>
     public string Slug => Url == null ? $"{Owner}/{Repository}" : Describe(Url).Display;
 
-    /// <summary>The repository's page, at the ref and folder on GitHub; elsewhere its page when it has a web address, else null.</summary>
     public string? WebUrl
     {
         get
@@ -75,7 +61,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         }
     }
 
-    /// <summary>Says which repository and folder this is, whatever the spelling, the ref or the source it came through.</summary>
     public string Identity
     {
         get
@@ -88,19 +73,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         }
     }
 
-    /// <summary>Whether <paramref name="reference"/> is a full commit hash.</summary>
     public static bool IsCommitHash(string? reference) => reference != null && CommitPattern().IsMatch(reference);
 
-    /// <summary>
-    /// Reads a package spec in any of the forms people paste:
-    /// <list type="bullet">
-    /// <item><c>https://github.com/owner/repo(.git)(?path=folder)(#ref)</c>, <c>https://github.com/owner/repo/tree/ref/folder</c></item>
-    /// <item><c>git@github.com:owner/repo.git#ref</c>, <c>github:owner/repo#ref</c>, <c>owner/repo</c>, <c>owner/repo@ref</c></item>
-    /// <item>any other git address: <c>https://gitlab.com/group/repo.git</c>, <c>ssh://git@host/repo.git</c>,
-    /// <c>git@host:group/repo.git</c>, <c>file:///C:/repos/repo.git</c> or a path on this computer, each with
-    /// <c>?path=</c> and <c>#ref</c> as above</item>
-    /// </list>
-    /// </summary>
     public static bool TryParse(string? text, out RepositoryLocator locator, out string error)
     {
         locator = default;
@@ -277,7 +251,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         return true;
     }
 
-    // What a git address shows: its server, how it reads on screen, and its web page when it has one.
     private static (string Host, string Display, string? Web) Describe(string url)
     {
         if (ScpPattern().Match(url) is { Success: true } scp && !url.Contains("://", StringComparison.Ordinal))
@@ -299,10 +272,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     private static string WithoutGitSuffix(string path)
         => path.EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? path[..^4] : path;
 
-    /// <summary>
-    /// Whether <paramref name="reference"/> can name a git ref, by git's own rules (<c>git check-ref-format</c>) less the
-    /// ones that never come up in a pasted tag or branch.
-    /// </summary>
+    // git check-ref-format's rules, less the ones that never come up in a pasted tag or branch.
     public static bool IsValidRef(string reference)
     {
         if (reference.Length is 0 or > 250 || reference == "@") return false;
@@ -315,7 +285,6 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         return true;
     }
 
-    /// <summary>A folder inside a repository, as forward slashed segments with no way out of the repository.</summary>
     public static bool TryNormalizeSubPath(string path, out string normalized)
     {
         normalized = "";

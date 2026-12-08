@@ -13,7 +13,6 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>What git and GitHub sources share: packages in a repository folder, delivered as a zip with one wrapper folder.</summary>
 public abstract class GitFamilySource : IPackageSource
 {
     public abstract string Scheme { get; }
@@ -28,7 +27,6 @@ public abstract class GitFamilySource : IPackageSource
             ? StagedDescriptor.Read(stagedFolder, "This repo")
             : throw new PackageException($"This repo is not a Prowl package: it has no {PackageDescriptor.FileName}.");
 
-    /// <summary>Drops the wrapper folder, and everything outside the spec's <c>?path=</c> folder.</summary>
     public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
         string? sub = Parse(package.Spec).SubPath;

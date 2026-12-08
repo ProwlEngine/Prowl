@@ -13,12 +13,10 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Any git repository, reached with the git program. Never calls the GitHub API, even for a github.com address.</summary>
 public sealed class GitSource(GitClient? git = null) : GitFamilySource
 {
     private GitClient _git = git ?? new GitClient();
 
-    /// <summary>Runs git from another program path or name.</summary>
     internal void UseGit(GitClient client) => _git = client;
 
     public override string Scheme => "git";
@@ -52,7 +50,6 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
     }
 }
 
-/// <summary>Options of the generic git source.</summary>
 [PackageSource("Git", Order = 10)]
 public sealed class GitSourceSettings : PackageSourceSettings
 {

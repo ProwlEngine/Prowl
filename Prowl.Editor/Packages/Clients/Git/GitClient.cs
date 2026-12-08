@@ -15,15 +15,8 @@ using System.Threading.Tasks;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// The little of git the package manager needs, through the git command line: listing tags, turning a ref into a
-/// commit, and fetching a commit's files as a zip laid out as GitHub's are, so the rest of an install is the same
-/// whichever fetched it. Used for every repository when git is installed, github.com's too. Signing in is git's own
-/// (an SSH key, a credential manager), so a private repository works here as it does for git itself.
-/// </summary>
 public sealed partial class GitClient
 {
-    /// <summary>What to do without git, for messages that need it.</summary>
     private const string InstallHint = "Install git from https://git-scm.com, then restart the editor";
 
     private static readonly TimeSpan s_listTimeout = TimeSpan.FromMinutes(2);
@@ -31,7 +24,6 @@ public sealed partial class GitClient
 
     private readonly string _git;
 
-    /// <param name="git">The git program; by default the one on PATH.</param>
     public GitClient(string git = "git")
     {
         _git = git;
@@ -48,7 +40,6 @@ public sealed partial class GitClient
     // repository's local settings apply.
     private static string OutsideAnyRepository => PackageCache.PrivateFolder("git", "outside");
 
-    /// <summary>A new empty folder only the user can open, for a checkout the caller deletes after.</summary>
     internal static string NewWorkFolder()
     {
         if (Interlocked.Exchange(ref s_swept, 1) == 0) DeleteOldWorkFolders();
@@ -57,7 +48,6 @@ public sealed partial class GitClient
 
     private static int s_swept;
 
-    /// <summary>Deletes checkouts over a day old that an earlier run of the editor left behind.</summary>
     internal static void DeleteOldWorkFolders()
     {
         foreach (string folder in Directory.EnumerateDirectories(PackageCache.PrivateFolder("git")))
@@ -110,35 +100,22 @@ public sealed partial class GitClient
         catch (Win32Exception) { return false; }
     }
 
-    /// <summary>
-    /// Where repositories on github.com are fetched from with git, as <c>{GitHubBase}owner/repo.git</c>. Null leaves
-    /// them to GitHub's API.
-    /// </summary>
     public string GitHubBase { get; init; } = "https://github.com/";
 
-    /// <summary>
-    /// A GitHub token, sent to <see cref="GitHubBase"/> and nowhere else, so a private repository the editor was given
-    /// a token for needs no git sign-in as well.
-    /// </summary>
+    // Sent to GitHubBase and nowhere else.
     public string? GitHubToken { get; init; } = GitHubClient.TokenFromEnvironment();
 
-    /// <summary>The same git, sending no GitHub token.</summary>
     internal GitClient WithoutGitHubToken()
         => GitHubToken == null ? this : _withoutToken ??= new(_git, _userSsh) { GitHubBase = GitHubBase, GitHubToken = null, FetchSingleCommits = FetchSingleCommits };
 
     private GitClient? _withoutToken;
 
-    /// <summary>The address git fetches a github.com repository from.</summary>
     public string GitHubUrl(string owner, string repository)
         => $"{GitHubBase}{owner}/{repository}.git";
 
-    /// <summary>
-    /// Whether a download first asks for its one commit alone. Off, it goes straight to fetching branches and tags, as
-    /// it does with a server that refuses: for tests, since a repository on disk hands out any commit.
-    /// </summary>
+    // Off goes straight to fetching branches and tags, for tests: a repository on disk hands out any commit.
     internal bool FetchSingleCommits { get; init; } = true;
 
-    /// <summary>The commit <paramref name="reference"/> (a tag, branch or full commit hash; null for the default branch) points at.</summary>
     public async Task<string> ResolveCommitAsync(string url, string? reference, CancellationToken cancel)
     {
         if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
@@ -175,12 +152,7 @@ public sealed partial class GitClient
             .Select(r => r.Name["refs/tags/".Length..]).Select(t => t.EndsWith("^{}", StringComparison.Ordinal) ? t[..^3] : t).Distinct(StringComparer.Ordinal)];
     }
 
-    /// <summary>
-    /// Fetches <paramref name="commit"/> into a repository made in <paramref name="work"/> (an empty folder the caller
-    /// deletes after) and writes its files to <paramref name="destination"/> as a zip, everything under one folder and
-    /// the commit as its comment, as a GitHub archive has. Only that commit is fetched where the server allows it; a
-    /// server that doesn't has its branches and tags fetched instead, and <paramref name="reference"/> when it is a full ref.
-    /// </summary>
+    // Writes the commit as a zip laid out as a GitHub archive: one wrapper folder, the commit as its comment.
     public async Task DownloadArchiveAsync(string url, string commit, Stream destination,
         IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, string? reference = null)
     {
@@ -247,7 +219,6 @@ public sealed partial class GitClient
         return true;
     }
 
-    /// <summary>The folders at <paramref name="reference"/> (null for the default branch) that hold a package.json, read without downloading the files.</summary>
     public async Task<IReadOnlyList<string>> ListPackageFoldersAsync(string url, string? reference, CancellationToken cancel)
     {
         string commit = await ResolveCommitAsync(url, reference, cancel).ConfigureAwait(false);
@@ -278,7 +249,6 @@ public sealed partial class GitClient
     // A repository named by SHA-256 has 64 character commits, and only a repository of the same kind can fetch from it.
     private static string[] InitFor(string commit) => commit.Length == 64 ? ["init", "--quiet", "--object-format=sha256"] : ["init", "--quiet"];
 
-    /// <summary>The folders among <paramref name="paths"/> that hold a package.json, leaving out hidden ones and node_modules.</summary>
     internal static List<string> PackageFoldersIn(IEnumerable<string> paths)
     {
         var folders = new List<string>();
@@ -292,16 +262,11 @@ public sealed partial class GitClient
         return [.. folders.Order(StringComparer.Ordinal)];
     }
 
-    /// <summary>Whether git can be run at all.</summary>
     public async Task<bool> IsAvailableAsync(CancellationToken cancel = default)
     {
         try { return (await RunAsync(null, null, TimeSpan.FromSeconds(20), cancel, null, "--version").ConfigureAwait(false)).Exit == 0; }
         catch (PackageException) { return false; }
     }
-
-    // ================================================================
-    //  The files, as a zip
-    // ================================================================
 
     private static readonly DateTimeOffset s_archiveTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -394,10 +359,6 @@ public sealed partial class GitClient
         return stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && Encoding.ASCII.GetString(start) == Header;
     }
 
-    // ================================================================
-    //  Running git
-    // ================================================================
-
     private async Task<string> RunOrThrowAsync(string? directory, string? url, TimeSpan timeout, string doing, CancellationToken cancel, params string[] args)
     {
         (int exit, string output, string error) = await RunAsync(directory, url, timeout, cancel, null, args).ConfigureAwait(false);
@@ -405,11 +366,6 @@ public sealed partial class GitClient
         return output;
     }
 
-    /// <summary>
-    /// Runs git with <paramref name="args"/>, never waiting on a prompt: one that needs a password it has no way to get
-    /// fails instead, and a credential manager may still ask in a window of its own. Only plain transports are allowed,
-    /// so an address in a shared manifest can't make git run a command. <paramref name="url"/> is the remote it talks to, if any.
-    /// </summary>
     private async Task<(int Exit, string Output, string Error)> RunAsync(string? directory, string? url, TimeSpan timeout, CancellationToken cancel,
         Action<string>? onErrorLine, params string[] args)
     {
@@ -495,7 +451,7 @@ public sealed partial class GitClient
             lock (all) all.Append(buffer, 0, read);
     }
 
-    /// <summary>Adds a setting for git to read from the environment (git 2.31 on), after any the environment already has.</summary>
+    // Needs git 2.31 or later; added after any settings the environment already has.
     internal static void AddConfig(IDictionary<string, string?> environment, string key, string value)
     {
         int count = environment.TryGetValue("GIT_CONFIG_COUNT", out string? had) && int.TryParse(had, out int n) && n > 0 ? n : 0;
@@ -534,7 +490,6 @@ public sealed partial class GitClient
         }
     }
 
-    // What git said went wrong, kept to its own words, with what to do for the usual ones.
     private static PackageException Failure(string doing, string error)
     {
         string[] lines = [.. error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
