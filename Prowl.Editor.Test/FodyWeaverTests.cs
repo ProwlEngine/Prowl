@@ -17,35 +17,13 @@ namespace Prowl.Editor.Test;
 /// <summary>Fody weavers run through the real Fody package's task, configured by FodyWeavers.xml.</summary>
 public class FodyWeaverTests : WeaverTestBase
 {
-    private void InstallFody()
-    {
-        string fody = Package("fody");
-        foreach (string folder in new[] { "build", "tasks" })
-            Copy(Path.Combine(Restored("PkgFody"), folder), Path.Combine(fody, PackageBuildFiles.Folder, folder));
-    }
-
-    private void InstallWeaver(string package, string file, byte[] weaver)
-    {
-        string dir = Path.Combine(Package(package), FodyWeaver.WeaverFolder);
-        Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, file), weaver);
-    }
-
-    private static void Copy(string from, string to)
-    {
-        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            string target = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
-    }
+    private string Packages => Path.Combine(Root, "Packages");
 
     private string PropertyChanged()
     {
-        InstallFody();
+        PackageWeaverTests.InstallFody(Packages);
         string restored = Restored("PkgPropertyChanged_Fody");
-        InstallWeaver("propertychanged.fody", "PropertyChanged.Fody.dll", File.ReadAllBytes(Path.Combine(restored, "weaver", "PropertyChanged.Fody.dll")));
+        PackageWeaverTests.InstallWeaver(Packages, "propertychanged.fody", "PropertyChanged.Fody.dll", File.ReadAllBytes(Path.Combine(restored, "weaver", "PropertyChanged.Fody.dll")));
         return Path.Combine(restored, "lib", "netstandard2.0", "PropertyChanged.dll");
     }
 
@@ -139,7 +117,7 @@ public class FodyWeaverTests : WeaverTestBase
     [Fact]
     public void AFodyWeaverWithoutTheFodyPackageIsAnError()
     {
-        InstallWeaver("com.acme.weave", "Acme.Fody.dll", [0]);
+        PackageWeaverTests.InstallWeaver(Packages, "com.acme.weave", "Acme.Fody.dll", [0]);
 
         WeaveResult result = WeavePipeline.Run(Emit("Target", "public class Thing { }"), Target(), [new FodyWeaver()]);
 
@@ -149,8 +127,8 @@ public class FodyWeaverTests : WeaverTestBase
     [Fact]
     public void SameFodyWeaverInTwoPackagesRunsOnce()
     {
-        InstallWeaver("com.acme.a", "Acme.Fody.dll", [0]);
-        InstallWeaver("com.acme.b", "Acme.Fody.dll", [0]);
+        PackageWeaverTests.InstallWeaver(Packages, "com.acme.a", "Acme.Fody.dll", [0]);
+        PackageWeaverTests.InstallWeaver(Packages, "com.acme.b", "Acme.Fody.dll", [0]);
 
         Assert.Single(FodyWeaver.Weavers(Target()));
     }

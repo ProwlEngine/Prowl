@@ -11,6 +11,7 @@ using Mono.Cecil;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
+using Prowl.Ember.Tests.Weavers;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -91,7 +92,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
         {
             PackageWeaverTests.InstallFody(Project.PackagesPath);
             PackageWeaverTests.InstallWeaver(Project.PackagesPath, "com.acme.weave", "Acme.Fody.dll",
-                PackageWeaverTests.Emit("Acme.Fody", Weave + FodyWeaver, PackageWeaverTests.FodyReferences));
+                WeaverTestBase.Emit("Acme.Fody", Weave + FodyWeaver, PackageWeaverTests.FodyReferences));
             return;
         }
 
@@ -104,7 +105,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
         Assembly cecil = typeof(ModuleDefinition).Assembly;
         var compilation = CSharpCompilation.Create("WeaveTool",
             [CSharpSyntaxTree.ParseText("global using System.Linq;\n" + Weave), CSharpSyntaxTree.ParseText(ToolProgram)],
-            PackageWeaverTests.Trusted.Append(cecil.Location).Select(p => MetadataReference.CreateFromFile(p)),
+            WeaverTestBase.Trusted.Append(cecil.Location).Select(p => MetadataReference.CreateFromFile(p)),
             new CSharpCompilationOptions(OutputKind.ConsoleApplication));
         var result = compilation.Emit(Path.Combine(tools, "WeaveTool.dll"));
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
