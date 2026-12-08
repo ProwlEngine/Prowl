@@ -18,6 +18,9 @@ namespace Prowl.Editor.Packages;
 /// <summary>Whether packages are restored when a project opens.</summary>
 public enum RestoreOnOpenMode { Automatic, Manual }
 
+/// <summary>What one look at the package files found: whether they were read again, and whether the compile's inputs changed.</summary>
+public readonly record struct PackageChanges(bool Reloaded, bool CompileInputs);
+
 /// <summary>
 /// The project's packages: what the manifest asks for, what the lock says was installed, and what is on disk. Every
 /// change runs as a <see cref="PackageOperation"/> on a background thread, one at a time. The installed list is an
@@ -108,6 +111,7 @@ public sealed partial class PackageManager : IDisposable
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PackageException) { }
+        _compileStamp = CompileStamp();
         Reload();
         SyncMarkers();
     }
@@ -330,38 +334,85 @@ public sealed partial class PackageManager : IDisposable
         Interlocked.Increment(ref _revision);
     }
 
-    /// <summary>Reloads when the manifest or lock changed on disk, as after a pull.</summary>
-    public void ReloadIfChanged()
+    /// <summary>
+    /// Looks at the package files once, as after a pull or an edit: reloads when the manifest, the lock or a package's
+    /// package.json or marker changed, tells whether what the compile reads outside Assets changed, and hashes again each
+    /// package whose files changed. A call while one runs gets that one.
+    /// </summary>
+    public Task<PackageChanges> CheckAsync(CancellationToken cancel = default)
     {
-        var stamp = new System.Text.StringBuilder($"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}");
+        lock (_checkLock)
+        {
+            if (_check is { IsCompleted: false } running) return running;
+            return _check = Task.Run(() => CheckNow(cancel), cancel);
+        }
+    }
+
+    /// <inheritdoc cref="CheckAsync"/>
+    public PackageChanges Check() => CheckAsync().GetAwaiter().GetResult();
+
+    /// <summary>Takes the compile inputs as they are now as seen, as when what changed them is compiled anyway.</summary>
+    internal void SettleCompileInputs() => _compileStamp = CompileStamp() ?? _compileStamp;
+
+    private readonly object _checkLock = new();
+    private Task<PackageChanges>? _check;
+    private string? _filesStamp;
+    private volatile string? _compileStamp;
+
+    private PackageChanges CheckNow(CancellationToken cancel)
+    {
+        bool reloaded = false;
+        if (FilesStamp() is { } files && files != _filesStamp)
+        {
+            Reload();
+            reloaded = true;
+            // Only once read, so a reload that failed, or met a file in use, is tried again on the next check.
+            _filesStamp = _loadFailedOnAccess ? null : files;
+        }
+        bool compile = false;
+        if (CompileStamp() is { } inputs)
+        {
+            compile = _compileStamp != null && inputs != _compileStamp;
+            _compileStamp = inputs;
+        }
+        ScanModified(cancel);
+        return new(reloaded, compile);
+    }
+
+    // What decides how the packages read: the manifest, the lock, and each package's package.json and marker. Null when a
+    // folder moved aside mid-look, as every install does, to be looked at again on the next check.
+    private string? FilesStamp()
+    {
         try
         {
+            var stamp = new System.Text.StringBuilder($"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}");
             if (Directory.Exists(Layout.PackagesFolder))
             {
                 stamp.Append('|').Append(Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks);
-                // What a pull can change inside a package that decides how it reads: its package.json and its install marker.
                 foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.Ordinal))
                     stamp.Append('|').Append(Stamp(Path.Combine(folder, PackageDescriptor.FileName))).Append(':').Append(Stamp(Path.Combine(folder, FolderLock.FileName)));
             }
+            return stamp.ToString();
         }
-        // A folder moved aside mid-look, as every install does: looked at again on the next check.
-        catch (IOException) { return; }
-        string now = stamp.ToString();
-        if (now == _stamp) return;
-        Reload();
-        // Only once read, so a reload that failed, or met a file in use, is tried again on the next check.
-        _stamp = _loadFailedOnAccess ? null : now;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        static string Stamp(string path) => new FileInfo(path) is { Exists: true } info ? info.LastWriteTimeUtc.Ticks + ":" + info.Length : "";
     }
 
-    private string? _stamp;
-    private static string Stamp(string path)
+    // What the compile reads outside Assets: which packages are editor only, the lock (whose packages bring weavers and
+    // targets) and the project's FodyWeavers.xml. Null while one is in use.
+    private string? CompileStamp()
     {
+        EditorOnlyPackages editorOnly = EditorOnlyPackages.Read(Layout.ManifestPath);
+        if (editorOnly.InUse) return null;
         try
         {
-            var info = new FileInfo(path);
-            return info.Exists ? info.LastWriteTimeUtc.Ticks + ":" + info.Length : "";
+            string fody = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
+            return $"{editorOnly}|{Text(Layout.LockPath)}|{Text(fody)}";
         }
-        catch (IOException) { return ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        static string Text(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
     }
 
     internal (ProjectManifest Manifest, PackageLock Lock) ReadState()

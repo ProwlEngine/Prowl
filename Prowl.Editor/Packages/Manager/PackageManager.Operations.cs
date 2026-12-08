@@ -501,51 +501,39 @@ public sealed partial class PackageManager
     //  Looking for changes
     // ================================================================
 
-    private readonly object _modifiedScanLock = new();
-    private Task? _modifiedScan;
-
     internal Func<string, CancellationToken, string> ContentHasher { get; set; } = PackageFiles.ContentHash;
 
-    /// <summary>
-    /// Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged. A call
-    /// while a scan is running gets that scan.
-    /// </summary>
-    public Task RefreshModifiedAsync(CancellationToken cancel = default)
+    // Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged.
+    private void ScanModified(CancellationToken cancel)
     {
-        lock (_modifiedScanLock)
+        bool changed = false;
+        foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Ok or FolderState.Modified))
         {
-            if (_modifiedScan is { IsCompleted: false } running) return running;
-            return _modifiedScan = ScanModifiedAsync(cancel);
-        }
-    }
-
-    private Task ScanModifiedAsync(CancellationToken cancel)
-    {
-        return Task.Run(() =>
-        {
-            bool changed = false;
-            foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Ok or FolderState.Modified))
+            cancel.ThrowIfCancellationRequested();
+            if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
+            if (PackageInstaller.InstalledHash(p.Folder) is not { } installed) continue;
+            PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+            int generation = Volatile.Read(ref status._generation);
+            string fingerprint;
+            bool modified;
+            try
             {
-                cancel.ThrowIfCancellationRequested();
-                if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
-                if (PackageInstaller.InstalledHash(p.Folder) is not { } installed) continue;
-                PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
-                int generation = Volatile.Read(ref status._generation);
-                string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
+                fingerprint = PackageFiles.QuickFingerprint(p.Folder);
                 if (fingerprint == status._hashedFingerprint && status._hashedAgainst == installed) continue;
-
-                bool modified = ContentHasher(p.Folder, cancel) != installed;
-                // An operation that started meanwhile, or came and went, may have replaced the folder: its answer is stale.
-                if (IsBusy) break;
-                if (Volatile.Read(ref status._generation) != generation) continue;
-                if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != installed) continue;
-                changed |= status.Modified != modified;
-                status.Modified = modified;
-                status._hashedFingerprint = fingerprint;
-                status._hashedAgainst = installed;
+                modified = ContentHasher(p.Folder, cancel) != installed;
             }
-            if (changed) Reload();
-        }, cancel);
+            // Its folder moved mid-look, as an install does: looked at again on the next check.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            // An operation that started meanwhile, or came and went, may have replaced the folder: its answer is stale.
+            if (IsBusy) break;
+            if (Volatile.Read(ref status._generation) != generation) continue;
+            if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != installed) continue;
+            changed |= status.Modified != modified;
+            status.Modified = modified;
+            status._hashedFingerprint = fingerprint;
+            status._hashedAgainst = installed;
+        }
+        if (changed) Reload();
     }
 
     /// <summary>
