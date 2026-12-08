@@ -172,7 +172,7 @@ public sealed partial class GitClient
         string what = Display(url);
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
-        await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+        await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, InitFor(commit)).ConfigureAwait(false);
         // git-lfs downloads from the remote, so it needs one, even for a file:// address.
         await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "remote", "add", "origin", url).ConfigureAwait(false);
 
@@ -227,7 +227,7 @@ public sealed partial class GitClient
         string repo = NewWorkFolder();
         try
         {
-            await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+            await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, InitFor(commit)).ConfigureAwait(false);
             (int exit, _, string error) = await RunAsync(repo, url, s_fetchTimeout, cancel, null, true,
                 "fetch", "--depth", "1", "--filter=blob:none", "--no-tags", "--", url, commit).ConfigureAwait(false);
             if (exit != 0) throw Failure($"read {what}", error);
@@ -240,6 +240,9 @@ public sealed partial class GitClient
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    // A repository named by SHA-256 has 64 character commits, and only a repository of the same kind can fetch from it.
+    private static string[] InitFor(string commit) => commit.Length == 64 ? ["init", "--quiet", "--object-format=sha256"] : ["init", "--quiet"];
 
     /// <summary>The folders among <paramref name="paths"/> that hold a package.json, leaving out hidden ones and node_modules.</summary>
     internal static List<string> PackageFoldersIn(IEnumerable<string> paths)
