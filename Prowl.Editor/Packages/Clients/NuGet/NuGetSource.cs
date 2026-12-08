@@ -262,14 +262,15 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
 
             if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
                 && lower[analyzers.Length..] is var rest && (!rest.Contains('/') || rest.StartsWith("cs/", StringComparison.Ordinal) && rest.LastIndexOf('/') == 2))
-                return "Analyzers/" + name;
+                // The C# build of an analyzer wins over the one for every language, as both would land on one file.
+                return !rest.Contains('/') && present.Contains(analyzers + "cs/" + rest) ? null : "Analyzers/" + name;
 
             if (parts.Length >= 4 && parts[0].Equals("runtimes", StringComparison.OrdinalIgnoreCase) && parts[2].Equals("native", StringComparison.OrdinalIgnoreCase)
                 && NativeRuntime(parts[1]) is { } rid)
             {
                 string tail = string.Join('/', parts[3..]);
-                // win7-x64 and the like stand in for win-x64 only where the package has no win-x64 file of that name.
-                if (!rid.Equals(parts[1], StringComparison.OrdinalIgnoreCase) && present.Contains($"runtimes/{rid}/native/{tail}".ToLowerInvariant())) return null;
+                // win7-x64, win10-x64 and the like all stand in for win-x64: only the best folder holding the file is taken.
+                if (!parts[1].Equals(BestRuntimeFolder(present, rid, "native/" + tail.ToLowerInvariant()), StringComparison.OrdinalIgnoreCase)) return null;
                 return $"Plugins/runtimes/{rid}/native/{tail}";
             }
 
@@ -297,6 +298,25 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         if (os is not ("win" or "linux" or "osx")) return null;
         if (parts.Length == 1) return os;
         return parts[1] is "x64" or "arm64" ? os + "-" + parts[1] : null;
+    }
+
+    // The runtimes/ folder standing for rid that holds a file at the lowercase path rest, the most specific first.
+    private static string? BestRuntimeFolder(HashSet<string> present, string rid, string rest)
+        => present.Where(p => p.StartsWith("runtimes/", StringComparison.Ordinal) && p.EndsWith("/" + rest, StringComparison.Ordinal))
+            .Select(p => p["runtimes/".Length..^(rest.Length + 1)])
+            .Where(f => !f.Contains('/') && NativeRuntime(f) == rid)
+            .OrderByDescending(f => RuntimeRank(f, rid)).FirstOrDefault();
+
+    // The folder named exactly as the runtime ranks first, then the newest OS version (win10 over win81 over win7).
+    private static Version RuntimeRank(string folder, string rid)
+    {
+        string lower = folder.ToLowerInvariant();
+        if (lower == rid) return new Version(int.MaxValue, 0);
+        string os = lower.Split('-')[0];
+        string digits = new([.. os.SkipWhile(c => !char.IsAsciiDigit(c))]);
+        if (os.StartsWith("win", StringComparison.Ordinal))
+            return new Version(digits switch { "10" => 100, "81" => 81, "8" => 80, "7" => 70, _ => int.TryParse(digits, out int n) ? n : 0 }, 0);
+        return Version.TryParse(digits.Contains('.') ? digits : digits + ".0", out Version? v) ? v : new Version(0, 0);
     }
 
     // The icon is kept hidden, so it is read by the Package Manager and never imported as a texture.
@@ -340,8 +360,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         static bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
         foreach (string rid in HostRuntimes)
-            if (BestGroup(split.Where(p => p.Length == 5 && Is(p[0], "runtimes") && NativeRuntime(p[1]) == rid && Is(p[2], "lib")), 3) is { } runtime)
+        {
+            // unix and other names with no Prowl form match as written; of several legacy folders only the best counts.
+            string? folder = split.Where(p => p.Length == 5 && Is(p[0], "runtimes") && Is(p[2], "lib") && (NativeRuntime(p[1]) ?? p[1].ToLowerInvariant()) == rid)
+                .Select(p => p[1]).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(f => RuntimeRank(f, rid)).FirstOrDefault();
+            if (folder != null && BestGroup(split.Where(p => p.Length == 5 && Is(p[0], "runtimes") && Is(p[1], folder) && Is(p[2], "lib")), 3) is { } runtime)
                 return runtime;
+        }
         if (BestGroup(split.Where(p => p.Length == 3 && Is(p[0], "lib")), 1) is { } lib) return lib;
         if (BestGroup(split.Where(p => p.Length == 3 && Is(p[0], "ref")), 1) is { } reference) return reference;
         return [.. split.Where(p => p.Length == 2 && Is(p[0], "lib") && p[1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(p => string.Join('/', p).ToLowerInvariant())];

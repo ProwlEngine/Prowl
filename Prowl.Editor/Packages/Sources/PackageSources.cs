@@ -150,7 +150,8 @@ public static class PackageSources
         string? root = ProjectRoot;
         string full = Path.GetFullPath(path, root ?? Directory.GetCurrentDirectory());
         string? parent = root == null ? null : Path.GetDirectoryName(root);
-        if (parent == null || !full.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        StringComparison paths = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (parent == null || !full.StartsWith(parent + Path.DirectorySeparatorChar, paths))
             return full.Replace('\\', '/').TrimEnd('/');
         return Path.GetRelativePath(root!, full).Replace('\\', '/').TrimEnd('/');
     }

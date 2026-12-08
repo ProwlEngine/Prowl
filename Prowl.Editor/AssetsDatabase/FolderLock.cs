@@ -22,8 +22,13 @@ public static class FolderLock
     public static bool IsLocked(string assetPath, out string reason)
     {
         reason = "";
-        if (Project.Current is not { } project) return false;
+        return Project.Current is { } project && IsLocked(project, assetPath, out reason);
+    }
 
+    /// <summary> True when the asset path is a locked folder of <paramref name="project"/> or inside one. </summary>
+    public static bool IsLocked(Project project, string assetPath, out string reason)
+    {
+        reason = "";
         string absolute = project.GetAbsolutePath(assetPath);
         string? folder = Directory.Exists(absolute) ? absolute : Path.GetDirectoryName(absolute);
         string stop = Path.GetFullPath(Project.IsPackagePath(assetPath) ? project.PackagesPath : project.AssetsPath);
@@ -39,12 +44,19 @@ public static class FolderLock
     /// <summary> Like IsLocked, but a folder that contains a locked folder also blocks removal. </summary>
     public static bool BlocksRemoval(string assetPath, out string reason)
     {
-        if (IsLocked(assetPath, out reason)) return true;
-        if (Project.Current is not { } project) return false;
+        reason = "";
+        return Project.Current is { } project && BlocksRemoval(project, assetPath, out reason);
+    }
+
+    public static bool BlocksRemoval(Project project, string assetPath, out string reason)
+    {
+        if (IsLocked(project, assetPath, out reason)) return true;
 
         string absolute = project.GetAbsolutePath(assetPath);
         if (!Directory.Exists(absolute)) return false;
-        foreach (string marker in Directory.EnumerateFiles(absolute, FileName, SearchOption.AllDirectories))
+        // A folder link's target is not removed with the folder, so a lock behind one doesn't block it.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (string marker in Directory.EnumerateFiles(absolute, FileName, options))
             if (ReadMarker(Path.GetDirectoryName(marker)!, out reason)) return true;
         return false;
     }

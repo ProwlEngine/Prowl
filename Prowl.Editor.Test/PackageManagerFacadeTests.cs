@@ -256,14 +256,15 @@ public class PackageManagerFacadeTests : IDisposable
     {
         PublishLib3();
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        File.SetAttributes(_layout.LockPath, FileAttributes.ReadOnly);
+        // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
+        Directory.CreateDirectory(_layout.LockPath + ".tmp");
         PackageOperation op;
         try
         {
             op = _manager.ChangeVersion("com.a.lib", "3.0.0");
             op.Completion.GetAwaiter().GetResult();
         }
-        finally { File.SetAttributes(_layout.LockPath, FileAttributes.Normal); }
+        finally { Directory.Delete(_layout.LockPath + ".tmp"); }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
@@ -322,14 +323,15 @@ public class PackageManagerFacadeTests : IDisposable
     public void AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        File.SetAttributes(_layout.ManifestPath, FileAttributes.ReadOnly);
+        // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
+        Directory.CreateDirectory(_layout.ManifestPath + ".tmp");
         PackageOperation op;
         try
         {
             op = _manager.Remove("com.a.lib");
             op.Completion.GetAwaiter().GetResult();
         }
-        finally { File.SetAttributes(_layout.ManifestPath, FileAttributes.Normal); }
+        finally { Directory.Delete(_layout.ManifestPath + ".tmp"); }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.True(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.lib"));
@@ -698,6 +700,29 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void ABuildHoldRefusesChangesUntilReleased()
+    {
+        IDisposable hold = _manager.HoldForBuild(out _)!;
+        PackageOperation refused = _manager.Add("fake:com.a.lib", "2.0.0");
+        Assert.True(refused.Refused);
+
+        hold.Dispose();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        using IDisposable? again = _manager.HoldForBuild(out _);
+        Assert.NotNull(again);
+    }
+
+    [Fact]
+    public void ALockedPackageFromAnUnknownSourceDoesNotBlockOtherInstalls()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.LockPath, """{"version":1,"packages":{"com.z.other":{"spec":"svn:thing","resolved":"r1"}}}""");
+        _manager.Reload();
+
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+    }
+
+    [Fact]
     public void SwitchedOffSourceThrowsIsInvalidAndSkippedByRestore()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -719,6 +744,7 @@ public class PackageManagerFacadeTests : IDisposable
     [Theory]
     [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
     [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
+    [InlineData("""{"dependencies":{"com.a.lib":{"source":"fake:com.a.lib"},"com.a.lib":{"source":"fake:com.a.lib"}}}""")]
     public void AnUnreadableManifestRefusesChanges(string manifest)
     {
         Directory.CreateDirectory(_layout.PackagesFolder);

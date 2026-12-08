@@ -296,6 +296,12 @@ public sealed class NuGetClient
         {
             throw new PackageException($"The NuGet feed {_host} did not answer in time. Check the connection and try again.");
         }
+        // NuGet wraps a cancellation in FatalProtocolException, which must still read as a cancel or a timeout.
+        catch (FatalProtocolException) when (timeout.IsCancellationRequested)
+        {
+            cancel.ThrowIfCancellationRequested();
+            throw new PackageException($"The NuGet feed {_host} did not answer in time. Check the connection and try again.");
+        }
         catch (FatalProtocolException ex) when (ex.InnerException is HttpRequestException http)
         {
             if (http.StatusCode is { } status) throw new PackageException($"NuGet feed {_host} answered {(int)status} {status} for {what}." + (status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? " Check its sign-in in Preferences, under Packages." : ""), ex);

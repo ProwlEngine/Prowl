@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Prowl.Editor.Test;
 
+[Collection("Packages")]
 public sealed class GitClientTests
 {
     [Fact]
@@ -51,6 +52,36 @@ public sealed class GitClientTests
         string sent = await request.WaitAsync(TimeSpan.FromSeconds(30));
         string expected = Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:secret-token"));
         Assert.Contains($"authorization: basic {expected}", sent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AUsersSshCommandIsKept()
+    {
+        if (OperatingSystem.IsWindows() || !LocalGitRepository.GitIsInstalled()) return;
+        string folder = Path.Combine(Path.GetTempPath(), "prowl-ssh-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string marker = Path.Combine(folder, "used");
+        string script = Path.Combine(folder, "fake-ssh");
+        File.WriteAllText(script, $"#!/bin/sh\ntouch '{marker}'\nexit 1\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string config = Path.Combine(folder, "gitconfig");
+        File.WriteAllText(config, $"[core]\n\tsshCommand = {script}\n");
+
+        string? before = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
+        string? beforeSsh = Environment.GetEnvironmentVariable("GIT_SSH_COMMAND");
+        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", config);
+        Environment.SetEnvironmentVariable("GIT_SSH_COMMAND", null);
+        try
+        {
+            await Assert.ThrowsAnyAsync<PackageException>(() => new GitClient().ResolveCommitAsync("ssh://git@example.invalid/acme/tool.git", null, CancellationToken.None, interactive: false));
+            Assert.True(File.Exists(marker), "git ran another ssh than the one the user set up.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", before);
+            Environment.SetEnvironmentVariable("GIT_SSH_COMMAND", beforeSsh);
+            Directory.Delete(folder, true);
+        }
     }
 
     [Fact]

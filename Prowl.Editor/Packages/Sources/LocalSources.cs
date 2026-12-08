@@ -138,7 +138,14 @@ public sealed class ZipSource : IPackageSource
         if (!IsUrl(address))
         {
             string file = PackageSources.LocalPath(address);
-            return File.Exists(file) ? OpenShared(file) : throw new PackageException($"The zip file '{file}' does not exist.");
+            if (!File.Exists(file)) throw new PackageException($"The zip file '{file}' does not exist.");
+            FileStream local = OpenShared(file);
+            if (hash != null && HashOf(local) != hash)
+            {
+                local.Dispose();
+                throw Changed(address);
+            }
+            return local;
         }
 
         string? previous;
@@ -148,7 +155,7 @@ public sealed class ZipSource : IPackageSource
             if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return OpenShared(previous);
         }
 
-        string temp = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N") + ".zip");
+        string temp = Path.Combine(DownloadFolder(), Guid.NewGuid().ToString("N") + ".zip");
         using CancellationTokenSource timeout = GitHubClient.Timeout(DownloadTimeout, cancel);
         try
         {
@@ -165,6 +172,13 @@ public sealed class ZipSource : IPackageSource
             if (ex is OperationCanceledException && !cancel.IsCancellationRequested)
                 throw new PackageException($"{address} did not answer in time. Check the connection and try again.");
             throw;
+        }
+
+        if (hash != null && PackageCache.HashFile(temp) != hash)
+        {
+            try { File.Delete(temp); }
+            catch (IOException) { }
+            throw Changed(address);
         }
 
         lock (_downloads)
@@ -185,5 +199,33 @@ public sealed class ZipSource : IPackageSource
             foreach (string file in _downloads.Values)
                 try { File.Delete(file); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string HashOf(FileStream file)
+    {
+        string hash = Convert.ToHexStringLower(SHA256.HashData(file));
+        file.Position = 0;
+        return hash;
+    }
+
+    private static PackageException Changed(string address)
+        => new($"{address} has changed since it was resolved, so it is not the zip the project pinned. Add it again to take the new one.");
+
+    private static int s_swept;
+
+    // Downloads live in one folder, and those an earlier run of the editor left there are cleared on the first one.
+    private static string DownloadFolder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "prowl-zip-downloads");
+        Directory.CreateDirectory(folder);
+        if (Interlocked.Exchange(ref s_swept, 1) == 0)
+        {
+            foreach (string old in Directory.EnumerateFiles(folder))
+            {
+                try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) File.Delete(old); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        return folder;
     }
 }

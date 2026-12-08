@@ -32,9 +32,15 @@ public sealed class ProjectManifest
 
     public static ProjectManifest Load(string path)
     {
-        var manifest = new ProjectManifest();
-        if (!File.Exists(path)) return manifest;
+        if (!File.Exists(path)) return new ProjectManifest();
+        // A key written twice, as a merge can leave, throws ArgumentException when the object is first read.
+        try { return Read(path); }
+        catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
+    }
 
+    private static ProjectManifest Read(string path)
+    {
+        var manifest = new ProjectManifest();
         JsonObject root = JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions) as JsonObject
             ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
@@ -134,7 +140,9 @@ public sealed class PackageLock
         var result = new PackageLock();
         if (!File.Exists(path)) return result;
 
-        FileModel? model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), s_options);
+        FileModel? model;
+        try { model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(path), s_options); }
+        catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
         if (model?.Packages != null)
             foreach ((string name, PackageLockEntry entry) in model.Packages)
                 if (entry != null) result.Packages[name] = entry;

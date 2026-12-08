@@ -57,7 +57,7 @@ public static class AssetCollector
 
         // Always include Resources/ folder assets regardless of dependency mode
         var resourceGuids = new List<Guid>();
-        foreach (AssetEntry? entry in entries.OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (AssetEntry? entry in EditorAssetBackend.InResourceOrder(entries))
         {
             if (!IsResourcesAsset(entry.Path)) continue;
 

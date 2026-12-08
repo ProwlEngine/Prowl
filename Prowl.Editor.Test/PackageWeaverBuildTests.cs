@@ -69,9 +69,9 @@ public class PackageWeaverBuildTests : EditorTestHarness
 
     private const string ToolProgram = """
         using Mono.Cecil;
-        var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { ReadWrite = true });
+        var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { ReadWrite = true, ReadSymbols = true });
         Weave.Apply(module);
-        module.Write();
+        module.Write(new WriterParameters { WriteSymbols = true, SymbolWriterProvider = new Mono.Cecil.Cil.EmbeddedPortablePdbWriterProvider() });
         """;
 
     public PackageWeaverBuildTests()
@@ -179,6 +179,43 @@ public class PackageWeaverBuildTests : EditorTestHarness
         TypeDefinition enemy = shipped.Types.Single(t => t.Name == "Enemy");
         Assert.Contains(enemy.Methods, m => m.Name == "__UserCode_Bonus");
         Assert.Contains(enemy.Methods.Single(m => m.Name == "Bonus").Body.Instructions, i => i.Operand is MethodReference { Name: "__UserCode_Bonus" });
+    }
+
+    // Debuggers step through what the weaver left alone, however the weaver got at the assembly.
+    [Theory]
+    [InlineData("prowl")]
+    [InlineData("fody")]
+    [InlineData("tool")]
+    public void WeavedAssemblyKeepsItsDebugInfo(string style)
+    {
+        InstallWeaver(style);
+        CompileGameAssembly("Enemy.cs", Enemy(1, "public int Twice() { return Hp * 2; }"));
+
+        using ModuleDefinition module = ModuleDefinition.ReadModule(Project.GameAssemblyPath, new ReaderParameters { ReadSymbols = true });
+        Assert.True(module.Types.Single(t => t.Name == "Enemy").Methods.Single(m => m.Name == "Twice").DebugInformation.HasSequencePoints);
+    }
+
+    [Fact]
+    public void AWeaverErrorFailsTheCompileUntilFixed()
+    {
+        PackageWeaverTests.InstallNativeWeaver(Project.PackagesPath, "com.acme.weave", """
+            [Prowl.Ember.Weavers.Weaver]
+            public class Picky : Prowl.Ember.Weavers.IWeaver
+            {
+                public void Execute(Prowl.Ember.Weavers.WeaveContext context)
+                {
+                    if (context.Module.Types.Any(t => t.Name == "Bad")) context.ReportError("acme refuses Bad");
+                }
+            }
+            """);
+        WriteScript("Bad.cs", "public class Bad { }");
+
+        ScriptCompiler.CompileResult failed = ScriptCompiler.CompileAll(Project);
+        Assert.False(failed.Success);
+        Assert.Contains("acme refuses Bad", failed.Errors);
+
+        File.Delete(Path.Combine(Project.AssetsPath, "Bad.cs"));
+        Assert.NotNull(CompileGameAssembly("Good.cs", "public class Good { }").GetType("Good"));
     }
 
     [Fact]

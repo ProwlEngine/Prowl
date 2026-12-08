@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Diagnostics;
-
 using Prowl.Editor.Packages;
 
 using Xunit;
@@ -33,19 +31,10 @@ public sealed class PackageJunctionTests : IDisposable
         Directory.Delete(_root, true);
     }
 
-    private bool MakeJunction()
-    {
-        if (!OperatingSystem.IsWindows()) return false;
-        using Process? mklink = Process.Start(new ProcessStartInfo("cmd", $"/c mklink /J \"{Path.Combine(_package, "link")}\" \"{Path.GetDirectoryName(_outsideFile)}\"")
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true });
-        mklink!.WaitForExit();
-        return mklink.ExitCode == 0;
-    }
-
     [Fact]
     public void FolderWalksDoNotFollowJunctions()
     {
-        if (!MakeJunction()) return;
+        PackageGuardTests.Link(Path.Combine(_package, "link"), Path.GetDirectoryName(_outsideFile)!);
 
         Assert.DoesNotContain(PackageFiles.ContentFiles(_package), f => f.Contains("secret", StringComparison.Ordinal));
         string copy = Path.Combine(_root, "copy");

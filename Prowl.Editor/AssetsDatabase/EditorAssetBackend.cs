@@ -152,7 +152,7 @@ public class EditorAssetBackend : AssetBackend
 
         // Start file watching
         _watcher = new AssetWatcher();
-        _watcher.Start(_project.AssetRoots().Select(r => r.Folder).ToArray());
+        _watcher.Start(WatchedRoots);
 
         // Watch Directory.Build.props (project root, outside Assets) so adding a NuGet package there
         // triggers a recompile / package restore, the same as editing the Packages UI used to.
@@ -224,11 +224,15 @@ public class EditorAssetBackend : AssetBackend
     public void RefreshResourcesMap()
     {
         var resources = new List<ResourceEntry>();
-        foreach (AssetEntry? entry in _guidToEntry.Values.OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (AssetEntry? entry in InResourceOrder(_guidToEntry.Values))
             AddResourcePaths(resources, entry);
         _resources = resources;
         _resourcesIndexVersion = IndexVersion;
     }
+
+    /// <summary> Entries in the order their Resources load paths are claimed: the project's own before any package's, then by path. </summary>
+    internal static IEnumerable<AssetEntry> InResourceOrder(IEnumerable<AssetEntry> entries)
+        => entries.OrderBy(e => Project.IsPackagePath(e.Path)).ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Adds the load paths of <paramref name="entry"/> and its sub assets to <paramref name="resources"/> when it
@@ -349,6 +353,11 @@ public class EditorAssetBackend : AssetBackend
     // ================================================================
     //  Scanning
     // ================================================================
+
+    // A watcher on a folder does not see into the folder links inside it, so each linked package gets its own.
+    private IEnumerable<string> WatchedRoots()
+        => _project.AssetRoots().Select(r => r.Folder)
+            .Concat(_project.PackageFolders().Where(p => new DirectoryInfo(p).LinkTarget != null));
 
     /// <summary> Every asset file in both roots. Under Packages/ only package folders count. </summary>
     private IEnumerable<string> AssetFiles(string pattern = "*")
@@ -531,8 +540,11 @@ public class EditorAssetBackend : AssetBackend
                 // so the ORIGINAL has to keep it. Picking "whichever the directory walk reached second"
                 // gets that backwards half the time, silently retargeting the whole project at the copy.
                 // Older file wins, path as the tiebreak, so the outcome doesn't depend on walk order.
+                // A locked package's files are never rewritten, so its copy keeps the GUID whatever its age.
                 string claimedAbsolute = _project.GetAbsolutePath(oldPath);
-                if (IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
+                bool claimedLocked = FolderLock.IsLocked(_project, oldPath, out _);
+                bool thisLocked = FolderLock.IsLocked(_project, relativePath, out _);
+                if (claimedLocked != thisLocked ? claimedLocked : IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
                 {
                     AssignFreshGuid(file, relativePath, importerName, meta);
                 }
@@ -1512,7 +1524,7 @@ public class EditorAssetBackend : AssetBackend
             Utils.EditorUtils.SafeFileName(asset.Name, "Extracted"),
             menuEntry.Extension);
         string relativePath = destinationFolder.Length == 0 ? fileName : $"{destinationFolder}/{fileName}";
-        if (!TryResolveAssetPath(relativePath, out string absolutePath)) return null;
+        if (!TryResolveAssetPath(relativePath, out string absolutePath) || Refuse(relativePath)) return null;
 
         // Written as the root, so in full, with whatever it references kept as references.
         EchoObject echo = Serializer.Serialize(typeof(object), asset);
@@ -1533,9 +1545,25 @@ public class EditorAssetBackend : AssetBackend
         return SerializeForSave(owner) is { } serialized && SaveAsset(owner.AssetID, serialized);
     }
 
-    private static bool Refuse(string assetPath, bool removal = false)
+    /// <summary>
+    /// True, after logging why, when the editor must not write at <paramref name="assetPath"/>: it is in a locked folder,
+    /// or under Packages: but outside every package (the root, the manifest, a loose file).
+    /// </summary>
+    public static bool RefusesWrite(string assetPath, bool removal = false)
+        => Project.Current is { } project && Refuse(project, NormalizePath(assetPath), removal);
+
+    private bool Refuse(string assetPath, bool removal = false) => Refuse(_project, assetPath, removal);
+
+    private static bool Refuse(Project project, string assetPath, bool removal)
     {
-        bool blocked = removal ? FolderLock.BlocksRemoval(assetPath, out string reason) : FolderLock.IsLocked(assetPath, out reason);
+        string reason;
+        bool blocked;
+        if (project.IsOutsidePackage(assetPath))
+        {
+            blocked = true;
+            reason = "Only the files inside a package can be changed under Packages:.";
+        }
+        else blocked = removal ? FolderLock.BlocksRemoval(project, assetPath, out reason) : FolderLock.IsLocked(project, assetPath, out reason);
         if (blocked) Runtime.Debug.LogWarning($"Refused a change to '{assetPath}': {reason}");
         return blocked;
     }
@@ -2303,7 +2331,8 @@ public class EditorAssetBackend : AssetBackend
             return;
         }
 
-        string relativePath = ToRelativePath(evt.Path);
+        if (_project.GetAssetPath(evt.Path) is not { } assetPath) return;
+        string relativePath = NormalizePath(assetPath);
         if (Project.IsHidden(relativePath) || !IsInsideAssetFolder(evt.Path, relativePath)) return;
 
         // Skip .meta files we manage them
@@ -2571,7 +2600,7 @@ public class EditorAssetBackend : AssetBackend
 
     /// <summary>Normalize a path to use forward slashes, relative to Assets/, with no trailing slash.</summary>
     public static string NormalizePath(string path)
-        => path.Replace('\\', '/').TrimEnd('/');
+        => Project.NormalizePrefix(path.Replace('\\', '/').TrimEnd('/'));
 
     /// <summary>Resolve a relative path to its absolute form, rejecting any that escape the Assets
     /// folder via ".." segments or a rooted path.</summary>
@@ -2580,7 +2609,8 @@ public class EditorAssetBackend : AssetBackend
         string rootFolder = Project.IsPackagePath(relativePath) ? _project.PackagesPath : _project.AssetsPath;
         absolutePath = Path.GetFullPath(_project.GetAbsolutePath(relativePath));
         string root = Path.GetFullPath(rootFolder) + Path.DirectorySeparatorChar;
-        if (!absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        string inRoot = Project.IsPackagePath(relativePath) ? relativePath[Project.PackagesPrefix.Length..] : relativePath;
+        if (!absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || inRoot.Contains(':'))
         {
             Runtime.Debug.LogWarning($"Rejected path '{relativePath}': it resolves outside the asset folders.");
             return false;

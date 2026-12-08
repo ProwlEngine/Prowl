@@ -159,13 +159,13 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         if (reference != null)
         {
             reference = reference.Trim();
-            if (reference.Length == 0) reference = null;
+            if (reference.Length == 0 || reference == "HEAD") reference = null;
             else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
         }
 
         if (subPath != null)
         {
-            if (!TryNormalizeSubPath(subPath, out string normalized)) { error = $"'{subPath}' is not a valid folder inside the repository."; return false; }
+            if (!TryNormalizeSubPath(subPath, out string normalized)) { error = SubPathError(subPath); return false; }
             subPath = normalized.Length == 0 ? null : normalized;
         }
 
@@ -200,7 +200,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         {
             reference = s[(at + 1)..].Trim();
             s = s[..at];
-            if (reference.Length == 0) reference = null;
+            if (reference.Length == 0 || reference == "HEAD") reference = null;
             else if (!IsValidRef(reference)) { error = $"'{reference}' is not a valid tag, branch or commit."; return false; }
         }
 
@@ -224,7 +224,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 }
                 if (parts.Length > 4 && parts[2] == "tree" && subPath == null)
                 {
-                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', parts.Skip(4))), out string normalized)) { error = "That folder is not a valid folder inside the repository."; return false; }
+                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', parts.Skip(4))), out string normalized)) { error = SubPathError(string.Join('/', parts.Skip(4))); return false; }
                     subPath = normalized.Length == 0 ? null : normalized;
                 }
             }
@@ -294,7 +294,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
                 }
                 if (browse[dash + 1] == "tree" && subPath == null)
                 {
-                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', browse.Skip(dash + 3))), out string normalized)) { error = "That folder is not a valid folder inside the repository."; return false; }
+                    if (!TryNormalizeSubPath(Uri.UnescapeDataString(string.Join('/', browse.Skip(dash + 3))), out string normalized)) { error = SubPathError(string.Join('/', browse.Skip(dash + 3))); return false; }
                     subPath = normalized.Length == 0 ? null : normalized;
                 }
                 repoPath = "/" + string.Join('/', browse.Take(dash));
@@ -356,7 +356,8 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     /// </summary>
     public static bool IsValidRef(string reference)
     {
-        if (reference.Length is 0 or > 250) return false;
+        if (reference.Length is 0 or > 250 || reference == "@") return false;
+        if (reference.Split('/').Any(part => part.StartsWith('.'))) return false;
         if (reference.StartsWith('/') || reference.EndsWith('/') || reference.EndsWith('.') || reference.StartsWith('-')) return false;
         if (reference.Contains("..", StringComparison.Ordinal) || reference.Contains("//", StringComparison.Ordinal) || reference.Contains("@{", StringComparison.Ordinal)) return false;
         if (reference.EndsWith(".lock", StringComparison.Ordinal)) return false;
@@ -371,11 +372,16 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         normalized = "";
         string[] segments = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         foreach (string segment in segments)
-            if (segment is "." or ".." || segment.Any(c => char.IsControl(c) || c is ':' or '*' or '?' or '"' or '<' or '>' or '|'))
+            if (segment.StartsWith('.') || segment.Any(c => char.IsControl(c) || c is ':' or '*' or '?' or '"' or '<' or '>' or '|'))
                 return false;
         normalized = string.Join('/', segments);
         return true;
     }
+
+    private static string SubPathError(string path)
+        => path.Replace('\\', '/').Split('/').Any(s => s.StartsWith('.'))
+            ? $"'{path}' has a folder starting with '.', which is hidden and never installed. Point ?path= at a visible folder."
+            : $"'{path}' is not a valid folder inside the repository.";
 
     private static bool TryStripPrefix(ref string s, string prefix)
     {

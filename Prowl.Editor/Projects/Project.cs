@@ -101,9 +101,29 @@ public class Project
     private static bool IsInside(string fullPath, string folder)
         => fullPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary> True for the Packages: root itself and anything under it. </summary>
+    /// <summary> True for the Packages: root itself and anything under it, in any letter case. "Packages:x" is not one. </summary>
     public static bool IsPackagePath(string assetPath)
-        => assetPath.StartsWith(PackagesPrefix, StringComparison.Ordinal);
+        => assetPath.StartsWith(PackagesPrefix, StringComparison.OrdinalIgnoreCase)
+            && (assetPath.Length == PackagesPrefix.Length || assetPath[PackagesPrefix.Length] is '/' or '\\');
+
+    /// <summary> The asset path with its Packages: prefix spelled the one way, so every lookup and lock check agrees. </summary>
+    public static string NormalizePrefix(string assetPath)
+        => IsPackagePath(assetPath) && !assetPath.StartsWith(PackagesPrefix, StringComparison.Ordinal)
+            ? PackagesPrefix + assetPath[PackagesPrefix.Length..]
+            : assetPath;
+
+    /// <summary>
+    /// True for a Packages: path that is not inside a package: the root itself, or anything directly under it that is
+    /// not an existing package folder (the manifest, the lock, a loose file). The editor never writes those.
+    /// </summary>
+    public bool IsOutsidePackage(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return false;
+        string rest = assetPath[PackagesPrefix.Length..].Trim('/', '\\');
+        int slash = rest.IndexOfAny(['/', '\\']);
+        string package = slash < 0 ? rest : rest[..slash];
+        return package.Length == 0 || package.StartsWith('.') || !IsPackageFolder(Path.Combine(PackagesPath, package));
+    }
 
     public string GetAbsolutePath(string assetPath)
     {
@@ -122,6 +142,8 @@ public class Project
             if (full.Equals(root, StringComparison.OrdinalIgnoreCase)) return prefix;
             if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             string relative = Path.GetRelativePath(root, full).Replace('\\', '/');
+            // A name with a colon could read as a root ("Packages:"), so it is never an asset path.
+            if (relative.Contains(':')) return null;
             return prefix.Length == 0 ? relative : prefix + "/" + relative;
         }
         return null;
@@ -147,16 +169,19 @@ public class Project
             string current = stack.Pop();
             foreach (string dir in Directory.EnumerateDirectories(current, "*", options))
             {
-                if (Path.GetFileName(dir).StartsWith('.') || new DirectoryInfo(dir).LinkTarget != null) continue;
+                if (!IsVisibleName(Path.GetFileName(dir)) || new DirectoryInfo(dir).LinkTarget != null) continue;
                 stack.Push(dir);
                 if (directories && FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(dir))) yield return dir;
             }
 
             if (directories) continue;
             foreach (string file in Directory.EnumerateFiles(current, pattern, options))
-                if (!Path.GetFileName(file).StartsWith('.')) yield return file;
+                if (IsVisibleName(Path.GetFileName(file))) yield return file;
         }
     }
+
+    // Hidden names are skipped, and so are names with a colon, which an asset path can't hold.
+    private static bool IsVisibleName(string name) => !name.StartsWith('.') && !name.Contains(':');
 
     private Project(string rootPath, string name)
     {

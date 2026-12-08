@@ -8,6 +8,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
 using System.Xml.Linq;
 
 using Microsoft.Build.Framework;
@@ -84,8 +86,11 @@ public sealed class FodyWeaver : IWeaver
         Set("AssemblyFile", context.AssemblyPath);
         Set("IntermediateDirectory", context.WorkFolder);
         Set("ProjectFile", projectFile);
-        Set("ProjectDirectory", target.ProjectRoot);
-        Set("SolutionDirectory", target.ProjectRoot);
+        // Fody writes a FodyWeavers.xml where there is none, so it reads a copy of the project's in the work folder.
+        string projectConfig = Path.Combine(target.ProjectRoot, ConfigFile);
+        if (File.Exists(projectConfig)) File.Copy(projectConfig, Path.Combine(context.WorkFolder, ConfigFile), overwrite: true);
+        Set("ProjectDirectory", context.WorkFolder);
+        Set("SolutionDirectory", context.WorkFolder);
         Set("References", string.Join(';', target.References.Distinct(StringComparer.OrdinalIgnoreCase)));
         Set("ReferenceCopyLocalFiles", Array.Empty<ITaskItem>());
         Set("RuntimeCopyLocalFiles", Array.Empty<ITaskItem>());
@@ -109,29 +114,48 @@ public sealed class FodyWeaver : IWeaver
     // so an update in place loads anew and the package's files can still be replaced or removed.
     private static Type TaskType(string path)
     {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string key = FolderKey(folder);
         lock (s_tasks)
         {
-            var info = new FileInfo(path);
-            string key = $"{Path.GetFullPath(path)}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
             if (!s_tasks.TryGetValue(key, out Type? type))
             {
-                string copy = Path.Combine(Path.GetTempPath(), "prowl-fody", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16]);
-                CopyFolder(Path.GetDirectoryName(path)!, copy);
-                string task = Path.Combine(copy, Path.GetFileName(path));
-                s_tasks[key] = type = new TaskContext(copy).LoadFromAssemblyPath(task).GetType("Fody.WeavingTask", throwOnError: true)!;
+                string shadow = ShadowCopy(folder, key);
+                s_tasks[key] = type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
+                    .GetType("Fody.WeavingTask", throwOnError: true)!;
             }
             return type;
         }
     }
 
-    private static void CopyFolder(string from, string to)
+    // The task folder by path and each file's size and time, so a Fody updated in place is a new version.
+    private static string FolderKey(string folder)
     {
-        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        var text = new StringBuilder(folder);
+        foreach (string file in Directory.EnumerateFiles(folder).Order(StringComparer.Ordinal))
         {
-            string dest = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            if (!File.Exists(dest)) File.Copy(file, dest);
+            var info = new FileInfo(file);
+            text.Append('|').Append(info.Name).Append(':').Append(info.Length).Append(':').Append(info.LastWriteTimeUtc.Ticks);
         }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];
+    }
+
+    // Fody's task finds its siblings by its own location, so it loads from a copy rather than a stream, leaving the package's files free.
+    private static string ShadowCopy(string folder, string key)
+    {
+        string shadow = Path.Combine(Path.GetTempPath(), "prowl-fody", key);
+        if (Directory.Exists(shadow)) return shadow;
+        string partial = shadow + "." + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(partial);
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            string dest = Path.Combine(partial, Path.GetRelativePath(folder, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest);
+        }
+        try { Directory.Move(partial, shadow); }
+        catch (IOException) when (Directory.Exists(shadow)) { Directory.Delete(partial, recursive: true); }
+        return shadow;
     }
 
     // Fody's task and what it ships load beside the host's own Mono.Cecil; MSBuild's interfaces are shared.

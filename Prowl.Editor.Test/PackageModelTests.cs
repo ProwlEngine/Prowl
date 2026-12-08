@@ -149,6 +149,7 @@ public class PackageModelTests
     [InlineData("1.2.3", "1.2.3.1")]
     [InlineData("1.0.0-alpha", "1.0.0-Beta")]
     [InlineData("1.0.0-Alpha", "1.0.0-beta")]
+    [InlineData("1.0.0-alpha.99999999999", "1.0.0-alpha.100000000000")]
     public void VersionsOrderAsSemVerSays(string older, string newer)
     {
         Assert.True(PackageVersion.TryParse(older, out PackageVersion a));

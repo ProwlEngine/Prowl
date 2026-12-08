@@ -343,9 +343,13 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("runtimes/win-arm64/native/x.dll", "Plugins/runtimes/win-arm64/native/x.dll")]
     [InlineData("runtimes/win7-x64/native/x.dll", "Plugins/runtimes/win-x64/native/x.dll")]
     [InlineData("runtimes/win10-x64/native/x.dll|runtimes/win-x64/native/x.dll", null)]
+    [InlineData("runtimes/win7-x64/native/x.dll|runtimes/win10-x64/native/x.dll", null)]
+    [InlineData("runtimes/win10-x64/native/x.dll|runtimes/win7-x64/native/x.dll", "Plugins/runtimes/win-x64/native/x.dll")]
+    [InlineData("analyzers/dotnet/Gen.dll|analyzers/dotnet/cs/Gen.dll", null)]
+    [InlineData("runtimes/{lastrid}/lib/net8.0/X.dll|lib/netstandard2.0/X.dll", "Plugins/X.dll")]
     public void NupkgEntriesMapAsNuGetLaysThemOut(string entries, string? expected)
     {
-        string[] paths = entries.Replace("{rid}", NuGetSource.HostRuntimes[0]).Split('|');
+        string[] paths = entries.Replace("{rid}", NuGetSource.HostRuntimes[0]).Replace("{lastrid}", NuGetSource.HostRuntimes[^1]).Split('|');
         string nuspec = NuGetTestFeed.Nuspec("Acme.X", "<icon>images/my icon.png</icon>");
         Func<string, string?> map = new NuGetSource().MapEntries(new ResolvedPackage("nuget", "nuget:acme.x", "1.0.0", "1.0.0"),
             ["Acme.X.nuspec", .. paths], p => p == "Acme.X.nuspec" ? nuspec : null);

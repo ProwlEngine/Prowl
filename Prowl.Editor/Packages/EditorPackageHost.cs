@@ -139,7 +139,7 @@ public sealed class EditorPackageHost : IPackageHost
             s_nextModifiedLook = DateTime.UtcNow.AddSeconds(5);
             _ = manager.RefreshModifiedAsync();
             foreach (InstalledPackage p in manager.Packages)
-                if (p.State == FolderState.Modified && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name);
+                if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name);
         }
 
         // A broken dependency chain is put back without asking, once each time it breaks.
