@@ -46,10 +46,28 @@ internal sealed class PackageCache
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
-    /// <summary>A folder under <see cref="DefaultRoot"/> that only the user can open, made if missing.</summary>
+    private static readonly Lazy<string> s_fallbackRoot = new(() => Path.Combine(Path.GetTempPath(), "prowl-" + Guid.NewGuid().ToString("N")));
+
+    /// <summary>
+    /// A folder under <see cref="DefaultRoot"/> that only the user can open, made if missing. Where the cache can't have
+    /// one (it can't be written, or its disk can't limit who opens a folder), the folder is made in one of this run's own instead.
+    /// </summary>
     public static string PrivateFolder(params string[] path)
     {
-        string folder = Path.Combine([DefaultRoot(), .. path]);
+        string root = DefaultRoot();
+        try { return MakePrivate(Path.Combine([root, .. path])); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException)
+        {
+            try { return MakePrivate(Path.Combine([s_fallbackRoot.Value, .. path])); }
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException)
+            {
+                throw new PackageException($"Prowl couldn't make a folder of its own in {root}: {ex.Message}");
+            }
+        }
+    }
+
+    private static string MakePrivate(string folder)
+    {
         if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(folder);
@@ -57,8 +75,12 @@ internal sealed class PackageCache
         }
         const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         Directory.CreateDirectory(folder, OwnerOnly);
-        // An existing folder keeps its mode, so it is set again.
-        File.SetUnixFileMode(folder, OwnerOnly);
+        // An existing folder keeps its mode, so it is set again when it differs.
+        if (File.GetUnixFileMode(folder) != OwnerOnly)
+        {
+            File.SetUnixFileMode(folder, OwnerOnly);
+            if (File.GetUnixFileMode(folder) != OwnerOnly) throw new IOException($"{folder} can't be limited to its owner.");
+        }
         return folder;
     }
 

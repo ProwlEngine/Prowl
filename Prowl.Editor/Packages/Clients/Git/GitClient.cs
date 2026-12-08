@@ -35,7 +35,7 @@ public sealed partial class GitClient
     public GitClient(string git = "git")
     {
         _git = git;
-        _userSsh = new Lazy<bool>(UserSetsSsh);
+        _userSsh = new Lazy<bool>(UserSetsSsh, LazyThreadSafetyMode.PublicationOnly);
     }
 
     private GitClient(string git, Lazy<bool> userSsh)
