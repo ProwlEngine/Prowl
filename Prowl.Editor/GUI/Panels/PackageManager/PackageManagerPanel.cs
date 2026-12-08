@@ -978,9 +978,9 @@ public sealed partial class PackageManagerPanel : DockPanel
     // The repositories' group is "GitHub" while every package in it is from there, and "Git" once any isn't.
     private static string SourceGroupLabel(Group group, IEnumerable<InstalledPackage> packages) => group switch
     {
-        Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.group_github" : "pkg.group_git"),
-        Group.Local => Loc.Get("pkg.group_local"),
-        _ => Loc.Get("pkg.group_nuget"),
+        Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.source_github" : "pkg.source_git"),
+        Group.Local => Loc.Get("pkg.source_local"),
+        _ => Loc.Get("pkg.source_nuget"),
     };
 
     internal static string SourceLabel(InstalledPackage package) => package switch
