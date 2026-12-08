@@ -1512,7 +1512,7 @@ public class EditorAssetBackend : AssetBackend
             Utils.EditorUtils.SafeFileName(asset.Name, "Extracted"),
             menuEntry.Extension);
         string relativePath = destinationFolder.Length == 0 ? fileName : $"{destinationFolder}/{fileName}";
-        if (!TryResolveAssetPath(relativePath, out string absolutePath)) return null;
+        if (!TryResolveAssetPath(relativePath, out string absolutePath) || Refuse(relativePath)) return null;
 
         // Written as the root, so in full, with whatever it references kept as references.
         EchoObject echo = Serializer.Serialize(typeof(object), asset);
@@ -1533,9 +1533,25 @@ public class EditorAssetBackend : AssetBackend
         return SerializeForSave(owner) is { } serialized && SaveAsset(owner.AssetID, serialized);
     }
 
-    private static bool Refuse(string assetPath, bool removal = false)
+    /// <summary>
+    /// True, after logging why, when the editor must not write at <paramref name="assetPath"/>: it is in a locked folder,
+    /// or under Packages: but outside every package (the root, the manifest, a loose file).
+    /// </summary>
+    public static bool RefusesWrite(string assetPath, bool removal = false)
+        => Project.Current is { } project && Refuse(project, NormalizePath(assetPath), removal);
+
+    private bool Refuse(string assetPath, bool removal = false) => Refuse(_project, assetPath, removal);
+
+    private static bool Refuse(Project project, string assetPath, bool removal)
     {
-        bool blocked = removal ? FolderLock.BlocksRemoval(assetPath, out string reason) : FolderLock.IsLocked(assetPath, out reason);
+        string reason;
+        bool blocked;
+        if (project.IsOutsidePackage(assetPath))
+        {
+            blocked = true;
+            reason = "Only the files inside a package can be changed under Packages:.";
+        }
+        else blocked = removal ? FolderLock.BlocksRemoval(project, assetPath, out reason) : FolderLock.IsLocked(project, assetPath, out reason);
         if (blocked) Runtime.Debug.LogWarning($"Refused a change to '{assetPath}': {reason}");
         return blocked;
     }
