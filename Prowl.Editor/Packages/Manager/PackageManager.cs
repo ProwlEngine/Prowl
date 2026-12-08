@@ -151,9 +151,11 @@ public sealed partial class PackageManager : IDisposable
 
     public PackageStatus StatusOf(string name) => _status.TryGetValue(name, out PackageStatus? status) ? status : PackageStatus.s_none;
 
-    /// <summary>The packages that list <paramref name="name"/> among their dependencies.</summary>
+    /// <summary>The packages that need <paramref name="name"/>: ones the project wants, that list it among their dependencies.</summary>
     public IReadOnlyList<InstalledPackage> DependentsOf(string name)
-        => [.. _packages.Where(p => p.Dependencies.ContainsKey(name))];
+        => [.. _graph.NeededBy(name).Select(Find).OfType<InstalledPackage>()];
+
+    private volatile PackageGraph _graph = PackageGraph.Empty;
 
     /// <summary>The packages at the top of every chain that needs <paramref name="name"/>: the ones no other package needs.</summary>
     public IReadOnlyList<InstalledPackage> TopLevelDependentsOf(string name)
@@ -202,6 +204,7 @@ public sealed partial class PackageManager : IDisposable
             return;
         }
 
+        PackageGraph graph = Graph(manifest, lockFile);
         var list = new List<InstalledPackage>();
         var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -212,12 +215,42 @@ public sealed partial class PackageManager : IDisposable
             list.Add(ReadListed(name, dep.Source, dep.Version, entry, manifest, false));
         }
 
-        HashSet<string> wanted = WantedDependencies(manifest, lockFile);
+        // A lock entry nothing needs any more (its dependent removed, or only others nothing needs naming it, as a merge
+        // can leave) is still shown, so it can be removed.
         foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
         {
-            if (listed.Contains(name) || entry.AddedFor is not { Count: > 0 }) continue;
+            if (listed.Contains(name) || entry.Spec.Length == 0) continue;
             listed.Add(name);
-            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted.Contains(name)));
+            bool wanted = graph.IsWanted(name);
+            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted, wanted ? [.. graph.NeededBy(name)] : null));
+        }
+
+        // A dependency the lock doesn't have (removed by hand, lost in a merge, needed by a local package) is installed
+        // from what the packages needing it ask for: missing without a folder, to restore with one left from a source.
+        foreach (string name in graph.Wanted.Where(n => !listed.Contains(n) && !IsLocalFolder(n, lockFile)).Order(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            List<(string For, PackageDependency Dep)> need = [.. graph.Requests(name).Where(r => r.Declared != null).Select(r => (r.Parent, r.Declared!))];
+            if (need.Count == 0) continue;
+            (string For, PackageDependency Dep) first = need[0];
+            // The version that suits every package needing it from the same source, where the source can combine them.
+            string? version = first.Dep.Version;
+            string? identity = SafeIdentity(first.Dep.Source);
+            string? conflict = null;
+            foreach ((string otherFor, PackageDependency other) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
+            {
+                string? combined;
+                try { combined = PackageSources.For(first.Dep.Source).Reconcile(version, other.Version); }
+                catch (PackageException) { break; }
+                if (combined == null && (version != null || other.Version != null))
+                {
+                    conflict = $"{first.For} needs {version ?? "the default"} and {otherFor} needs {other.Version ?? "the default"}, which can't both be installed.";
+                    break;
+                }
+                version = combined;
+            }
+            listed.Add(name);
+            InstalledPackage missing = ReadListed(name, first.Dep.Source, version, null, manifest, false, [.. graph.NeededBy(name)]);
+            list.Add(conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = conflict });
         }
 
         if (Directory.Exists(Layout.PackagesFolder))
@@ -233,67 +266,53 @@ public sealed partial class PackageManager : IDisposable
             }
         }
 
-        // A dependency that is gone from the lock and the disk (removed by hand, or lost in a merge) is missing, so it is
-        // restored. The project's own packages count; one the manifest dropped does not.
-        foreach (IGrouping<string, (string Name, PackageDependency Dep, string For)> need in list.Where(p => p.State != FolderState.Unlisted).ToList()
-            .SelectMany(p => p.Dependencies.Select(d => (Name: d.Key, Dep: d.Value, For: p.Name)))
-            .Where(d => !listed.Contains(d.Name) && !Directory.Exists(Layout.FolderOf(d.Name)))
-            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        Publish(list, graph);
+    }
+
+    /// <summary>
+    /// What needs what: from the manifest and the project's own packages, through each package's dependencies. Those are
+    /// read from its package.json while its folder is what the lock installed, else (missing, or behind a pulled lock)
+    /// from what the lock recorded. Packages in <paramref name="gone"/> count as removed; <paramref name="planned"/> gives
+    /// the dependencies of packages about to be installed, and <paramref name="extraRoots"/> ones about to be listed.
+    /// </summary>
+    internal PackageGraph Graph(ProjectManifest manifest, PackageLock lockFile, IReadOnlyCollection<string>? gone = null,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null, IEnumerable<string>? extraRoots = null)
+    {
+        bool Gone(string name) => gone != null && gone.Contains(name, StringComparer.OrdinalIgnoreCase);
+        var roots = new List<string>(manifest.Dependencies.Keys.Where(n => !Gone(n)));
+        roots.AddRange((extraRoots ?? []).Where(n => !Gone(n)));
+        if (Directory.Exists(Layout.PackagesFolder))
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
+                if (Path.GetFileName(folder) is var name && !name.StartsWith('.') && !Gone(name) && IsLocalFolder(name, lockFile)) roots.Add(name);
+
+        IEnumerable<(string, PackageDependency?)> Edges(string name)
         {
-            (string Name, PackageDependency Dep, string For) first = need.First();
-            PackageDependency dep = first.Dep;
-            // The version that suits every package needing it from the same source, where the source can combine them.
-            string? version = dep.Version;
-            string? identity = SafeIdentity(dep.Source);
-            string? conflict = null;
-            foreach ((_, PackageDependency other, string otherFor) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
+            if (Gone(name)) return [];
+            if (planned != null && planned.TryGetValue(name, out IReadOnlyDictionary<string, PackageDependency>? deps))
+                return deps.Where(d => !Gone(d.Key)).Select(d => (d.Key, (PackageDependency?)d.Value));
+            lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
+            if (PackageDescriptor.IsValidName(name) && Directory.Exists(Layout.FolderOf(name)))
             {
-                string? combined;
-                try { combined = PackageSources.For(dep.Source).Reconcile(version, other.Version); }
-                catch (PackageException) { break; }
-                if (combined == null && (version != null || other.Version != null))
-                {
-                    conflict = $"{first.For} needs {version ?? "the default"} and {otherFor} needs {other.Version ?? "the default"}, which can't both be installed.";
-                    break;
-                }
-                version = combined;
+                string folder = Layout.FolderOf(name);
+                PackageMarker? marker = PackageMarker.Read(folder);
+                bool asLocked = marker == null || entry is not { Spec.Length: > 0 } || marker.Spec == entry.Spec && marker.Resolved == entry.Resolved;
+                if (asLocked && PackageDescriptor.TryRead(folder, out _) is { } descriptor)
+                    return descriptor.Dependencies.Where(d => !Gone(d.Key)).Select(d => (d.Key, (PackageDependency?)d.Value));
             }
-            listed.Add(need.Key);
-            InstalledPackage missing = ReadListed(need.Key, dep.Source, version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]);
-            list.Add(conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = conflict });
+            return lockFile.Packages.Where(e => !Gone(e.Key) && e.Value.AddedFor?.Contains(name, StringComparer.OrdinalIgnoreCase) == true)
+                .Select(e => (e.Key, (PackageDependency?)null));
         }
-
-        // A lock entry nothing lists and whose folder is gone is still shown, so it can be removed.
-        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
-        {
-            if (listed.Contains(name) || entry.Spec.Length == 0) continue;
-            listed.Add(name);
-            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, true));
-        }
-
-        Publish(list);
+        return PackageGraph.Build(roots, Edges);
     }
 
-    // The lock's dependencies that something still needs: reached from the manifest or a local package, so ones that
-    // only name each other, as a merge can leave, are not.
-    private HashSet<string> WantedDependencies(ProjectManifest manifest, PackageLock lockFile)
-    {
-        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool Root(string r) => manifest.Dependencies.ContainsKey(r)
-            || Layout.IsChildFolder(r) && !(lockFile.Packages.TryGetValue(r, out PackageLockEntry? e) && e.AddedFor is { Count: > 0 })
-                && File.Exists(Path.Combine(Layout.FolderOf(r), PackageDescriptor.FileName)) && PackageMarker.Read(Layout.FolderOf(r)) == null;
-        for (bool grew = true; grew;)
-        {
-            grew = false;
-            foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
-                if (!wanted.Contains(name) && entry.AddedFor is { Count: > 0 } && entry.AddedFor.Any(r => wanted.Contains(r) || Root(r)))
-                    grew |= wanted.Add(name);
-        }
-        return wanted;
-    }
+    // The project's own package: a folder with a package.json, not installed from a source.
+    private bool IsLocalFolder(string name, PackageLock lockFile)
+        => Layout.IsChildFolder(name) && File.Exists(Path.Combine(Layout.FolderOf(name), PackageDescriptor.FileName))
+            && PackageMarker.Read(Layout.FolderOf(name)) == null && lockFile.Packages.GetValueOrDefault(name) is not { Spec.Length: > 0 };
 
-    private void Publish(IReadOnlyList<InstalledPackage> list)
+    private void Publish(IReadOnlyList<InstalledPackage> list, PackageGraph? graph = null)
     {
+        _graph = graph ?? PackageGraph.Empty;
         _packages = list;
         Interlocked.Increment(ref _revision);
     }
@@ -369,7 +388,7 @@ public sealed partial class PackageManager : IDisposable
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
             InstalledHash = entry?.ContentHash,
-            AddedFor = entry?.AddedFor ?? neededBy ?? [],
+            AddedFor = neededBy ?? [],
             LockOnly = unlisted,
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? entry?.Version ?? "",
