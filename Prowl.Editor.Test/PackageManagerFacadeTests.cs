@@ -1723,10 +1723,13 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.app")!.State);
     }
 
-    [Fact]
-    public void ADependencyOfAMissingPackageCannotBeRemoved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADependencyOfAMissingPackageCannotBeRemoved(bool direct)
     {
         Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        if (direct) Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.app"));
         _manager.Reload();
 
@@ -1751,5 +1754,36 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
         Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor);
+    }
+
+    // A package an automatic restore left installed still compiles, so what it needs stays when its old dependent goes.
+    [Fact]
+    public void ALeftoverKeepsWhatItNeeds()
+    {
+        Publish("com.a.leaf", "1.0.0");
+        Publish("com.a.mid", "1.0.0", "\"com.a.leaf\":{\"source\":\"fake:com.a.leaf\",\"version\":\"1.0.0\"}");
+        Publish("com.a.top", "1.0.0", "\"com.a.mid\":{\"source\":\"fake:com.a.mid\",\"version\":\"1.0.0\"}");
+        Publish("com.a.top", "2.0.0");
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+        File.WriteAllText(_layout.ManifestPath, File.ReadAllText(_layout.ManifestPath).Replace("\"1.0.0\"", "\"2.0.0\""));
+        _manager.Reload();
+        Run(_manager.RestoreMissing(automatic: true));
+        Assert.Equal(FolderState.Unlisted, _manager.Find("com.a.mid")!.State);
+
+        Run(_manager.Remove("com.a.top"));
+
+        Assert.True(Directory.Exists(_layout.FolderOf("com.a.leaf")));
+    }
+
+    [Fact]
+    public void ALocalFolderNotNamedAsAPackageStillGetsItsDependencies()
+    {
+        string folder = Path.Combine(_layout.PackagesFolder, "MyTools");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"),
+            """{"name":"com.me.tools","version":"1.0.0","dependencies":{"com.a.lib":{"source":"fake:com.a.lib","version":"2.0.0"}}}""");
+        _manager.Reload();
+
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")?.State);
     }
 }
