@@ -84,6 +84,19 @@ public static class CliServer
         }
     }
 
+    // Set by the quit command, then handed to the main thread once the reply is written, so closing never cuts the reply off.
+    private static bool s_closeAfterReply;
+    private static volatile bool s_closeNow;
+
+    /// <summary>
+    /// Asks for the editor to close, without asking about unsaved changes, once the reply to the running command has
+    /// been sent.
+    /// </summary>
+    public static void CloseAfterReply() => Volatile.Write(ref s_closeAfterReply, true);
+
+    /// <summary>Clears a pending <see cref="CloseAfterReply"/> request and says whether there was one.</summary>
+    internal static bool TakeCloseRequest() => Interlocked.Exchange(ref s_closeAfterReply, false);
+
     private static void BeginActivity() => Interlocked.Increment(ref s_running);
 
     private static void EndActivity()
@@ -102,6 +115,12 @@ public static class CliServer
         GUI.SimulatedInput.Tick();
         PumpContinuations();
         if (s_shutDown) return;
+
+        if (s_closeNow)
+        {
+            s_closeNow = false;
+            Window.Stop(force: true);
+        }
 
         Project? project = Project.Current;
         string? root = project?.RootPath;
@@ -295,6 +314,11 @@ public static class CliServer
                     await DrainAsync(client, stream, server.Cts.Token).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException) { }
+            finally
+            {
+                // Even if the reply could not be sent, the editor was asked to close.
+                if (TakeCloseRequest()) s_closeNow = true;
+            }
         }
     }
 

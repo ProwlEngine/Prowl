@@ -20,8 +20,19 @@ public static class Program
     private const int ExitError = 1;
     private const int ExitCancelled = 130;
 
-    private static readonly string[] s_verbs = ["status", "command", "eval", "eval_file"];
+    private static readonly string[] s_verbs = ["status", "quit", "command", "eval", "eval_file"];
 
+    /// <summary>The environment variable that overrides where the editor executable is.</summary>
+    internal const string EditorPathVariable = "PROWL_EDITOR";
+
+    // Opening a project compiles its scripts and imports its assets before the editor answers, so allow plenty of time.
+    private static readonly TimeSpan s_launchTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_launchPollInterval = TimeSpan.FromMilliseconds(250);
+
+    // How long quit waits for the editor process to end once it has agreed to close.
+    private static readonly TimeSpan s_quitTimeout = TimeSpan.FromSeconds(30);
+
+    // Command line help text, printed by the CLI when no verb is given or when help is requested.
     private const string Help = """
         prowl: drive a running Prowl editor from the terminal.
 
@@ -31,14 +42,23 @@ public static class Program
           prowl command <name> [args]      Run a command
           prowl eval <code>                Run C# in the editor and print the result (use - to read stdin)
           prowl eval_file <path>           Run the C# in a file
+          prowl quit [--save | --discard]  Close the editor, saving or discarding unsaved changes
 
         Command arguments are positional, --name value or --name=value. A bool flag needs no value.
         Everything after -- is positional. An argument that is just - is read from stdin.
 
+        If no editor has the project open, every verb except status and quit starts the editor and waits for
+        it to open. The editor executable is assumed to be in the same directory as the CLI; you can override
+        this by setting the PROWL_EDITOR environment variable.
+
+        If no project path is specified, the CLI searches upwards from the current directory until it finds a
+        valid Prowl project directory.
+
         Options (anywhere before --):
-          --project <path>   Project folder. Defaults to the nearest parent folder with a running editor
+          --project <path>   Project folder path
           --json             Print the raw JSON response
           --timeout <secs>   How long a command may run (default 120)
+          --no-launch        Fail instead of starting the editor when it is not running
 
         Exit codes: 0 success, 1 error, 130 cancelled.
         """;
@@ -64,6 +84,7 @@ public static class Program
     {
         string? projectPath = null;
         bool json = false;
+        bool noLaunch = false;
         int timeout = 120;
         var rest = new List<string>();
 
@@ -85,6 +106,7 @@ public static class Program
             {
                 case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
                 case "--json": json = true; break;
+                case "--no-launch": noLaunch = true; break;
                 case "--timeout":
                     if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
                         throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
@@ -108,7 +130,8 @@ public static class Program
         switch (verb)
         {
             case "status":
-                request = new CliRunRequest { Command = "status", Argv = verbArgs };
+            case "quit":
+                request = new CliRunRequest { Command = verb, Argv = verbArgs };
                 break;
 
             case "command" when verbArgs.Count > 0:
@@ -134,11 +157,55 @@ public static class Program
                 break;
         }
 
-        using HttpClient client = Connect(projectPath, timeout);
+        // Starting a whole editor just to report its status, or to close it, would be odd, so those never launch one.
+        bool quit = request?.Command.Equals("quit", StringComparison.OrdinalIgnoreCase) == true;
+        bool launch = !noLaunch && !quit && request?.Command.Equals("status", StringComparison.OrdinalIgnoreCase) != true;
+
+        CliLockFile lockFile;
+        if (quit)
+        {
+            // Quitting an editor that is not running has nothing to do, which scripts can rely on.
+            CliLockFile? running = TryFindEditor(projectPath, null, out _);
+            if (running == null)
+            {
+                Console.Error.WriteLine("No running Prowl editor to close.");
+                return ExitOk;
+            }
+            lockFile = running;
+        }
+        else
+        {
+            lockFile = launch
+                ? TryFindEditor(projectPath, null, out _) ?? await LaunchEditorAsync(projectPath)
+                : FindEditor(projectPath, null);
+        }
+
+        using HttpClient client = CreateClient(lockFile, timeout);
         if (request == null) return await ListAsync(client, json);
 
         request.TimeoutSeconds = timeout;
-        return await RunCommandAsync(client, request, json);
+        int exit = await RunCommandAsync(client, request, json);
+        return exit == ExitOk && quit ? await WaitForExitAsync(lockFile.ProcessId) : exit;
+    }
+
+    /// <summary>Waits for the editor process to end after it agreed to close, so the caller can rely on it being gone.</summary>
+    private static async Task<int> WaitForExitAsync(int processId)
+    {
+        Process process;
+        try { process = Process.GetProcessById(processId); }
+        catch (ArgumentException) { return ExitOk; }
+
+        using (process)
+        {
+            using var timeout = new System.Threading.CancellationTokenSource(s_quitTimeout);
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                Console.Error.WriteLine($"error: The editor agreed to close but was still running after {s_quitTimeout.TotalSeconds:0} seconds.");
+                return ExitError;
+            }
+        }
+        return ExitOk;
     }
 
     private static string Next(string[] args, ref int i, string option)
@@ -147,9 +214,9 @@ public static class Program
         return args[++i];
     }
 
-    private static HttpClient Connect(string? projectPath, int timeout)
+    /// <summary>Makes an HTTP client that talks to the editor the lock file describes.</summary>
+    private static HttpClient CreateClient(CliLockFile lockFile, int timeout)
     {
-        CliLockFile lockFile = FindEditor(projectPath, null);
         var client = new HttpClient(new HttpClientHandler { UseProxy = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{lockFile.Port}"),
@@ -159,9 +226,23 @@ public static class Program
         return client;
     }
 
+    /// <summary>Finds the running editor for the project, or throws a <see cref="CliUsageException"/> saying why there is none.</summary>
     internal static CliLockFile FindEditor(string? projectPath, string? startDirectory)
     {
-        string? stale = null;
+        CliLockFile? lockFile = TryFindEditor(projectPath, startDirectory, out string? stale);
+        if (lockFile != null) return lockFile;
+
+        if (stale != null)
+            throw new CliUsageException($"The editor that wrote {stale} is no longer running. Open the project in the Prowl editor.");
+        if (projectPath != null)
+            throw new CliUsageException($"No running Prowl editor for {Path.GetFullPath(projectPath)}. Open the project in the Prowl editor.");
+        throw new CliUsageException("No running Prowl editor found from this folder or its parents. Open the project in the Prowl editor, or pass --project <path>.");
+    }
+
+    /// <summary>Finds the lock file of a live editor in the project folder, or the nearest parent with one; null if there is none.</summary>
+    private static CliLockFile? TryFindEditor(string? projectPath, string? startDirectory, out string? stale)
+    {
+        stale = null;
         IEnumerable<DirectoryInfo> candidates = projectPath != null
             ? [new DirectoryInfo(Path.GetFullPath(projectPath))]
             : Ancestors(new DirectoryInfo(Path.GetFullPath(startDirectory ?? Directory.GetCurrentDirectory())));
@@ -179,12 +260,96 @@ public static class Program
                 return lockFile;
             stale ??= path;
         }
+        return null;
+    }
 
-        if (stale != null)
-            throw new CliUsageException($"The editor that wrote {stale} is no longer running. Open the project in the Prowl editor.");
+    /// <summary>Starts the editor on the project and waits until it is ready to take commands.</summary>
+    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath)
+    {
+        string root = FindProjectRoot(projectPath, null);
+        string editor = FindEditorExecutable(Environment.GetEnvironmentVariable(EditorPathVariable), AppContext.BaseDirectory);
+
+        Console.Error.WriteLine($"Starting the Prowl editor for {root}...");
+        var startInfo = new ProcessStartInfo(editor)
+        {
+            // Shell execute detaches the editor from this console, so it outlives the CLI and ignores its Ctrl+C.
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(editor)!,
+        };
+        startInfo.ArgumentList.Add("--project");
+        startInfo.ArgumentList.Add(root);
+
+        Process? process;
+        try { process = Process.Start(startInfo); }
+        catch (Win32Exception ex) { throw new CliUsageException($"Could not start the editor at {editor}: {ex.Message}"); }
+
+        using (process)
+        {
+            var timer = Stopwatch.StartNew();
+            while (timer.Elapsed < s_launchTimeout)
+            {
+                CliLockFile? lockFile = TryFindEditor(root, null, out _);
+                if (lockFile != null) return lockFile;
+
+                if (process is { HasExited: true })
+                    throw new CliUsageException($"The editor exited with code {process.ExitCode} before it opened {root}.");
+                await Task.Delay(s_launchPollInterval);
+            }
+        }
+        throw new CliUsageException($"The editor did not open {root} within {s_launchTimeout.TotalMinutes:0} minutes. It may still be loading; try again shortly.");
+    }
+
+    /// <summary>
+    /// Finds the root folder of the project to open: the given path, or else the nearest folder at or above the start
+    /// directory that holds a .prowl file.
+    /// </summary>
+    /// <param name="projectPath">The project folder the user named, or <c>null</c> to search.</param>
+    /// <param name="startDirectory">Where to start searching, or <c>null</c> for the current directory.</param>
+    /// <returns>The full path of the project's root folder.</returns>
+    /// <exception cref="CliUsageException">No project was found.</exception>
+    internal static string FindProjectRoot(string? projectPath, string? startDirectory)
+    {
         if (projectPath != null)
-            throw new CliUsageException($"No running Prowl editor for {Path.GetFullPath(projectPath)}. Open the project in the Prowl editor.");
-        throw new CliUsageException("No running Prowl editor found from this folder or its parents. Open the project in the Prowl editor, or pass --project <path>.");
+        {
+            string full = Path.GetFullPath(projectPath);
+            if (!Directory.Exists(Path.Combine(full, "Assets")))
+                throw new CliUsageException($"{full} is not a Prowl project: it has no Assets folder.");
+            return full;
+        }
+
+        // A .prowl file is required here, not just an Assets folder, so a Unity project is never mistaken for one.
+        foreach (DirectoryInfo dir in Ancestors(new DirectoryInfo(Path.GetFullPath(startDirectory ?? Directory.GetCurrentDirectory()))))
+        {
+            if (dir.EnumerateFiles("*.prowl").Any())
+                return dir.FullName;
+        }
+        throw new CliUsageException("No Prowl project found in this folder or its parents. Pass --project <path>.");
+    }
+
+    /// <summary>
+    /// Finds the editor executable: the path in <see cref="EditorPathVariable"/> if set, else the one in the CLI's own folder,
+    /// where editor builds put it.
+    /// </summary>
+    /// <param name="overridePath">The value of <see cref="EditorPathVariable"/>, or <c>null</c> if it is not set.</param>
+    /// <param name="cliDirectory">The folder the CLI runs from.</param>
+    /// <returns>The full path of the editor executable.</returns>
+    /// <exception cref="CliUsageException">The editor executable could not be found.</exception>
+    internal static string FindEditorExecutable(string? overridePath, string cliDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            string full = Path.GetFullPath(overridePath);
+            if (!File.Exists(full))
+                throw new CliUsageException($"{EditorPathVariable} is set to {full}, which does not exist.");
+            return full;
+        }
+
+        string beside = Path.Combine(cliDirectory, OperatingSystem.IsWindows() ? "Prowl.Editor.exe" : "Prowl.Editor");
+        if (File.Exists(beside)) return Path.GetFullPath(beside);
+
+        throw new CliUsageException(
+            $"No running Prowl editor, and no Prowl.Editor next to this CLI in {cliDirectory} to start one. " +
+            $"Open the project in the Prowl editor, or set {EditorPathVariable} to the editor's path.");
     }
 
     private static IEnumerable<DirectoryInfo> Ancestors(DirectoryInfo? dir)
