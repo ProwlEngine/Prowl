@@ -70,7 +70,6 @@ public interface IPackageSource
 /// <summary>A package pinned to exact content. <c>Resolved</c> means whatever the source says it does.</summary>
 public sealed record ResolvedPackage(string Scheme, string Spec, string Resolved, string? Version);
 
-/// <summary>A dependency as written in a manifest: a source such as "git:owner/repo", and the version that pins it.</summary>
 /// <summary>A dependency: where it comes from, the version to install, and optionally the range of versions the dependent works with.</summary>
 public sealed record PackageDependency(string Source, string? Version, string? Range = null);
 

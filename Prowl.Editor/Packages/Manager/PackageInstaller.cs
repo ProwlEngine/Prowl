@@ -208,7 +208,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
         foreach (PlannedPackage p in plan)
         {
-            FolderLock.Write(p.Staged.Folder, !manifest.Editable.Contains(p.Name), $"Installed package {p.Name}. Unlock it in the Package Manager.", new JsonObject
+            FolderLock.Write(p.Staged.Folder, !manifest.Editable.Contains(p.Name), PackageManager.LockReason(p.Name), new JsonObject
             {
                 ["source"] = p.Staged.Resolved.Scheme,
                 ["spec"] = p.Spec,
