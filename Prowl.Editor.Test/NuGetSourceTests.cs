@@ -132,6 +132,19 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.NotNull(_bed.Manager.Find("acme.base"));
     }
 
+    [Fact]
+    public void FodyWeaverPackage_KeepsItsWeaverAndInstallsFody()
+    {
+        _feed.Add("fody", "1.0.0", Nupkg("Fody", extra: new() { ["netstandardtask/Fody.dll"] = "task", ["build/Fody.targets"] = "<Project />" }));
+        _feed.Add("acme.weave.fody", "1.0.0", Nupkg("Acme.Weave.Fody", """<dependencies><dependency id="Fody" version="1.0.0" /></dependencies>""",
+            new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" }));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.weave.fody", "1.0.0"));
+
+        Assert.True(File.Exists(_bed.FileOf("acme.weave.fody", ".tools/fody/Acme.Weave.Fody.dll")));
+        Assert.True(File.Exists(_bed.FileOf("fody", ".nuget/netstandardtask/Fody.dll")));
+    }
+
     // A float conflicts with a request outside it, and is capped by a narrower one.
     [Theory]
     [InlineData("2.0.0", "1.*", null)]
@@ -272,7 +285,9 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("lib/netstandard2.0/Foo.dll|lib/netcoreapp2.0/_._", null)]
     [InlineData("ref/net8.0/X.dll|lib/net8.0/_._", null)]
     [InlineData("lib/Foo.dll", "Plugins/Foo.dll")]
+    [InlineData("weaver/Acme.Fody.dll|lib/netstandard2.0/Acme.dll", ".tools/fody/Acme.Fody.dll")]
     [InlineData("analyzers/dotnet/Gen.dll", "Analyzers/Gen.dll")]
+    [InlineData("weavers/Acme.Weave.dll", "Weavers/Acme.Weave.dll")]
     [InlineData("build/Acme.targets", ".nuget/build/Acme.targets")]
     [InlineData("tools/net8.0/x.dll", ".nuget/tools/net8.0/x.dll")]
     [InlineData("runtimes/osx/native/x.dylib", "Plugins/runtimes/osx/native/x.dylib")]
