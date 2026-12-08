@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -113,7 +114,8 @@ public sealed class DialogModal : IModal
         float dialogX = (screenW - Width) / 2;
         float dialogY = screenH * 0.24f + offsetY;
 
-        ElementBuilder container = paper.Column($"omd_dlg_{stackIndex}")
+        int id = Modal.IdOf(this);
+        ElementBuilder container = paper.Column($"omd_dlg_{id}")
             .PositionType(PositionType.SelfDirected)
             .Position(dialogX, dialogY)
             .Width(Width).Height(Height > 0 ? UnitValue.Pixels(Height) : UnitValue.Auto)
@@ -125,7 +127,7 @@ public sealed class DialogModal : IModal
             .StopEventPropagation();
 
         using (container.Enter())
-            DrawInner(paper, $"omd_{stackIndex}", embedded: false,
+            DrawInner(paper, $"omd_{id}", embedded: false,
                 onClose: () => Modal.Dismiss(this, ModalDismissReason.CloseButton));
     }
 
@@ -294,6 +296,12 @@ public static class Modal
 
     // Keeps track of how long the _focusedModal has been active.
     private static long s_focusedTime;
+
+    // A stable id per modal instance, so element ids and the focus tracked by them survive the stack shifting.
+    private static readonly ConditionalWeakTable<IModal, StrongBox<int>> s_ids = [];
+    private static int s_nextId;
+
+    internal static int IdOf(IModal modal) => s_ids.GetValue(modal, _ => new StrongBox<int>(++s_nextId)).Value;
 
     public static int Count => s_stack.Count;
     public static bool IsOpen => s_stack.Count > 0;
@@ -468,7 +476,7 @@ public static class Modal
             // Create a backdrop parent element.
             // If CloseOnBackdrop = False, it always covers everything, preventing event bubbling, and getting progressively darker for each stacked modal.
             // If CloseOnBackdrop = True, it covers everything, but only temporarily, and it's invisible.
-            using (paper.Box($"omd_bg_{slot}")
+            using (paper.Box($"omd_bg_{IdOf(modal)}")
                 .PositionType(PositionType.SelfDirected)
                 .Position(0, 0)
                 .Size(blockInput ? UnitValue.Stretch() : 0, blockInput ? UnitValue.Stretch() : 0)
