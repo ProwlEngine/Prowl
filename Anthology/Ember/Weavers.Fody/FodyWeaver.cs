@@ -140,7 +140,14 @@ public sealed class FodyWeaver : IWeaver
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];
     }
 
-    internal static string ShadowRoot() => Path.Combine(Path.GetTempPath(), "prowl-fody");
+    // Under the user's own folder, so no other account can place files where the task loads from.
+    internal static string ShadowRoot()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
+        if (string.IsNullOrEmpty(local))
+            throw new InvalidOperationException("This user has no local application data folder to copy Fody's task into.");
+        return Path.Combine(local, "Prowl", "Fody");
+    }
 
     // Fody's task finds its siblings by its own location, so it loads from a copy rather than a stream, leaving the package's files free.
     internal static string ShadowCopy(string folder, string key, string root)
