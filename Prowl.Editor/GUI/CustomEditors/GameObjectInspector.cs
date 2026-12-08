@@ -306,7 +306,7 @@ public static partial class GameObjectInspector
         using (paper.Row("gi_header")
             .Height(26)
             .Margin(0, 0, 8, 4)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .Gap(8)
             .Enter())
         {
@@ -344,7 +344,7 @@ public static partial class GameObjectInspector
         using (paper.Row("gi_tag_layer")
             .Height(26)
             .MarginTop(4)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .Gap(7)
             .Enter())
         {
@@ -937,7 +937,7 @@ public static partial class GameObjectInspector
             .BackgroundColor(barColor)
             .BorderColor(borderColor).BorderWidth(1)
             .Rounded(bannerRounding).Margin(4) // Paper takes left, right, top, bottom: the old (0, 4, 0, 4) hugged the left edge
-            .Padding(BannerPadding, BannerPadding, BannerPadding, BannerPadding)
+            .Padding(BannerPadding)
             .Enter())
         {
             // As tall as the row. No width: the button then measures its own text, so a translated label
@@ -1055,7 +1055,7 @@ public static partial class GameObjectInspector
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(Padding, Padding, Padding, Padding)
+            .Padding(Padding)
             .HookToParent()
             .Layer(Layer.Topmost)
             .ClampToScreen()

@@ -55,7 +55,7 @@ public static class VolumeProfileGUI
         foreach (VolumeComponent component in components)
             DrawCard(paper, $"{id}_{component.GetType().Name}", profile, component, font, record, recordHolder);
 
-        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0)
+        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, 0)
             .Margin(0, 0, Origami.Current.Metrics.Spacing, Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_add", $"{EditorIcons.Plus}  Add Override", () =>
@@ -165,7 +165,7 @@ public static class VolumeProfileGUI
             Origami.Header(paper, $"{id}_hdr", header.Text).Show();
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0, 0, 0).Gap(2).Enter())
+        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).PaddingLeft(m.PaddingLarge).Gap(2).Enter())
         {
             using (paper.Box($"{id}_ov_wrap").Width(UnitValue.Auto).Height(m.RowHeight).Enter())
             using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
@@ -209,7 +209,7 @@ public static class VolumeProfileGUI
         OrigamiMetrics m = Origami.Current.Metrics;
         PropertyGridUtils.DrawField(paper, id, label, typeof(VolumeProfile), profile, value => set(value as VolumeProfile));
 
-        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding)
+        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Gap(m.Padding)
             .MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_new", $"{EditorIcons.Plus}  New", () =>

@@ -131,7 +131,7 @@ public class BuildSettingsPanel : DockPanel
                 EditorGUI.Chip(paper, "bp_scenes_add", $"{EditorIcons.Plus}  {Loc.Get("build.add_open")}", AddOpenScene));
 
             Origami.ScrollView(paper, "bp_scenes_list", colW, bodyH - HeaderH - 1)
-                .Padding(8, 8, 8, 8)
+                .Padding(8)
                 .Body(() =>
                 {
                     List<SceneBuildEntry> scenes = _buildSettings.Scenes;
@@ -385,7 +385,7 @@ public class BuildSettingsPanel : DockPanel
             slots.Add((null, null, -1));
 
         using (paper.Column("bp_grid").Height(UnitValue.Auto)
-            .Padding(10, 10, 10, 10).Gap(CardGap).Enter())
+            .Padding(10).Gap(CardGap).Enter())
         {
             for (int r = 0; r < slots.Count; r += 2)
                 using (paper.Row($"bp_grow_{r}").Height(UnitValue.Auto).Gap(CardGap).Enter())
@@ -403,7 +403,7 @@ public class BuildSettingsPanel : DockPanel
         bool sel = selectable && _selectedIndex == slot.realIndex;
 
         ElementBuilder card = paper.Column($"bp_card_{cell}").MinHeight(78)
-            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(6, 6, 11, 11).Gap(6)
+            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(6, 11).Gap(6)
             .BackgroundColor(sel ? EditorTheme.Selected : EditorTheme.Glass)
             .BorderColor(sel ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1);
 
@@ -459,7 +459,7 @@ public class BuildSettingsPanel : DockPanel
         string leftText = Loc.Get("build.scene_count", new { count = enabled })
             + $"  ·  {platName}  ·  {_buildSettings.Config}";
 
-        using (paper.Row("bp_footer").Width(width).Height(FooterH - 1).Padding(16, 16, 0, 0).Enter())
+        using (paper.Row("bp_footer").Width(width).Height(FooterH - 1).Padding(16, 0).Enter())
         {
             paper.Box("bp_ftr_ic").Width(20).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(EditorIcons.Hammer, font).TextColor(EditorTheme.Ink400)
@@ -489,7 +489,7 @@ public class BuildSettingsPanel : DockPanel
     {
         FontFile semi = EditorTheme.FontSemiBold ?? font;
 
-        using (paper.Row(id).Height(HeaderH).Padding(14, 14, 0, 0).Gap(8).Enter())
+        using (paper.Row(id).Height(HeaderH).Padding(14, 0).Gap(8).Enter())
         {
             paper.Box($"{id}_t").Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(title.ToUpperInvariant(), semi).TextColor(EditorTheme.AccentText)

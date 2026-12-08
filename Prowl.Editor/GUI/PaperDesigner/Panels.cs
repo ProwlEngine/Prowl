@@ -424,7 +424,7 @@ internal sealed partial class Designer
                 foreach (var (name, tex) in _assets.Images)
                 {
                     var imageName = name;
-                    var tile = _ui.Column("img", i++).Height(UnitValue.Auto).Rounded(10).Padding(6, 6, 6, 6).Gap(6)
+                    var tile = _ui.Column("img", i++).Height(UnitValue.Auto).Rounded(10).Padding(6).Gap(6)
                         .BackgroundColor(Th(EditorTheme.Glass))
                         .Hovered.BackgroundColor(Th(EditorTheme.Hover)).End()
                         .Cursor(PaperCursor.Pointer)
@@ -448,7 +448,7 @@ internal sealed partial class Designer
                 var own = _design.Fonts.Find(n => string.Equals(n.Name, fontName, StringComparison.OrdinalIgnoreCase));
                 using (_ui.Row("fontRow", f++).Height(UnitValue.Auto).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
                 {
-                    using (_ui.Column("font").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Rounded(8).Gap(2)
+                    using (_ui.Column("font").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(10, 8).Rounded(8).Gap(2)
                         .Hovered.BackgroundColor(RowHover).End()
                         .Cursor(PaperCursor.Pointer)
                         .OnClick(_ => SetFontOnSelection(fontName))

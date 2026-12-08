@@ -288,7 +288,7 @@ public sealed class FoldoutBuilder
                 ElementBuilder content = _paper.Box("inner")
                     .Width(UnitValue.Stretch())
                     .Height(UnitValue.Auto)
-                    .Padding(12f, 12f, 10f, 10f)
+                    .Padding(12f, 10f)
                     .TextColor(ink.C300)                 // --t-mid body text
                     .FontSize(metrics.FontSize);
                 if (_bodyOutlined)

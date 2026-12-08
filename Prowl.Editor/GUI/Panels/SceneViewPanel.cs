@@ -222,7 +222,7 @@ public class SceneViewPanel : DockPanel
 
     // A pill holding a toggle and the controls that go with it.
     private static IDisposable HeaderGroup(Paper paper, string id)
-        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2, 2, 2, 2)
+        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2)
             .Margin(0, UnitValue.StretchOne)
             .Rounded(EditorTheme.Roundness + 2)
             .BackgroundColor(EditorTheme.Neutral200)

@@ -1183,7 +1183,7 @@ public sealed class NodeGraphBuilder
             // everything in it is as tall as the header is and centres on it.
             float rowH = folded ? h : headerH;
 
-            using (header.Padding(10f, 10f, 0, 0).Enter())
+            using (header.Padding(10f, 0).Enter())
             {
                 if (node.Icon != null && detail != Detail.Block)
                 {
@@ -1316,7 +1316,7 @@ public sealed class NodeGraphBuilder
         if (badge.Content != null) chip.Tooltip(badge.Content);
         else if (!string.IsNullOrEmpty(badge.Tooltip)) chip.Tooltip(badge.Tooltip!);
 
-        using (chip.Padding(5f, 5f, 0, 0).Enter())
+        using (chip.Padding(5f, 0).Enter())
         {
             if (badge.Icon is { } icon)
             {
@@ -1417,7 +1417,7 @@ public sealed class NodeGraphBuilder
             .BackgroundColor(fill)
             .BorderColor(selected ? _theme.Ink.C700 : WithA(textCol, 55)).BorderWidth((selected ? 2f : 1f) * hairline)
             .Cursor(PaperCursor.Grab).CursorDragging(PaperCursor.Grabbing)
-            .Padding(10f, 10f, 8f, 8f)
+            .Padding(10f, 8f)
             .DropShadow(0, 3f, 9f, 0, Color.FromArgb(90, 0, 0, 0));
         note.OnClick(st, (s, e) => ClickSelectSticky(s, sk));
         note.OnDragStart(st, (s, e) =>
@@ -1515,7 +1515,7 @@ public sealed class NodeGraphBuilder
         ElementBuilder title = _paper.Row("title")
             .PositionType(PositionType.SelfDirected).Left(sx).Top(sy).Width(w).Height(titleH)
             .TransformOrigin(0, 0).Scale(zoom)
-            .RoundedTop(rounding).Padding(9f, 9f, 0, 0)
+            .RoundedTop(rounding).Padding(9f, 0)
             .BackgroundColor(WithA(accent, selected ? 85 : 50))
             .Cursor(PaperCursor.Grab).CursorDragging(PaperCursor.Grabbing);
         title.OnClick(st, (s, e) => ClickSelectGroup(s, g));

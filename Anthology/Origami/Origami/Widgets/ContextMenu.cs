@@ -287,7 +287,7 @@ public static class ContextMenu
             .BackgroundColor(theme.Popover)
             .BorderColor(theme.BorderStrong).BorderWidth(1)
             .Rounded(MenuRadius)
-            .Padding(MenuPad, MenuPad, MenuPad, MenuPad)
+            .Padding(MenuPad)
             .Layer(layer)
             .ClampToScreen(parentRect)
             .DropShadow(0, 14, 40, 0, theme.Shadow)
@@ -317,7 +317,7 @@ public static class ContextMenu
             .BackgroundColor(theme.Popover)
             .BorderColor(theme.BorderStrong).BorderWidth(1)
             .Rounded(MenuRadius)
-            .Padding(MenuPad, MenuPad, MenuPad, MenuPad)
+            .Padding(MenuPad)
             .DropShadow(0, 14, 40, 0, theme.Shadow);
 
         using (menuBox.Enter())
@@ -487,7 +487,7 @@ public static class ContextMenu
             bool keyOn = Enabled && IsKeyHighlighted(index);
             ElementBuilder row = paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(keyOn ? theme.Hover : Color.Transparent)
@@ -529,7 +529,7 @@ public static class ContextMenu
 
         public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
-            using (paper.Row($"{id}_ti_{index}").Size(UnitValue.Auto, RowHeight).Padding(RowPadX, RowPadX, 0, 0).Gap(RowGap)
+            using (paper.Row($"{id}_ti_{index}").Size(UnitValue.Auto, RowHeight).Padding(RowPadX, 0).Gap(RowGap)
                 .IsNotInteractable().Enter())
             {
                 // Draw the icon, if any.
@@ -578,7 +578,7 @@ public static class ContextMenu
             bool keyOn = Enabled && IsKeyHighlighted(index);
             ElementBuilder row = paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(keyOn ? theme.Hover : Color.Transparent)
@@ -623,7 +623,7 @@ public static class ContextMenu
         {
             using (paper.Column($"{id}_cu_{index}")
                 .Size(UnitValue.Auto, UnitValue.Auto)
-                .Padding(RowPadX, RowPadX, 2, 2).Gap(theme.Metrics.Spacing).Enter())
+                .Padding(RowPadX, 2).Gap(theme.Metrics.Spacing).Enter())
                 DrawContent?.Invoke(paper);
         }
     }
@@ -662,7 +662,7 @@ public static class ContextMenu
 
             using (paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(submenuIsOpen || keyOn ? theme.Hover : Color.Transparent)

@@ -228,16 +228,16 @@ public abstract class StyleSetterBase<T> : IStyleSetter<T> where T : StyleSetter
     }
 
     /// <summary> Sets the left outer spacing of the element. </summary>
-    public T MarginLeft(in UnitValue left) => Margin(left, 0, 0, 0);
+    public T MarginLeft(in UnitValue left) => SetStyleProperty(GuiProp.Left, left);
 
     /// <summary> Sets the right outer spacing of the element. </summary>
-    public T MarginRight(in UnitValue right) => Margin(0, right, 0, 0);
+    public T MarginRight(in UnitValue right) => SetStyleProperty(GuiProp.Right, right);
 
     /// <summary> Sets the top outer spacing of the element. </summary>
-    public T MarginTop(in UnitValue top) => Margin(0, 0, top, 0);
+    public T MarginTop(in UnitValue top) => SetStyleProperty(GuiProp.Top, top);
 
     /// <summary> Sets the bottom outer spacing of the element. </summary>
-    public T MarginBottom(in UnitValue bottom) => Margin(0, 0, 0, bottom);
+    public T MarginBottom(in UnitValue bottom) => SetStyleProperty(GuiProp.Bottom, bottom);
 
     /// <summary>Space between adjacent children along the layout direction.</summary>
     public T Gap(float gap) => SetStyleProperty(GuiProp.Gap, gap);

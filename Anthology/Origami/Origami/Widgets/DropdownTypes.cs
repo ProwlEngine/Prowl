@@ -297,7 +297,7 @@ internal static class DropdownInternal
             .BorderColor(popBorder).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, p.Theme.Shadow)
             .Rounded(p.Theme.Metrics.ContainerRounding)
-            .Padding(padX, padX, padY, padY)
+            .Padding(padX, padY)
             .Gap(searchGap)
             .HookToParent()
             .Layer(Origami.PopupLayer)
@@ -411,7 +411,7 @@ internal static class DropdownInternal
                                 .BackgroundColor(rowBg)
                                 .Hovered.BackgroundColor(enabled ? hoverTint : rowBg).End()
                                 .Rounded(p.Theme.Metrics.Rounding)
-                                .Padding(9, 9, 0, 0)
+                                .Padding(9, 0)
                                 .Gap(9)
                                 .OnClick(e =>
                                 {
@@ -492,7 +492,7 @@ internal static class DropdownInternal
             {
                 using (paper.Row($"{p.Id}_pg")
                     .Height(paginationH)
-                    .Padding(2, 2, 0, 0)
+                    .Padding(2, 0)
                     .Gap(4)
                     .Enter())
                 {

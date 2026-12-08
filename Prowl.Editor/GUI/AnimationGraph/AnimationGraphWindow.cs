@@ -620,7 +620,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             });
 
         using (paper.Row("ag_stateActions").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
+            .Padding(m.PaddingLarge, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, "ag_stateOpen", "Open Graph", () => EnterState(state)).Subtle().Width(UnitValue.Stretch()).Show();
             if (!state.UsesAsset)
@@ -662,7 +662,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     protected override void DrawPanelSection(Paper paper, Scribe.FontFile font, OrigamiMetrics m, float width, float height)
     {
         using (paper.Row("ag_paramHeader").Width(UnitValue.Stretch()).Height(30)
-            .Padding(m.Padding, m.Padding, 0, 0).AlignItems(LayoutAlignment.Center).Enter())
+            .Padding(m.Padding, 0).AlignItems(LayoutAlignment.Center).Enter())
         {
             paper.Box("ag_paramTitle").Width(UnitValue.Stretch()).Height(24).IsNotInteractable()
                 .Text("Parameters", EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink600)
@@ -829,7 +829,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             .Width(W).Height(UnitValue.Auto).Layer(Layer.Overlay + 10)
             .BackgroundColor(EditorTheme.Neutral200).Rounded(m.ContainerRounding)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-            .Padding(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.PaddingLarge).Gap(m.Spacing)
+            .Padding(m.PaddingLarge).Gap(m.Spacing)
             .DropShadow(0, 8, 24, 0, EditorTheme.Shadow).Enter())
         {
             paper.Box("ag_ppTitle").Width(UnitValue.Stretch()).Height(20).IsNotInteractable()

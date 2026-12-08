@@ -153,7 +153,7 @@ internal sealed partial class Designer
 
     private void IconSegments(string id, int selected, Action<int> onSelect, params (IOrigamiIcon icon, string tip)[] items)
     {
-        using (_ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(2).Padding(2, 2, 2, 2).Rounded(7)
+        using (_ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(2).Padding(2).Rounded(7)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             for (int i = 0; i < items.Length; i++)
@@ -197,7 +197,7 @@ internal sealed partial class Designer
             }
             else
             {
-                using (_ui.Row("fixed").Height(28).Width(UnitValue.Stretch()).Rounded(6).Padding(8, 8, 0, 0).Gap(8).AlignItems(LayoutAlignment.Center)
+                using (_ui.Row("fixed").Height(28).Width(UnitValue.Stretch()).Rounded(6).Padding(8, 0).Gap(8).AlignItems(LayoutAlignment.Center)
                     .BackgroundColor(Th(EditorTheme.Glass)).Enter())
                 {
                     Label("p", prefix, 13, T.Ink.C300);
@@ -327,7 +327,7 @@ internal sealed partial class Designer
 
     private void BreakpointEditor(NamedBreakpoint bp, int index)
     {
-        using (_ui.Column("bp", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10)
+        using (_ui.Column("bp", index).Height(UnitValue.Auto).Gap(6).Padding(10).Rounded(10)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("name"))
@@ -398,7 +398,7 @@ internal sealed partial class Designer
         var node = Primary;
         bool root = node.Parent == null;
 
-        using (_ui.Column("header").Height(UnitValue.Auto).Padding(14, 14, 12, 12).Gap(8).Enter())
+        using (_ui.Column("header").Height(UnitValue.Auto).Padding(14, 12).Gap(8).Enter())
         {
             using (Row("name"))
             {
@@ -419,7 +419,7 @@ internal sealed partial class Designer
                 var tint = _editState != UiState.Normal ? StateTint : OverrideTint;
                 string bpName = _editBreakpoint == null ? null : Doc.BreakpointName(_editBreakpoint);
                 string ctx = string.Join(" | ", new[] { bpName, _editState != UiState.Normal ? _editState.ToString() : null }.Where(s => s != null));
-                using (_ui.Column("ctx").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+                using (_ui.Column("ctx").Height(UnitValue.Auto).Padding(10, 8).Gap(6).Rounded(8)
                     .BackgroundColor(new Color(tint.R, tint.G, tint.B, 0.14f)).BorderColor(new Color(tint.R, tint.G, tint.B, 0.5f)).BorderWidth(1).Enter())
                 {
                     Label("t", $"Editing {ctx} overrides", 13, tint, UiSemi);
@@ -767,7 +767,7 @@ internal sealed partial class Designer
         bool stretch = align == LayoutAlignment.Stretch;
         bool distributed = just is LayoutJustification.SpaceBetween or LayoutJustification.SpaceAround or LayoutJustification.SpaceEvenly or LayoutJustification.Fill;
 
-        using (_ui.Box("alignPad").Size(76, 76).Rounded(8).Padding(6, 6, 6, 6).LayoutType(LayoutType.Grid).Columns(3)
+        using (_ui.Box("alignPad").Size(76, 76).Rounded(8).Padding(6).LayoutType(LayoutType.Grid).Columns(3)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             for (int y = 0; y < 3; y++)
@@ -1291,7 +1291,7 @@ internal sealed partial class Designer
             {
                 var it = node.Interactions[i];
                 int slot = i;
-                using (_ui.Column("it", i).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+                using (_ui.Column("it", i).Height(UnitValue.Auto).Gap(6).Padding(10).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
                 {
                     using (Row("trigger"))
                     {

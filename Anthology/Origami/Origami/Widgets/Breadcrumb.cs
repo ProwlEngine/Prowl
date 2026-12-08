@@ -212,7 +212,7 @@ public sealed class BreadcrumbBuilder
                     {
                         _paper.Box("sep", i)
                             .Width(UnitValue.Auto).Height(_height)
-                            .Padding(1, 1, 0, 0)
+                            .Padding(1, 0)
                             .IsNotInteractable()
                             .Text(sepText, font)
                             .TextColor(ink.C300)
@@ -229,7 +229,7 @@ public sealed class BreadcrumbBuilder
 
                 using (_paper.Row("seg", i)
                     .Width(UnitValue.Auto).Height(_height)
-                    .Padding(m.PaddingSmall, m.PaddingSmall, 0, 0)
+                    .Padding(m.PaddingSmall, 0)
                     .Rounded(m.SmallRounding)
                     .Hovered.BackgroundColor(isLast ? Color.Transparent : hoverBg).End()
                     .OnClick(idx, (ci, _) => _onClick(_items[ci]))

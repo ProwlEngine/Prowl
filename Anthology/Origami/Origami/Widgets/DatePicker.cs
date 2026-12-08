@@ -186,7 +186,7 @@ public sealed class DatePickerBuilder
             .BackgroundColor(_theme.Glass)
             .BorderColor(_theme.BorderSoft).BorderWidth(1)
             .Rounded(m.ContainerRounding)
-            .Padding(11, 11, 11, 11).Gap(m.SpacingMedium)
+            .Padding(11).Gap(m.SpacingMedium)
             .Enter())
         {
             ElementHandle h = _paper.CurrentParent;
@@ -305,7 +305,7 @@ public static class DatePicker
             .BackgroundColor(theme.Glass)
             .BorderColor(theme.BorderSoft).BorderWidth(1)
             .Rounded(m.ContainerRounding)
-            .Padding(11, 11, 11, 11)
+            .Padding(11)
             .Enter())
         {
             int code = paper.GetRootStorage<int>($"{id}_cm");
@@ -614,7 +614,7 @@ internal sealed class DatePickerModal : IModal
             .BorderColor(theme.BorderStrong).BorderWidth(1)    // bd-strong
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 14, 40, 0, theme.Shadow)
-            .Padding(Pad, Pad, Pad, Pad)
+            .Padding(Pad)
             .Gap(m.SpacingMedium)
             .Layer(layer)
             .ClampToScreen()

@@ -305,7 +305,7 @@ public class LightEditor : CustomEditor
             overridden |= PropertyGridUtils.s_overriddenFields?.Contains(field) == true;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
+            .Padding(m.PaddingLarge, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
         {
             if (overridden)
                 using (paper.Box($"{id}_ov").Width(8).Height(m.RowHeight).IsNotInteractable().Enter())

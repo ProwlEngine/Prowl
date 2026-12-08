@@ -268,7 +268,7 @@ internal sealed partial class ProfilerView
             for (int i = 0; i < chips.Count; i++)
             {
                 Chip chip = chips[i];
-                _paper.Box("c", i).Width(UnitValue.Auto).Height(UnitValue.Auto).Padding(Metrics.Padding, Metrics.Padding, Metrics.SpacingSmall, Metrics.SpacingSmall)
+                _paper.Box("c", i).Width(UnitValue.Auto).Height(UnitValue.Auto).Padding(Metrics.Padding, Metrics.SpacingSmall)
                     .BackgroundColor(chip.Fill).BorderColor(chip.Border).BorderWidth(1).Rounded(10)
                     .Text(chip.Text, Style.Mono).FontSize(Style.Tiny).TextColor(chip.Ink)
                     .OnHover(e => { if (chip.Tooltip.Length > 0) Origami.ShowTooltip(e.Source.Data.ID, chip.Tooltip); });

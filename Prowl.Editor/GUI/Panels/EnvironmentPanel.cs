@@ -358,7 +358,7 @@ public class EnvironmentPanel : DockPanel
         bool hasBaked = LightmapBakeService.HasBakedData(scene);
 
         using (paper.Column($"{id}_card").Height(UnitValue.Auto).Margin(m.PaddingLarge, m.PaddingLarge, 16, 0)
-            .Padding(12, 12, 12, 12).Rounded(m.ContainerRounding).BackgroundColor(EditorTheme.Glass)
+            .Padding(12).Rounded(m.ContainerRounding).BackgroundColor(EditorTheme.Glass)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Gap(10).Enter())
         {
             if (baking)

@@ -899,7 +899,7 @@ public partial class EditorApplication : Game
             // FPS chip: [status dot + count] left-anchored, [FPS + X.Xms] right-anchored, spacer between.
             // Auto width with a 120px floor lets the count grow into the spacer without moving anything.
             using (paper.Row("hs_fps").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(120)).Height(clH).Rounded(Origami.Current.Metrics.ContainerRounding)
-                .Padding(rectPadX, rectPadX, 0, 0).BackdropBlur(blur)
+                .Padding(rectPadX, 0).BackdropBlur(blur)
                 .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 paper.Box("hs_fps_dot").Width(dot).Height(dot).Margin(0, 7, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(dot / 2f)
@@ -927,7 +927,7 @@ public partial class EditorApplication : Game
     // A themed glass chip that auto-sizes to its text (horizontal padding + Auto width, no MeasureText).
     private static void StatusChip(Paper paper, string id, float hRect, string text, Prowl.Scribe.FontFile font)
     {
-        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 10, 0, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
+        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackdropBlur(EditorTheme.DockedBlur)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable().Enter())
@@ -1122,7 +1122,7 @@ public partial class EditorApplication : Game
             .BackgroundColor(EditorTheme.Neutral200).Enter())
         {
             // ---------- Column 1: console (last log on the left, counters on the right) ----------
-            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, 0).Enter())
             {
                 (LogSeverity severity, string message, string? source, int count)? last = ConsolePanel.LastLog();
                 if (last.HasValue)
@@ -1158,13 +1158,13 @@ public partial class EditorApplication : Game
             string sceneName = EditorSceneManager.OpenScenes.Count == 0
                 ? Loc.Get("hierarchy.no_scene_loaded")
                 : string.Join(", ", EditorSceneManager.OpenScenes.Where(o => o.IsLoaded).Select(o => o.IsDirty ? o.Name + "*" : o.Name));
-            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, 0).Enter())
                 GlyphCell("sb_scene_cell", EditorIcons.Shapes, EditorTheme.Ink300, sceneName, EditorTheme.Ink400);
 
             Divider("sb_div2");
 
             // ---------- Column 3: editor stats on the left, graphics backend + Git on the right ----------
-            using (paper.Row("sb_stats").Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
             {
                 long memMb = s_dispMemMb;
                 GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(), dim, Loc.Get("editor.stat_selected"));

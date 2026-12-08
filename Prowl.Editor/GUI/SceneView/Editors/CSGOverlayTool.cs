@@ -530,7 +530,7 @@ public sealed class CSGOverlayTool : SceneTool
         List<CSGBrush> invalid = CSGSelection.BrushesIn(model!).Where(b => !b.IsShapeValid || b.UsesLastGood).ToList();
         if (invalid.Count > 0)
         {
-            paper.Box($"{id}_warn_bad").Width(UnitValue.Auto).Height(22).Padding(6, 6, 0, 0).Rounded(5)
+            paper.Box($"{id}_warn_bad").Width(UnitValue.Auto).Height(22).Padding(6, 0).Rounded(5)
                 .Margin(0, UnitValue.StretchOne)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(Loc.Get("csg.status_invalid", new { count = invalid.Count }), font).TextColor(s_invalidText)
@@ -545,7 +545,7 @@ public sealed class CSGOverlayTool : SceneTool
 
         if (CSGStatus.Current is string flash)
         {
-            paper.Box($"{id}_warn_flash").Width(UnitValue.Auto).Height(30).Padding(6, 6, 0, 0).IsNotInteractable()
+            paper.Box($"{id}_warn_flash").Width(UnitValue.Auto).Height(30).Padding(6, 0).IsNotInteractable()
                 .Text(flash, font).TextColor(s_invalidText)
                 .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
         }

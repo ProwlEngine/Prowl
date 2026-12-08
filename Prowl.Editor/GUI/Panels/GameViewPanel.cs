@@ -559,7 +559,7 @@ public class GameViewPanel : DockPanel
             .Position(x, y)
             .Width(PanelW).Height(UnitValue.Auto)
             .BackgroundColor(EditorTheme.Neutral200)
-            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(pad, pad, pad, pad).Gap(1)
+            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(pad).Gap(1)
             .Enter())
         {
             // FPS + frame time

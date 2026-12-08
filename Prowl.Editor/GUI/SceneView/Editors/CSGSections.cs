@@ -45,7 +45,7 @@ internal static class CSGSections
 
     internal static void EmptyState(Paper paper, Scribe.FontFile font, float height)
     {
-        using (paper.Column("csg_empty").Height(height).Padding(12, 12, 12, 12).Gap(6).Enter())
+        using (paper.Column("csg_empty").Height(height).Padding(12).Gap(6).Enter())
         {
             paper.Box("csg_empty_t").Height(22)
                 .Text(Loc.Get("csg.no_model"), font)
@@ -459,7 +459,7 @@ internal static class CSGSections
             {
                 Material material = palette[i];
                 bool on = ReferenceEquals(material, current);
-                paper.Box($"csg_palette_{i}").Width(UnitValue.Auto).Height(20).Padding(7, 7, 0, 0).Rounded(10)
+                paper.Box($"csg_palette_{i}").Width(UnitValue.Auto).Height(20).Padding(7, 0).Rounded(10)
                     .BackgroundColor(on ? EditorTheme.Accent : s_tileColor)
                     .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
                     .Text(material.Name, font).TextColor(on ? SColor.White : EditorTheme.Ink400)
@@ -619,7 +619,7 @@ internal static class CSGSections
             for (int i = 0; i < chips.Length; i++)
             {
                 (string label, bool on, string? tip, System.Action toggle) = chips[i];
-                ElementBuilder chip = paper.Box($"{id}_{i}").Width(UnitValue.Auto).Height(20).Padding(8, 8, 0, 0).Rounded(10)
+                ElementBuilder chip = paper.Box($"{id}_{i}").Width(UnitValue.Auto).Height(20).Padding(8, 0).Rounded(10)
                     .Margin(0, 1)
                     .BackgroundColor(on ? EditorTheme.Accent : s_tileColor)
                     .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()

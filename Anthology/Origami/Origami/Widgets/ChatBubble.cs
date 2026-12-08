@@ -154,7 +154,7 @@ public sealed class ChatBubbleBuilder
             using (_paper.Column("wrap")
                 .Width(UnitValue.Auto).MaxWidth(_maxWidth)
                 .Height(UnitValue.Auto)
-                .Padding(13, 13, 9, 9)
+                .Padding(13, 9)
                 .Gap(m.SpacingSmall)
                 .OnPostLayout((handle, rect) => _paper.Draw(ref handle, (canvas, r) =>
                 {

@@ -276,7 +276,7 @@ internal sealed partial class Designer
 
     private void TopBar()
     {
-        using (_ui.Row("topbar").Height(TopBarHeight).Padding(10, 10, 0, 0).Gap(8)
+        using (_ui.Row("topbar").Height(TopBarHeight).Padding(10, 0).Gap(8)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
             if (!_preview)
@@ -339,7 +339,7 @@ internal sealed partial class Designer
             {
                 var tint = _editState != UiState.Normal ? StateTint : OverrideTint;
                 Label("ctxBadge", "Overrides", 12, Color.White, UiSemi)
-                    .Padding(8, 8, 3, 3).Rounded(10).BackgroundColor(tint);
+                    .Padding(8, 3).Rounded(10).BackgroundColor(tint);
             }
         }
     }
@@ -347,7 +347,7 @@ internal sealed partial class Designer
     private void StatusBar()
     {
         Divider("statusLine", false);
-        using (_ui.Row("status").Height(StatusHeight).Padding(12, 12, 0, 0).Gap(16).AlignItems(LayoutAlignment.Center).Enter())
+        using (_ui.Row("status").Height(StatusHeight).Padding(12, 0).Gap(16).AlignItems(LayoutAlignment.Center).Enter())
         {
             string left = _statusTime > 0 ? _status : _preview
                 ? "Interact with the screen like a player would. Esc exits the preview."

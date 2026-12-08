@@ -409,7 +409,7 @@ public class AssetDatabasePanel : DockPanel
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
                 if (hasSubs)
-                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 6, 0, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .BackgroundColor(EditorTheme.Selected).BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
                         .Text(group.Subs.Count.ToString(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                         .FontSize(11f).Alignment(TextAlignment.MiddleCenter);
@@ -485,7 +485,7 @@ public class AssetDatabasePanel : DockPanel
     {
         FontFile mono = EditorTheme.FontMono ?? font;
 
-        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 10, 6, 6).Enter())
+        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 6).Enter())
         {
             EditorGUI.Divider(paper, "adb_details_div");
 

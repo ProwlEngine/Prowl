@@ -214,7 +214,7 @@ internal sealed class InputBindingPopup
     private void DrawFooter(Paper paper, InputAction action)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row("ibp_footer").Height(FooterHeight).Padding(14, 14, 0, 0).Gap(6)
+        using (paper.Row("ibp_footer").Height(FooterHeight).Padding(14, 0).Gap(6)
             .BackgroundColor(EditorTheme.Neutral200).RoundedBottom(m.ContainerRounding).Enter())
         {
             if (_entry != null && _confirmRemove)
@@ -313,7 +313,7 @@ internal sealed class InputBindingPopup
     private static void PresetCard(Paper paper, string id, string label, string description, object preview, Action onClick)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Column(id).Width(UnitValue.Auto).MinWidth(124).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6)
+        using (paper.Column(id).Width(UnitValue.Auto).MinWidth(124).Height(UnitValue.Auto).Padding(10, 8).Gap(6)
             .Rounded(m.Rounding).BackgroundColor(EditorTheme.Neutral200)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Hovered.BorderColor(EditorTheme.Accent).End()
@@ -385,7 +385,7 @@ internal sealed class InputBindingPopup
         bool wantsVector = InputBindingDisplay.OutputsVector(action);
         bool listening = IsListeningFor(binding, null);
 
-        using (paper.Row("ibp_ctl").Height(UnitValue.Auto).Padding(12, 12, 10, 10).Gap(12)
+        using (paper.Row("ibp_ctl").Height(UnitValue.Auto).Padding(12, 10).Gap(12)
             .Rounded(m.ContainerRounding).BackgroundColor(EditorTheme.Neutral200)
             .BorderColor(listening ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1).Enter())
         {

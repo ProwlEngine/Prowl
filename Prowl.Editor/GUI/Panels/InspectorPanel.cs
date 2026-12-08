@@ -235,7 +235,7 @@ public class InspectorPanel : DockPanel
             .IsNotInteractable()
             .OnPostLayout((_, rect) => _viewportRect = rect);
 
-        Origami.ScrollView(paper, "insp_scroll", width, height).Padding(0, 0, 0, 0).Body(() =>
+        Origami.ScrollView(paper, "insp_scroll", width, height).Padding(0).Body(() =>
         {
             // Determine what to inspect: current selection, unless it's a folder
             object? active = Selection.ActiveObject;
@@ -407,7 +407,7 @@ public class InspectorPanel : DockPanel
 
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row("insp_header")
-            .Height(56).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(10)
+            .Height(56).Padding(m.PaddingLarge, 0).Gap(10)
             .Enter())
         {
             // Large icon
@@ -881,7 +881,7 @@ public class InspectorPanel : DockPanel
         paper.Box("log_msg")
             .Width(UnitValue.Stretch()).Height(UnitValue.Auto).MinHeight(40)
             .BackgroundColor(EditorTheme.Neutral400).Rounded(EditorTheme.Roundness)
-            .Padding(8, 8, 6, 6)
+            .Padding(8, 6)
             .Text(log.Message, font).TextColor(textColor)
             .Wrap(Scribe.TextWrapMode.Wrap)
             .FontSize(fs - 1);

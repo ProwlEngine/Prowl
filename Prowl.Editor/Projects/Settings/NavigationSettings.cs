@@ -194,7 +194,7 @@ public class NavigationSettings : ProjectSettingsBase
     private static void DrawColumnHeader(Paper paper, string id, string label, UnitValue width, Prowl.Scribe.FontFile font)
     {
         paper.Box(id)
-            .Width(width).Height(18).Padding(4, 0, 0, 0)
+            .Width(width).Height(18).PaddingLeft(4)
             .Text(label, font).TextColor(EditorTheme.Ink300)
             .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
     }

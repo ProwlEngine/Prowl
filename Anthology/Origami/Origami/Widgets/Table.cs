@@ -334,7 +334,7 @@ public sealed class TableBuilder
                     bool right = col.Align == TextAlignment.MiddleRight;
                     ElementBuilder hcell = _paper.Row("h", c)
                         .Width(UnitValue.Stretch(col.Flex)).Height(HHead)
-                        .Padding(10, 10, 0, 0);
+                        .Padding(10, 0);
                     if (_bordered)
                         hcell.Rounded(c == 0 ? m.ContainerRounding : 0f, c == _columns.Count - 1 ? m.ContainerRounding : 0f, 0f, 0f);
                     if (col.Sortable && _onSort != null)
@@ -509,7 +509,7 @@ public sealed class TableBuilder
 
                         using (_paper.Row("c", c)
                             .Width(UnitValue.Stretch(col.Flex)).Height(hRow)
-                            .Padding(10, 10, 0, 0)
+                            .Padding(10, 0)
                             .Clip()
                             .Enter())
                         {

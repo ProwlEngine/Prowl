@@ -601,7 +601,7 @@ public class ScriptEditorWindow : DockPanel
             tabs.Show();
 
             using (paper.Row("se_bar").Width(UnitValue.Stretch()).Height(ToolbarH)
-                .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.SpacingMedium)
+                .Padding(m.PaddingLarge, 0).Gap(m.SpacingMedium)
                 .BackgroundColor(EditorTheme.Neutral200)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {

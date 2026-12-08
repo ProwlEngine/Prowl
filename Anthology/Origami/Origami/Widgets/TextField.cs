@@ -375,7 +375,7 @@ public sealed class TextFieldBuilder
                         if (_prefixDragSquare)
                         {
                             float pad = MathF.Min(_prefixPadL, _prefixPadR);
-                            pfx.MinWidth(fieldH).Padding(pad, pad, 0, 0);
+                            pfx.MinWidth(fieldH).Padding(pad, 0);
                         }
                         else pfx.Padding(_prefixPadL, _prefixPadR, 0, 0);
                         if (_readOnly) pfx.IsNotInteractable();
@@ -703,7 +703,7 @@ public sealed class TextFieldBuilder
             .BackgroundColor(_theme.Neutral.C200)
             .BorderColor(popBorder).BorderWidth(1)
             .Rounded(_theme.Metrics.ContainerRounding)
-            .Padding(4, 4, padY, padY)
+            .Padding(4, padY)
             .HookToParent()
             .Layer(Origami.PopupLayer)
             .ClampToScreen()
@@ -722,7 +722,7 @@ public sealed class TextFieldBuilder
                     .BackgroundColor(rowBg)
                     .Hovered.BackgroundColor(ramp.C400).End()
                     .Rounded(_theme.Metrics.Rounding)
-                    .Padding(8, 8, 0, 0)
+                    .Padding(8, 0)
                     .Alignment(TextAlignment.MiddleLeft)
                     .Text(item, font)
                     .TextColor(_theme.Ink.C500)

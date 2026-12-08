@@ -501,7 +501,7 @@ public class ProjectPanel : DockPanel
         int itemCount = _isTreeView ? _contentTreeItemCount : _topLevelContent.Count;
 
         using (paper.Row("proj_footer").Height(FooterHeight)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0))
             .Enter())
         {
@@ -1246,7 +1246,7 @@ public class ProjectPanel : DockPanel
             {
                 p.Box($"proj_rtag_{idKey}").Width(UnitValue.Auto).Height(17)
                     .Rounded(Origami.Current.Metrics.SmallRounding)
-                    .Padding(6, 6, 0, 0)
+                    .Padding(6, 0)
                     .Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Opacity(opacity).IsNotInteractable()
                     .BackgroundColor(EditorTheme.Selected)
@@ -1585,7 +1585,7 @@ public class ProjectPanel : DockPanel
     {
         string pid = parent.Guid.ToString();
         using (paper.Column($"proj_drawer_{pid}").Width(UnitValue.Percentage(100)).Height(UnitValue.Auto)
-            .Margin(0, 0, 3, 7).Padding(11, 11, 10, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Margin(0, 0, 3, 7).Padding(11, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackgroundColor(Color.FromArgb(61, 0, 0, 0)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Enter())
         {
@@ -1615,7 +1615,7 @@ public class ProjectPanel : DockPanel
         bool isSelected = SelectionHelper.IsSelected(sub);
 
         using (paper.Column($"proj_sub_{sub.Guid}").Width(62).Height(UnitValue.Auto).Margin(0, 6, 0, 6)
-            .Padding(3, 3, 5, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
+            .Padding(3, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
             .BackgroundColor(isSelected ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(isSelected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .HandleMultiSelect(paper, sub, _flattenedContent, globalIndex, ItemContextMenu)
@@ -1769,7 +1769,7 @@ public class ProjectPanel : DockPanel
             {
                 bool expanded = s_expandedAssets.Contains(item.Guid);
                 using (paper.Row("sb").PositionType(PositionType.SelfDirected).Position(cellSize - 34, -2)
-                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 6, 0, 0).Gap(3)
+                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 0).Gap(3)
                     .BackgroundColor(EditorTheme.Accent).DropShadow(0, 2, 8, 0, Color.FromArgb(128, 0, 0, 0))
                     .StopEventPropagation()
                     .OnClick(item.Guid, (guid, _) =>

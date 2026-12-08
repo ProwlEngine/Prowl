@@ -274,7 +274,7 @@ internal sealed partial class ClipEventTrack
             bool outside = e.Time + e.Length < start || e.Time > start + duration;
             string when = e.Length > 0f ? $"{e.Time:0.00} to {e.Time + e.Length:0.00}s" : $"{e.Time:0.00}s";
 
-            using (paper.Row($"{id}_ev{i}").Height(22).Margin(m.PaddingLarge, 0).Padding(6, 6, 0, 0)
+            using (paper.Row($"{id}_ev{i}").Height(22).Margin(m.PaddingLarge, 0).Padding(6, 0)
                 .Gap(m.SpacingMedium).AlignItems(LayoutAlignment.Center).Rounded(m.SmallRounding)
                 .BackgroundColor(index == _selected ? EditorTheme.Selected : Color.Transparent)
                 .Hovered.BackgroundColor(index == _selected ? EditorTheme.Selected : EditorTheme.Hover).End()

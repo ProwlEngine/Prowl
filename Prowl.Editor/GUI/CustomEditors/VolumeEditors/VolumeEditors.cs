@@ -94,7 +94,7 @@ public class CameraEditor : CustomEditor
         VolumeProfile? profile = camera.Profile;
         EditorGUI.SectionHeader(paper, $"{id}_base_hdr", "Base Profile");
         using (paper.Row($"{id}_base_btns").Height(Prowl.PaperUI.LayoutEngine.UnitValue.Auto)
-            .Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0).Gap(Origami.Current.Metrics.Padding)
+            .Padding(Origami.Current.Metrics.PaddingLarge, 0).Gap(Origami.Current.Metrics.Padding)
             .MarginBottom(Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_base_new", $"{EditorIcons.Plus}  New", () =>

@@ -180,7 +180,7 @@ public sealed class ColorFieldBuilder
         using (_paper.Column($"{_id}_cf_pop")
             .Width(PopWidth)
             .Height(UnitValue.Auto)
-            .Padding(pad, pad, pad, pad)
+            .Padding(pad)
             .Gap(gap)
             .Enter())
         {

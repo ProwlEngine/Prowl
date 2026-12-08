@@ -225,7 +225,7 @@ public static class TooltipSystem
             .BackgroundColor(bgColor)
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 6, 20, 0, Color.FromArgb(128, 0, 0, 0))
-            .Padding(PadX, PadX, PadY, PadY)
+            .Padding(PadX, PadY)
             .Gap(m.SpacingSmall)
             .Layer(Layer.Topmost + 1000)
             .IsNotInteractable()

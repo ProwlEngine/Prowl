@@ -221,7 +221,7 @@ public class AvatarEditorWindow : DockPanel
         }
 
         using (paper.Row("avatar_toolbar").Width(UnitValue.Stretch()).Height(40)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.SpacingMedium)
+            .Padding(m.PaddingLarge, 0).Gap(m.SpacingMedium)
             .BackgroundColor(EditorTheme.Neutral200)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
@@ -355,7 +355,7 @@ public class AvatarEditorWindow : DockPanel
             if (_slot.HasValue)
                 paper.Box("avatar_hint")
                     .PositionType(PositionType.SelfDirected).Left(12).Top(12)
-                    .Width(UnitValue.Auto).Height(24).Padding(10, 10, 0, 0)
+                    .Width(UnitValue.Auto).Height(24).Padding(10, 0)
                     .Rounded(Origami.Current.Metrics.SmallRounding)
                     .BackgroundColor(EditorTheme.Accent).IsNotInteractable()
                     .Text($"Click the bone for {Pretty(_slot.Value)}", font)
@@ -476,7 +476,7 @@ public class AvatarEditorWindow : DockPanel
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
         {
             using (paper.Row("avatar_slotRow").Width(UnitValue.Stretch()).Height(36)
-                .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.SpacingMedium)
+                .Padding(m.PaddingLarge, 0).Gap(m.SpacingMedium)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {
                 paper.Box("avatar_slotTitle").Width(UnitValue.Stretch()).Height(26).IsNotInteractable()
@@ -540,7 +540,7 @@ public class AvatarEditorWindow : DockPanel
 
         string id = $"avatar_bone_{bone}";
         using (paper.Row(id).Width(UnitValue.Stretch()).Height(m.RowHeight)
-            .Margin(m.PaddingLarge, 1).Padding(m.Padding, m.Padding, 0, 0)
+            .Margin(m.PaddingLarge, 1).Padding(m.Padding, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(bone == _hoveredBone ? EditorTheme.Neutral400 : EditorTheme.Neutral300)
             .Hovered.BackgroundColor(EditorTheme.Neutral400).End()
@@ -584,7 +584,7 @@ public class AvatarEditorWindow : DockPanel
 
         string id = $"avatar_slot_{bone}";
         using (paper.Row(id).Width(UnitValue.Stretch()).Height(m.RowHeight + 4)
-            .Margin(m.PaddingLarge, 1).Padding(m.Padding, m.Padding, 0, 0)
+            .Margin(m.PaddingLarge, 1).Padding(m.Padding, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.Neutral300)
             .Hovered.BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.Neutral400).End()

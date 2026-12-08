@@ -70,7 +70,7 @@ public class PreferencesPanel : DockPanel
 
         using (paper.Column("pref_outer").Width(width).Height(height).Clip().Enter())
         {
-            using (paper.Box("pref_search_w").Width(width).Height(searchH).Padding(m.PaddingLarge, m.PaddingLarge, m.Padding, m.Padding).Enter())
+            using (paper.Box("pref_search_w").Width(width).Height(searchH).Padding(m.PaddingLarge, m.Padding).Enter())
                 Origami.SearchField(paper, "pref_search", _search, v => _search = v, Loc.Get("pref.search_all")).Show();
             paper.Box("pref_hdiv").Height(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
@@ -412,7 +412,7 @@ public class PreferencesPanel : DockPanel
             footer: () =>
             {
                 using (paper.Row("pref_thr_note").Height(UnitValue.Auto).MarginTop(10)
-                    .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(10, 10, 9, 9)
+                    .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(10, 9)
                     .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).IsNotInteractable().Enter())
                     paper.Box("pref_thr_note_t").Height(UnitValue.Auto).IsNotInteractable()
                         .Text(Loc.Get("pref.theme_note"), font)
@@ -424,7 +424,7 @@ public class PreferencesPanel : DockPanel
     // Footer shown on every category: Reset (left), Import / Export / Apply (right).
     private static void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
     {
-        using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, PAD * 2, 0, 0).Gap(SP * 2).Enter())
+        using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, 0).Gap(SP * 2).Enter())
         {
             EditorGUI.Chip(paper, "pref_ft_reset", $"{EditorIcons.RotateLeft}  {Loc.Get("pref.reset_default")}", () => s.ResetTheme());
 
@@ -515,7 +515,7 @@ public class PreferencesPanel : DockPanel
             PresetCard(paper, font, $"pref_ly_c{i}", l.Name, l.Matches(theme), () => ApplyLayout(s, l), id =>
             {
                 float pillRound = l.Roundness * 0.6f;
-                using (paper.Row(id).Height(34).Rounded(l.Roundness).Padding(l.Padding, l.Padding, l.Padding, l.Padding).Gap(l.Spacing)
+                using (paper.Row(id).Height(34).Rounded(l.Roundness).Padding(l.Padding).Gap(l.Spacing)
                     .BackgroundColor(EditorTheme.Popover).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).IsNotInteractable().Enter())
                 {
                     paper.Box($"{id}_a").Rounded(pillRound)
@@ -538,7 +538,7 @@ public class PreferencesPanel : DockPanel
 
     private static void ThemeSwatch(Paper paper, string id, Color bg, Color accent, Color accent2, Color panel, Color text)
     {
-        using (paper.Row(id).Height(34).Rounded(EditorTheme.Roundness).Padding(6, 6, 6, 6).Gap(4)
+        using (paper.Row(id).Height(34).Rounded(EditorTheme.Roundness).Padding(6).Gap(4)
             .BackgroundColor(bg).IsNotInteractable().Enter())
         {
             paper.Box($"{id}_a").Rounded(Origami.Current.Metrics.SmallRounding)
@@ -607,7 +607,7 @@ public class PreferencesPanel : DockPanel
         Action? onDelete = null)
     {
         ElementBuilder card = paper.Column(id).Height(UnitValue.Auto).Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(PAD, PAD, PAD, PAD).Gap(SP * 1.5f)
+            .Padding(PAD).Gap(SP * 1.5f)
             .BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Glass)
             .BorderColor(on ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(on ? 2 : 1)
             .Hovered.BorderColor(on ? EditorTheme.Accent : EditorTheme.BorderStrong).End()
@@ -862,7 +862,7 @@ public class PreferencesPanel : DockPanel
         Color surface = EditorTheme.Neutral300;
         const float CardH = 208f;
 
-        using (paper.Column("pref_pv").Width(w).Padding(PAD * 2, PAD * 2, PAD * 2, PAD * 2)
+        using (paper.Column("pref_pv").Width(w).Padding(PAD * 2)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
         using (paper.Column("pref_pv_center").Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Gap(SP * 2).Enter())
         {
@@ -871,7 +871,7 @@ public class PreferencesPanel : DockPanel
                 .BackgroundColor(EditorTheme.Neutral200).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 // Titlebar
-                using (paper.Row("pref_pv_title").Height(30).Padding(PAD, PAD, 0, 0).Gap(SP * 1.5f)
+                using (paper.Row("pref_pv_title").Height(30).Padding(PAD, 0).Gap(SP * 1.5f)
                     .BackgroundColor(surface).Enter())
                 {
                     paper.Box("pref_pv_logo").Width(13).Height(13).Margin(0, UnitValue.StretchOne).Rounded(radius * 0.5f)
@@ -886,7 +886,7 @@ public class PreferencesPanel : DockPanel
                 EditorGUI.Divider(paper, "pref_pv_td");
 
                 // Toolbar
-                using (paper.Row("pref_pv_tool").Height(28).Padding(PAD, PAD, 0, 0).Gap(PAD * 2)
+                using (paper.Row("pref_pv_tool").Height(28).Padding(PAD, 0).Gap(PAD * 2)
                     .BackgroundColor(EditorTheme.Neutral200).Enter())
                 {
                     paper.Box("pref_pv_file").Width(UnitValue.Auto).IsNotInteractable()
@@ -903,12 +903,12 @@ public class PreferencesPanel : DockPanel
                 }
 
                 // Body: mini Hierarchy + Inspector
-                using (paper.Row("pref_pv_body").Padding(EditorTheme.DockPadding, EditorTheme.DockPadding, EditorTheme.DockPadding, EditorTheme.DockPadding).Gap(EditorTheme.DockPadding).Enter())
+                using (paper.Row("pref_pv_body").Padding(EditorTheme.DockPadding).Gap(EditorTheme.DockPadding).Enter())
                 {
                     // Hierarchy
                     using (paper.Column("pref_pv_hier").Rounded(radius).Clip()
                         .BackgroundColor(surface).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-                        .Padding(PAD, PAD, PAD, PAD).Gap(SP).Enter())
+                        .Padding(PAD).Gap(SP).Enter())
                     {
                         paper.Box("pref_pv_hh").Height(16).IsNotInteractable()
                             .Text(Loc.Get("panel.hierarchy"), font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -918,7 +918,7 @@ public class PreferencesPanel : DockPanel
                         {
                             bool sel = i == 0;
                             using (paper.Row($"pref_pv_hi{i}").Height(18).Rounded(radius * 0.5f)
-                                .Padding(SP, SP, 0, 0).Gap(SP)
+                                .Padding(SP, 0).Gap(SP)
                                 .BackgroundColor(sel ? EditorTheme.Selected : Color.Transparent).Enter())
                             {
                                 paper.Box($"pref_pv_hd{i}").Width(7).Height(7).Margin(0, UnitValue.StretchOne).Rounded(radius * 0.5f)
@@ -933,7 +933,7 @@ public class PreferencesPanel : DockPanel
                     // Inspector
                     using (paper.Column("pref_pv_insp").Rounded(radius).Clip()
                         .BackgroundColor(surface).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-                        .Padding(PAD, PAD, PAD, PAD).Gap(SP * 1.5f).Enter())
+                        .Padding(PAD).Gap(SP * 1.5f).Enter())
                     {
                         paper.Box("pref_pv_ih").Height(16).IsNotInteractable()
                             .Text(Loc.Get("panel.inspector"), font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -1037,7 +1037,7 @@ public class PreferencesPanel : DockPanel
                 int changed = ShortcutManager.ShortcutsIn(group.Category).Count(s => s.Override != null);
                 string label = changed > 0 ? $"{group.DisplayName}  {changed}" : group.DisplayName;
                 string category = group.Category;
-                paper.Box("pref_sc_tab", i).Width(UnitValue.Auto).Height(EditorTheme.RowHeight + 2).Padding(12, 12, 0, 0)
+                paper.Box("pref_sc_tab", i).Width(UnitValue.Auto).Height(EditorTheme.RowHeight + 2).Padding(12, 0)
                     .Rounded(EditorTheme.Roundness)
                     .BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Glass)
                     .BorderColor(active ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1)

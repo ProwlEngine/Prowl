@@ -710,5 +710,5 @@ public class ModelAssetEditor : ImportSettingsEditor
     }
 
     private static void SmallButton(Paper paper, string id, string label, Action onClick)
-        => EditorGUI.PillButton(paper, id, label, active: false, onClick).Height(Origami.Current.Metrics.RowHeight - 2).Padding(10, 10, 0, 0);
+        => EditorGUI.PillButton(paper, id, label, active: false, onClick).Height(Origami.Current.Metrics.RowHeight - 2).Padding(10, 0);
 }

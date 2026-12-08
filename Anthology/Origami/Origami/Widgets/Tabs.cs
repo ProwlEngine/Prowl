@@ -126,7 +126,7 @@ public sealed class TabsBuilder
 
         using (_paper.Row(_id).Width(_width ?? UnitValue.Auto).Height(th)
             .Rounded(MathF.Min(th * 0.5f, _theme.Metrics.Rounding * 2.5f)).BackgroundColor(_theme.Glass) // glass-in track
-            .BorderWidth(1).BorderColor(_theme.Neutral.C200).Padding(3, 3, 3, 3).Enter())
+            .BorderWidth(1).BorderColor(_theme.Neutral.C200).Padding(3).Enter())
         {
             HandleKeys();
             for (int i = 0; i < _items.Count; i++)

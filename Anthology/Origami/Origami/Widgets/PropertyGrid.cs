@@ -466,7 +466,7 @@ public static class PropertyGridRenderer
                 else
                 {
                     // Full-width card, but keep the standard field gutter so it doesn't touch the edges.
-                    using (paper.Row($"{id}_fw").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Enter())
+                    using (paper.Row($"{id}_fw").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Enter())
                         DrawCollection(paper, id, fieldType, value as IList, config, onChange, depth, label);
                     return;
                 }
@@ -474,7 +474,7 @@ public static class PropertyGridRenderer
         }
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Enter())
+            .Padding(m.PaddingLarge, 0).Gap(m.Padding).Enter())
         {
             // Override (prefab) / mixed (multi-select) marker: a small accent / amber dot before the label.
             if (isOverridden || isMixed)
@@ -704,7 +704,7 @@ public static class PropertyGridRenderer
         // Null collection: a full-width Create button.
         if (list == null)
         {
-            using (paper.Row($"{id}_null").Width(st).Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Enter())
+            using (paper.Row($"{id}_null").Width(st).Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Enter())
                 Origami.Button(paper, $"{id}_create", "Create", () =>
                     onChange(collectionType.IsArray ? Array.CreateInstance(elementType, 0) : Activator.CreateInstance(collectionType))).Show();
             return;
@@ -824,7 +824,7 @@ public static class PropertyGridRenderer
                 float anim = paper.AnimateBool(expanded, 0.18f);
                 float headBottom = expanded || anim > 0.001f ? 0f : cr;
 
-                using (paper.Row("ch").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium).BackgroundColor(glass)
+                using (paper.Row("ch").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, 0).Gap(m.SpacingMedium).BackgroundColor(glass)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => paper.SetElementStorage(listEl, "exp", !paper.GetElementStorage<bool>(listEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer)
@@ -892,7 +892,7 @@ public static class PropertyGridRenderer
                 ElementHandle nelEl = paper.CurrentParent;
                 bool exp = paper.GetElementStorage<bool>(nelEl, "exp", config.ExpandByDefault);
 
-                ElementBuilder nh = paper.Row($"{id}_nh_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium)
+                ElementBuilder nh = paper.Row($"{id}_nh_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.SpacingLarge, 0).Gap(m.SpacingMedium)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(sk, (k, _) => paper.SetElementStorage(nelEl, "exp", !paper.GetElementStorage<bool>(nelEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer);
@@ -936,7 +936,7 @@ public static class PropertyGridRenderer
                             Draw(paper, $"{id}_nbf_{sk}", elem, config, changed => { list[capIdx] = changed; onChange(list); }, null, depth + 1);
                         else
                             // Null element: a type picker to assign / instantiate a value.
-                            using (paper.Row($"{id}_npw_{sk}").Width(st).Height(UnitValue.Auto).Padding(m.SpacingLarge, m.SpacingLarge, m.PaddingSmall, m.PaddingSmall).Enter())
+                            using (paper.Row($"{id}_npw_{sk}").Width(st).Height(UnitValue.Auto).Padding(m.SpacingLarge, m.PaddingSmall).Enter())
                                 config.DrawTypePicker?.Invoke(paper, $"{id}_np_{sk}", elementType, null, v => { list[capIdx] = v; onChange(list); });
                     }
                 }
@@ -957,7 +957,7 @@ public static class PropertyGridRenderer
                 float anim = paper.AnimateBool(expanded, 0.18f);
                 float headBottom = expanded || anim > 0.001f ? 0f : cr;
 
-                using (paper.Row("nlh").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingLarge).BackgroundColor(glass)
+                using (paper.Row("nlh").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, 0).Gap(m.SpacingLarge).BackgroundColor(glass)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => paper.SetElementStorage(listEl, "exp", !paper.GetElementStorage<bool>(listEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer)
@@ -978,7 +978,7 @@ public static class PropertyGridRenderer
                 {
                     paper.Box("nlhd").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
 
-                    using (paper.Column("nlb").Width(st).Height(UnitValue.Auto).Padding(m.Padding, m.Padding, m.Padding, m.Padding).Gap(m.SpacingMedium).Enter())
+                    using (paper.Column("nlb").Width(st).Height(UnitValue.Auto).Padding(m.Padding).Gap(m.SpacingMedium).Enter())
                     {
                         if (list.Count == 0)
                             paper.Box("nle").Width(st).Height(m.RowHeight).IsNotInteractable()

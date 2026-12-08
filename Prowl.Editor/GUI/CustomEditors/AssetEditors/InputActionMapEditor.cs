@@ -41,7 +41,7 @@ public class InputActionMapEditor : AssetImporterEditor
             using (paper.Box($"{id}_search_w").Width(UnitValue.Stretch()).Height(34).Enter())
                 Origami.SearchField(paper, $"{id}_search", _filter, v => _filter = v, "Search actions or keys").Height(34).Show();
 
-            paper.Box($"{id}_add").Width(UnitValue.Auto).Height(34).Padding(14, 14, 0, 0).Rounded(m.Rounding)
+            paper.Box($"{id}_add").Width(UnitValue.Auto).Height(34).Padding(14, 0).Rounded(m.Rounding)
                 .BackgroundColor(EditorTheme.Accent)
                 .Hovered.BackgroundColor(EditorTheme.AccentBright).End()
                 .Text($"{EditorIcons.Plus}  Action", EditorTheme.FontSemiBold ?? font).TextColor(Color.White)
@@ -108,7 +108,7 @@ public class InputActionMapEditor : AssetImporterEditor
             .MarginBottom(open ? m.SpacingLarge : 0)
             .Enter();
 
-        using (paper.Row($"{id}_row").Height(RowHeight).Padding(12, 12, 0, 0).Gap(m.SpacingLarge + 2).Clip()
+        using (paper.Row($"{id}_row").Height(RowHeight).Padding(12, 0).Gap(m.SpacingLarge + 2).Clip()
             .Rounded(m.ContainerRounding)
             .BackgroundColor(Color.Transparent)
             .Hovered.BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Ink300, open ? 10 : 18)).End()
@@ -168,7 +168,7 @@ public class InputActionMapEditor : AssetImporterEditor
         ActionKind kind = InputBindingDisplay.GetKind(action);
 
         using (paper.Column(id).Height(UnitValue.Auto).Gap(m.SpacingLarge)
-            .Padding(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.PaddingLarge).Enter())
+            .Padding(m.PaddingLarge).Enter())
         {
             InputBindingDisplay.FieldHeading(paper, $"{id}_name_h", "Name");
             Origami.TextField(paper, $"{id}_name_v", action.Name, v =>

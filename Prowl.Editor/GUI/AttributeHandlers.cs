@@ -255,7 +255,7 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
             OrigamiRamp ink = theme.Ink;
             if (font != null)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).PaddingLeft(m.PaddingSmall)
                     .Text(label, font).TextColor(ink.C500)
                     .FontSize(m.FontSize).TextTruncate()
                     .TooltipIfTruncated(label);

@@ -90,7 +90,7 @@ public static class EditorGUI
         Color labelColor = compact ? EditorTheme.Ink500 : Origami.Current.Ink.C300;
         float labelSize = compact ? EditorTheme.FontSizeSmall : m.FontSize;
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(rh)
-            .Padding(hpad, hpad, vpad, vpad).Gap(m.Padding)
+            .Padding(hpad, vpad).Gap(m.Padding)
             .MarginBottom(bottomMargin).Enter())
         {
             if (!string.IsNullOrEmpty(label) && font != null)
@@ -119,7 +119,7 @@ public static class EditorGUI
         OrigamiMetrics m = theme.Metrics;
         Scribe.FontFile? font = EditorTheme.DefaultFont;
 
-        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Enter())
+        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0).Gap(m.Padding).Enter())
         {
             if (font != null && !string.IsNullOrEmpty(label))
             {
@@ -286,12 +286,12 @@ public static class EditorGUI
 
         using (paper.Column(id).Width(width).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
         using (paper.Column($"{id}_grp").Height(UnitValue.Auto).MarginBottom(UnitValue.StretchOne)
-            .Padding(8, 8, 10, 10).Gap(2).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
+            .Padding(8, 10).Gap(2).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
         {
             foreach ((string? cid, string? label, string? icon) in cats)
             {
                 bool on = cid == active;
-                using (paper.Row($"{id}_{cid}").Height(rowHeight).Rounded(EditorTheme.Roundness).Padding(10, 10, 0, 0)
+                using (paper.Row($"{id}_{cid}").Height(rowHeight).Rounded(EditorTheme.Roundness).Padding(10, 0)
                     .BackgroundColor(on ? EditorTheme.Selected : Color.Transparent)
                     .Hovered.BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Hover).End()
                     .OnClick(cid, (c, _) => onSelect(c))
@@ -350,7 +350,7 @@ public static class EditorGUI
             Scribe.FontFile? font = EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont;
             if (!string.IsNullOrEmpty(title) && font != null)
             {
-                using (paper.Row($"{id}_gh").Height(32).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0)
+                using (paper.Row($"{id}_gh").Height(32).Padding(m.PaddingLarge, 0)
                     .Gap(m.SpacingMedium).IsNotInteractable().Enter())
                 {
                     if (!string.IsNullOrEmpty(icon))
@@ -365,7 +365,7 @@ public static class EditorGUI
             }
 
             using (paper.Column($"{id}_gb").Height(UnitValue.Auto)
-                .Padding(m.SpacingSmall, m.SpacingSmall, m.SpacingMedium, m.SpacingMedium).Enter())
+                .Padding(m.SpacingSmall, m.SpacingMedium).Enter())
                 body();
         }
     }
@@ -375,7 +375,7 @@ public static class EditorGUI
     public static void Chip(Paper paper, string id, string label, Action onClick, float leftGap = 0f)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
-        paper.Box(id).Width(UnitValue.Auto).Height(28).Margin(leftGap, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(11, 11, 0, 0)
+        paper.Box(id).Width(UnitValue.Auto).Height(28).Margin(leftGap, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(11, 0)
             .BackgroundColor(EditorTheme.Neutral400).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Hovered.BorderColor(EditorTheme.BorderStrong).End()
             .Text(label, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -390,7 +390,7 @@ public static class EditorGUI
         if (font == null) return;
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        paper.Box(id).Width(UnitValue.Auto).Height(height).MarginRight(6).Padding(8, 8, 0, 0)
+        paper.Box(id).Width(UnitValue.Auto).Height(height).MarginRight(6).Padding(8, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(on ? EditorTheme.WithAlpha(EditorTheme.Accent, 60) : EditorTheme.WithAlpha(EditorTheme.Ink300, 22))
             .Hovered.BackgroundColor(on ? EditorTheme.WithAlpha(EditorTheme.Accent, 90) : EditorTheme.WithAlpha(EditorTheme.Ink300, 40)).End()
@@ -404,7 +404,7 @@ public static class EditorGUI
     public static ElementBuilder PillButton(Paper paper, string id, string label, bool active, Action onClick)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        return paper.Box(id).Width(UnitValue.Auto).Height(26).Padding(12, 12, 0, 0).Rounded(m.SmallRounding)
+        return paper.Box(id).Width(UnitValue.Auto).Height(26).Padding(12, 0).Rounded(m.SmallRounding)
             .BackgroundColor(active ? EditorTheme.Accent : EditorTheme.Neutral300)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Hovered.BackgroundColor(active ? EditorTheme.AccentBright : EditorTheme.Neutral400).End()
@@ -419,7 +419,7 @@ public static class EditorGUI
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(32)
             .Margin(m.PaddingLarge, m.Spacing)
-            .Padding(10, 10, 8, 8).Rounded(m.ContainerRounding).Gap(7)
+            .Padding(10, 8).Rounded(m.ContainerRounding).Gap(7)
             .BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 20))
             .BorderColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 51)).BorderWidth(1).IsNotInteractable().Enter())
         {
@@ -436,7 +436,7 @@ public static class EditorGUI
     public static void CtaButton(Paper paper, string id, string label, Color bg, Action onClick, bool grow = false, float height = 28f)
     {
         Scribe.FontFile? font = EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont;
-        paper.Box(id).Width(grow ? UnitValue.StretchOne : UnitValue.Auto).Height(height).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(16, 16, 0, 0)
+        paper.Box(id).Width(grow ? UnitValue.StretchOne : UnitValue.Auto).Height(height).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(16, 0)
             .BackgroundColor(bg)
             .Hovered.BackgroundColor(Color.FromArgb(230, bg.R, bg.G, bg.B)).End()
             .Text(label, font).TextColor(Color.White).FontSize(EditorTheme.FontSizeSmall)
@@ -526,7 +526,7 @@ public static class EditorGUI
     /// <param name="tooltip">What the chip means, shown when it is hovered; <c>null</c> for none.</param>
     public static void StatChip(Paper paper, string id, string text, Scribe.FontFile font, string? tooltip = null)
     {
-        ElementBuilder chip = paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 9, 0, 0)
+        ElementBuilder chip = paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 0)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
             .Alignment(TextAlignment.MiddleCenter);

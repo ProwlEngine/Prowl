@@ -138,7 +138,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             var scrollEnv = Environment.GetEnvironmentVariable("PROWL_SCROLL");
             if (scrollEnv != null && float.TryParse(scrollEnv, out var scrollY))
                 Origami.ScrollTo("pgscroll", new Float2(0, scrollY));
-            Origami.ScrollView(P, "pgscroll", w, scrollH).Padding(16, 16, 16, 16).Body(() =>
+            Origami.ScrollView(P, "pgscroll", w, scrollH).Padding(16).Body(() =>
             {
                 if (_cat == 0)
                     for (int i = 0; i < Sections.Length; i++) SectionBlock(P, Sections[i], i, contentW, i == 0);
@@ -150,7 +150,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void TopBar(Paper P)
     {
-        using (P.Row("W2Top").Height(46).Padding(14, 14, 0, 0).Enter())
+        using (P.Row("W2Top").Height(46).Padding(14, 0).Enter())
         {
             Icon(P, "w2topIco", OrigamiIconSet.Grid, 15, Palette.Acc300, 1.3f, 0);
             P.Box("w2topTitle").Width(P.Auto).Height(P.Auto).Margin(10, 0, P.Stretch(), P.Stretch())
@@ -169,7 +169,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void NavBar(Paper P)
     {
-        using (P.Row("W2Nav").Height(34).Padding(12, 12, 0, 0).Enter())
+        using (P.Row("W2Nav").Height(34).Padding(12, 0).Enter())
         {
             NavPill(P, "All", 0);
             for (int i = 0; i < Sections.Length; i++)
@@ -180,7 +180,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
     private void NavPill(Paper P, string label, int index)
     {
         bool on = _cat == index;
-        P.Box("nav" + index).Width(P.Auto).Height(24).Rounded(12).Margin(index == 0 ? 0 : 2, 0, P.Stretch(), P.Stretch()).Padding(11, 11, 0, 0)
+        P.Box("nav" + index).Width(P.Auto).Height(24).Rounded(12).Margin(index == 0 ? 0 : 2, 0, P.Stretch(), P.Stretch()).Padding(11, 0)
             .BackgroundColor(on ? Palette.Acc : Palette.Transparent)
             .Transition(GuiProp.BackgroundColor, 0.12f)
             .Hovered.BackgroundColor(on ? Palette.Acc : Palette.Hover).End()
@@ -217,7 +217,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
     private void Card(Paper P, string id, CardDef def, float width, float leftM, Action content)
     {
         using (P.Column(id).Width(width).Height(P.Auto).MarginLeft(leftM)
-            .Rounded(12).Padding(14, 14, 14, 14)
+            .Rounded(12).Padding(14)
             .BackgroundColor(Palette.CardBg).BorderColor(Palette.BdSoft).BorderWidth(1)
             .Transition(GuiProp.BackgroundColor, 0.14f)
             .Transition(GuiProp.BorderColor, 0.14f)
@@ -851,7 +851,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         using (P.Column("pgcard").Width(P.Percent(100)).Height(P.Auto).Rounded(9).Clip()
             .BorderColor(Palette.BdSoft).BorderWidth(1).Enter())
         {
-            using (P.Row("pghead").Width(P.Percent(100)).Height(P.Auto).Padding(11, 11, 8, 8)
+            using (P.Row("pghead").Width(P.Percent(100)).Height(P.Auto).Padding(11, 8)
                 .BackgroundColor(Palette.GlassIn).RoundedTop(9).Enter())
             {
                 Icon(P, "pghico", OrigamiIconSet.Cube, 13, Palette.Acc300, 1.5f, 0);
@@ -946,7 +946,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             var font = theme.Font;
 
             using (paper.Row(id).Width(UnitValue.Stretch()).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-                .Padding(12, 12, 4, 4).Gap(8).Enter())
+                .Padding(12, 4).Gap(8).Enter())
             {
                 if (font != null)
                     paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
@@ -1202,7 +1202,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void Tag(Paper P, string id, string text, float leftM)
     {
-        P.Box(id).Width(P.Auto).Height(P.Auto).Rounded(5).Margin(leftM, 0, P.Stretch(), P.Stretch()).Padding(6, 6, 2, 2)
+        P.Box(id).Width(P.Auto).Height(P.Auto).Rounded(5).Margin(leftM, 0, P.Stretch(), P.Stretch()).Padding(6, 2)
             .BackgroundColor(Palette.GlassIn).BorderColor(Palette.BdSoft).BorderWidth(1)
             .Text(text, _mono).FontSize(9.5f * Palette.TS).TextColor(Palette.TLo).Alignment(TextAlignment.MiddleCenter);
     }
@@ -1394,7 +1394,7 @@ public sealed class ChartsPanel : DockPanel
         using (P.Column("chartsroot").Width(P.Percent(100)).Height(P.Percent(100))
             .BackgroundColor(Palette.RootBg).Enter())
         {
-            using (P.Column("chartstbwrap").Width(P.Percent(100)).Height(42).Padding(16, 16, 8, 8).Enter())
+            using (P.Column("chartstbwrap").Width(P.Percent(100)).Height(42).Padding(16, 8).Enter())
                 Toolbar(P);
 
             Origami.ScrollView(P, "chartsscroll", w, MathF.Max(64f, h - 42f)).ColSpacing(12f).Padding(16, 16, 8, 16).Body(() =>

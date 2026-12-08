@@ -79,7 +79,7 @@ public static partial class NewScriptDialog
                        .Enter())
             {
                 Origami.ScrollView(paper, "scr_tpls_scroll", ListWidth, BodyHeight)
-                    .Padding(4, 4, 4, 4)
+                    .Padding(4)
                     .ColSpacing(2)
                     .Body(() =>
                     {

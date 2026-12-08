@@ -387,7 +387,7 @@ public sealed class NodeGraphPanel : DockPanel
     {
         var P = ctx.Paper;
         float pad = ctx.S(9f);
-        using (P.Column(ctx.Id("col")).Width(P.Percent(100)).Height(P.Percent(100)).Padding(pad, pad, 0, 0).Enter())
+        using (P.Column(ctx.Id("col")).Width(P.Percent(100)).Height(P.Percent(100)).Padding(pad, 0).Enter())
         {
             using (P.Row(ctx.Id("row")).Width(P.Percent(100)).Height(ctx.S(14f)).Enter())
             {
@@ -431,7 +431,7 @@ public sealed class NodeGraphPanel : DockPanel
     {
         var P = ctx.Paper;
         float pad = ctx.S(9f);
-        using (P.Row(ctx.Id("sw")).Width(P.Percent(100)).Height(P.Percent(100)).Padding(pad, pad, 0, 0).Enter())
+        using (P.Row(ctx.Id("sw")).Width(P.Percent(100)).Height(P.Percent(100)).Padding(pad, 0).Enter())
             for (int i = 0; i < Swatches.Length; i++)
                 P.Box("sw", i).Width(P.Stretch()).Height(ctx.S(14f)).MarginRight(i < Swatches.Length - 1 ? ctx.S(4f) : 0)
                     .Rounded(ctx.S(3f)).BackgroundColor(Swatches[i]).IsNotInteractable();
@@ -521,7 +521,7 @@ public sealed class NodeGraphPanel : DockPanel
 
     private void Toolbar(Paper P)
     {
-        using (P.Row("ngtb").Width(P.Percent(100)).Height(38).Padding(8, 8, 0, 0)
+        using (P.Row("ngtb").Width(P.Percent(100)).Height(38).Padding(8, 0)
             .BackgroundColor(Palette.GlassIn).Enter())
         {
             for (int i = 0; i < _path.Count; i++)

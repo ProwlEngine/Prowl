@@ -376,7 +376,7 @@ internal static class InputBindingDisplay
             .IsNotInteractable();
 
         if (width.HasValue) box.Width(width.Value);
-        else box.Width(UnitValue.Auto).MinWidth(large ? 32 : 22).Padding(large ? 10 : 7, large ? 10 : 7, 0, 0);
+        else box.Width(UnitValue.Auto).MinWidth(large ? 32 : 22).Padding(large ? 10 : 7, 0);
     }
 
     /// <summary>The width a key cap needs for the widest of several labels, so they can share one size.</summary>
@@ -391,7 +391,7 @@ internal static class InputBindingDisplay
     public static void KeyButton(Paper paper, string id, string text, Color color, bool selected, bool enabled, Action onClick, string? tooltip = null)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).MinWidth(30).Height(28).Padding(9, 9, 0, 0)
+        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).MinWidth(30).Height(28).Padding(9, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.WithAlpha(EditorTheme.Ink300, 26))
             .BorderColor(selected ? EditorTheme.Accent : EditorTheme.BorderStrong).BorderWidth(1)
@@ -411,7 +411,7 @@ internal static class InputBindingDisplay
         bool primary = false, bool disabled = false, string? tooltip = null)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).Height(28).Padding(11, 11, 0, 0)
+        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).Height(28).Padding(11, 0)
             .Margin(0, UnitValue.StretchOne).Rounded(m.Rounding)
             .BackgroundColor(primary ? EditorTheme.Accent : Color.Transparent)
             .BorderColor(primary ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1)
@@ -455,7 +455,7 @@ internal static class InputBindingDisplay
         OrigamiMetrics m = Origami.Current.Metrics;
         bool tall = segments.Any(s => s.Subtitle != null);
 
-        using (paper.Row(id).Height(tall ? 50 : 34).Padding(3, 3, 3, 3).Gap(3)
+        using (paper.Row(id).Height(tall ? 50 : 34).Padding(3).Gap(3)
             .Rounded(m.Rounding + 2).BackgroundColor(EditorTheme.Neutral200)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
         {
@@ -497,7 +497,7 @@ internal static class InputBindingDisplay
     public static ElementBuilder Tag(Paper paper, string id, string text, Color color)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        return paper.Box(id).Width(UnitValue.Auto).Height(22).Padding(8, 8, 0, 0)
+        return paper.Box(id).Width(UnitValue.Auto).Height(22).Padding(8, 0)
             .Margin(0, UnitValue.StretchOne).Rounded(m.SmallRounding)
             .BackgroundColor(EditorTheme.WithAlpha(color, 36))
             .Text(text, EditorTheme.FontMedium ?? EditorTheme.DefaultFont!).TextColor(color)

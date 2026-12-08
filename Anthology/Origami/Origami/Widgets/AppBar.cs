@@ -96,7 +96,7 @@ public sealed class AppBarBuilder
         const float Gap = 10f;
         Color acc = _theme.Primary.C500;
 
-        using (_paper.Row(_id).Width(UnitValue.Percentage(100)).Height(_height).Rounded(_theme.Metrics.ContainerRounding).Padding(12, 12, 0, 0)
+        using (_paper.Row(_id).Width(UnitValue.Percentage(100)).Height(_height).Rounded(_theme.Metrics.ContainerRounding).Padding(12, 0)
             .BackgroundColor(_theme.Glass).BorderColor(_theme.BorderSoft).BorderWidth(1)
             .Enter())
         {
@@ -123,7 +123,7 @@ public sealed class AppBarBuilder
 
                     case Kind.Tag:
                         _paper.Box("tag", i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(_theme.Metrics.SmallRounding)
-                            .Margin(lm, 0, UnitValue.Stretch(), UnitValue.Stretch()).Padding(6, 6, 2, 2)
+                            .Margin(lm, 0, UnitValue.Stretch(), UnitValue.Stretch()).Padding(6, 2)
                             .BackgroundColor(_theme.Glass).BorderColor(_theme.BorderSoft).BorderWidth(1)
                             .Text(it.Text, monoFont!).FontSize(_theme.Metrics.FontSizeSmall - 3.5f)
                             .TextColor(ink.C200).Alignment(TextAlignment.MiddleCenter);

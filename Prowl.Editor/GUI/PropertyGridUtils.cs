@@ -60,7 +60,7 @@ public static class PropertyGridUtils
         bool hasLabel = !string.IsNullOrEmpty(label);
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(rh)
-            .Padding(hasLabel ? m.PaddingLarge : 0, hasLabel ? m.PaddingLarge : 0, 0, 0)
+            .Padding(hasLabel ? m.PaddingLarge : 0, 0)
             .Gap(m.Padding).Enter())
         {
             if (hasLabel)

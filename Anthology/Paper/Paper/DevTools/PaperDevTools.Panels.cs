@@ -267,7 +267,7 @@ public sealed partial class PaperDevTools
 
     private void Btn(string id, string label, Action onClick)
     {
-        _p.Box(id).Width(_p.Auto).Height(24).Padding(12, 12, 0, 0).Margin(5, 3).Rounded(4)
+        _p.Box(id).Width(_p.Auto).Height(24).Padding(12, 0).Margin(5, 3).Rounded(4)
             .BackgroundColor(s_panel).Hovered.BackgroundColor(s_hover).End()
             .Text(label, _font).FontSize(14).TextColor(s_text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
             .OnClick(e => onClick());
@@ -296,7 +296,7 @@ public sealed partial class PaperDevTools
                     Color c = e.Level == LogLevel.Error ? s_danger : e.Level == LogLevel.Warning ? s_warn : s_text;
                     string prefix = e.Level == LogLevel.Error ? "[error] " : e.Level == LogLevel.Warning ? "[warn] " : "";
                     string msg = e.Count > 1 ? $"{prefix}{e.Msg}  (x{e.Count})" : prefix + e.Msg;
-                    _p.Box("log", i).Width(_p.Percent(100)).Height(_p.Auto).Padding(8, 8, 3, 3)
+                    _p.Box("log", i).Width(_p.Percent(100)).Height(_p.Auto).Padding(8, 3)
                         .Text(msg, _font).FontSize(14).TextColor(c).Wrap(TextWrapMode.Wrap)
                         .Hovered.BackgroundColor(s_hover).End();
                 }
@@ -507,7 +507,7 @@ public sealed partial class PaperDevTools
             using (_p.Row("prof_fbar").Width(_p.Percent(100)).Height(30).BackgroundColor(s_bg2).AlignItems(LayoutAlignment.Center).Enter())
             {
                 // Record button: red while capturing. Pause it to freeze a frame, then pan/zoom/inspect.
-                _p.Box("prof_rec").Width(_p.Auto).Height(24).Padding(12, 12, 0, 0).Margin(4, 0).Rounded(4)
+                _p.Box("prof_rec").Width(_p.Auto).Height(24).Padding(12, 0).Margin(4, 0).Rounded(4)
                     .BackgroundColor(_deepProfile ? Col(140, 44, 44) : s_panel)
                     .Hovered.BackgroundColor(_deepProfile ? Col(170, 54, 54) : s_hover).End()
                     .Text(_deepProfile ? "REC  recording..." : "Record", _font).FontSize(14)
@@ -545,7 +545,7 @@ public sealed partial class PaperDevTools
     private void ModeBtn(string label, int mode)
     {
         bool on = _flameMode == mode;
-        _p.Box("mode_" + label).Width(_p.Auto).Height(24).Padding(11, 11, 0, 0).Margin(2, 0).Rounded(4)
+        _p.Box("mode_" + label).Width(_p.Auto).Height(24).Padding(11, 0).Margin(2, 0).Rounded(4)
             .BackgroundColor(on ? s_accent : s_panel)
             .Hovered.BackgroundColor(on ? s_accent : s_hover).End()
             .Text(label, _font).FontSize(14).TextColor(on ? Col(15, 15, 20) : s_text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)

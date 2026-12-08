@@ -164,7 +164,7 @@ public static class ProjectLauncher
     {
         Scribe.FontFile display = EditorTheme.FontDisplay ?? EditorTheme.DefaultBoldFont ?? font;
 
-        using (p.Row("pl_header").Height(64).Padding(26, 26, 0, 0).Enter())
+        using (p.Row("pl_header").Height(64).Padding(26, 0).Enter())
         {
             using (p.Box("pl_logo").Width(60).Height(60).Margin(0, UnitValue.StretchOne).Enter())
                 p.Draw((vg, r) => EditorIcons.ProwlLogo.Draw(vg, r, EditorTheme.Ink500, 1f));
@@ -226,7 +226,7 @@ public static class ProjectLauncher
     // Small pill showing a language's region tag (e.g. "US"), sized to its text.
     private static void LangChip(Paper p, string id, string text, Scribe.FontFile font)
     {
-        p.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, UnitValue.StretchOne).Padding(6, 6, 0, 0)
+        p.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, UnitValue.StretchOne).Padding(6, 0)
             .BackgroundColor(Col(255, 255, 255, 0.06f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable()
             .Text(text, font).FontSize(9.5f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter);
@@ -238,7 +238,7 @@ public static class ProjectLauncher
         float leftM = index == 0 ? 3 : 4;
         float rightM = index == 1 ? 3 : 0;
         p.Box("pl_tab" + index).Width(UnitValue.Auto).Height(28).Rounded(M.Rounding)
-            .Margin(leftM, rightM, UnitValue.StretchOne, UnitValue.StretchOne).Padding(14, 14, 0, 0)
+            .Margin(leftM, rightM, UnitValue.StretchOne, UnitValue.StretchOne).Padding(14, 0)
             .BackgroundColor(on ? EditorTheme.Accent : Color.Transparent)
             .Text(label, EditorTheme.FontMedium ?? EditorTheme.DefaultFont)
             .FontSize(13f * TS).TextColor(on ? EditorTheme.Ink700 : EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter)
@@ -343,13 +343,13 @@ public static class ProjectLauncher
                     {
                         string version = VersionOf(entry.Path);
                         bool current = EngineVersion.TryParse(version, out EngineVersion parsed) && parsed == Project.CurrentVersion;
-                        p.Box("pl_cver" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
+                        p.Box("pl_cver" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 3)
                             .BackgroundColor(current ? Raised : Color.FromArgb(90, EditorTheme.Amber400))
                             .Text(version.Length > 0 ? version : Loc.Get("launcher.version_unknown"), mono).FontSize(10 * TS)
                             .TextColor(current ? EditorTheme.Ink300 : EditorTheme.Amber400).Alignment(TextAlignment.MiddleCenter);
                     }
                     else
-                        p.Box("pl_cmiss" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
+                        p.Box("pl_cmiss" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 3)
                             .BackgroundColor(Color.FromArgb(128, EditorTheme.Red300))
                             .Text(Loc.Get("launcher.missing"), mono).FontSize(10 * TS).TextColor(EditorTheme.Red400).Alignment(TextAlignment.MiddleCenter);
 
@@ -407,7 +407,7 @@ public static class ProjectLauncher
     {
         using (p.Row("pl_new").Enter())
         {
-            using (p.Column("pl_tplcol").Padding(26, 26, 20, 20).Enter())
+            using (p.Column("pl_tplcol").Padding(26, 20).Enter())
             {
                 p.Box("pl_tplhead").Height(UnitValue.Auto).MarginBottom(16)
                     .Text(Loc.Get("launcher.choose_template"), EditorTheme.FontSemiBold ?? font).FontSize(18f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
@@ -422,7 +422,7 @@ public static class ProjectLauncher
                         }
             }
 
-            using (p.Column("pl_cfg").Width(308).Padding(24, 24, 24, 24)
+            using (p.Column("pl_cfg").Width(308).Padding(24)
                 .BackgroundColor(Col(0, 0, 0, 0.18f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 p.Box("pl_cfghead").Height(UnitValue.Auto).MarginBottom(14)
@@ -471,7 +471,7 @@ public static class ProjectLauncher
     {
         (Color c1, Color c2) = GlyphColors(0.0, true);
         using (p.Column("pl_tpl0").Margin(col == 0 ? 0 : 6, col == 1 ? 0 : 6, 0, 0)
-            .Rounded(M.ContainerRounding).Padding(17, 17, 17, 17)
+            .Rounded(M.ContainerRounding).Padding(17)
             .BackgroundColor(EditorTheme.Selected)
             .BorderColor(EditorTheme.Accent).BorderWidth(1.5f)
             .Enter())

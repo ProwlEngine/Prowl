@@ -79,7 +79,7 @@ public sealed class IconToolbarBuilder
         bar.Gap(Gap);
         if (_center && !_vertical) bar.Margin(UnitValue.Stretch(), 0);
         if (_container)
-            bar.Rounded(_theme.Metrics.ContainerRounding).Padding(pad, pad, pad, pad)
+            bar.Rounded(_theme.Metrics.ContainerRounding).Padding(pad)
                .BackgroundColor(_theme.Glass).BorderColor(_theme.BorderSoft).BorderWidth(1);
 
         using (bar.Enter())

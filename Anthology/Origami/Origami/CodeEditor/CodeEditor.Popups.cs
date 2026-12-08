@@ -1473,7 +1473,7 @@ public sealed partial class CodeEditor
         ElementHandle handle;
         using (paper.Box(id)
             .Width(width).Height(PopupLineH + 6)
-            .Padding(6, 6, 0, 0)
+            .Padding(6, 0)
             .BackgroundColor(SDColor.FromArgb(60, 0, 0, 0))
             .BorderColor(pal.PopupBorder).BorderWidth(1)
             .Focused.BorderColor((SDColor)pal.Caret).End()
