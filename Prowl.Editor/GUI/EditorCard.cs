@@ -14,17 +14,10 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.GUI;
 
-/// <summary>
-/// A card for one entry of a list, as the volume profile shows its overrides: a header with an optional enable toggle,
-/// a foldout title, any extra header controls and a remove button, and a body that shows while it is open.
-/// </summary>
 public static class EditorCard
 {
     private static readonly HashSet<string> s_collapsed = [];
 
-    /// <param name="active">Shows an enable toggle with this value, or none when null.</param>
-    /// <param name="headerExtras">Controls drawn in the header before the remove button.</param>
-    /// <param name="onRemove">Shows a remove button that calls this, or none when null.</param>
     public static void Draw(Paper paper, string id, string title, Action body, bool? active = null, Action<bool>? setActive = null,
         Action? headerExtras = null, Action? onRemove = null)
     {

@@ -16,10 +16,8 @@ using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.GUI.Panels;
 
-/// <summary>
-/// Package icons as textures: the hidden icon a converted package keeps on disk, or an icon address from a catalog,
-/// fetched once in the background. A missing or undecodable icon is just null, and the badge keeps its glyph.
-/// </summary>
+// Icons from a package's hidden .icon file or a catalog's address, fetched once in the background. A missing or
+// undecodable icon is just null, and the badge keeps its glyph.
 internal static class PackageIcons
 {
     private const int MaxBytes = 2 * 1024 * 1024;
@@ -41,7 +39,6 @@ internal static class PackageIcons
     private static readonly TimedCache<long> s_stamps = new(TimeSpan.FromSeconds(5), SafeStamp);
     private static readonly Lazy<HttpClient> s_http = new(() => PackageHttp.Create());
 
-    /// <summary>The icon file in a package folder, or null. Looked up at most every few seconds.</summary>
     public static string? OnDisk(string? folder) => string.IsNullOrEmpty(folder) ? null : s_folders.Get(folder);
 
     private static string? FindIcon(string folder)
@@ -50,7 +47,6 @@ internal static class PackageIcons
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>The texture for a file path or an http(s) address, or null until it has arrived or when it cannot be had.</summary>
     public static Texture2D? Get(string? key)
     {
         if (string.IsNullOrEmpty(key)) return null;
