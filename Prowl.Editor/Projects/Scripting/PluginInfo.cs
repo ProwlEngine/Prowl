@@ -35,7 +35,7 @@ public sealed class PluginInfo
     public string FileName => Path.GetFileName(AbsolutePath);
 
     /// <summary>The assembly name the runtime loads it by, or the file name without its extension for a native.</summary>
-    public string Identity => _identity ??= Ember.Weavers.SameAssembly.NameOf(AbsolutePath);
+    public string Identity => _identity ??= SameAssembly.NameOf(AbsolutePath);
     private string? _identity;
 
     /// <summary>True for native libraries (.so/.dylib, or a .dll without a managed assembly header).</summary>
@@ -191,13 +191,13 @@ public static class PluginScanner
     {
         string? error = null;
         var warnings = new List<string>();
-        List<PluginInfo> chosen = Ember.Weavers.SameAssembly.FirstOfEach(plugins.Where(p => p.IsManaged).OrderBy(p => p.LoadsInEditor ? 0 : 1),
+        List<PluginInfo> chosen = SameAssembly.FirstOfEach(plugins.Where(p => p.IsManaged).OrderBy(p => p.LoadsInEditor ? 0 : 1),
             p => p.Identity, p => p.AbsolutePath, (kept, dropped) =>
             {
                 if (kept.LoadsInEditor && dropped.LoadsInEditor)
                     error ??= $"The plugins {kept.AbsolutePath} and {dropped.AbsolutePath} have the same name. Remove or rename one of them.";
                 else
-                    warnings.Add(Ember.Weavers.SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath));
+                    warnings.Add(SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath));
             });
         return (chosen, error, warnings);
     }

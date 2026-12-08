@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 
-namespace Prowl.Ember.Weavers;
+namespace Prowl.Editor.Projects.Scripting;
 
 /// <summary>
 /// The one rule for files that are the same assembly: the first of each identity is used, and a later one is dropped,

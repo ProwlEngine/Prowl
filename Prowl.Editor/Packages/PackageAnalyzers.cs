@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Prowl.Editor.Projects;
-using Prowl.Ember.Weavers;
+using Prowl.Editor.Projects.Scripting;
 
 namespace Prowl.Editor.Packages;
 

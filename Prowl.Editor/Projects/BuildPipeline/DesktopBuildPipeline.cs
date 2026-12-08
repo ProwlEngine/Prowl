@@ -1140,9 +1140,9 @@ public class DesktopBuildPipeline : BuildPipeline
         string Destination(PluginInfo plugin) => plugin.IsManaged
             ? Path.Combine(runtimesDir, plugin.Identity + ".dll")
             : Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native", plugin.FileName);
-        List<PluginInfo> shipped = Ember.Weavers.SameAssembly.FirstOfEach(PluginScanner.ForBuild(PluginScanner.ScanAll(project, editorOnly), platform, architecture),
+        List<PluginInfo> shipped = SameAssembly.FirstOfEach(PluginScanner.ForBuild(PluginScanner.ScanAll(project, editorOnly), platform, architecture),
             Destination, p => p.AbsolutePath,
-            (kept, dropped) => Runtime.Debug.LogWarning($"[Build] {Ember.Weavers.SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath)}"));
+            (kept, dropped) => Runtime.Debug.LogWarning($"[Build] {SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath)}"));
 
         foreach (PluginInfo plugin in shipped)
         {
