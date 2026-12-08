@@ -97,6 +97,8 @@ public class Project
         // Resolved first, so a ".." anywhere in the path can't lead out of the folder it names.
         string full = Path.GetFullPath(GetAbsolutePath(assetPath));
         if (GetAssetPath(full) is not { } resolved || IsHidden(resolved)) return false;
+        // A name the file system spells another way (trailing dots or spaces on Windows) would be indexed twice.
+        if (!resolved.Equals(ResolveDots(NormalizePrefix(assetPath.Replace('\\', '/').TrimEnd('/'))), PackageFiles.PathComparison)) return false;
         return IsInside(full, AssetsPath) || PackageFolders().Any(f => IsInside(full, f));
     }
 
