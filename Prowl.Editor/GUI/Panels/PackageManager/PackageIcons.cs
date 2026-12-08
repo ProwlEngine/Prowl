@@ -85,7 +85,8 @@ internal static class PackageIcons
     {
         foreach (string key in s_entries.Keys.Where(which).ToList())
         {
-            if (s_entries[key].Texture is { } texture && texture.IsValid()) texture.Dispose();
+            // A badge drawn this frame may still use it.
+            if (s_entries[key].Texture is { } texture && texture.IsValid()) Graphics.DeferDispose(texture);
             s_entries.Remove(key);
         }
     }
