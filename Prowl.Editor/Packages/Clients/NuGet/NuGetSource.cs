@@ -21,7 +21,7 @@ namespace Prowl.Editor.Packages;
 
 /// <summary>
 /// A NuGet package, downloaded as a .nupkg and written out as a Prowl package: managed assemblies under Plugins/,
-/// analyzers under Analyzers/, content files under Content/, and a package.json made from the nuspec. No restore.
+/// analyzers under Analyzers/, weavers under Weavers/, content files under Content/, and a package.json made from the nuspec. No restore.
 /// </summary>
 public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
@@ -85,7 +85,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public string Scheme => "nuget";
 
     // 4: MSBuild's folders are kept as the package has them, and Fody installs as a package of its own.
-    public int ConverterVersion => 4;
+    public int ConverterVersion => 5;
 
     public string Normalize(string spec)
     {
@@ -229,7 +229,10 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             if (assemblies.Contains(lower)) return "Plugins/" + name;
 
             if (fody != null && parts.Length == 2 && parts[0].Equals(fody, StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                return ".tools/fody/" + name;
+                return Ember.Weavers.Fody.FodyWeaver.WeaverFolder + "/" + name;
+
+            if (parts.Length == 2 && parts[0].Equals("weavers", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                return PackageWeavers.Folder + "/" + name;
 
             if (analyzers != null && lower.StartsWith(analyzers, StringComparison.Ordinal) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
                 && lower[analyzers.Length..] is var rest && (!rest.Contains('/') || rest.StartsWith("cs/", StringComparison.Ordinal) && rest.LastIndexOf('/') == 2))
@@ -248,13 +251,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
                 return "Content/" + path[content.Length..];
 
             // What only MSBuild reads (build/, tools/, a task folder) keeps the package's own layout, so its targets find their files.
-            return s_compiledFolders.Contains(parts[0]) ? null : PackageWeavers.MsBuildFolder + "/" + path;
+            return s_compiledFolders.Contains(parts[0]) ? null : Ember.Weavers.MSBuild.PackageBuildFiles.Folder + "/" + path;
         };
     }
 
     // Folders whose files are placed above or never used: everything else is MSBuild's.
     private static readonly HashSet<string> s_compiledFolders = new(StringComparer.OrdinalIgnoreCase)
-        { "lib", "ref", "runtimes", "content", "contentFiles", "analyzers", "_rels", "package" };
+        { "lib", "ref", "runtimes", "content", "contentFiles", "analyzers", "weavers", "_rels", "package" };
 
     /// <summary>
     /// A native runtime folder name as Prowl files it (win7-x64 and win10-x64 are win-x64, osx.10.12-x64 is osx-x64), or

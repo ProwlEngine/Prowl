@@ -334,6 +334,7 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("lib/Foo.dll", "Plugins/Foo.dll")]
     [InlineData("weaver/Acme.Fody.dll|lib/netstandard2.0/Acme.dll", ".tools/fody/Acme.Fody.dll")]
     [InlineData("analyzers/dotnet/Gen.dll", "Analyzers/Gen.dll")]
+    [InlineData("weavers/Acme.Weave.dll", "Weavers/Acme.Weave.dll")]
     [InlineData("build/Acme.targets", ".nuget/build/Acme.targets")]
     [InlineData("tools/net8.0/x.dll", ".nuget/tools/net8.0/x.dll")]
     [InlineData("runtimes/osx/native/x.dylib", "Plugins/runtimes/osx/native/x.dylib")]
