@@ -52,6 +52,9 @@ internal sealed class PackageTransaction
     public IReadOnlyList<PlannedPackage> Installed => _installs;
     public IReadOnlyList<string> Dropped => _dropped;
 
+    /// <summary>Packages nothing needs any more that stay installed until removed.</summary>
+    public List<string> KeptUnneeded { get; } = [];
+
     /// <summary>The packages whose folders the commit changed.</summary>
     public IEnumerable<string> Changed => _placed.Select(p => p.Name).Concat(_removed).Concat(DropFailure == null ? _dropped : []);
 

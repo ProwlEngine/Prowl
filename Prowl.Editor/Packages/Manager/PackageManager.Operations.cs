@@ -92,22 +92,17 @@ public sealed partial class PackageManager
 
     private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel)
     {
+        var tx = new PackageTransaction(this, _installer);
         op.Report($"Resolving {name}...");
-        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, cancel);
+        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, tx.Lock, cancel);
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            PackageGraph before = Graph(manifest, lockFile);
-            bool bumped = MergeWithInstalled(ref plan, manifest, lockFile, writeManifest);
+            bool bumped = MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, writeManifest);
             op.Report($"Installing {name}...");
-            op.BeginCommit();
-            try
-            {
-                CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
-                DropUnneeded(op, before);
-            }
-            finally { op.EndCommit(); }
+            tx.Install(plan, writeManifest || bumped, cancel);
+            DropUnneeded(op, tx);
+            Commit(op, tx);
         }
         finally
         {
@@ -115,55 +110,51 @@ public sealed partial class PackageManager
         }
     }
 
-    // The dependencies the change left nothing needing (a version that no longer asks for one, say) go, or with remove
-    // false stay installed, unlisted, until removed.
-    private void DropUnneeded(PackageOperation op, PackageGraph before, bool remove = true)
+    // The dependencies the change leaves nothing needing (a version that no longer asks for one, say) go with it, or
+    // with remove false stay installed, unlisted, until removed.
+    private void DropUnneeded(PackageOperation op, PackageTransaction tx, bool remove = true)
     {
-        try { DropUnneededNow(op, before, remove); }
+        try { DropUnneededNow(op, tx, remove); }
         catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
         {
             op.Warn($"Packages no longer needed could not be removed: {Describe(ex)}");
         }
     }
 
-    private void DropUnneededNow(PackageOperation op, PackageGraph before, bool remove)
+    private void DropUnneededNow(PackageOperation op, PackageTransaction tx, bool remove)
     {
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        PackageGraph after = KeptGraph(manifest, lockFile, before);
-        List<string> unneeded = [.. lockFile.Packages.Where(e => e.Value.Spec.Length > 0 && !manifest.Dependencies.ContainsKey(e.Key)
+        PackageGraph before = tx.Before;
+        var planned = tx.Installed.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase);
+        PackageGraph after = KeptGraph(tx.Manifest, tx.Lock, before, planned: planned);
+        List<string> unneeded = [.. tx.Lock.Packages.Where(e => e.Value.Spec.Length > 0 && !tx.Manifest.Dependencies.ContainsKey(e.Key)
             && before.IsWanted(e.Key) && !after.IsWanted(e.Key)).Select(e => e.Key)];
         if (unneeded.Count == 0) return;
-
-        if (!remove) op.Note($"No longer needed, and left installed until removed: {string.Join(", ", unneeded)}.");
-        else
+        if (!remove)
         {
-            try
-            {
-                RemoveNow(op, [.. unneeded], manifest, lockFile, before);
-                foreach (string name in unneeded)
-                {
-                    IReadOnlyList<string> by = before.NeededBy(name);
-                    List<string> stayed = [.. by.Where(b => !unneeded.Contains(b, StringComparer.OrdinalIgnoreCase))];
-                    op.Note(stayed.Count == 0
-                        ? $"Also removed {name}, which only {string.Join(", ", by)} needed."
-                        : $"Also removed {name}, which {string.Join(", ", stayed.Select(b => $"{b} {lockFile.Packages.GetValueOrDefault(b)?.Version}".TrimEnd()))} no longer needs.");
-                }
-                return;
-            }
-            catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
-            {
-                op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded)}): {Describe(ex)}");
-            }
+            op.Note($"No longer needed, and left installed until removed: {string.Join(", ", unneeded)}.");
+            tx.KeptUnneeded.AddRange(unneeded);
+            return;
         }
-        WarnOutOfRange(op, unneeded);
+
+        List<string> all = [.. unneeded];
+        List<string> notes = AlsoUnneeded(tx, all, before, planned);
+        foreach (string name in unneeded)
+        {
+            IReadOnlyList<string> by = before.NeededBy(name);
+            List<string> stayed = [.. by.Where(b => !unneeded.Contains(b, StringComparer.OrdinalIgnoreCase))];
+            notes.Add(stayed.Count == 0
+                ? $"Also removed {name}, which only {string.Join(", ", by)} needed."
+                : $"Also removed {name}, which {string.Join(", ", stayed.Select(b => $"{b} {tx.Lock.Packages.GetValueOrDefault(b)?.Version}".TrimEnd()))} no longer needs.");
+        }
+        tx.Drop(all, notes);
     }
 
     // A package left installed that nothing needs may no longer accept the versions now installed beside it.
-    private void WarnOutOfRange(PackageOperation op, IReadOnlyCollection<string> names)
+    private void WarnOutOfRange(PackageOperation op, PackageTransaction tx, IReadOnlyCollection<string> names)
     {
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        PackageGraph kept = KeptGraph(manifest, lockFile, Graph(manifest, lockFile));
-        foreach ((string dep, PackageLockEntry installed) in lockFile.Packages.Where(e => e.Value.Spec.Length > 0 && e.Value.Resolved != null))
+        if (names.Count == 0) return;
+        PackageGraph kept = Needs(tx.Manifest, tx.Lock);
+        foreach ((string dep, PackageLockEntry installed) in tx.Lock.Packages.Where(e => e.Value.Spec.Length > 0 && e.Value.Resolved != null))
         {
             IEnumerable<(string Range, string By)> unmet;
             try { unmet = [.. kept.Choose(dep, installed.Spec)?.Unmet(installed.Resolved) ?? []]; }
@@ -173,53 +164,31 @@ public sealed partial class PackageManager
         }
     }
 
-    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, CancellationToken cancel)
-        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel, ReadState().Lock.Packages);
+    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, PackageLock lockFile, CancellationToken cancel)
+        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel, lockFile.Packages);
 
-    private void CommitPlan(PackageOperation op, IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool writeManifest, CancellationToken cancel)
+    private void Commit(PackageOperation op, PackageTransaction tx)
     {
         op.BeginCommit();
-        try
-        {
-            foreach (string note in _installer.Commit(plan, lockFile, manifest, writeManifest, cancel)) op.Note(note);
-            RecordNeeds(manifest, lockFile);
-        }
+        try { tx.Commit(); }
         finally { op.EndCommit(); }
+        foreach (string note in tx.Notes) op.Note(note);
+        if (tx.DropFailure is { } failure)
+            op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", tx.Dropped)}): {Describe(failure)}");
+        WarnOutOfRange(op, tx, tx.DropFailure != null ? tx.Dropped : tx.KeptUnneeded);
         // The files were just written from the source, so they are not modified until a scan says otherwise.
-        foreach (PlannedPackage p in plan)
+        foreach (PlannedPackage p in tx.Installed)
             if (_status.TryGetValue(p.Name, out PackageStatus? status))
             {
                 Interlocked.Increment(ref status._generation);
                 status.Modified = null;
                 status._hashedFingerprint = null;
             }
-        Reconcile(plan.Select(p => p.Name));
+        Reconcile(tx.Changed);
+        if (tx.Installed.Count == 0) return;
 
-        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(lockFile)); }
+        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(tx.Lock)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
-
-    // The lock's record of what needs each dependency, from what the packages installed now depend on. Only read back
-    // for a package whose files aren't on disk as the lock has them.
-    private void RecordNeeds(ProjectManifest manifest, PackageLock lockFile)
-    {
-        PackageGraph graph = KeptGraph(manifest, lockFile, Graph(manifest, lockFile));
-        if (SetNeeds(lockFile, graph)) _installer.SaveState(lockFile, manifest, writeManifest: false);
-    }
-
-    // Every entry's, a direct one's too, as it is still an edge from a package whose files aren't as the lock has them.
-    private static bool SetNeeds(PackageLock lockFile, PackageGraph graph)
-    {
-        bool changed = false;
-        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
-        {
-            if (entry.Spec.Length == 0) continue;
-            List<string>? needs = graph.NeededBy(name) is { Count: > 0 } by ? [.. by] : null;
-            if ((entry.AddedFor ?? []).SequenceEqual(needs ?? [], StringComparer.OrdinalIgnoreCase)) continue;
-            entry.AddedFor = needs;
-            changed = true;
-        }
-        return changed;
     }
 
     // The cache finds an archive only through its index, so what the index names for each entry is what a restore uses.
@@ -351,11 +320,11 @@ public sealed partial class PackageManager
 
     private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, bool automatic, CancellationToken cancel)
     {
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
         string name = target.Name;
         string folder = Layout.FolderOf(name);
         IPackageSource impl = PackageSources.For(target.Spec);
         string spec = impl.Normalize(target.Spec);
+        var tx = new PackageTransaction(this, _installer);
 
         // Without its package.json there is no package left to keep, so it is replaced; what is left goes to the backup folder.
         if (Directory.Exists(folder) && File.Exists(Path.Combine(folder, PackageDescriptor.FileName))
@@ -370,16 +339,15 @@ public sealed partial class PackageManager
             switch (choice)
             {
                 case ChangedFilesChoice.Keep: SetEditableNow(name, true); return false;
-                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(name); return false;
+                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, name); return false;
                 case ChangedFilesChoice.Later: return false;
             }
         }
 
         IReadOnlyList<PlannedPackage> plan;
-        PackageGraph before = Graph(manifest, lockFile);
-        bool fromLock = lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
+        bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
         // A dependency restored, from the lock or resolved again, stays one.
-        IReadOnlyList<string> neededBy = manifest.Dependencies.ContainsKey(name) ? [] : before.NeededBy(name);
+        IReadOnlyList<string> neededBy = tx.Manifest.Dependencies.ContainsKey(name) ? [] : tx.Before.NeededBy(name);
         if (fromLock)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
@@ -387,7 +355,7 @@ public sealed partial class PackageManager
         }
         else
         {
-            plan = await ResolveAsync(name, spec, target.Pin, cancel);
+            plan = await ResolveAsync(name, spec, target.Pin, tx.Lock, cancel);
             if (neededBy.Count > 0)
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
@@ -395,14 +363,10 @@ public sealed partial class PackageManager
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            bool bumped = !fromLock && MergeWithInstalled(ref plan, manifest, lockFile, listsPlan: false);
-            op.BeginCommit();
-            try
-            {
-                CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
-                if (!fromLock) DropUnneeded(op, before, remove: !automatic);
-            }
-            finally { op.EndCommit(); }
+            bool bumped = !fromLock && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan: false);
+            tx.Install(plan, bumped, cancel);
+            if (!fromLock) DropUnneeded(op, tx, remove: !automatic);
+            Commit(op, tx);
         }
         finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
         return true;
@@ -416,13 +380,10 @@ public sealed partial class PackageManager
 
         return Enqueue($"Discard changes to {package.Title}", package.Name, async (op, cancel) =>
         {
-            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            PackageLockEntry entry = lockFile.Packages.GetValueOrDefault(package.Name)
+            var tx = new PackageTransaction(this, _installer);
+            PackageLockEntry entry = tx.Lock.Packages.GetValueOrDefault(package.Name)
                 ?? throw new PackageException($"'{package.Name}' is not in the lock file, so there is nothing to put back.");
-            StagedPackage staged = await _installer.StageLockedAsync(package.Name, entry, cancel);
-            var plan = new[] { new PlannedPackage(package.Name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? []) };
-            try { CommitPlan(op, plan, manifest, lockFile, writeManifest: false, cancel); }
-            finally { _installer.Discard(staged); }
+            await InstallLockedAsync(op, tx, package.Name, entry, listed: false, cancel);
         });
     }
 
@@ -490,55 +451,33 @@ public sealed partial class PackageManager
 
         return Enqueue($"Remove {package.Title}", package.Name, (op, cancel) =>
         {
+            var tx = new PackageTransaction(this, _installer);
             // An operation queued before this one may have installed something that needs it.
-            if (NeededByInstalled(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
-            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            RemoveNow(op, [package.Name], manifest, lockFile, Graph(manifest, lockFile));
+            if (KeptGraph(tx.Manifest, tx.Lock, tx.Before).NeededBy(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
+            List<string> remove = [package.Name];
+            List<string> notes = AlsoUnneeded(tx, remove, tx.Before);
+            tx.Remove(remove);
+            tx.Notes.AddRange(notes);
+            Commit(op, tx);
             return Task.CompletedTask;
         });
     }
 
-    // Removes the packages in remove and whatever only they needed: what was wanted before (as before, which may be the
-    // graph from ahead of a change that dropped them) and isn't once they are gone. Each folder is set aside until the lock is saved.
-    private void RemoveNow(PackageOperation op, List<string> remove, ProjectManifest manifest, PackageLock lockFile, PackageGraph before)
+    // Adds to remove whatever only its packages needed: what was wanted before (as before, which may be the graph from
+    // ahead of a change that dropped them) and isn't once they are gone. Returns notes saying so.
+    private List<string> AlsoUnneeded(PackageTransaction tx, List<string> remove, PackageGraph before,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null)
     {
-        PackageGraph after = KeptGraph(manifest, lockFile, before, gone: remove);
-        foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
+        var notes = new List<string>();
+        PackageGraph after = KeptGraph(tx.Manifest, tx.Lock, before, gone: remove, planned);
+        foreach ((string other, PackageLockEntry entry) in tx.Lock.Packages)
         {
-            if (entry.Spec.Length == 0 || remove.Contains(other, StringComparer.OrdinalIgnoreCase) || manifest.Dependencies.ContainsKey(other)) continue;
+            if (entry.Spec.Length == 0 || remove.Contains(other, StringComparer.OrdinalIgnoreCase) || tx.Manifest.Dependencies.ContainsKey(other)) continue;
             if (!before.IsWanted(other) || after.IsWanted(other)) continue;
             remove.Add(other);
-            op.Note($"Also removed {other}, which only {string.Join(", ", before.NeededBy(other))} needed.");
+            notes.Add($"Also removed {other}, which only {string.Join(", ", before.NeededBy(other))} needed.");
         }
-        SetNeeds(lockFile, after);
-
-        op.BeginCommit();
-        try
-        {
-            List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(Layout.IsChildFolder), lockFile, removing: true);
-            try
-            {
-                foreach (string n in remove)
-                {
-                    manifest.Dependencies.Remove(n);
-                    manifest.Editable.Remove(n);
-                    manifest.EditorOnly.Remove(n);
-                    lockFile.Packages.Remove(n);
-                }
-                _installer.SaveState(lockFile, manifest, writeManifest: true);
-            }
-            catch
-            {
-                PackageInstaller.PutBack(aside);
-                throw;
-            }
-            PackageInstaller.MarkRemovalSaved(aside);
-            var notes = new List<string>();
-            _installer.Retire(aside, notes);
-            foreach (string note in notes) op.Note(note);
-        }
-        finally { op.EndCommit(); }
-        Reconcile(remove);
+        return notes;
     }
 
     // What still needs a package: what the project wants, or anything installed that compiles against it.
