@@ -105,8 +105,8 @@ public sealed partial class PackageManager
         });
     }
 
-    /// <summary>Asks what to do about a locked package's edits, then does it.</summary>
-    public PackageOperation ReviewChanges(string name)
+    /// <summary>Asks what to do about a locked package's edits, then does it. Its success is told only when something was done.</summary>
+    public PackageOperation ReviewChanges(string name, OperationOrigin origin = OperationOrigin.User)
     {
         if (Find(name) is not { Source: PackageSource.Remote } package)
             return Failed($"Review {name}", name, $"'{name}' is not a package installed from a source.");
@@ -114,8 +114,11 @@ public sealed partial class PackageManager
         return Enqueue($"Review changes to {package.Title}", package.Name, async (op, cancel) =>
         {
             IReadOnlyList<string> files = await ChangedFilesAsync(package.Name, cancel);
+            op.Quiet = true;
             if (files.Count == 0) return;
-            switch (await _host.AskAboutChangedFilesAsync(package.Name, files, cancel))
+            ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(package.Name, files, cancel);
+            op.Quiet = choice == ChangedFilesChoice.Later;
+            switch (choice)
             {
                 case ChangedFilesChoice.Keep: SetEditableNow(op, package.Name, true); break;
                 case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, package.Name); break;
@@ -124,7 +127,7 @@ public sealed partial class PackageManager
                     await DiscardNow(op, package.Name, cancel);
                     break;
             }
-        });
+        }, origin: origin);
     }
 
     private Task DiscardNow(PackageOperation op, string name, CancellationToken cancel)
