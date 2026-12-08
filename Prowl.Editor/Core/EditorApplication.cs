@@ -1227,40 +1227,30 @@ public partial class EditorApplication : Game
 
             Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
             if (PackageManagerPanel.ChangesStopped(block))
-            {
-                using (paper.Row("sb_pkg_b").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
-                    .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
-                    .Tooltip(Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }))
-                    .Cursor(PaperCursor.Pointer).OnClick(_ => PackageManagerPanel.Show()).Enter())
-                {
-                    paper.Box("sb_pkg_bi").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(PackageManagerPanel.BlockIcon(block), font).TextColor(PackageManagerPanel.BlockColor(block)).FontSize(fs)
-                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
-                    paper.Box("sb_pkg_bt").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                        .Text(Packages.EditorPackageHost.BlockLabel(block), font).TextColor(EditorTheme.Ink400).FontSize(fs)
-                        .Alignment(PaperUI.TextAlignment.MiddleLeft);
-                }
-                Divider("sb_div_pkg_b");
-            }
+                PackageCell("sb_pkg_b", PackageManagerPanel.BlockIcon(block), PackageManagerPanel.BlockColor(block), Packages.EditorPackageHost.BlockLabel(block),
+                    Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }), PackageManagerPanel.Show);
 
             int count = Packages.EditorPackageHost.NeedingAttention;
             if (count == 0) return;
-            using (paper.Row("sb_pkg").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
-                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
-                .Tooltip(Loc.Get("pkg.status_attention_tip")).Cursor(PaperCursor.Pointer)
-                .OnClick(_ =>
-                {
-                    if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
-                    else PackageManagerPanel.Show();
-                }).Enter())
+            PackageCell("sb_pkg", EditorIcons.Cubes, EditorTheme.Amber400, Loc.GetPlural("pkg.status_attention", count), Loc.Get("pkg.status_attention_tip"), () =>
             {
-                paper.Box("sb_pkg_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                    .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.Amber400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
-                paper.Box("sb_pkg_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                    .Text(Loc.GetPlural("pkg.status_attention", count), font).TextColor(EditorTheme.Ink400).FontSize(fs)
-                    .Alignment(PaperUI.TextAlignment.MiddleLeft);
+                if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
+                else PackageManagerPanel.Show();
+            });
+        }
+
+        void PackageCell(string id, string glyph, System.Drawing.Color glyphColor, string text, string tooltip, Action onClick)
+        {
+            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => onClick()).Enter())
+            {
+                paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(glyph, font).TextColor(glyphColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
             }
-            Divider("sb_div_pkg");
+            Divider(id + "_div");
         }
 
         // Git status for the open project (branch + dirty/clean colour), far right of the footer.
