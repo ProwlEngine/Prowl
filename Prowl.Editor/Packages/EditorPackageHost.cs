@@ -41,41 +41,19 @@ public sealed class EditorPackageHost : IPackageHost
         s_outOfLineUntold = 0;
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
-        s_nextModifiedLook = DateTime.UtcNow;
+        s_check = null;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
         lock (s_failuresTold) s_failuresTold.Clear();
-        s_compileKey = CompileKey(manager.Layout.ManifestPath);
         return manager;
     }
 
     private static readonly HashSet<string> s_chainRestores = new(StringComparer.OrdinalIgnoreCase);
 
-    private static string s_compileKey = "";
-
-    // What the compile reads outside Assets: which packages are editor only, the installed packages (whose weavers and targets
-    // count), and the project's FodyWeavers.xml.
-    internal static string CompileKey(string manifestPath)
-    {
-        try
-        {
-            string packages = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
-            string fody = Path.Combine(Path.GetDirectoryName(packages)!, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
-            string lockFile = Path.Combine(packages, "packages-lock.json");
-            string key = $"{(File.Exists(fody) ? File.ReadAllText(fody) : "")}|{(File.Exists(lockFile) ? File.ReadAllText(lockFile) : "")}";
-            // A manifest that can't be read has a key of its own, so fixing it compiles again even with the same editor only list.
-            string editorOnly;
-            try { editorOnly = File.Exists(manifestPath) ? string.Join(',', ProjectManifest.Load(manifestPath).EditorOnly.Order(StringComparer.OrdinalIgnoreCase)) : ""; }
-            catch (JsonException) { editorOnly = "unreadable"; }
-            return $"{editorOnly}|{key}";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return s_compileKey; }
-    }
-
     private static DateTime s_nextCheck;
+    private static Task<PackageChanges>? s_check;
     private static int s_outOfLine, s_outOfLineUntold;
     private static bool s_restorePending;
-    private static DateTime s_nextModifiedLook;
     private static PackageOperation? s_openRestore;
     private static bool s_openRestoreSettled = true;
 
@@ -120,26 +98,23 @@ public sealed class EditorPackageHost : IPackageHost
         {
             s_openRestore = null;
             s_openRestoreSettled = true;
-            s_compileKey = CompileKey(attached.Layout.ManifestPath);
+            attached.SettleCompileInputs();
             OpenRestoreFinished(restore, EditorApplication.Instance?.SceneLoadPending == true);
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
-        try { manager.ReloadIfChanged(); }
-        catch (Exception ex)
+        // Looked at off the main thread, as it hashes the packages whose files changed; its answer is taken up a second on.
+        Task<PackageChanges>? done = s_check is { IsCompleted: true } ? s_check : null;
+        if (done != null || s_check == null) s_check = manager.CheckAsync();
+        if (done is { IsFaulted: true })
         {
-            Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {ex.Message}");
+            Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {done.Exception!.GetBaseException().Message}");
             if (s_openRestore == null) s_openRestoreSettled = true;
             return;
         }
-
-        string compileKey = CompileKey(manager.Layout.ManifestPath);
-        if (compileKey != s_compileKey)
-        {
-            s_compileKey = compileKey;
+        if (done is { IsCompletedSuccessfully: true, Result.CompileInputs: true })
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile();
-        }
 
         PackageBlock block = manager.Block;
         if (block != s_lastBlock && block == PackageBlock.Unreadable)
@@ -159,14 +134,10 @@ public sealed class EditorPackageHost : IPackageHost
             s_openRestoreSettled = true;
         s_lastBlock = block;
 
-        // Edits made outside the editor are looked for every few seconds; each package is asked about once a session.
-        if (DateTime.UtcNow >= s_nextModifiedLook && !manager.IsBusy)
-        {
-            s_nextModifiedLook = DateTime.UtcNow.AddSeconds(5);
-            _ = manager.RefreshModifiedAsync();
+        // Each package edited outside the editor is asked about once a session.
+        if (!manager.IsBusy)
             foreach (InstalledPackage p in manager.Packages)
                 if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) ReviewChanges(manager, p.Name, automatic: true);
-        }
 
         // A broken dependency chain is put back without asking, once each time it breaks.
         s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
@@ -253,7 +224,7 @@ public sealed class EditorPackageHost : IPackageHost
 
         // One left out of line would build with files other than the lock file pins, as would a locked one edited here.
         manager.Reload();
-        manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        manager.Check();
         List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore
             || p.State == FolderState.Modified && !p.Editable)];
         foreach (InstalledPackage package in stale)
