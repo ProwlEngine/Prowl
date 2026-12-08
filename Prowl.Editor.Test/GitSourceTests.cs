@@ -312,6 +312,41 @@ public sealed class GitSourceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ReleasesStillListTagsThroughGitWhenTheApiIsRateLimited()
+    {
+        if (!s_hasGit) return;
+        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(github);
+        _folders.Add(github);
+        LocalGitRepository repo = NewRepo(Path.Combine(github, "acme", "tool.git"));
+        repo.Commit(new() { ["package.json"] = Json("1.0.0") });
+        repo.Tag("v1.0.0", annotated: false);
+
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.TooManyRequests), null, "http://api.test", "http://codeload.test");
+        var source = new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" });
+
+        IReadOnlyList<ReleaseInfo> releases = await source.ListReleasesAsync("github:acme/tool", CancellationToken.None);
+
+        Assert.Contains(releases, r => r.Version == "v1.0.0");
+    }
+
+    [Fact]
+    public async Task PackageFoldersAreListedThroughGitWhenTheApiDeniesAccess()
+    {
+        if (!s_hasGit) return;
+        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(github);
+        _folders.Add(github);
+        LocalGitRepository repo = NewRepo(Path.Combine(github, "acme", "tool.git"));
+        repo.Commit(new() { ["Packages/One/package.json"] = Json("1.0.0"), ["Packages/Two/package.json"] = Json("1.0.0"), ["README.md"] = "x" });
+
+        var api = new GitHubClient(new FakeGitHub(HttpStatusCode.NotFound), null, "http://api.test", "http://codeload.test");
+        var source = new GitHubSource(api, new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/" });
+
+        Assert.Equal(["Packages/One", "Packages/Two"], await source.FindPackageFoldersAsync("github:acme/tool", null, CancellationToken.None));
+    }
+
     // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
     private sealed class FakeGitHub(HttpStatusCode status) : HttpMessageHandler
     {

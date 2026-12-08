@@ -106,4 +106,35 @@ public class PackageCompileTests : EditorTestHarness
         Assert.DoesNotContain(ScriptCompiler.EnumerateScripts(Project), f => f.EndsWith("Stray.cs"));
     }
 
+    [Fact]
+    public void AnAssemblyLoadedForScriptsIsNotProvidedByTheEditor()
+    {
+        var lib = CSharpCompilation.Create("Acme.ScriptLoaded", [CSharpSyntaxTree.ParseText("[assembly: System.Reflection.AssemblyVersion(\"9.0.0.0\")] public class X { }")],
+            ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        Assert.True(lib.Emit(image).Success);
+        image.Position = 0;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("scripts", isCollectible: true);
+        try
+        {
+            context.LoadFromStream(image);
+
+            Assert.Null(Prowl.Editor.Packages.NuGetSource.ProvidedVersion("Acme.ScriptLoaded"));
+        }
+        finally { context.Unload(); }
+    }
+
+    [Fact]
+    public void AManifestThatCannotBeReadFailsTheCompile()
+    {
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ <<<<<<< HEAD");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(compile.Success);
+        Assert.Contains("manifest.json", compile.Errors);
+    }
+
 }

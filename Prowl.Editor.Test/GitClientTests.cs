@@ -150,6 +150,46 @@ public sealed class GitClientTests
     }
 
     [Fact]
+    public async Task ArchivesLeaveOutExportIgnoredFilesAsGitHubDoes()
+    {
+        if (!LocalGitRepository.GitIsInstalled()) return;
+        using var repo = new LocalGitRepository();
+        string commit = repo.Commit(new() { ["package.json"] = "{}", [".gitattributes"] = "Tests/** export-ignore\n", ["Tests/T.cs"] = "class T {}", ["Runtime/R.cs"] = "class R {}" });
+        string work = Path.Combine(Path.GetTempPath(), "prowl-ignore-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var stream = new MemoryStream();
+            await new GitClient { FetchSingleCommits = false }.DownloadArchiveAsync(repo.Url, commit, work, stream, null, null, CancellationToken.None);
+            stream.Position = 0;
+            using var zip = new System.IO.Compression.ZipArchive(stream);
+
+            Assert.Contains(zip.Entries, e => e.FullName == "package/Runtime/R.cs");
+            Assert.DoesNotContain(zip.Entries, e => e.FullName == "package/Tests/T.cs");
+        }
+        finally { PackageFiles.DeleteDirectory(work); }
+    }
+
+    [Fact]
+    public async Task SshIsToldNeverToPrompt()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") != null) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        string seen = script + ".txt";
+        File.WriteAllText(script, $"@echo off\r\nif \"%1\"==\"config\" exit /b 1\r\necho %GIT_SSH_COMMAND%>\"{seen}\"\r\nexit /b 0\r\n");
+        try
+        {
+            await new GitClient(script).ListTagsAsync("ssh://git@example.test/acme/tool.git", CancellationToken.None);
+
+            Assert.Equal("ssh -o BatchMode=yes", File.ReadAllText(seen).Trim());
+        }
+        finally
+        {
+            File.Delete(script);
+            if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
+
+    [Fact]
     public async Task AHelperHoldingThePipesDoesNotHoldUpGit()
     {
         if (!OperatingSystem.IsWindows()) return;

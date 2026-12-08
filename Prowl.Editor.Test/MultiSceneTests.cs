@@ -666,4 +666,28 @@ public class MultiSceneTests : EditorTestHarness
         }
         EditorSceneManager.ReturnToEditWorld();
     }
+    [Fact]
+    public void SaveAs_RefusesALockedPackage()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.locked");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.locked", "version": "1.0.0" }""");
+        FolderLock.Write(package, true, "Installed package.");
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, "Packages:/com.acme.locked/Stolen.scene"));
+        Assert.False(File.Exists(Path.Combine(package, "Stolen.scene")));
+    }
+
+    [Theory]
+    [InlineData("Packages:/Loose.scene")]
+    [InlineData("Packages:/NotAPackage/Loose.scene")]
+    public void SaveAs_RefusesAPlaceTheAssetDatabaseDoesNotKeep(string path)
+    {
+        Directory.CreateDirectory(Path.Combine(Project.PackagesPath, "NotAPackage"));
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, path));
+    }
+
 }

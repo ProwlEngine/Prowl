@@ -245,6 +245,156 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.True(Directory.Exists(theirs));
     }
 
+    private void PublishLib3() => _source.Publish("com.a.lib", "3.0.0", new()
+    {
+        ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"3.0.0\"}",
+        ["Runtime/Code.cs"] = "class Code { int three; }",
+    });
+
+    [Fact]
+    public void ALockThatCannotBeSavedPutsTheOldPackageBack()
+    {
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        File.SetAttributes(_layout.LockPath, FileAttributes.ReadOnly);
+        PackageOperation op;
+        try
+        {
+            op = _manager.ChangeVersion("com.a.lib", "3.0.0");
+            op.Completion.GetAwaiter().GetResult();
+        }
+        finally { File.SetAttributes(_layout.LockPath, FileAttributes.Normal); }
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
+        Assert.False(Directory.Exists(Path.Combine(_layout.PackagesFolder, ".com.a.lib.old")));
+    }
+
+    [Fact]
+    public void ALeftoverOldFolderIsBackedUpNotDeleted()
+    {
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string old = Path.Combine(_layout.PackagesFolder, ".com.a.lib.old");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "Mine.cs"), "// mine");
+
+        Run(_manager.ChangeVersion("com.a.lib", "3.0.0"));
+
+        Assert.Contains(Directory.EnumerateFiles(_layout.BackupFolder, "Mine.cs", SearchOption.AllDirectories), f => File.ReadAllText(f) == "// mine");
+    }
+
+    [Fact]
+    public void StartingBacksUpOldFoldersLeftByACrash()
+    {
+        string old = Path.Combine(_layout.PackagesFolder, ".com.a.lib.old");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "Mine.cs"), "// mine");
+
+        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
+            other.Start();
+
+        Assert.False(Directory.Exists(old));
+        Assert.Contains(Directory.EnumerateFiles(_layout.BackupFolder, "Mine.cs", SearchOption.AllDirectories), f => File.ReadAllText(f) == "// mine");
+    }
+
+    [Fact]
+    public void RestoringAPackageThatRaisesAMissingDependencyKeepsTheRaise()
+    {
+        _source.CombinesToHighest = true;
+        PublishLib3();
+        Publish("com.a.app", "2.0.0", Dep("com.a.lib", "3.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Dependencies["com.a.app"] = manifest.Dependencies["com.a.app"] with { Version = "2.0.0" };
+        manifest.Save(_layout.ManifestPath);
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        _manager.Reload();
+
+        Run(_manager.RestoreMissing());
+
+        PackageLockEntry lib = PackageLock.Load(_layout.LockPath).Packages["com.a.lib"];
+        Assert.Equal("3.0.0", lib.Version);
+        Assert.Equal(["com.a.app"], lib.AddedFor);
+    }
+
+    [Fact]
+    public void AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        File.SetAttributes(_layout.ManifestPath, FileAttributes.ReadOnly);
+        PackageOperation op;
+        try
+        {
+            op = _manager.Remove("com.a.lib");
+            op.Completion.GetAwaiter().GetResult();
+        }
+        finally { File.SetAttributes(_layout.ManifestPath, FileAttributes.Normal); }
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.True(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.lib"));
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void ChangingAVersionAnInstalledPackagePinsIsRefused()
+    {
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("com.a.app", op.Error);
+    }
+
+    [Fact]
+    public void AddingAPackageBringsBackItsMissingDependency()
+    {
+        Publish("com.a.other", "1.0.0", Dep("com.a.lib", "2.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        _manager.Reload();
+
+        Run(_manager.Add("fake:com.a.other", "1.0.0"));
+
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+        Assert.Equal(["com.a.app", "com.a.other"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!.Order());
+    }
+
+    [Fact]
+    public void AnUnlistedCopyOfTheSameDependencyIsReplaced()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        var lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages.Remove("com.a.lib");
+        lockFile.Save(_layout.LockPath);
+        var manifest = ProjectManifest.Load(_layout.ManifestPath);
+        manifest.Dependencies.Remove("com.a.lib");
+        manifest.Save(_layout.ManifestPath);
+        _manager.Reload();
+
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+
+        Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor);
+    }
+
+    [Fact]
+    public async Task ChangedFilesAfterAPulledBumpAreOnlyTheUsersOwn()
+    {
+        PublishLib3();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string old = Path.Combine(_root, "old-lib");
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), old, includeMeta: true, CancellationToken.None);
+        Run(_manager.ChangeVersion("com.a.lib", "3.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        Directory.Move(old, _layout.FolderOf("com.a.lib"));
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "Mine.cs"), "// mine");
+
+        Assert.Equal(["Mine.cs"], await _manager.ChangedFilesAsync("com.a.lib", CancellationToken.None));
+    }
+
     [Fact]
     public void MissingPackageRestoresFromTheCacheWithoutTheNetwork()
     {

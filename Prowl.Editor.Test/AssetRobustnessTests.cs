@@ -136,4 +136,51 @@ public class AssetRobustnessTests : EditorTestHarness
         }
     }
 
+    [Fact]
+    public void EditingAPackagesWeaversRequestsRecompile()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.weaves");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weaves", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [] }""");
+        Assets.Reconcile("Packages:/com.acme.weaves");
+        Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;
+
+        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["dotnet", "x.dll", "{assembly}"] } ] }""");
+        Assets.ProcessFileEvent(new FileEvent { Type = FileEventType.Modified, Path = Path.Combine(package, "weavers.json") }, [], []);
+
+        Assert.True(Projects.Scripting.ScriptAssemblyManager.RecompilePending);
+    }
+
+    [Fact]
+    public void AWatchedRootDeletedAndMadeAgainIsWatchedOnceAskedAgain()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-watch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+        Directory.Delete(root);
+        Thread.Sleep(100);
+        Directory.CreateDirectory(root);
+        try
+        {
+            watcher.WatchNewRoots();
+            watcher.DrainEvents(force: true);
+            File.WriteAllText(Path.Combine(root, "b.txt"), "b");
+
+            bool seen = false;
+            for (int i = 0; i < 50 && !seen; i++)
+            {
+                Thread.Sleep(50);
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("b.txt"));
+            }
+            Assert.True(seen);
+        }
+        finally
+        {
+            watcher.Stop();
+            Directory.Delete(root, true);
+        }
+    }
+
 }
