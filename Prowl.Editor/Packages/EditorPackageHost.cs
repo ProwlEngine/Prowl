@@ -43,6 +43,7 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextModifiedLook = DateTime.UtcNow;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
+        lock (s_failuresTold) s_failuresTold.Clear();
         s_compileKey = CompileKey(manager.Layout.ManifestPath);
         return manager;
     }
@@ -175,8 +176,10 @@ public sealed class EditorPackageHost : IPackageHost
         }
 
         // A package left out of line by a change that failed was told with that failure.
+        lock (s_failuresTold)
+            s_failuresTold.RemoveWhere(n => manager.Find(n) is not { } p || !OutOfLine(manager, p));
         int outOfLine = manager.Packages.Count(p => OutOfLine(manager, p));
-        int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(manager, p));
+        int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(p));
         if (untold > s_outOfLineUntold)
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
         s_outOfLine = outOfLine;
@@ -196,8 +199,13 @@ public sealed class EditorPackageHost : IPackageHost
     private static bool OutOfLine(PackageManager manager, InstalledPackage p)
         => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null;
 
-    private static bool FailureTold(PackageManager manager, InstalledPackage p)
-        => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(p.Name)) is { State: PackageOperationState.Failed } failed && !(failed.Refused && failed.Quiet);
+    // Packages whose failure was shown in a toast, kept while they stay out of line.
+    private static readonly HashSet<string> s_failuresTold = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool FailureTold(InstalledPackage p)
+    {
+        lock (s_failuresTold) return s_failuresTold.Contains(p.Name);
+    }
 
     /// <summary>
     /// For a command line build: restores missing packages and waits for them, so a fresh clone builds with the
@@ -310,6 +318,15 @@ public sealed class EditorPackageHost : IPackageHost
                 break;
         }
 
+        // Counted as told straight away, so the out of line count never sees the failure untold before its toast.
+        List<string> failed = [];
+        if (problem && show != null)
+        {
+            failed.AddRange(operation.Covers);
+            if (operation.PackageName is { } own) failed.Add(own);
+            lock (s_failuresTold) s_failuresTold.UnionWith(failed);
+        }
+
         // A review says Done only when the edits were acted on, and one the editor started itself leaves its problems to the console.
         Toast(() =>
         {
@@ -317,7 +334,11 @@ public sealed class EditorPackageHost : IPackageHost
             if (s_reviews.Remove(operation, out bool automatic))
             {
                 if (done && answer is null or ChangedFilesChoice.Later) return;
-                if (problem && automatic) return;
+                if (problem && automatic)
+                {
+                    lock (s_failuresTold) s_failuresTold.ExceptWith(failed);
+                    return;
+                }
             }
             show?.Invoke();
         });
