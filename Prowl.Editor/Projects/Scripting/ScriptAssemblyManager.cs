@@ -30,7 +30,6 @@ public static class ScriptAssemblyManager
     private static bool s_startupRequestedWhileCompiling;
     private static readonly Lock s_pendingLock = new();
     private static ScriptCompiler.CompileResult? s_pendingResult; // published cross-thread under _pendingLock
-    private static IDisposable? s_pendingHold;
     private static DateTime s_compileStartedUtc; // when the in-flight compile began, for the summary timing
     private static TimeSpan s_debounceDelay = TimeSpan.FromSeconds(1);
 
@@ -195,23 +194,18 @@ public static class ScriptAssemblyManager
         Task.Run(() =>
         {
             ScriptCompiler.CompileResult result;
-            IDisposable? hold = null;
             try
             {
-                // Packages stay as they are until the compiled assemblies are loaded, so neither reads a folder mid-swap.
-                hold = Packages.PackageManager.Hold(project);
-                result = ScriptCompiler.CompileAll(project);
+                // Packages stay as they are while the compile reads them, so it never meets a folder mid-swap.
+                using (Packages.PackageManager.Hold(project))
+                    result = ScriptCompiler.CompileAll(project);
             }
             catch (Exception ex)
             {
                 Runtime.Debug.LogError($"[ScriptAssemblyManager] Compilation exception: {ex.Message}");
                 result = new ScriptCompiler.CompileResult { Success = false, Errors = ex.Message };
             }
-            lock (s_pendingLock)
-            {
-                s_pendingResult = result;
-                s_pendingHold = hold;
-            }
+            lock (s_pendingLock) s_pendingResult = result;
         });
     }
 
@@ -224,16 +218,12 @@ public static class ScriptAssemblyManager
     private static bool ConsumeFinishedCompile()
     {
         ScriptCompiler.CompileResult result;
-        IDisposable? hold;
         lock (s_pendingLock)
         {
             if (s_pendingResult == null) return false;
             result = s_pendingResult.Value;
             s_pendingResult = null;
-            hold = s_pendingHold;
-            s_pendingHold = null;
         }
-        using IDisposable? released = hold;
         s_isCompiling = false;
 
         // Decided, whichever way it went. A compile that failed leaves the scene no better off for
