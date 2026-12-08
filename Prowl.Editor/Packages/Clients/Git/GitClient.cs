@@ -114,7 +114,7 @@ public sealed partial class GitClient
     /// Where repositories on github.com are fetched from with git, as <c>{GitHubBase}owner/repo.git</c>. Null leaves
     /// them to GitHub's API.
     /// </summary>
-    public string? GitHubBase { get; init; } = "https://github.com/";
+    public string GitHubBase { get; init; } = "https://github.com/";
 
     /// <summary>
     /// A GitHub token, sent to <see cref="GitHubBase"/> and nowhere else, so a private repository the editor was given
@@ -130,7 +130,7 @@ public sealed partial class GitClient
 
     /// <summary>The address git fetches a github.com repository from.</summary>
     public string GitHubUrl(string owner, string repository)
-        => $"{GitHubBase ?? throw new InvalidOperationException("github.com repositories aren't fetched with git.")}{owner}/{repository}.git";
+        => $"{GitHubBase}{owner}/{repository}.git";
 
     /// <summary>
     /// Whether a download first asks for its one commit alone. Off, it goes straight to fetching branches and tags, as
@@ -446,7 +446,7 @@ public sealed partial class GitClient
         }
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
         // not the command line, where other programs could read it.
-        if (GitHubToken is { Length: > 0 } token && GitHubBase != null && url != null && url.StartsWith(GitHubBase, StringComparison.OrdinalIgnoreCase))
+        if (GitHubToken is { Length: > 0 } token && url != null && url.StartsWith(GitHubBase, StringComparison.OrdinalIgnoreCase))
             AddConfig(start.Environment, $"http.{GitHubBase}.extraheader",
                 "AUTHORIZATION: basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:" + token)));
 
