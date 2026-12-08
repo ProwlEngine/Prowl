@@ -26,6 +26,10 @@ public sealed class GitClientTests
     }
 
     [Fact]
+    public async Task AnUppercaseCommitPinIsACommit()
+        => Assert.Equal(new string('a', 40), await new GitClient("prowl-no-such-git-program").ResolveCommitAsync("https://example.test/acme/tool.git", new string('A', 40), CancellationToken.None));
+
+    [Fact]
     public async Task AGitHubTokenIsSentByGitToGitHubsAddress()
     {
         SkipWithoutGit();
