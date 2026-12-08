@@ -410,28 +410,11 @@ public sealed partial class PackageManager
             foreach (string file in original.Union(current).Order(StringComparer.Ordinal))
             {
                 if (!original.Contains(file) || !current.Contains(file)) { changed.Add(file); continue; }
-                if (!SameContent(Path.Combine(staged.Folder, file), Path.Combine(folder, file))) changed.Add(file);
+                if (PackageFiles.ContentHash(staged.Folder, [file], cancel) != PackageFiles.ContentHash(folder, [file], cancel)) changed.Add(file);
             }
             return changed;
         }
         finally { _installer.Discard(staged); }
-    }
-
-    // Equal bytes, or equal as text once CRLF is read as LF, as the content hash does.
-    private static bool SameContent(string a, string b)
-    {
-        byte[] x = File.ReadAllBytes(a), y = File.ReadAllBytes(b);
-        if (x.AsSpan().SequenceEqual(y)) return true;
-        if (x.AsSpan(0, Math.Min(x.Length, 8000)).IndexOf((byte)0) >= 0) return false;
-        return WithoutCrlf(x).AsSpan().SequenceEqual(WithoutCrlf(y));
-    }
-
-    private static byte[] WithoutCrlf(byte[] bytes)
-    {
-        var result = new List<byte>(bytes.Length);
-        for (int i = 0; i < bytes.Length; i++)
-            if (bytes[i] != (byte)'\r' || i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n') result.Add(bytes[i]);
-        return [.. result];
     }
 
     // ================================================================
