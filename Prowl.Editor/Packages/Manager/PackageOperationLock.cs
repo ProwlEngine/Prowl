@@ -56,7 +56,7 @@ internal sealed class PackageOperationLock : IDisposable
         {
             return new PackageOperationLock(new FileStream(path, FileMode.OpenOrCreate, access, share));
         }
-        catch (IOException)
+        catch (IOException ex) when (IsHeld(ex))
         {
             return null;
         }
@@ -65,6 +65,10 @@ internal sealed class PackageOperationLock : IDisposable
             throw new PackageException($"'{path}' can't be opened, so packages can't be changed: {ex.Message} Check the Library folder's permissions.", ex);
         }
     }
+
+    // Windows' sharing and lock violations, and the EWOULDBLOCK of flock on Linux and macOS.
+    private static bool IsHeld(IOException ex)
+        => OperatingSystem.IsWindows() ? (ex.HResult & 0xFFFF) is 32 or 33 : ex.HResult is 11 or 35;
 
     public void Dispose()
     {
