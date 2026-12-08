@@ -551,7 +551,7 @@ public sealed partial class PackageManager
         op.BeginCommit();
         try
         {
-            List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(Layout.IsChildFolder), lockFile);
+            List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(Layout.IsChildFolder), lockFile, removing: true);
             try
             {
                 foreach (string n in remove)

@@ -43,7 +43,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
     /// <summary>
     /// Deals with the .old folders an interrupted change left behind: one whose package never got its new folder, and
-    /// that the lock still has or the project owns, goes back in place; the rest go to the backup folder.
+    /// that the lock still has or the project owns, goes back in place; the rest go to the backup folder, as do the
+    /// .removed folders of a removal.
     /// </summary>
     public void BackUpLeftovers()
     {
@@ -61,6 +62,9 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             if (!Directory.Exists(dest) && layout.IsChildFolder(name) && ours) PackageFiles.MoveDirectory(old, dest);
             else Retire(name, old, keep: true);
         }
+
+        foreach (string removed in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.removed"))
+            Retire(Path.GetFileName(removed)[1..^".removed".Length], removed, keep: true);
 
         // A copy across drives cut short: its source was only removed once the copy was in place, so this is scratch.
         foreach (string partial in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.partial"))
@@ -308,11 +312,14 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
     }
 
-    /// <summary>A package folder renamed to a hidden .old folder until the change that replaces or removes it is saved.</summary>
+    /// <summary>A package folder renamed to a hidden .old or .removed folder until the change that replaces or removes it is saved.</summary>
     public sealed record SetAside(string Name, string Dest, string Old, bool Keep);
 
-    /// <summary>Renames the folder of each of <paramref name="names"/> that exists aside. A failure puts back what moved.</summary>
-    public List<SetAside> MoveAside(IEnumerable<string> names, PackageLock lockFile)
+    /// <summary>
+    /// Renames the folder of each of <paramref name="names"/> that exists aside, as .removed when <paramref name="removing"/>.
+    /// A failure puts back what moved.
+    /// </summary>
+    public List<SetAside> MoveAside(IEnumerable<string> names, PackageLock lockFile, bool removing = false)
     {
         var aside = new List<SetAside>();
         try
@@ -321,7 +328,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             {
                 string dest = layout.FolderOf(name);
                 if (!Directory.Exists(dest)) continue;
-                string old = Path.Combine(layout.PackagesFolder, $".{name}.old");
+                string old = Path.Combine(layout.PackagesFolder, $".{name}.{(removing ? "removed" : "old")}");
                 bool keep = KeepsOld(name, dest, lockFile);
                 if (Directory.Exists(old)) Retire(name, old, keep: true);
                 PackageFiles.MoveDirectory(dest, old);
