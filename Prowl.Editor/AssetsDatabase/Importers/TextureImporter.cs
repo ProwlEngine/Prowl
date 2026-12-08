@@ -577,6 +577,7 @@ public static class TextureSpriteMeta
     /// <summary>Writes the sprite settings into a texture's <c>.meta</c> and reimports it.</summary>
     public static void Save(Guid textureGuid, SpriteImportSettings s)
     {
+        if (EditorAssetBackend.Instance?.GuidToPath(textureGuid) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return;
         string abs = AbsolutePath(textureGuid);
         string metaPath = MetaFile.GetMetaPath(abs);
 

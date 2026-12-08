@@ -610,6 +610,7 @@ public class InspectorPanel : DockPanel
     internal static void SaveImportSettings(EditorAssetBackend db, Guid guid, string metaPath)
     {
         if (ImportSettingsEditor.Pending(guid) is not EchoObject settings || !File.Exists(metaPath)) return;
+        if (db.GuidToPath(guid) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return;
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject merged = meta.Settings ?? EchoObject.NewCompound();
