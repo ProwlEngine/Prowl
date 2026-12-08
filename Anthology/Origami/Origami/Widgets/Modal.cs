@@ -438,10 +438,14 @@ public static class Modal
     // Each modal gets a band: backdrop, content, then room for the popups opened inside it.
     private const int LayerStep = 10;
 
+    // Modals already drawn this pass, so one that moves up the stack while drawing is not drawn twice.
+    private static readonly HashSet<IModal> s_drawn = new(ReferenceEqualityComparer.Instance);
+
     public static void Draw(Paper paper)
     {
         (s_lastPopupModals, s_popupModals) = (s_popupModals, s_lastPopupModals);
         s_popupModals.Clear();
+        s_drawn.Clear();
         if (s_stack.Count == 0) return;
 
         // Only the modal on top when the pass starts takes Escape, so one pushed during the pass never sees the same press.
@@ -452,6 +456,7 @@ public static class Modal
         for (int i = 0; i < s_stack.Count; i++)
         {
             IModal modal = s_stack[i];
+            if (!s_drawn.Add(modal)) continue;
             slot++;
             int layer = BaseLayer + slot * LayerStep;
 
@@ -507,11 +512,11 @@ public static class Modal
                 }
             }
 
-            // A modal closed during its own draw shifts the ones above it down, so the next one is at this index now.
+            // A modal closed or moved up during its own draw shifts the ones above it down, so the next one is at this index now.
             int at = s_stack.IndexOf(modal);
             if (at != i)
             {
-                i = at < 0 ? i - 1 : at;
+                i = at < 0 || at > i ? i - 1 : at;
                 continue;
             }
 
