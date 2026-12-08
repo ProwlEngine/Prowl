@@ -8,10 +8,7 @@ using System.Reflection;
 
 namespace Prowl.Editor.Projects.Scripting;
 
-/// <summary>
-/// The one rule for files that are the same assembly: the first of each identity is used, and a later one is dropped,
-/// told of only when its bytes differ, since then something it ships never runs.
-/// </summary>
+/// <summary> Of files that are the same assembly the first is used; a dropped one is reported only when its bytes differ. </summary>
 public static class SameAssembly
 {
     /// <summary>The assembly name of a file, or its file name without the extension when it has none to read.</summary>
@@ -24,10 +21,7 @@ public static class SameAssembly
         }
     }
 
-    /// <summary>
-    /// The first item of each <paramref name="identity"/>, in order. <paramref name="differs"/> hears of each later one whose
-    /// <paramref name="file"/> has other bytes than the kept one's, as (kept, dropped).
-    /// </summary>
+    // differs hears of each dropped item whose file has other bytes than the kept one's, as (kept, dropped).
     public static List<T> FirstOfEach<T>(IEnumerable<T> items, Func<T, string> identity, Func<T, string> file, Action<T, T>? differs = null)
     {
         var kept = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);

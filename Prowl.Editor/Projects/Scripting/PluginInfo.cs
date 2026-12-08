@@ -61,10 +61,8 @@ public sealed class PluginInfo
 
     public bool IsManaged => !IsNative;
 
-    /// <summary>Whether the editor on this machine takes this plugin.</summary>
     public bool LoadsInEditor => AnyPlatform || Platforms.Contains(BuildPlatforms.Host);
 
-    /// <summary>Whether this plugin runs on the given CPU architecture.</summary>
     public bool RunsOn(string architecture)
         => Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase) || Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase);
 
@@ -163,10 +161,7 @@ public static class PluginScanner
         return result;
     }
 
-    /// <summary>
-    /// The plugins a build of this platform and architecture ships. A native of another CPU is left out
-    /// when its CPU came from a runtimes folder or another plugin of its file name matches the build.
-    /// </summary>
+    // A native of another CPU is left out when its CPU came from a runtimes folder or a same-named plugin matches the build.
     public static List<PluginInfo> ForBuild(IEnumerable<PluginInfo> plugins, string platform, string architecture)
     {
         List<PluginInfo> applicable = plugins.Where(p => p.AppliesToBuild(platform)).ToList();
@@ -179,10 +174,8 @@ public static class PluginScanner
             .ToList();
     }
 
-    /// <summary>
-    /// The managed plugin of each assembly name the editor loads and scripts compile against: the first that loads in this
-    /// editor, else the first of its name. Two that differ and would both load in the editor are an error.
-    /// </summary>
+    // Per assembly name: the first that loads in this editor, else the first of its name.
+    // Two that differ and would both load in the editor are an error.
     public static (List<PluginInfo> Chosen, string? Error, List<string> Warnings) ChooseManaged(IEnumerable<PluginInfo> plugins)
     {
         string? error = null;

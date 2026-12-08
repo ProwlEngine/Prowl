@@ -284,9 +284,6 @@ internal static class RoslynScriptBackend
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),
             new BlockingWaitAnalyzer(), new SceneAnalyzer());
 
-    /// <summary>
-    /// Run the Prowl script-safety analyzers, and the packages' own, over the compilation and surface their diagnostics.
-    /// </summary>
     private static IEnumerable<Diagnostic> RunAnalyzers(CSharpCompilation compilation, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers,
         AnalyzerConfigOptionsProvider options)
     {

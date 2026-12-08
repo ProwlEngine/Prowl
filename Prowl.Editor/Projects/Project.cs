@@ -83,7 +83,6 @@ public class Project
         foreach (string package in PackageFolders()) yield return package;
     }
 
-    /// <summary> Every visible file (or folder) matching the pattern in Assets and each package folder. </summary>
     public IEnumerable<string> EnumerateContent(string pattern = "*", bool directories = false)
         => ContentFolders().SelectMany(folder => EnumerateVisible(folder, directories, pattern));
 
@@ -106,14 +105,10 @@ public class Project
         return IsInside(full, AssetsPath, PackageFiles.PathComparison) || PackageFolders().Any(f => IsInside(full, f, PackageFiles.PathComparison));
     }
 
-    /// <summary> True when the path is strictly inside the folder. </summary>
     public static bool IsInside(string path, string folder, StringComparison comparison = StringComparison.OrdinalIgnoreCase)
         => Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, comparison);
 
-    /// <summary>
-    /// The asset path with "." and ".." segments resolved, so it names its file the one way. A path that leads out of the
-    /// project, or into neither asset root, comes back unchanged for the caller to refuse.
-    /// </summary>
+    // A path that leads out of the project, or into neither asset root, comes back unchanged for the caller to refuse.
     public static string ResolveDots(string assetPath)
     {
         bool package = IsPackagePath(assetPath);
@@ -149,10 +144,7 @@ public class Project
             ? PackagesPrefix + assetPath[PackagesPrefix.Length..]
             : assetPath;
 
-    /// <summary>
-    /// True for a Packages: path that is not inside a package: the root itself, or anything directly under it that is
-    /// not an existing package folder (the manifest, the lock, a loose file). The editor never writes those.
-    /// </summary>
+    /// <summary> True for the Packages: root, or anything under it outside a package folder (the manifest, a loose file). </summary>
     public bool IsOutsidePackage(string assetPath)
     {
         assetPath = ResolveDots(assetPath);
