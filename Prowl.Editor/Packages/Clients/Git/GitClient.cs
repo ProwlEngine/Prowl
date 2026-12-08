@@ -68,6 +68,13 @@ public sealed partial class GitClient
         }
     }
 
+    // A checkout in use is marked as new at each step, so a sweep never takes it for one left behind.
+    private static void KeepFresh(string work)
+    {
+        try { Directory.SetLastWriteTimeUtc(work, DateTime.UtcNow); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     private static void StayOutsideAnyRepository(ProcessStartInfo start)
     {
         start.WorkingDirectory = OutsideAnyRepository;
@@ -189,6 +196,7 @@ public sealed partial class GitClient
         string what = Display(url);
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
+        KeepFresh(work);
         await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, InitFor(commit)).ConfigureAwait(false);
         // git-lfs downloads from the remote, so it needs one, even for a file:// address.
         await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "remote", "add", "origin", url).ConfigureAwait(false);
@@ -210,6 +218,7 @@ public sealed partial class GitClient
             List<string> fetch = ["fetch", "--no-tags", "--progress", "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*"];
             if (reference != null && reference.StartsWith("refs/", StringComparison.Ordinal) && RepositoryLocator.IsValidRef(reference))
                 fetch.Add($"+{reference}:refs/prowl/wanted");
+            KeepFresh(work);
             (exit, _, error) = await RunAsync(repo, url, s_fetchTimeout, cancel, fetching, true, [.. fetch]).ConfigureAwait(false);
             if (exit != 0) throw Failure($"fetch {what}", error);
             (int found, _, _) = await RunAsync(repo, null, s_listTimeout, cancel, null, true, "cat-file", "-e", commit + "^{commit}").ConfigureAwait(false);
@@ -218,6 +227,7 @@ public sealed partial class GitClient
 
         // A checkout rather than git archive, so files kept in Git LFS come out whole when git-lfs is installed. Line
         // endings and symlinks are fixed so the archive has the same bytes on every machine.
+        KeepFresh(work);
         status?.Report($"Checking out {what}…");
         await RunOrThrowAsync(repo, url, s_fetchTimeout, $"check out {what}", cancel, true,
             "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
@@ -225,6 +235,7 @@ public sealed partial class GitClient
         await ThrowIfLfsMissingAsync(repo, what, cancel).ConfigureAwait(false);
 
         // git archive is what a GitHub download is made from: its list of files leaves out those marked export-ignore.
+        KeepFresh(work);
         string listing = Path.Combine(work, "listing.zip");
         await RunOrThrowAsync(repo, null, s_fetchTimeout, $"list the files of {what}", cancel, true,
             "archive", "--format=zip", "-0", "-o", listing, commit).ConfigureAwait(false);
@@ -233,6 +244,7 @@ public sealed partial class GitClient
             exported = [.. archive.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => e.FullName)];
         File.Delete(listing);
 
+        KeepFresh(work);
         WriteZip(repo, commit, destination, what, progress, cancel, exported);
     }
 
@@ -248,6 +260,7 @@ public sealed partial class GitClient
             (int exit, _, string error) = await RunAsync(repo, url, s_fetchTimeout, cancel, null, true,
                 "fetch", "--depth", "1", "--filter=blob:none", "--no-tags", "--", url, commit).ConfigureAwait(false);
             if (exit != 0) throw Failure($"read {what}", error);
+            KeepFresh(repo);
             string listed = await RunOrThrowAsync(repo, null, s_listTimeout, $"read {what}", cancel, true, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
             return PackageFoldersIn(listed.Split('\0', StringSplitOptions.RemoveEmptyEntries));
         }
