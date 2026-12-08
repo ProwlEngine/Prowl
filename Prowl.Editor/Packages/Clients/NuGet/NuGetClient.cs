@@ -33,9 +33,8 @@ public sealed class NuGetClient
     private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
 
     private readonly SourceRepository _repository;
-    private readonly string _host;
 
-    internal string Host => _host;
+    internal string Host { get; }
     internal string ServiceIndex { get; }
     private readonly string? _setupProblem;
     // Our own cache holds the archives, so NuGet's is neither read nor filled.
@@ -50,12 +49,12 @@ public sealed class NuGetClient
     public NuGetClient(string serviceIndex = NuGetOrgIndex, HttpMessageHandler? handler = null, string? username = null, string? password = null, string? setupProblem = null)
     {
         var uri = new Uri(serviceIndex);
-        _host = uri.Host;
+        Host = uri.Host;
         ServiceIndex = serviceIndex;
         _setupProblem = setupProblem;
         bool signedIn = !string.IsNullOrEmpty(password);
         if (signedIn && uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
-            _setupProblem ??= $"The feed {_host} is not https, so its sign-in would be sent unencrypted. Use an https address.";
+            _setupProblem ??= $"The feed {Host} is not https, so its sign-in would be sent unencrypted. Use an https address.";
 
         var providers = new List<INuGetResourceProvider>(Repository.Provider.GetCoreV3().Select(p => p.Value));
         if (signedIn && _setupProblem == null)
@@ -180,7 +179,7 @@ public sealed class NuGetClient
                 var url = new Uri(baseAddress, $"{lowerId}/{lowerVersion}/{lowerId}.{lowerVersion}.nupkg");
                 using HttpResponseMessage response = await _http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
-                if (!response.IsSuccessStatusCode) throw new PackageException($"The NuGet feed {_host} answered {(int)response.StatusCode} {response.ReasonPhrase} for {what}.");
+                if (!response.IsSuccessStatusCode) throw new PackageException($"The NuGet feed {Host} answered {(int)response.StatusCode} {response.ReasonPhrase} for {what}.");
                 await GitHubClient.CopyLimitedAsync(response, destination, MaxPackageBytes, what, null, token, cancel).ConfigureAwait(false);
                 return true;
             }
@@ -274,22 +273,22 @@ public sealed class NuGetClient
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            throw new PackageException($"The NuGet feed {_host} did not answer in time. Check the connection and try again.");
+            throw new PackageException($"The NuGet feed {Host} did not answer in time. Check the connection and try again.");
         }
         // NuGet wraps a cancellation in FatalProtocolException, which must still read as a cancel or a timeout.
         catch (FatalProtocolException) when (timeout.IsCancellationRequested)
         {
             cancel.ThrowIfCancellationRequested();
-            throw new PackageException($"The NuGet feed {_host} did not answer in time. Check the connection and try again.");
+            throw new PackageException($"The NuGet feed {Host} did not answer in time. Check the connection and try again.");
         }
         catch (FatalProtocolException ex) when (ex.InnerException is HttpRequestException http)
         {
-            if (http.StatusCode is { } status) throw new PackageException($"NuGet feed {_host} answered {(int)status} {status} for {what}." + (status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? " Check its sign-in in Preferences, under Packages." : ""), ex);
+            if (http.StatusCode is { } status) throw new PackageException($"NuGet feed {Host} answered {(int)status} {status} for {what}." + (status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? " Check its sign-in in Preferences, under Packages." : ""), ex);
             throw Unreachable(http);
         }
         catch (FatalProtocolException ex)
         {
-            throw new PackageException($"NuGet feed {_host} could not be read for {what}: {ex.Message}", ex);
+            throw new PackageException($"NuGet feed {Host} could not be read for {what}: {ex.Message}", ex);
         }
         catch (HttpRequestException ex)
         {
@@ -298,5 +297,5 @@ public sealed class NuGetClient
     }
 
     private PackageException Unreachable(HttpRequestException ex)
-        => new($"The NuGet feed {_host} could not be reached: {ex.Message.TrimEnd('.')}. Check the connection and try again.", ex);
+        => new($"The NuGet feed {Host} could not be reached: {ex.Message.TrimEnd('.')}. Check the connection and try again.", ex);
 }
