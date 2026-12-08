@@ -175,8 +175,8 @@ internal sealed class PackageCache
         string hash;
         try { hash = File.ReadAllText(indexFile).Trim(); }
         catch (IOException) { return null; }
-        string path = ArchivePath(hash);
-        if (!IsHash(hash) || !File.Exists(path))
+        string? path = IsHash(hash) ? ArchivePath(hash) : null;
+        if (path == null || !File.Exists(path))
         {
             TryDelete(indexFile);
             return null;
