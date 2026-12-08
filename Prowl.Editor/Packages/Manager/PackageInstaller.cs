@@ -311,7 +311,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         foreach (SetAside a in aside)
         {
-            try { if (!Directory.Exists(a.Dest)) Directory.Move(a.Old, a.Dest); }
+            try { if (!Directory.Exists(a.Dest)) PackageFiles.MoveDirectory(a.Old, a.Dest); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
