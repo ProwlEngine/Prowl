@@ -229,28 +229,13 @@ public sealed partial class PackageManager : IDisposable
         // from what the packages needing it ask for: missing without a folder, to restore with one left from a source.
         foreach (string name in graph.Wanted.Where(n => !listed.Contains(n) && !IsLocalFolder(n, lockFile)).Order(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            List<(string For, PackageDependency Dep)> need = [.. graph.Requests(name).Where(r => r.Declared != null).Select(r => (r.Parent, r.Declared!))];
-            if (need.Count == 0) continue;
-            (string For, PackageDependency Dep) first = need[0];
-            // The version that suits every package needing it from the same source, where the source can combine them.
-            string? version = first.Dep.Version;
-            string? identity = SafeIdentity(first.Dep.Source);
-            string? conflict = null;
-            foreach ((string otherFor, PackageDependency other) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
-            {
-                string? combined;
-                try { combined = PackageSources.For(first.Dep.Source).Reconcile(version, other.Version); }
-                catch (PackageException) { break; }
-                if (combined == null && (version != null || other.Version != null))
-                {
-                    conflict = $"{first.For} needs {version ?? "the default"} and {otherFor} needs {other.Version ?? "the default"}, which can't both be installed.";
-                    break;
-                }
-                version = combined;
-            }
+            if (graph.Requests(name).Select(r => r.Declared).FirstOrDefault(d => d != null) is not { } first) continue;
+            VersionChoice? choice = null;
+            try { choice = graph.Choose(name, first.Source); }
+            catch (PackageException) { }
             listed.Add(name);
-            InstalledPackage missing = ReadListed(name, first.Dep.Source, version, null, manifest, false, [.. graph.NeededBy(name)]);
-            list.Add(conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = conflict });
+            InstalledPackage missing = ReadListed(name, first.Source, choice?.Pin ?? first.Version, null, manifest, false, [.. graph.NeededBy(name)]);
+            list.Add(choice?.Conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = choice.Conflict });
         }
 
         if (Directory.Exists(Layout.PackagesFolder))
