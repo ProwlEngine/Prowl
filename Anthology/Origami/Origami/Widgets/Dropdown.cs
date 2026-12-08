@@ -242,7 +242,7 @@ public sealed class DropdownBuilder<T>
                         Color chevCol = chevColor;
                         _paper.Box("chev")
                             .Width(m.IconWidth)
-                            .Margin(0, m.Padding, 0, 0)
+                            .MarginRight(m.Padding)
                             .IsNotInteractable()
                             .OnPostLayout((h2, r2) => _paper.Draw(ref h2, (canvas, rr) => DropdownInternal.DrawChevron(canvas, rr, up, chevCol)));
                     }

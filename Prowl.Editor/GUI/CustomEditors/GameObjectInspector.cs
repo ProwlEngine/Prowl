@@ -343,7 +343,7 @@ public static partial class GameObjectInspector
         // Tag + Layer row (label-inside sel dropdowns)
         using (paper.Row("gi_tag_layer")
             .Height(26)
-            .Margin(0, 0, 4, 0)
+            .MarginTop(4)
             .Padding(11, 11, 0, 0)
             .Gap(7)
             .Enter())
@@ -406,7 +406,7 @@ public static partial class GameObjectInspector
         {
             paper.Box($"{id}_lbl")
                 .Width(UnitValue.Auto).Height(EditorTheme.RowHeight)
-                .Margin(4, 4, 0, 0)
+                .Margin(4, 0)
                 .IsNotInteractable()
                 .Text(label, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSize);
 
@@ -559,7 +559,7 @@ public static partial class GameObjectInspector
             {
                 // Wrap the checkbox so its short toggle row centers vertically in the header.
                 using (paper.Box($"{compId}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    .Margin(0, UnitValue.StretchOne).Enter())
                     Origami.Checkbox(paper, $"{compId}_en", comp.Enabled,
                         v => { Undo.RecordObject(comp, "Toggle Component"); comp.Enabled = v; comp.OnValidate(); })
                         .NoLabel().Show();
@@ -1116,7 +1116,7 @@ public static partial class GameObjectInspector
         using (paper.Row($"gi_add_{key}")
             .Height(EditorTheme.RowHeight)
             .BackgroundColor(EditorTheme.Neutral300)
-            .Rounded(EditorTheme.Roundness).Margin(0, 0, 0, 1)
+            .Rounded(EditorTheme.Roundness).MarginBottom(1)
             .PaddingLeft(6).Gap(4)
             .Enter())
         {

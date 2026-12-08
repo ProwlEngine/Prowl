@@ -438,7 +438,7 @@ internal static class CSGSections
     {
         using (paper.Row($"{id}_c").Height(UnitValue.Auto).MinHeight(RowHeight).Enter())
             control();
-        paper.Box(id).Width(22).Height(RowHeight).Rounded(5).Margin(4, 0, 0, 0)
+        paper.Box(id).Width(22).Height(RowHeight).Rounded(5).MarginLeft(4)
             .BackgroundColor(s_tileColor)
             .Hovered.BackgroundColor(EditorTheme.Hover).End()
             .Text(EditorIcons.ArrowsRotate, font).TextColor(EditorTheme.Ink400)
@@ -521,7 +521,7 @@ internal static class CSGSections
                         .FontSize(Small - 1f).Alignment(TextAlignment.MiddleCenter);
                     if (iconsOnly) continue;
                     paper.Box($"{id}_{i}_t").Width(UnitValue.Auto).Height(RowHeight)
-                        .Margin(0, UnitValue.StretchOne, 0, 0).IsNotInteractable()
+                        .MarginRight(UnitValue.StretchOne).IsNotInteractable()
                         .Text(tile.Label, font).TextColor(ink)
                         .FontSize(Small).Alignment(TextAlignment.MiddleCenter);
                 }
@@ -620,7 +620,7 @@ internal static class CSGSections
             {
                 (string label, bool on, string? tip, System.Action toggle) = chips[i];
                 ElementBuilder chip = paper.Box($"{id}_{i}").Width(UnitValue.Auto).Height(20).Padding(8, 8, 0, 0).Rounded(10)
-                    .Margin(0, 0, 1, 1)
+                    .Margin(0, 1)
                     .BackgroundColor(on ? EditorTheme.Accent : s_tileColor)
                     .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
                     .Text(label, font).TextColor(on ? SColor.White : EditorTheme.Ink400)
@@ -644,7 +644,7 @@ internal static class CSGSections
     /// <summary>A small centred title inside a column, for a group of its controls.</summary>
     private static void Heading(Paper paper, Scribe.FontFile font, string id, string text)
     {
-        paper.Box(id).Height(16).Margin(0, 0, 4, 0).IsNotInteractable()
+        paper.Box(id).Height(16).MarginTop(4).IsNotInteractable()
             .Text(text.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
             .FontSize(Small - 1f).Alignment(TextAlignment.MiddleCenter);
     }

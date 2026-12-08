@@ -57,11 +57,11 @@ public class RagdollGeneratorWindow : DockPanel
                 Origami.NumericField<float>(paper, "rg_mass_v", _settings.TotalMass, v => _settings = _settings with { TotalMass = v > 0f ? v : 0.01f }).Show());
             EditorGUI.SettingsToggle(paper, "rg_extra", "Hands and Feet", _settings.HandsAndFeet, v => _settings = _settings with { HandsAndFeet = v });
 
-            using (paper.Row("rg_buttons").Height(28).Margin(0, 0, 12, 0).Enter())
+            using (paper.Row("rg_buttons").Height(28).MarginTop(12).Enter())
                 Origami.Button(paper, "rg_copy", "Generate Ragdoll", () => GenerateCopy(animator!))
                     .Primary().Disabled(!canCopy).Width(UnitValue.Stretch()).Show();
 
-            paper.Box("rg_hint").Height(UnitValue.Auto).Margin(0, 0, 8, 0)
+            paper.Box("rg_hint").Height(UnitValue.Auto).MarginTop(8)
                 .Text("Makes a limp copy of the character with its animators removed. For an animated character, add a Ragdoll node to its graph instead, which makes its own bodies.", font)
                 .TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall).Wrap(Scribe.TextWrapMode.Wrap);
         }

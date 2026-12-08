@@ -189,7 +189,7 @@ public sealed class MultiDropdownBuilder<T>
                 // anywhere on the field opens the popover, so this is just the labelled hint.
                 _paper.Box("add")
                     .Width(UnitValue.Auto).MinWidth(70).Height(22)
-                    .Margin(4, 4, 0, 0)
+                    .Margin(4, 0)
                     .Alignment(TextAlignment.MiddleLeft)
                     .IsNotInteractable()
                     .Text(_placeholder, font)
@@ -254,7 +254,7 @@ public sealed class MultiDropdownBuilder<T>
             .Enter())
         {
             _paper.Box("l").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .IsNotInteractable()
                 .Text(label, font!).TextColor(tx).FontSize(_theme.Metrics.FontSize - 2f).Alignment(TextAlignment.MiddleLeft);
 

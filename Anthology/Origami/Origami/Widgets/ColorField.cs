@@ -141,7 +141,7 @@ public sealed class ColorFieldBuilder
         {
             // Swatch (rounded, subtle white rim).
             _paper.Box("sw")
-                .Width(sws).Height(sws).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Width(sws).Height(sws).Margin(0, UnitValue.Stretch())
                 .Rounded(metrics.SmallRounding)
                 .BackgroundColor(SysColor.FromArgb(ai, ri, gi, bi))
                 .BorderColor(swatchBorder).BorderWidth(1)
@@ -151,7 +151,7 @@ public sealed class ColorFieldBuilder
             {
                 Scribe.FontFile mono = _theme.Mono ?? font;
                 _paper.Box("hex")
-                    .Width(UnitValue.Stretch()).Height(_height).Margin(8, 0, 0, 0).IsNotInteractable()
+                    .Width(UnitValue.Stretch()).Height(_height).MarginLeft(8).IsNotInteractable()
                     .Text(hexText, mono).TextColor(ink.C500)
                     .FontSize(metrics.FontSize - 1).Alignment(TextAlignment.MiddleLeft);
 

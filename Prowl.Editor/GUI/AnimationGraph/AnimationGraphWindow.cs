@@ -620,7 +620,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             });
 
         using (paper.Row("ag_stateActions").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Margin(0, 0, 0, m.SpacingLarge).Enter())
+            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, "ag_stateOpen", "Open Graph", () => EnterState(state)).Subtle().Width(UnitValue.Stretch()).Show();
             if (!state.UsesAsset)
@@ -734,7 +734,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     // children are scoped to the row, so they use constant ids.
     private static ElementBuilder ParameterRow(Paper paper, OrigamiMetrics m, string key, int index, string name, bool selected)
         => paper.Row(key, index).Width(UnitValue.Stretch()).Height(m.RowHeight + 4)
-            .Margin(m.Padding, m.Padding, 1, 1).Padding(m.Padding, 4, 0, 0).Gap(m.SpacingMedium)
+            .Margin(m.Padding, 1).Padding(m.Padding, 4, 0, 0).Gap(m.SpacingMedium)
             .Rounded(m.SmallRounding)
             .BackgroundColor(selected ? EditorTheme.WithAlpha(EditorTheme.Accent, 50) : Color.Transparent)
             .Hovered.BackgroundColor(selected ? EditorTheme.WithAlpha(EditorTheme.Accent, 70) : EditorTheme.Neutral300).End()
@@ -791,7 +791,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft));
 
         DrawParameterDefault(paper, "agi_param", parameter);
-        EditorGUI.PillButton(paper, "agi_delete", "Delete Parameter", false, () => DeleteParameter(parameter)).Margin(0, 0, m.Spacing, m.Spacing);
+        EditorGUI.PillButton(paper, "agi_delete", "Delete Parameter", false, () => DeleteParameter(parameter)).Margin(0, m.Spacing);
     }
 
     private void OpenParameterPopup(Float2 screen)
@@ -949,7 +949,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
         {
             int index = i;
             using (paper.Row($"{id}_r{index}").Width(UnitValue.Stretch()).Height(Origami.Current.Metrics.RowHeight)
-                .Margin(0, 0, 0, 4).AlignItems(LayoutAlignment.Center).Enter())
+                .MarginBottom(4).AlignItems(LayoutAlignment.Center).Enter())
             {
                 DrawEntry(paper, $"{id}_e{index}", bones, entries, index, Write);
 

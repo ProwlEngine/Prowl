@@ -392,7 +392,7 @@ internal sealed class InputBindingPopup
             DeviceIcon(paper, "ibp_ctl_icon", device, 18f);
             InputBindingDisplay.Keycap(paper, "ibp_ctl_key", InputBindingDisplay.ControlName(binding), InputBindingDisplay.DeviceColor(device), large: true);
 
-            using (paper.Column("ibp_ctl_meta").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Column("ibp_ctl_meta").Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
             {
                 paper.Box("ibp_ctl_name").Height(20)
                     .Text(InputBindingDisplay.ControlName(binding), EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!)
@@ -463,7 +463,7 @@ internal sealed class InputBindingPopup
                 .BackgroundColor(listening || picking ? EditorTheme.WithAlpha(EditorTheme.Accent, 34) : EditorTheme.Neutral200)
                 .BorderColor(listening || picking ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
-                paper.Box($"{id}_n").Width(70).Height(28).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                paper.Box($"{id}_n").Width(70).Height(28).Margin(0, UnitValue.StretchOne)
                     .Text(InputBindingDisplay.PartName(name), EditorTheme.FontMedium ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
                     .FontSize(InputBindingDisplay.LabelSize + 1).Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
                 DeviceIcon(paper, $"{id}_i", device, 16f);
@@ -649,7 +649,7 @@ internal sealed class InputBindingPopup
                 .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 InputBindingDisplay.Caption(paper, $"{id}_n", (i + 1).ToString());
-                paper.Box($"{id}_t").Width(UnitValue.Auto).Height(28).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                paper.Box($"{id}_t").Width(UnitValue.Auto).Height(28).Margin(0, UnitValue.StretchOne)
                     .Text(ProcessorName(proc), EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink500)
                     .FontSize(InputBindingDisplay.LabelSize + 1).Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
 
@@ -700,14 +700,14 @@ internal sealed class InputBindingPopup
     private static void ProcessorFloat(Paper paper, string id, string label, float value, Action<float> setter)
     {
         InputBindingDisplay.Caption(paper, $"{id}_l", label);
-        using (paper.Box($"{id}_w").Width(70).Height(28).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Box($"{id}_w").Width(70).Height(28).Margin(0, UnitValue.StretchOne).Enter())
             Origami.NumericField<float>(paper, id, value, setter).Step(0.05f).Show();
     }
 
     private static void ProcessorBool(Paper paper, string id, string label, bool value, Action<bool> setter)
     {
         InputBindingDisplay.Caption(paper, $"{id}_l", label);
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(28).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(28).Margin(0, UnitValue.StretchOne).Enter())
             Origami.Checkbox(paper, id, value, setter).Show();
     }
 
@@ -740,7 +740,7 @@ internal sealed class InputBindingPopup
 
     private static void DeviceIcon(Paper paper, string id, InputDevice device, float size)
     {
-        paper.Box(id).Width(size + 4).Height(size + 4).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(size + 4).Height(size + 4).Margin(0, UnitValue.StretchOne)
             .Text(InputBindingDisplay.DeviceIcon(device), EditorTheme.DefaultFont!).TextColor(InputBindingDisplay.DeviceColor(device))
             .FontSize(size).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
     }

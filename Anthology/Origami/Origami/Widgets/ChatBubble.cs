@@ -141,7 +141,7 @@ public sealed class ChatBubbleBuilder
 
         // Outer row: [avatar] [bubble] (them) or right-aligned [bubble] (me). Avatar carries the gap.
         ElementBuilder row = _paper.Row($"{_id}_row").Width(UnitValue.Auto).Height(UnitValue.Auto);
-        if (_tail == BubbleTailDirection.Right) row.Margin(UnitValue.Stretch(), 0, 0, 0);
+        if (_tail == BubbleTailDirection.Right) row.MarginLeft(UnitValue.Stretch());
         using (row.Enter())
         {
             if (avatarOnLeft)
@@ -200,7 +200,7 @@ public sealed class ChatBubbleBuilder
                 if (!string.IsNullOrEmpty(_footer) && font != null)
                 {
                     _paper.Box("ftr")
-                        .Width(UnitValue.Stretch()).Height(UnitValue.Auto).Margin(0, 0, 2, 0)
+                        .Width(UnitValue.Stretch()).Height(UnitValue.Auto).MarginTop(2)
                         .IsNotInteractable()
                         .Text(_footer, font).TextColor(footerCol)
                         .FontSize(m.FontSizeSmall - 1f)

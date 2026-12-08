@@ -155,7 +155,7 @@ public class AudioMixerAssetEditor : AssetImporterEditor
         OrigamiMetrics m = Origami.Current.Metrics;
 
         using (paper.Row($"{id}_toolbar").Height(28)
-            .Margin(0, 0, m.Spacing, m.Spacing).Enter())
+            .Margin(0, m.Spacing).Enter())
         {
             Origami.Button(paper, $"{id}_add", "Add Group", () =>
             {
@@ -235,7 +235,7 @@ public class AudioMixerAssetEditor : AssetImporterEditor
         AudioMixerSnapshot selected = mixer.FindSnapshot(_snapshot);
 
         using (paper.Row($"{id}_snaps").Height(26)
-            .Margin(0, 0, 0, m.Spacing).Enter())
+            .MarginBottom(m.Spacing).Enter())
         {
             paper.Box($"{id}_snaps_lbl").Width(70).Height(22)
                 .Text("Snapshots", EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont)
@@ -297,7 +297,7 @@ public class AudioMixerAssetEditor : AssetImporterEditor
         // Editing one is a second row rather than a popup: the thing being edited is the mixer behind
         // it, and a dialog over the console would hide what a recapture is about to record.
         using (paper.Row($"{id}_snap_edit").Height(26)
-            .Margin(0, 0, 0, m.Spacing).Enter())
+            .MarginBottom(m.Spacing).Enter())
         {
             AudioMixerSnapshot editing = selected;
 

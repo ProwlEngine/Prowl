@@ -156,7 +156,7 @@ public abstract class AssetImporterEditor
 
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row($"{id}_savebar").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, m.SpacingLarge)
+            .Margin(m.PaddingLarge, m.SpacingLarge)
             .Gap(m.SpacingMedium).Enter())
         {
             paper.Box($"{id}_savebar_spacer").Height(1).IsNotInteractable();
@@ -188,7 +188,7 @@ public abstract class AssetImporterEditor
         OrigamiMetrics m = Origami.Current.Metrics;
 
         using (paper.Row($"{id}_applybar").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, m.SpacingLarge)
+            .Margin(m.PaddingLarge, m.SpacingLarge)
             .Gap(m.SpacingMedium).Enter())
         {
             // Pushes both buttons to the right.

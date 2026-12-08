@@ -399,7 +399,7 @@ public sealed class NodeGraphPanel : DockPanel
 
             float trackW = MathF.Max(1f, (ctx.Node.Width - 18f) * ctx.Zoom);
             // ctx.Control keeps the drag here instead of letting it bubble up and move the node.
-            var track = ctx.Control(P.Box(ctx.Id("track")).Width(P.Percent(100)).Height(ctx.S(8f)).Margin(0, 0, ctx.S(5f), 0)
+            var track = ctx.Control(P.Box(ctx.Id("track")).Width(P.Percent(100)).Height(ctx.S(8f)).MarginTop(ctx.S(5f))
                 .Rounded(ctx.S(4f)).BackgroundColor(Palette.C(10, 10, 24, 0.85f))
                 .Cursor(PaperCursor.ResizeHorizontal)
                 .Tooltip("Drag to set the noise scale"));
@@ -433,7 +433,7 @@ public sealed class NodeGraphPanel : DockPanel
         float pad = ctx.S(9f);
         using (P.Row(ctx.Id("sw")).Width(P.Percent(100)).Height(P.Percent(100)).Padding(pad, pad, 0, 0).Enter())
             for (int i = 0; i < Swatches.Length; i++)
-                P.Box("sw", i).Width(P.Stretch()).Height(ctx.S(14f)).Margin(0, i < Swatches.Length - 1 ? ctx.S(4f) : 0, 0, 0)
+                P.Box("sw", i).Width(P.Stretch()).Height(ctx.S(14f)).MarginRight(i < Swatches.Length - 1 ? ctx.S(4f) : 0)
                     .Rounded(ctx.S(3f)).BackgroundColor(Swatches[i]).IsNotInteractable();
     }
 
@@ -529,7 +529,7 @@ public sealed class NodeGraphPanel : DockPanel
                 int depth = i;
                 GraphDoc doc = _docs[_path[i]];
                 if (i > 0)
-                    P.Box("tb_sep" + i).Width(P.Auto).Height(P.Auto).Margin(4, 4, P.Stretch(), P.Stretch())
+                    P.Box("tb_sep" + i).Width(P.Auto).Height(P.Auto).Margin(4, P.Stretch())
                         .Text("/", Fonts.Reg).FontSize(12f * Palette.TS).TextColor(Palette.TLo);
 
                 var crumb = Origami.Button(P, "tb_crumb" + i, doc.Title).Small();

@@ -830,11 +830,11 @@ public static class PropertyGridRenderer
                     .Cursor(PaperCursor.Pointer)
                     .Enter())
                 {
-                    paper.Box("ci").Width(14).Height(headH).Margin(0, 0, st, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, acc, size: 12f);
+                    paper.Box("ci").Width(14).Height(headH).Margin(0, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, acc, size: 12f);
                     paper.Box("cc").Width(st).Height(headH).IsNotInteractable()
                         .Text(string.IsNullOrEmpty(label) ? $"{list.Count} elements" : $"{label}  ({list.Count})", font)
                         .TextColor(tMid).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("cv").Width(12).Height(headH).Margin(0, 0, st, st).IsNotInteractable()
+                    paper.Box("cv").Width(12).Height(headH).Margin(0, st).IsNotInteractable()
                         .Icon(paper, expanded ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
                 }
 
@@ -861,7 +861,7 @@ public static class PropertyGridRenderer
                             using (paper.Box($"{id}_v_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
                                 DrawFieldControl(paper, $"{id}_el_{sk}", elementType, list[idx], config, v => { list[idx] = v; onChange(list); }, depth + 1);
 
-                            paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, st, st)
+                            paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
                                 .Hovered.BackgroundColor(redBg).End()
                                 .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
                                 .OnClick(idx, (j, _) => RemoveAt(j)).Cursor(PaperCursor.Pointer);
@@ -916,7 +916,7 @@ public static class PropertyGridRenderer
                     paper.Box($"{id}_nt_{sk}").Width(st).Height(rowH).IsNotInteractable()
                         .Text(list[i]?.GetType().Name ?? elementType.Name, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-                    paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, st, st)
+                    paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
                         .Hovered.BackgroundColor(redBg).End()
                         .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
                         .OnClick(i, (j, e) => { e.StopPropagation(); RemoveAt(j); }).Cursor(PaperCursor.Pointer);
@@ -963,12 +963,12 @@ public static class PropertyGridRenderer
                     .Cursor(PaperCursor.Pointer)
                     .Enter())
                 {
-                    paper.Box("nli").Width(14).Height(headH).Margin(0, 0, st, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, color, size: 13f);
+                    paper.Box("nli").Width(14).Height(headH).Margin(0, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, color, size: 13f);
                     paper.Box("nlt").Width(UnitValue.Auto).Height(headH).IsNotInteractable()
                         .Text(string.IsNullOrEmpty(label) ? elementType.Name : label, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("nlc").Width(st).Height(headH).Margin(4, 0, 0, 0).IsNotInteractable()
+                    paper.Box("nlc").Width(st).Height(headH).MarginLeft(4).IsNotInteractable()
                         .Text($"[{list.Count}]", mono).TextColor(tLo).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("nlv").Width(12).Height(headH).Margin(0, 0, st, st).IsNotInteractable()
+                    paper.Box("nlv").Width(12).Height(headH).Margin(0, st).IsNotInteractable()
                         .Icon(paper, expanded ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
                 }
 

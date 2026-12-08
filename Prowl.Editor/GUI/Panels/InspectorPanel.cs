@@ -412,7 +412,7 @@ public class InspectorPanel : DockPanel
         {
             // Large icon
             paper.Box("insp_h_icon")
-                .Width(36).Height(36).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Width(36).Height(36).Margin(0, UnitValue.StretchOne)
                 .BackgroundColor(EditorTheme.Hover)
                 .Rounded(EditorTheme.Roundness)
                 .Text(icon, font)
@@ -421,7 +421,7 @@ public class InspectorPanel : DockPanel
                 .Alignment(TextAlignment.MiddleCenter);
 
             using (paper.Column("insp_h_info").Height(UnitValue.Auto).Gap(2)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                .Margin(0, UnitValue.StretchOne).Enter())
             {
                 paper.Box("insp_h_name")
                     .Height(22)

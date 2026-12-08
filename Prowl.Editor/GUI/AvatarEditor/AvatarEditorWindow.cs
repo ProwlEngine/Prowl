@@ -540,7 +540,7 @@ public class AvatarEditorWindow : DockPanel
 
         string id = $"avatar_bone_{bone}";
         using (paper.Row(id).Width(UnitValue.Stretch()).Height(m.RowHeight)
-            .Margin(m.PaddingLarge, m.PaddingLarge, 1, 1).Padding(m.Padding, m.Padding, 0, 0)
+            .Margin(m.PaddingLarge, 1).Padding(m.Padding, m.Padding, 0, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(bone == _hoveredBone ? EditorTheme.Neutral400 : EditorTheme.Neutral300)
             .Hovered.BackgroundColor(EditorTheme.Neutral400).End()
@@ -584,7 +584,7 @@ public class AvatarEditorWindow : DockPanel
 
         string id = $"avatar_slot_{bone}";
         using (paper.Row(id).Width(UnitValue.Stretch()).Height(m.RowHeight + 4)
-            .Margin(m.PaddingLarge, m.PaddingLarge, 1, 1).Padding(m.Padding, m.Padding, 0, 0)
+            .Margin(m.PaddingLarge, 1).Padding(m.Padding, m.Padding, 0, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.Neutral300)
             .Hovered.BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.Neutral400).End()
@@ -605,7 +605,7 @@ public class AvatarEditorWindow : DockPanel
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleRight);
 
             if (mapped)
-                using (paper.Box($"{id}_clear_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(m.SpacingMedium, 0, 0, 0).Enter())
+                using (paper.Box($"{id}_clear_w").Width(UnitValue.Auto).Height(UnitValue.Auto).MarginLeft(m.SpacingMedium).Enter())
                     Origami.IconButton(paper, $"{id}_clear", EditorIcons.Xmark_I, () => Edit("Unmap Avatar Bone", () => _map.Remove(bone)))
                         .Small().Width(22).Height(m.RowHeight).Ghost().Show();
         }

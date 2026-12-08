@@ -105,7 +105,7 @@ public class InputActionMapEditor : AssetImporterEditor
             .Rounded(m.ContainerRounding)
             .BackgroundColor(open ? EditorTheme.Neutral400 : Color.Transparent)
             .BorderColor(open ? EditorTheme.BorderStrong : Color.Transparent).BorderWidth(1)
-            .Margin(0, 0, 0, open ? m.SpacingLarge : 0)
+            .MarginBottom(open ? m.SpacingLarge : 0)
             .Enter();
 
         using (paper.Row($"{id}_row").Height(RowHeight).Padding(12, 12, 0, 0).Gap(m.SpacingLarge + 2).Clip()
@@ -121,7 +121,7 @@ public class InputActionMapEditor : AssetImporterEditor
             })
             .Enter())
         {
-            paper.Box($"{id}_kind").Width(26).Height(26).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box($"{id}_kind").Width(26).Height(26).Margin(0, UnitValue.StretchOne)
                 .Rounded(m.SmallRounding + 1).BackgroundColor(EditorTheme.WithAlpha(kindColor, 36))
                 .Text(InputBindingDisplay.KindIcon(kind), font).TextColor(kindColor)
                 .FontSize(InputBindingDisplay.LabelSize).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
@@ -345,14 +345,14 @@ public class InputActionMapEditor : AssetImporterEditor
 
     private static void DeviceIcon(Paper paper, string id, InputDevice device)
     {
-        paper.Box(id).Width(18).Height(18).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(18).Height(18).Margin(0, UnitValue.StretchOne)
             .Text(InputBindingDisplay.DeviceIcon(device), EditorTheme.DefaultFont!).TextColor(InputBindingDisplay.DeviceColor(device))
             .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
     }
 
     private static void Chevron(Paper paper, string id)
     {
-        paper.Box(id).Width(18).Height(22).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(18).Height(22).Margin(0, UnitValue.StretchOne)
             .Text(EditorIcons.ChevronRight, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
             .FontSize(InputBindingDisplay.LabelSize - 1).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
     }

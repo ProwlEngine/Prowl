@@ -317,7 +317,7 @@ public class FrameStatsPanel : DockPanel
             })
             .Enter())
         {
-            paper.Box("fs_split_line").Height(1).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box("fs_split_line").Height(1).Margin(0, UnitValue.StretchOne)
                 .BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
         }
     }
@@ -380,7 +380,7 @@ public class FrameStatsPanel : DockPanel
     private static void ToolbarDropdown(Paper paper, string id, float width, string tooltip, int index, Action<int> onChange, string[] labels)
     {
         // Hover bubbles up from the dropdown to this wrapper, so the wrapper carries the tooltip.
-        using (paper.Row($"{id}_wrap").Width(width).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        using (paper.Row($"{id}_wrap").Width(width).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne)
             .Tooltip(tooltip).Enter())
             Origami.Dropdown(paper, id, index, onChange, labels).Width(width).Show();
     }

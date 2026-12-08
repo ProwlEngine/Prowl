@@ -190,8 +190,8 @@ internal sealed partial class Designer
         {
             bool bp = node.Overrides.Any(o => o.Breakpoint != null);
             bool st = node.Overrides.Any(o => o.State != UiState.Normal);
-            if (bp) _ui.Box("bpDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(OverrideTint).Tooltip("Has breakpoint overrides");
-            if (st) _ui.Box("stDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(StateTint).Tooltip("Has hover, pressed or focus styles");
+            if (bp) _ui.Box("bpDot").Size(6).Rounded(3).Margin(3, 0).BackgroundColor(OverrideTint).Tooltip("Has breakpoint overrides");
+            if (st) _ui.Box("stDot").Size(6).Rounded(3).Margin(3, 0).BackgroundColor(StateTint).Tooltip("Has hover, pressed or focus styles");
         }
         if (node.Interactions.Count > 0)
             _ui.Box("link").Size(16).Icon(_ui, OrigamiIconSet.Bolt, selected ? Color.White : Build.Hex("FBBF24"), 1.3f, 12).Tooltip("Has prototype interactions");

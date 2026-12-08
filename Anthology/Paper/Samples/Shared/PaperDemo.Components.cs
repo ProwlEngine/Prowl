@@ -231,7 +231,7 @@ namespace Shared
                 .Rounded(10)
                 .BackgroundColor(Themes.BackgroundColor)
                 //.Style(BoxStyle.SolidRounded(Color.FromArgb(30, 0, 0, 0), 10f))
-                .Margin(0, 0, 20, 0)
+                .MarginTop(20)
                 .OnHeld((e) =>
                 {
                     float parentWidth = e.ElementRect.Size.X;
@@ -273,7 +273,7 @@ namespace Shared
             //                 .Height(20)
             //                 .BackgroundColor(Color.FromArgb(30, 0, 0, 0))
             //                 //.Style(BoxStyle.SolidRounded(Color.FromArgb(30, 0, 0, 0), 10f))
-            //                 .Margin(0, 0, 20, 0)
+            //                 .MarginTop(20)
             //                 .OnHeld((e) =>
             //                 {
             //                     float parentWidth = e.ElementRect.width;
@@ -311,7 +311,7 @@ namespace Shared
                 .Rounded(10)
                 .BackgroundColor(Themes.BackgroundColor)
                 //.Style(BoxStyle.SolidRounded(Color.FromArgb(30, 0, 0, 0), 10f))
-                .Margin(0, 0, 20, 0)
+                .MarginTop(20)
                 .OnHeld((e) =>
                 {
                     float parentWidth = e.ElementRect.Size.X;

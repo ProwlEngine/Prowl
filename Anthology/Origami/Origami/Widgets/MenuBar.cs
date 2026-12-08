@@ -124,7 +124,7 @@ public sealed class MenuBarBuilder
 
         ElementBuilder box = _paper.Box($"{_id}_i{index}")
             .Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(_theme.Metrics.Rounding).Padding(10, 10, 4, 4)
-            .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+            .Margin(0, UnitValue.Stretch())
             .BackgroundColor(active ? _theme.Hover : Color.FromArgb(0, 0, 0, 0))
             .Hovered.BackgroundColor(_theme.Hover).End()
             .OnClick(index, (idx, _) => state.Open = state.Open == idx ? -1 : idx)

@@ -368,7 +368,7 @@ public sealed class TextFieldBuilder
                     {
                         // Padded rather than margined so the whole tag (not just its glyph) takes the
                         // drag. Laid out the same when read-only so the field never reflows.
-                        pfx.Margin(0, 2, 0, 0) // gap before the value
+                        pfx.MarginRight(2) // gap before the value
                            .FontSize(_theme.Metrics.FontSize);
                         // A square handle centres its tag, so it pads evenly; the side pads would
                         // push the glyph off-centre.

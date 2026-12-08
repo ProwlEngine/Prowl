@@ -250,7 +250,7 @@ public static class TooltipSystem
             if (hasTitle || hasIcon)
             {
                 using (paper.Row("tt_hdr").Height(UnitValue.Auto).Gap(m.Spacing)
-                    .Margin(0, 0, 0, bottom: hasTitle && hasText ? fontSize * 0.3f : 0f).Enter())
+                    .MarginBottom(hasTitle && hasText ? fontSize * 0.3f : 0f).Enter())
                 {
                     if (hasIcon)
                         paper.Box("tt_ico").Width(m.IconWidth).Height(18)

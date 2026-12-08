@@ -322,7 +322,7 @@ public sealed class ToggleBuilder
                 _paper.Box("desc")
                     .Width(colW)
                     .Height(metrics.FontSize + 2)
-                    .Margin(0, 0, 1, 0)
+                    .MarginTop(1)
                     .Alignment(TextAlignment.MiddleLeft)
                     .IsNotInteractable()
                     .Text(_description!, font)

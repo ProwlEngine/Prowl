@@ -477,7 +477,7 @@ public sealed class CSGOverlayTool : SceneTool
             paper.Box($"{id}_head_i").Width(UnitValue.Auto).Height(30).IsNotInteractable()
                 .Text(icon ?? "", font).TextColor(EditorTheme.AccentText)
                 .FontSize(EditorTheme.FontSizeSmall - 2f).Alignment(TextAlignment.MiddleCenter);
-            paper.Box($"{id}_head_t").Width(UnitValue.Auto).Height(30).Margin(0, 6, 0, 0)
+            paper.Box($"{id}_head_t").Width(UnitValue.Auto).Height(30).MarginRight(6)
                 .Tooltip(Loc.Get(label ?? "csg.title"), tip != null ? Loc.Get(tip) : "")
                 .Text(Loc.Get(label ?? "csg.title"), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink500)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
@@ -485,7 +485,7 @@ public sealed class CSGOverlayTool : SceneTool
             DrawWarnings(paper, font, id);
 
             paper.Box($"{id}_head_show")
-                .Width(22).Height(22).Rounded(5).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Width(22).Height(22).Rounded(5).Margin(0, UnitValue.StretchOne)
                 .BackgroundColor(CSGHelperSurfaces.Flags == CSGHelperFlags.None ? SColor.Transparent : EditorTheme.Hover)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(EditorIcons.Eye, font)
@@ -531,7 +531,7 @@ public sealed class CSGOverlayTool : SceneTool
         if (invalid.Count > 0)
         {
             paper.Box($"{id}_warn_bad").Width(UnitValue.Auto).Height(22).Padding(6, 6, 0, 0).Rounded(5)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Margin(0, UnitValue.StretchOne)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(Loc.Get("csg.status_invalid", new { count = invalid.Count }), font).TextColor(s_invalidText)
                 .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter)

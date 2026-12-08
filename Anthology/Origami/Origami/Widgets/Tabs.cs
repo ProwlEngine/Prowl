@@ -170,7 +170,7 @@ public sealed class TabsBuilder
             .Width(tabW).Height(pills ? UnitValue.Stretch() : th)
             .OnClick(_ => _onSelect(idx))
             .Cursor(PaperCursor.Pointer);
-        if (pills) tabBox.Rounded(pillR).Margin(i == 0 ? 0 : 4, 0, 0, 0);
+        if (pills) tabBox.Rounded(pillR).MarginLeft(i == 0 ? 0 : 4);
         if (_onTabPress != null)
             tabBox.OnPress(e => { if (e.Button == PaperMouseBtn.Left) _onTabPress(idx, e.PointerPosition); });
 

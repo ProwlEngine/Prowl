@@ -767,7 +767,7 @@ public class HierarchyPanel : DockPanel
         {
             using (paper.Row("hier_search_wrap")
                 .Width(UnitValue.StretchOne).Height(25)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Margin(0, UnitValue.StretchOne)
                 .Enter())
                 Origami.SearchField(paper, "hier_search", _searchText, v => _searchText = v)
                     .Width(UnitValue.StretchOne).Height(25).Show();

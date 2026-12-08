@@ -105,7 +105,7 @@ public static class VolumeProfileGUI
         {
             using (paper.Row($"{id}_head").Height(30).Padding(8, 6, 0, 0).Gap(6).Enter())
             {
-                using (paper.Box($"{id}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Box($"{id}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.Checkbox(paper, $"{id}_en", component.Active, v => { record("Toggle Override"); component.Active = v; }).NoLabel().Show();
 
                 using (paper.Row($"{id}_click").Width(UnitValue.Stretch()).Height(30).Gap(6).Rounded(EditorTheme.Roundness)
@@ -146,7 +146,7 @@ public static class VolumeProfileGUI
 
     private static void HeaderText(Paper paper, string id, string text, Action onClick)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
             Origami.Button(paper, id, text, onClick).Small().Height(22).Ghost().Show();
     }
 
@@ -168,7 +168,7 @@ public static class VolumeProfileGUI
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0, 0, 0).Gap(2).Enter())
         {
             using (paper.Box($"{id}_ov_wrap").Width(UnitValue.Auto).Height(m.RowHeight).Enter())
-            using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                 Origami.Checkbox(paper, $"{id}_ov", parameter.Override, v => { record("Toggle Parameter Override"); parameter.Override = v; }).NoLabel().Show();
 
             using (paper.Column($"{id}_v").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
@@ -210,7 +210,7 @@ public static class VolumeProfileGUI
         PropertyGridUtils.DrawField(paper, id, label, typeof(VolumeProfile), profile, value => set(value as VolumeProfile));
 
         using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding)
-            .Margin(0, 0, 0, m.SpacingLarge).Enter())
+            .MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_new", $"{EditorIcons.Plus}  New", () =>
                 set(new VolumeProfile { Name = $"{ownerName} Profile" })).Small().Show();

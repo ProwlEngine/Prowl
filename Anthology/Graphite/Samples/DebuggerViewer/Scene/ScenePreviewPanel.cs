@@ -26,7 +26,7 @@ internal sealed class ScenePreviewPanel : DockPanel
         object? image = _renderer.Preview(_scene.Target.ColorTextures[0]);
         const float bar = 36f;
         int count = PbrScenes.Names.Length;
-        using (paper.Row("scene_controls").Width(width).Height(bar).Gap(6).AlignItems(LayoutAlignment.Center).Margin(8, 0, 0, 0).Enter())
+        using (paper.Row("scene_controls").Width(width).Height(bar).Gap(6).AlignItems(LayoutAlignment.Center).MarginLeft(8).Enter())
         {
             Origami.IconButton(paper, "scene_prev", OrigamiGlyphs.ChevronLeft_I, () => _scene.Select((_scene.Selected + count - 1) % count)).Small().Show();
             Origami.IconButton(paper, "scene_next", OrigamiGlyphs.ChevronRight_I, () => _scene.Select((_scene.Selected + 1) % count)).Small().Show();

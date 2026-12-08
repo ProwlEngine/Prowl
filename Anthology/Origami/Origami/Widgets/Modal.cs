@@ -180,7 +180,7 @@ public sealed class DialogModal : IModal
             {
                 Action close = onClose;
                 paper.Box($"{idp}_x").Width(18).Height(18)
-                    .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Margin(0, UnitValue.Stretch())
                     .Rounded(m.SmallRounding)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => close())

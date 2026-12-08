@@ -38,7 +38,7 @@ public sealed class EmptyPanel : DockPanel
             P.Box("es_t" + _title).Height(P.Stretch());
             P.Box("etitle" + _title).Width(P.Percent(100)).Height(P.Auto)
                 .Text(_title, _semi).FontSize(15 * Palette.TS).TextColor(Palette.TMid).Alignment(TextAlignment.MiddleCenter);
-            P.Box("esub" + _title).Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 5, 0)
+            P.Box("esub" + _title).Width(P.Percent(100)).Height(P.Auto).MarginTop(5)
                 .Text(_sub, _reg).FontSize(11.5f * Palette.TS).TextColor(Palette.TLo).Alignment(TextAlignment.MiddleCenter);
             P.Box("es_b" + _title).Height(P.Stretch());
         }
@@ -157,7 +157,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
                 .Text("Widget Playground", _geistSemi).FontSize(13 * Palette.TS).TextColor(Palette.THi).Alignment(TextAlignment.MiddleLeft);
             Tag(P, "w2topTag", "PROWL.UI - 33 components", 10);
             P.Box("w2topSpacer").Width(P.Stretch());
-            using (P.Row("w2search").Width(170).Height(28).Rounded(8).Margin(0, 0, P.Stretch(), P.Stretch())
+            using (P.Row("w2search").Width(170).Height(28).Rounded(8).Margin(0, P.Stretch())
                 .BackgroundColor(Palette.GlassIn).BorderColor(Palette.BdSoft).BorderWidth(1).Enter())
             {
                 Icon(P, "w2searchIco", OrigamiIconSet.Search, 12, Palette.TLo, 1.4f, 10);
@@ -190,7 +190,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void SectionBlock(Paper P, Section sec, int si, float contentW, bool first)
     {
-        using (P.Column("sec" + si).Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, first ? 0 : 22, 0).Enter())
+        using (P.Column("sec" + si).Width(P.Percent(100)).Height(P.Auto).MarginTop(first ? 0 : 22).Enter())
         {
             P.Box("secTitle" + si).Width(P.Auto).Height(P.Auto).Margin(2, 0, 6, 4)
                 .Text(sec.Name.ToUpperInvariant(), _geistSemi).FontSize(11 * Palette.TS).LetterSpacing(1.1f)
@@ -216,7 +216,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void Card(Paper P, string id, CardDef def, float width, float leftM, Action content)
     {
-        using (P.Column(id).Width(width).Height(P.Auto).Margin(leftM, 0, 0, 0)
+        using (P.Column(id).Width(width).Height(P.Auto).MarginLeft(leftM)
             .Rounded(12).Padding(14, 14, 14, 14)
             .BackgroundColor(Palette.CardBg).BorderColor(Palette.BdSoft).BorderWidth(1)
             .Transition(GuiProp.BackgroundColor, 0.14f)
@@ -226,7 +226,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         {
             using (P.Row(id + "_h").Width(P.Percent(100)).Height(P.Auto).Enter())
             {
-                P.Box(id + "_t").Width(P.Auto).Height(P.Auto).Margin(0, 0, P.Stretch(), P.Stretch())
+                P.Box(id + "_t").Width(P.Auto).Height(P.Auto).Margin(0, P.Stretch())
                     .Text(def.Title, _geistSemi).FontSize(12.5f * Palette.TS).TextColor(Palette.THi).Alignment(TextAlignment.MiddleLeft);
                 Tag(P, id + "_tag", def.Tag, 8);
                 P.Box(id + "_hs").Width(P.Stretch());
@@ -386,7 +386,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         using (P.Column("slddemo").Width(P.Percent(100)).Height(P.Auto).Enter())
         {
             DemoLabel(P, "sll1", "Value 0-1");
-            using (P.Row("slr1").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 12, 0).Enter())
+            using (P.Row("slr1").Width(P.Percent(100)).Height(P.Auto).MarginTop(12).Enter())
                 Origami.Slider(P, "sld1", _sld1, v => _sld1 = v, 0f, 1f).ShowValue().Format("0.00").TrackThickness(4).ThumbSize(12).Width(P.Stretch()).Show();
 
             DemoLabel(P, "sll2", "Percentage");
@@ -467,7 +467,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
     // ── Spinners ─────────────────────────────────────────────────────────────
     private void SpinnerDemo(Paper P)
     {
-        using (P.Row("spdemo").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 4, 0).Enter())
+        using (P.Row("spdemo").Width(P.Percent(100)).Height(P.Auto).MarginTop(4).Enter())
         {
             SpinnerCol(P, "spring", "Ring", b => b.Ring());
             P.Box("spg1").Width(22);
@@ -530,7 +530,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             Origami.Label(P, "lbb", "Body text - the default paragraph label.").Body().Show();
             Origami.Label(P, "lbc", "Caption - secondary muted text").Caption().Show();
 
-            P.Box("lbdiv").Width(P.Percent(100)).Height(1).Margin(0, 0, 4, 4).BackgroundColor(Palette.BdSoft);
+            P.Box("lbdiv").Width(P.Percent(100)).Height(1).Margin(0, 4).BackgroundColor(Palette.BdSoft);
 
             using (P.Row("lbfr").Width(P.Percent(100)).Height(P.Auto).Enter())
             {
@@ -539,7 +539,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
                 Origami.Label(P, "lbf2", "Required *").FieldLabel().Show();
             }
 
-            using (P.Row("lblr").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 4, 0).Enter())
+            using (P.Row("lblr").Width(P.Percent(100)).Height(P.Auto).MarginTop(4).Enter())
             {
                 Origami.Label(P, "lblink", "Link label").Link().Show();
                 P.Box("lblg1").Width(16);
@@ -561,7 +561,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
                 Origami.Label(P, "lbinfo", "Info").Info().Dot().Show();
             }
 
-            P.Box("lbdiv2").Width(P.Percent(100)).Height(1).Margin(0, 0, 4, 4).BackgroundColor(Palette.BdSoft);
+            P.Box("lbdiv2").Width(P.Percent(100)).Height(1).Margin(0, 4).BackgroundColor(Palette.BdSoft);
 
             using (P.Row("lbkv1").Width(P.Percent(100)).Height(P.Auto).Enter())
             {
@@ -641,7 +641,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             {
                 Origami.Skeleton(P, "ska").Avatar(38).Show();
                 P.Box("skg").Width(12);
-                using (P.Column("skc").Width(P.Auto).Height(P.Auto).Gap(7).Margin(0, 0, P.Stretch(), P.Stretch()).Enter())
+                using (P.Column("skc").Width(P.Auto).Height(P.Auto).Gap(7).Margin(0, P.Stretch()).Enter())
                 {
                     Origami.Skeleton(P, "skl1").Pill().Size(150, 11).Show();
                     Origami.Skeleton(P, "skl2").Pill().Size(96, 11).Show();
@@ -950,7 +950,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             {
                 if (font != null)
                     paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
-                        .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                        .Margin(0, UnitValue.Stretch())
                         .Text(PropertyGridRenderer.FormatFieldName(field.Name), font)
                         .TextColor(theme.Ink.C300).FontSize(m.FontSize - 1f)
                         .Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
@@ -1023,7 +1023,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             {
                 Origami.ProgressBar(P, "pb3", 0.66f).Ring().Show();
                 P.Box("pb3g").Width(14);
-                P.Box("pb3t").Width(P.Auto).Height(P.Auto).Margin(0, 0, P.Stretch(), P.Stretch())
+                P.Box("pb3t").Width(P.Auto).Height(P.Auto).Margin(0, P.Stretch())
                     .Text("Baking... 66%", _mono).FontSize(12 * Palette.TS).TextColor(Palette.TMid).Alignment(TextAlignment.MiddleLeft);
             }
         }
@@ -1061,7 +1061,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         using (P.Column("bgdemo").Width(P.Percent(100)).Height(P.Auto).Enter())
         {
             DemoLabel(P, "bgl1", "Grouped");
-            using (P.Row("bgr1").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("bgr1").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
                 Origami.ButtonGroup(P, "bgJoined", _bgJoined, v => _bgJoined = v)
                     .Item("Scene").Item("Game").Item("Asset").Show();
 
@@ -1080,7 +1080,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         using (P.Column("tgdemo").Width(P.Percent(100)).Height(P.Auto).Enter())
         {
             DemoLabel(P, "tgl1", "Switch");
-            using (P.Row("tgr1").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 10, 0).Enter())
+            using (P.Row("tgr1").Width(P.Percent(100)).Height(P.Auto).MarginTop(10).Enter())
             {
                 Origami.Switch(P, "tgA", _tgA, v => _tgA = v).Show();
                 P.Box("tgsp1").Width(16);
@@ -1130,7 +1130,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
         using (P.Column("btndemo").Width(P.Percent(100)).Height(P.Auto).Enter())
         {
             DemoLabel(P, "bl1", "Variants");
-            using (P.Row("br1").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("br1").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
             {
                 Btn(P, "bpri", "Primary", b => b.Primary());
                 Btn(P, "bsec", "Secondary", b => b);
@@ -1139,7 +1139,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             }
 
             DemoLabel(P, "bl2", "With icons");
-            using (P.Row("br2").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("br2").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
             {
                 Btn(P, "bcre", "Create", b => b.Primary().LeadingIcon(IconDraw(OrigamiIconSet.Plus, Palette.White)));
                 Btn(P, "bopn", "Open", b => b.LeadingIcon(IconDraw(OrigamiIconSet.FolderOpen, Palette.THi)));
@@ -1148,7 +1148,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             }
 
             DemoLabel(P, "bl3", "Styles");
-            using (P.Row("br3").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("br3").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
             {
                 Btn(P, "sfil", "Filled", b => b.Primary().Filled());
                 Btn(P, "sout", "Outline", b => b.Primary().Outline());
@@ -1158,7 +1158,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             }
 
             DemoLabel(P, "bl4", "Sizes");
-            using (P.Row("br4").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("br4").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
             {
                 Btn(P, "zsm", "Small", b => b.Primary().Small());
                 Btn(P, "zmd", "Medium", b => b.Primary().Medium());
@@ -1166,7 +1166,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             }
 
             DemoLabel(P, "bl5", "States");
-            using (P.Row("br5").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, 0, 12).Enter())
+            using (P.Row("br5").Width(P.Percent(100)).Height(P.Auto).MarginBottom(12).Enter())
             {
                 Btn(P, "stld", "Loading", b => b.Primary().Loading());
                 Btn(P, "stsh", "Shadow", b => b.Shadow());
@@ -1195,7 +1195,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
 
     private void DemoLabel(Paper P, string id, string text)
     {
-        P.Box(id).Width(P.Auto).Height(P.Auto).Margin(0, 0, 0, 7)
+        P.Box(id).Width(P.Auto).Height(P.Auto).MarginBottom(7)
             .Text(text.ToUpperInvariant(), _geistSemi).FontSize(9.5f * Palette.TS).LetterSpacing(0.6f)
             .TextColor(Palette.TLo).Alignment(TextAlignment.MiddleLeft);
     }

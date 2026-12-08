@@ -165,7 +165,7 @@ public class NebulaEditor
     {
         using (P.Row("Wordmark").PositionType(PositionType.SelfDirected).Left(16).Top(0).Width(P.Auto).Height(44).Enter())
         {
-            using (P.Box("WmLogo").Size(20).Rounded(6).Margin(0, 0, P.Stretch(), P.Stretch())
+            using (P.Box("WmLogo").Size(20).Rounded(6).Margin(0, P.Stretch())
                 .BackgroundLinearGradient(0, 0, 1, 1, Palette.Acc, Palette.C(189, 107, 255))
                 .Enter())
                 P.Draw((vg, r) => OrigamiIconSet.Mark.Draw(vg, new Rect(new Float2((float)r.Min.X + 4, (float)r.Min.Y + 4), new Float2((float)r.Min.X + 16, (float)r.Min.Y + 16)), Palette.White, 1.2f));
@@ -180,7 +180,7 @@ public class NebulaEditor
         float dt = P.DeltaTime;
         if (dt > 0.0001f) _fps = _fps <= 0f ? 1f / dt : _fps * 0.92f + (1f / dt) * 0.08f;
         using (P.Row("FpsBar").PositionType(PositionType.SelfDirected).Left(w - 116).Top(0).Width(100).Height(44).Enter())
-            P.Box("FpsText").Width(P.Percent(100)).Height(P.Auto).Margin(0, 0, P.Stretch(), P.Stretch()).IsNotInteractable()
+            P.Box("FpsText").Width(P.Percent(100)).Height(P.Auto).Margin(0, P.Stretch()).IsNotInteractable()
                 .Text($"{_fps:F0} FPS", _mono).FontSize(11 * Palette.TS).TextColor(Palette.TLo).Alignment(TextAlignment.MiddleRight);
     }
 

@@ -249,7 +249,7 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
         OrigamiMetrics m = theme.Metrics;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Gap(m.SpacingMedium).Margin(0, 0, 0, m.SpacingSmall).Enter())
+            .Gap(m.SpacingMedium).MarginBottom(m.SpacingSmall).Enter())
         {
             FontFile? font = theme.Font;
             OrigamiRamp ink = theme.Ink;

@@ -143,7 +143,7 @@ public static class ProjectLauncher
         using (paper.Box("pl_container").PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h).Enter())
         using (paper.Column("pl_window")
             .Width(940).Height(620)
-            .Margin(UnitValue.StretchOne, UnitValue.StretchOne, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(UnitValue.StretchOne)
             .BackgroundColor(WinGlass)
             .BackdropBlur(22)
             .BorderColor(Bd).BorderWidth(1)
@@ -166,7 +166,7 @@ public static class ProjectLauncher
 
         using (p.Row("pl_header").Height(64).Padding(26, 26, 0, 0).Enter())
         {
-            using (p.Box("pl_logo").Width(60).Height(60).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (p.Box("pl_logo").Width(60).Height(60).Margin(0, UnitValue.StretchOne).Enter())
                 p.Draw((vg, r) => EditorIcons.ProwlLogo.Draw(vg, r, EditorTheme.Ink500, 1f));
 
             // Wordmark scaled up to fill the header height (version line removed), vertically centered.
@@ -178,7 +178,7 @@ public static class ProjectLauncher
             using (p.Row("pl_lang_wrap").Width(UnitValue.Auto).Height(34).Margin(0, 10, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 LanguageDropdown(p, font);
 
-            using (p.Row("pl_tabs").Width(UnitValue.Auto).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            using (p.Row("pl_tabs").Width(UnitValue.Auto).Height(34).Margin(0, UnitValue.StretchOne)
                 .BackgroundColor(EditorTheme.Glass).BorderColor(InputBd).BorderWidth(1).Rounded(M.ContainerRounding).Enter())
             {
                 TabChip(p, Loc.Get("launcher.tab_recent"), 0);
@@ -226,7 +226,7 @@ public static class ProjectLauncher
     // Small pill showing a language's region tag (e.g. "US"), sized to its text.
     private static void LangChip(Paper p, string id, string text, Scribe.FontFile font)
     {
-        p.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, 5, UnitValue.StretchOne, UnitValue.StretchOne).Padding(6, 6, 0, 0)
+        p.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, UnitValue.StretchOne).Padding(6, 6, 0, 0)
             .BackgroundColor(Col(255, 255, 255, 0.06f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable()
             .Text(text, font).FontSize(9.5f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter);
@@ -255,7 +255,7 @@ public static class ProjectLauncher
                 p.Box("pl_rtitle").Height(UnitValue.Auto).Margin(26, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(Loc.Get("launcher.recent_projects"), EditorTheme.FontSemiBold ?? font).FontSize(18f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
 
-                using (p.Box("pl_search_wrap").Width(220).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (p.Box("pl_search_wrap").Width(220).Height(34).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.TextField(p, "pl_search", s_search, v => s_search = v)
                         .Search(Loc.Get("launcher.search"))
                         .Height(34).Show();
@@ -335,7 +335,7 @@ public static class ProjectLauncher
             {
                 using (p.Row("pl_cn" + i).Height(UnitValue.Auto).Enter())
                 {
-                    p.Box("pl_cname" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    p.Box("pl_cname" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne)
                         .Text(entry.Name, EditorTheme.FontSemiBold ?? font).FontSize(15 * TS).TextColor(exists ? EditorTheme.Ink500 : EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
 
                     // The version the project was saved with, amber when opening it migrates it (or a "missing" chip when the folder is gone).
@@ -356,7 +356,7 @@ public static class ProjectLauncher
                     p.Box("pl_cnsp" + i);
                 }
 
-                p.Box("pl_cp" + i).Height(UnitValue.Auto).Margin(0, 0, 5, 0)
+                p.Box("pl_cp" + i).Height(UnitValue.Auto).MarginTop(5)
                     .Text(entry.Path, mono).FontSize(11.5f * TS).TextColor(EditorTheme.InkDim).Alignment(TextAlignment.MiddleLeft);
             }
 
@@ -409,11 +409,11 @@ public static class ProjectLauncher
         {
             using (p.Column("pl_tplcol").Padding(26, 26, 20, 20).Enter())
             {
-                p.Box("pl_tplhead").Height(UnitValue.Auto).Margin(0, 0, 0, 16)
+                p.Box("pl_tplhead").Height(UnitValue.Auto).MarginBottom(16)
                     .Text(Loc.Get("launcher.choose_template"), EditorTheme.FontSemiBold ?? font).FontSize(18f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
 
                 for (int r = 0; r < 2; r++)
-                    using (p.Row("pl_tplrow" + r).Height(134).Margin(0, 0, r == 0 ? 0 : 12, 0).Enter())
+                    using (p.Row("pl_tplrow" + r).Height(134).MarginTop(r == 0 ? 0 : 12).Enter())
                         for (int c = 0; c < 2; c++)
                         {
                             int idx = r * 2 + c;
@@ -425,10 +425,10 @@ public static class ProjectLauncher
             using (p.Column("pl_cfg").Width(308).Padding(24, 24, 24, 24)
                 .BackgroundColor(Col(0, 0, 0, 0.18f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
-                p.Box("pl_cfghead").Height(UnitValue.Auto).Margin(0, 0, 0, 14)
+                p.Box("pl_cfghead").Height(UnitValue.Auto).MarginBottom(14)
                     .Text(Loc.Get("launcher.configure"), EditorTheme.FontSemiBold ?? font).FontSize(11f * TS).LetterSpacing(1f).TextColor(EditorTheme.InkDim).Alignment(TextAlignment.MiddleLeft);
 
-                p.Box("pl_nmlbl").Height(UnitValue.Auto).Margin(0, 0, 0, 7)
+                p.Box("pl_nmlbl").Height(UnitValue.Auto).MarginBottom(7)
                     .Text(Loc.Get("launcher.name"), font).FontSize(12f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
                 Origami.TextField(p, "pl_nm", s_newProjectName, v => s_newProjectName = v)
                     .Height(38).Show();
@@ -476,11 +476,11 @@ public static class ProjectLauncher
             .BorderColor(EditorTheme.Accent).BorderWidth(1.5f)
             .Enter())
         {
-            using (p.Box("pl_tplico0").Width(46).Height(46).Rounded(M.Rounding).Margin(0, 0, 0, 11)
+            using (p.Box("pl_tplico0").Width(46).Height(46).Rounded(M.Rounding).MarginBottom(11)
                 .BackgroundLinearGradient(0, 0, 1, 1, c1, c2).Enter())
                 p.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.FileLines_I, 24, EditorTheme.Ink700, 1.3f));
 
-            p.Box("pl_tpln0").Height(UnitValue.Auto).Margin(0, 0, 0, 4)
+            p.Box("pl_tpln0").Height(UnitValue.Auto).MarginBottom(4)
                 .Text(Loc.Get("launcher.tpl_blank_name"), EditorTheme.FontSemiBold ?? font).FontSize(15f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
             p.Box("pl_tpld0").Height(UnitValue.Auto)
                 .Text(Loc.Get("launcher.tpl_blank_desc"), font).FontSize(12f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);

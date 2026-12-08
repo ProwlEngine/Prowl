@@ -156,7 +156,7 @@ public sealed class ButtonGroupBuilder
                     .Height(UnitValue.Stretch());
 
                 if (seg)
-                    segBox.Rounded(segRound).Margin(isFirst ? 0 : 3, 0, 0, 0);
+                    segBox.Rounded(segRound).MarginLeft(isFirst ? 0 : 3);
                 else
                     segBox.Rounded(isFirst ? rounding : 0, isLast ? rounding : 0, isLast ? rounding : 0, isFirst ? rounding : 0);
 

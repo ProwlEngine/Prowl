@@ -1241,7 +1241,7 @@ internal sealed partial class Designer
             var layers = node.Overrides.Where(o => o.Values.Count > 0).ToList();
             if (layers.Count > 0)
             {
-                Label("ovTitle", "Overrides on this layer", 12.5f, T.Ink.C300, UiSemi).Margin(0, 0, 6, 0);
+                Label("ovTitle", "Overrides on this layer", 12.5f, T.Ink.C300, UiSemi).MarginTop(6);
                 int i = 0;
                 foreach (var layer in layers)
                 {

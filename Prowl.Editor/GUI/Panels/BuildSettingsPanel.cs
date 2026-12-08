@@ -168,7 +168,7 @@ public class BuildSettingsPanel : DockPanel
 
         const float RowH = 28f;
 
-        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(RowH).Rounded(Origami.Current.Metrics.Rounding).Margin(0, 0, 0, 3)
+        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(RowH).Rounded(Origami.Current.Metrics.Rounding).MarginBottom(3)
             .Padding(8, 4, 0, 0).Gap(8)
             .BackgroundColor(beingDragged || on ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Hover).End();
@@ -220,7 +220,7 @@ public class BuildSettingsPanel : DockPanel
                 .TextColor(on ? EditorTheme.Ink400 : EditorTheme.Ink300)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
 
-            using (paper.Row($"bp_sc_{sk}_sww").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, 4, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Row($"bp_sc_{sk}_sww").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, UnitValue.StretchOne).Enter())
                 Origami.Switch(paper, $"bp_sc_{sk}_sw", scene.Enabled, v =>
                 {
                     Record("Toggle Build Scene");
@@ -425,7 +425,7 @@ public class BuildSettingsPanel : DockPanel
             Color fg = selectable ? (sel ? EditorTheme.Ink500 : EditorTheme.Ink400) : EditorTheme.Ink200;
 
             using (paper.Column($"bp_card_{cell}_c").Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(6).Enter())
+                .Margin(0, UnitValue.StretchOne).Gap(6).Enter())
             {
                 paper.Box($"bp_card_{cell}_ic").Height(20).IsNotInteractable()
                     .Text(slot.icon, font).TextColor(fg)
@@ -461,7 +461,7 @@ public class BuildSettingsPanel : DockPanel
 
         using (paper.Row("bp_footer").Width(width).Height(FooterH - 1).Padding(16, 16, 0, 0).Enter())
         {
-            paper.Box("bp_ftr_ic").Width(20).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box("bp_ftr_ic").Width(20).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(EditorIcons.Hammer, font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleCenter);
 
@@ -470,12 +470,12 @@ public class BuildSettingsPanel : DockPanel
                 .Text(leftText, mono).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-            paper.Box("bp_ftr_spacer").Height(1).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box("bp_ftr_spacer").Height(1).Margin(0, UnitValue.StretchOne)
                 .Width(UnitValue.Stretch()).IsNotInteractable();
 
             EditorGUI.Chip(paper, "bp_ftr_build", $"{EditorIcons.Hammer}  {Loc.Get("build.build")}", () => TryStartBuild(false));
 
-            paper.Box("bp_ftr_bgap").Width(8).Height(1).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable();
+            paper.Box("bp_ftr_bgap").Width(8).Height(1).Margin(0, UnitValue.StretchOne).IsNotInteractable();
 
             EditorGUI.CtaButton(paper, "bp_ftr_buildrun", $"{EditorIcons.Play}  {Loc.Get("build.build_run")}", EditorTheme.Accent, () => TryStartBuild(true));
         }
@@ -491,7 +491,7 @@ public class BuildSettingsPanel : DockPanel
 
         using (paper.Row(id).Height(HeaderH).Padding(14, 14, 0, 0).Gap(8).Enter())
         {
-            paper.Box($"{id}_t").Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box($"{id}_t").Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(title.ToUpperInvariant(), semi).TextColor(EditorTheme.AccentText)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 

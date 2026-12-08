@@ -288,7 +288,7 @@ public partial class ConsolePanel : DockPanel
                 LevelChip(paper, font, "con_collapse", EditorIcons.LayerGroup_I,
                     _collapse ? EditorTheme.AccentText : EditorTheme.InkDim, Loc.Get("console.collapse"), null, _collapse, false, () => _collapse = !_collapse);
 
-                paper.Box("con_div1").Width(1).Margin(4, 4, 0, 0).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
+                paper.Box("con_div1").Width(1).Margin(4, 0).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
                 LevelChip(paper, font, "con_info", EditorIcons.CircleInfo_I, EditorTheme.Blue400, null, infoCount.ToString(), _showInfo, !_showInfo, () => _showInfo = !_showInfo);
                 LevelChip(paper, font, "con_warn", EditorIcons.TriangleExclamation_I, EditorTheme.Amber400, null, warnCount.ToString(), _showWarnings, !_showWarnings, () => _showWarnings = !_showWarnings);
@@ -296,7 +296,7 @@ public partial class ConsolePanel : DockPanel
 
                 paper.Box("con_sp");
 
-                using (paper.Row("con_search_wrap").Width(130).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("con_search_wrap").Width(130).Height(24).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.SearchField(paper, "con_search", _searchText, v => _searchText = v, Loc.Get("console.filter")).Width(130).Height(24).Show();
 
                 bool hasSelection = SelectedEntry() != null;
@@ -317,7 +317,7 @@ public partial class ConsolePanel : DockPanel
         FontFile mono = EditorTheme.FontMono ?? font;
         Color ic = dim ? Color.FromArgb(115, iconColor.R, iconColor.G, iconColor.B) : iconColor;
 
-        using (p.Row(id).Width(UnitValue.Auto).Height(24).Rounded(EditorTheme.Roundness).Padding(8, 8, 0, 0).Gap(5).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        using (p.Row(id).Width(UnitValue.Auto).Height(24).Rounded(EditorTheme.Roundness).Padding(8, 8, 0, 0).Gap(5).Margin(0, UnitValue.StretchOne)
             .BackgroundColor(on ? EditorTheme.Glass : Color.Transparent)
             .BorderColor(on ? EditorTheme.BorderSoft : Color.Transparent).BorderWidth(1)
             .Transition(GuiProp.BackgroundColor, 0.15f).Transition(GuiProp.BorderColor, 0.15f)
@@ -325,13 +325,13 @@ public partial class ConsolePanel : DockPanel
             .OnClick(_ => onClick())
             .Enter())
         {
-            p.Box(id + "_i").Width(14).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            p.Box(id + "_i").Width(14).Height(24).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Icon(p, icon, ic, size: 12f);
             if (!string.IsNullOrEmpty(label))
-                p.Box(id + "_l").Width(UnitValue.Auto).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                p.Box(id + "_l").Width(UnitValue.Auto).Height(24).Margin(0, UnitValue.StretchOne)
                     .Text(label, font).TextColor(on ? EditorTheme.Ink500 : (dim ? EditorTheme.InkFaint : EditorTheme.InkDim)).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             if (!string.IsNullOrEmpty(count))
-                p.Box(id + "_c").Width(UnitValue.Auto).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                p.Box(id + "_c").Width(UnitValue.Auto).Height(24).Margin(0, UnitValue.StretchOne)
                     .Text(count, mono).TextColor(dim ? EditorTheme.InkFaint : EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
         }
     }

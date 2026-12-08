@@ -203,7 +203,7 @@ public sealed class FoldoutBuilder
                     IOrigamiIcon icon = _icon;
                     using (_paper.Box("icon")
                         .Width(14f).Height(headH)
-                        .Margin(0, Gap, 0, 0)
+                        .MarginRight(Gap)
                         .IsNotInteractable()
                         .Enter())
                     {
@@ -229,7 +229,7 @@ public sealed class FoldoutBuilder
                         Action<bool> setter = _toggleSetter!;
                         using (_paper.Column("chk")
                             .Width(UnitValue.Auto).Height(headH)
-                            .Margin(0, Gap, 0, 0)
+                            .MarginRight(Gap)
                             .OnClick(0, (_, e) => { e.StopPropagation(); setter(!isEnabled); })
                             .Enter())
                         {

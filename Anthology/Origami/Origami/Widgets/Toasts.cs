@@ -298,7 +298,7 @@ public sealed class Toasts
         {
             using (paper.Box("ico")
                 .Width(BadgeSize).Height(BadgeSize)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .Rounded(BadgeRadius)
                 .BackgroundColor(badgeBg)
                 .IsNotInteractable()
@@ -309,7 +309,7 @@ public sealed class Toasts
 
             using (paper.Column("txt")
                 .Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .Gap(2)
                 .Enter())
             {

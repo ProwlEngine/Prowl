@@ -156,7 +156,7 @@ public class TerrainEditor : CustomEditor
     private static void DrawEmptyState(Paper paper, string id, Prowl.Scribe.FontFile font)
     {
         using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-            .Margin(8, 8, 8, 8).Padding(20, 20, 26, 24).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Margin(8).Padding(20, 20, 26, 24).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1).Enter())
         {
             paper.Box($"{id}_ic").Width(58).Height(58).Rounded(Origami.Current.Metrics.Rounding)
@@ -181,7 +181,7 @@ public class TerrainEditor : CustomEditor
             .BorderColor(EditorTheme.WithAlpha(EditorTheme.Amber400, 71)).BorderWidth(1).Enter())
         {
             paper.Box($"{id}_dot").Width(7).Height(7).Rounded(4)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .BackgroundColor(EditorTheme.Amber400)
                 .Glow(0, 0, 7, 0, EditorTheme.WithAlpha(EditorTheme.Amber400, 180)).IsNotInteractable();
             paper.Box($"{id}_t").Width(UnitValue.StretchOne).Height(UnitValue.StretchOne).IsNotInteractable()
@@ -197,7 +197,7 @@ public class TerrainEditor : CustomEditor
     {
         (IOrigamiIcon? icon, string? name) = ModeInfo(ActiveTab);
         Scribe.FontFile semi = EditorTheme.FontSemiBold ?? font;
-        using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).Margin(0, 0, 0, 6).Enter())
+        using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MarginBottom(6).Enter())
         {
             using (paper.Row($"{id}_r").Width(UnitValue.StretchOne).Height(24)
                 .Padding(12, 12, 2, 8).Gap(7).IsNotInteractable().Enter())
@@ -270,12 +270,12 @@ public class TerrainEditor : CustomEditor
                 {
                     if (selected)
                         paper.Box($"{id}_l{i}_bar").Width(2).Height(UnitValue.StretchOne)
-                            .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                            .Margin(0, UnitValue.Stretch())
                             .BackgroundColor(EditorTheme.Accent).IsNotInteractable();
                     Guid albedoId = data.Layers[i].Albedo.IsValid() ? data.Layers[i].Albedo.AssetID : Guid.Empty;
                     Texture2D? albThumb = EditorAssetBackend.Instance?.GetThumbnailTexture(albedoId);
                     ElementBuilder swBox = paper.Box($"{id}_l{i}_sw").Width(16).Height(16).Rounded(m.SmallRounding)
-                        .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                        .Margin(0, UnitValue.Stretch())
                         .BorderColor(EditorTheme.WithAlpha(SColor.White, 38)).BorderWidth(1).IsNotInteractable();
                     if (albThumb.IsValid())
                         swBox.Clip().OnPostLayout((h, rect) => paper.Draw(ref h, (canvas, rr) =>
@@ -562,7 +562,7 @@ public class TerrainEditor : CustomEditor
     /// <summary>Small 20x20 glass icon button (design .tr-mini).</summary>
     private static void MiniButton(Paper paper, string id, IOrigamiIcon icon, Action onClick, bool danger = false, bool enabled = true)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.Stretch()).Enter())
         {
             ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick).Small().Width(20).Height(20).Soft().Disabled(!enabled);
             if (danger) b.Danger();
@@ -602,7 +602,7 @@ public class TerrainEditor : CustomEditor
                         {
                             Texture2D? thumb = EditorAssetBackend.Instance?.GetThumbnailTexture(getThumbGuid(idx));
                             ElementBuilder thumbBox = paper.Box($"{id}_t{idx}_th").Width(46).Height(46).Rounded(m.Rounding)
-                                .Margin(UnitValue.Stretch(), UnitValue.Stretch(), 0, 0)
+                                .Margin(UnitValue.Stretch(), 0)
                                 .BackgroundColor(EditorTheme.WithAlpha(tint, 34))
                                 .BorderColor(EditorTheme.WithAlpha(tint, 85)).BorderWidth(1)
                                 .IsNotInteractable();

@@ -318,7 +318,7 @@ namespace Shared
         {
             using (Gui.Row("DashboardCards")
                 .Height(120)
-                .Margin(0, 0, 15, 0)
+                .MarginTop(15)
                 .Enter())
             {
                 string[] statNames = { "Total Users", "Revenue", "Projects", "Conversion" };
@@ -364,7 +364,7 @@ namespace Shared
 
             // Charts and graphs row
             using (Gui.Row("ChartRow")
-                .Margin(0, 0, 15, 0)
+                .MarginTop(15)
                 .Enter())
             {
                 // Chart area
@@ -396,7 +396,7 @@ namespace Shared
                                     .Width(60)
                                     .Height(30)
                                     .Rounded(8)
-                                    .Margin(5, 5, 0, 0)
+                                    .Margin(5, 0)
                                     .BackgroundColor(period == "Week" ? Themes.PrimaryColor : Color32.FromArgb(50, 0, 0, 0))
                                     .Hovered
                                         .BackgroundColor(Color32.FromArgb(50, Themes.PrimaryColor))
@@ -529,7 +529,7 @@ namespace Shared
                 // Side panel
                 using (Gui.Column("SidePanel")
                     .Width(Gui.Stretch(0.3f))
-                    .Margin(15, 0, 0, 0)
+                    .MarginLeft(15)
                     .Enter())
                 {
                     // Activity panel
@@ -571,19 +571,19 @@ namespace Shared
                                     .Width(40)
                                     .Height(40)
                                     .Rounded(8)
-                                    .Margin(0, 0, 15, 0)
+                                    .MarginTop(15)
                                     .BackgroundColor(Color32.FromArgb(150, Themes.ColorPalette[i % Themes.ColorPalette.Length]))
                                     //.Style(BoxStyle.SolidRounded(Color32.FromArgb(150, colorPalette[i % colorPalette.Length]), 20f))
                                     .Enter()) { }
 
                                 // Activity content
                                 using (Gui.Column("ActivityContent", i)
-                                    .Margin(10, 0, 0, 0)
+                                    .MarginLeft(10)
                                     .Enter())
                                 {
                                     using (Gui.Box("ActivityText", i)
                                         .Height(Gui.Pixels(20))
-                                        .Margin(0, 0, 15, 0)
+                                        .MarginTop(15)
                                         .Text(activities[i], Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleLeft).FontSize(19)
                                         .Enter()) { }
 
@@ -626,7 +626,7 @@ namespace Shared
                     // Interactive slider as a demo control
                     using (Gui.Column("SliderSection")
                         .Height(100)
-                        .Margin(20, 20, 0, 0)
+                        .Margin(20, 0)
                         .Enter())
                     {
                         using (Gui.Box("SliderLabel")
@@ -696,7 +696,7 @@ namespace Shared
 
                                 using (Gui.Box("Card", i)
                                     .Height(70)
-                                    .Margin(10, 10, 5, 5)
+                                    .Margin(10, 5)
                                     .BackgroundColor(Color32.FromArgb(230, itemColor))
                                     .BorderColor(Themes.IsDark ? Color32.FromArgb(50, 255, 255, 255) : Color32.FromArgb(50, 0, 0, 0))
                                     .BorderWidth(1)
@@ -718,7 +718,7 @@ namespace Shared
 
                                         // Content
                                         using (Gui.Column("CardTextColumn", i)
-                                            .Margin(10, 0, 0, 0)
+                                            .MarginLeft(10)
                                             .Enter())
                                         {
                                             using (Gui.Box("CardTitle", i)
@@ -743,7 +743,7 @@ namespace Shared
         private static void RenderProfileTab()
         {
             using (Gui.Row("ProfileContent")
-                .Margin(0, 0, 15, 0)
+                .MarginTop(15)
                 .Enter())
             {
                 // Left panel - profile info
@@ -797,7 +797,7 @@ namespace Shared
                     // User stats
                     using (Gui.Row("UserStats")
                         .Height(80)
-                        .Margin(20, 20, 0, 0)
+                        .Margin(20, 0)
                         .Enter())
                     {
                         string[] statLabels = { "Projects", "Tasks", "Teams" };
@@ -852,7 +852,7 @@ namespace Shared
                 // Right panel - profile activity
                 using (Gui.Column("ProfileActivity")
                     .Width(Gui.Stretch(0.6f))
-                    .Margin(15, 0, 0, 0)
+                    .MarginLeft(15)
                     .Enter())
                 {
                     // Activity tracker
@@ -865,14 +865,14 @@ namespace Shared
                         // Header
                         using (Gui.Box("ActivityHeader")
                             .Height(60)
-                            .Margin(20, 20, 0, 0)
+                            .Margin(20, 0)
                             .Text("Activity Tracker", Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleLeft).FontSize(26)
                             .Enter()) { }
 
                         // Week days
                         using (Gui.Row("WeekDays")
                             .Height(30)
-                            .Margin(20, 20, 0, 0)
+                            .Margin(20, 0)
                             .Enter())
                         {
                             string[] days = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
@@ -929,7 +929,7 @@ namespace Shared
                         .Height(Gui.Stretch(0.4f))
                         .BackgroundColor(Themes.CardBackground)
                         //.Style(BoxStyle.SolidRounded(cardBackground, 8f))
-                        .Margin(0, 0, 15, 0)
+                        .MarginTop(15)
                         .Enter())
                     {
                         // Header
@@ -951,7 +951,7 @@ namespace Shared
                             {
                                 using (Gui.Column("Skill", i)
                                     .Height(Gui.Stretch(1.0f / skills.Length))
-                                    .Margin(0, 0, i == 0 ? 0 : 10, 0)
+                                    .MarginTop(i == 0 ? 0 : 10)
                                     .Enter())
                                 {
                                     // Skill label
@@ -1001,7 +1001,7 @@ namespace Shared
             return;
 
             using (Gui.Row("SettingsContent")
-                .Margin(0, 0, 15, 0)
+                .MarginTop(15)
                 .Enter())
             {
                 // Settings categories sidebar
@@ -1022,7 +1022,7 @@ namespace Shared
                         var index = i;
 
                         Button.Outline("SettingsCat", $"  {categories[i]}", i)
-                            .Margin(10, 10, 5, 5)
+                            .Margin(10, 5)
                             // .StyleIf(isSelected, "period-button-selected")
                             .OnClick((rect) => { Console.WriteLine($"Category {categories[index]} clicked"); });
                     }
@@ -1031,7 +1031,7 @@ namespace Shared
                 // Settings content
                 using (Gui.Column("SettingsOptions")
                     .Style("container")
-                    .Margin(15, 0, 0, 0)
+                    .MarginLeft(15)
                     .Enter())
                 {
                     // Settings header
@@ -1081,13 +1081,13 @@ namespace Shared
         //private static void RenderWindowsTab()
         //{
         //    using (Gui.Row("WindowsContent")
-        //        .Margin(0, 0, 15, 0)
+        //        .MarginTop(15)
         //        .Enter())
         //    {
         //        // Settings content
         //        using (Gui.Column("SettingsOptions")
         //            .BackgroundColor(Themes.cardBackground)
-        //            .Margin(15 / 2, 0, 0, 0)
+        //            .MarginLeft(15 / 2)
         //            .Clip()
         //            .Enter())
         //        {
@@ -1122,7 +1122,7 @@ namespace Shared
             {
                 // Copyright
                 using (Gui.Box("Copyright")
-                    .Margin(15, 0, 0, 0)
+                    .MarginLeft(15)
                     .Text("© 2025 PaperUI Demo.", Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleLeft).FontSize(19)
                     .Enter()) { }
 

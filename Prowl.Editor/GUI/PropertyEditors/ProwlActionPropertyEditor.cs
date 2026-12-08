@@ -107,7 +107,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
                 paper.Box($"{id}_ct").Height(26).IsNotInteractable()
                     .Text($"Call {index}", mono).TextColor(EditorTheme.InkDim)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                using (paper.Box($"{id}_cx_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Box($"{id}_cx_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.IconButton(paper, $"{id}_cx", EditorIcons.Xmark_I, remove).Small().Width(20).Height(20).Ghost().Show();
             }
             EditorGUI.Divider(paper, $"{id}_cd");

@@ -350,7 +350,7 @@ public static class FileDialog
         {
             Color col = enabled ? ink.C400 : ink.C200;
             ElementBuilder b = paper.Box(bid).Width(30).Height(26).Rounded(m.Rounding)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());   // vertically center in the toolbar row
+                .Margin(0, UnitValue.Stretch());   // vertically center in the toolbar row
             if (tooltip != null)
                 b.Tooltip(tooltip!);
             if (enabled) { b.Hovered.BackgroundColor(theme.Hover).End(); b.OnClick(0, (_, _) => onClick()); }
@@ -523,7 +523,7 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("rn").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).MarginBottom(4).Enter())
                         {
                             using (paper.Box("rn_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawPencil, 15f, theme.Primary.C500));
@@ -539,7 +539,7 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("nf").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).MarginBottom(4).Enter())
                         {
                             using (paper.Box("nf_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawFolder, 15f, theme.Amber.C500));

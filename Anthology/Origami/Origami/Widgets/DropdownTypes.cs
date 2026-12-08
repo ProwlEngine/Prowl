@@ -323,7 +323,7 @@ internal static class DropdownInternal
                     if (icons.Search != null)
                     {
                         paper.Box($"{p.Id}_search_ic")
-                            .Width(14).Height(14).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                            .Width(14).Height(14).Margin(0, UnitValue.Stretch())
                             .Icon(paper, icons.Search, ink.C300);
                     }
 

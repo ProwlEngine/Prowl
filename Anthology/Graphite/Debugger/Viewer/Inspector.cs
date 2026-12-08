@@ -62,7 +62,7 @@ internal sealed partial class ProfilerView
             List<string> chain = new();
             for (ProfileNode? p = node; p != null; p = p.Parent)
                 chain.Insert(0, p.Name);
-            _paper.Box("path").Height(Metrics.CompactHeight).Margin(Metrics.PaddingLarge, Metrics.PaddingLarge, 0, 0).Text(string.Join("  >  ", chain), Style.Mono).FontSize(Style.Small)
+            _paper.Box("path").Height(Metrics.CompactHeight).Margin(Metrics.PaddingLarge, 0).Text(string.Join("  >  ", chain), Style.Mono).FontSize(Style.Small)
                 .TextColor(Style.InkDim).Alignment(TextAlignment.MiddleLeft).TextTruncate().IsNotInteractable();
 
             int selected = Array.IndexOf(tabs, tab);

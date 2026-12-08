@@ -95,7 +95,7 @@ public class CameraEditor : CustomEditor
         EditorGUI.SectionHeader(paper, $"{id}_base_hdr", "Base Profile");
         using (paper.Row($"{id}_base_btns").Height(Prowl.PaperUI.LayoutEngine.UnitValue.Auto)
             .Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0).Gap(Origami.Current.Metrics.Padding)
-            .Margin(0, 0, 0, Origami.Current.Metrics.SpacingLarge).Enter())
+            .MarginBottom(Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_base_new", $"{EditorIcons.Plus}  New", () =>
             {
