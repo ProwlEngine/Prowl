@@ -1693,4 +1693,63 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.True(PackageOperationLock.IsHeld(_layout.OperationLockPath));
         Assert.Throws<NotNowException>(() => PackageOperationLock.Acquire(_layout.OperationLockPath));
     }
+
+    // A pulled lock moved app on to a version needing lib 3; the folders on disk are still the old app and lib 2. What
+    // the lock says app needs counts until app is restored, not what its stale package.json says.
+    [Fact]
+    public void APackageBehindAPulledLockNeedsWhatTheLockSays()
+    {
+        _source.CombinesToHighest = true;
+        Publish("com.a.lib", "3.0.0");
+        Publish("com.a.app", "2.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"3.0.0\"}");
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        string old = Path.Combine(_root, "old");
+        PackageFiles.CopyDirectory(_layout.PackagesFolder, old, includeMeta: true, CancellationToken.None);
+        Run(_manager.ChangeVersion("com.a.app", "2.0.0"));
+        foreach (string name in new[] { "com.a.app", "com.a.lib" })
+        {
+            if (Directory.Exists(_layout.FolderOf(name))) PackageFiles.DeleteDirectory(_layout.FolderOf(name));
+            Directory.Move(Path.Combine(old, name), _layout.FolderOf(name));
+        }
+        _manager.Reload();
+
+        Assert.Equal(FolderState.NeedsRestore, _manager.Find("com.a.app")!.State);
+        Assert.Equal(FolderState.NeedsRestore, _manager.Find("com.a.lib")!.State);
+        Assert.Equal(["com.a.app"], _manager.Find("com.a.lib")!.AddedFor);
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal("3.0.0", _manager.Find("com.a.lib")!.Version);
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.app")!.State);
+    }
+
+    [Fact]
+    public void ADependencyOfAMissingPackageCannotBeRemoved()
+    {
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.app"));
+        _manager.Reload();
+
+        PackageOperation remove = _manager.Remove("com.a.lib");
+
+        Assert.Equal(PackageOperationState.Failed, remove.State);
+        Assert.True(Directory.Exists(_layout.FolderOf("com.a.lib")));
+    }
+
+    // A folder installed from a source that the lock lost, while a package still needs it: it is restored into the lock.
+    [Fact]
+    public void ANeededFolderTheLockLostIsRestored()
+    {
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages.Remove("com.a.lib");
+        lockFile.Save(_layout.LockPath);
+        _manager.Reload();
+        Assert.Equal(FolderState.NeedsRestore, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+        Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor);
+    }
 }
