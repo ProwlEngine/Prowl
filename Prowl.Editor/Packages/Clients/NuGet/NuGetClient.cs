@@ -18,18 +18,6 @@ using NuGet.Versioning;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>One package from a NuGet search.</summary>
-public sealed record NuGetSearchResult(
-    string Id,
-    string Version,
-    string Description,
-    string Authors,
-    long TotalDownloads,
-    bool Verified,
-    string ProjectUrl,
-    IReadOnlyList<string> Versions,
-    string IconUrl = "");
-
 /// <summary>
 /// Talks to a NuGet v3 feed (nuget.org by default) through NuGet.Protocol: search, the version list of a package, and
 /// its .nupkg. The library finds the endpoints through the feed's service index, so any v3 feed works.
@@ -106,23 +94,16 @@ public sealed class NuGetClient
     public static string GalleryUrl(string id, string? version = null)
         => $"https://www.nuget.org/packages/{Uri.EscapeDataString(id)}" + (string.IsNullOrEmpty(version) ? "" : "/" + Uri.EscapeDataString(version));
 
-    public async Task<IReadOnlyList<NuGetSearchResult>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel, int skip = 0)
+    public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel, int skip = 0)
     {
         return await CallAsync(s_apiTimeout, "NuGet search", cancel, async token =>
         {
             PackageSearchResource search = await _repository.GetResourceAsync<PackageSearchResource>(token).ConfigureAwait(false);
             IEnumerable<IPackageSearchMetadata> found = await search.SearchAsync(query.Trim(), new SearchFilter(includePreRelease),
                 Math.Max(skip, 0), Math.Clamp(take, 1, 100), _log, token).ConfigureAwait(false);
-
-            var results = new List<NuGetSearchResult>();
-            foreach (IPackageSearchMetadata item in found)
-            {
-                IEnumerable<VersionInfo> versions = await item.GetVersionsAsync().ConfigureAwait(false);
-                results.Add(new NuGetSearchResult(item.Identity.Id, item.Identity.Version.ToNormalizedString(), item.Description ?? "", item.Authors ?? "",
-                    item.DownloadCount ?? 0, item.PrefixReserved, item.ProjectUrl?.ToString() ?? "",
-                    [.. versions.Select(v => v.Version.ToNormalizedString())], item.IconUrl?.ToString() ?? ""));
-            }
-            return (IReadOnlyList<NuGetSearchResult>)results;
+            return (IReadOnlyList<CatalogEntry>)[.. found.Select(item => new CatalogEntry("nuget:" + item.Identity.Id.ToLowerInvariant(), item.Identity.Id,
+                item.Description ?? "", item.Identity.Version.ToNormalizedString(), item.Authors ?? "", item.DownloadCount ?? 0,
+                item.IconUrl?.ToString() is { Length: > 0 } icon ? icon : null))];
         }).ConfigureAwait(false);
     }
 

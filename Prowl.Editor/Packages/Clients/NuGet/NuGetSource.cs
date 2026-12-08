@@ -191,14 +191,14 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var found = new List<NuGetSearchResult>();
+        var found = new List<CatalogEntry>();
         PackageException? failure = null;
         int answered = 0;
         // A feed that can't be searched (a sign-in not set up, one that is down) leaves the others' results; only when
         // none answers is that an error.
         foreach (NuGetClient feed in Clients)
         {
-            IReadOnlyList<NuGetSearchResult> results;
+            IReadOnlyList<CatalogEntry> results;
             try { results = await feed.SearchAsync(query, includePreRelease, take, cancel, skip); }
             catch (PackageException ex)
             {
@@ -207,11 +207,10 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
                 continue;
             }
             answered++;
-            foreach (NuGetSearchResult result in results)
-                if (seen.Add(result.Id)) found.Add(result);
+            found.AddRange(results.Where(r => seen.Add(r.Spec)));
         }
         if (answered == 0 && failure != null) throw failure;
-        return [.. found.Select(r => new CatalogEntry("nuget:" + r.Id.ToLowerInvariant(), r.Id, r.Description, r.Version, r.Authors, r.TotalDownloads, r.IconUrl.Length > 0 ? r.IconUrl : null))];
+        return found;
     }
 
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
