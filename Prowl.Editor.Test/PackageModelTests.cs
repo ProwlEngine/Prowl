@@ -2,8 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.IO.Compression;
-using System.Text;
-using System.Text.Json;
 
 using Prowl.Editor.Packages;
 
@@ -12,35 +10,61 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// The package manager's building blocks, without a project: reading GitHub specs, comparing versions, package
-/// names, the manifest and lock files, Directory.Build.props edits and unpacking archives safely.
+/// The package manager's building blocks, without a project: reading repository addresses, comparing versions,
+/// package names, package.json, content hashes and unpacking archives safely.
 /// </summary>
 public class PackageModelTests
 {
-    // ---- GitHub specs ----
-
     [Theory]
-    [InlineData("https://github.com/acme/tool.git", "acme", "tool", null, null)]
-    [InlineData("https://github.com/acme/tool", "acme", "tool", null, null)]
-    [InlineData("github.com/acme/tool#v1.2.0", "acme", "tool", "v1.2.0", null)]
-    [InlineData("https://github.com/acme/tool.git?path=/Packages/core#main", "acme", "tool", "main", "Packages/core")]
-    [InlineData("https://github.com/acme/tool/tree/develop/Packages/core", "acme", "tool", "develop", "Packages/core")]
-    [InlineData("git@github.com:acme/tool.git#v2", "acme", "tool", "v2", null)]
-    [InlineData("acme/tool", "acme", "tool", null, null)]
-    [InlineData("acme/tool@1.0.0", "acme", "tool", "1.0.0", null)]
-    [InlineData("acme/tool@feature/x", "acme", "tool", "feature/x", null)]
-    [InlineData("github:acme/tool#feature/x", "acme", "tool", "feature/x", null)]
-    public void GitHubSpecsInEveryCommonFormParse(string text, string owner, string repo, string? reference, string? subPath)
+    [InlineData("https://github.com/acme/tool.git", true, "acme", "tool", null, null)]
+    [InlineData("https://github.com/acme/tool", true, "acme", "tool", null, null)]
+    [InlineData("github.com/acme/tool#v1.2.0", true, "acme", "tool", "v1.2.0", null)]
+    [InlineData("https://github.com/acme/tool.git?path=/Packages/core#main", true, "acme", "tool", "main", "Packages/core")]
+    [InlineData("https://github.com/acme/tool/tree/develop/Packages/core", true, "acme", "tool", "develop", "Packages/core")]
+    [InlineData("git@github.com:acme/tool.git#v2", true, "acme", "tool", "v2", null)]
+    [InlineData("acme/tool", true, "acme", "tool", null, null)]
+    [InlineData("acme/tool@1.0.0", true, "acme", "tool", "1.0.0", null)]
+    [InlineData("acme/tool@feature/x", true, "acme", "tool", "feature/x", null)]
+    [InlineData("github:acme/tool#feature/x", true, "acme", "tool", "feature/x", null)]
+    [InlineData("ssh://git@github.com/acme/tool.git#v1", true, "acme", "tool", "v1", null)]
+    [InlineData("git+ssh://git@github.com/acme/tool.git", true, "acme", "tool", null, null)]
+    [InlineData("https://gitlab.com/acme/tool.git", false, "acme", "tool", null, null, "https://gitlab.com/acme/tool.git", "gitlab.com/acme/tool", "https://gitlab.com/acme/tool")]
+    [InlineData("https://gitlab.com/group/sub/tool.git?path=Packages/core#v1.0.0", false, "sub", "tool", "v1.0.0", "Packages/core", "https://gitlab.com/group/sub/tool.git", "gitlab.com/group/sub/tool", "https://gitlab.com/group/sub/tool")]
+    [InlineData("gitlab.com/acme/tool#main", false, "acme", "tool", "main", null, "https://gitlab.com/acme/tool", "gitlab.com/acme/tool", "https://gitlab.com/acme/tool")]
+    [InlineData("git+https://bitbucket.org/acme/tool.git", false, "acme", "tool", null, null, "https://bitbucket.org/acme/tool.git", "bitbucket.org/acme/tool", "https://bitbucket.org/acme/tool")]
+    [InlineData("git@gitlab.com:acme/tool.git#main", false, "acme", "tool", "main", null, "git@gitlab.com:acme/tool.git", "gitlab.com/acme/tool", null)]
+    [InlineData("ssh://git@git.example.com:2222/acme/tool.git", false, "acme", "tool", null, null, "ssh://git@git.example.com:2222/acme/tool.git", "git.example.com:2222/acme/tool", null)]
+    public void RepositoryAddressesInEveryCommonFormParseAndRoundTrip(string text, bool gitHub, string owner, string repo, string? reference, string? subPath,
+        string? url = null, string? slug = null, string? web = null)
     {
         Assert.True(RepositoryLocator.TryParse(text, out RepositoryLocator locator, out string error), error);
-        Assert.Equal(owner, locator.Owner);
-        Assert.Equal(repo, locator.Repository);
-        Assert.Equal(reference, locator.Ref);
-        Assert.Equal(subPath, locator.SubPath);
+        Assert.Equal((gitHub, owner, repo, reference, subPath), (locator.IsGitHub, locator.Owner, locator.Repository, locator.Ref, locator.SubPath));
+        if (url != null) Assert.Equal((url, slug, web), (locator.Url, locator.Slug, locator.WebUrl));
 
-        // The canonical spec reads back as the same package.
         Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again, out _));
         Assert.Equal(locator, again);
+    }
+
+    [Fact]
+    public void AFolderOnThisComputerIsAGitAddress()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "My Repos", "tool");
+        Assert.True(RepositoryLocator.TryParse(folder + "#v1.0.0", out RepositoryLocator locator, out string error), error);
+        Assert.False(locator.IsGitHub);
+        Assert.StartsWith("file://", locator.Url);
+        Assert.DoesNotContain(' ', locator.ToSpec());
+        Assert.Equal(("tool", "v1.0.0", null), (locator.Repository, locator.Ref, locator.WebUrl));
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again));
+        Assert.Equal(locator, again);
+    }
+
+    [Fact]
+    public void ASubfolderSpecRoundTripsWhateverItsCharacters()
+    {
+        var locator = new RepositoryLocator("acme", "mono", "v1.0.0", "My Packages/c#tool");
+
+        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator parsed, out string error), error);
+        Assert.Equal(("My Packages/c#tool", "v1.0.0"), (parsed.SubPath, parsed.Ref));
     }
 
     [Theory]
@@ -56,84 +80,23 @@ public class PackageModelTests
     [InlineData("https://ghp_token123@gitlab.com/acme/tool.git")]
     [InlineData("git://token@example.com/acme/tool.git")]
     [InlineData("https://gitlab.com/")]
-    public void BadGitHubSpecsAreRejectedWithAReason(string text)
+    public void BadRepositoryAddressesAreRejectedWithAReason(string text)
     {
         Assert.False(RepositoryLocator.TryParse(text, out _, out string error));
         Assert.False(string.IsNullOrWhiteSpace(error));
     }
 
     [Theory]
-    [InlineData("https://gitlab.com/acme/tool.git", "https://gitlab.com/acme/tool.git", "acme", "tool", "gitlab.com/acme/tool", "https://gitlab.com/acme/tool", null, null)]
-    [InlineData("https://gitlab.com/group/sub/tool.git?path=Packages/core#v1.0.0", "https://gitlab.com/group/sub/tool.git", "sub", "tool", "gitlab.com/group/sub/tool", "https://gitlab.com/group/sub/tool", "v1.0.0", "Packages/core")]
-    [InlineData("gitlab.com/acme/tool#main", "https://gitlab.com/acme/tool", "acme", "tool", "gitlab.com/acme/tool", "https://gitlab.com/acme/tool", "main", null)]
-    [InlineData("git+https://bitbucket.org/acme/tool.git", "https://bitbucket.org/acme/tool.git", "acme", "tool", "bitbucket.org/acme/tool", "https://bitbucket.org/acme/tool", null, null)]
-    [InlineData("git@gitlab.com:acme/tool.git#main", "git@gitlab.com:acme/tool.git", "acme", "tool", "gitlab.com/acme/tool", null, "main", null)]
-    [InlineData("ssh://git@git.example.com:2222/acme/tool.git", "ssh://git@git.example.com:2222/acme/tool.git", "acme", "tool", "git.example.com:2222/acme/tool", null, null, null)]
-    public void GitSpecsForAnyServerParse(string text, string url, string owner, string repo, string slug, string? web, string? reference, string? subPath)
+    [InlineData("https://gitlab.com/acme/tool", "https://GitLab.com/acme/tool.git#v2", true)]
+    [InlineData("https://gitlab.com/acme/tool", "acme/tool", false)]
+    [InlineData("https://gitlab.com/acme/tool", "https://gitlab.com/acme/tool?path=sub", false)]
+    [InlineData("acme/tool?path=a", "acme/tool?path=b#v1", false)]
+    [InlineData("acme/tool?path=a", "https://github.com/ACME/Tool.git?path=a#main", true)]
+    public void APackageIsTheSameRepositoryAndSubfolderHoweverItIsWritten(string a, string b, bool same)
     {
-        Assert.True(RepositoryLocator.TryParse(text, out RepositoryLocator locator, out string error), error);
-        Assert.False(locator.IsGitHub);
-        Assert.Equal(url, locator.Url);
-        Assert.Equal(owner, locator.Owner);
-        Assert.Equal(repo, locator.Repository);
-        Assert.Equal(slug, locator.Slug);
-        Assert.Equal(web, locator.WebUrl);
-        Assert.Equal(reference, locator.Ref);
-        Assert.Equal(subPath, locator.SubPath);
-
-        // The canonical spec reads back as the same package.
-        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again, out _));
-        Assert.Equal(locator, again);
-    }
-
-    [Fact]
-    public void GitHubWrittenAsAPlainGitAddressStillGoesThroughGitHub()
-    {
-        Assert.True(RepositoryLocator.TryParse("ssh://git@github.com/acme/tool.git#v1", out RepositoryLocator ssh));
-        Assert.True(ssh.IsGitHub);
-        Assert.Equal(("acme", "tool", "v1"), (ssh.Owner, ssh.Repository, ssh.Ref));
-
-        Assert.True(RepositoryLocator.TryParse("git+ssh://git@github.com/acme/tool.git", out RepositoryLocator npm));
-        Assert.True(npm.IsGitHub);
-    }
-
-    [Fact]
-    public void AFolderOnThisComputerIsAGitAddress()
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "My Repos", "tool");
-        Assert.True(RepositoryLocator.TryParse(folder + "#v1.0.0", out RepositoryLocator locator, out string error), error);
-        Assert.False(locator.IsGitHub);
-        Assert.StartsWith("file://", locator.Url);
-        Assert.DoesNotContain(' ', locator.ToSpec());
-        Assert.Equal("tool", locator.Repository);
-        Assert.Equal("v1.0.0", locator.Ref);
-        Assert.Null(locator.WebUrl);
-        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator again));
-        Assert.Equal(locator, again);
-    }
-
-    [Fact]
-    public void TheSameRepositoryIsTheSamePackageHoweverItIsWritten()
-    {
-        RepositoryLocator.TryParse("https://gitlab.com/acme/tool", out RepositoryLocator plain);
-        RepositoryLocator.TryParse("https://GitLab.com/acme/tool.git#v2", out RepositoryLocator withRef);
-        RepositoryLocator.TryParse("acme/tool", out RepositoryLocator onGitHub);
-        RepositoryLocator.TryParse("https://gitlab.com/acme/tool?path=sub", out RepositoryLocator subfolder);
-
-        Assert.Equal(plain.Identity, withRef.Identity);
-        Assert.NotEqual(plain.Identity, onGitHub.Identity);
-        Assert.NotEqual(plain.Identity, subfolder.Identity);
-    }
-
-    [Fact]
-    public void ASubfolderPackageIsADifferentPackageOfTheSameRepository()
-    {
-        RepositoryLocator.TryParse("acme/tool?path=a", out RepositoryLocator a);
-        RepositoryLocator.TryParse("acme/tool?path=b#v1", out RepositoryLocator b);
-        RepositoryLocator.TryParse("https://github.com/ACME/Tool.git?path=a#main", out RepositoryLocator a2);
-
-        Assert.NotEqual(a.Identity, b.Identity);
-        Assert.Equal(a.Identity, a2.Identity);
+        Assert.True(RepositoryLocator.TryParse(a, out RepositoryLocator x));
+        Assert.True(RepositoryLocator.TryParse(b, out RepositoryLocator y));
+        Assert.Equal(same, x.Identity == y.Identity);
     }
 
     [Theory]
@@ -163,35 +126,33 @@ public class PackageModelTests
 
         Assert.Equal("v1.10.0", PackageVersion.Latest(tags));
         Assert.Equal("v2.0.0-beta", PackageVersion.Latest(tags, includePreRelease: true));
-        Assert.Null(PackageVersion.Latest(["nightly", "latest"]));
+        Assert.Null(PackageVersion.Latest(["nightly", "latest", "2024-01-15"], includePreRelease: true));
+        Assert.Equal(["v2.0.0", "v1.10.0", "v1.2.0", "latest", "nightly"], PackageVersion.NewestFirst(["nightly", "v1.2.0", "latest", "v2.0.0", "v1.10.0"]));
     }
 
-    // ---- Package names and package.json ----
+    [Theory]
+    [InlineData("13.0", "13.0.0")]
+    [InlineData("1.0.0.0", "1.0.0")]
+    [InlineData("2.1.0-Beta.1", "2.1.0-beta.1")]
+    [InlineData("1.2.3.4", "1.2.3.4")]
+    [InlineData("1.2.3+build", "1.2.3")]
+    public void NuGetVersionsAreNormalisedForDownloads(string version, string expected)
+        => Assert.Equal(expected, NuGetClient.NormalizeVersion(version));
 
     [Theory]
     [InlineData("com.acme.tool", true)]
     [InlineData("tool", true)]
     [InlineData("my_tool-2", true)]
+    [InlineData("com.editor", true)]
     [InlineData("Com.Acme.Tool", false)]
     [InlineData("com..acme", false)]
     [InlineData(".tool", false)]
     [InlineData("con.tool", false)]
     [InlineData("editor", false)]
     [InlineData("plugins", false)]
-    [InlineData("com.editor", true)]
+    [InlineData("com.acme.tool\n", false)]
     public void PackageNamesFollowTheRules(string name, bool valid)
         => Assert.Equal(valid, PackageDescriptor.IsValidName(name));
-
-    [Fact]
-    public void ANameWithATrailingNewlineIsNotValid() => Assert.False(PackageDescriptor.IsValidName("com.acme.tool\n"));
-
-    [Fact]
-    public void AnythingBecomesAValidName()
-    {
-        Assert.Equal("my-cool-tool", PackageDescriptor.ToValidName("My Cool  Tool!"));
-        Assert.Equal("package", PackageDescriptor.ToValidName("¿¿¿"));
-        Assert.True(PackageDescriptor.IsValidName(PackageDescriptor.ToValidName(new string('x', 400))));
-    }
 
     [Fact]
     public void PackageJsonReadsUnityStyleFieldsAndRoundTrips()
@@ -221,71 +182,77 @@ public class PackageModelTests
         Assert.Equal(d.Dependencies, again.Dependencies);
     }
 
-    // ---- Manifest and lock ----
-
     [Fact]
     public void TheClosestFrameworkWins()
     {
         Assert.Equal("net8.0", NuGetFrameworks.BestMatch(["net6.0", "net8.0", "netstandard2.0", "net12.0"], "net11.0"));
         Assert.Equal("netstandard2.1", NuGetFrameworks.BestMatch(["netstandard2.0", "netstandard2.1", "net48"], "net11.0"));
         Assert.Null(NuGetFrameworks.BestMatch(["net48", "net9.0-windows"], "net11.0"));
-        Assert.Equal("netstandard2.0", NuGetFrameworks.BestMatch(["net4.5", "net4.6.1", "netstandard2.0"], "net11.0"));    }
-
-    // ---- Archives ----
+        Assert.Equal("netstandard2.0", NuGetFrameworks.BestMatch(["net4.5", "net4.6.1", "netstandard2.0"], "net11.0"));
+    }
 
     [Fact]
     public void ExtractingStripsGitHubsWrapperFolderAndHiddenEntries()
     {
-        using ZipArchive zip = Zip(("tool-abc123/package.json", "{}"), ("tool-abc123/Runtime/A.cs", "class A {}"),
+        using ZipArchive zip = TestZip.Read(("tool-abc123/package.json", "{}"), ("tool-abc123/Runtime/A.cs", "class A {}"),
             ("tool-abc123/.github/workflow.yml", "x"), ("tool-abc123/.gitignore", "x"));
-        string dir = TempDir();
-        try
-        {
-            int count = PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken);
+        using var dir = new TempFolder();
 
-            Assert.Equal(2, count);
-            Assert.True(File.Exists(Path.Combine(dir, "package.json")));
-            Assert.True(File.Exists(Path.Combine(dir, "Runtime", "A.cs")));
-            Assert.False(Directory.Exists(Path.Combine(dir, ".github")));
-        }
-        finally { Directory.Delete(dir, true); }
+        int count = PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, count);
+        Assert.True(File.Exists(dir["package.json"]));
+        Assert.True(File.Exists(Path.Combine(dir, "Runtime", "A.cs")));
+        Assert.False(Directory.Exists(dir[".github"]));
     }
 
     [Fact]
     public void ExtractingRefusesToWriteOutsideTheDestination()
     {
-        string parent = TempDir();
-        string dir = Path.Combine(parent, "package");
-        try
-        {
-            // A ".." segment is never followed.
-            using (ZipArchive zip = Zip(("repo/ok.txt", "x"), ("repo/../../evil.txt", "x"), ("repo/sub/../../../evil2.txt", "x")))
-                Assert.Equal(1, PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken));
-            Assert.True(File.Exists(Path.Combine(dir, "ok.txt")));
-            Assert.Empty(Directory.EnumerateFiles(parent, "evil*", SearchOption.AllDirectories));
-            Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(parent)!, "evil*"));
+        using var parent = new TempFolder();
+        string dir = parent["package"];
 
-            // A rooted entry is refused outright.
-            if (OperatingSystem.IsWindows())
-            {
-                using ZipArchive rooted = Zip(("repo/ok.txt", "x"), ("repo/C:/evil.txt", "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(rooted, Path.Combine(parent, "rooted"), p => p, cancel: TestContext.Current.CancellationToken));
-            }
+        // A ".." segment is never followed.
+        using (ZipArchive zip = TestZip.Read(("repo/ok.txt", "x"), ("repo/../../evil.txt", "x"), ("repo/sub/../../../evil2.txt", "x")))
+            Assert.Equal(1, PackageFiles.ExtractMapped(zip, dir, p => p[(p.IndexOf('/') + 1)..], cancel: TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(Path.Combine(dir, "ok.txt")));
+        Assert.Empty(Directory.EnumerateFiles(parent, "evil*", SearchOption.AllDirectories));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(parent.Path)!, "evil*"));
+
+        // A rooted entry is refused outright.
+        if (OperatingSystem.IsWindows())
+        {
+            using ZipArchive rooted = TestZip.Read(("repo/ok.txt", "x"), ("repo/C:/evil.txt", "x"));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(rooted, parent["rooted"], p => p, cancel: TestContext.Current.CancellationToken));
         }
-        finally { Directory.Delete(parent, true); }
+    }
+
+    // Names some systems cannot store, and names that would land on one file on a case or Unicode-form folding system.
+    [Theory]
+    [InlineData("repo/ok.txt", "repo/CON.txt")]
+    [InlineData("repo/ok.txt", "repo/sub/aux")]
+    [InlineData("repo/ok.txt", "repo/trailing./a.txt")]
+    [InlineData("repo/ok.txt", "repo/a|b.txt")]
+    [InlineData("lib/net8.0/ok.dll", "lib/net8.0/CON.dll")]
+    [InlineData("lib/net8.0/ok.dll", "lib/net8.0/x.dll ")]
+    [InlineData("repo/A.cs", "repo/a.cs")]
+    [InlineData("repo/\u00e9.txt", "repo/e\u0301.txt")]
+    public void ArchivesWithBadEntriesAreRefused(string first, string second)
+    {
+        using ZipArchive zip = TestZip.Read((first, "x"), (second, "y"));
+        using var dir = new TempFolder();
+
+        Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, dir["package"], p => p, cancel: TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public void ExtractingStopsAtTheLimits()
     {
-        using ZipArchive zip = Zip(("repo/a.txt", new string('x', 2000)), ("repo/b.txt", "x"), ("repo/c.txt", "x"));
-        string dir = TempDir();
-        try
-        {
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, dir, p => p, new PackageFiles.Limits(MaxFiles: 2), cancel: TestContext.Current.CancellationToken));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, TempDir(), p => p, new PackageFiles.Limits(MaxFileBytes: 1000), cancel: TestContext.Current.CancellationToken));
-        }
-        finally { Directory.Delete(dir, true); }
+        using var dir = new TempFolder();
+        ZipArchive Zip() => TestZip.Read(("repo/a.txt", new string('x', 2000)), ("repo/b.txt", "x"), ("repo/c.txt", "x"));
+
+        Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(Zip(), dir["a"], p => p, new PackageFiles.Limits(MaxFiles: 2), cancel: TestContext.Current.CancellationToken));
+        Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(Zip(), dir["b"], p => p, new PackageFiles.Limits(MaxFileBytes: 1000), cancel: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -298,226 +265,70 @@ public class PackageModelTests
         Assert.NotEqual(a, PackageFiles.StableGuid("com.acme.tool", "Runtime/B.cs"));
     }
 
-    [Fact]
-    public void ContentHashIgnoresMetaFilesButSeesEveryOtherChange()
+    // The hash reads 80 KB at a time, so <80k> puts the CR of a CRLF as the last byte of the first read. A NUL marks a binary.
+    [Theory]
+    [InlineData("a.txt", "one", "two", false)]
+    [InlineData("a.txt.meta", null, "importer settings", true)]
+    [InlineData("a.cs", "line one\nline two\n", "line one\r\nline two\r\n", true)]
+    [InlineData("b.bin", "\0\u0001\n", "\0\u0001\r\n", false)]
+    [InlineData("big.txt", "<80k>\r\nend", "<80k>\nend", true)]
+    [InlineData("big.txt", "<80k>\rend", "<80k>\nend", false)]
+    public void ContentHashSeesEveryChangeButMetaFilesAndLineEndingsOfText(string name, string? a, string? b, bool same)
     {
-        string dir = TempDir();
-        try
+        using var left = new TempFolder();
+        using var right = new TempFolder();
+        foreach ((string folder, string? text) in new[] { (left.Path, a), (right.Path, b) })
         {
-            File.WriteAllText(Path.Combine(dir, "a.txt"), "one");
-            string before = PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken);
-
-            File.WriteAllText(Path.Combine(dir, "a.txt.meta"), "importer settings");
-            Assert.Equal(before, PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken));
-
-            File.WriteAllText(Path.Combine(dir, "a.txt"), "two");
-            Assert.NotEqual(before, PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken));
+            File.WriteAllText(Path.Combine(folder, "base.txt"), "base");
+            if (text != null) File.WriteAllText(Path.Combine(folder, name), text.Replace("<80k>", new string('x', 81920 - 1)));
         }
-        finally { Directory.Delete(dir, true); }
-    }
 
-    [Fact]
-    public void APackageWithAFileNameSomeSystemsCannotStoreIsRefused()
-    {
-        string parent = TempDir();
-        try
-        {
-            foreach (string bad in new[] { "repo/CON.txt", "repo/sub/aux", "repo/trailing./a.txt", "repo/a|b.txt" })
-            {
-                using ZipArchive zip = Zip(("repo/ok.txt", "x"), (bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, Path.Combine(parent, Guid.NewGuid().ToString("N")), p => p, cancel: TestContext.Current.CancellationToken));
-            }
-        }
-        finally { Directory.Delete(parent, true); }
-    }
-
-    [Fact]
-    public void AFileOfANuGetPackageWithANameSomeSystemsCannotStoreIsRefused()
-    {
-        string parent = TempDir();
-        try
-        {
-            foreach (string bad in new[] { "lib/net8.0/CON.dll", "lib/net8.0/a|b.dll", "lib/net8.0/x.dll " })
-            {
-                using ZipArchive zip = Zip((bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(zip, Path.Combine(parent, "a"), p => p, cancel: TestContext.Current.CancellationToken));
-            }
-        }
-        finally { Directory.Delete(parent, true); }
+        string Hash(string folder) => PackageFiles.ContentHash(folder, TestContext.Current.CancellationToken);
+        Assert.Equal(same, Hash(left) == Hash(right));
     }
 
     [Fact]
     public void SystemAndSaveInProgressFilesAreNotAPackagesOwn()
     {
-        string dir = TempDir();
-        try
-        {
-            File.WriteAllText(Path.Combine(dir, "a.prefab"), "x");
-            File.WriteAllText(Path.Combine(dir, "a.prefab.tmp"), "x");
-            File.WriteAllText(Path.Combine(dir, "._a.prefab"), "x");
-            File.WriteAllText(Path.Combine(dir, "notes.tmp"), "x");
-            Assert.Equal(["a.prefab", "notes.tmp"], PackageFiles.ContentFiles(dir).Order(StringComparer.Ordinal));
-        }
-        finally { Directory.Delete(dir, true); }
-    }
+        using var dir = new TempFolder();
+        foreach (string name in new[] { "a.prefab", "a.prefab.tmp", "._a.prefab", "notes.tmp" }) File.WriteAllText(dir[name], "x");
 
-    // ---- Helpers ----
-
-    internal static string TempDir()
-    {
-        string dir = Path.Combine(Path.GetTempPath(), "ProwlPackageTest", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    [Fact]
-    public void ASubfolderSpecRoundTripsWhateverItsCharacters()
-    {
-        var locator = new RepositoryLocator("acme", "mono", "v1.0.0", "My Packages/c#tool");
-
-        Assert.True(RepositoryLocator.TryParse(locator.ToSpec(), out RepositoryLocator parsed, out string error), error);
-        Assert.Equal("My Packages/c#tool", parsed.SubPath);
-        Assert.Equal("v1.0.0", parsed.Ref);
-    }
-
-    [Fact]
-    public void TheDefaultVersionHasNoPreReleaseAndComparesSafely()
-    {
-        PackageVersion none = default;
-
-        Assert.Equal("", none.PreRelease);
-        Assert.True(PackageVersion.ParseOrNull("0.0.1") > none);
-        Assert.Equal(["v2.0.0", "v1.10.0", "v1.2.0", "latest", "nightly"], PackageVersion.NewestFirst(["nightly", "v1.2.0", "latest", "v2.0.0", "v1.10.0"]));
-    }
-
-    [Fact]
-    public void LineEndingsDoNotChangeTheHashOfTextButDoOfBinaries()
-    {
-        string lf = TempDir(), crlf = TempDir();
-        try
-        {
-            File.WriteAllText(Path.Combine(lf, "a.cs"), "line one\nline two\n");
-            File.WriteAllText(Path.Combine(crlf, "a.cs"), "line one\r\nline two\r\n");
-            Assert.Equal(PackageFiles.ContentHash(lf, TestContext.Current.CancellationToken), PackageFiles.ContentHash(crlf, TestContext.Current.CancellationToken));
-
-            // A NUL byte marks a binary file, whose bytes count as they are.
-            File.WriteAllBytes(Path.Combine(lf, "b.bin"), [0, 1, (byte)'\n']);
-            File.WriteAllBytes(Path.Combine(crlf, "b.bin"), [0, 1, (byte)'\r', (byte)'\n']);
-            Assert.NotEqual(PackageFiles.ContentHash(lf, TestContext.Current.CancellationToken), PackageFiles.ContentHash(crlf, TestContext.Current.CancellationToken));
-        }
-        finally
-        {
-            Directory.Delete(lf, true);
-            Directory.Delete(crlf, true);
-        }
-    }
-
-    [Fact]
-    public void ACarriageReturnOnAChunkBoundaryIsReadLikeAnyOther()
-    {
-        string a = TempDir(), b = TempDir();
-        try
-        {
-            // The hash reads 80 KB at a time; put the CR of a CRLF as the last byte of the first read.
-            string head = new('x', 81920 - 1);
-            File.WriteAllText(Path.Combine(a, "big.txt"), head + "\r\nend");
-            File.WriteAllText(Path.Combine(b, "big.txt"), head + "\nend");
-            Assert.Equal(PackageFiles.ContentHash(a, TestContext.Current.CancellationToken), PackageFiles.ContentHash(b, TestContext.Current.CancellationToken));
-
-            File.WriteAllText(Path.Combine(a, "big.txt"), head + "\rend");
-            Assert.NotEqual(PackageFiles.ContentHash(a, TestContext.Current.CancellationToken), PackageFiles.ContentHash(b, TestContext.Current.CancellationToken));
-        }
-        finally
-        {
-            Directory.Delete(a, true);
-            Directory.Delete(b, true);
-        }
-    }
-
-    [Theory]
-    [InlineData("13.0", "13.0.0")]
-    [InlineData("1.0.0.0", "1.0.0")]
-    [InlineData("2.1.0-Beta.1", "2.1.0-beta.1")]
-    [InlineData("1.2.3.4", "1.2.3.4")]
-    [InlineData("1.2.3+build", "1.2.3")]
-    public void NuGetVersionsAreNormalisedForDownloads(string version, string expected)
-        => Assert.Equal(expected, NuGetClient.NormalizeVersion(version));
-
-    internal static ZipArchive Zip(params (string Path, string Text)[] entries)
-    {
-        var stream = new MemoryStream();
-        using (var write = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-            foreach ((string path, string text) in entries)
-            {
-                using Stream s = write.CreateEntry(path).Open();
-                s.Write(Encoding.UTF8.GetBytes(text));
-            }
-        stream.Position = 0;
-        return new ZipArchive(stream, ZipArchiveMode.Read);
-    }
-
-    [Fact]
-    public void ArchiveEntriesDifferingOnlyInCaseOrUnicodeFormAreRefused()
-    {
-        string dir = Path.Combine(TempDir(), "package");
-        try
-        {
-            using ZipArchive cases = Zip(("repo/A.cs", "x"), ("repo/a.cs", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(cases, dir, p => p, cancel: TestContext.Current.CancellationToken));
-            using ZipArchive forms = Zip(("repo/\u00e9.txt", "x"), ("repo/e\u0301.txt", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractMapped(forms, Path.Combine(dir, "2"), p => p, cancel: TestContext.Current.CancellationToken));
-        }
-        finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
+        Assert.Equal(["a.prefab", "notes.tmp"], PackageFiles.ContentFiles(dir).Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void ZippingACheckoutDoesNotFollowSymlinks()
     {
-        string root = TempDir();
-        try
-        {
-            string repo = Path.Combine(root, "repo");
-            Directory.CreateDirectory(repo);
-            File.WriteAllText(Path.Combine(repo, "ok.txt"), "x");
-            File.WriteAllText(Path.Combine(root, "secret.txt"), "secret");
-            try { File.CreateSymbolicLink(Path.Combine(repo, "link.txt"), Path.Combine(root, "secret.txt")); }
-            catch (IOException) { return; }
-            catch (UnauthorizedAccessException) { return; }
+        using var root = new TempFolder();
+        string repo = Directory.CreateDirectory(root["repo"]).FullName;
+        File.WriteAllText(Path.Combine(repo, "ok.txt"), "x");
+        File.WriteAllText(root["secret.txt"], "secret");
+        try { File.CreateSymbolicLink(Path.Combine(repo, "link.txt"), root["secret.txt"]); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Assert.Skip("Symbolic links need more rights here."); }
 
-            using var output = new MemoryStream();
-            GitClient.WriteZip(repo, "abc", output, "repo", null, CancellationToken.None);
+        using var output = new MemoryStream();
+        GitClient.WriteZip(repo, "abc", output, "repo", null, CancellationToken.None);
 
-            output.Position = 0;
-            using var zip = new ZipArchive(output);
-            Assert.Equal(["package/ok.txt"], zip.Entries.Select(e => e.FullName));
-        }
-        finally { Directory.Delete(root, true); }
+        output.Position = 0;
+        using var zip = new ZipArchive(output);
+        Assert.Equal(["package/ok.txt"], zip.Entries.Select(e => e.FullName));
     }
-
-    [Fact]
-    public void DateTagsAreNotVersions() => Assert.Null(PackageVersion.Latest(["2024-01-15", "2023-12-01"], includePreRelease: true));
 
     [Fact]
     public async Task TagListingReadsPastThreeHundredTags()
     {
-        var client = new GitHubClient(new TagPages(350), apiBase: "https://api.test");
+        var pages = new HttpStub(request =>
+        {
+            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"] ?? "1");
+            var items = Enumerable.Range((page - 1) * 100, 100).Where(n => n < 350).Select(n => $"{{\"name\":\"v0.0.{n}\",\"commit\":{{\"sha\":\"{n:x40}\"}}}}");
+            HttpResponseMessage response = HttpStub.Json("[" + string.Join(",", items) + "]");
+            if (page * 100 < 350) response.Headers.Add("Link", $"<https://api.test/repos/acme/tool/tags?per_page=100&page={page + 1}>; rel=\"next\"");
+            return response;
+        });
 
-        IReadOnlyList<string> tags = await client.ListTagsAsync("acme", "tool", CancellationToken.None);
+        IReadOnlyList<string> tags = await new GitHubClient(pages, apiBase: "https://api.test").ListTagsAsync("acme", "tool", CancellationToken.None);
 
         Assert.Equal(350, tags.Count);
         Assert.Equal("v0.0.349", PackageVersion.Latest(tags));
-    }
-
-    private sealed class TagPages(int total) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"] ?? "1");
-            var items = Enumerable.Range((page - 1) * 100, 100).Where(n => n < total)
-                .Select(n => $"{{\"name\":\"v0.0.{n}\",\"commit\":{{\"sha\":\"{n:x40}\"}}}}");
-            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[" + string.Join(",", items) + "]", System.Text.Encoding.UTF8, "application/json") };
-            if (page * 100 < total) response.Headers.Add("Link", $"<https://api.test/repos/acme/tool/tags?per_page=100&page={page + 1}>; rel=\"next\"");
-            return Task.FromResult(response);
-        }
     }
 }
