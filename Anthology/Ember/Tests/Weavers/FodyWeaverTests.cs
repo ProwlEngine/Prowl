@@ -68,8 +68,8 @@ public class FodyWeaverTests : WeaverTestBase
 
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         Assert.Equal(["Name"], SetNameTwice(result.Image));
-        // As Fody does for a project without one, it writes the configuration it used.
-        Assert.True(File.Exists(Path.Combine(Root, FodyWeaver.ConfigFile)));
+        // A config Fody makes up stays out of the project, or the next compile would see a new input.
+        Assert.False(File.Exists(Path.Combine(Root, FodyWeaver.ConfigFile)));
     }
 
     [Fact]

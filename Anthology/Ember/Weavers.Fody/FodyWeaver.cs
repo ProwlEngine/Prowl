@@ -84,8 +84,11 @@ public sealed class FodyWeaver : IWeaver
         Set("AssemblyFile", context.AssemblyPath);
         Set("IntermediateDirectory", context.WorkFolder);
         Set("ProjectFile", projectFile);
-        Set("ProjectDirectory", target.ProjectRoot);
-        Set("SolutionDirectory", target.ProjectRoot);
+        // Fody writes a FodyWeavers.xml where there is none, so it reads a copy of the project's in the work folder.
+        string projectConfig = Path.Combine(target.ProjectRoot, ConfigFile);
+        if (File.Exists(projectConfig)) File.Copy(projectConfig, Path.Combine(context.WorkFolder, ConfigFile), overwrite: true);
+        Set("ProjectDirectory", context.WorkFolder);
+        Set("SolutionDirectory", context.WorkFolder);
         Set("References", string.Join(';', target.References.Distinct(StringComparer.OrdinalIgnoreCase)));
         Set("ReferenceCopyLocalFiles", Array.Empty<ITaskItem>());
         Set("RuntimeCopyLocalFiles", Array.Empty<ITaskItem>());
