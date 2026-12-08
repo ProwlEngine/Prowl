@@ -86,18 +86,6 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ALeftoverOldFolderDoesNotBlockTheNextInstall()
-    {
-        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), Path.Combine(_layout.PackagesFolder, ".com.a.lib.old"), includeMeta: true, CancellationToken.None);
-        Run(_manager.Remove("com.a.lib"));
-
-        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-
-        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
-    }
-
-    [Fact]
     public void RestoreAcceptsAnArchiveWithOtherBytesButTheSameFiles()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -297,67 +285,6 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.False(Directory.Exists(old));
         Assert.Contains(Directory.EnumerateFiles(_layout.BackupFolder, "Mine.cs", SearchOption.AllDirectories), f => File.ReadAllText(f) == "// mine");
-    }
-
-    [Fact]
-    public void StartingPutsBackALocalPackageWhoseRemovalWasNeverSaved()
-    {
-        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.mine.removed");
-        Directory.CreateDirectory(removed);
-        File.WriteAllText(Path.Combine(removed, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
-
-        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
-            other.Start();
-
-        Assert.False(Directory.Exists(removed));
-        Assert.True(File.Exists(Path.Combine(_layout.FolderOf("com.a.mine"), "package.json")));
-    }
-
-    [Fact]
-    public void StartingPutsBackAPackageTheLockStillNames()
-    {
-        PublishLib3();
-        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        File.WriteAllText(CodeFile("com.a.lib"), "class Edited {}");
-        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.lib.removed");
-        Directory.Move(_layout.FolderOf("com.a.lib"), removed);
-
-        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
-            other.Start();
-
-        Assert.False(Directory.Exists(removed));
-        Assert.Equal("class Edited {}", File.ReadAllText(CodeFile("com.a.lib")));
-    }
-
-    [Fact]
-    public void StartingBacksUpAPackageWhoseRemovalWasSaved()
-    {
-        string removed = Path.Combine(_layout.PackagesFolder, ".com.a.mine.removed");
-        Directory.CreateDirectory(removed);
-        File.WriteAllText(Path.Combine(removed, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(removed, PackageInstaller.RemovalSavedFile), "");
-
-        using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
-            other.Start();
-
-        Assert.False(Directory.Exists(removed));
-        Assert.False(Directory.Exists(_layout.FolderOf("com.a.mine")));
-        Assert.Single(Directory.EnumerateFiles(_layout.BackupFolder, "package.json", SearchOption.AllDirectories));
-    }
-
-    [Fact]
-    public void RemovingAPackageKeepsNoTraceOfTheRemovalInItsBackup()
-    {
-        string mine = _layout.FolderOf("com.a.mine");
-        Directory.CreateDirectory(mine);
-        File.WriteAllText(Path.Combine(mine, "package.json"), """{ "name": "com.a.mine", "version": "1.0.0" }""");
-        _manager.Reload();
-
-        Run(_manager.Remove("com.a.mine"));
-
-        Assert.False(Directory.Exists(mine));
-        Assert.Single(Directory.EnumerateFiles(_layout.BackupFolder, "package.json", SearchOption.AllDirectories));
-        Assert.Empty(Directory.EnumerateFiles(_layout.BackupFolder, PackageInstaller.RemovalSavedFile, SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -1096,16 +1023,50 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Null(_manager.RestoreOnOpen());
     }
 
+    // What a commit cut short by a crash leaves: its journal, the old folder set aside, and a new one moved in.
+    private void Crash(bool committed)
+    {
+        var installer = new PackageInstaller(_layout, new PackageCache(Path.Combine(_root, "cache")), _ => ("DefaultImporter", 1));
+        var journal = new PackageInstaller.Journal { Aside = [new("com.a.lib", Keep: true)], Placed = ["com.a.lib"], Files = { ["packages-lock.json"] = File.ReadAllText(_layout.LockPath) } };
+        installer.Begin(journal, []);
+        installer.MoveAside("com.a.lib");
+        Directory.CreateDirectory(_layout.FolderOf("com.a.lib"));
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "New.cs"), "class New {}");
+        File.WriteAllText(_layout.LockPath, "{}");
+        if (committed) installer.MarkCommitted(journal);
+
+    }
+
     [Fact]
-    public void StartingPutsBackAPackageACrashLeftAside()
+    public void StartingUndoesACommitACrashCutShort()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        Directory.Move(_layout.FolderOf("com.a.lib"), Path.Combine(_layout.PackagesFolder, ".com.a.lib.old"));
+        string lockText = File.ReadAllText(_layout.LockPath);
+        Crash(committed: false);
 
         using var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
         other.Start();
 
+        Assert.Equal(lockText, File.ReadAllText(_layout.LockPath));
         Assert.Equal(FolderState.Ok, other.Find("com.a.lib")!.State);
+        Assert.False(File.Exists(_layout.JournalPath));
+    }
+
+    [Fact]
+    public void StartingFinishesACommitACrashCutShortOnceItsFilesWereWritten()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        File.WriteAllText(CodeFile("com.a.lib"), "class Edited {}");
+        Crash(committed: true);
+
+        using var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
+        other.Start();
+
+        Assert.Equal("{}", File.ReadAllText(_layout.LockPath));
+        Assert.True(File.Exists(Path.Combine(_layout.FolderOf("com.a.lib"), "New.cs")));
+        Assert.Contains(Directory.EnumerateFiles(_layout.BackupFolder, "Code.cs", SearchOption.AllDirectories), f => File.ReadAllText(f) == "class Edited {}");
+        Assert.Empty(Directory.EnumerateDirectories(_layout.PackagesFolder, ".*"));
+        Assert.False(File.Exists(_layout.JournalPath));
     }
 
     [Fact]
