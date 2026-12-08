@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ember\Prowl.Ember.csproj" />
+    <ProjectReference Include="..\Weavers\Prowl.Ember.Weavers.csproj" />
   </ItemGroup>
 
   <ItemGroup>
