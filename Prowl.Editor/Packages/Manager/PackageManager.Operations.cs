@@ -238,17 +238,18 @@ public sealed partial class PackageManager
             }
             result.Add(p);
         }
-        CheckInstalledRanges(result, lockFile);
+        CheckInstalledRanges(result, manifest, lockFile);
         plan = result;
         return manifestChanged;
     }
 
     // The packages staying installed must still accept the versions the plan puts in.
-    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile)
+    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
     {
+        HashSet<string> dropped = DroppedBy(plan, manifest, lockFile);
         foreach (string other in lockFile.Packages.Keys)
         {
-            if (plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || !PackageDescriptor.IsValidName(other)) continue;
+            if (plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || dropped.Contains(other) || !PackageDescriptor.IsValidName(other)) continue;
             if (PackageDescriptor.TryRead(Layout.FolderOf(other), out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
@@ -261,6 +262,33 @@ public sealed partial class PackageManager
                     throw new PackageException($"'{p.Name}' would be installed at {p.Pin}, but the installed '{other}' needs {dep.Version}.");
             }
         }
+    }
+
+    // The installed dependencies only the planned packages added, and that nothing needs once the plan is in.
+    private HashSet<string> DroppedBy(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile)
+    {
+        var planned = plan.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var needs = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(Layout.PackagesFolder))
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
+                if (!Path.GetFileName(folder).StartsWith('.') && PackageDescriptor.TryRead(folder, out _) is { } descriptor)
+                    needs[Path.GetFileName(folder)] = descriptor.Dependencies.Keys;
+        foreach (PlannedPackage p in plan) needs[p.Name] = p.Staged.Metadata.Dependencies.Keys;
+
+        var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+            {
+                if (dropped.Contains(name) || planned.Contains(name) || manifest.Dependencies.ContainsKey(name) || entry.AddedFor is not { Count: > 0 }) continue;
+                if (!entry.AddedFor.All(a => planned.Contains(a) || dropped.Contains(a))) continue;
+                if (needs.Any(n => !dropped.Contains(n.Key) && n.Value.Contains(name, StringComparer.OrdinalIgnoreCase))) continue;
+                dropped.Add(name);
+                grew = true;
+            }
+        }
+        return dropped;
     }
 
     // ================================================================
