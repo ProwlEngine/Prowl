@@ -229,15 +229,18 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         if (a == null) return b;
         if (b == null) return a;
         if (!VersionRange.TryParse(a, out VersionRange? x) || !VersionRange.TryParse(b, out VersionRange? y)) return a;
-        // A floating one is kept while the other request reaches as far, and is otherwise capped where the other ends.
+        // The float starting highest is kept while the other request reaches as far, and is otherwise capped where the
+        // other ends. A minimum the capped float can't hold leaves the plain range both allow.
         if (x.IsFloating || y.IsFloating)
         {
             VersionRange span = VersionRange.CommonSubSet([FloatSpan(x), FloatSpan(y)]);
             if (Empty(span)) return null;
-            foreach ((string text, VersionRange range) in new[] { (a, x), (b, y) })
-                if (range.IsFloating && SameUpperBound(FloatSpan(range), span)) return text;
-            VersionRange floating = x.IsFloating ? x : y;
-            return new VersionRange(floating.MinVersion, floating.IsMinInclusive, span.MaxVersion, span.IsMaxInclusive, floating.Float).ToNormalizedString();
+            (string text, VersionRange floating) = new[] { (a, x), (b, y) }.Where(r => r.Item2.IsFloating)
+                .OrderByDescending(r => r.Item2.MinVersion).ThenByDescending(r => SameUpperBound(FloatSpan(r.Item2), span)).First();
+            if (SameUpperBound(FloatSpan(floating), span)) return text;
+            if (floating.MinVersion == span.MinVersion && floating.IsMinInclusive == span.IsMinInclusive)
+                return new VersionRange(floating.MinVersion, floating.IsMinInclusive, span.MaxVersion, span.IsMaxInclusive, floating.Float).ToNormalizedString();
+            return span.Equals(x) ? a : span.Equals(y) ? b : span.ToNormalizedString();
         }
 
         VersionRange both = VersionRange.CommonSubSet([x, y]);
