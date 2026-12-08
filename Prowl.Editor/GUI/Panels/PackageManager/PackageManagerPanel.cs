@@ -75,7 +75,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     private string? _selected;
     private string? _removeRefused;
     private readonly HashSet<Group> _collapsed = [];
-    private DateTime _nextReload, _nextModifiedScan;
 
     // Keyboard: whether the window has the pointer or the focus, whether the search box or the list has the focus,
     // and a request to focus the search box (Ctrl+F, or switching to the gallery).
@@ -161,21 +160,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     private void Tick(PackageManager manager)
     {
         DateTime now = DateTime.UtcNow;
-
-        // Picks up a manifest changed by hand or by version control.
-        if (now >= _nextReload && !manager.IsBusy)
-        {
-            _nextReload = now.AddSeconds(2);
-            try { manager.ReloadIfChanged(); }
-            catch (Exception e) { Runtime.Debug.LogWarning($"[Packages] {e.Message}"); }
-        }
-
-        // Cheap when nothing changed: files are only hashed again when their sizes or times moved.
-        if (now >= _nextModifiedScan && !manager.IsBusy)
-        {
-            _nextModifiedScan = now.AddSeconds(5);
-            Forget(manager.RefreshModifiedAsync());
-        }
 
         if (now - s_lastUpdateCheck > s_updateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
         {
