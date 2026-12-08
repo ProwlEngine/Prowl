@@ -65,7 +65,7 @@ public class Project
 
     /// <summary> A folder under Packages/ is a package only if it has a package.json or a lock marker. </summary>
     public static bool IsPackageFolder(string absoluteFolder)
-        => File.Exists(Path.Combine(absoluteFolder, "package.json")) || File.Exists(Path.Combine(absoluteFolder, ".prowl-lock.json"));
+        => File.Exists(Path.Combine(absoluteFolder, "package.json")) || File.Exists(Path.Combine(absoluteFolder, FolderLock.FileName));
 
     /// <summary> The package folders under Packages/, by name, so every machine sees them in the same order. Other files and folders there are not assets. </summary>
     public IEnumerable<string> PackageFolders()
