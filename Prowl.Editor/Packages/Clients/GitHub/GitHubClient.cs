@@ -16,11 +16,8 @@ using Octokit.Internal;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>A tag of a GitHub repository and the commit it points at.</summary>
-public readonly record struct GitHubTag(string Name, string Commit);
-
 /// <summary>A repository from a GitHub search.</summary>
-public sealed record GitHubRepository(string Owner, string Name, string Description, long Stars, string? AvatarUrl, string? DefaultBranch);
+public sealed record GitHubRepository(string Owner, string Name, string Description, long Stars, string? AvatarUrl);
 
 /// <summary>A published GitHub release: the tag it is on, its title and notes.</summary>
 public sealed record GitHubRelease(string Tag, string Name, string Body, DateTimeOffset? Published, bool PreRelease);
@@ -83,11 +80,11 @@ public sealed class GitHubClient
     }
 
     /// <summary>The repository's tags in the order GitHub lists them (not newest first), up to 5000.</summary>
-    public async Task<IReadOnlyList<GitHubTag>> ListTagsAsync(string owner, string repo, CancellationToken cancel)
+    public async Task<IReadOnlyList<string>> ListTagsAsync(string owner, string repo, CancellationToken cancel)
     {
         var options = new ApiOptions { PageSize = 100, PageCount = MaxTagPages };
         IReadOnlyList<RepositoryTag> found = await CallAsync(() => _api.Repository.GetAllTags(owner, repo, options), $"{owner}/{repo}", null, cancel).ConfigureAwait(false);
-        return [.. found.Where(t => !string.IsNullOrEmpty(t.Name) && RepositoryLocator.IsCommitHash(t.Commit?.Sha)).Select(t => new GitHubTag(t.Name, t.Commit.Sha))];
+        return [.. found.Where(t => !string.IsNullOrEmpty(t.Name) && RepositoryLocator.IsCommitHash(t.Commit?.Sha)).Select(t => t.Name)];
     }
 
     /// <summary>The repository's releases, newest first, drafts left out, up to 500.</summary>
@@ -125,7 +122,7 @@ public sealed class GitHubClient
         };
         SearchRepositoryResult result = await CallAsync(() => _api.Search.SearchRepo(request), "GitHub search", null, cancel, SearchLimit).ConfigureAwait(false);
         return [.. result.Items.Where(r => !string.IsNullOrEmpty(r.Name) && !string.IsNullOrEmpty(r.Owner?.Login))
-            .Select(r => new GitHubRepository(r.Owner.Login, r.Name, r.Description ?? "", r.StargazersCount, r.Owner.AvatarUrl, r.DefaultBranch ?? ""))];
+            .Select(r => new GitHubRepository(r.Owner.Login, r.Name, r.Description ?? "", r.StargazersCount, r.Owner.AvatarUrl))];
     }
 
     /// <summary>

@@ -56,7 +56,7 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
     protected override string? SubPathOf(string spec) => Parse(spec).SubPath;
 
     public override async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
-        => Newest((await _git.ListTagsAsync(Parse(spec).Url, cancel)).Select(t => t.Name));
+        => Newest(await _git.ListTagsAsync(Parse(spec).Url, cancel));
 
     public override async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {

@@ -504,10 +504,10 @@ public class PackageModelTests
     {
         var client = new GitHubClient(new TagPages(350), apiBase: "https://api.test");
 
-        IReadOnlyList<GitHubTag> tags = await client.ListTagsAsync("acme", "tool", CancellationToken.None);
+        IReadOnlyList<string> tags = await client.ListTagsAsync("acme", "tool", CancellationToken.None);
 
         Assert.Equal(350, tags.Count);
-        Assert.Equal("v0.0.349", PackageVersion.Latest(tags.Select(t => t.Name)));
+        Assert.Equal("v0.0.349", PackageVersion.Latest(tags));
     }
 
     private sealed class TagPages(int total) : HttpMessageHandler

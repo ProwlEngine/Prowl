@@ -167,20 +167,12 @@ public sealed partial class GitClient
             : $"{what} has no tag or branch named '{reference}'.");
     }
 
-    /// <summary>The repository's tags, each with the commit it points at.</summary>
-    public async Task<IReadOnlyList<GitHubTag>> ListTagsAsync(string url, CancellationToken cancel)
+    public async Task<IReadOnlyList<string>> ListTagsAsync(string url, CancellationToken cancel)
     {
         string output = await RunOrThrowAsync(null, url, s_listTimeout, $"read {Display(url)}", cancel, "ls-remote", "--tags", "--", url).ConfigureAwait(false);
-        // An annotated tag is listed twice: as itself, then as name^{} for the commit it points at, which is the one wanted.
-        var tags = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach ((string name, string commit) in ParseRefs(output))
-        {
-            if (!name.StartsWith("refs/tags/", StringComparison.Ordinal)) continue;
-            string tag = name["refs/tags/".Length..];
-            if (tag.EndsWith("^{}", StringComparison.Ordinal)) tags[tag[..^3]] = commit;
-            else tags.TryAdd(tag, commit);
-        }
-        return [.. tags.Select(t => new GitHubTag(t.Key, t.Value))];
+        // An annotated tag is listed twice: as itself, then as name^{} for the commit it points at.
+        return [.. ParseRefs(output).Where(r => r.Name.StartsWith("refs/tags/", StringComparison.Ordinal))
+            .Select(r => r.Name["refs/tags/".Length..]).Select(t => t.EndsWith("^{}", StringComparison.Ordinal) ? t[..^3] : t).Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>

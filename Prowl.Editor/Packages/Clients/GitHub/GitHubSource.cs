@@ -76,7 +76,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public override async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
-        return Newest((await ApiOrGitAsync(api => api.ListTagsAsync(l.Owner, l.Repository, cancel), git => git.ListTagsAsync(HttpsUrl(l), cancel))).Select(t => t.Name));
+        return Newest(await ApiOrGitAsync(api => api.ListTagsAsync(l.Owner, l.Repository, cancel), git => git.ListTagsAsync(HttpsUrl(l), cancel)));
     }
 
     public override async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
