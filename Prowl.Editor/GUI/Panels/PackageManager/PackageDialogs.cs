@@ -318,7 +318,7 @@ internal static class AddFromAddressDialog
                 (InstalledPackage? installed, InstalledPackage? copy, InstalledPackage? unlisted) = Existing(identity!);
                 using (PackageDialogs.PreviewCard(paper, "pkd_gh_prev"))
                 {
-                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.preview_source"), PackageManagerPanel.BuiltInLabel(scheme));
+                    PackageDialogs.PreviewLine(paper, "pkd_gh_p_src", Loc.Get("pkg.source"), PackageManagerPanel.BuiltInLabel(scheme));
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_repo", Loc.Get("pkg.preview_repository"), PackageSources.AddressOf(normalized), mono: true);
                     PackageDialogs.PreviewLine(paper, "pkd_gh_p_ref", Loc.Get("pkg.version"),
                         version ?? Loc.Get("pkg.preview_default_branch"), mono: version != null);
@@ -473,7 +473,7 @@ internal static class CreatePackageDialog
                 using (PackageDialogs.PreviewCard(paper, "pkd_np_prev"))
                 {
                     PackageDialogs.PreviewLine(paper, "pkd_np_p_folder", Loc.Get("pkg.preview_into"), $"Packages/{name}/", mono: true);
-                    PackageDialogs.PreviewLine(paper, "pkd_np_p_files", Loc.Get("pkg.preview_files"),
+                    PackageDialogs.PreviewLine(paper, "pkd_np_p_files", Loc.Get("pkg.files"),
                         assemblies ? "package.json, README.md, Runtime/, Editor/" : "package.json, README.md", mono: true);
                 }
 

@@ -852,7 +852,7 @@ public sealed partial class PackageManagerPanel
                 .Text(detail, EditorTheme.FontMono ?? font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall - 1f)
                 .Alignment(TextAlignment.MiddleLeft).TextTruncate();
             if (installed is { } has)
-                Pill(paper, $"{id}_s", has ? Loc.Get("pkg.dep_installed") : Loc.Get("pkg.dep_missing"),
+                Pill(paper, $"{id}_s", has ? Loc.Get("pkg.installed") : Loc.Get("pkg.dep_missing"),
                     has ? EditorTheme.Green400 : EditorTheme.Amber400, font);
             if (select != null)
                 paper.Box($"{id}_go").Width(12).Height(30).IsNotInteractable()
