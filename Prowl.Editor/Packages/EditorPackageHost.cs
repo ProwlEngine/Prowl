@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -179,7 +180,8 @@ public sealed class EditorPackageHost : IPackageHost
         lock (s_failuresTold)
             s_failuresTold.RemoveWhere(n => manager.Find(n) is not { } p || !OutOfLine(manager, p));
         int outOfLine = manager.Packages.Count(p => OutOfLine(manager, p));
-        int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(p));
+        IReadOnlyList<PackageOperation> operations = manager.Operations;
+        int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(p) && !AwaitingReport(operations, p.Name));
         if (untold > s_outOfLineUntold)
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
         s_outOfLine = outOfLine;
@@ -206,6 +208,12 @@ public sealed class EditorPackageHost : IPackageHost
     {
         lock (s_failuresTold) return s_failuresTold.Contains(p.Name);
     }
+
+    // Operations handed to OperationFinished. One done but not yet handed over may still tell its own failure.
+    private static readonly ConditionalWeakTable<PackageOperation, object> s_reported = [];
+
+    internal static bool AwaitingReport(IEnumerable<PackageOperation> operations, string name)
+        => operations.Any(o => o.IsDone && o.IsFor(name) && !s_reported.TryGetValue(o, out _));
 
     /// <summary>
     /// For a command line build: restores missing packages and waits for them, so a fresh clone builds with the
@@ -326,6 +334,7 @@ public sealed class EditorPackageHost : IPackageHost
             if (operation.PackageName is { } own) failed.Add(own);
             lock (s_failuresTold) s_failuresTold.UnionWith(failed);
         }
+        s_reported.AddOrUpdate(operation, operation);
 
         // A review says Done only when the edits were acted on, and one the editor started itself leaves its problems to the console.
         Toast(() =>
