@@ -129,14 +129,16 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
         if (!IsUrl(address))
         {
             string file = PackageSources.LocalPath(address);
-            return File.Exists(file) ? file : throw new PackageException($"The zip file '{file}' does not exist.");
+            if (!File.Exists(file)) throw new PackageException($"The zip file '{file}' does not exist.");
+            if (hash != null && PackageCache.HashFile(file) != hash) throw Changed(address);
+            return file;
         }
 
         string? previous;
         lock (_downloads) _downloads.TryGetValue(address, out previous);
         if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return previous;
 
-        string temp = Path.Combine(Path.GetTempPath(), "prowl-zip-" + Guid.NewGuid().ToString("N") + ".zip");
+        string temp = Path.Combine(DownloadFolder(), Guid.NewGuid().ToString("N") + ".zip");
         using CancellationTokenSource timeout = GitHubClient.Timeout(DownloadTimeout, cancel);
         try
         {
@@ -155,10 +157,38 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
             throw;
         }
 
+        if (hash != null && PackageCache.HashFile(temp) != hash)
+        {
+            try { File.Delete(temp); }
+            catch (IOException) { }
+            throw Changed(address);
+        }
+
         lock (_downloads) _downloads[address] = temp;
         if (previous != null)
             try { File.Delete(previous); }
             catch (IOException) { }
         return temp;
+    }
+
+    private static PackageException Changed(string address)
+        => new($"{address} has changed since it was resolved, so it is not the zip the project pinned. Add it again to take the new one.");
+
+    private static int s_swept;
+
+    // Downloads live in one folder, and those an earlier run of the editor left there are cleared on the first one.
+    private static string DownloadFolder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "prowl-zip-downloads");
+        Directory.CreateDirectory(folder);
+        if (Interlocked.Exchange(ref s_swept, 1) == 0)
+        {
+            foreach (string old in Directory.EnumerateFiles(folder))
+            {
+                try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) File.Delete(old); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        return folder;
     }
 }
