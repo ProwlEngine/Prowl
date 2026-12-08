@@ -65,9 +65,15 @@ internal sealed class PackageCache
         }
 
         string path = ArchivePath(hash);
-        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)) || !HashEquals(HashFile(path), hash))
+        // Another archive than the one expected is only forgotten for this package: other packages may share it.
+        if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)))
         {
-            if (File.Exists(path)) TryDelete(path);
+            TryDelete(indexFile);
+            return null;
+        }
+        if (!HashEquals(HashFile(path), hash))
+        {
+            TryDelete(path);
             TryDelete(indexFile);
             return null;
         }
