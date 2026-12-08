@@ -37,9 +37,14 @@ public readonly record struct ThemePreset(string Name, string Accent, string Acc
 }
 
 /// <summary>A layout density: shape and sizing only, never colors or effects.</summary>
-public readonly record struct LayoutPreset(string Name, float Roundness, float Spacing, float Padding, float RowHeight,
-    float FontSize, float LabelWidthPercent, float TabBarHeight, float TabPadding, float MenuBarHeight, float StatusBarHeight,
-    float DockSpacing)
+/// <remarks>
+/// <paramref name="LabelWidthPercent"/> is last and optional so layouts saved before it existed (which have a
+/// pixel LabelWidth instead) load with the default rather than 0. This is a class, not a struct, because
+/// System.Text.Json builds a struct with its parameterless constructor and never sees parameter defaults.
+/// </remarks>
+public sealed record LayoutPreset(string Name, float Roundness, float Spacing, float Padding, float RowHeight,
+    float FontSize, float TabBarHeight, float TabPadding, float MenuBarHeight, float StatusBarHeight,
+    float DockSpacing, float LabelWidthPercent = 40f)
 {
     public bool Matches(EditorThemeData t) =>
         t.Roundness == Roundness && t.Spacing == Spacing && t.Padding == Padding && t.RowHeight == RowHeight &&
@@ -57,7 +62,7 @@ public readonly record struct LayoutPreset(string Name, float Roundness, float S
 
     /// <summary>The layout values of a theme, under a new name.</summary>
     public static LayoutPreset From(string name, EditorThemeData t) => new(name, t.Roundness, t.Spacing, t.Padding, t.RowHeight,
-        t.FontSize, t.LabelWidthPercent, t.TabBarHeight, t.TabPadding, t.MenuBarHeight, t.StatusBarHeight, t.DockSpacing);
+        t.FontSize, t.TabBarHeight, t.TabPadding, t.MenuBarHeight, t.StatusBarHeight, t.DockSpacing, t.LabelWidthPercent);
 }
 
 /// <summary>The editor's built-in color themes.</summary>
