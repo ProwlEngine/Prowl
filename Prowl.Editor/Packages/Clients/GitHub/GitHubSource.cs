@@ -65,8 +65,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         try { return await call(GitAfter(api)); }
         catch (PackageException git) when (api is GitHubAccessException or GitHubTokenRefusedException)
         {
-            string message = $"{api.Message} Through git: {git.Message}";
-            throw git is GitUnreachableException ? new GitUnreachableException(message) : new PackageException(message, git);
+            throw new PackageException($"{api.Message} Through git: {git.Message}", git);
         }
     }
 

@@ -542,9 +542,7 @@ public sealed partial class GitClient
                 || error.Contains("could not read Username", StringComparison.OrdinalIgnoreCase) || error.Contains("Could not read from remote repository", StringComparison.OrdinalIgnoreCase)
             ? " If the repository is private, sign in to it with git first (cloning it once in a terminal does), or check your SSH key."
             : "";
-        string message = $"git couldn't {doing}: {said.TrimEnd('.')}.{hint}";
-        // "unable to access" is git's HTTP failing (no connection, a proxy, a certificate), not the repository.
-        return said.StartsWith("unable to access", StringComparison.Ordinal) ? new GitUnreachableException(message) : new PackageException(message);
+        return new PackageException($"git couldn't {doing}: {said.TrimEnd('.')}.{hint}");
     }
 
     private static List<(string Name, string Commit)> ParseRefs(string output)
