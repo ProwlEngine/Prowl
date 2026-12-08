@@ -22,9 +22,8 @@ public static class PackageWeavers
     public const string Folder = "Weavers";
 
     /// <summary>
-    /// The weave setup of an assembly: the weavers in its packages' Weavers folders, then Fody's and MSBuild's, which act only
-    /// on packages laid out for them. Editor-only packages count only for an editor assembly. A weaver assembly that can't be
-    /// loaded goes in <paramref name="errors"/>. The same weaver type in two packages runs once, the first package's.
+    /// The weavers in an assembly's packages' Weavers folders (editor-only packages for editor assemblies only), each type once,
+    /// then Fody's and MSBuild's. A weaver assembly that can't be loaded goes in <paramref name="errors"/>.
     /// </summary>
     public static WeaveSetup For(Project project, EditorOnlyPackages editorOnly, string assemblyName, bool editorUnit, List<string> errors,
         string? unitFolder = null, IEnumerable<string>? defines = null, bool player = false, Action<string>? warn = null)
