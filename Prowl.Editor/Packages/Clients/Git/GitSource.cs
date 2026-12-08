@@ -68,8 +68,7 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
 
     public override async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
-        string work = Path.Combine(Path.GetTempPath(), "prowl-git-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(work);
+        string work = GitClient.NewWorkFolder();
         try
         {
             var status = progress == null ? null : new Progress<string>(s => progress.Report((s, null)));

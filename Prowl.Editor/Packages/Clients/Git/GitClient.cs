@@ -48,6 +48,9 @@ public sealed partial class GitClient
     // repository's local settings apply.
     private static string OutsideAnyRepository => PackageCache.PrivateFolder("git", "outside");
 
+    /// <summary>A new empty folder only the user can open, for a checkout the caller deletes after.</summary>
+    internal static string NewWorkFolder() => PackageCache.PrivateFolder("git", Guid.NewGuid().ToString("N"));
+
     private static void StayOutsideAnyRepository(ProcessStartInfo start)
     {
         start.WorkingDirectory = OutsideAnyRepository;
@@ -221,8 +224,7 @@ public sealed partial class GitClient
     {
         string commit = await ResolveCommitAsync(url, reference, cancel).ConfigureAwait(false);
         string what = Display(url);
-        string repo = Path.Combine(Path.GetTempPath(), "prowl-git-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(repo);
+        string repo = NewWorkFolder();
         try
         {
             await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
