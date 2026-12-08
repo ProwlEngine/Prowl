@@ -1,7 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.ComponentModel;
 using System.Reflection;
 
 using Microsoft.CodeAnalysis;
@@ -9,13 +8,15 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 
 using Prowl.Editor.Packages;
-using Prowl.Editor.Projects.Scripting;
+using Prowl.Ember.Weavers;
+using Prowl.Ember.Weavers.Fody;
+using Prowl.Ember.Weavers.MSBuild;
 
 using Xunit;
 
 namespace Prowl.Editor.Test;
 
-/// <summary>Packages rewrite the assembly the script compile emits: Fody weavers through Fody's own task, other targets through MSBuild.</summary>
+/// <summary>Which weavers the packages of a project bring to one assembly. How each kind weaves is tested in Prowl.Ember.Tests.</summary>
 public class PackageWeaverTests : EditorTestHarness
 {
     internal static string[] Trusted => ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -47,7 +48,7 @@ public class PackageWeaverTests : EditorTestHarness
     {
         string fody = Path.Combine(packages, "fody");
         foreach (string folder in new[] { "build", "tasks" })
-            PackageFiles.CopyDirectory(Path.Combine(Restored("PkgFody"), folder), Path.Combine(fody, PackageWeavers.MsBuildFolder, folder));
+            PackageFiles.CopyDirectory(Path.Combine(Restored("PkgFody"), folder), Path.Combine(fody, FodyWeaver.MsBuildFolder, folder));
         File.WriteAllText(Path.Combine(fody, "package.json"), """{ "name": "fody", "version": "6.9.3" }""");
     }
 
@@ -55,83 +56,35 @@ public class PackageWeaverTests : EditorTestHarness
     internal static string InstallWeaver(string packages, string name, string weaverFile, byte[] weaver)
     {
         string package = Path.Combine(packages, name);
-        Directory.CreateDirectory(Path.Combine(package, PackageWeavers.FodyWeaverFolder));
+        Directory.CreateDirectory(Path.Combine(package, FodyWeaver.WeaverFolder));
         File.WriteAllText(Path.Combine(package, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
-        File.WriteAllBytes(Path.Combine(package, PackageWeavers.FodyWeaverFolder, weaverFile), weaver);
+        File.WriteAllBytes(Path.Combine(package, FodyWeaver.WeaverFolder, weaverFile), weaver);
         return package;
     }
 
-    private string PropertyChanged()
+    /// <summary>A native weaver, built against the Ember contract, in a package's Weavers folder.</summary>
+    internal static string InstallNativeWeaver(string packages, string name, string source)
     {
-        InstallFody(Project.PackagesPath);
-        string restored = Restored("PkgPropertyChanged_Fody");
-        InstallWeaver(Project.PackagesPath, "propertychanged.fody", "PropertyChanged.Fody.dll", File.ReadAllBytes(Path.Combine(restored, "weaver", "PropertyChanged.Fody.dll")));
-        return Path.Combine(restored, "lib", "netstandard2.0", "PropertyChanged.dll");
+        string package = Path.Combine(packages, name);
+        Directory.CreateDirectory(Path.Combine(package, PackageWeavers.Folder));
+        File.WriteAllText(Path.Combine(package, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
+        string dll = Path.Combine(package, PackageWeavers.Folder, "Acme.Weave.dll");
+        File.WriteAllBytes(dll, Emit("Acme.Weave", source, [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
+        return dll;
     }
 
-    private AssemblyWeaver.Result Weave(string source, string[] references, string? unitFolder = null)
-        => AssemblyWeaver.Run(Emit("Target", source, references), "Target", PackageWeavers.For(Project, editorUnit: false, [], unitFolder), Trusted.Concat(references));
+    private const string NoOpWeaver = "[Prowl.Ember.Weavers.Weaver] public class W : Prowl.Ember.Weavers.IWeaver { public void Execute(Prowl.Ember.Weavers.WeaveContext c) { } }";
 
-    private static List<string?> SetNameTwice(byte[] image)
-    {
-        var context = new System.Runtime.Loader.AssemblyLoadContext("woven", isCollectible: true);
-        object person = Activator.CreateInstance(context.LoadFromStream(new MemoryStream(image)).GetType("Person")!)!;
-        var raised = new List<string?>();
-        ((INotifyPropertyChanged)person).PropertyChanged += (_, e) => raised.Add(e.PropertyName);
-        person.GetType().GetProperty("Name")!.SetValue(person, "Ada");
-        person.GetType().GetProperty("Name")!.SetValue(person, "Ada");
-        context.Unload();
-        return raised;
-    }
-
-    private const string Person = "[PropertyChanged.AddINotifyPropertyChangedInterface] public class Person { public string Name { get; set; } }";
+    private static bool IsBuiltIn(IWeaver weaver) => weaver is FodyWeaver or MSBuildWeaver;
 
     [Fact]
-    public void RealFodyWeaverRewritesTheAssembly()
+    public void EditorOnlyPackageWeaversOnlyWeaveEditorAssemblies()
     {
-        string library = PropertyChanged();
+        InstallNativeWeaver(Project.PackagesPath, "com.acme.tool", NoOpWeaver);
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
 
-        AssemblyWeaver.Result result = Weave(Person, [library]);
-
-        Assert.True(result.Errors.Count == 0, string.Join("\n", result.Errors));
-        Assert.Equal(["Name"], SetNameTwice(result.Image));
-        // As Fody does for a project without one, it writes the configuration it used.
-        Assert.True(File.Exists(Path.Combine(Project.RootPath, PackageWeavers.FodyConfig)));
-    }
-
-    [Fact]
-    public void AnAssemblyDefinitionsFodyWeaversXmlConfiguresItsAssembly()
-    {
-        string library = PropertyChanged();
-        string unit = Path.Combine(Project.AssetsPath, "Game");
-        Directory.CreateDirectory(unit);
-        File.WriteAllText(Path.Combine(Project.RootPath, PackageWeavers.FodyConfig), "<Weavers><PropertyChanged /></Weavers>");
-        File.WriteAllText(Path.Combine(unit, PackageWeavers.FodyConfig), """<Weavers><PropertyChanged CheckForEquality="false" /></Weavers>""");
-
-        AssemblyWeaver.Result result = Weave(Person, [library], unit);
-
-        Assert.True(result.Errors.Count == 0, string.Join("\n", result.Errors));
-        Assert.Equal(["Name", "Name"], SetNameTwice(result.Image));
-    }
-
-    [Fact]
-    public void AFodyWeaverWithoutTheFodyPackageIsAnError()
-    {
-        InstallWeaver(Project.PackagesPath, "com.acme.weave", "Acme.Fody.dll", [0]);
-        var errors = new List<string>();
-
-        PackageWeavers.For(Project, editorUnit: false, errors);
-
-        Assert.Contains(errors, e => e.Contains("nuget:Fody"));
-    }
-
-    [Fact]
-    public void SameFodyWeaverInTwoPackagesRunsOnce()
-    {
-        InstallWeaver(Project.PackagesPath, "com.acme.a", "Acme.Fody.dll", [0]);
-        InstallWeaver(Project.PackagesPath, "com.acme.b", "Acme.Fody.dll", [0]);
-
-        Assert.Single(PackageWeavers.For(Project, editorUnit: false, []).FodyWeavers);
+        Assert.DoesNotContain(PackageWeavers.For(Project, "Game", editorUnit: false, []).Weavers, w => !IsBuiltIn(w));
+        Assert.Contains(PackageWeavers.For(Project, "Editor", editorUnit: true, []).Weavers, w => !IsBuiltIn(w));
     }
 
     [Fact]
@@ -141,46 +94,12 @@ public class PackageWeaverTests : EditorTestHarness
         Directory.CreateDirectory(package);
         File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.old", "version": "1.0.0" }""");
         File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["false", "{assembly}"] } ] }""");
+        var errors = new List<string>();
 
-        Assert.True(PackageWeavers.For(Project, editorUnit: false, []).IsEmpty);
-    }
+        WeaveSetup setup = PackageWeavers.For(Project, "Game", editorUnit: false, errors);
 
-    private void WriteTargets(string body)
-    {
-        string build = Path.Combine(Project.PackagesPath, "com.acme.tool", PackageWeavers.MsBuildFolder, "build");
-        Directory.CreateDirectory(build);
-        File.WriteAllText(Path.Combine(Project.PackagesPath, "com.acme.tool", "package.json"), """{ "name": "com.acme.tool", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(build, "com.acme.tool.targets"), $"<Project><Target Name=\"Tool\" AfterTargets=\"AfterCompile\">{body}</Target></Project>");
-    }
-
-    [Fact]
-    public void PackageTargetsRunAfterTheCompile()
-    {
-        WriteTargets("""<WriteLinesToFile File="$(SolutionDir)stamp.txt" Lines="@(IntermediateAssembly->'%(Filename)')" />""");
-
-        AssemblyWeaver.Result result = Weave("public class Person { }", []);
-
-        Assert.True(result.Errors.Count == 0, string.Join("\n", result.Errors));
-        Assert.Equal("Target", File.ReadAllText(Path.Combine(Project.RootPath, "stamp.txt")).Trim());
-    }
-
-    [Fact]
-    public void AFailingPackageTargetFailsTheWeave()
-    {
-        WriteTargets("""<Error Text="the tool broke" />""");
-
-        Assert.Contains(Weave("public class Person { }", []).Errors, e => e.Contains("the tool broke"));
-    }
-
-    [Fact]
-    public void PackageTargetsWithoutTheSdkSaySo()
-    {
-        WriteTargets("""<Message Text="hi" />""");
-        MsBuildBridge.Dotnet = Path.Combine(Project.RootPath, "no-dotnet-here");
-        try
-        {
-            Assert.Contains(Weave("public class Person { }", []).Errors, e => e.Contains("com.acme.tool") && e.Contains(".NET SDK"));
-        }
-        finally { MsBuildBridge.Dotnet = "dotnet"; }
+        Assert.Empty(errors);
+        Assert.All(setup.Weavers, w => Assert.True(IsBuiltIn(w)));
+        Assert.DoesNotContain(setup.Inputs, i => i.EndsWith("weavers.json"));
     }
 }

@@ -19,8 +19,8 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// Weaved scripts through the real compile paths. "fody" runs a Fody weaver through the Fody package's task, and "tool" runs a
-/// package's MSBuild target that calls a tool, as Prowl.Wicked does. Both move a method's body into a __UserCode_ helper.
+/// Weaved scripts through the real compile paths. "prowl" is a native Ember weaver, "fody" runs a Fody weaver through the Fody
+/// package's task, and "tool" runs a package's MSBuild target that calls a tool. All move a method's body into a __UserCode_ helper.
 /// </summary>
 [Trait("Category", "Build")]
 public class PackageWeaverBuildTests : EditorTestHarness
@@ -59,6 +59,14 @@ public class PackageWeaverBuildTests : EditorTestHarness
         }
         """;
 
+    private const string NativeWeaver = """
+        [Prowl.Ember.Weavers.Weaver]
+        public class NativeWeave : Prowl.Ember.Weavers.IWeaver
+        {
+            public void Execute(Prowl.Ember.Weavers.WeaveContext context) => Weave.Apply(context.Module);
+        }
+        """;
+
     private const string ToolProgram = """
         using Mono.Cecil;
         var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { ReadWrite = true });
@@ -72,8 +80,13 @@ public class PackageWeaverBuildTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
     }
 
-    private void InstallWeaver(string style)
+    private void InstallWeaver(string style, int bonus = 10)
     {
+        if (style == "prowl")
+        {
+            PackageWeaverTests.InstallNativeWeaver(Project.PackagesPath, "com.acme.weave", Weave.Replace("Ldc_I4, 10", $"Ldc_I4, {bonus}") + NativeWeaver);
+            return;
+        }
         if (style == "fody")
         {
             PackageWeaverTests.InstallFody(Project.PackagesPath);
@@ -83,8 +96,8 @@ public class PackageWeaverBuildTests : EditorTestHarness
         }
 
         string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
-        string tools = Path.Combine(package, Packages.PackageWeavers.MsBuildFolder, "tools");
-        string build = Path.Combine(package, Packages.PackageWeavers.MsBuildFolder, "build");
+        string tools = Path.Combine(package, Prowl.Ember.Weavers.MSBuild.PackageBuildFiles.Folder, "tools");
+        string build = Path.Combine(package, Prowl.Ember.Weavers.MSBuild.PackageBuildFiles.Folder, "build");
         Directory.CreateDirectory(tools);
         Directory.CreateDirectory(build);
         File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
@@ -115,6 +128,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
 
     // The weaved type is recompiled and migrated: state carries over, and the helper the weaver added does not trip the migration.
     [Theory]
+    [InlineData("prowl")]
     [InlineData("fody")]
     [InlineData("tool")]
     public void WeavedComponent_SurvivesHotReload(string style)
@@ -149,6 +163,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
     }
 
     [Theory]
+    [InlineData("prowl")]
     [InlineData("fody")]
     [InlineData("tool")]
     public void PlayerBuild_ShipsTheWeavedAssembly(string style)
@@ -164,5 +179,19 @@ public class PackageWeaverBuildTests : EditorTestHarness
         TypeDefinition enemy = shipped.Types.Single(t => t.Name == "Enemy");
         Assert.Contains(enemy.Methods, m => m.Name == "__UserCode_Bonus");
         Assert.Contains(enemy.Methods.Single(m => m.Name == "Bonus").Body.Instructions, i => i.Operand is MethodReference { Name: "__UserCode_Bonus" });
+    }
+
+    [Fact]
+    public void WeaverReplacedInPlaceWeavesAgain()
+    {
+        InstallWeaver("prowl");
+        Assembly first = CompileGameAssembly("Enemy.cs", Enemy(1));
+        Assert.Equal(11, Bonus(first.GetType("Enemy")!, new GameObject("A").AddComponent(first.GetType("Enemy")!)));
+
+        InstallWeaver("prowl", bonus: 20);
+        File.SetLastWriteTimeUtc(Path.Combine(Project.PackagesPath, "com.acme.weave", Packages.PackageWeavers.Folder, "Acme.Weave.dll"), DateTime.UtcNow.AddMinutes(1));
+        Assembly second = CompileGameAssembly();
+
+        Assert.Equal(21, Bonus(second.GetType("Enemy")!, new GameObject("B").AddComponent(second.GetType("Enemy")!)));
     }
 }
