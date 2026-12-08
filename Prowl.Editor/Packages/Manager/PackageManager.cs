@@ -56,6 +56,7 @@ public sealed partial class PackageManager : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PackageStatus> _status = new(StringComparer.OrdinalIgnoreCase);
     private string? _loadError;
     private string? _loadErrorFile;
+    private bool _loadFailedOnAccess;
     private long _revision;
     private readonly object _reloadLock = new();
 
@@ -187,12 +188,14 @@ public sealed partial class PackageManager : IDisposable
             (manifest, lockFile) = ReadState();
             _loadError = null;
             _loadErrorFile = null;
+            _loadFailedOnAccess = false;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             string file = File.Exists(Layout.ManifestPath) && !ex.Message.Contains("packages-lock", StringComparison.OrdinalIgnoreCase) ? Layout.ManifestPath : Layout.LockPath;
             _loadError = $"{Path.GetFileName(file)} could not be read: {ex.Message}";
             _loadErrorFile = file;
+            _loadFailedOnAccess = ex is IOException or UnauthorizedAccessException;
             Publish([]);
             return;
         }
@@ -292,7 +295,8 @@ public sealed partial class PackageManager : IDisposable
         string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}|{folders}";
         if (stamp == _stamp) return;
         Reload();
-        _stamp = stamp;
+        // A file that was in use is read again on the next check, though it has not changed.
+        _stamp = _loadFailedOnAccess ? null : stamp;
     }
 
     private string? _stamp;
