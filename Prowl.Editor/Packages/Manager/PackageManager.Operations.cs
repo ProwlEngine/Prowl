@@ -147,7 +147,13 @@ public sealed partial class PackageManager
             {
                 RemoveNow(op, [.. unneeded], manifest, lockFile, before);
                 foreach (string name in unneeded)
-                    op.Note($"Also removed {name}, which {string.Join(", ", before.NeededBy(name))} no longer needs.");
+                {
+                    IReadOnlyList<string> by = before.NeededBy(name);
+                    List<string> stayed = [.. by.Where(b => !unneeded.Contains(b, StringComparer.OrdinalIgnoreCase))];
+                    op.Note(stayed.Count == 0
+                        ? $"Also removed {name}, which only {string.Join(", ", by)} needed."
+                        : $"Also removed {name}, which {string.Join(", ", stayed.Select(b => $"{b} {lockFile.Packages.GetValueOrDefault(b)?.Version}".TrimEnd()))} no longer needs.");
+                }
                 return;
             }
             catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
