@@ -293,7 +293,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (ShortcutManager.IsPressed("PackageManager/CheckForUpdates") && !manager.IsCheckingForUpdates) CheckForUpdatesNow(manager);
 
         // As the header does, a local package (the project's own work) is not removed from a key press.
-        if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && manager.OperationFor(package.Name) == null
+        if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && IsShown(package)
+            && manager.OperationFor(package.Name) == null
             && !(package.Source == PackageSource.Local && !package.IsLocalCopy)
             && CanChange(manager) && ShortcutManager.IsPressed("PackageManager/Remove"))
             RequestRemove(manager, package);
@@ -522,6 +523,9 @@ public sealed partial class PackageManagerPanel : DockPanel
             || package.Description.Contains(q, StringComparison.OrdinalIgnoreCase)
             || package.Author.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Whether a package has a row in the list now: the filter matches it and its group is open.
+    private bool IsShown(InstalledPackage package) => Matches(package, _filter) && !_collapsed.Contains(GroupOf(package));
 
     private List<InstalledPackage> VisiblePackages(PackageManager manager)
         => [.. manager.Packages.Where(p => Matches(p, _filter))
