@@ -302,13 +302,18 @@ public sealed partial class PackageManager : IDisposable
     public void ReloadIfChanged()
     {
         var stamp = new System.Text.StringBuilder($"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}");
-        if (Directory.Exists(Layout.PackagesFolder))
+        try
         {
-            stamp.Append('|').Append(Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks);
-            // What a pull can change inside a package that decides how it reads: its package.json and its install marker.
-            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.Ordinal))
-                stamp.Append('|').Append(Stamp(Path.Combine(folder, PackageDescriptor.FileName))).Append(':').Append(Stamp(Path.Combine(folder, FolderLock.FileName)));
+            if (Directory.Exists(Layout.PackagesFolder))
+            {
+                stamp.Append('|').Append(Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks);
+                // What a pull can change inside a package that decides how it reads: its package.json and its install marker.
+                foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.Ordinal))
+                    stamp.Append('|').Append(Stamp(Path.Combine(folder, PackageDescriptor.FileName))).Append(':').Append(Stamp(Path.Combine(folder, FolderLock.FileName)));
+            }
         }
+        // A folder moved aside mid-look, as every install does: looked at again on the next check.
+        catch (IOException) { return; }
         string now = stamp.ToString();
         if (now == _stamp) return;
         Reload();
@@ -317,7 +322,15 @@ public sealed partial class PackageManager : IDisposable
     }
 
     private string? _stamp;
-    private static string Stamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks + ":" + new FileInfo(path).Length : "";
+    private static string Stamp(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.LastWriteTimeUtc.Ticks + ":" + info.Length : "";
+        }
+        catch (IOException) { return ""; }
+    }
 
     internal (ProjectManifest Manifest, PackageLock Lock) ReadState()
     {
