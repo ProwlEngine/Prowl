@@ -38,6 +38,9 @@ public sealed partial class GitClient
         _userSsh = new Lazy<bool>(UserSetsSsh);
     }
 
+    // Where git runs when it has no repository of its own, so no project's local settings apply.
+    private static string OutsideAnyRepository => Path.GetTempPath();
+
     // Whether the user chose how git runs ssh, which is then left alone.
     private readonly Lazy<bool> _userSsh;
 
@@ -49,7 +52,7 @@ public sealed partial class GitClient
             // The user's and the system's settings, read from outside any repository as the packages' own git runs.
             var start = new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
             {
-                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(),
+                RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = OutsideAnyRepository,
             };
             foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
             using Process? config = Process.Start(start);
@@ -360,7 +363,7 @@ public sealed partial class GitClient
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        if (directory != null) start.WorkingDirectory = directory;
+        start.WorkingDirectory = directory ?? OutsideAnyRepository;
         foreach (string arg in args) start.ArgumentList.Add(arg);
         // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
         foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
