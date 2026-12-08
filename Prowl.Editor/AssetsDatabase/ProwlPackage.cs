@@ -294,6 +294,15 @@ public static partial class ProwlPackage
         public (string AssetPath, string File)? Destination(PackageAssetEntry asset)
             => Existing(asset) ?? (FileOf(asset.Path) is { } file ? (asset.Path.Replace('\\', '/'), file) : null);
 
+        private HashSet<string>? _assetEntries;
+
+        /// <summary>Whether <paramref name="zipPath"/> is an asset the archive's manifest lists.</summary>
+        public bool IsListedAsset(string zipPath)
+        {
+            _assetEntries ??= new HashSet<string>(ReadManifest(_archive)?.Assets.Select(a => ZipPath(a.Path)) ?? [], StringComparer.OrdinalIgnoreCase);
+            return _assetEntries.Contains(zipPath);
+        }
+
         /// <summary>The project's asset with the GUID of <paramref name="asset"/>, as its asset path and file, or null when it has none on disk.</summary>
         public (string AssetPath, string File)? Existing(PackageAssetEntry asset)
         {
@@ -376,7 +385,8 @@ public static partial class ProwlPackage
             // Check if this entry is a companion in the same directory
             string entryDir = Path.GetDirectoryName(entryPath)?.Replace('\\', '/') ?? "";
             if (entryDir != assetDir) continue;
-            // Skip entries that are other tracked assets (they have their own .meta)
+            // Skip other tracked assets and their metas
+            if (entryPath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) || targets.IsListedAsset(entryPath)) continue;
             string companionMetaPath = entryPath + ".meta";
             if (archive.GetEntry(companionMetaPath) != null) continue;
 
