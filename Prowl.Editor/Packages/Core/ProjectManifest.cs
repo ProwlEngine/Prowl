@@ -41,7 +41,10 @@ public sealed class ProjectManifest
     private static ProjectManifest Read(string path)
     {
         var manifest = new ProjectManifest();
-        JsonObject root = JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions) as JsonObject
+        string text = File.ReadAllText(path);
+        // An empty file, as a tool that truncated it or a fresh checkout leaves, asks for nothing.
+        if (string.IsNullOrWhiteSpace(text)) return manifest;
+        JsonObject root = JsonNode.Parse(text, documentOptions: ReadOptions) as JsonObject
             ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
         if (root["dependencies"] is JsonObject deps)
