@@ -300,9 +300,7 @@ public sealed partial class PackageManagerPanel
                 paper.Box("pm_d_op_t").Height(UnitValue.Auto).IsNotInteractable()
                     .Text(text, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeSmall)
                     .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
-                ProgressBarBuilder bar = Origami.ProgressBar(paper, "pm_d_op_bar", Math.Clamp(op.Progress, 0f, 1f)).Thin();
-                if (op.Progress < 0f) bar.Indeterminate();
-                bar.Show();
+                Origami.ProgressBar(paper, "pm_d_op_bar", Math.Clamp(op.Progress, 0f, 1f)).Thin().Indeterminate(op.Progress < 0f).Show();
             }
             using (Centered(paper, "pm_d_op_c"))
                 Origami.Button(paper, "pm_d_op_cancel", Loc.Get("common.cancel"), op.Cancel).Small().Ghost().Disabled(!op.CanCancel)

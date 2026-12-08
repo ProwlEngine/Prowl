@@ -793,11 +793,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 StatusText(paper, "pm_st_t", OperationLine(active), EditorTheme.Ink400, font);
 
                 using (paper.Box("pm_st_pb").Width(140).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                {
-                    ProgressBarBuilder bar = Origami.ProgressBar(paper, "pm_st_bar", Math.Clamp(active.Progress, 0f, 1f)).Thin().Width(140);
-                    if (active.Progress < 0f) bar.Indeterminate();
-                    bar.Show();
-                }
+                    Origami.ProgressBar(paper, "pm_st_bar", Math.Clamp(active.Progress, 0f, 1f)).Thin().Width(140).Indeterminate(active.Progress < 0f).Show();
                 if (queued.Count > 0)
                     paper.Box("pm_st_q").Width(UnitValue.Auto).Height(StatusH)
                         .Tooltip(string.Join("\n", queued.Select(q => q.Title)))
