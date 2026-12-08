@@ -53,6 +53,13 @@ internal sealed class PackageTestBed : IDisposable
         return operation;
     }
 
+    public static async Task<PackageOperation> RunFailingAsync(PackageOperation operation)
+    {
+        await operation.Completion.WaitAsync(TimeSpan.FromSeconds(120), TestContext.Current.CancellationToken);
+        Assert.Equal(PackageOperationState.Failed, operation.State);
+        return operation;
+    }
+
     public void Dispose()
     {
         Manager.Dispose();
