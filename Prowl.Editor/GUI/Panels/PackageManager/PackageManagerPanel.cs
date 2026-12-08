@@ -21,12 +21,6 @@ using TextAlignment = Prowl.PaperUI.TextAlignment;
 
 namespace Prowl.Editor.GUI.Panels;
 
-/// <summary>
-/// The Package Manager window. The left side lists the project's packages grouped by where they come from (or, in
-/// the NuGet tab, search results from nuget.org); the right side shows the selected one with everything that can be
-/// done to it. Every change goes through <see cref="PackageManager"/>, which runs one operation at a time in the
-/// background, so the window only ever reads its state and queues work.
-/// </summary>
 public sealed partial class PackageManagerPanel : DockPanel
 {
     [MenuItem("Window/Package Manager", priority: 50)]
@@ -50,15 +44,13 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static readonly TimeSpan s_updateCheckInterval = TimeSpan.FromMinutes(30);
     private static DateTime s_lastUpdateCheck = DateTime.MinValue;
 
-    // Where a package comes from, told by colour as well as by icon. GitHub is neutral so it reads as neither the
-    // accent (updates) nor NuGet's violet.
-    // Local packages are teal, between green and blue, so they never read as "fine" (green) or "warning" (amber).
+    // GitHub is neutral so it reads as neither the accent (updates) nor NuGet's violet. Local is teal, between green
+    // and blue, so it never reads as "fine" (green) or "warning" (amber).
     internal static Color GitHubColor => EditorTheme.Ink400;
     internal static Color NuGetColor => EditorTheme.Blue500;
     internal static Color LocalColor => Mix(EditorTheme.Green400, EditorTheme.Blue400);
     internal static Color UpdateColor => EditorTheme.AccentText;
-    // A failed update check is worth a look, not an error in the package itself, and has a glyph of its own: the
-    // server could not be asked, which is not the package's fault.
+    // A failed update check is the server's fault, not the package's: amber, with a glyph of its own.
     internal static Color CheckFailedColor => EditorTheme.Amber400;
     internal const string CheckFailedIcon = EditorIcons.CloudBolt;
 
@@ -66,7 +58,6 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private enum Scope { Project, Gallery }
 
-    // The list's groups: packages from a repository, from NuGet, and the project's own.
     private enum Group { Repository, NuGet, Local }
 
     private Scope _scope;
@@ -75,20 +66,16 @@ public sealed partial class PackageManagerPanel : DockPanel
     private string? _removeRefused;
     private readonly HashSet<Group> _collapsed = [];
 
-    // Keyboard: whether the window has the pointer or the focus, whether the search box or the list has the focus,
-    // and a request to focus the search box (Ctrl+F, or switching to the gallery).
     private bool _keyboard, _pointerOver, _searchFocused, _listFocused, _focusSearch, _revealSelection;
 
     // A dropdown list was open at the end of last frame, and has the keys.
     private bool _popupOpen;
 
-    // The height the notes above the installed list took last frame.
     private float _bannerH;
     private float _galleryBannerH;
 
     private static string? s_reveal;
 
-    /// <summary>Opens the window, or brings it forward when it is open already.</summary>
     public static void Show()
     {
         if (EditorApplication.Instance is not { } app) return;
@@ -96,7 +83,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         else app.OpenPanelInstance(new PackageManagerPanel(), 1000, 640);
     }
 
-    /// <summary>Opens the window with <paramref name="packageName"/> selected.</summary>
     public static void Reveal(string packageName)
     {
         s_reveal = packageName;
@@ -155,7 +141,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         _popupOpen = Origami.IsPopupOpen;
     }
 
-    // Housekeeping that keeps the window current without the user pressing anything.
     private void Tick(PackageManager manager)
     {
         DateTime now = DateTime.UtcNow;
@@ -195,7 +180,6 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private static readonly TimedCache<bool> s_exists = new(TimeSpan.FromSeconds(1), p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p));
 
-    // Whether a file or folder is there.
     internal static bool Exists(string path) => s_exists.Get(path);
 
     // A task whose failure is shown another way, or not at all: its exception is read so it never reaches the crash reporter.
@@ -205,18 +189,14 @@ public sealed partial class PackageManagerPanel : DockPanel
         return task;
     }
 
-    // Background work reports through the manager's state; a failure here has nowhere better to go than the log.
     private static void Forget(Task task)
         => task.ContinueWith(t => Runtime.Debug.LogWarning($"[Packages] {t.Exception?.GetBaseException().Message}"),
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
 
-    // Changes are refused while the package files couldn't be read: the list may be showing the wrong thing.
     private static bool CanChange(PackageManager manager) => manager.Block == PackageBlock.None;
 
-    /// <summary>Whether package changes are stopped until something is put right, rather than only for a build.</summary>
     internal static bool ChangesStopped(PackageBlock block) => block == PackageBlock.Unreadable;
 
-    /// <summary>The glyph for why package changes are blocked, as the window and the status bar show it.</summary>
     internal static string BlockIcon(PackageBlock block) => block == PackageBlock.None ? EditorIcons.Cubes : EditorIcons.CircleXmark;
 
     internal static Color BlockColor(PackageBlock block) => block == PackageBlock.None ? EditorTheme.Ink300 : EditorTheme.Red400;
@@ -230,10 +210,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     // without tags has no release for), to that branch's newest commit.
     internal static bool ShowsUpdateButton(InstalledPackage package, PackageStatus status)
         => OffersUpdate(package, status) && (FollowsBranch(package) || status.LatestVersion != null);
-
-    // ================================================================
-    //  Keyboard
-    // ================================================================
 
     private void HandleShortcuts(Paper paper, PackageManager manager)
     {
@@ -250,10 +226,6 @@ public sealed partial class PackageManagerPanel : DockPanel
             RequestRemove(manager, package);
     }
 
-    /// <summary>
-    /// Up and Down (also from the search box), Home and End move through <paramref name="ids"/> while the window has
-    /// the pointer or the keyboard. Returns the new selection, and whether it moved.
-    /// </summary>
     private bool Navigate(Paper paper, IReadOnlyList<string> ids, ref string? selected)
     {
         if (!_keyboard || _popupOpen || ids.Count == 0) return false;
@@ -276,13 +248,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         return true;
     }
 
-    // ================================================================
-    //  Toolbar
-    // ================================================================
-
     private void DrawToolbar(Paper paper, FontFile font, PackageManager manager, float width)
     {
-        // The search box gives up width first when the window is docked narrow.
         float searchW = Math.Clamp(width - 470f, 120f, 240f);
 
         using (paper.Row("pm_tb").Width(width).Height(ToolbarH).Padding(10, 10, 0, 0).Gap(8).Enter())
@@ -293,7 +260,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                     .Disabled(!CanChange(manager))
                     .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip()).Show();
 
-            // In Project, then one tab for each source that has a catalog to browse.
             List<string> catalogs = CatalogSchemes();
             if (_scope == Scope.Gallery && catalogs.Count == 0) _scope = Scope.Project;
             if (_scope == Scope.Gallery && !catalogs.Contains(_galleryScheme, StringComparer.OrdinalIgnoreCase)) SelectGalleryScheme(catalogs[0]);
@@ -436,17 +402,12 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private volatile string? _pendingSelect;
 
-    // ================================================================
-    //  Installed list
-    // ================================================================
-
     private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet];
 
     // An unlisted package still has the marker of the source it came from, so it stays in that source's group.
     private static Group GroupOf(InstalledPackage package)
         => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme == "nuget" ? Group.NuGet : Group.Repository;
 
-    // A problem's glyph says how much it matters: something to know, something off, or something broken.
     internal static (string Icon, Color Color) ProblemGlyph(InstalledPackage package) => package.ProblemLevel switch
     {
         ProblemLevel.Info => (EditorIcons.CircleInfo, EditorTheme.Ink300),
@@ -454,10 +415,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         _ => (EditorIcons.CircleXmark, EditorTheme.Red400),
     };
 
-    // Why a disabled action can't be used now, or nothing when it can: a change to it runs, or the files can't be read.
     private static string BusyTip(PackageOperation? op, bool busy) => !busy ? "" : Loc.Get(op != null ? "pkg.busy_op" : "pkg.busy_load");
 
-    // Why the files block changes, at more length, for the Add buttons.
     private static string BlockedTooltip() => Loc.Get("pkg.blocked_by_load_error");
 
     private static bool Matches(InstalledPackage? package, string filter)
@@ -470,7 +429,6 @@ public sealed partial class PackageManagerPanel : DockPanel
             || package.Author.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
-    // Whether a package has a row in the list now: the filter matches it and its group is open.
     private bool IsShown(InstalledPackage package) => Matches(package, _filter) && !_collapsed.Contains(GroupOf(package));
 
     private List<InstalledPackage> VisiblePackages(PackageManager manager)
@@ -481,12 +439,9 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         List<InstalledPackage> visible = VisiblePackages(manager);
 
-        // Keep a selection while there is anything to select, so the detail pane is never blank for no reason.
         if ((_selected == null || manager.Find(_selected) == null) && visible.Count > 0) _selected = visible[0].Name;
 
-        // Notes above the list: the package files can't be read (above everything, since the list can't be trusted),
-        // or several packages need restoring after a pull. Their height is measured, so one that wraps never pushes
-        // the last rows out of reach.
+        // The notes' height is measured, so one that wraps never pushes the last rows out of reach.
         int toRestore = manager.Packages.Count(p => p.Source == PackageSource.Remote && p.State is FolderState.NeedsRestore or FolderState.Missing);
         bool manual = PackageManager.RestoreMode == RestoreOnOpenMode.Manual;
         bool restoreNote = toRestore > (manual ? 0 : 1) && manager.LoadError == null;
@@ -575,7 +530,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static void DrawLoadError(Paper paper, PackageManager manager, string error)
         => Callout(paper, "pm_lerr", BlockIcon(manager.Block), BlockColor(manager.Block), error, () =>
             {
-                // The file that couldn't be read, so it can be fixed by hand.
                 if (manager.LoadErrorFile is { } file)
                 {
                     bool gone = !Exists(file);
@@ -624,7 +578,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         string id = $"pm_row_{package.Name}";
         (string icon, Color color) = SourceGlyph(package);
 
-        // The same menu as the detail pane's more button, for the package under the pointer.
         ListRow(paper, id, package.Name.Equals(_selected, StringComparison.OrdinalIgnoreCase), () => _selected = package.Name,
             () => { _selected = package.Name; OpenPackageMenu(paper, manager, package); },
             icon, color, SourceLabel(package), PackageIcons.OnDisk(package.Folder),
@@ -674,7 +627,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         });
     }
 
-    // A row of a list: a badge, a title over a subtitle, and a version over flags at the right.
     private void ListRow(Paper paper, string id, bool selected, Action select, Action? menu, string icon, Color color, string? tooltip, string? image,
         string title, Color titleColor, string subtitle, FontFile subtitleFont, string version, Action flags)
     {
@@ -715,10 +667,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         }
     }
 
-    // A package whose files the lock file remembers, so editing them is something to point out.
     private static bool TracksChanges(InstalledPackage package) => package.Source == PackageSource.Remote || package.IsLocalCopy;
 
-    // Why a package listed as out of line is: not restored yet, or no longer listed.
     private static string OutOfLineText(InstalledPackage package)
         => package.Problem ?? Loc.Get(package.State == FolderState.Unlisted ? "pkg.unlisted_body" : "pkg.needs_restore_body");
 
@@ -729,13 +679,11 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static Color EditableColor(InstalledPackage package)
         => package.Source == PackageSource.Remote ? UnlockedGitHubColor : EditorTheme.Ink400;
 
-    /// <summary>An unlocked GitHub package, whose edits stay on this computer: the same color wherever it is shown.</summary>
     internal static Color UnlockedGitHubColor => Prowl.Editor.GUI.Registries.AssetTypeStyles.UnlockedGitHubPackage.Color;
 
     private void DrawEmptyProject(Paper paper, FontFile font, PackageManager manager, float width, float height)
         => DrawCenteredMessage(paper, "pm_empty", EditorIcons.Cubes, Loc.Get("pkg.empty_title"), Loc.Get("pkg.empty_body"), height, () =>
         {
-            // During a build nothing can be added yet; browsing can go ahead.
             bool can = CanChange(manager);
             string why = can ? "" : BlockedTooltip();
             Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github"), () => AddFromAddress(manager))
@@ -747,17 +695,12 @@ public sealed partial class PackageManagerPanel : DockPanel
                 .Small().Ghost().LeadingIcon(EditorIcons.FolderPlus).Disabled(!can).Tooltip(why).Show();
         });
 
-    // ================================================================
-    //  Status bar
-    // ================================================================
-
     // The last change to a package, when it failed and that wasn't dismissed. Dismissal is kept on the operation, so
     // closing and reopening the window doesn't bring a failure back.
     private static PackageOperation? LastFailure(PackageManager manager, InstalledPackage package)
         => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(package.Name)) is { State: PackageOperationState.Failed, Dismissed: false } failed
             ? failed : null;
 
-    // Failures and cancels stay in the status bar until they're dismissed, or put right.
     private static List<PackageOperation> Unresolved(PackageManager manager, IReadOnlyList<PackageOperation> operations)
         => [.. operations.Where((o, i) => o.State is PackageOperationState.Failed or PackageOperationState.Cancelled && !o.Dismissed
                 && !PutRight(manager, o, operations.Skip(i + 1)))
@@ -828,7 +771,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                 StatusIcon(paper, "pm_st_i", BlockIcon(block), BlockColor(block), font);
                 StatusText(paper, "pm_st_t", summary, EditorTheme.Ink400, font);
 
-                // The last change's warnings, or the notes it left (a step to take by hand, say), until they're read.
                 PackageOperation? told = operations.LastOrDefault(o => o.State == PackageOperationState.Succeeded && (o.Warnings.Count > 0 || o.Notes.Count > 0));
                 if (told is { Dismissed: false })
                     using (Centered(paper, "pm_st_warn_wrap"))
@@ -842,7 +784,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         }
     }
 
-    // What the last update check found, honestly: when it worked, and when (and why) it didn't.
     private static void DrawCheckSummary(Paper paper, PackageManager manager, FontFile mono)
     {
         if (manager.IsCheckingForUpdates)
@@ -874,7 +815,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (tooltip != null) box.Tooltip(tooltip); else box.IsNotInteractable();
     }
 
-    // An auto-sized box centred across its row.
     private static IDisposable Centered(Paper paper, string id)
         => paper.Box(id).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter();
 
@@ -929,10 +869,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         TextReport(Loc.Get("pkg.history"), string.Join("\n\n", lines));
     }
 
-    // A dialog with text worth copying: errors go to bug reports and chat.
     private static void TextReport(string title, string text)
     {
-        // A long report scrolls rather than being cut off; a short one takes only the room it needs.
         const float DialogW = 520f, BodyW = DialogW - 22f;
         int lines = text.Split('\n').Sum(l => 1 + l.Length / 72);
         float bodyH = Math.Clamp(lines * 18f + 8f, 40f, 360f);
@@ -946,7 +884,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                     PackageDialogs.Paragraph(paper, "pm_rep_t", text, EditorTheme.Ink500);
             });
         }, DialogW);
-        // As the editor's other dialogs: the actions first, the one that closes it last.
         dialog.Button(Loc.Get("pkg.copy_text"), () =>
         {
             EditorApplication.Instance?.PaperInstance?.SetClipboard($"{title}\n\n{text}");
@@ -962,18 +899,13 @@ public sealed partial class PackageManagerPanel : DockPanel
         dialog.CloseOnEscape = true;
     }
 
-    // The Add from GitHub dialog hands over a package the project already has, to switch through the usual checks.
-    // It is selected, so the switch is seen running.
+    // A package the add dialog hands over is selected, so the switch is seen running.
     private static Action<InstalledPackage, string?> SwitchFromDialog(PackageManager manager)
         => (package, reference) =>
         {
             Reveal(package.Name);
             ConfirmChangeVersion(manager, package, manager.StatusOf(package.Name), reference);
         };
-
-    // ================================================================
-    //  Small shared pieces
-    // ================================================================
 
     // The repositories' group is "GitHub" while every package in it is from there, and "Git" once any isn't.
     private static string SourceGroupLabel(Group group, IEnumerable<InstalledPackage> packages) => group switch
@@ -1002,7 +934,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         _ => (EditorIcons.HardDrive, LocalColor),
     };
 
-    // An icon image, when there is one, replaces the glyph.
     private static void Badge(Paper paper, string id, string icon, Color color, float size, string? tooltip = null, string? image = null)
     {
         ElementBuilder badge = paper.Box(id).Width(size).Height(size).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne);
@@ -1023,7 +954,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         return ShortResolved(package.Resolved) is { Length: > 0 } resolved ? resolved : "-";
     }
 
-    /// <summary>An exact id as shown: a commit in seven characters, a version or anything else as it is.</summary>
     internal static string ShortResolved(string? resolved)
         => RepositoryLocator.IsCommitHash(resolved) ? resolved![..7] : resolved ?? "";
 
@@ -1048,7 +978,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         => paper.Box(id).Width(UnitValue.StretchOne).Height(StatusH).Tooltip(text)
             .Text(text, font).TextColor(color).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-    // An empty state with an icon, a line of explanation and the buttons that get the user out of it.
     private static void DrawCenteredMessage(Paper paper, string id, string icon, string title, string body, float height, Action? actions)
     {
         FontFile font = EditorTheme.DefaultFont!;
