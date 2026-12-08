@@ -282,18 +282,16 @@ public sealed partial class PackageManager
     // ================================================================
 
     /// <summary>Brings back packages whose folder is missing or does not match the lock. <paramref name="only"/> or <paramref name="names"/> narrow it.</summary>
-    public PackageOperation RestoreMissing(string? only = null, bool automatic = false, IReadOnlyCollection<string>? names = null)
+    public PackageOperation RestoreMissing(string? only = null, OperationOrigin origin = OperationOrigin.User, IReadOnlyCollection<string>? names = null)
     {
         List<InstalledPackage> targets = [.. _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
             .Where(p => only == null || p.Name.Equals(only, StringComparison.OrdinalIgnoreCase))
             .Where(p => names == null || names.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
-            .Where(p => !automatic || !_host.HasUnsavedEdits(Layout.FolderOf(p.Name)))];
+            .Where(p => origin == OperationOrigin.User || !_host.HasUnsavedEdits(Layout.FolderOf(p.Name)))];
         string[] covered = [.. targets.Select(t => t.Name)];
 
         return Enqueue(only != null ? $"Restore {only}" : "Restore packages", only, async (op, cancel) =>
         {
-            // One the user did not ask for, as on opening, never opens a sign-in; a Restore pressed later may.
-            using IDisposable? quiet = automatic ? PackageSources.Unattended() : null;
             var failures = new List<string>();
             var restored = new List<string>();
             for (int i = 0; i < targets.Count; i++)
@@ -305,20 +303,21 @@ public sealed partial class PackageManager
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
                 try
                 {
-                    if (await RestoreOneAsync(op, target, automatic, cancel)) restored.Add(target.Name);
+                    if (await RestoreOneAsync(op, target, cancel)) restored.Add(target.Name);
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception ex) when (IsExpected(ex) || ex is NotNowException)
+                // Waiting gave up, which it would for every package after this one as well.
+                catch (Exception ex) when (IsExpected(ex) && ex is not NotNowException)
                 {
                     failures.Add($"{target.Name}: {Describe(ex)}");
                     op.Warn($"{target.Name} could not be restored: {Describe(ex)}");
                 }
             }
             if (failures.Count > 0) throw new PackageException(string.Join(Environment.NewLine, failures));
-        }, covered, stepwise: true);
+        }, covered, stepwise: true, origin);
     }
 
-    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, bool automatic, CancellationToken cancel)
+    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, CancellationToken cancel)
     {
         string name = target.Name;
         string folder = Layout.FolderOf(name);
@@ -365,7 +364,7 @@ public sealed partial class PackageManager
         {
             bool bumped = !fromLock && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan: false);
             tx.Install(plan, bumped, cancel);
-            if (!fromLock) DropUnneeded(op, tx, remove: !automatic);
+            if (!fromLock) DropUnneeded(op, tx, remove: !op.Unattended);
             Commit(op, tx);
         }
         finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
@@ -616,7 +615,7 @@ public sealed partial class PackageManager
     {
         if (RestoreMode == RestoreOnOpenMode.Manual) return null;
         return _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
-            ? RestoreMissing(automatic: true)
+            ? RestoreMissing(origin: OperationOrigin.OnOpen)
             : null;
     }
 }

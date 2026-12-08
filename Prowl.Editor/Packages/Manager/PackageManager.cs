@@ -52,7 +52,6 @@ public sealed partial class PackageManager : IDisposable
     private readonly object _queueLock = new();
     private readonly List<PackageOperation> _operations = [];
     private Task _tail = Task.CompletedTask;
-    private int _builds;
     private bool _disposed;
 
     private volatile IReadOnlyList<InstalledPackage> _packages = [];
@@ -103,7 +102,8 @@ public sealed partial class PackageManager : IDisposable
         // Only while no other editor or build is mid-install: the staging folder is theirs too.
         try
         {
-            using (PackageOperationLock.Acquire(Layout.OperationLockPath))
+            using PackageOperationLock? turn = PackageOperationLock.TryAcquire(Layout.OperationLockPath);
+            if (turn != null)
             {
                 _installer.CleanStaging();
                 foreach (string note in _installer.Recover())
@@ -144,7 +144,7 @@ public sealed partial class PackageManager : IDisposable
     public string? LoadError => _loadError;
     public string? LoadErrorFile => _loadErrorFile;
 
-    public PackageBlock Block => _loadErrorFile != null ? PackageBlock.Unreadable : _builds > 0 ? PackageBlock.Busy : PackageBlock.None;
+    public PackageBlock Block => _loadErrorFile != null ? PackageBlock.Unreadable : PackageBlock.None;
 
     public InstalledPackage? Find(string name)
         => _packages.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -588,38 +588,21 @@ public sealed partial class PackageManager : IDisposable
         lock (_operations) return _operations.LastOrDefault(o => !o.IsDone && o.IsFor(name));
     }
 
-    /// <summary>Stops new changes while a build reads the project. Dispose to let them go.</summary>
-    public IDisposable? HoldForBuild(out string? reason)
-    {
-        lock (_operations)
-        {
-            if (_operations.Any(o => !o.IsDone)) { reason = "Packages are being changed."; return null; }
-            _builds++;
-        }
-        reason = null;
-        return new BuildHold(this);
-    }
+    /// <summary>
+    /// Keeps every editor on <paramref name="project"/> from changing its packages until disposed, for a build or a
+    /// compile reading them. Waits for a change being made to finish; one asked for meanwhile waits in turn.
+    /// </summary>
+    public static IDisposable Hold(Project project, CancellationToken cancel = default)
+        => PackageOperationLock.Share(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).HoldLockPath, cancel);
 
-    private sealed class BuildHold(PackageManager owner) : IDisposable
-    {
-        private int _released;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                lock (owner._operations) owner._builds--;
-        }
-    }
-
-    private PackageOperation Enqueue(string title, string? packageName, Work work, IReadOnlyCollection<string>? covers = null, bool stepwise = false)
+    private PackageOperation Enqueue(string title, string? packageName, Work work, IReadOnlyCollection<string>? covers = null, bool stepwise = false,
+        OperationOrigin origin = OperationOrigin.User)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var operation = new PackageOperation(title, packageName, covers) { Stepwise = stepwise };
-
-        if (_loadErrorFile != null) return Refuse(operation, _loadError!);
+        if (_loadErrorFile != null) return Failed(title, packageName, _loadError!);
+        var operation = new PackageOperation(title, packageName, covers, origin) { Stepwise = stepwise, HoldPath = Layout.HoldLockPath };
         lock (_operations)
         {
-            if (_builds > 0) return RefuseLocked(operation, "A build is reading the project, so packages can't be changed until it finishes.");
             _operations.Add(operation);
             int finished = _operations.Count(o => o.IsDone);
             for (int i = 0; i < _operations.Count && finished > KeptOperations; i++)
@@ -639,18 +622,6 @@ public sealed partial class PackageManager : IDisposable
         return operation;
     }
 
-    private PackageOperation Refuse(PackageOperation operation, string message)
-    {
-        lock (_operations) return RefuseLocked(operation, message);
-    }
-
-    private PackageOperation RefuseLocked(PackageOperation operation, string message)
-    {
-        operation.Refused = true;
-        operation.SetState(PackageOperationState.Failed, message);
-        return operation;
-    }
-
     // Refused before it was queued: kept in the history and reported like any other, so the user hears why.
     private PackageOperation Failed(string title, string? name, string message)
     {
@@ -664,6 +635,7 @@ public sealed partial class PackageManager : IDisposable
     private async Task RunAsync(Task previous, PackageOperation operation, Work work)
     {
         using IDisposable project = ForProject();
+        using IDisposable? unattended = operation.Unattended ? PackageSources.Unattended() : null;
         try { await previous.WaitAsync(operation.Token).ConfigureAwait(false); }
         catch (Exception) { }
         if (operation.Token.IsCancellationRequested)
@@ -681,17 +653,13 @@ public sealed partial class PackageManager : IDisposable
         {
             operation.SetState(PackageOperationState.Running);
             operation.Report("Starting...");
-            using (PackageOperationLock.Acquire(Layout.OperationLockPath))
+            using (PackageOperationLock.Acquire(Layout.OperationLockPath, "Another editor", operation.Token,
+                () => operation.Report("Waiting for another editor to finish changing packages...")))
                 await work(operation, operation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (operation.Token.IsCancellationRequested || _disposed)
         {
             outcome = (PackageOperationState.Cancelled, "Cancelled.");
-        }
-        catch (NotNowException ex)
-        {
-            operation.Refused = true;
-            outcome = (PackageOperationState.Failed, ex.Message);
         }
         catch (Exception ex)
         {
