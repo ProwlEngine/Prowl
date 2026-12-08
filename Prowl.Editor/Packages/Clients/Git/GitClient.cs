@@ -435,9 +435,10 @@ public sealed partial class GitClient
         if (!interactive || PackageSources.IsUnattended)
         {
             start.Environment["GCM_INTERACTIVE"] = "never";
-            // ssh asks no askpass program, and git, without a helper of the user's own, doesn't fall back to ssh's window.
+            // Nor may an askpass program: ssh's is turned off, and git's set empty, which git takes as none at all, so it
+            // doesn't go on to core.askPass or SSH_ASKPASS either, a window as often as not.
             start.Environment["SSH_ASKPASS_REQUIRE"] = "never";
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GIT_ASKPASS"))) start.Environment.Remove("SSH_ASKPASS");
+            start.Environment["GIT_ASKPASS"] = "";
         }
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
         // not the command line, where other programs could read it.
