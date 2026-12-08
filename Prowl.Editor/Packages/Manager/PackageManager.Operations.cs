@@ -104,13 +104,14 @@ public sealed partial class PackageManager
         try
         {
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            bool bumped = MergeWithInstalled(ref plan, manifest, lockFile);
+            PackageGraph before = Graph(manifest, lockFile);
+            bool bumped = MergeWithInstalled(ref plan, manifest, lockFile, writeManifest);
             op.Report($"Installing {name}...");
             op.BeginCommit();
             try
             {
                 CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
-                DropUnneeded(op, plan);
+                DropUnneeded(op, before);
             }
             finally { op.EndCommit(); }
         }
@@ -120,53 +121,41 @@ public sealed partial class PackageManager
         }
     }
 
-    // A package moved to a version that no longer needs a dependency stops holding it, and with remove one nothing needs goes.
-    private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan, bool remove = true)
+    // The dependencies the change left nothing needing (a version that no longer asks for one, say) go, or with remove
+    // false stay installed, unlisted, until removed.
+    private void DropUnneeded(PackageOperation op, PackageGraph before, bool remove = true)
     {
-        try { DropUnneededNow(op, plan, remove); }
+        try { DropUnneededNow(op, before, remove); }
         catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
         {
             op.Warn($"Packages no longer needed could not be removed: {Describe(ex)}");
         }
     }
 
-    private void DropUnneededNow(PackageOperation op, IReadOnlyList<PlannedPackage> plan, bool remove)
+    private void DropUnneededNow(PackageOperation op, PackageGraph before, bool remove)
     {
-        Reload();
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        var unneeded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool changed = false;
-        foreach (PlannedPackage p in plan)
-            foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
-            {
-                if (entry.AddedFor == null || p.Staged.Metadata.Dependencies.ContainsKey(other)) continue;
-                if (entry.AddedFor.RemoveAll(a => a.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) == 0) continue;
-                changed = true;
-                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || unneeded.ContainsKey(other)) continue;
-                List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name)];
-                if (stillNeeding.Count > 0) entry.AddedFor.AddRange(stillNeeding);
-                else unneeded[other] = $"Also removed {other}, which {p.Name} {p.Staged.Metadata.Version} no longer needs.";
-            }
-        if (!changed) return;
-        // Saved first, so a removal that fails still leaves the lock saying what needs what.
-        _installer.SaveState(lockFile, manifest, writeManifest: false);
+        PackageGraph after = Graph(manifest, lockFile);
+        List<string> unneeded = [.. lockFile.Packages.Where(e => e.Value.Spec.Length > 0 && !manifest.Dependencies.ContainsKey(e.Key)
+            && before.IsWanted(e.Key) && !after.IsWanted(e.Key)).Select(e => e.Key)];
         if (unneeded.Count == 0) return;
 
-        if (!remove) op.Note($"No longer needed, and left installed until removed: {string.Join(", ", unneeded.Keys)}.");
+        if (!remove) op.Note($"No longer needed, and left installed until removed: {string.Join(", ", unneeded)}.");
         else
         {
             try
             {
-                RemoveNow(op, [.. unneeded.Keys], manifest, lockFile);
-                foreach (string note in unneeded.Values) op.Note(note);
+                RemoveNow(op, [.. unneeded], manifest, lockFile, before);
+                foreach (string name in unneeded)
+                    op.Note($"Also removed {name}, which {string.Join(", ", before.NeededBy(name))} no longer needs.");
                 return;
             }
             catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
             {
-                op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded.Keys)}): {Describe(ex)}");
+                op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded)}): {Describe(ex)}");
             }
         }
-        WarnOutOfRange(op, unneeded.Keys);
+        WarnOutOfRange(op, unneeded);
     }
 
     // A package left installed that nothing needs may no longer accept the versions now installed beside it.
@@ -408,11 +397,10 @@ public sealed partial class PackageManager
         }
 
         IReadOnlyList<PlannedPackage> plan;
+        PackageGraph before = Graph(manifest, lockFile);
         bool fromLock = lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
-        // A dependency restored, from the lock or resolved again, stays one: of the packages that need it now, else of
-        // those the lock names.
-        IReadOnlyList<string> neededBy = manifest.Dependencies.ContainsKey(name) ? []
-            : target.AddedFor.Count > 0 ? target.AddedFor : entry?.AddedFor ?? [];
+        // A dependency restored, from the lock or resolved again, stays one.
+        IReadOnlyList<string> neededBy = manifest.Dependencies.ContainsKey(name) ? [] : before.NeededBy(name);
         if (fromLock)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
@@ -428,12 +416,12 @@ public sealed partial class PackageManager
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            bool bumped = !fromLock && MergeWithInstalled(ref plan, manifest, lockFile);
+            bool bumped = !fromLock && MergeWithInstalled(ref plan, manifest, lockFile, listsPlan: false);
             op.BeginCommit();
             try
             {
                 CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
-                if (!fromLock) DropUnneeded(op, plan, remove: !automatic);
+                if (!fromLock) DropUnneeded(op, before, remove: !automatic);
             }
             finally { op.EndCommit(); }
         }
