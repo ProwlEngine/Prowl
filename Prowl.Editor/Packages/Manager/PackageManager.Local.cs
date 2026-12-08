@@ -102,8 +102,8 @@ public sealed partial class PackageManager
         {
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             PackageLockEntry copy = lockFile.Packages[package.Name];
-            var origin = new PackageLockEntry { Spec = copy.Origin!, Pin = copy.OriginPin, Resolved = copy.OriginResolved!, ArchiveHash = null };
-            StagedPackage staged = await _installer.StageLockedAsync(package.Name, origin, cancel);
+            var origin = new PackageLockEntry { Spec = copy.Origin!, Pin = copy.OriginPin, Resolved = copy.OriginResolved! };
+            StagedPackage staged = await _installer.StageUncheckedAsync(package.Name, origin, cancel);
             var plan = new[] { new PlannedPackage(package.Name, origin.Spec, origin.Pin, staged, []) };
             try { CommitPlan(op, plan, manifest, lockFile, writeManifest: true, cancel); }
             finally { _installer.Discard(staged); }
