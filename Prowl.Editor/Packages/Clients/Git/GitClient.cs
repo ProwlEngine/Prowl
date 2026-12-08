@@ -81,6 +81,9 @@ public sealed partial class GitClient
     /// </summary>
     public string? GitHubToken { get; init; } = GitHubClient.TokenFromEnvironment();
 
+    /// <summary>The same git, sending no GitHub token.</summary>
+    internal GitClient WithoutGitHubToken() => new(_git) { GitHubBase = GitHubBase, GitHubToken = null, FetchSingleCommits = FetchSingleCommits };
+
     /// <summary>The address git fetches a github.com repository from.</summary>
     public string GitHubUrl(string owner, string repository)
         => $"{GitHubBase ?? throw new InvalidOperationException("github.com repositories aren't fetched with git.")}{owner}/{repository}.git";
