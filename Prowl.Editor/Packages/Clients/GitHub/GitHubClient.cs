@@ -267,7 +267,7 @@ public sealed class GitHubClient
                     : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.");
 
             case HttpStatusCode.Unauthorized:
-                return new GitHubAccessException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");
+                return new GitHubTokenRefusedException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");
 
             case HttpStatusCode.Forbidden:
             case HttpStatusCode.TooManyRequests:
