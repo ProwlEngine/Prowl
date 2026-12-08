@@ -26,7 +26,6 @@ public sealed partial class PackageManagerPanel
     // Typing waits this long before searching, so a search runs per pause rather than per key.
     private static readonly TimeSpan s_searchDelay = TimeSpan.FromMilliseconds(350);
 
-    // The gallery browses one source's catalog; a source without one, or switched off, shows why instead.
     private string _galleryScheme = "nuget";
     private const int SearchPageSize = 30;
 
@@ -57,7 +56,7 @@ public sealed partial class PackageManagerPanel
         return DateTime.UtcNow - _settledSince >= s_searchDelay;
     }
 
-    /// <summary>One fetch per key. A failed one is tried again once <see cref="FailedRetry"/> has passed, a canceled one at once.</summary>
+    // One fetch per key. A failed one is tried again once s_failedRetry has passed, a canceled one at once.
     internal sealed class FetchCache<T>
     {
         private readonly Dictionary<string, (Task<T> Task, DateTime Started)> _entries = new(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +76,6 @@ public sealed partial class PackageManagerPanel
 
     private static readonly TimeSpan s_failedRetry = TimeSpan.FromSeconds(30);
 
-    // Why the gallery can't be browsed, or null when it can: its source is switched off or has no catalog.
     private string? GalleryUnavailable()
     {
         if (!PackageSources.IsEnabled(_galleryScheme)) return Loc.Get("pkg.gallery_off");
@@ -85,7 +83,6 @@ public sealed partial class PackageManagerPanel
         catch (PackageException) { return Loc.Get("pkg.gallery_unavailable"); }
     }
 
-    // The sources that have a catalog to browse, switched on.
     private static List<string> CatalogSchemes()
         => [.. PackageSources.Switchable().Where(s => s is IPackageCatalog && PackageSources.IsEnabled(s.Scheme)).Select(s => s.Scheme)];
 
@@ -105,7 +102,6 @@ public sealed partial class PackageManagerPanel
 
     private static Color CatalogColor(string scheme) => scheme == "nuget" ? NuGetColor : GitHubColor;
 
-    // A catalog entry's package name: the spec without its scheme.
     private static string NameOf(CatalogEntry entry) => PackageSources.AddressOf(entry.Spec);
 
     // The installed package that is the same as a catalog entry, whatever its spelling, as the add dialog finds it: one the
@@ -117,7 +113,6 @@ public sealed partial class PackageManagerPanel
             ?? manager.Packages.FirstOrDefault(p => p.IsLocalCopy && p.Origin != null && IdentityOf(p.Origin) == identity);
     }
 
-    /// <summary>Says which package a spec is, or null when its source is unknown or switched off.</summary>
     internal static string? IdentityOf(string spec)
     {
         // Asked for every row each frame, so a source that is off or unknown is checked for rather than thrown about.
@@ -156,7 +151,6 @@ public sealed partial class PackageManagerPanel
             }
         }
 
-        // The chosen source is kept to one that can still be browsed.
         List<string> schemes = CatalogSchemes();
         if (schemes.Count > 0 && !schemes.Contains(_galleryScheme, StringComparer.OrdinalIgnoreCase)) SelectGalleryScheme(schemes[0]);
 
@@ -195,16 +189,11 @@ public sealed partial class PackageManagerPanel
 
     private bool IsSearching => _searchTask != null;
 
-    // ================================================================
-    //  Results list
-    // ================================================================
-
     private void DrawGalleryList(Paper paper, FontFile font, PackageManager manager, float width, float height)
     {
         PollSearch(manager);
         const float HeaderH = 34f;
 
-        // Why nothing can be added, above the results as above the project's list, where the tooltips point.
         if (manager.LoadError is { } loadError)
         {
             using (paper.Column("pm_gl_banner").Height(UnitValue.Auto).Padding(0, 0, 8, 0)
@@ -258,7 +247,6 @@ public sealed partial class PackageManagerPanel
             return;
         }
 
-        // The same keys as the project list, from the search box too, and the selection kept in view.
         List<string> ids = [.. _results.Select(r => r.Spec)];
         if (Navigate(paper, ids, ref _gallerySelected))
         {
@@ -292,11 +280,6 @@ public sealed partial class PackageManagerPanel
         });
     }
 
-
-    // ================================================================
-    //  Result detail
-    // ================================================================
-
     private void DrawGalleryDetail(Paper paper, FontFile font, PackageManager manager, float width, float height)
     {
         // While the list shows a failed search, the detail does not go on showing a result from before it.
@@ -315,7 +298,6 @@ public sealed partial class PackageManagerPanel
         bool narrow = width < NarrowDetail;
         string name = NameOf(result);
 
-        // The versions come from the source's plain version list, newest first.
         bool settled = Settled(result.Spec);
         Task<IReadOnlyList<string>>? fetch = settled ? _galleryVersions.Get(result.Spec, () => GalleryVersions(manager, result.Spec)) : _galleryVersions.Peek(result.Spec);
         IReadOnlyList<ReleaseInfo> releases = ReleasesFor(result.Spec, out string? releaseProblem, settled);
@@ -411,14 +393,9 @@ public sealed partial class PackageManagerPanel
         });
     }
 
-    // ================================================================
-    //  Releases: notes and marks for the version pickers, from a source that can list them
-    // ================================================================
-
     private readonly FetchCache<IReadOnlyList<ReleaseInfo>> _releaseFetches = new();
 
-    // The releases of a package's source, empty until they arrive or when the source has none to give. A rate limited
-    // answer is returned as the problem, so it is shown as such rather than as a missing list.
+    // A rate limited answer is returned as the problem, so it is shown as such rather than as a missing list.
     private IReadOnlyList<ReleaseInfo> ReleasesFor(string spec, out string? problem, bool start = true)
     {
         problem = null;
@@ -458,7 +435,6 @@ public sealed partial class PackageManagerPanel
     private static ReleaseInfo? ReleaseOf(IReadOnlyList<ReleaseInfo> releases, string version)
         => releases.FirstOrDefault(r => r.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
 
-    // A version as a picker lists it, with what its release says about it.
     private static string ReleaseLabel(string label, ReleaseInfo? release, bool current)
     {
         if (release != null)
@@ -466,7 +442,6 @@ public sealed partial class PackageManagerPanel
         return current ? Loc.Get("pkg.choice_current", new { label }) : label;
     }
 
-    // A known vulnerability of a version, in NuGet's own words, as a yellow card at the top.
     private static void DrawVulnerabilities(Paper paper, string id, string package, IReadOnlyList<ReleaseInfo> releases, string version)
     {
         if (ReleaseOf(releases, version)?.Vulnerabilities is not { Count: > 0 } found) return;
@@ -476,7 +451,6 @@ public sealed partial class PackageManagerPanel
 
     private const int NotesLimit = 700;
 
-    // What the release of the picked version says: its title, date and notes, or why they could not be had.
     private static void DrawReleaseNotes(Paper paper, string id, IReadOnlyList<ReleaseInfo> releases, string version, string? problem)
     {
         if (problem != null)
@@ -495,7 +469,6 @@ public sealed partial class PackageManagerPanel
         if (lines.Count > 0) EditorGUI.Note(paper, id + "_notes", string.Join("\n", lines));
     }
 
-    // Back to the project's list with the package selected, the way the gallery's "installed" note promises.
     private void GoToInstalled(string name)
     {
         _scope = Scope.Project;
