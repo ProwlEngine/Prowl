@@ -405,16 +405,16 @@ public static partial class ScriptCompiler
         // Resolve plugin and assembly references.
         List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnly);
         // The editor loads a plugin by its name alone, so scripts compile against the one of each name it loads.
-        (Dictionary<string, PluginInfo> managedByFile, string? duplicateError, List<string> duplicateWarnings) = PluginScanner.ChooseManaged(plugins);
+        (List<PluginInfo> managed, string? duplicateError, List<string> duplicateWarnings) = PluginScanner.ChooseManaged(plugins);
         if (duplicateError != null)
             return ([], duplicateError);
         foreach (string warning in duplicateWarnings)
             Runtime.Debug.LogWarning($"[ScriptCompiler] {warning}");
-        var autoManaged = plugins.Where(p => p.IsManaged && p.AutoReferenced && ReferenceEquals(managedByFile[p.FileName], p)).ToList();
+        var autoManaged = managed.Where(p => p.AutoReferenced).ToList();
 
         // A plugin of an assembly's name would be referenced in its place, without a word.
         foreach ((AsmDefFile file, CompilationUnit _) in asmdefUnits)
-            if (managedByFile.GetValueOrDefault(file.Name + ".dll") is { } same)
+            if (managed.FirstOrDefault(p => p.Identity.Equals(file.Name, StringComparison.OrdinalIgnoreCase)) is { } same)
                 return ([], $"The assembly definition {file.Name} has the same name as the plugin {same.AbsolutePath}. Rename one of them.");
 
         // Set of unit names that actually produce a DLL (have scripts) - only these are referenceable.
@@ -427,7 +427,7 @@ public static partial class ScriptCompiler
             if (unit.Source is { Definition.OverrideReferences: true } src)
             {
                 pluginRefs = src.Definition.PrecompiledReferences
-                    .Select(name => managedByFile.GetValueOrDefault(name))
+                    .Select(name => managed.FirstOrDefault(p => p.FileName.Equals(name, StringComparison.OrdinalIgnoreCase)))
                     .Where(p => p != null)!;
                 // Named by hand, it gets the check auto references get: a player never ships an editor-only plugin.
                 if (!unit.IsEditorOnly && pluginRefs.FirstOrDefault(p => p.EditorOnly) is { } editorPlugin)

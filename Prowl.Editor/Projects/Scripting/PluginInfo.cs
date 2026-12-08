@@ -34,6 +34,10 @@ public sealed class PluginInfo
     public required string AbsolutePath { get; init; }
     public string FileName => Path.GetFileName(AbsolutePath);
 
+    /// <summary>The assembly name the runtime loads it by, or the file name without its extension for a native.</summary>
+    public string Identity => _identity ??= Ember.Weavers.SameAssembly.NameOf(AbsolutePath);
+    private string? _identity;
+
     /// <summary>True for native libraries (.so/.dylib, or a .dll without a managed assembly header).</summary>
     public required bool IsNative { get; init; }
 
@@ -180,42 +184,22 @@ public static class PluginScanner
     }
 
     /// <summary>
-    /// The managed plugin of each file name the editor loads and scripts compile against: the first that loads in this
+    /// The managed plugin of each assembly name the editor loads and scripts compile against: the first that loads in this
     /// editor, else the first of its name. Two that differ and would both load in the editor are an error.
     /// </summary>
-    public static (Dictionary<string, PluginInfo> Chosen, string? Error, List<string> Warnings) ChooseManaged(IEnumerable<PluginInfo> plugins)
+    public static (List<PluginInfo> Chosen, string? Error, List<string> Warnings) ChooseManaged(IEnumerable<PluginInfo> plugins)
     {
-        var chosen = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);
         string? error = null;
         var warnings = new List<string>();
-
-        foreach (IGrouping<string, PluginInfo> group in plugins.Where(p => p.IsManaged).GroupBy(p => p.FileName, StringComparer.OrdinalIgnoreCase))
-        {
-            PluginInfo pick = group.FirstOrDefault(p => p.LoadsInEditor) ?? group.First();
-            chosen[group.Key] = pick;
-
-            foreach (PluginInfo other in group)
+        List<PluginInfo> chosen = Ember.Weavers.SameAssembly.FirstOfEach(plugins.Where(p => p.IsManaged).OrderBy(p => p.LoadsInEditor ? 0 : 1),
+            p => p.Identity, p => p.AbsolutePath, (kept, dropped) =>
             {
-                if (ReferenceEquals(other, pick) || SameBytes(pick.AbsolutePath, other.AbsolutePath)) continue;
-                if (pick.LoadsInEditor && other.LoadsInEditor)
-                    error ??= $"The plugins {pick.AbsolutePath} and {other.AbsolutePath} have the same name. Remove or rename one of them.";
+                if (kept.LoadsInEditor && dropped.LoadsInEditor)
+                    error ??= $"The plugins {kept.AbsolutePath} and {dropped.AbsolutePath} have the same name. Remove or rename one of them.";
                 else
-                    warnings.Add($"The plugin {other.AbsolutePath} has the same name as {pick.AbsolutePath}, which is used in its place.");
-            }
-        }
-
+                    warnings.Add(Ember.Weavers.SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath));
+            });
         return (chosen, error, warnings);
-    }
-
-    private static bool SameBytes(string a, string b)
-    {
-        try
-        {
-            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
-            return File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
     }
 
     private static PluginInfo Build(string file, string[] segments, string ext)
