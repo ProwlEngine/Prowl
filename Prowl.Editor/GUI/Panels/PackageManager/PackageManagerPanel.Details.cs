@@ -68,7 +68,7 @@ public sealed partial class PackageManagerPanel
                 if (op != null) DrawOperationCard(paper, font, op);
                 if (package.SourceScheme == "nuget" && package.Version.Length > 0)
                     DrawVulnerabilities(paper, "pm_d_vuln", package.Name, ReleasesFor(package.Spec, out _, Settled(package.Spec)), package.Version);
-                if (package.State == FolderState.Missing) DrawMissingCard(paper, manager, package, busy);
+                if (package.State == FolderState.Missing) RestoreCard(paper, "pm_d_missing", Loc.Get("pkg.missing_body"), manager, package, busy);
                 else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted) DrawOutOfLineCard(paper, manager, package, busy);
                 else if (package.State == FolderState.Modified) DrawChangedCard(paper, manager, package, busy);
                 else if (package.Problem != null)
@@ -302,11 +302,10 @@ public sealed partial class PackageManagerPanel
 
     private static string BusyTooltip(PackageManager manager, InstalledPackage package, bool busy) => BusyTip(manager.OperationFor(package.Name), busy);
 
-    // Only a package from a source can be missing: a local one is its folder.
-    private static void DrawMissingCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
-        // Nothing on disk, so nothing to lose: restoring just this package needs no asking. After a failed try it says Retry.
-        => Callout(paper, "pm_d_missing", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.missing_body"),
-            () => Origami.Button(paper, "pm_d_restore", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
+    // Restoring needs no asking: a package with edits of its own is asked about by the restore itself. After a failed try it says Retry.
+    private static void RestoreCard(Paper paper, string id, string text, PackageManager manager, InstalledPackage package, bool busy)
+        => Callout(paper, id, EditorIcons.TriangleExclamation, EditorTheme.Amber400, text,
+            () => Origami.Button(paper, $"{id}_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
     // Its files were changed on this computer: Review asks whether to keep the changes, discard them or make a local copy.
@@ -319,9 +318,7 @@ public sealed partial class PackageManagerPanel
     private void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
     {
         if (package.State == FolderState.NeedsRestore)
-            Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package),
-                () => Origami.Button(paper, "pm_d_sync_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
-                    .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
+            RestoreCard(paper, "pm_d_sync", OutOfLineText(package), manager, package, busy);
         else
             Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package), () =>
             {
