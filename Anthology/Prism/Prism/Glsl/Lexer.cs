@@ -9,7 +9,7 @@ namespace Prowl.Prism.Glsl;
 public sealed class Lexer
 {
     // Multi-character operators, longest first so greedy matching is correct.
-    static readonly string[] Operators =
+    static readonly string[] s_operators =
     {
         "<<=", ">>=",
         "==", "!=", "<=", ">=", "&&", "||", "^^", "++", "--",
@@ -25,13 +25,13 @@ public sealed class Lexer
     // The table is thread-static and PERSISTS across compiles on this thread, so re-lexing the same or
     // similar shaders allocates no token strings at all (the vocabulary is finite). (net8.0 lacks
     // Dictionary.GetAlternateLookup, so the bucket is hand-rolled.)
-    [ThreadStatic] static Dictionary<int, object>? _internTls;
+    [ThreadStatic] static Dictionary<int, object>? s_internTls;
 
     Lexer(string source) => _src = source;
 
     string Intern(int start, int end)
     {
-        Dictionary<int, object> intern = _internTls ??= [];
+        Dictionary<int, object> intern = s_internTls ??= [];
         ReadOnlySpan<char> span = _src.AsSpan(start, end - start);
         int h = string.GetHashCode(span);
         if (intern.TryGetValue(h, out object? bucket))
@@ -101,7 +101,7 @@ public sealed class Lexer
             case '#': return Punct(TokenKind.Hash, col);
         }
 
-        foreach (string op in Operators)
+        foreach (string op in s_operators)
             if (Matches(op))
             {
                 _pos += op.Length;

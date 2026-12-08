@@ -9,14 +9,14 @@ namespace Prowl.Graphite;
 [DebuggerDisplay("{ToString(),nq}")]
 public readonly struct VertexAttributeID : IEquatable<VertexAttributeID>, IFormattable
 {
-    internal readonly int Value;
+    internal readonly int _value;
 
-    internal VertexAttributeID(int value) { Value = value; }
+    internal VertexAttributeID(int value) { _value = value; }
 
     /// <summary>
     /// True if interned, false if default.
     /// </summary>
-    public bool IsValid => Value != 0;
+    public bool IsValid => _value != 0;
 
     private static readonly Interner s_interner = new();
 
@@ -29,7 +29,7 @@ public readonly struct VertexAttributeID : IEquatable<VertexAttributeID>, IForma
     /// Slow reverse lookup. Null if never interned.
     /// </summary>
     public static string? ToString(VertexAttributeID id)
-        => s_interner.TryGetKey(id.Value, out string? key) ? key : null;
+        => s_interner.TryGetKey(id._value, out string? key) ? key : null;
 
     /// <summary>
     /// String-to-ID conversion via Intern.
@@ -39,7 +39,7 @@ public readonly struct VertexAttributeID : IEquatable<VertexAttributeID>, IForma
 
     /// <inheritdoc/>
     public bool Equals(VertexAttributeID other)
-        => Value == other.Value;
+        => _value == other._value;
 
     /// <inheritdoc/>
     public override bool Equals(object? obj)
@@ -47,21 +47,21 @@ public readonly struct VertexAttributeID : IEquatable<VertexAttributeID>, IForma
 
     /// <inheritdoc/>
     public override int GetHashCode()
-        => Value;
+        => _value;
 
     /// <inheritdoc/>
     public static bool operator ==(VertexAttributeID a, VertexAttributeID b)
-        => a.Value == b.Value;
+        => a._value == b._value;
 
     /// <inheritdoc/>
     public static bool operator !=(VertexAttributeID a, VertexAttributeID b)
-        => a.Value != b.Value;
+        => a._value != b._value;
 
     /// <summary>
     /// Hot-path safe; use static ToString for the name.
     /// </summary>
     public override string ToString()
-        => $"VertexAttributeID({Value})";
+        => $"VertexAttributeID({_value})";
 
     /// <summary>
     /// Implements IFormattable; ignores format/provider.

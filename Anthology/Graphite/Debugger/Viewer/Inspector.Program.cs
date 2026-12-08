@@ -296,7 +296,7 @@ internal sealed partial class ProfilerView
                     new("IB size", Style.Bytes(ib?.Buffer?.SizeInBytes ?? 0)),
                     });
 
-                    const string context = "marker:Mesh";
+                    const string Context = "marker:Mesh";
                     List<ViewerItem> items = new();
                     List<Row> rows = new();
                     foreach ((RecordedResource? res, string kind, string prefix) in new[] { (vb, "Vertex", "vb:"), (ib, "Index", "ib:") })
@@ -308,17 +308,17 @@ internal sealed partial class ProfilerView
                         rows.Add(new Row
                         {
                             Cells = new[] { kind, res.Name, Style.Bytes(res.Buffer?.SizeInBytes ?? 0) },
-                            Pick = () => _viewerSelection[context] = key,
+                            Pick = () => _viewerSelection[Context] = key,
                         });
                         Mark(rows[^1], 1, key);
                     }
                     if (items.Count > 0)
                     {
-                        string selectedKey = SelectedKey(context, items);
+                        string selectedKey = SelectedKey(Context, items);
                         for (int i = 0; i < rows.Count; i++)
                             rows[i].Selected = items[i].Key == selectedKey;
                     }
-                    ResourceTable(model, node, context, "Buffers", "Click to preview / drag the mesh to orbit",
+                    ResourceTable(model, node, Context, "Buffers", "Click to preview / drag the mesh to orbit",
                         new[] { "Kind", "Buffer", "Size" }, new[] { 0.8f, 1.8f, 0.8f }, rows, items);
                     break;
                 }
@@ -373,7 +373,7 @@ internal sealed partial class ProfilerView
 
             case "Geometry":
                 {
-                    const string context = "draw:Geometry";
+                    const string Context = "draw:Geometry";
                     List<Row> rows = new();
                     List<ViewerItem> items = new();
                     foreach (RecordedVertexBinding binding in bound.Vertex.Values)
@@ -385,7 +385,7 @@ internal sealed partial class ProfilerView
                         rows.Add(new Row
                         {
                             Cells = new[] { $"VB {binding.Slot}", r?.Name ?? "-", binding.Offset.ToString(), $"{binding.Stride} B ({layout})", Style.Bytes(r?.Buffer?.SizeInBytes ?? 0) },
-                            Pick = () => _viewerSelection[context] = key,
+                            Pick = () => _viewerSelection[Context] = key,
                         });
                         Mark(rows[^1], 1, key);
                     }
@@ -397,17 +397,17 @@ internal sealed partial class ProfilerView
                         rows.Add(new Row
                         {
                             Cells = new[] { "IB", ib?.Name ?? "-", (first * Describe.IndexSize(bound.Index.Format)).ToString(), bound.Index.Format.ToString(), Style.Bytes(ib?.Buffer?.SizeInBytes ?? 0) },
-                            Pick = () => _viewerSelection[context] = key,
+                            Pick = () => _viewerSelection[Context] = key,
                         });
                         Mark(rows[^1], 1, key);
                     }
                     if (items.Count > 0)
                     {
-                        string selectedKey = SelectedKey(context, items);
+                        string selectedKey = SelectedKey(Context, items);
                         for (int i = 0; i < rows.Count; i++)
                             rows[i].Selected = items[i].Key == selectedKey;
                     }
-                    ResourceTable(model, node, context, "Bound geometry", "Click to preview / layout from the program vertex layouts",
+                    ResourceTable(model, node, Context, "Bound geometry", "Click to preview / layout from the program vertex layouts",
                         new[] { "Slot", "Buffer", "Offset", "Stride / format", "Size" }, new[] { 0.6f, 1.6f, 0.6f, 1.2f, 0.7f }, rows, items);
                     break;
                 }
@@ -419,9 +419,9 @@ internal sealed partial class ProfilerView
             default:
                 {
                     RecordedProgram? recorded = program?.Program;
-                    const string context = "draw:State";
+                    const string StateContext = "draw:State";
                     string? firstBuffer = bound.Properties.Values.FirstOrDefault(p => p.Kind is PropertyKind.Buffer or PropertyKind.UniformBuffer) is { } fb ? "buf:" + fb.Resource.Resource.Value : null;
-                    string? currentBuffer = _viewerSelection.TryGetValue(context, out string? chosen) ? chosen : firstBuffer;
+                    string? currentBuffer = _viewerSelection.TryGetValue(StateContext, out string? chosen) ? chosen : firstBuffer;
                     List<Row> resources = bound.Properties.Values
                         .Where(p => p.Kind != PropertyKind.Uniform)
                         .Select(p =>
@@ -430,7 +430,7 @@ internal sealed partial class ProfilerView
                             return new Row
                             {
                                 Cells = new[] { p.Name, p.Kind.ToString(), index.Resource(p.Resource.Resource)?.Name is { } n ? $"{n} v{p.Resource.Version}" : "-" },
-                                Pick = key != null ? () => _viewerSelection[context] = key : null,
+                                Pick = key != null ? () => _viewerSelection[StateContext] = key : null,
                                 Selected = key != null && key == currentBuffer,
                             };
                         })
@@ -440,7 +440,7 @@ internal sealed partial class ProfilerView
                         .Select(p => new ViewerItem("buf:" + p.Resource.Resource.Value, index.Resource(p.Resource.Resource)?.Name ?? p.Name))
                         .DistinctBy(i => i.Key)
                         .ToList();
-                    ResourceTable(model, node, context, "Bound resources", "Folded from SetProperties / click a buffer to preview",
+                    ResourceTable(model, node, StateContext, "Bound resources", "Folded from SetProperties / click a buffer to preview",
                         new[] { "Name", "Kind", "Resource" }, new[] { 1.4f, 1f, 1.8f },
                         resources.Count > 0 ? resources : new List<Row> { R("-", "None") }, buffers);
 

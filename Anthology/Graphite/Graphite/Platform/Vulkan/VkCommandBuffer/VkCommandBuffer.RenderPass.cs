@@ -46,7 +46,7 @@ internal unsafe partial class VkCommandBuffer
                 Rect = new Rect2D(new Offset2D(0, 0), new Extent2D(_currentFramebuffer.RenderableWidth, _currentFramebuffer.RenderableHeight))
             };
 
-            _gd.Vk.CmdClearAttachments(_cb, 1, in clearAttachment, 1, in clearRect);
+            _gd._vk.CmdClearAttachments(_cb, 1, in clearAttachment, 1, in clearRect);
         }
     }
 
@@ -82,7 +82,7 @@ internal unsafe partial class VkCommandBuffer
                     Rect = new Rect2D(new Offset2D(0, 0), new Extent2D(renderableWidth, renderableHeight))
                 };
 
-                _gd.Vk.CmdClearAttachments(_cb, 1, in clearAttachment, 1, in clearRect);
+                _gd._vk.CmdClearAttachments(_cb, 1, in clearAttachment, 1, in clearRect);
             }
         }
     }
@@ -270,7 +270,7 @@ internal unsafe partial class VkCommandBuffer
                 PClearValues = clearValuesPtr
             };
 
-            _gd.Vk.CmdBeginRenderPass(_cb, in renderPassBI, SubpassContents.Inline);
+            _gd._vk.CmdBeginRenderPass(_cb, in renderPassBI, SubpassContents.Inline);
             _activeRenderPass = renderPassBI.RenderPass;
         }
 
@@ -282,7 +282,7 @@ internal unsafe partial class VkCommandBuffer
     private void EndCurrentRenderPass()
     {
         Debug.Assert(_activeRenderPass.Handle != default);
-        _gd.Vk.CmdEndRenderPass(_cb);
+        _gd._vk.CmdEndRenderPass(_cb);
         _activeRenderPass = default;
     }
 }

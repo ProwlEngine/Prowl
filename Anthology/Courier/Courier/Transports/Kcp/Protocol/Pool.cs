@@ -9,58 +9,58 @@ public sealed class Pool<T>
 {
     // some types might need additional parameters in their constructor, so
     // we use a Func<T> generator
-    private readonly Func<T> objectGenerator;
+    private readonly Func<T> _objectGenerator;
 
     // some types might need additional cleanup for returned objects
-    private readonly Action<T> objectResetter;
+    private readonly Action<T> _objectResetter;
 
     // Mirror is single threaded, no need for concurrent collections
-    private readonly Stack<T> objects = new();
+    private readonly Stack<T> _objects = new();
 
     // Returned objects beyond this are dropped, so a burst can't pin memory forever.
-    private readonly int maxCapacity;
+    private readonly int _maxCapacity;
 
     public Pool(Func<T> objectGenerator, Action<T> objectResetter, int initialCapacity, int maxCapacity = int.MaxValue)
     {
-        this.objectGenerator = objectGenerator;
-        this.objectResetter = objectResetter;
-        this.maxCapacity = maxCapacity;
+        this._objectGenerator = objectGenerator;
+        this._objectResetter = objectResetter;
+        this._maxCapacity = maxCapacity;
 
         // allocate an initial pool so we have fewer (if any)
         // allocations in the first few frames (or seconds).
         for (int i = 0; i < initialCapacity; ++i)
         {
-            objects.Push(objectGenerator());
+            _objects.Push(objectGenerator());
         }
     }
 
     // count to see how many objects are in the pool. useful for tests.
-    public int Count => objects.Count;
+    public int Count => _objects.Count;
 
     // take an element from the pool, or create a new one if empty
-    public T Take() => objects.Count > 0 ? objects.Pop() : objectGenerator();
+    public T Take() => _objects.Count > 0 ? _objects.Pop() : _objectGenerator();
 
     // return an element to the pool
     public void Return(T item)
     {
-        if (objects.Count >= maxCapacity)
+        if (_objects.Count >= _maxCapacity)
         {
             return;
         }
 
-        objectResetter(item);
-        objects.Push(item);
+        _objectResetter(item);
+        _objects.Push(item);
     }
 
     // clear the pool
-    public void Clear() => objects.Clear();
+    public void Clear() => _objects.Clear();
 
     // drop pooled objects until at most 'keep' remain
     public void Trim(int keep)
     {
-        while (objects.Count > keep)
+        while (_objects.Count > keep)
         {
-            objects.Pop();
+            _objects.Pop();
         }
     }
 }

@@ -6,23 +6,23 @@ namespace Prowl.Graphite.Vk;
 
 internal unsafe partial class VkGraphicsDevice
 {
-    internal KhrSurface KhrSurface = null!;
-    internal KhrSwapchain KhrSwapchain = null!;
-    internal ExtDebugUtils? DebugUtils;
+    internal KhrSurface _khrSurface = null!;
+    internal KhrSwapchain _khrSwapchain = null!;
+    internal ExtDebugUtils? _debugUtils;
 
     /// <summary>Set when GRAPHITE_SHADER_STATS is 1 and the driver reports pipeline statistics, which are then printed per pipeline.</summary>
-    internal KhrPipelineExecutableProperties? PipelineStatistics;
+    internal KhrPipelineExecutableProperties? _pipelineStatistics;
 
     private bool _memoryBudgetSupported;
 
     public ExtensionProperties[] GetDeviceExtensionProperties()
     {
         uint propertyCount = 0;
-        Vk.EnumerateDeviceExtensionProperties(PhysicalDevice, (byte*)null, &propertyCount, null).CheckResult();
+        _vk.EnumerateDeviceExtensionProperties(_physicalDevice, (byte*)null, &propertyCount, null).CheckResult();
         ExtensionProperties[] props = new ExtensionProperties[(int)propertyCount];
         fixed (ExtensionProperties* properties = props)
         {
-            Vk.EnumerateDeviceExtensionProperties(PhysicalDevice, (byte*)null, &propertyCount, properties).CheckResult();
+            _vk.EnumerateDeviceExtensionProperties(_physicalDevice, (byte*)null, &propertyCount, properties).CheckResult();
         }
         return props;
     }

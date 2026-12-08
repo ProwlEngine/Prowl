@@ -55,7 +55,7 @@ internal static class PropNoise
         return ((a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v) * 1.4;
     }
 
-    /// <summary>Octaves of <see cref="Noise"/>, each twice the frequency and half the amplitude.</summary>
+    /// <summary>Octaves of <see cref="Noise(double, double, int, int, int)"/>, each twice the frequency and half the amplitude.</summary>
     public static double Fbm(double x, double y, int octaves, int px, int py, int seed)
     {
         double sum = 0, amplitude = 0.5, norm = 0;

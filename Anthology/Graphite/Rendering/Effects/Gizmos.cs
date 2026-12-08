@@ -91,10 +91,10 @@ public sealed class GizmoBatch
         public readonly int Count = count;
     }
 
-    internal GizmoVertex[] Vertices = new GizmoVertex[256];
-    internal double[] Expiry = new double[256];
-    internal int Count;
-    internal int Version;
+    internal GizmoVertex[] _vertices = new GizmoVertex[256];
+    internal double[] _expiry = new double[256];
+    internal int _count;
+    internal int _version;
 
     private readonly List<Texture> _textures = [];
     private readonly List<Float4x4> _matrices = [];
@@ -125,7 +125,7 @@ public sealed class GizmoBatch
     /// <summary>The distances from the camera the gizmos fade out between, no fade when the end is 0.</summary>
     public float FadeStart, FadeEnd;
 
-    public int PrimitiveCount => Count;
+    public int PrimitiveCount => _count;
 
     internal static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
@@ -136,21 +136,21 @@ public sealed class GizmoBatch
         _matrix = Float4x4.Identity;
         _durations.Clear();
         _duration = 0;
-        if (Count == 0)
+        if (_count == 0)
             return;
-        Count = 0;
+        _count = 0;
         _timed = 0;
         _textures.Clear();
-        Version++;
+        _version++;
     }
 
     /// <summary>The ends of a primitive drawn as a line, after its transform, false for the other kinds.</summary>
     public bool TryGetLine(int index, out Float3 a, out Float3 b)
     {
         a = b = default;
-        if ((uint)index >= (uint)Count)
+        if ((uint)index >= (uint)_count)
             return false;
-        ref GizmoVertex vertex = ref Vertices[index];
+        ref GizmoVertex vertex = ref _vertices[index];
         int kind = (int)vertex.Shape.Y;
         a = vertex.A;
         b = vertex.B;
@@ -160,8 +160,8 @@ public sealed class GizmoBatch
     /// <summary>Makes room for this many more primitives at once, so adding them does not grow the batch step by step.</summary>
     public void Reserve(int primitives)
     {
-        int needed = Count + primitives;
-        if (needed > Vertices.Length)
+        int needed = _count + primitives;
+        if (needed > _vertices.Length)
             Grow(needed);
     }
 
@@ -675,22 +675,22 @@ public sealed class GizmoBatch
 
     private void Grow(int needed)
     {
-        int size = Math.Max(needed, Vertices.Length * 2);
-        Array.Resize(ref Vertices, size);
-        Array.Resize(ref Expiry, size);
+        int size = Math.Max(needed, _vertices.Length * 2);
+        Array.Resize(ref _vertices, size);
+        Array.Resize(ref _expiry, size);
     }
 
     private void Add(Float3 a, Float3 b, Float3 c, Color32 color, float size, GizmoKind kind, float extra = 0, int texture = 0)
     {
-        if (Count == Vertices.Length)
-            Grow(Count + 1);
+        if (_count == _vertices.Length)
+            Grow(_count + 1);
         if (_matrices.Count > 0)
         {
             a = Float4x4.TransformPoint(a, _matrix);
             b = Float4x4.TransformPoint(b, _matrix);
             c = Float4x4.TransformPoint(c, _matrix);
         }
-        ref GizmoVertex vertex = ref Vertices[Count];
+        ref GizmoVertex vertex = ref _vertices[_count];
         vertex.A = a;
         vertex.B = b;
         vertex.C = c;
@@ -698,15 +698,15 @@ public sealed class GizmoBatch
         vertex.Color = color;
         if (_duration > 0)
         {
-            Expiry[Count] = Now + _duration;
+            _expiry[_count] = Now + _duration;
             _timed++;
         }
         else
         {
-            Expiry[Count] = 0;
+            _expiry[_count] = 0;
         }
-        Count++;
-        Version++;
+        _count++;
+        _version++;
     }
 
     /// <summary>Drops what lasted its time, and with untimed also everything added without a duration.</summary>
@@ -716,42 +716,42 @@ public sealed class GizmoBatch
             return;
         int kept = 0;
         _timed = 0;
-        for (int i = 0; i < Count; i++)
+        for (int i = 0; i < _count; i++)
         {
-            double expiry = Expiry[i];
+            double expiry = _expiry[i];
             bool keep = expiry == 0 ? !untimed : expiry > now;
             if (!keep)
                 continue;
             if (expiry != 0)
                 _timed++;
-            Vertices[kept] = Vertices[i];
-            Expiry[kept] = expiry;
+            _vertices[kept] = _vertices[i];
+            _expiry[kept] = expiry;
             kept++;
         }
-        if (kept == Count)
+        if (kept == _count)
             return;
-        Count = kept;
-        if (Count == 0)
+        _count = kept;
+        if (_count == 0)
             _textures.Clear();
-        Version++;
+        _version++;
     }
 
     /// <summary>
     /// The records with icons grouped by texture after everything else, in an array rented from the shared pool that
-    /// holds at least <see cref="Count"/> of them, and the runs to draw them in.
+    /// holds at least <see cref="_count"/> of them, and the runs to draw them in.
     /// </summary>
     internal GizmoVertex[] Build(out Run[] runs)
     {
-        GizmoVertex[] built = ArrayPool<GizmoVertex>.Shared.Rent(Count);
+        GizmoVertex[] built = ArrayPool<GizmoVertex>.Shared.Rent(_count);
         if (_textures.Count == 0)
         {
-            Vertices.AsSpan(0, Count).CopyTo(built);
-            runs = [new Run(null, 0, Count)];
+            _vertices.AsSpan(0, _count).CopyTo(built);
+            runs = [new Run(null, 0, _count)];
             return built;
         }
 
         Span<int> counts = stackalloc int[_textures.Count + 1];
-        for (int i = 0; i < Count; i++)
+        for (int i = 0; i < _count; i++)
             counts[Slot(i)]++;
         Span<int> starts = stackalloc int[counts.Length];
         List<Run> list = [with(counts.Length)];
@@ -762,13 +762,13 @@ public sealed class GizmoBatch
                 list.Add(new Run(s == 0 ? null : _textures[s - 1], at, counts[s]));
             at += counts[s];
         }
-        for (int i = 0; i < Count; i++)
-            built[starts[Slot(i)]++] = Vertices[i];
+        for (int i = 0; i < _count; i++)
+            built[starts[Slot(i)]++] = _vertices[i];
         runs = list.ToArray();
         return built;
     }
 
-    private int Slot(int i) => (int)Vertices[i].Shape.Y == (int)GizmoKind.Icon ? (int)Vertices[i].Shape.W + 1 : 0;
+    private int Slot(int i) => (int)_vertices[i].Shape.Y == (int)GizmoKind.Icon ? (int)_vertices[i].Shape.W + 1 : 0;
 }
 
 /// <summary>
@@ -1083,13 +1083,13 @@ public sealed class Gizmos : RenderFeature, IDisposable
         foreach (GizmoBatch batch in _batches)
         {
             batch.Expire(now, false);
-            if (!batch.Visible || batch.Count == 0)
+            if (!batch.Visible || batch._count == 0)
                 continue;
-            if (!_sent.TryGetValue(batch, out int version) || version != batch.Version)
+            if (!_sent.TryGetValue(batch, out int version) || version != batch._version)
             {
-                _sent[batch] = batch.Version;
+                _sent[batch] = batch._version;
                 GizmoVertex[] vertices = batch.Build(out GizmoBatch.Run[] runs);
-                _uploads.Enqueue(new Upload(batch, vertices, batch.Count, runs));
+                _uploads.Enqueue(new Upload(batch, vertices, batch._count, runs));
             }
             _drawing.Add(new Draw(batch));
         }

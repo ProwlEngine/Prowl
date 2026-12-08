@@ -9,6 +9,7 @@ using SlangUInt = nuint;
 namespace Prowl.Slang.Native;
 
 
+#pragma warning disable IDE1006 // P/Invoke methods keep the native slang function names
 // Functions officialy deprecated in the slang repo but still required for reflection.
 internal static unsafe partial class SlangNative_Deprecated
 {

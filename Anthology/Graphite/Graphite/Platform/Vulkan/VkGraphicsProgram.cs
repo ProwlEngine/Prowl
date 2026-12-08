@@ -23,19 +23,19 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
     private readonly Dictionary<VkPipelineCacheKey, VkPipelineCacheEntry> _pipelineCache = [];
     private readonly object _pipelineCacheLock = new();
 
-    internal DescriptorSetLayout[] DescriptorSetLayouts => _shader.DescriptorSetLayouts;
+    internal DescriptorSetLayout[] DescriptorSetLayouts => _shader._descriptorSetLayouts;
 
-    internal DescriptorResourceCounts[] PerSetCounts => _shader.PerSetCounts;
+    internal DescriptorResourceCounts[] PerSetCounts => _shader._perSetCounts;
 
-    internal PipelineLayout PipelineLayout => _shader.PipelineLayout;
+    internal PipelineLayout PipelineLayout => _shader._pipelineLayout;
 
     /// <summary>Set slot count (max set index + 1).</summary>
-    internal uint ResourceSetCount => _shader.ResourceSetCount;
+    internal uint ResourceSetCount => _shader._resourceSetCount;
 
     /// <summary>
     /// Cross-frame descriptor set cache, shared by every program using the same shader.
     /// </summary>
-    internal VkDescriptorSetCache DescriptorCache => _shader.DescriptorCache;
+    internal VkDescriptorSetCache DescriptorCache => _shader._descriptorCache;
 
     internal IReadOnlyDictionary<ShaderStages, ShaderModule> Modules => _shader.Modules;
 
@@ -93,8 +93,8 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
         int pipelineCount = _pipelineCache.Count;
         foreach (VkPipelineCacheEntry entry in _pipelineCache.Values)
         {
-            _gd.Vk.DestroyPipeline(_gd.Device, entry.Pipeline, null);
-            _gd.Vk.DestroyRenderPass(_gd.Device, entry.CompatRenderPass, null);
+            _gd._vk.DestroyPipeline(_gd._device, entry.Pipeline, null);
+            _gd._vk.DestroyRenderPass(_gd._device, entry.CompatRenderPass, null);
         }
         _pipelineCache.Clear();
         DisposeCore_RecordFrees(pipelineCount);

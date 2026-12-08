@@ -39,7 +39,7 @@ public struct ViewCamera
     public float FarDistance;
 
     // The projections' X scale is for an aspect of 1, divided by the viewport's at SubmitFrame
-    internal bool FitsViewport;
+    internal bool _fitsViewport;
 
     /// <summary>A mono camera of one layer.</summary>
     public ViewCamera(in ViewLayer layer, float near = 0.1f, float farDistance = 1000)
@@ -67,7 +67,7 @@ public struct ViewCamera
     {
         float focal = 1f / MathF.Tan(fieldOfView * 0.5f);
         Float4x4 projection = new(new Float4(aspect > 0 ? focal / aspect : focal, 0, 0, 0), new Float4(0, -focal, 0, 0), new Float4(0, 0, 0, 1), new Float4(0, 0, near, 0));
-        return new ViewCamera(new ViewLayer { View = LookAlong(forward, up), Projection = projection, Position = position }, near, farDistance) { FitsViewport = aspect <= 0 };
+        return new ViewCamera(new ViewLayer { View = LookAlong(forward, up), Projection = projection, Position = position }, near, farDistance) { _fitsViewport = aspect <= 0 };
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public struct ViewCamera
     {
         float scale = 2f / height, range = far - near;
         Float4x4 projection = new(new Float4(aspect > 0 ? scale / aspect : scale, 0, 0, 0), new Float4(0, -scale, 0, 0), new Float4(0, 0, -1f / range, 0), new Float4(0, 0, far / range, 1));
-        return new ViewCamera(new ViewLayer { View = LookAlong(forward, up), Projection = projection, Position = position }, near, far) { FitsViewport = aspect <= 0 };
+        return new ViewCamera(new ViewLayer { View = LookAlong(forward, up), Projection = projection, Position = position }, near, far) { _fitsViewport = aspect <= 0 };
     }
 
     private static Float4x4 LookAlong(Float3 forward, Float3 up)
@@ -317,7 +317,7 @@ public sealed class RenderView : IDisposable
     internal ViewDesc Snapshot()
     {
         ViewCamera camera = Camera;
-        if (camera.FitsViewport && Target is { } target)
+        if (camera._fitsViewport && Target is { } target)
         {
             float aspect = target.Width * Viewport.Z / Math.Max(target.Height * Viewport.W, 1);
             for (int l = 0; l < camera.LayerCount; l++)

@@ -56,7 +56,7 @@ internal sealed class GlslPragmaScan
                 scan._entered.Clear();
                 foreach ((string name, string value) in defines)
                     scan._macros[name] = new Macro(Truth.True, value.Length > 0 ? value : "1");
-                foreach (string stage in StageDefines)
+                foreach (string stage in s_stageDefines)
                     scan._macros[stage] = define == null ? new Macro(Truth.Unknown, null) : new Macro(stage == define ? Truth.True : Truth.False, "1");
                 scan.Read(source, file, Truth.True);
             }
@@ -77,7 +77,7 @@ internal sealed class GlslPragmaScan
     }
 
 
-    private static readonly string[] StageDefines = ["GRAPHITE_VERTEX", "GRAPHITE_FRAGMENT", "GRAPHITE_COMPUTE"];
+    private static readonly string[] s_stageDefines = ["GRAPHITE_VERTEX", "GRAPHITE_FRAGMENT", "GRAPHITE_COMPUTE"];
 
 
     private void Read(string source, string file, Truth entry)

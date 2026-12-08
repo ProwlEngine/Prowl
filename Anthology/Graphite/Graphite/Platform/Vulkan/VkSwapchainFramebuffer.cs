@@ -91,12 +91,12 @@ internal unsafe class VkSwapchainFramebuffer : VkFramebufferBase
         Extent2D swapchainExtent)
     {
         uint scImageCount = 0;
-        _gd.KhrSwapchain.GetSwapchainImages(_gd.Device, deviceSwapchain, ref scImageCount, null).CheckResult();
+        _gd._khrSwapchain.GetSwapchainImages(_gd._device, deviceSwapchain, ref scImageCount, null).CheckResult();
         if (_scImages.Length != scImageCount)
         {
             _scImages = new Image[(int)scImageCount];
         }
-        _gd.KhrSwapchain.GetSwapchainImages(_gd.Device, deviceSwapchain, ref scImageCount, out _scImages[0]).CheckResult();
+        _gd._khrSwapchain.GetSwapchainImages(_gd._device, deviceSwapchain, ref scImageCount, out _scImages[0]).CheckResult();
 
         _scImageFormat = surfaceFormat.Format;
         _scExtent = swapchainExtent;

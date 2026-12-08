@@ -43,7 +43,7 @@ internal unsafe partial class VkDescriptorPoolManager
                 PSetLayouts = &setLayout,
                 DescriptorPool = pool,
             };
-            _gd.Vk.AllocateDescriptorSets(_gd.Device, in dsAI, out DescriptorSet set).CheckResult();
+            _gd._vk.AllocateDescriptorSets(_gd._device, in dsAI, out DescriptorSet set).CheckResult();
             RecordAllocation();
 
             return new DescriptorAllocationToken(set, pool);
@@ -69,7 +69,7 @@ internal unsafe partial class VkDescriptorPoolManager
     internal void DestroyAll()
     {
         foreach (PoolInfo poolInfo in _pools)
-            _gd.Vk.DestroyDescriptorPool(_gd.Device, poolInfo.Pool, null);
+            _gd._vk.DestroyDescriptorPool(_gd._device, poolInfo.Pool, null);
     }
 
     // Caller holds _lock.
@@ -103,7 +103,7 @@ internal unsafe partial class VkDescriptorPoolManager
             PoolSizeCount = (uint)s_poolTypes.Length,
         };
 
-        _gd.Vk.CreateDescriptorPool(_gd.Device, in poolCI, null, out DescriptorPool descriptorPool).CheckResult();
+        _gd._vk.CreateDescriptorPool(_gd._device, in poolCI, null, out DescriptorPool descriptorPool).CheckResult();
 
         return new PoolInfo(descriptorPool);
     }
@@ -128,7 +128,7 @@ internal unsafe partial class VkDescriptorPoolManager
         internal void Free(VkGraphicsDevice gd, DescriptorAllocationToken token, in DescriptorResourceCounts counts)
         {
             DescriptorSet set = token.Set;
-            gd.Vk.FreeDescriptorSets(gd.Device, Pool, 1, in set);
+            gd._vk.FreeDescriptorSets(gd._device, Pool, 1, in set);
 
             _remainingSets++;
             _remaining += counts;

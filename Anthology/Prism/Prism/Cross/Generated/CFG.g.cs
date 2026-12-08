@@ -27,7 +27,7 @@ public partial class CFG : ICopyable
         var itr = FindKey(ImmediateDominators, block);
         if (itr.Found)
         {
-            return RefAt(itr.Map, itr.first);
+            return RefAt(itr.Map, itr.First);
         }
         else
         {
@@ -41,7 +41,7 @@ public partial class CFG : ICopyable
     public uint GetVisitOrder(uint block)
     {
         var itr = FindKey(VisitOrder, block);
-        int v = RefAt(itr.Map, itr.first).Order;
+        int v = RefAt(itr.Map, itr.First).Order;
         return ((uint)v);
     }
     public uint FindCommonDominator(uint a, uint b)
@@ -64,7 +64,7 @@ public partial class CFG : ICopyable
         var itr = FindKey(PrecedingEdges, block);
         if (itr.Found)
         {
-            return RefAt(itr.Map, itr.first);
+            return RefAt(itr.Map, itr.First);
         }
         else
         {
@@ -76,7 +76,7 @@ public partial class CFG : ICopyable
         var itr = FindKey(SucceedingEdges, block);
         if (itr.Found)
         {
-            return RefAt(itr.Map, itr.first);
+            return RefAt(itr.Map, itr.First);
         }
         else
         {
@@ -92,13 +92,13 @@ public partial class CFG : ICopyable
             {
                 return SPIRBlock.NoDominator;
             }
-            if (RefAt(itr.Map, itr.first).Count == 0)
+            if (RefAt(itr.Map, itr.First).Count == 0)
             {
                 return SPIRBlock.NoDominator;
             }
             uint predBlockId = SPIRBlock.NoDominator;
             bool ignoreLoopHeader = false;
-            foreach (var pred in RefAt(itr.Map, itr.first))
+            foreach (var pred in RefAt(itr.Map, itr.First))
             {
                 SPIRBlock predBlock = Compiler.Get<SPIRBlock>(pred);
                 if (((int)predBlock.Merge == (int)SPIRBlock.MergeKind.MergeLoop) && (predBlock.MergeBlock == blockId))
@@ -115,7 +115,7 @@ public partial class CFG : ICopyable
             }
             if (predBlockId == SPIRBlock.NoDominator)
             {
-                predBlockId = RefAt(itr.Map, itr.first)[0];
+                predBlockId = RefAt(itr.Map, itr.First)[0];
             }
             blockId = predBlockId;
             if (!ignoreLoopHeader && (blockId != 0))
@@ -145,7 +145,7 @@ public partial class CFG : ICopyable
                 return false;
             }
             DominatorBuilder builder = new DominatorBuilder(this);
-            foreach (var edge in RefAt(predItr.Map, predItr.first))
+            foreach (var edge in RefAt(predItr.Map, predItr.First))
             {
                 builder.AddBlock(edge);
             }
@@ -356,12 +356,12 @@ public partial class CFG : ICopyable
             var predItr = FindKey(PrecedingEdges, block2.NextBlock);
             if (predItr.Found)
             {
-                List<uint> pred = RefAt(predItr.Map, predItr.first);
+                List<uint> pred = RefAt(predItr.Map, predItr.First);
                 var succItr = FindKey(SucceedingEdges, blockId);
                 int numSucceedingEdges = 0;
                 if (succItr.Found)
                 {
-                    numSucceedingEdges = RefAt(succItr.Map, succItr.first).Count;
+                    numSucceedingEdges = RefAt(succItr.Map, succItr.First).Count;
                 }
                 if (((int)block2.Terminator == (int)SPIRBlock.TerminatorKind.MultiSelect) && (numSucceedingEdges == 1))
                 {
@@ -416,12 +416,12 @@ public partial class CFG : ICopyable
     internal bool IsBackEdge(uint to)
     {
         var itr = FindKey(VisitOrder, to);
-        return (itr.Found && RefAt(itr.Map, itr.first).VisitedBranches) && !(RefAt(itr.Map, itr.first).VisitedResolve);
+        return (itr.Found && RefAt(itr.Map, itr.First).VisitedBranches) && !(RefAt(itr.Map, itr.First).VisitedResolve);
     }
     internal bool HasVisitedBranch(uint to)
     {
         var itr = FindKey(VisitOrder, to);
-        return itr.Found && RefAt(itr.Map, itr.first).VisitedBranches;
+        return itr.Found && RefAt(itr.Map, itr.First).VisitedBranches;
     }
     internal void VisitBranch(uint blockId)
     {

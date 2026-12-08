@@ -9,7 +9,7 @@ namespace Prowl.Prism.Glsl;
 /// </summary>
 public sealed class Parser
 {
-    static readonly HashSet<string> QualifierWords =
+    static readonly HashSet<string> s_qualifierWords =
     [
         "const", "in", "out", "inout", "uniform", "buffer", "shared", "flat",
         "noperspective", "smooth", "centroid", "patch", "sample", "precise", "invariant",
@@ -251,7 +251,7 @@ public sealed class Parser
         List<Field> fields = ParseFieldBlock();
         // An instance name must be a legal user identifier; a keyword here is simply not a name, so the
         // following ';' expectation produces the standard syntax error (glslang: "unexpected FLOAT").
-        string? instance = IsKind(TokenKind.Identifier) && !ReservedWords.Contains(Cur.Text) ? Advance().Text : null;
+        string? instance = IsKind(TokenKind.Identifier) && !s_reservedWords.Contains(Cur.Text) ? Advance().Text : null;
         List<Expr?> instanceArray = ParseArrayDims();
         Expect(TokenKind.Semicolon);
         return new InterfaceBlock(quals, blockName, fields, instance, instanceArray);
@@ -298,7 +298,7 @@ public sealed class Parser
         Qualifiers quals = ParseQualifiers();
         TypeRef type = ParseType();
         // Same rule as block instance names: a keyword cannot be a parameter name.
-        string? name = IsKind(TokenKind.Identifier) && !ReservedWords.Contains(Cur.Text) ? Advance().Text : null;
+        string? name = IsKind(TokenKind.Identifier) && !s_reservedWords.Contains(Cur.Text) ? Advance().Text : null;
         return new Param(quals, type, name, ParseArrayDims());
     }
 
@@ -490,7 +490,7 @@ public sealed class Parser
         {
             string id = Expect(TokenKind.Identifier, "layout id").Text;
             Expr? value = AcceptOp("=") ? ParseAssignment() : null;
-            if (!KnownLayoutQualifiers.Contains(id))
+            if (!s_knownLayoutQualifiers.Contains(id))
                 // glslang: "'q77' : unrecognized layout identifier, or qualifier requires assignment
                 // (e.g., binding = 4)" for bare ids, "'q77' : there is no such layout identifier for
                 // this stage taking an assigned value" for assigned ones. The parser is context-free
@@ -901,10 +901,10 @@ public sealed class Parser
     }
 
     // Stamps a node with the source line it started on (used to attribute lowering errors).
-    static E At<E>(E node, int line) where E : Expr { if (node.Line == 0) node.Line = line; return node; }
+    static TE At<TE>(TE node, int line) where TE : Expr { if (node.Line == 0) node.Line = line; return node; }
 
     // Stamps a node with the token its errors point at. Macro output has no source column, so it keeps none.
-    static E Mark<E>(E node, Token token) where E : Expr
+    static TE Mark<TE>(TE node, Token token) where TE : Expr
     {
         if (node.Column == 0 && !token.Macro && token.Column > 0)
         {
@@ -1089,7 +1089,7 @@ public sealed class Parser
 
     // Qualifier keywords glslang's scanner only recognizes under a version or an enabled extension;
     // otherwise they lex as plain identifiers.
-    bool IsQualifierWord(string word) => QualifierWords.Contains(word) || word switch
+    bool IsQualifierWord(string word) => s_qualifierWords.Contains(word) || word switch
     {
         "pervertexNV" => (!_isEs && _version >= 450) || _extensions.Contains("GL_NV_fragment_shader_barycentric"),
         "perprimitiveNV" or "perviewNV" or "taskNV" => _extensions.Contains("GL_NV_mesh_shader"),
@@ -1103,7 +1103,7 @@ public sealed class Parser
     // error - while Prism lexes them as plain identifiers and classifies types contextually, so the
     // rejection happens at ExpectName). Type positions parse through raw Expect(Identifier), which is
     // why `float x;` still works.
-    static readonly HashSet<string> ReservedWords =
+    static readonly HashSet<string> s_reservedWords =
     [
         "const", "uniform", "buffer", "shared", "attribute", "varying", "coherent", "volatile", "restrict",
         "readonly", "writeonly", "layout", "centroid", "flat", "smooth", "noperspective", "patch", "sample",
@@ -1140,7 +1140,7 @@ public sealed class Parser
     // layout ids as plain identifiers, so without this check a typo like q77 = 64 silently changes
     // nothing. Stage-scoped misuse (local_size_x in a fragment shader) is NOT checked here - the parser
     // is context-free; glslang rejects that separately ("for this stage").
-    static readonly HashSet<string> KnownLayoutQualifiers =
+    static readonly HashSet<string> s_knownLayoutQualifiers =
     [
         // resource + interface
         "set", "binding", "location", "component", "index", "offset", "align", "input_attachment_index",
@@ -1188,7 +1188,7 @@ public sealed class Parser
     Token ExpectName(string what = "name")
     {
         Token t = Expect(TokenKind.Identifier, what);
-        if (ReservedWords.Contains(t.Text)) throw Error($"'{t.Text}' is a reserved keyword and cannot be a name");
+        if (s_reservedWords.Contains(t.Text)) throw Error($"'{t.Text}' is a reserved keyword and cannot be a name");
         return t;
     }
 

@@ -90,8 +90,8 @@ public class RobustnessTests
                 }
             }
 
-            Assert.InRange(channel.rcv_queue.Count, 0, 128);
-            Assert.InRange(channel.rcv_buf.Count, 0, 128);
+            Assert.InRange(channel._rcv_queue.Count, 0, 128);
+            Assert.InRange(channel._rcv_buf.Count, 0, 128);
         }
     }
 

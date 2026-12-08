@@ -132,7 +132,7 @@ internal unsafe partial class VkFramebuffer : VkFramebufferBase
             PDependencies = dependencies,
         };
 
-        _gd.Vk.CreateRenderPass(_gd.Device, in renderPassCI, null, out RenderPass renderPass).CheckResult();
+        _gd._vk.CreateRenderPass(_gd._device, in renderPassCI, null, out RenderPass renderPass).CheckResult();
         return renderPass;
     }
 
@@ -166,7 +166,7 @@ internal unsafe partial class VkFramebuffer : VkFramebufferBase
                     Math.Max(1, description.ViewCount))
             };
             ImageView* dest = (fbAttachments + i);
-            _gd.Vk.CreateImageView(_gd.Device, in imageViewCI, null, dest).CheckResult();
+            _gd._vk.CreateImageView(_gd._device, in imageViewCI, null, dest).CheckResult();
             _attachmentViews.Add(*dest);
         }
 
@@ -191,7 +191,7 @@ internal unsafe partial class VkFramebuffer : VkFramebufferBase
                     Math.Max(1, description.ViewCount))
             };
             ImageView* dest = (fbAttachments + (fbAttachmentsCount - 1));
-            _gd.Vk.CreateImageView(_gd.Device, in depthViewCI, null, dest).CheckResult();
+            _gd._vk.CreateImageView(_gd._device, in depthViewCI, null, dest).CheckResult();
             _attachmentViews.Add(*dest);
         }
 
@@ -224,7 +224,7 @@ internal unsafe partial class VkFramebuffer : VkFramebufferBase
         fbCI.Layers = 1;
         fbCI.RenderPass = GetRenderPass(FramebufferMode.Resting, RenderPassOps.Load);
 
-        _gd.Vk.CreateFramebuffer(_gd.Device, in fbCI, null, out deviceFramebuffer).CheckResult();
+        _gd._vk.CreateFramebuffer(_gd._device, in fbCI, null, out deviceFramebuffer).CheckResult();
     }
 
     internal static uint ViewMask(uint viewCount) => viewCount > 1 ? (1u << (int)viewCount) - 1 : 0;
@@ -255,12 +255,12 @@ internal unsafe partial class VkFramebuffer : VkFramebufferBase
 
     protected override void DestroyNative()
     {
-        _gd.Vk.DestroyFramebuffer(_gd.Device, _deviceFramebuffer, null);
+        _gd._vk.DestroyFramebuffer(_gd._device, _deviceFramebuffer, null);
         foreach (RenderPass renderPass in _renderPasses.Values)
-            _gd.Vk.DestroyRenderPass(_gd.Device, renderPass, null);
+            _gd._vk.DestroyRenderPass(_gd._device, renderPass, null);
         foreach (ImageView view in _attachmentViews)
         {
-            _gd.Vk.DestroyImageView(_gd.Device, view, null);
+            _gd._vk.DestroyImageView(_gd._device, view, null);
         }
 
         _gd.Counters.Free(AllocBin.Framebuffer);

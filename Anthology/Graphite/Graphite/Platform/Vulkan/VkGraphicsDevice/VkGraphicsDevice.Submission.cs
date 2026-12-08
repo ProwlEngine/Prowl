@@ -73,7 +73,7 @@ internal unsafe partial class VkGraphicsDevice
             };
 
             _graphicsQueueSubmitCount++;
-            Vk.QueueSubmit(GraphicsQueue, 1, &si, default).CheckResult();
+            _vk.QueueSubmit(_graphicsQueue, 1, &si, default).CheckResult();
             FlushValidationErrors();
         }
     }
@@ -93,7 +93,7 @@ internal unsafe partial class VkGraphicsDevice
     internal void WaitForGraphicsQueueIdle()
     {
         lock (_graphicsQueueLock)
-            Vk.QueueWaitIdle(GraphicsQueue);
+            _vk.QueueWaitIdle(_graphicsQueue);
     }
 
     private void CreateTimelineSemaphore()
@@ -107,7 +107,7 @@ internal unsafe partial class VkGraphicsDevice
             InitialValue = 0,
         };
         SemaphoreCreateInfo semaphoreCI = new(sType: StructureType.SemaphoreCreateInfo, pNext: &typeCI);
-        Vk.CreateSemaphore(Device, in semaphoreCI, null, out _timelineSemaphore).CheckResult();
+        _vk.CreateSemaphore(_device, in semaphoreCI, null, out _timelineSemaphore).CheckResult();
     }
 
     internal ulong GetCompletedSerial()
@@ -115,7 +115,7 @@ internal unsafe partial class VkGraphicsDevice
         if (!_timelineSupported)
             return RetireSerialFences();
 
-        Vk.GetSemaphoreCounterValue(Device, _timelineSemaphore, out ulong value).CheckResult();
+        _vk.GetSemaphoreCounterValue(_device, _timelineSemaphore, out ulong value).CheckResult();
         return value;
     }
 
@@ -124,11 +124,11 @@ internal unsafe partial class VkGraphicsDevice
         if (!GpuHangCheckEnabled)
             return WaitForSerialCore(serial, nanosecondTimeout) == Result.Success;
 
-        const ulong slice = 100_000_000;
+        const ulong Slice = 100_000_000;
         ulong remaining = nanosecondTimeout;
         while (true)
         {
-            ulong wait = System.Math.Min(remaining, slice);
+            ulong wait = System.Math.Min(remaining, Slice);
             Result result = WaitForSerialCore(serial, wait);
             if (result == Result.Success)
                 return true;
@@ -157,7 +157,7 @@ internal unsafe partial class VkGraphicsDevice
             PSemaphores = &timeline,
             PValues = &serial,
         };
-        return Vk.WaitSemaphores(Device, in waitInfo, nanosecondTimeout);
+        return _vk.WaitSemaphores(_device, in waitInfo, nanosecondTimeout);
     }
 
     private readonly System.Threading.Lock _serialFenceLock = new();
@@ -174,7 +174,7 @@ internal unsafe partial class VkGraphicsDevice
         }
 
         FenceCreateInfo fenceCI = new(sType: StructureType.FenceCreateInfo);
-        Vk.CreateFence(Device, in fenceCI, null, out Fence fence).CheckResult();
+        _vk.CreateFence(_device, in fenceCI, null, out Fence fence).CheckResult();
         return fence;
     }
 
@@ -183,11 +183,11 @@ internal unsafe partial class VkGraphicsDevice
     {
         lock (_serialFenceLock)
         {
-            while (_serialFences.TryPeek(out (ulong Serial, Fence Fence) entry) && Vk.GetFenceStatus(Device, entry.Fence) == Result.Success)
+            while (_serialFences.TryPeek(out (ulong Serial, Fence Fence) entry) && _vk.GetFenceStatus(_device, entry.Fence) == Result.Success)
             {
                 _serialFences.Dequeue();
                 Fence fence = entry.Fence;
-                Vk.ResetFences(Device, 1, &fence).CheckResult();
+                _vk.ResetFences(_device, 1, &fence).CheckResult();
                 _freeSerialFences.Push(fence);
                 _fenceCompletedSerial = entry.Serial;
             }
@@ -206,7 +206,7 @@ internal unsafe partial class VkGraphicsDevice
                     continue;
 
                 Fence fence = entry.Fence;
-                Result result = Vk.WaitForFences(Device, 1, &fence, true, nanosecondTimeout);
+                Result result = _vk.WaitForFences(_device, 1, &fence, true, nanosecondTimeout);
                 if (result == Result.Success)
                     RetireSerialFences();
                 return result;
@@ -220,9 +220,9 @@ internal unsafe partial class VkGraphicsDevice
         lock (_serialFenceLock)
         {
             foreach ((ulong _, Fence fence) in _serialFences)
-                Vk.DestroyFence(Device, fence, null);
+                _vk.DestroyFence(_device, fence, null);
             foreach (Fence fence in _freeSerialFences)
-                Vk.DestroyFence(Device, fence, null);
+                _vk.DestroyFence(_device, fence, null);
             _serialFences.Clear();
             _freeSerialFences.Clear();
         }
@@ -273,7 +273,7 @@ internal unsafe partial class VkGraphicsDevice
                 }
 
                 _graphicsQueueSubmitCount++;
-                Vk.QueueSubmit(GraphicsQueue, 1, &si, fence).CheckResult();
+                _vk.QueueSubmit(_graphicsQueue, 1, &si, fence).CheckResult();
 
                 if (!_timelineSupported)
                 {
@@ -285,7 +285,7 @@ internal unsafe partial class VkGraphicsDevice
             FlushValidationErrors();
 
             if (submission != null)
-                submission.Serial = serial;
+                submission._serial = serial;
 
             lock (_pendingLock)
             {

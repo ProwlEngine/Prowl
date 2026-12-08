@@ -1112,14 +1112,14 @@ internal static class CaptureFillPasses
     // Projects a sky capture onto packed order 2 harmonics for the sky ambient mode, after its filter built its mips
     private static void SkyAmbient(FramePipeline frame, PassContext context, TextureHandle sourceHandle, BufferHandle output)
     {
-        const uint size = 16;
+        const uint Size = 16;
         CommandBuffer cmd = context.Command;
         Texture source = context.Get(sourceHandle).ColorTextures[0];
         cmd.SetComputeShader(frame.Resources.SkyAmbientProgram.Program);
         frame.AmbientProperties.SetTexture(s_source, source, frame.Resources.LinearClamp);
         frame.AmbientProperties.SetBuffer(s_skyAmbient, context.Get(output));
         cmd.SetProperties(frame.AmbientProperties);
-        cmd.SetPushConstants(new AmbientPush { Lod = MathF.Max(MathF.Log2(source.Width / (float)size), 0), Size = size });
+        cmd.SetPushConstants(new AmbientPush { Lod = MathF.Max(MathF.Log2(source.Width / (float)Size), 0), Size = Size });
         cmd.Dispatch(1, 1, 1);
     }
 }

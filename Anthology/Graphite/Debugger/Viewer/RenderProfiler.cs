@@ -25,7 +25,7 @@ internal sealed partial class ProfilerView
     private int _peakFrames;
     private const double BudgetMs = 16.7;
     private const double ScaleMs = 25;
-    private static readonly TimeSpan FollowInterval = TimeSpan.FromSeconds(0.5);
+    private static readonly TimeSpan s_followInterval = TimeSpan.FromSeconds(0.5);
 
     private readonly IRenderProfilerSource _source;
     private readonly bool _snapshotMode;
@@ -162,7 +162,7 @@ internal sealed partial class ProfilerView
         if (pinned >= 0 || !_follow)
             return pinned;
 
-        if (_followed is { } id && Stopwatch.GetElapsedTime(_followedAt) < FollowInterval && IndexOf(frames, id) is var held and >= 0)
+        if (_followed is { } id && Stopwatch.GetElapsedTime(_followedAt) < s_followInterval && IndexOf(frames, id) is var held and >= 0)
             return held;
 
         _followed = frames[^1].ExecutionId;
@@ -226,7 +226,7 @@ internal sealed partial class ProfilerView
                 path += SnapshotExtension;
             _source.SaveSnapshot(path);
             _message = $"Saved {System.IO.Path.GetFileName(path)}";
-        }, filters: SnapshotFilters);
+        }, filters: s_snapshotFilters);
     }
 
     internal void LoadSnapshot()
@@ -238,11 +238,11 @@ internal sealed partial class ProfilerView
             _source.LoadSnapshot(path);
             _message = $"Loaded {System.IO.Path.GetFileName(path)}";
             _snapshotTaken();
-        }, filters: SnapshotFilters);
+        }, filters: s_snapshotFilters);
     }
 
     private const string SnapshotExtension = ".gsn";
-    private static readonly string[] SnapshotFilters = [SnapshotExtension];
+    private static readonly string[] s_snapshotFilters = [SnapshotExtension];
 
     private ElementBuilder Card(string id, int index = 0)
         => _paper.Column(id, index)
@@ -283,7 +283,7 @@ internal sealed partial class ProfilerView
 
     private void Spacer(string id) => _paper.Box(id).Width(UnitValue.Stretch()).Height(1);
 
-    private static readonly IOrigamiIcon RecordDot = new IconAction((canvas, rect, color, _) =>
+    private static readonly IOrigamiIcon s_recordDot = new IconAction((canvas, rect, color, _) =>
     {
         float cx = (float)(rect.Min.X + rect.Size.X / 2), cy = (float)(rect.Min.Y + rect.Size.Y / 2);
         canvas.BeginPath();
@@ -305,7 +305,7 @@ internal sealed partial class ProfilerView
         {
             bool recording = _source.IsRecording;
             ButtonBuilder record = Origami.Button(_paper, "record", recording ? "Stop recording" : "Record", ToggleRecording)
-                .Small().NotFocusable().Soft().LeadingIcon(RecordDot);
+                .Small().NotFocusable().Soft().LeadingIcon(s_recordDot);
             (recording ? record.Danger() : record).Show();
 
             string status = $"{(recording ? "Recording" : "Paused")} / live / frames #{frames[0].ExecutionId}-#{frames[^1].ExecutionId}";
@@ -443,7 +443,7 @@ internal sealed partial class ProfilerView
     // It is one element painted with plain rects and text, so it adds no layout work and no path tessellation
     private void DrawLiveDashboard(IReadOnlyList<Recording> frames, float width)
     {
-        if (_liveStats == null || Stopwatch.GetElapsedTime(_liveStatsAt) >= FollowInterval)
+        if (_liveStats == null || Stopwatch.GetElapsedTime(_liveStatsAt) >= s_followInterval)
         {
             _liveStats = BuildLiveDashboard(frames);
             _liveStatsAt = Stopwatch.GetTimestamp();
@@ -785,7 +785,7 @@ internal sealed partial class ProfilerView
             HasChildren = kids,
             IsLeaf = !kids,
             DefaultExpanded = DefaultOpen(node.Kind),
-            IconDraw = KindSquare,
+            IconDraw = s_kindSquare,
             IconColor = node.Idle ? Style.InkDim : Style.KindDot(node.Kind),
             Badge = node.Idle ? "idle" : node.IsTimed ? Style.F(node.Milliseconds, "0.000") : NodeStat(node),
             UserData = node,
@@ -794,7 +794,7 @@ internal sealed partial class ProfilerView
             Flatten(child, depth + 1, into);
     }
 
-    private static readonly IOrigamiIcon KindSquare = new IconAction((canvas, rect, color, _) =>
+    private static readonly IOrigamiIcon s_kindSquare = new IconAction((canvas, rect, color, _) =>
     {
         float cx = (float)(rect.Min.X + rect.Size.X / 2), cy = (float)(rect.Min.Y + rect.Size.Y / 2);
         canvas.RoundedRectFilled(cx - 4f, cy - 4f, 8f, 8f, 2f, 2f, 2f, 2f, color);

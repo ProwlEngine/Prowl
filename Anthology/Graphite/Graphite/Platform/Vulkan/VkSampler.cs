@@ -8,7 +8,7 @@ internal unsafe partial class VkSampler : Sampler
 {
     private readonly VkGraphicsDevice _gd;
     private readonly VkSamplerHandle _sampler;
-    internal readonly ulong DescriptorId = VkDescriptorSetCache.NextResourceId();
+    internal readonly ulong _descriptorId = VkDescriptorSetCache.NextResourceId();
 
     public VkSamplerHandle DeviceSampler => _sampler;
 
@@ -39,7 +39,7 @@ internal unsafe partial class VkSampler : Sampler
             BorderColor = VkFormats.ToVkSamplerBorderColor(description.BorderColor)
         };
 
-        _gd.Vk.CreateSampler(_gd.Device, in samplerCI, null, out _sampler);
+        _gd._vk.CreateSampler(_gd._device, in samplerCI, null, out _sampler);
 
         _gd.Counters.Allocate(AllocBin.Sampler);
     }
@@ -53,7 +53,7 @@ internal unsafe partial class VkSampler : Sampler
 
     private void DestroyNative()
     {
-        _gd.Vk.DestroySampler(_gd.Device, _sampler, null);
+        _gd._vk.DestroySampler(_gd._device, _sampler, null);
         _gd.Counters.Free(AllocBin.Sampler);
     }
 }

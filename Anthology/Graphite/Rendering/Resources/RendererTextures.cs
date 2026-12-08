@@ -16,7 +16,7 @@ internal sealed class TableRing : IDisposable
     private readonly List<(DescriptorTable Table, int Applied)> _tables = [];
 
     /// <summary>The LOD bias its samplers carry. Set only by the render thread, which reads it without the texture lock.</summary>
-    internal float SamplerBias;
+    internal float _samplerBias;
 
     public TableRing(GraphicsDevice device, ResourceLayoutDescription layout, string name)
     {
@@ -210,7 +210,7 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
             _samplers.Add((sampler, _device.ResourceFactory.CreateSampler(sampler!.Value)));
             uint slot = (uint)_samplers.Count - 1;
             foreach (TableRing ring in _viewTables)
-                ring.Set("Graphite_Samplers", slot, Biased((int)slot, ring.SamplerBias));
+                ring.Set("Graphite_Samplers", slot, Biased((int)slot, ring._samplerBias));
             return slot;
         }
     }
@@ -265,7 +265,7 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
         lock (_lock)
         {
             _viewTables.Add(viewTable);
-            viewTable.SamplerBias = 0;
+            viewTable._samplerBias = 0;
             for (int i = 0; i < _samplers.Count; i++)
                 viewTable.Set("Graphite_Samplers", (uint)i, _samplers[i].Sampler);
         }
@@ -274,11 +274,11 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
     /// <summary>Gives a view's sampler table every sampler with a texture LOD bias added, 0 for the samplers as made. Render thread.</summary>
     internal void SetViewBias(TableRing viewTable, float bias)
     {
-        if (viewTable.SamplerBias == bias)
+        if (viewTable._samplerBias == bias)
             return;
         lock (_lock)
         {
-            viewTable.SamplerBias = bias;
+            viewTable._samplerBias = bias;
             for (int i = 0; i < _samplers.Count; i++)
                 viewTable.Set("Graphite_Samplers", (uint)i, Biased(i, bias));
         }

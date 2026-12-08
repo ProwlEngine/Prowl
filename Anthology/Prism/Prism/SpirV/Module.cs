@@ -525,13 +525,13 @@ public sealed class Module
 
     // ---- serialization ----
 
-    [ThreadStatic] static List<uint>? _serializeBuf;
+    [ThreadStatic] static List<uint>? s_serializeBuf;
 
     public uint[] Serialize()
     {
         // Build into a pooled per-thread word buffer so the (large) growing list is reused across compiles;
         // only the final result array is a genuine allocation (it escapes to the caller).
-        List<uint> words = _serializeBuf ??= [];
+        List<uint> words = s_serializeBuf ??= [];
         words.Clear();
         words.Add(Spv.MagicNumber); words.Add(Version); words.Add(Generator); words.Add(_bound); words.Add(0 /* schema */);
         void Emit(IEnumerable<Instruction> section) { foreach (Instruction i in section) i.WriteTo(words); }
@@ -565,16 +565,16 @@ public sealed class Module
     {
         // Sort and dedup in place (the list is used once, at serialization). The comparer is a total order,
         // so unstable List.Sort is fine; identical decorations compare equal and are compacted out.
-        _decorations.Sort(DecorationOrder);
+        _decorations.Sort(s_decorationOrder);
         int w = 0;
         for (int r = 0; r < _decorations.Count; r++)
-            if (w == 0 || DecorationOrder.Compare(_decorations[w - 1], _decorations[r]) != 0)
+            if (w == 0 || s_decorationOrder.Compare(_decorations[w - 1], _decorations[r]) != 0)
                 _decorations[w++] = _decorations[r];
         _decorations.RemoveRange(w, _decorations.Count - w);
         return _decorations;
     }
 
-    static readonly Comparer<Instruction> DecorationOrder = Comparer<Instruction>.Create((a, b) =>
+    static readonly Comparer<Instruction> s_decorationOrder = Comparer<Instruction>.Create((a, b) =>
     {
         if (a.Operands[0] != b.Operands[0]) return a.Operands[0].CompareTo(b.Operands[0]);
         if (a.Op != b.Op) return ((uint)a.Op).CompareTo((uint)b.Op);

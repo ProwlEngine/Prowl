@@ -262,10 +262,10 @@ public abstract class RenderExtension
     /// <summary>Copies settings the render thread reads. Host thread, at SubmitFrame, while enabled.</summary>
     public virtual void Extract() { }
 
-    internal bool EnabledSnapshot;
+    internal bool _enabledSnapshot;
 
     /// <summary>Copies what the render thread reads of the extension itself. Host thread, at SubmitFrame.</summary>
-    internal virtual void Snapshot() => EnabledSnapshot = Enabled;
+    internal virtual void Snapshot() => _enabledSnapshot = Enabled;
 
     /// <summary>Called as the extension joins or leaves a set, for extensions that belong to one.</summary>
     protected internal virtual void Attach(object set) { }
@@ -423,9 +423,9 @@ public abstract class RenderFeature : RenderExtension
     /// <summary>Records the feature's work for a view. Render thread.</summary>
     public abstract void Render(FeatureContext context);
 
-    internal int OrderSnapshot;
-    internal int JitterPhasesSnapshot;
-    internal float JitterMipBiasSnapshot;
+    internal int _orderSnapshot;
+    internal int _jitterPhasesSnapshot;
+    internal float _jitterMipBiasSnapshot;
 
     private FullscreenProgram[] _programs = [];
 
@@ -456,9 +456,9 @@ public abstract class RenderFeature : RenderExtension
     internal override void Snapshot()
     {
         base.Snapshot();
-        OrderSnapshot = Order;
-        JitterPhasesSnapshot = Math.Max(JitterPhases, 0);
-        JitterMipBiasSnapshot = JitterMipBias;
+        _orderSnapshot = Order;
+        _jitterPhasesSnapshot = Math.Max(JitterPhases, 0);
+        _jitterMipBiasSnapshot = JitterMipBias;
     }
 }
 
@@ -488,13 +488,13 @@ public abstract class ScreenLightingFeature : RenderFeature
 
     /// <summary>The scale as copied at SubmitFrame, which the render thread reads.</summary>
     protected internal float ScaleSnapshot = 1;
-    internal bool IrradianceSnapshot;
+    internal bool _irradianceSnapshot;
 
     internal override void Snapshot()
     {
         base.Snapshot();
         ScaleSnapshot = Math.Clamp(Scale, 0.0625f, 1f);
-        IrradianceSnapshot = WritesIrradiance;
+        _irradianceSnapshot = WritesIrradiance;
     }
 }
 
@@ -911,7 +911,7 @@ public sealed class FeatureBuilder
     {
         if (_pass.Feature is not ScreenLightingFeature producer)
             throw new InvalidOperationException($"{_pass.Name} writes screen lighting without being a ScreenLightingFeature.");
-        if (irradiance && !producer.IrradianceSnapshot)
+        if (irradiance && !producer._irradianceSnapshot)
             throw new InvalidOperationException($"{_pass.Name} writes screen irradiance without saying so through WritesIrradiance.");
         CameraFrame camera = View.Camera;
         TextureHandle visibility = _graph.Write(FrameGraph.Import(camera.ScreenVisibility!), TextureState.Attachment);
@@ -1901,7 +1901,7 @@ internal static class FeatureSelection
     {
         // Enum.CompareTo boxes its argument
         int slot = ((int)a.Slot).CompareTo((int)b.Slot);
-        return slot != 0 ? slot : a.OrderSnapshot.CompareTo(b.OrderSnapshot);
+        return slot != 0 ? slot : a._orderSnapshot.CompareTo(b._orderSnapshot);
     }
 
     private static void Add(List<RenderFeature> result, RenderFeature[] features, in FeatureView info)
@@ -1910,7 +1910,7 @@ internal static class FeatureSelection
         RenderPaths path = (RenderPaths)(1 << (int)info.Path);
         foreach (RenderFeature feature in features)
         {
-            if (!feature.EnabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || result.Contains(feature))
+            if (!feature._enabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || result.Contains(feature))
                 continue;
             if (feature.Group is { } group && info.World?.Suppresses(group, info.Position) == true)
                 continue;
@@ -2015,7 +2015,7 @@ public sealed class DrawItemSink
     private RenderableFlags _hidden = RenderableFlags.Hidden;
 
     /// <summary>Indirect items whose instance count is copied from the provider's buffer into the view's commands.</summary>
-    internal readonly List<(BucketSet.ItemDraw Item, DrawList List, RenderResourceID Source, uint Offset)> Counts = [];
+    internal readonly List<(BucketSet.ItemDraw Item, DrawList List, RenderResourceID Source, uint Offset)> _counts = [];
 
     internal void Begin(CameraFrame camera, WorldFrame world, in CullFrustum frustum, uint cullingMask, bool shadowView = false)
     {
@@ -2031,7 +2031,7 @@ public sealed class DrawItemSink
             items.Opaque.Clear();
             items.Sorted.Clear();
         }
-        Counts.Clear();
+        _counts.Clear();
     }
 
     /// <summary>The items providers added to a list this view, or null.</summary>
@@ -2166,7 +2166,7 @@ public sealed class DrawItemSink
                 _lists[list] = items = new ProvidedItems();
             (sorted ? items.Sorted : items.Opaque).Add(entry);
             if (source.IsValid)
-                Counts.Add((entry, list, source, offset));
+                _counts.Add((entry, list, source, offset));
         }
 
         // The rules renderables' buckets follow: built in passes and feature passes skip shadow only items, the shadow pass draws every caster unsorted

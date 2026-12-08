@@ -141,7 +141,7 @@ internal unsafe partial class VkGraphicsDevice
             {
                 foreach (VkCommandBuffer wrapper in slot.Wrappers)
                     wrapper.Dispose();
-                Vk.DestroyCommandPool(Device, slot.Pool, null);
+                _vk.DestroyCommandPool(_device, slot.Pool, null);
                 slot.UniformArena?.PrimaryBuffer.Dispose();
                 foreach (VkBuffer overflow in slot.UniformArena?.OverflowBuffers ?? [])
                     overflow.Dispose();

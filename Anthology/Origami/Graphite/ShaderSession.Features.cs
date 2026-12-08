@@ -185,7 +185,7 @@ public sealed partial class ShaderSession
             bool firstWord = words.Length == 0 || (words.Length == 1 && !char.IsWhiteSpace(before[^1]));
             if (firstWord) return List(ShaderSyntax.Pragmas.Keys.Select(p => Item(p, CodeSymbolKind.Keyword, "pragma")), wordStart);
             if (words[0] == "global" && (words.Length == 1 || (words.Length == 2 && !char.IsWhiteSpace(before[^1]))))
-                return List(GlslPragmaGlobalTypes.Select(t => Item(t, CodeSymbolKind.Struct, "type")), wordStart);
+                return List(s_glslPragmaGlobalTypes.Select(t => Item(t, CodeSymbolKind.Struct, "type")), wordStart);
             if (words[0] == "variant" && (words.Length == 1 || (words.Length == 2 && !char.IsWhiteSpace(before[^1]))))
                 return List(new[] { Item("global", CodeSymbolKind.Keyword, "set by the renderer") }, wordStart);
             return null;
@@ -201,7 +201,7 @@ public sealed partial class ShaderSession
         return null;
     }
 
-    private static readonly string[] GlslPragmaGlobalTypes = ["float", "int", "bool", "ivec2", "ivec3", "ivec4", "vec2", "vec3", "vec4", "mat4", "sampler2D", "sampler2DArray", "sampler3D", "samplerCube", "samplerCubeArray"];
+    private static readonly string[] s_glslPragmaGlobalTypes = ["float", "int", "bool", "ivec2", "ivec3", "ivec4", "vec2", "vec3", "vec4", "mat4", "sampler2D", "sampler2DArray", "sampler3D", "samplerCube", "samplerCubeArray"];
 
     // The ShaderDef wrapper: what can be typed depends on the enclosing block and the command on the line.
     private static IEnumerable<CodeCompletionItem> WrapperCompletions(ShaderIndex index, int offset, int wordStart)

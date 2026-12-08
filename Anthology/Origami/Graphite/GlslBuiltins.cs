@@ -187,30 +187,30 @@ public static class GlslBuiltins
         FD("mod", "genType x, genType y", "Modulus. Returns x minus y * floor(x / y).");
         FD("modf", "genType x, out genType i", "Returns the fractional part of x and writes the whole number part to i. Both results have the same sign as x.");
 
-        const string minDoc = "Returns y if y is less than x, otherwise returns x.";
-        const string maxDoc = "Returns y if x is less than y, otherwise returns x.";
+        const string MinDoc = "Returns y if y is less than x, otherwise returns x.";
+        const string MaxDoc = "Returns y if x is less than y, otherwise returns x.";
         foreach ((string? gen, string? scalar) in new[] { ("genType", "float"), ("genDType", "double"), ("genIType", "int"), ("genUType", "uint") })
         {
-            F("min", gen, gen + " x, " + gen + " y", minDoc);
-            F("min", gen, gen + " x, " + scalar + " y", minDoc);
-            F("max", gen, gen + " x, " + gen + " y", maxDoc);
-            F("max", gen, gen + " x, " + scalar + " y", maxDoc);
+            F("min", gen, gen + " x, " + gen + " y", MinDoc);
+            F("min", gen, gen + " x, " + scalar + " y", MinDoc);
+            F("max", gen, gen + " x, " + gen + " y", MaxDoc);
+            F("max", gen, gen + " x, " + scalar + " y", MaxDoc);
             F("clamp", gen, gen + " x, " + gen + " minVal, " + gen + " maxVal", "Returns min(max(x, minVal), maxVal). Undefined if minVal is greater than maxVal.");
             F("clamp", gen, gen + " x, " + scalar + " minVal, " + scalar + " maxVal", "Returns min(max(x, minVal), maxVal). Undefined if minVal is greater than maxVal.");
         }
 
-        const string mixDoc = "Returns the linear blend of x and y, x * (1 minus a) plus y * a.";
-        const string mixSelectDoc = "Selects which vector each returned component comes from. Where a is false the component of x is returned, where a is true the component of y is returned.";
-        FD("mix", "genType x, genType y, genType a", mixDoc);
-        FD("mix", "genType x, genType y, float a", mixDoc);
+        const string MixDoc = "Returns the linear blend of x and y, x * (1 minus a) plus y * a.";
+        const string MixSelectDoc = "Selects which vector each returned component comes from. Where a is false the component of x is returned, where a is true the component of y is returned.";
+        FD("mix", "genType x, genType y, genType a", MixDoc);
+        FD("mix", "genType x, genType y, float a", MixDoc);
         foreach (string? gen in new[] { "genType", "genDType", "genIType", "genUType", "genBType" })
-            F("mix", gen, gen + " x, " + gen + " y, genBType a", mixSelectDoc);
+            F("mix", gen, gen + " x, " + gen + " y, genBType a", MixSelectDoc);
 
         FD("step", "genType edge, genType x", "Returns 0.0 if x is less than edge, otherwise returns 1.0.");
         FD("step", "float edge, genType x", "Returns 0.0 if x is less than edge, otherwise returns 1.0.");
-        const string smoothDoc = "Returns 0.0 if x is at or below edge0 and 1.0 if x is at or above edge1, with smooth Hermite interpolation in between. Undefined if edge0 is greater than or equal to edge1.";
-        FD("smoothstep", "genType edge0, genType edge1, genType x", smoothDoc);
-        FD("smoothstep", "float edge0, float edge1, genType x", smoothDoc);
+        const string SmoothDoc = "Returns 0.0 if x is at or below edge0 and 1.0 if x is at or above edge1, with smooth Hermite interpolation in between. Undefined if edge0 is greater than or equal to edge1.";
+        FD("smoothstep", "genType edge0, genType edge1, genType x", SmoothDoc);
+        FD("smoothstep", "float edge0, float edge1, genType x", SmoothDoc);
 
         F("isnan", "genBType", "genType x", "Returns true if x holds a NaN, otherwise returns false.");
         F("isnan", "genBType", "genDType x", "Returns true if x holds a NaN, otherwise returns false.");
@@ -279,12 +279,12 @@ public static class GlslBuiltins
         F("usubBorrow", "genUType", "genUType x, genUType y, out genUType borrow", "Subtracts y from x, returning the difference if non negative or 2 to the 32 plus the difference otherwise. Writes 0 to borrow if x is at least y, otherwise 1.");
         F("umulExtended", "void", "genUType x, genUType y, out genUType msb, out genUType lsb", "Multiplies 32 bit unsigned integers x and y into a 64 bit result. The most significant 32 bits go to msb and the least significant 32 bits go to lsb.");
         F("imulExtended", "void", "genIType x, genIType y, out genIType msb, out genIType lsb", "Multiplies 32 bit signed integers x and y into a 64 bit result. The most significant 32 bits go to msb and the least significant 32 bits go to lsb.");
-        const string extractDoc = "Extracts bits offset through offset plus bits minus 1 from value into the least significant bits of the result. Signed results are sign extended. Returns 0 if bits is 0.";
-        F("bitfieldExtract", "genIType", "genIType value, int offset, int bits", extractDoc);
-        F("bitfieldExtract", "genUType", "genUType value, int offset, int bits", extractDoc);
-        const string insertDoc = "Returns base with bits offset through offset plus bits minus 1 replaced by the least significant bits of insert. Returns base if bits is 0.";
-        F("bitfieldInsert", "genIType", "genIType base, genIType insert, int offset, int bits", insertDoc);
-        F("bitfieldInsert", "genUType", "genUType base, genUType insert, int offset, int bits", insertDoc);
+        const string ExtractDoc = "Extracts bits offset through offset plus bits minus 1 from value into the least significant bits of the result. Signed results are sign extended. Returns 0 if bits is 0.";
+        F("bitfieldExtract", "genIType", "genIType value, int offset, int bits", ExtractDoc);
+        F("bitfieldExtract", "genUType", "genUType value, int offset, int bits", ExtractDoc);
+        const string InsertDoc = "Returns base with bits offset through offset plus bits minus 1 replaced by the least significant bits of insert. Returns base if bits is 0.";
+        F("bitfieldInsert", "genIType", "genIType base, genIType insert, int offset, int bits", InsertDoc);
+        F("bitfieldInsert", "genUType", "genUType base, genUType insert, int offset, int bits", InsertDoc);
         F("bitfieldReverse", "genIType", "genIType value", "Reverses the bits of value. Bit n of the result comes from bit 31 minus n of value.");
         F("bitfieldReverse", "genUType", "genUType value", "Reverses the bits of value. Bit n of the result comes from bit 31 minus n of value.");
         F("bitCount", "genIType", "genIType value", "Returns the number of one bits in the binary representation of value.");
@@ -309,9 +309,9 @@ public static class GlslBuiltins
             F("atomic" + op, "uint", "inout uint mem, uint data", doc);
             F("atomic" + op, "int", "inout int mem, int data", doc);
         }
-        const string compSwapDoc = "Atomically compares compare with mem, replacing mem with data if they are equal. Returns the original value of mem.";
-        F("atomicCompSwap", "uint", "inout uint mem, uint compare, uint data", compSwapDoc);
-        F("atomicCompSwap", "int", "inout int mem, int compare, int data", compSwapDoc);
+        const string CompSwapDoc = "Atomically compares compare with mem, replacing mem with data if they are equal. Returns the original value of mem.";
+        F("atomicCompSwap", "uint", "inout uint mem, uint compare, uint data", CompSwapDoc);
+        F("atomicCompSwap", "int", "inout int mem, int compare, int data", CompSwapDoc);
 
         AddImageFunctions(F);
 
@@ -349,144 +349,144 @@ public static class GlslBuiltins
     delegate void Adder(string name, string ret, string pars, string doc, GlslStages stages = GlslStages.All);
     delegate void VariantAdder(string name, string ret, string pars, string doc);
 
-    static void AddTextureFunctions(Adder F, VariantAdder FB, VariantAdder FC)
+    static void AddTextureFunctions(Adder f, VariantAdder fb, VariantAdder fc)
     {
-        const string size = "Returns the dimensions of level lod of the texture bound to sampler. Array textures report the layer count in the last component.";
-        const string sizeNoLod = "Returns the dimensions of the texture bound to sampler. Array textures report the layer count in the last component.";
-        F("textureSize", "int", "gsampler1D sampler, int lod", size);
-        F("textureSize", "ivec2", "gsampler2D sampler, int lod", size);
-        F("textureSize", "ivec3", "gsampler3D sampler, int lod", size);
-        F("textureSize", "ivec2", "gsamplerCube sampler, int lod", size);
-        F("textureSize", "int", "sampler1DShadow sampler, int lod", size);
-        F("textureSize", "ivec2", "sampler2DShadow sampler, int lod", size);
-        F("textureSize", "ivec2", "samplerCubeShadow sampler, int lod", size);
-        F("textureSize", "ivec3", "gsamplerCubeArray sampler, int lod", size);
-        F("textureSize", "ivec3", "samplerCubeArrayShadow sampler, int lod", size);
-        F("textureSize", "ivec2", "gsampler2DRect sampler", sizeNoLod);
-        F("textureSize", "ivec2", "sampler2DRectShadow sampler", sizeNoLod);
-        F("textureSize", "ivec2", "gsampler1DArray sampler, int lod", size);
-        F("textureSize", "ivec2", "sampler1DArrayShadow sampler, int lod", size);
-        F("textureSize", "ivec3", "gsampler2DArray sampler, int lod", size);
-        F("textureSize", "ivec3", "sampler2DArrayShadow sampler, int lod", size);
-        F("textureSize", "int", "gsamplerBuffer sampler", sizeNoLod);
-        F("textureSize", "ivec2", "gsampler2DMS sampler", sizeNoLod);
-        F("textureSize", "ivec3", "gsampler2DMSArray sampler", sizeNoLod);
+        const string Size = "Returns the dimensions of level lod of the texture bound to sampler. Array textures report the layer count in the last component.";
+        const string SizeNoLod = "Returns the dimensions of the texture bound to sampler. Array textures report the layer count in the last component.";
+        f("textureSize", "int", "gsampler1D sampler, int lod", Size);
+        f("textureSize", "ivec2", "gsampler2D sampler, int lod", Size);
+        f("textureSize", "ivec3", "gsampler3D sampler, int lod", Size);
+        f("textureSize", "ivec2", "gsamplerCube sampler, int lod", Size);
+        f("textureSize", "int", "sampler1DShadow sampler, int lod", Size);
+        f("textureSize", "ivec2", "sampler2DShadow sampler, int lod", Size);
+        f("textureSize", "ivec2", "samplerCubeShadow sampler, int lod", Size);
+        f("textureSize", "ivec3", "gsamplerCubeArray sampler, int lod", Size);
+        f("textureSize", "ivec3", "samplerCubeArrayShadow sampler, int lod", Size);
+        f("textureSize", "ivec2", "gsampler2DRect sampler", SizeNoLod);
+        f("textureSize", "ivec2", "sampler2DRectShadow sampler", SizeNoLod);
+        f("textureSize", "ivec2", "gsampler1DArray sampler, int lod", Size);
+        f("textureSize", "ivec2", "sampler1DArrayShadow sampler, int lod", Size);
+        f("textureSize", "ivec3", "gsampler2DArray sampler, int lod", Size);
+        f("textureSize", "ivec3", "sampler2DArrayShadow sampler, int lod", Size);
+        f("textureSize", "int", "gsamplerBuffer sampler", SizeNoLod);
+        f("textureSize", "ivec2", "gsampler2DMS sampler", SizeNoLod);
+        f("textureSize", "ivec3", "gsampler2DMSArray sampler", SizeNoLod);
 
-        const string queryLod = "Returns the mipmap array that would be accessed in x and the computed level of detail relative to the base level in y.";
+        const string QueryLod = "Returns the mipmap array that would be accessed in x and the computed level of detail relative to the base level in y.";
         foreach ((string? s, string? p) in new[] { ("gsampler1D", "float"), ("gsampler2D", "vec2"), ("gsampler3D", "vec3"), ("gsamplerCube", "vec3"), ("gsampler1DArray", "float"), ("gsampler2DArray", "vec2"), ("gsamplerCubeArray", "vec3"), ("sampler1DShadow", "float"), ("sampler2DShadow", "vec2"), ("samplerCubeShadow", "vec3"), ("sampler1DArrayShadow", "float"), ("sampler2DArrayShadow", "vec2"), ("samplerCubeArrayShadow", "vec3") })
-            F("textureQueryLod", "vec2", s + " sampler, " + p + " P", queryLod, GlslStages.Fragment);
+            f("textureQueryLod", "vec2", s + " sampler, " + p + " P", QueryLod, GlslStages.Fragment);
 
         foreach (string? s in new[] { "gsampler1D", "gsampler2D", "gsampler3D", "gsamplerCube", "gsampler1DArray", "gsampler2DArray", "gsamplerCubeArray", "sampler1DShadow", "sampler2DShadow", "samplerCubeShadow", "sampler1DArrayShadow", "sampler2DArrayShadow", "samplerCubeArrayShadow" })
-            F("textureQueryLevels", "int", s + " sampler", "Returns the number of mipmap levels accessible in the texture bound to sampler, or 0 if no texture is bound.");
+            f("textureQueryLevels", "int", s + " sampler", "Returns the number of mipmap levels accessible in the texture bound to sampler, or 0 if no texture is bound.");
 
-        F("textureSamples", "int", "gsampler2DMS sampler", "Returns the number of samples of the multisample texture bound to sampler.");
-        F("textureSamples", "int", "gsampler2DMSArray sampler", "Returns the number of samples of the multisample texture bound to sampler.");
+        f("textureSamples", "int", "gsampler2DMS sampler", "Returns the number of samples of the multisample texture bound to sampler.");
+        f("textureSamples", "int", "gsampler2DMSArray sampler", "Returns the number of samples of the multisample texture bound to sampler.");
 
-        const string tex = "Samples the texture bound to sampler at coordinate P. For shadow forms the last coordinate component is the depth reference and the comparison result is returned. bias is added to the implicit level of detail.";
-        FB("texture", "gvec4", "gsampler1D sampler, float P", tex);
-        FB("texture", "gvec4", "gsampler2D sampler, vec2 P", tex);
-        FB("texture", "gvec4", "gsampler3D sampler, vec3 P", tex);
-        FB("texture", "gvec4", "gsamplerCube sampler, vec3 P", tex);
-        FB("texture", "float", "sampler1DShadow sampler, vec3 P", tex);
-        FB("texture", "float", "sampler2DShadow sampler, vec3 P", tex);
-        FB("texture", "float", "samplerCubeShadow sampler, vec4 P", tex);
-        FB("texture", "gvec4", "gsampler1DArray sampler, vec2 P", tex);
-        FB("texture", "gvec4", "gsampler2DArray sampler, vec3 P", tex);
-        FB("texture", "gvec4", "gsamplerCubeArray sampler, vec4 P", tex);
-        FB("texture", "float", "sampler1DArrayShadow sampler, vec3 P", tex);
-        F("texture", "float", "sampler2DArrayShadow sampler, vec4 P", tex);
-        F("texture", "gvec4", "gsampler2DRect sampler, vec2 P", tex);
-        F("texture", "float", "sampler2DRectShadow sampler, vec3 P", tex);
-        F("texture", "float", "samplerCubeArrayShadow sampler, vec4 P, float compare", tex);
+        const string Tex = "Samples the texture bound to sampler at coordinate P. For shadow forms the last coordinate component is the depth reference and the comparison result is returned. bias is added to the implicit level of detail.";
+        fb("texture", "gvec4", "gsampler1D sampler, float P", Tex);
+        fb("texture", "gvec4", "gsampler2D sampler, vec2 P", Tex);
+        fb("texture", "gvec4", "gsampler3D sampler, vec3 P", Tex);
+        fb("texture", "gvec4", "gsamplerCube sampler, vec3 P", Tex);
+        fb("texture", "float", "sampler1DShadow sampler, vec3 P", Tex);
+        fb("texture", "float", "sampler2DShadow sampler, vec3 P", Tex);
+        fb("texture", "float", "samplerCubeShadow sampler, vec4 P", Tex);
+        fb("texture", "gvec4", "gsampler1DArray sampler, vec2 P", Tex);
+        fb("texture", "gvec4", "gsampler2DArray sampler, vec3 P", Tex);
+        fb("texture", "gvec4", "gsamplerCubeArray sampler, vec4 P", Tex);
+        fb("texture", "float", "sampler1DArrayShadow sampler, vec3 P", Tex);
+        f("texture", "float", "sampler2DArrayShadow sampler, vec4 P", Tex);
+        f("texture", "gvec4", "gsampler2DRect sampler, vec2 P", Tex);
+        f("texture", "float", "sampler2DRectShadow sampler, vec3 P", Tex);
+        f("texture", "float", "samplerCubeArrayShadow sampler, vec4 P, float compare", Tex);
 
-        const string proj = "Samples the texture with projection. The coordinates of P, excluding the last, are divided by the last component of P before lookup.";
-        FB("textureProj", "gvec4", "gsampler1D sampler, vec2 P", proj);
-        FB("textureProj", "gvec4", "gsampler1D sampler, vec4 P", proj);
-        FB("textureProj", "gvec4", "gsampler2D sampler, vec3 P", proj);
-        FB("textureProj", "gvec4", "gsampler2D sampler, vec4 P", proj);
-        FB("textureProj", "gvec4", "gsampler3D sampler, vec4 P", proj);
-        FB("textureProj", "float", "sampler1DShadow sampler, vec4 P", proj);
-        FB("textureProj", "float", "sampler2DShadow sampler, vec4 P", proj);
-        F("textureProj", "gvec4", "gsampler2DRect sampler, vec3 P", proj);
-        F("textureProj", "gvec4", "gsampler2DRect sampler, vec4 P", proj);
-        F("textureProj", "float", "sampler2DRectShadow sampler, vec4 P", proj);
+        const string Proj = "Samples the texture with projection. The coordinates of P, excluding the last, are divided by the last component of P before lookup.";
+        fb("textureProj", "gvec4", "gsampler1D sampler, vec2 P", Proj);
+        fb("textureProj", "gvec4", "gsampler1D sampler, vec4 P", Proj);
+        fb("textureProj", "gvec4", "gsampler2D sampler, vec3 P", Proj);
+        fb("textureProj", "gvec4", "gsampler2D sampler, vec4 P", Proj);
+        fb("textureProj", "gvec4", "gsampler3D sampler, vec4 P", Proj);
+        fb("textureProj", "float", "sampler1DShadow sampler, vec4 P", Proj);
+        fb("textureProj", "float", "sampler2DShadow sampler, vec4 P", Proj);
+        f("textureProj", "gvec4", "gsampler2DRect sampler, vec3 P", Proj);
+        f("textureProj", "gvec4", "gsampler2DRect sampler, vec4 P", Proj);
+        f("textureProj", "float", "sampler2DRectShadow sampler, vec4 P", Proj);
 
-        const string lod = "Samples the texture at coordinate P with an explicit level of detail lod.";
-        F("textureLod", "gvec4", "gsampler1D sampler, float P, float lod", lod);
-        F("textureLod", "gvec4", "gsampler2D sampler, vec2 P, float lod", lod);
-        F("textureLod", "gvec4", "gsampler3D sampler, vec3 P, float lod", lod);
-        F("textureLod", "gvec4", "gsamplerCube sampler, vec3 P, float lod", lod);
-        F("textureLod", "float", "sampler2DShadow sampler, vec3 P, float lod", lod);
-        F("textureLod", "float", "sampler1DShadow sampler, vec3 P, float lod", lod);
-        F("textureLod", "gvec4", "gsampler1DArray sampler, vec2 P, float lod", lod);
-        F("textureLod", "float", "sampler1DArrayShadow sampler, vec3 P, float lod", lod);
-        F("textureLod", "gvec4", "gsampler2DArray sampler, vec3 P, float lod", lod);
-        F("textureLod", "gvec4", "gsamplerCubeArray sampler, vec4 P, float lod", lod);
+        const string Lod = "Samples the texture at coordinate P with an explicit level of detail lod.";
+        f("textureLod", "gvec4", "gsampler1D sampler, float P, float lod", Lod);
+        f("textureLod", "gvec4", "gsampler2D sampler, vec2 P, float lod", Lod);
+        f("textureLod", "gvec4", "gsampler3D sampler, vec3 P, float lod", Lod);
+        f("textureLod", "gvec4", "gsamplerCube sampler, vec3 P, float lod", Lod);
+        f("textureLod", "float", "sampler2DShadow sampler, vec3 P, float lod", Lod);
+        f("textureLod", "float", "sampler1DShadow sampler, vec3 P, float lod", Lod);
+        f("textureLod", "gvec4", "gsampler1DArray sampler, vec2 P, float lod", Lod);
+        f("textureLod", "float", "sampler1DArrayShadow sampler, vec3 P, float lod", Lod);
+        f("textureLod", "gvec4", "gsampler2DArray sampler, vec3 P, float lod", Lod);
+        f("textureLod", "gvec4", "gsamplerCubeArray sampler, vec4 P, float lod", Lod);
 
-        const string offset = "Samples the texture at coordinate P with a constant texel offset added to the texel coordinates before lookup.";
-        FB("textureOffset", "gvec4", "gsampler1D sampler, float P, int offset", offset);
-        FB("textureOffset", "gvec4", "gsampler2D sampler, vec2 P, ivec2 offset", offset);
-        FB("textureOffset", "gvec4", "gsampler3D sampler, vec3 P, ivec3 offset", offset);
-        FB("textureOffset", "float", "sampler2DShadow sampler, vec3 P, ivec2 offset", offset);
-        FB("textureOffset", "float", "sampler1DShadow sampler, vec3 P, int offset", offset);
-        FB("textureOffset", "gvec4", "gsampler1DArray sampler, vec2 P, int offset", offset);
-        FB("textureOffset", "gvec4", "gsampler2DArray sampler, vec3 P, ivec2 offset", offset);
-        FB("textureOffset", "float", "sampler1DArrayShadow sampler, vec3 P, int offset", offset);
-        F("textureOffset", "float", "sampler2DArrayShadow sampler, vec4 P, ivec2 offset", offset);
-        F("textureOffset", "gvec4", "gsampler2DRect sampler, vec2 P, ivec2 offset", offset);
-        F("textureOffset", "float", "sampler2DRectShadow sampler, vec3 P, ivec2 offset", offset);
+        const string Offset = "Samples the texture at coordinate P with a constant texel offset added to the texel coordinates before lookup.";
+        fb("textureOffset", "gvec4", "gsampler1D sampler, float P, int offset", Offset);
+        fb("textureOffset", "gvec4", "gsampler2D sampler, vec2 P, ivec2 offset", Offset);
+        fb("textureOffset", "gvec4", "gsampler3D sampler, vec3 P, ivec3 offset", Offset);
+        fb("textureOffset", "float", "sampler2DShadow sampler, vec3 P, ivec2 offset", Offset);
+        fb("textureOffset", "float", "sampler1DShadow sampler, vec3 P, int offset", Offset);
+        fb("textureOffset", "gvec4", "gsampler1DArray sampler, vec2 P, int offset", Offset);
+        fb("textureOffset", "gvec4", "gsampler2DArray sampler, vec3 P, ivec2 offset", Offset);
+        fb("textureOffset", "float", "sampler1DArrayShadow sampler, vec3 P, int offset", Offset);
+        f("textureOffset", "float", "sampler2DArrayShadow sampler, vec4 P, ivec2 offset", Offset);
+        f("textureOffset", "gvec4", "gsampler2DRect sampler, vec2 P, ivec2 offset", Offset);
+        f("textureOffset", "float", "sampler2DRectShadow sampler, vec3 P, ivec2 offset", Offset);
 
-        const string fetch = "Reads a single texel at integer coordinate P from level lod or sample number sample, without filtering.";
-        F("texelFetch", "gvec4", "gsampler1D sampler, int P, int lod", fetch);
-        F("texelFetch", "gvec4", "gsampler2D sampler, ivec2 P, int lod", fetch);
-        F("texelFetch", "gvec4", "gsampler3D sampler, ivec3 P, int lod", fetch);
-        F("texelFetch", "gvec4", "gsampler2DRect sampler, ivec2 P", fetch);
-        F("texelFetch", "gvec4", "gsampler1DArray sampler, ivec2 P, int lod", fetch);
-        F("texelFetch", "gvec4", "gsampler2DArray sampler, ivec3 P, int lod", fetch);
-        F("texelFetch", "gvec4", "gsamplerBuffer sampler, int P", fetch);
-        F("texelFetch", "gvec4", "gsampler2DMS sampler, ivec2 P, int sample", fetch);
-        F("texelFetch", "gvec4", "gsampler2DMSArray sampler, ivec3 P, int sample", fetch);
+        const string Fetch = "Reads a single texel at integer coordinate P from level lod or sample number sample, without filtering.";
+        f("texelFetch", "gvec4", "gsampler1D sampler, int P, int lod", Fetch);
+        f("texelFetch", "gvec4", "gsampler2D sampler, ivec2 P, int lod", Fetch);
+        f("texelFetch", "gvec4", "gsampler3D sampler, ivec3 P, int lod", Fetch);
+        f("texelFetch", "gvec4", "gsampler2DRect sampler, ivec2 P", Fetch);
+        f("texelFetch", "gvec4", "gsampler1DArray sampler, ivec2 P, int lod", Fetch);
+        f("texelFetch", "gvec4", "gsampler2DArray sampler, ivec3 P, int lod", Fetch);
+        f("texelFetch", "gvec4", "gsamplerBuffer sampler, int P", Fetch);
+        f("texelFetch", "gvec4", "gsampler2DMS sampler, ivec2 P, int sample", Fetch);
+        f("texelFetch", "gvec4", "gsampler2DMSArray sampler, ivec3 P, int sample", Fetch);
 
-        const string fetchOffset = "Reads a single texel like texelFetch with a constant offset added to the texel coordinate.";
-        F("texelFetchOffset", "gvec4", "gsampler1D sampler, int P, int lod, int offset", fetchOffset);
-        F("texelFetchOffset", "gvec4", "gsampler2D sampler, ivec2 P, int lod, ivec2 offset", fetchOffset);
-        F("texelFetchOffset", "gvec4", "gsampler3D sampler, ivec3 P, int lod, ivec3 offset", fetchOffset);
-        F("texelFetchOffset", "gvec4", "gsampler2DRect sampler, ivec2 P, ivec2 offset", fetchOffset);
-        F("texelFetchOffset", "gvec4", "gsampler1DArray sampler, ivec2 P, int lod, int offset", fetchOffset);
-        F("texelFetchOffset", "gvec4", "gsampler2DArray sampler, ivec3 P, int lod, ivec2 offset", fetchOffset);
+        const string FetchOffset = "Reads a single texel like texelFetch with a constant offset added to the texel coordinate.";
+        f("texelFetchOffset", "gvec4", "gsampler1D sampler, int P, int lod, int offset", FetchOffset);
+        f("texelFetchOffset", "gvec4", "gsampler2D sampler, ivec2 P, int lod, ivec2 offset", FetchOffset);
+        f("texelFetchOffset", "gvec4", "gsampler3D sampler, ivec3 P, int lod, ivec3 offset", FetchOffset);
+        f("texelFetchOffset", "gvec4", "gsampler2DRect sampler, ivec2 P, ivec2 offset", FetchOffset);
+        f("texelFetchOffset", "gvec4", "gsampler1DArray sampler, ivec2 P, int lod, int offset", FetchOffset);
+        f("texelFetchOffset", "gvec4", "gsampler2DArray sampler, ivec3 P, int lod, ivec2 offset", FetchOffset);
 
-        const string projOffset = "Samples the texture with projection like textureProj, with a constant texel offset added before lookup.";
-        FB("textureProjOffset", "gvec4", "gsampler1D sampler, vec2 P, int offset", projOffset);
-        FB("textureProjOffset", "gvec4", "gsampler1D sampler, vec4 P, int offset", projOffset);
-        FB("textureProjOffset", "gvec4", "gsampler2D sampler, vec3 P, ivec2 offset", projOffset);
-        FB("textureProjOffset", "gvec4", "gsampler2D sampler, vec4 P, ivec2 offset", projOffset);
-        FB("textureProjOffset", "gvec4", "gsampler3D sampler, vec4 P, ivec3 offset", projOffset);
-        FB("textureProjOffset", "float", "sampler1DShadow sampler, vec4 P, int offset", projOffset);
-        FB("textureProjOffset", "float", "sampler2DShadow sampler, vec4 P, ivec2 offset", projOffset);
-        F("textureProjOffset", "gvec4", "gsampler2DRect sampler, vec3 P, ivec2 offset", projOffset);
-        F("textureProjOffset", "gvec4", "gsampler2DRect sampler, vec4 P, ivec2 offset", projOffset);
-        F("textureProjOffset", "float", "sampler2DRectShadow sampler, vec4 P, ivec2 offset", projOffset);
+        const string ProjOffset = "Samples the texture with projection like textureProj, with a constant texel offset added before lookup.";
+        fb("textureProjOffset", "gvec4", "gsampler1D sampler, vec2 P, int offset", ProjOffset);
+        fb("textureProjOffset", "gvec4", "gsampler1D sampler, vec4 P, int offset", ProjOffset);
+        fb("textureProjOffset", "gvec4", "gsampler2D sampler, vec3 P, ivec2 offset", ProjOffset);
+        fb("textureProjOffset", "gvec4", "gsampler2D sampler, vec4 P, ivec2 offset", ProjOffset);
+        fb("textureProjOffset", "gvec4", "gsampler3D sampler, vec4 P, ivec3 offset", ProjOffset);
+        fb("textureProjOffset", "float", "sampler1DShadow sampler, vec4 P, int offset", ProjOffset);
+        fb("textureProjOffset", "float", "sampler2DShadow sampler, vec4 P, ivec2 offset", ProjOffset);
+        f("textureProjOffset", "gvec4", "gsampler2DRect sampler, vec3 P, ivec2 offset", ProjOffset);
+        f("textureProjOffset", "gvec4", "gsampler2DRect sampler, vec4 P, ivec2 offset", ProjOffset);
+        f("textureProjOffset", "float", "sampler2DRectShadow sampler, vec4 P, ivec2 offset", ProjOffset);
 
-        const string lodOffset = "Samples the texture with an explicit level of detail like textureLod, with a constant texel offset added before lookup.";
-        F("textureLodOffset", "gvec4", "gsampler1D sampler, float P, float lod, int offset", lodOffset);
-        F("textureLodOffset", "gvec4", "gsampler2D sampler, vec2 P, float lod, ivec2 offset", lodOffset);
-        F("textureLodOffset", "gvec4", "gsampler3D sampler, vec3 P, float lod, ivec3 offset", lodOffset);
-        F("textureLodOffset", "float", "sampler1DShadow sampler, vec3 P, float lod, int offset", lodOffset);
-        F("textureLodOffset", "float", "sampler2DShadow sampler, vec3 P, float lod, ivec2 offset", lodOffset);
-        F("textureLodOffset", "gvec4", "gsampler1DArray sampler, vec2 P, float lod, int offset", lodOffset);
-        F("textureLodOffset", "gvec4", "gsampler2DArray sampler, vec3 P, float lod, ivec2 offset", lodOffset);
-        F("textureLodOffset", "float", "sampler1DArrayShadow sampler, vec3 P, float lod, int offset", lodOffset);
+        const string LodOffset = "Samples the texture with an explicit level of detail like textureLod, with a constant texel offset added before lookup.";
+        f("textureLodOffset", "gvec4", "gsampler1D sampler, float P, float lod, int offset", LodOffset);
+        f("textureLodOffset", "gvec4", "gsampler2D sampler, vec2 P, float lod, ivec2 offset", LodOffset);
+        f("textureLodOffset", "gvec4", "gsampler3D sampler, vec3 P, float lod, ivec3 offset", LodOffset);
+        f("textureLodOffset", "float", "sampler1DShadow sampler, vec3 P, float lod, int offset", LodOffset);
+        f("textureLodOffset", "float", "sampler2DShadow sampler, vec3 P, float lod, ivec2 offset", LodOffset);
+        f("textureLodOffset", "gvec4", "gsampler1DArray sampler, vec2 P, float lod, int offset", LodOffset);
+        f("textureLodOffset", "gvec4", "gsampler2DArray sampler, vec3 P, float lod, ivec2 offset", LodOffset);
+        f("textureLodOffset", "float", "sampler1DArrayShadow sampler, vec3 P, float lod, int offset", LodOffset);
 
-        const string projLod = "Samples the texture with projection like textureProj and an explicit level of detail like textureLod.";
-        const string projLodOffset = "Samples the texture with projection and an explicit level of detail, with a constant texel offset added before lookup.";
+        const string ProjLod = "Samples the texture with projection like textureProj and an explicit level of detail like textureLod.";
+        const string ProjLodOffset = "Samples the texture with projection and an explicit level of detail, with a constant texel offset added before lookup.";
         foreach ((string? ret, string? s, string? p, string? o) in new[] { ("gvec4", "gsampler1D", "vec2", "int"), ("gvec4", "gsampler1D", "vec4", "int"), ("gvec4", "gsampler2D", "vec3", "ivec2"), ("gvec4", "gsampler2D", "vec4", "ivec2"), ("gvec4", "gsampler3D", "vec4", "ivec3"), ("float", "sampler1DShadow", "vec4", "int"), ("float", "sampler2DShadow", "vec4", "ivec2") })
         {
-            F("textureProjLod", ret, s + " sampler, " + p + " P, float lod", projLod);
-            F("textureProjLodOffset", ret, s + " sampler, " + p + " P, float lod, " + o + " offset", projLodOffset);
+            f("textureProjLod", ret, s + " sampler, " + p + " P, float lod", ProjLod);
+            f("textureProjLodOffset", ret, s + " sampler, " + p + " P, float lod, " + o + " offset", ProjLodOffset);
         }
 
-        const string grad = "Samples the texture with explicit gradients dPdx and dPdy used to compute the level of detail.";
-        const string gradOffset = "Samples the texture with explicit gradients like textureGrad, with a constant texel offset added before lookup.";
+        const string Grad = "Samples the texture with explicit gradients dPdx and dPdy used to compute the level of detail.";
+        const string GradOffset = "Samples the texture with explicit gradients like textureGrad, with a constant texel offset added before lookup.";
         foreach ((string? ret, string? s, string? p, string? d, string? o) in new[]
         {
             ("gvec4", "gsampler1D", "float", "float", "int"),
@@ -506,13 +506,13 @@ public static class GlslBuiltins
         })
         {
             string pars = s + " sampler, " + p + " P, " + d + " dPdx, " + d + " dPdy";
-            F("textureGrad", ret, pars, grad);
+            f("textureGrad", ret, pars, Grad);
             if (o != null)
-                F("textureGradOffset", ret, pars + ", " + o + " offset", gradOffset);
+                f("textureGradOffset", ret, pars + ", " + o + " offset", GradOffset);
         }
 
-        const string projGrad = "Samples the texture with projection like textureProj and explicit gradients like textureGrad.";
-        const string projGradOffset = "Samples the texture with projection and explicit gradients, with a constant texel offset added before lookup.";
+        const string ProjGrad = "Samples the texture with projection like textureProj and explicit gradients like textureGrad.";
+        const string ProjGradOffset = "Samples the texture with projection and explicit gradients, with a constant texel offset added before lookup.";
         foreach ((string? ret, string? s, string? p, string? d, string? o) in new[]
         {
             ("gvec4", "gsampler1D", "vec2", "float", "int"),
@@ -528,42 +528,42 @@ public static class GlslBuiltins
         })
         {
             string pars = s + " sampler, " + p + " P, " + d + " dPdx, " + d + " dPdy";
-            F("textureProjGrad", ret, pars, projGrad);
-            F("textureProjGradOffset", ret, pars + ", " + o + " offset", projGradOffset);
+            f("textureProjGrad", ret, pars, ProjGrad);
+            f("textureProjGradOffset", ret, pars + ", " + o + " offset", ProjGradOffset);
         }
 
-        const string gather = "Gathers the four texels that would be used for bilinear filtering and returns component comp of each, where comp defaults to 0 (x). Shadow forms return the comparison results against refZ.";
-        FC("textureGather", "gvec4", "gsampler2D sampler, vec2 P", gather);
-        FC("textureGather", "gvec4", "gsampler2DArray sampler, vec3 P", gather);
-        FC("textureGather", "gvec4", "gsamplerCube sampler, vec3 P", gather);
-        FC("textureGather", "gvec4", "gsamplerCubeArray sampler, vec4 P", gather);
-        FC("textureGather", "gvec4", "gsampler2DRect sampler, vec2 P", gather);
-        F("textureGather", "vec4", "sampler2DShadow sampler, vec2 P, float refZ", gather);
-        F("textureGather", "vec4", "sampler2DArrayShadow sampler, vec3 P, float refZ", gather);
-        F("textureGather", "vec4", "samplerCubeShadow sampler, vec3 P, float refZ", gather);
-        F("textureGather", "vec4", "samplerCubeArrayShadow sampler, vec4 P, float refZ", gather);
-        F("textureGather", "vec4", "sampler2DRectShadow sampler, vec2 P, float refZ", gather);
+        const string Gather = "Gathers the four texels that would be used for bilinear filtering and returns component comp of each, where comp defaults to 0 (x). Shadow forms return the comparison results against refZ.";
+        fc("textureGather", "gvec4", "gsampler2D sampler, vec2 P", Gather);
+        fc("textureGather", "gvec4", "gsampler2DArray sampler, vec3 P", Gather);
+        fc("textureGather", "gvec4", "gsamplerCube sampler, vec3 P", Gather);
+        fc("textureGather", "gvec4", "gsamplerCubeArray sampler, vec4 P", Gather);
+        fc("textureGather", "gvec4", "gsampler2DRect sampler, vec2 P", Gather);
+        f("textureGather", "vec4", "sampler2DShadow sampler, vec2 P, float refZ", Gather);
+        f("textureGather", "vec4", "sampler2DArrayShadow sampler, vec3 P, float refZ", Gather);
+        f("textureGather", "vec4", "samplerCubeShadow sampler, vec3 P, float refZ", Gather);
+        f("textureGather", "vec4", "samplerCubeArrayShadow sampler, vec4 P, float refZ", Gather);
+        f("textureGather", "vec4", "sampler2DRectShadow sampler, vec2 P, float refZ", Gather);
 
-        const string gatherOffset = "Gathers four texels like textureGather, with a texel offset added to the coordinates before lookup.";
-        const string gatherOffsets = "Gathers four texels like textureGather, using a separate texel offset from offsets for each of the four texels.";
-        foreach ((string? name, string? o, string? doc) in new[] { ("textureGatherOffset", "ivec2 offset", gatherOffset), ("textureGatherOffsets", "ivec2 offsets[4]", gatherOffsets) })
+        const string GatherOffset = "Gathers four texels like textureGather, with a texel offset added to the coordinates before lookup.";
+        const string GatherOffsets = "Gathers four texels like textureGather, using a separate texel offset from offsets for each of the four texels.";
+        foreach ((string? name, string? o, string? doc) in new[] { ("textureGatherOffset", "ivec2 offset", GatherOffset), ("textureGatherOffsets", "ivec2 offsets[4]", GatherOffsets) })
         {
-            FC(name, "gvec4", "gsampler2D sampler, vec2 P, " + o, doc);
-            FC(name, "gvec4", "gsampler2DArray sampler, vec3 P, " + o, doc);
-            FC(name, "gvec4", "gsampler2DRect sampler, vec2 P, " + o, doc);
-            F(name, "vec4", "sampler2DShadow sampler, vec2 P, float refZ, " + o, doc);
-            F(name, "vec4", "sampler2DArrayShadow sampler, vec3 P, float refZ, " + o, doc);
-            F(name, "vec4", "sampler2DRectShadow sampler, vec2 P, float refZ, " + o, doc);
+            fc(name, "gvec4", "gsampler2D sampler, vec2 P, " + o, doc);
+            fc(name, "gvec4", "gsampler2DArray sampler, vec3 P, " + o, doc);
+            fc(name, "gvec4", "gsampler2DRect sampler, vec2 P, " + o, doc);
+            f(name, "vec4", "sampler2DShadow sampler, vec2 P, float refZ, " + o, doc);
+            f(name, "vec4", "sampler2DArrayShadow sampler, vec3 P, float refZ, " + o, doc);
+            f(name, "vec4", "sampler2DRectShadow sampler, vec2 P, float refZ, " + o, doc);
         }
     }
 
-    static void AddImageFunctions(Adder F)
+    static void AddImageFunctions(Adder f)
     {
-        const string size = "Returns the dimensions of the image. Array images report the layer count in the last component.";
+        const string Size = "Returns the dimensions of the image. Array images report the layer count in the last component.";
         foreach ((string? ret, string? img) in new[] { ("int", "gimage1D"), ("ivec2", "gimage2D"), ("ivec3", "gimage3D"), ("ivec2", "gimageCube"), ("ivec3", "gimageCubeArray"), ("ivec2", "gimage2DRect"), ("ivec2", "gimage1DArray"), ("ivec3", "gimage2DArray"), ("int", "gimageBuffer"), ("ivec2", "gimage2DMS"), ("ivec3", "gimage2DMSArray") })
-            F("imageSize", ret, img + " image", size);
-        F("imageSamples", "int", "gimage2DMS image", "Returns the number of samples of the multisample image.");
-        F("imageSamples", "int", "gimage2DMSArray image", "Returns the number of samples of the multisample image.");
+            f("imageSize", ret, img + " image", Size);
+        f("imageSamples", "int", "gimage2DMS image", "Returns the number of samples of the multisample image.");
+        f("imageSamples", "int", "gimage2DMSArray image", "Returns the number of samples of the multisample image.");
 
         string[] imageParams =
         {
@@ -579,20 +579,20 @@ public static class GlslBuiltins
             ("Xor", "Stores the bitwise XOR of the texel and data"), ("Exchange", "Replaces the texel with data"),
         };
 
-        const string compSwap = "Atomically compares compare with the texel at P, replacing it with data if they are equal. Returns the original texel value.";
+        const string CompSwap = "Atomically compares compare with the texel at P, replacing it with data if they are equal. Returns the original texel value.";
         foreach (string p in imageParams)
         {
-            F("imageLoad", "gvec4", p, "Loads the texel at coordinate P from the image.");
-            F("imageStore", "void", p + ", gvec4 data", "Stores data into the texel at coordinate P of the image.");
+            f("imageLoad", "gvec4", p, "Loads the texel at coordinate P from the image.");
+            f("imageStore", "void", p + ", gvec4 data", "Stores data into the texel at coordinate P of the image.");
             foreach ((string? op, string? desc) in atomics)
             {
                 string doc = desc + " at P atomically and returns the original texel value.";
-                F("imageAtomic" + op, "uint", p + ", uint data", doc);
-                F("imageAtomic" + op, "int", p + ", int data", doc);
+                f("imageAtomic" + op, "uint", p + ", uint data", doc);
+                f("imageAtomic" + op, "int", p + ", int data", doc);
             }
-            F("imageAtomicExchange", "float", p + ", float data", "Replaces the texel with data at P atomically and returns the original texel value.");
-            F("imageAtomicCompSwap", "uint", p + ", uint compare, uint data", compSwap);
-            F("imageAtomicCompSwap", "int", p + ", int compare, int data", compSwap);
+            f("imageAtomicExchange", "float", p + ", float data", "Replaces the texel with data at P atomically and returns the original texel value.");
+            f("imageAtomicCompSwap", "uint", p + ", uint compare, uint data", CompSwap);
+            f("imageAtomicCompSwap", "int", p + ", int compare, int data", CompSwap);
         }
     }
 

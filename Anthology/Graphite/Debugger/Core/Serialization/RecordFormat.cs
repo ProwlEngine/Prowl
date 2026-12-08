@@ -11,13 +11,13 @@ namespace Prowl.Graphite.Debugger.Serialization;
 
 internal sealed class RecordFormat : ISerializationFormat
 {
-    private static readonly ConcurrentDictionary<Type, Layout> Layouts = new();
+    private static readonly ConcurrentDictionary<Type, Layout> s_layouts = new();
 
-    private static readonly HashSet<Type> ValueTypes =
+    private static readonly HashSet<Type> s_valueTypes =
     [typeof(PassStats), typeof(GpuVertexStats), typeof(MemoryBudgetInfo), typeof(ResourceRange), typeof(CopyRegion), typeof(TraceResourceId), typeof(TraceVersion), typeof(BlobRef), typeof(SpecializationConstant), typeof(TextureBlit)];
 
     public bool CanHandle(Type type)
-        => ValueTypes.Contains(type) || (type.IsClass && !type.IsAbstract && type.Assembly == typeof(RecordFormat).Assembly && type.GetMethod("<Clone>$") != null) || IsPayload(type);
+        => s_valueTypes.Contains(type) || (type.IsClass && !type.IsAbstract && type.Assembly == typeof(RecordFormat).Assembly && type.GetMethod("<Clone>$") != null) || IsPayload(type);
 
     internal static bool IsPayload(Type type)
         => type.IsDefined(typeof(SerializableAttribute), false) && type.GetMethod("PrintMembers", BindingFlags.NonPublic | BindingFlags.Instance) != null;
@@ -51,7 +51,7 @@ internal sealed class RecordFormat : ISerializationFormat
         return layout.Constructor.Invoke(arguments);
     }
 
-    private static Layout LayoutOf(Type type) => Layouts.GetOrAdd(type, t =>
+    private static Layout LayoutOf(Type type) => s_layouts.GetOrAdd(type, t =>
     {
         ConstructorInfo constructor = t.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
         ParameterInfo[] parameters = constructor.GetParameters();

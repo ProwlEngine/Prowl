@@ -342,7 +342,7 @@ internal static class ShadowRecorder
 
     internal static ShaderPass TileClearPass()
     {
-        const string source = """
+        const string Source = """
             Vertex
             {
             #include "Graphite/Fullscreen.glsl"
@@ -354,7 +354,7 @@ internal static class ShadowRecorder
             void main() { }
             }
             """;
-        return new ShaderPass { State = new PassState(), Source = source, SourceName = "Graphite/ShadowTileClear" };
+        return new ShaderPass { State = new PassState(), Source = Source, SourceName = "Graphite/ShadowTileClear" };
     }
 
     /// <summary>Draws the far plane over a tile, depth only, so one tile clears without touching its neighbours.</summary>
@@ -1173,7 +1173,7 @@ internal sealed partial class FramePipeline
     private void PrepareLocalShadows(WorldFrame world)
     {
         WorldShadows shadows = world.Shadows ??= new WorldShadows(new TableHost(_device, _store, $"Graphite.World{world.World.Id}.Shadows"), world.World.Id);
-        ShadowSettings settings = world.World.ShadowSnapshot;
+        ShadowSettings settings = world.World._shadowSnapshot;
         WorldLighting lighting = world.World.Lighting;
         int pageSize = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)Math.Max(settings.PageSize, 256)), 256u, LargestShadowMap(16384u));
         shadows.Shrinks.Clear();
@@ -1943,9 +1943,9 @@ internal sealed partial class FramePipeline
 
     private static bool CastingProviders(WorldFrame world)
     {
-        foreach (RenderProvider provider in world.World.ProviderSnapshot)
+        foreach (RenderProvider provider in world.World._providerSnapshot)
         {
-            if (provider.EnabledSnapshot && (provider.RunsOn & ViewKinds.Shadow) != 0)
+            if (provider._enabledSnapshot && (provider.RunsOn & ViewKinds.Shadow) != 0)
                 return true;
         }
         return false;
@@ -2025,7 +2025,7 @@ internal sealed partial class FramePipeline
     }
 
     private static LodView TileLod(WorldFrame world, in ViewLayer layer, int tile)
-        => LodView.Texels(layer, tile, world.World.LodSnapshot, world.World.LodSnapshot.ShadowOffset);
+        => LodView.Texels(layer, tile, world.World._lodSnapshot, world.World._lodSnapshot.ShadowOffset);
 
     // A shadow view's casters culled against the given frustum for a tile of the given size, its draw lists ready to record
     private void DrawShadowView(CameraFrame camera, WorldFrame world, int tile, in ViewLayer layer, in CullFrustum cull, float near, float far, CasterFilter filter, in LodView lod,
@@ -2212,7 +2212,7 @@ internal sealed partial class FramePipeline
                 cascade.DepthRange = radius + reach;
                 ShadowTile whole = new(0, 0, (int)resolution);
                 ViewLayer layer = new() { View = rotation, Projection = projection, Position = cascade.Center };
-                LodSettings lods = camera.World.World.LodSnapshot;
+                LodSettings lods = camera.World.World._lodSnapshot;
                 LodView lod = LodView.Of(camera.Desc, lods, null);
                 DrawShadowView(cascade.Camera!, camera.World, (int)resolution, layer, new CullFrustum(cascade.Shape, cascade.Center, nearPlane: false), -reach, radius, CasterFilter.All,
                     lod with { Offset = lod.Offset + lods.ShadowOffset }, camera.Desc.Keywords, RenderableFlagsExtensions.HiddenIn(camera.Desc.Kind));

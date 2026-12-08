@@ -9,7 +9,7 @@ namespace Prowl.Graphite.Debugger.Serialization;
 
 internal sealed class EquatableArrayFormat : ISerializationFormat
 {
-    private static readonly ConcurrentDictionary<Type, IArrayCodec> Codecs = new();
+    private static readonly ConcurrentDictionary<Type, IArrayCodec> s_codecs = new();
 
     public bool CanHandle(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EquatableArray<>);
 
@@ -20,7 +20,7 @@ internal sealed class EquatableArrayFormat : ISerializationFormat
         => Codec(targetType).Read(value, context);
 
     private static IArrayCodec Codec(Type type)
-        => Codecs.GetOrAdd(type, t => (IArrayCodec)Activator.CreateInstance(typeof(ArrayCodec<>).MakeGenericType(t.GetGenericArguments()[0]))!);
+        => s_codecs.GetOrAdd(type, t => (IArrayCodec)Activator.CreateInstance(typeof(ArrayCodec<>).MakeGenericType(t.GetGenericArguments()[0]))!);
 
     private interface IArrayCodec
     {

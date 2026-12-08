@@ -32,22 +32,22 @@ public sealed class PassContext
     /// <summary>Resolves a declared texture to its allocated render target.</summary>
     public RenderTexture Get(TextureHandle texture)
     {
-        Declared(texture.Index, texture.Id);
-        return _execution!.TextureAt(texture.Index);
+        Declared(texture._index, texture.Id);
+        return _execution!.TextureAt(texture._index);
     }
 
     /// <summary>Resolves a declared buffer to its allocated device buffer.</summary>
     public DeviceBuffer Get(BufferHandle buffer)
     {
-        Declared(buffer.Index, buffer.Id);
-        return _execution!.BufferAt(buffer.Index);
+        Declared(buffer._index, buffer.Id);
+        return _execution!.BufferAt(buffer._index);
     }
 
     /// <summary>An earlier frame of a history texture, null on its first execution and after it was reallocated.</summary>
     public RenderTexture? History(TextureHandle texture, int framesAgo = 1)
     {
-        Declared(texture.Index, texture.Id);
-        RenderTexture? history = _execution!.HistoryTexture(texture.Index, framesAgo);
+        Declared(texture._index, texture.Id);
+        RenderTexture? history = _execution!.HistoryTexture(texture._index, framesAgo);
         if (history != null && _execution.Validate)
             _execution.Bindings.Declare(history);
         return history;
@@ -56,8 +56,8 @@ public sealed class PassContext
     /// <summary>An earlier frame of a history buffer, null on its first execution and after it was reallocated.</summary>
     public DeviceBuffer? History(BufferHandle buffer, int framesAgo = 1)
     {
-        Declared(buffer.Index, buffer.Id);
-        DeviceBuffer? history = _execution!.HistoryBuffer(buffer.Index, framesAgo);
+        Declared(buffer._index, buffer.Id);
+        DeviceBuffer? history = _execution!.HistoryBuffer(buffer._index, framesAgo);
         if (history != null && _execution.Validate)
             _execution.Bindings.Declared.Add(history.ResourceId);
         return history;

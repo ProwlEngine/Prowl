@@ -39,7 +39,7 @@ internal sealed unsafe class VkDescriptorTable : DescriptorTable
             PoolSizeCount = (uint)n,
             PPoolSizes = sizes,
         };
-        _gd.Vk.CreateDescriptorPool(_gd.Device, in poolCI, null, out _pool).CheckResult();
+        _gd._vk.CreateDescriptorPool(_gd._device, in poolCI, null, out _pool).CheckResult();
 
         DescriptorSetLayout setLayout = _layout;
         DescriptorSetAllocateInfo allocateInfo = new()
@@ -49,7 +49,7 @@ internal sealed unsafe class VkDescriptorTable : DescriptorTable
             DescriptorSetCount = 1,
             PSetLayouts = &setLayout,
         };
-        _gd.Vk.AllocateDescriptorSets(_gd.Device, in allocateInfo, out DescriptorSet set).CheckResult();
+        _gd._vk.AllocateDescriptorSets(_gd._device, in allocateInfo, out DescriptorSet set).CheckResult();
         Set = set;
     }
 
@@ -90,7 +90,7 @@ internal sealed unsafe class VkDescriptorTable : DescriptorTable
             write.PImageInfo = &image;
         }
 
-        _gd.Vk.UpdateDescriptorSets(_gd.Device, 1, in write, 0, null);
+        _gd._vk.UpdateDescriptorSets(_gd._device, 1, in write, 0, null);
     }
 
     private protected override void NameChanged(string name) => _gd.SetResourceName(this, name);
@@ -99,8 +99,8 @@ internal sealed unsafe class VkDescriptorTable : DescriptorTable
 
     private void DestroyNative()
     {
-        _gd.Vk.DestroyDescriptorPool(_gd.Device, _pool, null);
-        _gd.Vk.DestroyDescriptorSetLayout(_gd.Device, _layout, null);
+        _gd._vk.DestroyDescriptorPool(_gd._device, _pool, null);
+        _gd._vk.DestroyDescriptorSetLayout(_gd._device, _layout, null);
         _gd.Counters.Free(AllocBin.ResourceLayout);
     }
 }

@@ -19,7 +19,7 @@ public static class GlslCompiler
 {
     // Reused across compiles on the compile lane (thread-static), so the front-end reaches ~zero steady-
     // state allocation. Concurrent compiles on different threads each get their own lane and pools.
-    [ThreadStatic] static Lowerer? _lowerer;
+    [ThreadStatic] static Lowerer? s_lowerer;
 
     public static Prowl.Prism.SpirVModule Compile(string source, ShaderStage stage,
         SpirVVersion target = SpirVVersion.V1_0, IReadOnlyDictionary<string, string>? defines = null, bool optimize = false,
@@ -27,13 +27,13 @@ public static class GlslCompiler
         CompileLane.OnLane(() =>
         {
             TranslationUnit unit = Parser.Parse(source, defines, includes, stage);
-            Module module = (_lowerer ??= new Lowerer()).Reset(stage, target, autoMapLocations, autoMapBindings).Lower(unit);
+            Module module = (s_lowerer ??= new Lowerer()).Reset(stage, target, autoMapLocations, autoMapBindings).Lower(unit);
             uint[] words = module.Serialize();
             // glslang type-checks uncalled functions too: re-lower a fresh parse (the AST carries per-compile
             // memos) with every body reachable, only for its errors.
-            if (_lowerer.SkippedUncalledFunctions)
+            if (s_lowerer.SkippedUncalledFunctions)
                 new Lowerer().Reset(stage, target, autoMapLocations, autoMapBindings).ValidateAllFunctions().Lower(Parser.Parse(source, defines, includes));
-            if (optimize) _lowerer.ReleaseCompileState();   // the front-end's state is dead weight while optimizing
+            if (optimize) s_lowerer.ReleaseCompileState();   // the front-end's state is dead weight while optimizing
             if (optimize) words = Optimizer.SpirVOptimizer.Optimize(words);
             return new Prowl.Prism.SpirVModule(words);
         });
@@ -59,11 +59,11 @@ public static class GlslCompiler
 /// </summary>
 sealed class CompileLane
 {
-    [ThreadStatic] static CompileLane? _owned;
-    [ThreadStatic] static bool _isLaneThread;
+    [ThreadStatic] static CompileLane? s_owned;
+    [ThreadStatic] static bool s_isLaneThread;
 
     /// <summary>Runs work on the calling thread's lane, or inline when already on a lane (no self-deadlock).</summary>
-    public static T OnLane<T>(Func<T> work) => _isLaneThread ? work() : (_owned ??= new CompileLane()).Run(work);
+    public static T OnLane<T>(Func<T> work) => s_isLaneThread ? work() : (s_owned ??= new CompileLane()).Run(work);
 
     readonly Thread _thread;
     readonly BlockingCollection<(Func<object> Work, TaskCompletionSource<object?> Done)> _queue = [];
@@ -76,7 +76,7 @@ sealed class CompileLane
         BlockingCollection<(Func<object> Work, TaskCompletionSource<object?> Done)> queue = _queue;
         _thread = new Thread(() =>
         {
-            _isLaneThread = true;
+            s_isLaneThread = true;
             foreach ((Func<object>? work, TaskCompletionSource<object?>? done) in queue.GetConsumingEnumerable())
                 try { done.SetResult(work()); }
                 catch (Exception e) { done.SetException(e); }

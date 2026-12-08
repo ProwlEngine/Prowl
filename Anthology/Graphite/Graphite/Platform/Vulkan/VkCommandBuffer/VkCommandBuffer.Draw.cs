@@ -23,7 +23,7 @@ internal unsafe partial class VkCommandBuffer
     {
         PreDrawCommand();
         BindVertexBuffersFromSource();
-        _gd.Vk.CmdDraw(_cb, vertexCount, instanceCount, vertexStart, instanceStart);
+        _gd._vk.CmdDraw(_cb, vertexCount, instanceCount, vertexStart, instanceStart);
     }
 
     private protected override void DrawIndexedCore(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
@@ -31,7 +31,7 @@ internal unsafe partial class VkCommandBuffer
         PreDrawCommand();
         BindVertexBuffersFromSource();
         BindIndexBufferFromSource();
-        _gd.Vk.CmdDrawIndexed(_cb, indexCount, instanceCount, indexStart, vertexOffset, instanceStart);
+        _gd._vk.CmdDrawIndexed(_cb, indexCount, instanceCount, indexStart, vertexOffset, instanceStart);
     }
 
     private protected override void DrawIndirectCore(DeviceBuffer indirectBuffer, uint offset, uint drawCount, uint stride)
@@ -39,7 +39,7 @@ internal unsafe partial class VkCommandBuffer
         PreDrawCommand();
         BindVertexBuffersFromSource();
         VkBuffer vkBuffer = ResolveIndirectBuffer(indirectBuffer);
-        _gd.Vk.CmdDrawIndirect(_cb, vkBuffer.DeviceBuffer, offset, drawCount, stride);
+        _gd._vk.CmdDrawIndirect(_cb, vkBuffer.DeviceBuffer, offset, drawCount, stride);
     }
 
     private protected override void DrawIndexedIndirectCore(DeviceBuffer indirectBuffer, uint offset, uint drawCount, uint stride)
@@ -48,14 +48,14 @@ internal unsafe partial class VkCommandBuffer
         BindVertexBuffersFromSource();
         BindIndexBufferFromSource();
         VkBuffer vkBuffer = ResolveIndirectBuffer(indirectBuffer);
-        _gd.Vk.CmdDrawIndexedIndirect(_cb, vkBuffer.DeviceBuffer, offset, drawCount, stride);
+        _gd._vk.CmdDrawIndexedIndirect(_cb, vkBuffer.DeviceBuffer, offset, drawCount, stride);
     }
 
     private protected override void DrawIndirectCountCore(DeviceBuffer indirectBuffer, uint offset, DeviceBuffer countBuffer, uint countOffset, uint maxDrawCount, uint stride)
     {
         PreDrawCommand();
         BindVertexBuffersFromSource();
-        _gd.Vk.CmdDrawIndirectCount(_cb, ResolveIndirectBuffer(indirectBuffer).DeviceBuffer, offset, ResolveIndirectBuffer(countBuffer).DeviceBuffer, countOffset, maxDrawCount, stride);
+        _gd._vk.CmdDrawIndirectCount(_cb, ResolveIndirectBuffer(indirectBuffer).DeviceBuffer, offset, ResolveIndirectBuffer(countBuffer).DeviceBuffer, countOffset, maxDrawCount, stride);
     }
 
     private protected override void DrawIndexedIndirectCountCore(DeviceBuffer indirectBuffer, uint offset, DeviceBuffer countBuffer, uint countOffset, uint maxDrawCount, uint stride)
@@ -63,13 +63,13 @@ internal unsafe partial class VkCommandBuffer
         PreDrawCommand();
         BindVertexBuffersFromSource();
         BindIndexBufferFromSource();
-        _gd.Vk.CmdDrawIndexedIndirectCount(_cb, ResolveIndirectBuffer(indirectBuffer).DeviceBuffer, offset, ResolveIndirectBuffer(countBuffer).DeviceBuffer, countOffset, maxDrawCount, stride);
+        _gd._vk.CmdDrawIndexedIndirectCount(_cb, ResolveIndirectBuffer(indirectBuffer).DeviceBuffer, offset, ResolveIndirectBuffer(countBuffer).DeviceBuffer, countOffset, maxDrawCount, stride);
     }
 
     private protected override void DispatchCore(uint groupCountX, uint groupCountY, uint groupCountZ)
     {
         PreDispatchCommand();
-        _gd.Vk.CmdDispatch(_cb, groupCountX, groupCountY, groupCountZ);
+        _gd._vk.CmdDispatch(_cb, groupCountX, groupCountY, groupCountZ);
         EndTemporaryStorage();
     }
 
@@ -82,14 +82,14 @@ internal unsafe partial class VkCommandBuffer
             SrcAccessMask = AccessFlags.ShaderWriteBit,
             DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.IndirectCommandReadBit,
         };
-        _gd.Vk.CmdPipelineBarrier(_cb, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.DrawIndirectBit, 0, 1, in barrier, 0, null, 0, null);
+        _gd._vk.CmdPipelineBarrier(_cb, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.DrawIndirectBit, 0, 1, in barrier, 0, null, 0, null);
     }
 
     private protected override void DispatchIndirectCore(DeviceBuffer indirectBuffer, uint offset)
     {
         PreDispatchCommand();
         VkBuffer vkBuffer = ResolveIndirectBuffer(indirectBuffer);
-        _gd.Vk.CmdDispatchIndirect(_cb, vkBuffer.DeviceBuffer, offset);
+        _gd._vk.CmdDispatchIndirect(_cb, vkBuffer.DeviceBuffer, offset);
         EndTemporaryStorage();
     }
 
@@ -144,9 +144,9 @@ internal unsafe partial class VkCommandBuffer
             isGraphics: false);
 
         if (needBind)
-            _descriptorBinder.EmitBind(_currentComputeProgram.PipelineLayout, PipelineBindPoint.Compute);
+            _descriptorBinder.EmitBind(_currentComputeProgram._pipelineLayout, PipelineBindPoint.Compute);
 
-        PushConstants(_currentComputeProgram, _currentComputeProgram.PipelineLayout, ref _pushedCompute, ref _pushedComputeVersion);
+        PushConstants(_currentComputeProgram, _currentComputeProgram._pipelineLayout, ref _pushedCompute, ref _pushedComputeVersion);
     }
 
     // Pushes the whole block when the program or the data changed since the last push for this bind point.
@@ -157,7 +157,7 @@ internal unsafe partial class VkCommandBuffer
             return;
 
         fixed (byte* data = _pushConstants)
-            _gd.Vk.CmdPushConstants(_cb, layout, VkFormats.ToVkShaderStages(range.Stages), 0, range.SizeInBytes, data);
+            _gd._vk.CmdPushConstants(_cb, layout, VkFormats.ToVkShaderStages(range.Stages), 0, range.SizeInBytes, data);
 
         pushed = program;
         pushedVersion = _pushConstantVersion;
@@ -175,7 +175,7 @@ internal unsafe partial class VkCommandBuffer
         _resolvedTopology = srcTopology;
         _hasResolvedPipeline = true;
 
-        _gd.Vk.CmdBindPipeline(_cb, PipelineBindPoint.Graphics, _currentResolvedPipeline.Pipeline);
+        _gd._vk.CmdBindPipeline(_cb, PipelineBindPoint.Graphics, _currentResolvedPipeline.Pipeline);
         ReportPipelineBind(_currentShaderProgram, _currentResolvedPipeline.Id, isCompute: false, key.Outputs, srcTopology);
     }
 
@@ -216,7 +216,7 @@ internal unsafe partial class VkCommandBuffer
             _vbCacheBindings[slot] = binding;
         }
 
-        _gd.Vk.CmdBindVertexBuffers(_cb, 0u, (uint)count, buffers, offsets);
+        _gd._vk.CmdBindVertexBuffers(_cb, 0u, (uint)count, buffers, offsets);
 
         _vbCacheSource = source;
         _vbCacheProgram = program;
@@ -238,7 +238,7 @@ internal unsafe partial class VkCommandBuffer
         if (_ibCacheValid && _ibCacheBuffer.Handle == nativeBuffer.Handle && _ibCacheFormat == fmt)
             return;
 
-        _gd.Vk.CmdBindIndexBuffer(_cb, nativeBuffer, 0, VkFormats.ToVkIndexFormat(fmt));
+        _gd._vk.CmdBindIndexBuffer(_cb, nativeBuffer, 0, VkFormats.ToVkIndexFormat(fmt));
 
         _ibCacheBuffer = nativeBuffer;
         _ibCacheFormat = fmt;

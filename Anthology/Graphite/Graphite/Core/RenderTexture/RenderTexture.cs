@@ -113,14 +113,14 @@ public sealed class RenderTexture : GraphicsResource
     /// <summary>Depth-stencil format render textures use: D24_UNorm_S8_UInt, or D32_Float_S8_UInt when the device lacks it.</summary>
     public static PixelFormat ResolveDepthFormat(GraphicsDevice device)
     {
-        if (device.ResolvedDepthFormat is { } cached)
+        if (device._resolvedDepthFormat is { } cached)
             return cached;
 
-        const TextureUsage usage = TextureUsage.DepthStencil | TextureUsage.Sampled;
-        PixelFormat format = device.GetPixelFormatSupport(PixelFormat.D24_UNorm_S8_UInt, TextureType.Texture2D, usage)
+        const TextureUsage Usage = TextureUsage.DepthStencil | TextureUsage.Sampled;
+        PixelFormat format = device.GetPixelFormatSupport(PixelFormat.D24_UNorm_S8_UInt, TextureType.Texture2D, Usage)
             ? PixelFormat.D24_UNorm_S8_UInt
             : PixelFormat.D32_Float_S8_UInt;
-        device.ResolvedDepthFormat = format;
+        device._resolvedDepthFormat = format;
         return format;
     }
 

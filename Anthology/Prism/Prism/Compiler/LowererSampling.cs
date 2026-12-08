@@ -110,7 +110,7 @@ public sealed partial class Lowerer
         Value? lodArg = null;
         bool noImplicitLod = false;
         if (lod) lodArg = args[2 + extra++];
-        else if (stage != ShaderStage.Fragment && !(stage == ShaderStage.Compute && _computeDerivatives)) noImplicitLod = true;
+        else if (_stage != ShaderStage.Fragment && !(_stage == ShaderStage.Compute && _computeDerivatives)) noImplicitLod = true;
         Value? gradX = null, gradY = null;
         if (grad) { gradX = args[2 + extra]; gradY = args[3 + extra]; extra += 2; }
         Value? offsetArg = offset ? args[2 + extra++] : null;

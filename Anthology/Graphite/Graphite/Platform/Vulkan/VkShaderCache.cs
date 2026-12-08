@@ -25,7 +25,7 @@ internal sealed class VkShaderCache
                 _shaders.Add(key, shader);
             }
 
-            shader.RefCount++;
+            shader._refCount++;
             return shader;
         }
     }
@@ -34,10 +34,10 @@ internal sealed class VkShaderCache
     {
         lock (_lock)
         {
-            if (--shader.RefCount > 0)
+            if (--shader._refCount > 0)
                 return;
 
-            _shaders.Remove(shader.Key);
+            _shaders.Remove(shader._key);
         }
 
         shader.Destroy();

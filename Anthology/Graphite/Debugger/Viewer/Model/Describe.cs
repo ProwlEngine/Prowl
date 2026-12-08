@@ -10,10 +10,10 @@ namespace Prowl.Graphite.Debugger.Viewer;
 
 internal static class Describe
 {
-    private static readonly Regex ChannelToken = new(@"^([RGBA])(\d+)$", RegexOptions.Compiled);
-    private static readonly ConcurrentDictionary<PixelFormat, string> FormatNames = new();
+    private static readonly Regex s_channelToken = new(@"^([RGBA])(\d+)$", RegexOptions.Compiled);
+    private static readonly ConcurrentDictionary<PixelFormat, string> s_formatNames = new();
 
-    private static readonly Dictionary<PixelFormat, string> DepthNames = new()
+    private static readonly Dictionary<PixelFormat, string> s_depthNames = new()
     {
         [PixelFormat.D16_UNorm] = "D16",
         [PixelFormat.D32_Float] = "D32F",
@@ -21,11 +21,11 @@ internal static class Describe
         [PixelFormat.D32_Float_S8_UInt] = "D32FS8",
     };
 
-    public static string Format(PixelFormat format) => FormatNames.GetOrAdd(format, ShortFormat);
+    public static string Format(PixelFormat format) => s_formatNames.GetOrAdd(format, ShortFormat);
 
     private static string ShortFormat(PixelFormat format)
     {
-        if (DepthNames.TryGetValue(format, out string? depth))
+        if (s_depthNames.TryGetValue(format, out string? depth))
             return depth;
 
         var prefix = new List<string>();
@@ -35,7 +35,7 @@ internal static class Describe
         bool srgb = false;
         foreach (string token in format.ToString().Split('_'))
         {
-            Match m = ChannelToken.Match(token);
+            Match m = s_channelToken.Match(token);
             if (m.Success)
             {
                 if (lastBits != null && lastBits != m.Groups[2].Value)

@@ -54,11 +54,11 @@ internal sealed class UniformBindingPlan
 
     public bool TryFind(PropertyID name, out ReadOnlySpan<UniformFieldTarget> targets)
     {
-        int slot = Hash(name.Value) & _mask;
+        int slot = Hash(name._value) & _mask;
         while (true)
         {
             int key = _keys[slot];
-            if (key == name.Value)
+            if (key == name._value)
             {
                 targets = new ReadOnlySpan<UniformFieldTarget>(_targets, _first[slot], _count[slot]);
                 return true;
@@ -125,7 +125,7 @@ internal sealed class UniformBindingPlan
             Array.Sort(order[s], (a, b) => elements[a].BindingIndex.CompareTo(elements[b].BindingIndex));
         }
 
-        fields.Sort((a, b) => a.Name.Value.CompareTo(b.Name.Value));
+        fields.Sort((a, b) => a.Name._value.CompareTo(b.Name._value));
 
         int capacity = 4;
         while (capacity < fields.Count * 2)
@@ -140,7 +140,7 @@ internal sealed class UniformBindingPlan
         for (int i = 0; i < fields.Count; i++)
         {
             targets[i] = fields[i].Target;
-            int id = fields[i].Name.Value;
+            int id = fields[i].Name._value;
             int slot = Hash(id) & mask;
             while (keys[slot] != 0 && keys[slot] != id)
                 slot = (slot + 1) & mask;

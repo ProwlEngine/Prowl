@@ -24,43 +24,43 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert '1' should insert into empty buffer
-        Segment one = new() { sn = 1 };
+        Segment one = new() { _sn = 1 };
         kcp.InsertSegmentInReceiveBuffer(one);
-        Assert.Single(kcp.rcv_buf);
-        Assert.Equal(one, kcp.rcv_buf[0]);
+        Assert.Single(kcp._rcv_buf);
+        Assert.Equal(one, kcp._rcv_buf[0]);
 
         // insert '3' should insert after '1'
-        Segment three = new() { sn = 3 };
+        Segment three = new() { _sn = 3 };
         kcp.InsertSegmentInReceiveBuffer(three);
-        Assert.Equal(2, kcp.rcv_buf.Count);
-        Assert.Equal(one, kcp.rcv_buf[0]);
-        Assert.Equal(three, kcp.rcv_buf[1]);
+        Assert.Equal(2, kcp._rcv_buf.Count);
+        Assert.Equal(one, kcp._rcv_buf[0]);
+        Assert.Equal(three, kcp._rcv_buf[1]);
 
         // insert '2' should insert before '3'
-        Segment two = new() { sn = 2 };
+        Segment two = new() { _sn = 2 };
         kcp.InsertSegmentInReceiveBuffer(two);
-        Assert.Equal(3, kcp.rcv_buf.Count);
-        Assert.Equal(one, kcp.rcv_buf[0]);
-        Assert.Equal(two, kcp.rcv_buf[1]);
-        Assert.Equal(three, kcp.rcv_buf[2]);
+        Assert.Equal(3, kcp._rcv_buf.Count);
+        Assert.Equal(one, kcp._rcv_buf[0]);
+        Assert.Equal(two, kcp._rcv_buf[1]);
+        Assert.Equal(three, kcp._rcv_buf[2]);
 
         // insert '0' should insert before '1'
-        Segment zero = new() { sn = 0 };
+        Segment zero = new() { _sn = 0 };
         kcp.InsertSegmentInReceiveBuffer(zero);
-        Assert.Equal(4, kcp.rcv_buf.Count);
-        Assert.Equal(zero, kcp.rcv_buf[0]);
-        Assert.Equal(one, kcp.rcv_buf[1]);
-        Assert.Equal(two, kcp.rcv_buf[2]);
-        Assert.Equal(three, kcp.rcv_buf[3]);
+        Assert.Equal(4, kcp._rcv_buf.Count);
+        Assert.Equal(zero, kcp._rcv_buf[0]);
+        Assert.Equal(one, kcp._rcv_buf[1]);
+        Assert.Equal(two, kcp._rcv_buf[2]);
+        Assert.Equal(three, kcp._rcv_buf[3]);
 
         // insert '2' again should do nothing because duplicate
-        Segment two_again = new() { sn = 2 };
+        Segment two_again = new() { _sn = 2 };
         kcp.InsertSegmentInReceiveBuffer(two_again);
-        Assert.Equal(4, kcp.rcv_buf.Count);
-        Assert.Equal(zero, kcp.rcv_buf[0]);
-        Assert.Equal(one, kcp.rcv_buf[1]);
-        Assert.Equal(two, kcp.rcv_buf[2]);
-        Assert.Equal(three, kcp.rcv_buf[3]);
+        Assert.Equal(4, kcp._rcv_buf.Count);
+        Assert.Equal(zero, kcp._rcv_buf[0]);
+        Assert.Equal(one, kcp._rcv_buf[1]);
+        Assert.Equal(two, kcp._rcv_buf[2]);
+        Assert.Equal(three, kcp._rcv_buf[3]);
     }
 
     [Fact]
@@ -74,21 +74,21 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        Segment two = new() { sn = 2 };
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(one);
-        kcp.snd_buf.Add(two);
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        Segment two = new() { _sn = 2 };
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(one);
+        kcp._snd_buf.Add(two);
+        kcp._snd_buf.Add(three);
 
         // parse ack only removes if sn < snd_nxt
-        kcp.snd_nxt = 999;
+        kcp._snd_nxt = 999;
 
         // parse ack with sn == 3, should remove the last segment
         kcp.ParseAck(1);
-        Assert.Equal(2, kcp.snd_buf.Count);
-        Assert.Equal(two, kcp.snd_buf[0]);
-        Assert.Equal(three, kcp.snd_buf[1]);
+        Assert.Equal(2, kcp._snd_buf.Count);
+        Assert.Equal(two, kcp._snd_buf[0]);
+        Assert.Equal(three, kcp._snd_buf[1]);
     }
 
     [Fact]
@@ -102,21 +102,21 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse ack only removes if sn < snd_nxt
-        kcp.snd_nxt = 999;
+        kcp._snd_nxt = 999;
 
         // parse ack with sn == 2, should remove the middle segment
         kcp.ParseAck(2);
-        Assert.Equal(2, kcp.snd_buf.Count);
-        Assert.Equal(one, kcp.snd_buf[0]);
-        Assert.Equal(three, kcp.snd_buf[1]);
+        Assert.Equal(2, kcp._snd_buf.Count);
+        Assert.Equal(one, kcp._snd_buf[0]);
+        Assert.Equal(three, kcp._snd_buf[1]);
     }
 
     [Fact]
@@ -130,21 +130,21 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse ack only removes if sn < snd_nxt
-        kcp.snd_nxt = 999;
+        kcp._snd_nxt = 999;
 
         // parse ack with sn == 3, should remove the last segment
         kcp.ParseAck(3);
-        Assert.Equal(2, kcp.snd_buf.Count);
-        Assert.Equal(one, kcp.snd_buf[0]);
-        Assert.Equal(two, kcp.snd_buf[1]);
+        Assert.Equal(2, kcp._snd_buf.Count);
+        Assert.Equal(one, kcp._snd_buf[0]);
+        Assert.Equal(two, kcp._snd_buf[1]);
     }
 
     [Fact]
@@ -158,23 +158,23 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse ack only removes if sn < snd_nxt.
         // it should do nothing if snd_nxt is <= sn
-        kcp.snd_nxt = 1;
+        kcp._snd_nxt = 1;
 
         // parse ack should not remove anything
         kcp.ParseAck(1);
-        Assert.Equal(3, kcp.snd_buf.Count);
-        Assert.Equal(one, kcp.snd_buf[0]);
-        Assert.Equal(two, kcp.snd_buf[1]);
-        Assert.Equal(three, kcp.snd_buf[2]);
+        Assert.Equal(3, kcp._snd_buf.Count);
+        Assert.Equal(one, kcp._snd_buf[0]);
+        Assert.Equal(two, kcp._snd_buf[1]);
+        Assert.Equal(three, kcp._snd_buf[2]);
     }
 
     // test with empty buffer
@@ -190,7 +190,7 @@ public class KcpTests
 
         // parse_una should remove all segments < una from send buffer
         kcp.ParseUna(2);
-        Assert.Empty(kcp.snd_buf);
+        Assert.Empty(kcp._snd_buf);
     }
 
     // test where no elements should be removed
@@ -205,19 +205,19 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse_una should remove all segments < una from send buffer
         kcp.ParseUna(1);
-        Assert.Equal(3, kcp.snd_buf.Count);
-        Assert.Equal(one, kcp.snd_buf[0]);
-        Assert.Equal(two, kcp.snd_buf[1]);
-        Assert.Equal(three, kcp.snd_buf[2]);
+        Assert.Equal(3, kcp._snd_buf.Count);
+        Assert.Equal(one, kcp._snd_buf[0]);
+        Assert.Equal(two, kcp._snd_buf[1]);
+        Assert.Equal(three, kcp._snd_buf[2]);
     }
 
     // test where some elements should be removed
@@ -232,18 +232,18 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse_una should remove all segments < una from send buffer
         kcp.ParseUna(2);
-        Assert.Equal(2, kcp.snd_buf.Count);
-        Assert.Equal(two, kcp.snd_buf[0]);
-        Assert.Equal(three, kcp.snd_buf[1]);
+        Assert.Equal(2, kcp._snd_buf.Count);
+        Assert.Equal(two, kcp._snd_buf[0]);
+        Assert.Equal(three, kcp._snd_buf[1]);
     }
 
     // test where all elements should be removed
@@ -258,16 +258,16 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 1 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 2 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 3 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 1 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 2 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 3 };
+        kcp._snd_buf.Add(three);
 
         // parse_una should remove all segments < una from send buffer
         kcp.ParseUna(4);
-        Assert.Empty(kcp.snd_buf);
+        Assert.Empty(kcp._snd_buf);
     }
 
     // test with no elements in send buffer
@@ -281,11 +281,11 @@ public class KcpTests
         // setup KCP
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
-        kcp.snd_una = 1; // == sn to ensure <= is checked
-        kcp.snd_nxt = 2; // sn + 1 to ensure < is checked
+        kcp._snd_una = 1; // == sn to ensure <= is checked
+        kcp._snd_nxt = 2; // sn + 1 to ensure < is checked
 
         kcp.ParseFastack(1, 0);
-        Assert.Empty(kcp.snd_buf);
+        Assert.Empty(kcp._snd_buf);
     }
 
     // test where no elements should be counted
@@ -300,24 +300,24 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 2 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 3 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 4 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 2 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 3 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 4 };
+        kcp._snd_buf.Add(three);
 
         // sn needs to be between snd_una and snd_nxt
-        kcp.snd_una = 1; // == sn to ensure <= is checked
-        kcp.snd_nxt = 2; // sn + 1 to ensure < is checked
+        kcp._snd_una = 1; // == sn to ensure <= is checked
+        kcp._snd_nxt = 2; // sn + 1 to ensure < is checked
 
         // only segments with seg.sn < sn should have their fastack incremented
         // in this case, none
         kcp.ParseFastack(1, 0);
-        Assert.Equal(3, kcp.snd_buf.Count);
-        Assert.Equal((uint)0, kcp.snd_buf[0].fastack);
-        Assert.Equal((uint)0, kcp.snd_buf[1].fastack);
-        Assert.Equal((uint)0, kcp.snd_buf[2].fastack);
+        Assert.Equal(3, kcp._snd_buf.Count);
+        Assert.Equal((uint)0, kcp._snd_buf[0]._fastack);
+        Assert.Equal((uint)0, kcp._snd_buf[1]._fastack);
+        Assert.Equal((uint)0, kcp._snd_buf[2]._fastack);
     }
 
     // test where some elements should be counted
@@ -332,23 +332,23 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 2 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 3 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 4 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 2 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 3 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 4 };
+        kcp._snd_buf.Add(three);
 
         // sn needs to be between snd_una and snd_nxt
-        kcp.snd_una = 3; // == sn to ensure <= is checked
-        kcp.snd_nxt = 4; // sn + 1 to ensure < is checked
+        kcp._snd_una = 3; // == sn to ensure <= is checked
+        kcp._snd_nxt = 4; // sn + 1 to ensure < is checked
 
         // only segments with seg.sn < sn should have their fastack incremented
         kcp.ParseFastack(3, 0);
-        Assert.Equal(3, kcp.snd_buf.Count);
-        Assert.Equal((uint)1, kcp.snd_buf[0].fastack);
-        Assert.Equal((uint)0, kcp.snd_buf[1].fastack);
-        Assert.Equal((uint)0, kcp.snd_buf[2].fastack);
+        Assert.Equal(3, kcp._snd_buf.Count);
+        Assert.Equal((uint)1, kcp._snd_buf[0]._fastack);
+        Assert.Equal((uint)0, kcp._snd_buf[1]._fastack);
+        Assert.Equal((uint)0, kcp._snd_buf[2]._fastack);
     }
 
     // test where all elements should be counted
@@ -363,24 +363,24 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // insert three segments into send buffer
-        Segment one = new() { sn = 2 };
-        kcp.snd_buf.Add(one);
-        Segment two = new() { sn = 3 };
-        kcp.snd_buf.Add(two);
-        Segment three = new() { sn = 4 };
-        kcp.snd_buf.Add(three);
+        Segment one = new() { _sn = 2 };
+        kcp._snd_buf.Add(one);
+        Segment two = new() { _sn = 3 };
+        kcp._snd_buf.Add(two);
+        Segment three = new() { _sn = 4 };
+        kcp._snd_buf.Add(three);
 
         // sn needs to be between snd_una and snd_nxt
-        kcp.snd_una = 5; // == sn to ensure <= is checked
-        kcp.snd_nxt = 6; // sn + 1 to ensure < is checked
+        kcp._snd_una = 5; // == sn to ensure <= is checked
+        kcp._snd_nxt = 6; // sn + 1 to ensure < is checked
 
         // only segments with seg.sn < sn should have their fastack incremented
         // in this case, all
         kcp.ParseFastack(5, 0);
-        Assert.Equal(3, kcp.snd_buf.Count);
-        Assert.Equal((uint)1, kcp.snd_buf[0].fastack);
-        Assert.Equal((uint)1, kcp.snd_buf[1].fastack);
-        Assert.Equal((uint)1, kcp.snd_buf[2].fastack);
+        Assert.Equal(3, kcp._snd_buf.Count);
+        Assert.Equal((uint)1, kcp._snd_buf[0]._fastack);
+        Assert.Equal((uint)1, kcp._snd_buf[1]._fastack);
+        Assert.Equal((uint)1, kcp._snd_buf[2]._fastack);
     }
 
     // peek without any messages in the receive queue
@@ -411,9 +411,9 @@ public class KcpTests
 
         // insert a small unfragmented message
         Segment seg = new();
-        seg.frg = 0; // frg == 0 indicates unfragmented message
-        seg.data.Position = 42;
-        kcp.rcv_queue.Enqueue(seg);
+        seg._frg = 0; // frg == 0 indicates unfragmented message
+        seg._data.Position = 42;
+        kcp._rcv_queue.Enqueue(seg);
 
         // peek should get the unfragmented message's size
         Assert.Equal(42, kcp.PeekSize());
@@ -432,9 +432,9 @@ public class KcpTests
 
         // insert only one fragment of a two fragment message
         Segment part1 = new();
-        part1.frg = 1; // first segment's .frg indicates the last .frg number. total: 1,0
-        part1.data.Position = 42; // set some data
-        kcp.rcv_queue.Enqueue(part1);
+        part1._frg = 1; // first segment's .frg indicates the last .frg number. total: 1,0
+        part1._data.Position = 42; // set some data
+        kcp._rcv_queue.Enqueue(part1);
 
         // peek should indicate incomplete fragments
         Assert.Equal(-1, kcp.PeekSize());
@@ -453,14 +453,14 @@ public class KcpTests
 
         // insert only one fragment of a two fragment message
         Segment part1 = new();
-        part1.frg = 1; // first segment's .frg indicates the last .frg number. total: 1,0
-        part1.data.Position = 42; // set some data
-        kcp.rcv_queue.Enqueue(part1);
+        part1._frg = 1; // first segment's .frg indicates the last .frg number. total: 1,0
+        part1._data.Position = 42; // set some data
+        kcp._rcv_queue.Enqueue(part1);
 
         Segment part2 = new();
-        part2.frg = 0; // fragment count in reverse
-        part2.data.Position = 11; // set some data
-        kcp.rcv_queue.Enqueue(part2);
+        part2._frg = 0; // fragment count in reverse
+        part2._data.Position = 11; // set some data
+        kcp._rcv_queue.Enqueue(part2);
 
         // peek should peek through all fragments to calculate the whole message's size
         Assert.Equal(42 + 11, kcp.PeekSize());
@@ -477,9 +477,9 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // add some to send buffer and send buffer and queue
-        kcp.snd_buf.Add(new Segment());
-        kcp.snd_buf.Add(new Segment());
-        kcp.snd_queue.Enqueue(new Segment());
+        kcp._snd_buf.Add(new Segment());
+        kcp._snd_buf.Add(new Segment());
+        kcp._snd_queue.Enqueue(new Segment());
 
         // WaitSnd should be send buffer + queue
         Assert.Equal(3, kcp.WaitSnd);
@@ -496,12 +496,12 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // add a few entries into receive queue
-        kcp.rcv_queue.Enqueue(new Segment());
-        kcp.rcv_queue.Enqueue(new Segment());
-        kcp.rcv_queue.Enqueue(new Segment());
+        kcp._rcv_queue.Enqueue(new Segment());
+        kcp._rcv_queue.Enqueue(new Segment());
+        kcp._rcv_queue.Enqueue(new Segment());
 
         // unused should be window size - queue size
-        Assert.Equal(kcp.rcv_wnd - 3, kcp.WndUnused());
+        Assert.Equal(kcp._rcv_wnd - 3, kcp.WndUnused());
     }
 
     [Fact]
@@ -515,12 +515,12 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // add some to send buffer and send queue
-        kcp.snd_buf.Add(new Segment { sn = 2 });
-        kcp.snd_buf.Add(new Segment { sn = 3 });
+        kcp._snd_buf.Add(new Segment { _sn = 2 });
+        kcp._snd_buf.Add(new Segment { _sn = 3 });
 
         // ShrinkBuf should set snd_una to first send buffer element's 'sn'
         kcp.ShrinkBuf();
-        Assert.Equal((uint)2, kcp.snd_una);
+        Assert.Equal((uint)2, kcp._snd_una);
     }
 
     [Fact]
@@ -534,9 +534,9 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(0, Output);
 
         // ShrinkBuf with empty send buffer should set snd_una to snd_nxt
-        kcp.snd_nxt = 42;
+        kcp._snd_nxt = 42;
         kcp.ShrinkBuf();
-        Assert.Equal((uint)42, kcp.snd_una);
+        Assert.Equal((uint)42, kcp._snd_una);
     }
 
     [Fact]
@@ -551,13 +551,13 @@ public class KcpTests
 
         // set an allowed MTU that's smaller than default
         kcp.SetMtu(500);
-        Assert.Equal((uint)500, kcp.mtu);
-        Assert.True(kcp.buffer.Length >= 500);
+        Assert.Equal((uint)500, kcp._mtu);
+        Assert.True(kcp._buffer.Length >= 500);
 
         // set an allowed MTU that's larger than default
         kcp.SetMtu(5000);
-        Assert.Equal((uint)5000, kcp.mtu);
-        Assert.True(kcp.buffer.Length >= 5000);
+        Assert.Equal((uint)5000, kcp._mtu);
+        Assert.True(kcp._buffer.Length >= 5000);
     }
 
     [Fact]
@@ -572,19 +572,19 @@ public class KcpTests
 
         // enable nodelay with specific settings
         kcp.SetNoDelay(1, 11, 2, true);
-        Assert.Equal((uint)1, kcp.nodelay);
-        Assert.Equal(Transports.Kcp.Protocol.Kcp.RTO_NDL, kcp.rx_minrto);
-        Assert.Equal((uint)11, kcp.interval);
-        Assert.Equal(2, kcp.fastresend);
-        Assert.True(kcp.nocwnd);
+        Assert.Equal((uint)1, kcp._nodelay);
+        Assert.Equal(Transports.Kcp.Protocol.Kcp.RTO_NDL, kcp._rx_minrto);
+        Assert.Equal((uint)11, kcp._interval);
+        Assert.Equal(2, kcp._fastresend);
+        Assert.True(kcp._nocwnd);
 
         // disable nodelay with specific settings
         kcp.SetNoDelay(0, 22);
-        Assert.Equal((uint)0, kcp.nodelay);
-        Assert.Equal(Transports.Kcp.Protocol.Kcp.RTO_MIN, kcp.rx_minrto);
-        Assert.Equal((uint)22, kcp.interval);
-        Assert.Equal(0, kcp.fastresend);
-        Assert.False(kcp.nocwnd);
+        Assert.Equal((uint)0, kcp._nodelay);
+        Assert.Equal(Transports.Kcp.Protocol.Kcp.RTO_MIN, kcp._rx_minrto);
+        Assert.Equal((uint)22, kcp._interval);
+        Assert.Equal(0, kcp._fastresend);
+        Assert.False(kcp._nocwnd);
     }
 
     [Fact]
@@ -599,7 +599,7 @@ public class KcpTests
 
         // setting a too small interval should limit it to 10
         kcp.SetInterval(0);
-        Assert.Equal((uint)10, kcp.interval);
+        Assert.Equal((uint)10, kcp._interval);
     }
 
     [Fact]
@@ -614,7 +614,7 @@ public class KcpTests
 
         // set interval
         kcp.SetInterval(2500);
-        Assert.Equal((uint)2500, kcp.interval);
+        Assert.Equal((uint)2500, kcp._interval);
     }
 
     [Fact]
@@ -629,7 +629,7 @@ public class KcpTests
 
         // setting a too big interval should limit it to 5000
         kcp.SetInterval(9999);
-        Assert.Equal((uint)5000, kcp.interval);
+        Assert.Equal((uint)5000, kcp._interval);
     }
 
     [Fact]
@@ -644,8 +644,8 @@ public class KcpTests
 
         // set an allowed window size
         kcp.SetWindowSize(42, 512);
-        Assert.Equal((uint)42, kcp.snd_wnd);
-        Assert.Equal((uint)512, kcp.rcv_wnd);
+        Assert.Equal((uint)42, kcp._snd_wnd);
+        Assert.Equal((uint)512, kcp._rcv_wnd);
     }
 
     [Fact]
@@ -660,8 +660,8 @@ public class KcpTests
 
         // set window size with receive window < max fragment size (WND_RCV)
         kcp.SetWindowSize(42, Transports.Kcp.Protocol.Kcp.WND_RCV - 1);
-        Assert.Equal((uint)42, kcp.snd_wnd);
-        Assert.Equal((uint)Transports.Kcp.Protocol.Kcp.WND_RCV, kcp.rcv_wnd);
+        Assert.Equal((uint)42, kcp._snd_wnd);
+        Assert.Equal((uint)Transports.Kcp.Protocol.Kcp.WND_RCV, kcp._rcv_wnd);
     }
 
     [Fact]
@@ -682,7 +682,7 @@ public class KcpTests
 
         // check returns 'ts_flush + interval', or in other words,
         // 'interval' seconds after UPDATE was called. so 1+100 = 101.
-        Assert.Equal(1 + kcp.interval, next);
+        Assert.Equal(1 + kcp._interval, next);
     }
 
     [Theory]
@@ -695,7 +695,7 @@ public class KcpTests
         Transports.Kcp.Protocol.Kcp kcp = new(1, (_, _) => sends.Add(now));
         kcp.SetNoDelay(nodelay, 10, 0, true);
         kcp.SetMaxRetransmitTimeout(1000);
-        kcp.dead_link = 1000;
+        kcp._dead_link = 1000;
         kcp.Send(new byte[] { 1 }, 0, 1);
 
         for (now = 0; now < 20_000; now += 10)
@@ -803,11 +803,11 @@ public class KcpTests
 
             if (now == 10_000)
             {
-                warmRetransmits = sender.retransmits;
+                warmRetransmits = sender._retransmits;
             }
         }
 
-        Assert.Equal(warmRetransmits, sender.retransmits);
+        Assert.Equal(warmRetransmits, sender._retransmits);
     }
 
     [Fact]
@@ -828,7 +828,7 @@ public class KcpTests
             kcp.Input(segment, 0, segment.Length);
         }
 
-        Assert.Equal(200, kcp.rcv_buf.Count);
+        Assert.Equal(200, kcp._rcv_buf.Count);
         Assert.InRange(System.GC.GetAllocatedBytesForCurrentThread() - before, 0, 200 * 400);
     }
 
@@ -868,7 +868,7 @@ public class KcpTests
             receiver.Update(time);
         }
 
-        Assert.InRange(sender.SegmentPool.Count, 0, 64);
-        Assert.InRange(receiver.SegmentPool.Count, 0, 64);
+        Assert.InRange(sender._segmentPool.Count, 0, 64);
+        Assert.InRange(receiver._segmentPool.Count, 0, 64);
     }
 }
