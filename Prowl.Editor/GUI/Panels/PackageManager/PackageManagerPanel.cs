@@ -392,7 +392,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
             bool toRestore = manager.Packages.Any(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null);
-            MenuItem(menu, Loc.Get("pkg.restore_missing"), () => manager.RestoreMissing(null), EditorIcons.Download,
+            MenuItem(menu, Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null), EditorIcons.Download,
                 !CanChange(manager) ? BlockedTooltip() : !toRestore ? Loc.Get("pkg.nothing_to_restore") : null);
             MenuItem(menu, Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), EditorIcons.ArrowsRotate,
                 manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : null,
@@ -738,12 +738,12 @@ public sealed partial class PackageManagerPanel : DockPanel
             // During a build nothing can be added yet; browsing can go ahead.
             bool can = CanChange(manager);
             string why = can ? "" : BlockedTooltip();
-            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddress(manager))
+            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github"), () => AddFromAddress(manager))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
             if (PackageSources.IsEnabled(_galleryScheme))
                 Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
                     .Small().Outline().LeadingIcon(EditorIcons.Globe).Show();
-            Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new_short"), () => CreatePackage(manager))
+            Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new"), () => CreatePackage(manager))
                 .Small().Ghost().LeadingIcon(EditorIcons.FolderPlus).Disabled(!can).Tooltip(why).Show();
         });
 
