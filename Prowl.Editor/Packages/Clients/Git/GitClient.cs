@@ -253,10 +253,11 @@ public sealed partial class GitClient
     internal static void WriteZip(string repo, string commit, Stream destination, string what,
         IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, IReadOnlySet<string>? only = null)
     {
-        // A checkout can hold symlinks, and following one would copy a file from outside it.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
+        // A checkout can hold symlinks, and following one would copy a file from outside it. Hidden files are kept, as
+        // .NET marks every dotfile hidden on Unix but not on Windows, and the archive must be the same on both.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         List<string> files = [.. Directory.EnumerateFiles(repo, "*", options)
-            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
+            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').Split('/').Any(PackageFiles.IsGit))
             .Where(f => only == null || only.Contains(Path.GetRelativePath(repo, f).Replace('\\', '/')))
             .Order(StringComparer.Ordinal)];
         long total = files.Sum(f => new FileInfo(f).Length);
