@@ -548,6 +548,29 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void ABuildHoldRefusesChangesUntilReleased()
+    {
+        IDisposable hold = _manager.HoldForBuild(out _)!;
+        PackageOperation refused = _manager.Add("fake:com.a.lib", "2.0.0");
+        Assert.True(refused.Refused);
+
+        hold.Dispose();
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        using IDisposable? again = _manager.HoldForBuild(out _);
+        Assert.NotNull(again);
+    }
+
+    [Fact]
+    public void ALockedPackageFromAnUnknownSourceDoesNotBlockOtherInstalls()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.LockPath, """{"version":1,"packages":{"com.z.other":{"spec":"svn:thing","resolved":"r1"}}}""");
+        _manager.Reload();
+
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+    }
+
+    [Fact]
     public void SwitchedOffSourceThrowsIsInvalidAndSkippedByRestore()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));

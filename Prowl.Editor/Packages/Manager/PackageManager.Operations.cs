@@ -141,7 +141,7 @@ public sealed partial class PackageManager
             PlannedPackage p = planned;
             string identity = PackageSources.For(p.Spec).Identity(p.Spec);
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
-                if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.For(entry.Spec).Identity(entry.Spec) == identity)
+                if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && SafeIdentity(entry.Spec) == identity)
                     throw new PackageException($"'{p.Name}' is the same package as '{other}' ({entry.Spec}), which is already installed.");
 
             if (p.AddedFor.Count > 0 && Directory.Exists(Layout.FolderOf(p.Name)) && lockFile.Packages.GetValueOrDefault(p.Name) is not { Spec.Length: > 0 })
