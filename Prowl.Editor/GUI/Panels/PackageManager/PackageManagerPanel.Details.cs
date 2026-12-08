@@ -533,11 +533,9 @@ public sealed partial class PackageManagerPanel
     /// Saves the package's open scripts that have unsaved changes, then runs <paramref name="then"/>. If any can't be
     /// saved it says so and runs nothing, so no change locks or replaces edits that were never written.
     /// </summary>
-    private static void WithScriptsSaved(InstalledPackage package, Action then) => WithScriptsSaved([package], then);
-
-    private static void WithScriptsSaved(IReadOnlyList<InstalledPackage> packages, Action then)
+    private static void WithScriptsSaved(InstalledPackage package, Action then)
     {
-        List<string> failed = [.. packages.Where(p => p.Folder != null).SelectMany(p => ScriptEditorWindow.SaveFilesIn(p.Folder!))];
+        List<string> failed = package.Folder != null ? [.. ScriptEditorWindow.SaveFilesIn(package.Folder)] : [];
         if (failed.Count > 0)
         {
             Toasts.Show(Loc.Get("pkg.scripts_not_saved_title"), Loc.Get("pkg.scripts_not_saved_body", new { list = string.Join(", ", failed) }), ToastType.Warning, 8f);
