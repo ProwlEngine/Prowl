@@ -120,16 +120,13 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null,
         IReadOnlyList<string>? analyzerPaths = null,
-        Packages.WeavePlan? weavePlan = null,
+        Packages.WeaveSetup? weaving = null,
         IReadOnlyList<string>? peerPaths = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
-        var buildProperties = new Dictionary<string, string>(weavePlan?.GeneratorProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer)
-        {
-            ["RootNamespace"] = unit.Name
-        };
+        var buildProperties = new Dictionary<string, string>(weaving?.Target.Properties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
         string[] analyzerKeys = [.. analyzers.Select(FileKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
-        string[] weavers = weavePlan is { IsEmpty: false } ? [.. weavePlan.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)] : [];
+        string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
         parseOptions ??= EditorParseOptions;
         lock (s_lock)
         {
@@ -245,12 +242,14 @@ internal static class RoslynScriptBackend
             MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
 
             // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
-            if (image != null && weavePlan is { IsEmpty: false })
+            if (image != null && weaving is { Weavers.Count: > 0 })
             {
-                AssemblyWeaver.Result woven = AssemblyWeaver.Run(image, unit.Name, weavePlan,
-                    references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? []));
-                diagnostics.AddRange(woven.Errors.Select(m => WeaverDiagnostic(m, DiagnosticSeverity.Error)));
-                image = woven.Errors.Count > 0 ? null : woven.Image;
+                Ember.Weavers.WeaveResult woven = Ember.Weavers.WeavePipeline.Run(image, weaving.Target with
+                {
+                    References = [.. references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? [])],
+                }, weaving.Weavers);
+                diagnostics.AddRange(woven.Diagnostics.Select(WeaverDiagnostic));
+                image = woven.Success ? woven.Image : null;
             }
 
             // 6. Update state. Compilation/trees/refs reflect what we just built; the success snapshot
@@ -289,8 +288,13 @@ internal static class RoslynScriptBackend
     }
 
     /// <summary>Prowl's script safety analyzers, also run live by the code editor.</summary>
-    private static Diagnostic WeaverDiagnostic(string message, DiagnosticSeverity severity) =>
-        Diagnostic.Create(new DiagnosticDescriptor("PROWLWEAVE001", "IL weaver", "{0}", "Compiler", severity, true), Location.None, message);
+    private static Diagnostic WeaverDiagnostic(Ember.Weavers.WeaveDiagnostic d)
+    {
+        Location at = d.File == null ? Location.None : Location.Create(d.File, default,
+            new LinePositionSpan(new LinePosition(Math.Max(d.Line - 1, 0), Math.Max(d.Column - 1, 0)), new LinePosition(Math.Max(d.Line - 1, 0), Math.Max(d.Column - 1, 0))));
+        return Diagnostic.Create(new DiagnosticDescriptor("PROWLWEAVE001", "IL weaver", "{0}", "Compiler",
+            d.IsError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, true), at, d.Message);
+    }
 
     internal static readonly ImmutableArray<DiagnosticAnalyzer> ScriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(

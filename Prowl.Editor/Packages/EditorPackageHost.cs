@@ -55,7 +55,7 @@ public sealed class EditorPackageHost : IPackageHost
         try
         {
             string packages = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
-            string fody = Path.Combine(Path.GetDirectoryName(packages)!, PackageWeavers.FodyConfig);
+            string fody = Path.Combine(Path.GetDirectoryName(packages)!, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
             string lockFile = Path.Combine(packages, "packages-lock.json");
             string key = $"{(File.Exists(fody) ? File.ReadAllText(fody) : "")}|{(File.Exists(lockFile) ? File.ReadAllText(lockFile) : "")}";
             return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root

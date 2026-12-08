@@ -1768,7 +1768,7 @@ public class EditorAssetBackend : AssetBackend
     }
 
     private static bool IsWeaverConfig(string assetPath)
-        => Path.GetFileName(assetPath).Equals(Packages.PackageWeavers.FodyConfig, StringComparison.OrdinalIgnoreCase);
+        => Path.GetFileName(assetPath).Equals(Ember.Weavers.Fody.FodyWeaver.ConfigFile, StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsCompilationInput(string directory)
     {

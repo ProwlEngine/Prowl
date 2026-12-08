@@ -173,8 +173,8 @@ public static partial class ScriptCompiler
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
-            Packages.WeavePlan weavers = Packages.PackageWeavers.For(project, unit.IsEditorOnly, weaverErrors,
-                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames);
+            Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, unit.Name, unit.IsEditorOnly, weaverErrors,
+                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal));
             IReadOnlyList<string> analyzers = [];
             try { analyzers = Packages.PackageAnalyzers.For(project, unit.IsEditorOnly); }
             catch (InvalidOperationException ex) { weaverErrors.Add(ex.Message); }

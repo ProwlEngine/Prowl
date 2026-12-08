@@ -43,6 +43,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Anthology\Ember\Ember\Prowl.Ember.csproj" />
     <ProjectReference Include="..\Anthology\Ember\Analyzers\Prowl.Ember.Analyzers.csproj" />
+    <ProjectReference Include="..\Anthology\Ember\Weavers\Prowl.Ember.Weavers.csproj" />
+    <ProjectReference Include="..\Anthology\Ember\Weavers.Fody\Prowl.Ember.Weavers.Fody.csproj" />
+    <ProjectReference Include="..\Anthology\Ember\Weavers.MSBuild\Prowl.Ember.Weavers.MSBuild.csproj" />
     <ProjectReference Include="..\Anthology\Origami\Origami\Origami.csproj" />
     <ProjectReference Include="..\Anthology\Origami\CSharp\Prowl.Origami.CSharp.csproj" />
     <ProjectReference Include="..\Anthology\Origami\Graphite\Prowl.Origami.Graphite.csproj" />
@@ -54,8 +57,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
     <PackageReference Include="NuGet.Protocol" Version="8.0.0" />
     <PackageReference Include="Octokit" Version="14.0.0" />
