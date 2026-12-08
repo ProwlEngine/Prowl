@@ -507,13 +507,9 @@ public sealed partial class PackageManagerPanel
         => (package.AssetFolder ?? package.Name).Replace(":/", "/");
 
     // Locking makes the files read-only, so scripts open on them with unsaved changes are saved first, after asking.
-    private static void ConfirmLock(PackageManager manager, InstalledPackage package, Action<PackageOperation>? started)
+    private static void ConfirmLock(PackageManager manager, InstalledPackage package, Action<PackageOperation> started)
     {
-        void Lock()
-        {
-            PackageOperation op = manager.SetEditable(package.Name, false);
-            started?.Invoke(op);
-        }
+        void Lock() => started(manager.SetEditable(package.Name, false));
 
         IReadOnlyList<string> unsaved = UnsavedScripts(package);
         if (unsaved.Count == 0)
