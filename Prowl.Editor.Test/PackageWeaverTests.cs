@@ -83,8 +83,8 @@ public class PackageWeaverTests : EditorTestHarness
         InstallNativeWeaver(Project.PackagesPath, "com.acme.tool", NoOpWeaver);
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
 
-        Assert.DoesNotContain(PackageWeavers.For(Project, "Game", editorUnit: false, []).Weavers, w => !IsBuiltIn(w));
-        Assert.Contains(PackageWeavers.For(Project, "Editor", editorUnit: true, []).Weavers, w => !IsBuiltIn(w));
+        Assert.DoesNotContain(PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Game", editorUnit: false, []).Weavers, w => !IsBuiltIn(w));
+        Assert.Contains(PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Editor", editorUnit: true, []).Weavers, w => !IsBuiltIn(w));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public class PackageWeaverTests : EditorTestHarness
         File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["false", "{assembly}"] } ] }""");
         var errors = new List<string>();
 
-        WeaveSetup setup = PackageWeavers.For(Project, "Game", editorUnit: false, errors);
+        WeaveSetup setup = PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Game", editorUnit: false, errors);
 
         Assert.Empty(errors);
         Assert.All(setup.Weavers, w => Assert.True(IsBuiltIn(w)));
@@ -119,6 +119,6 @@ public class PackageWeaverTests : EditorTestHarness
                 [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
         }
 
-        Assert.Equal(2, PackageWeavers.For(Project, "Game", editorUnit: false, []).Weavers.Count(w => !IsBuiltIn(w)));
+        Assert.Equal(2, PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Game", editorUnit: false, []).Weavers.Count(w => !IsBuiltIn(w)));
     }
 }

@@ -197,7 +197,7 @@ public class PluginTests : EditorTestHarness
         string nativePath = Path.Combine(nativeDir, nativeName);
         File.WriteAllBytes(nativePath, [0x4D, 0x5A, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05]); // not a valid managed assembly
 
-        Assert.True(PluginScanner.ScanAll(Project).Single(p => p.FileName == nativeName).IsNative,
+        Assert.True(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single(p => p.FileName == nativeName).IsNative,
             "A fake native library should be classified as native.");
 
         string outDir = RunBuild(AuthorEmptyScene());
@@ -276,7 +276,7 @@ public class PluginTests : EditorTestHarness
             File.WriteAllBytes(Path.Combine(dir, "libacme.so"), [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
         }
 
-        List<PluginInfo> plugins = PluginScanner.ScanAll(Project);
+        List<PluginInfo> plugins = PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None);
 
         Assert.Equal(["linux-arm64", "linux-x64"], plugins.Select(p => p.RuntimeIdentifierFor(BuildPlatforms.Linux)).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(plugins, p => p.AppliesToBuild(BuildPlatforms.Windows));
@@ -291,7 +291,7 @@ public class PluginTests : EditorTestHarness
         File.WriteAllBytes(file, [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
         MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, new Importers.PluginImporter().DefaultSettings()));
 
-        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+        PluginInfo plugin = PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single();
 
         Assert.Equal("linux-arm64", plugin.RuntimeIdentifierFor(BuildPlatforms.Linux));
         Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
@@ -310,7 +310,7 @@ public class PluginTests : EditorTestHarness
         settings[PluginInfo.Keys.Cpu] = new Prowl.Echo.EchoObject("x64");
         MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
 
-        Assert.Equal("linux-x64", PluginScanner.ScanAll(Project).Single().RuntimeIdentifierFor(BuildPlatforms.Linux));
+        Assert.Equal("linux-x64", PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single().RuntimeIdentifierFor(BuildPlatforms.Linux));
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public class PluginTests : EditorTestHarness
         settings[PluginInfo.Keys.PlatformChosen] = new Prowl.Echo.EchoObject(true);
         MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
 
-        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+        PluginInfo plugin = PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single();
 
         Assert.Equal("linux-x64", plugin.RuntimeIdentifierFor(BuildPlatforms.Linux));
         Assert.False(plugin.CpuFromRuntimeFolder);
@@ -337,7 +337,7 @@ public class PluginTests : EditorTestHarness
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "libacme.dylib"), [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]);
 
-        PluginInfo plugin = PluginScanner.ScanAll(Project).Single();
+        PluginInfo plugin = PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single();
 
         Assert.True(plugin.AppliesToBuild(BuildPlatforms.MacOS));
         Assert.False(plugin.AppliesToBuild(BuildPlatforms.Windows));
@@ -355,7 +355,7 @@ public class PluginTests : EditorTestHarness
             File.WriteAllBytes(Path.Combine(dir, "libacme.so"), [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
         }
 
-        List<PluginInfo> plugins = PluginScanner.ScanAll(Project);
+        List<PluginInfo> plugins = PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None);
 
         foreach (string arch in new[] { "x64", "arm64" })
         {
@@ -375,7 +375,7 @@ public class PluginTests : EditorTestHarness
         settings[PluginInfo.Keys.Cpu] = new Prowl.Echo.EchoObject("arm64");
         MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
 
-        PluginInfo plugin = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, "x64"));
+        PluginInfo plugin = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None), BuildPlatforms.Linux, "x64"));
         Assert.Equal("arm64", plugin.Cpu);
     }
 }

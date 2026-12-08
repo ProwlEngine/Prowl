@@ -172,7 +172,7 @@ public class PackageWeaverBuildTests : EditorTestHarness
         WriteScript("Enemy.cs", Enemy(1));
 
         string outDir = Path.Combine(Project.RootPath, "Temp", "PlayerScripts");
-        ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(Project, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, outDir);
+        ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, outDir);
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
 
         using ModuleDefinition shipped = ModuleDefinition.ReadModule(Assert.Single(result.Assemblies).DllPath);

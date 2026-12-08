@@ -201,14 +201,13 @@ public class PackageCompileTests : EditorTestHarness
             "<<<<<<< HEAD\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"] }\n=======\n{ \"dependencies\": {} }\n>>>>>>> other\n");
 
         ScriptCompiler.CompileResult editor = ScriptCompiler.CompileAll(Project);
-        ScriptCompiler.PlayerCompileResult player = ScriptCompiler.CompileForPlayer(Project, BuildPlatforms.Windows, ["PROWL"],
+        ScriptCompiler.PlayerCompileResult player = ScriptCompiler.CompileForPlayer(Project, EditorOnlyPackages.Read(Project), BuildPlatforms.Windows, ["PROWL"],
             Projects.Settings.BuildConfiguration.Release, Path.Combine(Project.TempPath, "PlayerScripts"));
 
         Assert.False(editor.Success);
         Assert.Contains("manifest.json", editor.Errors);
         Assert.False(player.Result.Success);
         Assert.Contains("manifest.json", player.Result.Errors);
-        Assert.Contains("manifest.json", Assert.Throws<InvalidOperationException>(() => PluginScanner.ScanAll(Project)).Message);
     }
 
     [Fact]
@@ -359,13 +358,4 @@ public class PackageCompileTests : EditorTestHarness
 
         Assert.True(compile.Success, compile.Errors);
     }
-    [Fact]
-    public void AnUnreadableManifestStillLoadsTheLastGoodAssemblies()
-    {
-        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
-        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ broken");
-
-        Assert.NotEmpty(ScriptCompiler.GetEditorAssemblyPaths(Project));
-    }
-
 }

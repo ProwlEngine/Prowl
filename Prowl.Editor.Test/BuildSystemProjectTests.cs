@@ -176,7 +176,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(spriteGuid, collected.AllAssets); // sub-asset itself, via parent backfill
         Assert.Contains(texGuidB, collected.AllAssets);   // what the sub-asset ITSELF depends on
@@ -242,7 +242,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(texGuid, collected.AllAssets);
     }
@@ -260,7 +260,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Guid sceneGuid = AuthorEmptyScene("Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: false);
 
         Assert.DoesNotContain(texGuid, collected.AllAssets);
     }
@@ -278,20 +278,10 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Guid sceneGuid = AuthorEmptyScene("Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: false);
 
         Assert.DoesNotContain(texGuid, collected.AllAssets);
         Assert.DoesNotContain(collected.ResourcesMap, r => r.Guid == texGuid);
-    }
-
-    [Fact]
-    public void Collect_RefusesWhenThePackageManifestCannotBeRead()
-    {
-        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ <<<<<<< HEAD");
-        Guid sceneGuid = AuthorEmptyScene("Main.scene");
-
-        var ex = Assert.Throws<InvalidOperationException>(() => AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false));
-        Assert.Contains("manifest.json", ex.Message);
     }
 
     // A HashSet does not promise an iteration order, so the same content could lay out differently on

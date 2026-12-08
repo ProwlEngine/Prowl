@@ -129,7 +129,7 @@ public class ScriptCompilationTests : EditorTestHarness
 
         string outDir = Path.Combine(Project.RootPath, "Temp", "PlayerScripts");
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL", "MY_GAME_FLAG"], BuildConfiguration.Release, outDir);
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL", "MY_GAME_FLAG"], BuildConfiguration.Release, outDir);
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
 
         ScriptCompiler.BuildAssembly game = Assert.Single(result.Assemblies);
@@ -164,7 +164,7 @@ public class ScriptCompilationTests : EditorTestHarness
         WriteScript("GameThing.cs", "public class GameThing { }");
 
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, Path.Combine(Project.RootPath, "Temp", "PlayerScripts"));
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, Path.Combine(Project.RootPath, "Temp", "PlayerScripts"));
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
 
         Assert.Equal([$"{Project.Name}.Game"], result.Assemblies.Select(a => a.Name));
@@ -342,7 +342,7 @@ public class ScriptCompilationTests : EditorTestHarness
     private string CompilePlayerScripts(BuildConfiguration configuration, string outDir)
     {
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL"], configuration, outDir);
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL"], configuration, outDir);
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
         return Assert.Single(result.Assemblies).DllPath;
     }
