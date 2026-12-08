@@ -2202,6 +2202,7 @@ public static partial class PrefabUtility
     /// </summary>
     internal static bool TryWriteFile(string absolutePath, string contents)
     {
+        if (Project.Current?.GetAssetPath(absolutePath) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return false;
         string temporaryPath = absolutePath + ".tmp";
         try
         {
