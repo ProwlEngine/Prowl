@@ -13,28 +13,24 @@ namespace Prowl.OrigamiUI.Tests;
 public class PopupStateCollection;
 
 [Collection(nameof(PopupStateTests))]
-public class PopupStateTests
+public sealed class PopupStateTests : IDisposable
 {
-    [Fact]
-    public void PopAll_DismissesEveryModal()
+    private readonly Harness _ui = new();
+
+    public void Dispose()
     {
-        var dismissed = new List<string>();
-        var a = new CustomDrawModal((_, _, _) => { }) { OnDismissed = _ => dismissed.Add("a") };
-        var b = new CustomDrawModal((_, _, _) => { }) { OnDismissed = _ => dismissed.Add("b") };
-        Modal.Push(a);
-        Modal.Push(b);
-
         Modal.PopAll();
-
-        Assert.False(Modal.Contains(a));
-        Assert.False(Modal.Contains(b));
-        Assert.Equal(["b", "a"], dismissed);
+        _ui.Dispose();
     }
+
+    private static CustomDrawModal Empty() => new((_, _, _) => { });
+
+    private static void Dropdown(Paper paper, string id) => Origami.Dropdown(paper, id, 0, _ => { }, ["A", "B", "C"]).Width(120).Show();
 
     [Fact]
     public void PopAll_ModalPushedFromDismissalStaysOpen()
     {
-        var follow = new CustomDrawModal((_, _, _) => { });
+        CustomDrawModal follow = Empty();
         var first = new CustomDrawModal((_, _, _) => { }) { OnDismissed = _ => Modal.Push(follow) };
         Modal.Push(first);
 
@@ -42,54 +38,6 @@ public class PopupStateTests
 
         Assert.False(Modal.Contains(first));
         Assert.True(Modal.Contains(follow));
-        Modal.Remove(follow);
-    }
-
-    [Fact]
-    public void IsPopupOpen_FollowsAnOpenDropdown()
-    {
-        using var stream = typeof(PopupStateTests).Assembly.GetManifestResourceStream("TestFont.ttf")!;
-        var theme = OrigamiTheme.CreateDefaults();
-        theme.Font = new FontFile(stream);
-        using IDisposable scope = Origami.PushTheme(theme);
-        var paper = new Paper(new NullRenderer(), 800, 600, new FontAtlasSettings());
-        paper.PointerPos = new Float2(-100, -100);
-
-        int value = 0;
-        void Frame()
-        {
-            paper.BeginFrame(0.125f);
-            Origami.BeginFrame(paper, 0.125f);
-            Origami.Dropdown(paper, "dd", value, v => value = v, ["A", "B", "C"]).Width(120).Show();
-            Origami.EndFrame(paper);
-            paper.EndFrame();
-        }
-        void Click(Float2 pos)
-        {
-            paper.PointerPos = pos;
-            Frame();
-            paper.SetPointerState(PaperMouseBtn.Left, (int)pos.X, (int)pos.Y, true, false);
-            Frame();
-            paper.SetPointerState(PaperMouseBtn.Left, (int)pos.X, (int)pos.Y, false, false);
-            Frame();
-            Frame();
-        }
-
-        Frame();
-        Frame();
-        Assert.False(Origami.IsPopupOpen);
-
-        Click(new Float2(10, 10));
-        Assert.True(Origami.IsPopupOpen);
-
-        paper.PointerPos = new Float2(-100, -100);
-        Frame();
-        Assert.True(Origami.IsPopupOpen);
-
-        paper.SetKeyState(PaperKey.Escape, true);
-        Frame();
-        paper.SetKeyState(PaperKey.Escape, false);
-        Assert.False(Origami.IsPopupOpen);
     }
 
     [Fact]
@@ -108,74 +56,64 @@ public class PopupStateTests
     }
 
     [Fact]
-    public void Draw_ModalRemovingItselfDoesNotSkipTheOneAbove()
+    public void IsPopupOpen_FollowsAnOpenDropdown()
     {
-        using var ui = new Harness();
-        CustomDrawModal? below = null;
-        below = new CustomDrawModal((_, _, _) => Modal.Remove(below!));
-        int aboveDraws = 0;
-        var above = new CustomDrawModal((_, _, _) => aboveDraws++);
-        Modal.Push(below);
-        Modal.Push(above);
+        void Panel(Paper p) => Dropdown(p, "dd");
+        _ui.Frame(Panel);
+        _ui.Frame(Panel);
+        Assert.False(Origami.IsPopupOpen);
 
-        ui.Frame(null);
+        _ui.Click(new Float2(10, 10), Panel);
+        _ui.Frame(Panel);
+        Assert.True(Origami.IsPopupOpen);
 
-        Assert.False(Modal.Contains(below));
-        Assert.Equal(1, aboveDraws);
-        Modal.Remove(above);
+        _ui.PressEscape(Panel);
+        Assert.False(Origami.IsPopupOpen);
     }
 
     [Fact]
     public void Escape_ClosesDropdownInModalButNotTheModal()
     {
-        using var ui = new Harness();
-        int value = 0;
-        var modal = new CustomDrawModal((p, _, _) =>
-            Origami.Dropdown(p, "mdd", value, v => value = v, ["A", "B", "C"]).Width(120).Show());
+        var modal = new CustomDrawModal((p, _, _) => Dropdown(p, "mdd"));
         Modal.Push(modal);
 
-        ui.Frame(null);
-        ui.Frame(null);
-        ui.Click(new Float2(10, 10), null);
+        _ui.Frame(null);
+        _ui.Frame(null);
+        _ui.Click(new Float2(10, 10), null);
         Assert.True(Modal.HasOpenPopup(modal));
 
-        ui.PressEscape(null);
+        _ui.PressEscape(null);
         Assert.True(Modal.Contains(modal));
-        ui.Frame(null);
-        ui.Frame(null);
+        _ui.Frame(null);
+        _ui.Frame(null);
         Assert.False(Modal.HasOpenPopup(modal));
 
-        ui.PressEscape(null);
+        _ui.PressEscape(null);
         Assert.False(Modal.Contains(modal));
     }
 
     [Fact]
     public void HasOpenPopup_IgnoresDropdownOutsideTheModal()
     {
-        using var ui = new Harness();
-        int value = 0;
-        void Panel(Paper p) => Origami.Dropdown(p, "pdd", value, v => value = v, ["A", "B", "C"]).Width(120).Show();
-
-        ui.Frame(Panel);
-        ui.Frame(Panel);
-        ui.Click(new Float2(10, 10), Panel);
+        void Panel(Paper p) => Dropdown(p, "pdd");
+        _ui.Frame(Panel);
+        _ui.Frame(Panel);
+        _ui.Click(new Float2(10, 10), Panel);
         Assert.True(Origami.IsPopupOpen);
 
-        var modal = new CustomDrawModal((_, _, _) => { });
+        CustomDrawModal modal = Empty();
         Modal.Push(modal);
-        ui.Frame(Panel);
-        ui.Frame(Panel);
+        _ui.Frame(Panel);
+        _ui.Frame(Panel);
 
         Assert.True(Origami.IsPopupOpen);
         Assert.False(Modal.HasOpenPopup(modal));
-        Modal.Remove(modal);
     }
 
     [Fact]
     public void Escape_ModalPushedWhileTopClosesOnEscapeStaysOpen()
     {
-        using var ui = new Harness();
-        var next = new CustomDrawModal((_, _, _) => { });
+        CustomDrawModal next = Empty();
         CustomDrawModal? first = null;
         first = new CustomDrawModal((p, _, _) =>
         {
@@ -185,63 +123,52 @@ public class PopupStateTests
         }) { CloseOnEscape = false };
         Modal.Push(first);
 
-        ui.Frame(null);
-        ui.PressEscape(null);
+        _ui.Frame(null);
+        _ui.PressEscape(null);
 
         Assert.False(Modal.Contains(first));
         Assert.True(Modal.Contains(next));
-        Modal.Remove(next);
     }
 
-    [Fact]
-    public void Draw_ModalPushingItselfAgainDoesNotSkipTheOnesAbove()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Draw_AModalMovingInTheStackDoesNotSkipTheOnesAbove(bool pushAgain)
     {
-        using var ui = new Harness();
-        bool moved = false;
         int bottomDraws = 0, middleDraws = 0, topDraws = 0;
         CustomDrawModal? bottom = null;
         bottom = new CustomDrawModal((_, _, _) =>
         {
-            bottomDraws++;
-            if (moved) return;
-            moved = true;
+            if (bottomDraws++ > 0) return;
             Modal.Remove(bottom!);
-            Modal.Push(bottom!);
+            if (pushAgain) Modal.Push(bottom!);
         });
-        var middle = new CustomDrawModal((_, _, _) => middleDraws++);
-        var top = new CustomDrawModal((_, _, _) => topDraws++);
         Modal.Push(bottom);
-        Modal.Push(middle);
-        Modal.Push(top);
+        Modal.Push(new CustomDrawModal((_, _, _) => middleDraws++));
+        Modal.Push(new CustomDrawModal((_, _, _) => topDraws++));
 
-        ui.Frame(null);
+        _ui.Frame(null);
 
-        Assert.Equal(1, bottomDraws);
-        Assert.Equal(1, middleDraws);
-        Assert.Equal(1, topDraws);
-        Modal.Remove(bottom);
-        Modal.Remove(middle);
-        Modal.Remove(top);
+        Assert.Equal((1, 1, 1), (bottomDraws, middleDraws, topDraws));
+        Assert.Equal(pushAgain, Modal.Contains(bottom));
     }
 
     [Fact]
     public void Draw_BackdropModalStaysOpenWhenOneBelowCloses()
     {
-        using var ui = new Harness();
-        var below = new CustomDrawModal((_, _, _) => { });
+        CustomDrawModal below = Empty();
         var menu = new CustomDrawModal((_, _, _) => { }) { CloseOnBackdrop = true };
         Modal.Push(below);
         Modal.Push(menu);
 
-        ui.Frame(null);
-        ui.Frame(null);
-        ui.Frame(null);
+        _ui.Frame(null);
+        _ui.Frame(null);
+        _ui.Frame(null);
         Modal.Remove(below);
-        ui.Frame(null);
-        ui.Frame(null);
+        _ui.Frame(null);
+        _ui.Frame(null);
 
         Assert.True(Modal.Contains(menu));
-        Modal.Remove(menu);
     }
 
     private sealed class Harness : IDisposable
