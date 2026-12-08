@@ -120,7 +120,9 @@ public sealed class FodyWeaver : IWeaver
         {
             if (!s_tasks.TryGetValue(key, out Type? type))
             {
-                string shadow = ShadowCopy(folder, key, ShadowRoot());
+                string root = ShadowRoot();
+                if (s_tasks.Count == 0) Prune(root, [Path.Combine(root, key)]);
+                string shadow = ShadowCopy(folder, key, root);
                 s_tasks[key] = type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
                     .GetType("Fody.WeavingTask", throwOnError: true)!;
             }
@@ -153,13 +155,18 @@ public sealed class FodyWeaver : IWeaver
     internal static string ShadowCopy(string folder, string key, string root)
     {
         string shadow = Path.Combine(root, key);
-        if (Directory.Exists(shadow))
+        if (Directory.Exists(shadow) && IsComplete(shadow))
         {
-            if (IsComplete(shadow)) return shadow;
-            try { Directory.Delete(shadow, recursive: true); }
+            try { Directory.SetLastWriteTimeUtc(shadow, DateTime.UtcNow); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return shadow;
         }
+        return Place(CopyBeside(folder, shadow), shadow);
+    }
 
+    // A copy written beside the shadow under a name of its own, so nothing loads it half written.
+    internal static string CopyBeside(string folder, string shadow)
+    {
         string partial = shadow + "." + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(partial);
         var copied = new StringBuilder();
@@ -172,12 +179,59 @@ public sealed class FodyWeaver : IWeaver
             copied.Append(relative).Append('\t').Append(new FileInfo(dest).Length).Append('\n');
         }
         File.WriteAllText(Path.Combine(partial, CopiedList), copied.ToString());
+        return partial;
+    }
 
-        // A broken copy another process still holds open is left alone, and this one is used instead.
-        if (Directory.Exists(shadow)) return partial;
+    // Moves the copy into the shadow's place. A complete shadow placed first wins, and a broken one still in use is left
+    // whole, with the copy used privately until a later prune.
+    internal static string Place(string partial, string shadow)
+    {
+        if (Directory.Exists(shadow))
+        {
+            if (IsComplete(shadow)) return Discard(partial, shadow);
+            if (!MoveAway(shadow)) return partial;
+        }
         try { Directory.Move(partial, shadow); }
-        catch (IOException) when (Directory.Exists(shadow)) { Directory.Delete(partial, recursive: true); }
+        catch (IOException) when (Directory.Exists(shadow)) { return IsComplete(shadow) ? Discard(partial, shadow) : partial; }
         return shadow;
+    }
+
+    private static string Discard(string partial, string shadow)
+    {
+        TryDelete(partial);
+        return shadow;
+    }
+
+    // Renamed before deleting, so a folder another process has open fails whole rather than losing some of its files.
+    private static bool MoveAway(string folder)
+    {
+        string away = folder + "." + Guid.NewGuid().ToString("N");
+        try { Directory.Move(folder, away); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        TryDelete(away);
+        return true;
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try { Directory.Delete(folder, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static readonly TimeSpan s_unusedFor = TimeSpan.FromDays(1);
+
+    // Deletes copies not used for a day, other than those in use here. Ones another process has open stay.
+    internal static void Prune(string root, IEnumerable<string> inUse)
+    {
+        if (!Directory.Exists(root)) return;
+        var keep = new HashSet<string>(inUse.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (string folder in Directory.GetDirectories(root))
+                if (!keep.Contains(Path.GetFullPath(folder)) && DateTime.UtcNow - Directory.GetLastWriteTimeUtc(folder) > s_unusedFor)
+                    MoveAway(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private const string CopiedList = ".copied";
