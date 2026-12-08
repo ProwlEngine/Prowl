@@ -448,7 +448,7 @@ internal static class CreatePackageDialog
         {
             if (name.Length == 0) return null;
             if (!PackageDescriptor.IsValidName(name, out string error)) return error;
-            if (manager.Find(name) != null || Directory.Exists(Path.Combine(manager.Project!.PackagesPath, name)))
+            if (manager.Find(name) != null || PackageManagerPanel.Exists(Path.Combine(manager.Project!.PackagesPath, name)))
                 return Loc.Get("pkg.name_taken", new { name });
             return null;
         }

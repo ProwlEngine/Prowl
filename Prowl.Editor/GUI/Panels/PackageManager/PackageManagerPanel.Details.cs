@@ -77,7 +77,7 @@ public sealed partial class PackageManagerPanel
                     // A broken entry is fixed in its file, so the file is a click away: the manifest, or the package's own package.json.
                     string? descriptor = package is { Source: PackageSource.Local, Folder: { } folder } ? Path.Combine(folder, PackageDescriptor.FileName) : null;
                     string? file = package.State == FolderState.Invalid && package.Source == PackageSource.Remote ? manager.ManifestPath
-                        : descriptor != null && File.Exists(descriptor) ? descriptor : null;
+                        : descriptor != null && Exists(descriptor) ? descriptor : null;
                     Callout(paper, "pm_d_problem", glyph, tint, package.Problem, file != null
                         ? () => Origami.Button(paper, "pm_d_problem_open", Loc.Get("pkg.open_file", new { file = Path.GetFileName(file) }), () => EditorUtils.OpenFileSystemPath(file))
                             .Small().Outline().Show()
@@ -247,13 +247,13 @@ public sealed partial class PackageManagerPanel
                 menu.Item(Loc.Get("pkg.reveal_in_project"), () => RevealInProject(package), enabled: package.State != FolderState.Missing, icon: EditorIcons.FolderOpen, tooltip: missingTip);
             if (package.Folder != null)
             {
-                bool there = Directory.Exists(package.Folder);
+                bool there = Exists(package.Folder);
                 menu.Item(Loc.Get("pkg.show_in_explorer"), () => EditorUtils.OpenFileSystemPath(package.Folder), enabled: there, icon: EditorIcons.FolderTree,
                     tooltip: there ? "" : Loc.Get("pkg.not_installed"));
             }
             if (package.State != FolderState.Invalid)
             {
-                bool backups = Directory.Exists(manager.BackupRoot);
+                bool backups = Exists(manager.BackupRoot);
                 menu.Item(Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), enabled: backups, icon: EditorIcons.BoxArchive,
                     tooltip: backups ? "" : Loc.Get("pkg.no_backups_yet"));
             }

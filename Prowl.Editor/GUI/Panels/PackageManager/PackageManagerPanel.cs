@@ -206,6 +206,17 @@ public sealed partial class PackageManagerPanel : DockPanel
         Forget(manager.CheckForUpdatesAsync());
     }
 
+    private static readonly Dictionary<string, (bool Exists, DateTime At)> s_exists = new(StringComparer.OrdinalIgnoreCase);
+
+    // Whether a file or folder is there, looked up at most once a second: draw code asks every frame.
+    internal static bool Exists(string path)
+    {
+        if (s_exists.TryGetValue(path, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromSeconds(1)) return known.Exists;
+        bool exists = System.IO.File.Exists(path) || System.IO.Directory.Exists(path);
+        s_exists[path] = (exists, DateTime.UtcNow);
+        return exists;
+    }
+
     // A task whose failure is shown another way, or not at all: its exception is read so it never reaches the crash reporter.
     internal static T Observed<T>(T task) where T : Task
     {
@@ -621,7 +632,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                     // The file that couldn't be read, so it can be fixed by hand.
                     if (manager.LoadErrorFile is { } file)
                     {
-                        bool gone = !System.IO.File.Exists(file) && !System.IO.Directory.Exists(file);
+                        bool gone = !Exists(file);
                         Origami.Button(paper, "pm_lerr_open", Loc.Get("pkg.open_file", new { file = System.IO.Path.GetFileName(file) }),
                                 () => EditorUtils.OpenFileSystemPath(file))
                             .Small().Outline().Disabled(gone).Tooltip(gone ? Loc.Get("pkg.file_gone", new { file = System.IO.Path.GetFileName(file) }) : "").Show();
