@@ -52,15 +52,15 @@ public static partial class Origami
     /// </summary>
     public static int PopupLayer { get; internal set; } = Layer.Topmost;
 
-    private static bool s_popupDrawn, s_popupWasDrawn;
+    private static bool s_popupWasDrawn;
 
     /// <summary>
     /// Whether a dropdown list was open this frame or the last one. Host keys like Enter and the arrows should give
     /// way to it, wherever the pointer is.
     /// </summary>
-    public static bool IsPopupOpen => s_popupDrawn || s_popupWasDrawn;
+    public static bool IsPopupOpen => PopupDrawn || s_popupWasDrawn;
 
-    internal static bool PopupDrawn { get => s_popupDrawn; set => s_popupDrawn = value; }
+    internal static bool PopupDrawn { get; set; }
 
     /// <summary>Scales every icon inside the box it is drawn in. Above 1 an icon can spill past its box.</summary>
     public static float IconScale { get; set; } = 1f;
@@ -204,8 +204,8 @@ public static partial class Origami
         OrigamiUI.Toasts.Draw(paper);
         TooltipSystem.Draw(paper);
 
-        s_popupWasDrawn = s_popupDrawn;
-        s_popupDrawn = false;
+        s_popupWasDrawn = PopupDrawn;
+        PopupDrawn = false;
     }
 
     // ── Widget factories ─────────────────────────────────────────
