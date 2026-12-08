@@ -981,7 +981,6 @@ public sealed class PackageManager : IDisposable
         return Enqueue(only != null ? $"Restore {only}" : "Restore packages", only, async (op, cancel) =>
         {
             var failures = new List<string>();
-            var restored = new List<string>();
             for (int i = 0; i < targets.Count; i++)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -989,10 +988,7 @@ public sealed class PackageManager : IDisposable
                 Reload();
                 if (Find(targets[i].Name) is not { Source: PackageSource.Remote, State: FolderState.Missing or FolderState.NeedsRestore } target) continue;
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
-                try
-                {
-                    if (await RestoreOneAsync(op, target, cancel)) restored.Add(target.Name);
-                }
+                try { await RestoreOneAsync(op, target, cancel); }
                 catch (OperationCanceledException) { throw; }
                 // Waiting gave up, which it would for every package after this one as well.
                 catch (Exception ex) when (IsExpected(ex) && ex is not NotNowException)
@@ -1005,7 +1001,7 @@ public sealed class PackageManager : IDisposable
         }, covered, stepwise: true, origin);
     }
 
-    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, CancellationToken cancel)
+    private async Task RestoreOneAsync(PackageOperation op, InstalledPackage target, CancellationToken cancel)
     {
         string name = target.Name;
         string folder = Layout.FolderOf(name);
@@ -1022,7 +1018,7 @@ public sealed class PackageManager : IDisposable
             try { changed = await ChangedFilesAsync(name, cancel); }
             // What was installed here can't be fetched as it was any more, so the edits are asked about without a list.
             catch (PackageVerificationException) { changed = []; }
-            if (!ActOn(op, name, await _host.AskAboutChangedFilesAsync(name, changed, cancel))) return false;
+            if (!ActOn(op, name, await _host.AskAboutChangedFilesAsync(name, changed, cancel))) return;
         }
 
         IReadOnlyList<PlannedPackage> plan;
@@ -1042,7 +1038,6 @@ public sealed class PackageManager : IDisposable
         }
 
         InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock, dropUnneeded: fromLock ? null : !op.Unattended);
-        return true;
     }
 
     /// <summary>Puts a package back as the lock has it. Its changed files are kept in the backup folder.</summary>
