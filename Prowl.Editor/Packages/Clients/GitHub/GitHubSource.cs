@@ -29,7 +29,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
     private GitHubClient Api => _github ??= new GitHubClient(null, GitHubClient.TokenFromEnvironment());
 
-    private static RepositoryLocator Parse(string spec)
+    protected override RepositoryLocator Parse(string spec)
     {
         if (!RepositoryLocator.TryParse(PackageSources.AddressOf(spec), out RepositoryLocator locator, out string error))
             throw new PackageException(error);
@@ -46,9 +46,6 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         return $"github:{l.Owner}/{l.Repository}{RepositoryLocator.PathQuery(l.SubPath)}";
     }
 
-    public override string Identity(string spec) => Parse(spec).Identity;
-    public override string? VersionIn(string spec) => Parse(spec).Ref;
-    protected override string? SubPathOf(string spec) => Parse(spec).SubPath;
 
     // A private repository, a listing cut short, the API's limit, or a token GitHub refused (one left in the environment,
     // expired) still works through git and its credential helpers.
@@ -79,13 +76,8 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         return Newest(await ApiOrGitAsync(api => api.ListTagsAsync(l.Owner, l.Repository, cancel), git => git.ListTagsAsync(HttpsUrl(l), cancel)));
     }
 
-    public override async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
-    {
-        RepositoryLocator l = Parse(spec);
-        string? reference = PinOrDefault(pin) ?? l.Ref;
-        string commit = await ApiOrGitAsync(api => api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel), git => git.ResolveCommitAsync(HttpsUrl(l), reference, cancel));
-        return new ResolvedPackage(Scheme, Normalize(spec), commit, reference);
-    }
+    protected override Task<string> ResolveCommitAsync(RepositoryLocator l, string? reference, CancellationToken cancel)
+        => ApiOrGitAsync(api => api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel), git => git.ResolveCommitAsync(HttpsUrl(l), reference, cancel));
 
     // Kept for the session: they count against GitHub's rate limit.
     private readonly Dictionary<string, IReadOnlyList<ReleaseInfo>> _releases = new(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +124,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public async Task<IReadOnlyList<string>> FindPackageFoldersAsync(string spec, string? pin, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
-        string? reference = PinOrDefault(pin) ?? l.Ref;
+        string? reference = PinOr(pin, l);
         string key = $"{l.Owner}/{l.Repository}@{reference}";
         lock (_folders)
             if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;

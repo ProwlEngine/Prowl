@@ -18,10 +18,9 @@ public abstract class GitFamilySource : IPackageSource
 {
     public abstract string Scheme { get; }
     public abstract string Normalize(string spec);
-    public abstract string Identity(string spec);
-    public virtual string? VersionIn(string spec) => null;
+    public string Identity(string spec) => Parse(spec).Identity;
+    public string? VersionIn(string spec) => Parse(spec).Ref;
     public abstract Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel);
-    public abstract Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel);
     public abstract Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel);
 
     public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package)
@@ -32,7 +31,7 @@ public abstract class GitFamilySource : IPackageSource
     /// <summary>Drops the wrapper folder, and everything outside the spec's <c>?path=</c> folder.</summary>
     public Func<string, string?> MapEntries(ResolvedPackage package, IReadOnlyList<string> entryPaths, Func<string, string?> readText)
     {
-        string? sub = SubPathOf(package.Spec);
+        string? sub = Parse(package.Spec).SubPath;
         return entryPath =>
         {
             int slash = entryPath.IndexOf('/');
@@ -43,9 +42,19 @@ public abstract class GitFamilySource : IPackageSource
         };
     }
 
-    protected abstract string? SubPathOf(string spec);
+    protected abstract RepositoryLocator Parse(string spec);
 
-    protected static string? PinOrDefault(string? pin) => string.IsNullOrWhiteSpace(pin) ? null : pin.Trim();
+    protected abstract Task<string> ResolveCommitAsync(RepositoryLocator l, string? reference, CancellationToken cancel);
+
+    public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
+    {
+        RepositoryLocator l = Parse(spec);
+        string? reference = PinOr(pin, l);
+        string commit = await ResolveCommitAsync(l, reference, cancel);
+        return new ResolvedPackage(Scheme, Normalize(spec), commit, reference);
+    }
+
+    protected static string? PinOr(string? pin, RepositoryLocator l) => string.IsNullOrWhiteSpace(pin) ? l.Ref : pin.Trim();
 
     protected static IReadOnlyList<string> Newest(IEnumerable<string> tags) => [.. PackageVersion.NewestFirst(tags)];
 }
