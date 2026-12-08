@@ -187,10 +187,10 @@ public sealed class EditorPackageHost : IPackageHost
     }
 
     // Compiles what the restore brought back: as a startup compile only while opening still waits on it, otherwise as any
-    // change is, so a restore ending during play follows the Play Mode preference.
+    // change is, so a restore ending during play follows the Play Mode preference. Only a refused one changed nothing.
     internal static void OpenRestoreFinished(PackageOperation restore, bool startupPending)
     {
-        if (restore.State != PackageOperationState.Succeeded) return;
+        if (restore.Refused) return;
         Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: startupPending);
     }
 
