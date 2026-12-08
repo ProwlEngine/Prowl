@@ -172,10 +172,10 @@ internal static class GeometryPrep
         }
 
         Double3 ext = hi - lo;
-        const double tooSmall = 1e-6;
-        const double tooBig = 1e6;
+        const double TooSmall = 1e-6;
+        const double TooBig = 1e6;
         double maxAxis = System.Math.Max(System.Math.Max(ext.X, ext.Y), ext.Z);
-        if (maxAxis < tooSmall || maxAxis > tooBig) return;
+        if (maxAxis < TooSmall || maxAxis > TooBig) return;
 
         double scale = 0.5 * side / maxAxis;
         for (int i = 0; i < n; ++i)
@@ -203,13 +203,13 @@ internal static class GeometryPrep
         var weldedNormals = new List<Double3>();
         var bucket = new Dictionary<long, List<int>>();
 
-        const double cell = WeldDistance * 5.0;
+        const double Cell = WeldDistance * 5.0;
 
         long Bucket(Double3 p)
         {
-            long bx = (long)System.Math.Floor(p.X / cell);
-            long by = (long)System.Math.Floor(p.Y / cell);
-            long bz = (long)System.Math.Floor(p.Z / cell);
+            long bx = (long)System.Math.Floor(p.X / Cell);
+            long by = (long)System.Math.Floor(p.Y / Cell);
+            long bz = (long)System.Math.Floor(p.Z / Cell);
             unchecked
             {
                 return (bx * 73856093L) ^ (by * 19349663L) ^ (bz * 83492791L);
@@ -223,7 +223,7 @@ internal static class GeometryPrep
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dz = -1; dz <= 1; ++dz)
                     {
-                        Double3 probe = p + new Double3(dx * cell, dy * cell, dz * cell);
+                        Double3 probe = p + new Double3(dx * Cell, dy * Cell, dz * Cell);
                         long key = Bucket(probe);
                         if (!bucket.TryGetValue(key, out List<int>? candidates)) continue;
                         foreach (int candidate in candidates)

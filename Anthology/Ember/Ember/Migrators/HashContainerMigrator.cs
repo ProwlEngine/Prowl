@@ -139,11 +139,11 @@ public sealed class HashContainerMigrator : IValueMigrator
                 return shell;
             }
 
-            const BindingFlags declared =
+            const BindingFlags Declared =
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
             for (Type? level = _containerBase; level != null && level != typeof(object); level = level.BaseType)
-                foreach (FieldInfo field in level.GetFields(declared))
+                foreach (FieldInfo field in level.GetFields(Declared))
                     field.SetValue(shell, field.GetValue(template));
 
             return shell;

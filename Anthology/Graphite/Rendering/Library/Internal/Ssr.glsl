@@ -158,9 +158,9 @@ uniform vec2 _ScreenSize;
 uniform float _BRDFBias;
 uniform float _EdgeFactor;
 uniform float _MaxMipMap;
-uniform int _RayReuse;
-uniform int _UseNormalization;
-uniform int _Fireflies;
+uniform bool _RayReuse;
+uniform bool _UseNormalization;
+uniform bool _Fireflies;
 // 0 while the view has no last frame to reflect
 uniform float _SourceValid;
 uniform GRAPHITE_SCREEN_TEXTURE _Scene0;
@@ -222,7 +222,7 @@ void main()
 
     vec2 bn = texture(_Noise, (vUV + _JitterSizeAndOffset.zw) * _ScreenSize / _NoiseSize).rg * 2.0 - 1.0;
     mat2 rot = mat2(bn.x, bn.y, -bn.y, bn.x);
-    int numResolve = _RayReuse == 1 ? 4 : 1;
+    int numResolve = _RayReuse ? 4 : 1;
     float NdotV = clamp(dot(viewNormal, V), 0.0, 1.0);
     float coneTangent = mix(0.0, roughness * (1.0 - _BRDFBias), NdotV * sqrt(roughness));
     float maxMip = _MaxMipMap - 1.0;
@@ -241,20 +241,20 @@ void main()
         float hitDepth = max(Graphite_Sample(_CameraDepthTexture, hitUV).r, 1e-7);
         vec3 hitViewPos = Graphite_PostViewPosition(view, hitUV, hitDepth);
         float weight = 1.0;
-        if (_UseNormalization == 1)
+        if (_UseNormalization)
             weight = BrdfWeight(V, normalize(hitViewPos - viewPos), viewNormal, roughness) / max(1e-5, pdf);
         float coneRadius = coneTangent * length(hitUV - vUV);
         float mip = clamp(log2(max(1e-5, coneRadius) * max(_ResolveSize.x, _ResolveSize.y)), 0.0, maxMip);
         vec4 s;
         s.rgb = SamplePyramid(hitUV, mip);
         s.a = EdgeFade(hitUV, _EdgeFactor) * mask * _SourceValid;
-        if (_Fireflies == 1)
+        if (_Fireflies)
             s.rgb /= 1.0 + Graphite_Luminance(s.rgb);
         result += s * weight;
         weightSum += weight;
     }
     result /= max(1e-5, weightSum);
-    if (_Fireflies == 1)
+    if (_Fireflies)
         result.rgb /= 1.0 - min(Graphite_Luminance(result.rgb), 0.95);
     outColor = max(vec4(1e-5), result);
 }
@@ -264,7 +264,7 @@ uniform GRAPHITE_SCREEN_TEXTURE _PreviousBuffer;
 uniform GRAPHITE_SCREEN_TEXTURE _RayCast;
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
 uniform GRAPHITE_SCREEN_TEXTURE _CameraMotionVectorsTexture;
-uniform int _ReflectionVelocity;
+uniform bool _ReflectionVelocity;
 uniform float _TScale;
 uniform float _TResponse;
 uniform vec2 _ScreenSize;
@@ -280,7 +280,7 @@ vec2 ReflectionVelocity(vec2 uv)
 
 void main()
 {
-    vec2 velocity = _ReflectionVelocity == 1 ? ReflectionVelocity(vUV) : Graphite_Sample(_CameraMotionVectorsTexture, vUV).rg;
+    vec2 velocity = _ReflectionVelocity ? ReflectionVelocity(vUV) : Graphite_Sample(_CameraMotionVectorsTexture, vUV).rg;
     vec4 current = Graphite_Sample(_MainTex, vUV);
     vec4 previous = Graphite_Sample(_PreviousBuffer, vUV - velocity);
     previous.rgb *= Graphite_PostExposureRatio(Graphite_PostView());

@@ -14,31 +14,31 @@ public static partial class Noise
         const float K2 = 0.020408163265306f; // 1/(7*7)
         const float Kz = 0.166666666667f; // 1/6
         const float Kzo = 0.416666666667f; // 1/2-1/6*2
-        const float jitter = 1.0f; // Less gives more regular pattern
+        const float Jitter = 1.0f; // Less gives more regular pattern
 
-        Float3 Pi = Mod289(Maths.Floor(position));
-        Float3 Pf = Maths.Frac(position) - 0.5f;
+        Float3 pi = Mod289(Maths.Floor(position));
+        Float3 pf = Maths.Frac(position) - 0.5f;
 
-        Float3 Pfx = Pf.X + new Float3(1.0f, 0.0f, -1.0f);
-        Float3 Pfy = Pf.Y + new Float3(1.0f, 0.0f, -1.0f);
-        Float3 Pfz = Pf.Z + new Float3(1.0f, 0.0f, -1.0f);
+        Float3 pfx = pf.X + new Float3(1.0f, 0.0f, -1.0f);
+        Float3 pfy = pf.Y + new Float3(1.0f, 0.0f, -1.0f);
+        Float3 pfz = pf.Z + new Float3(1.0f, 0.0f, -1.0f);
 
-        Float3 p = Permute(Pi.X + new Float3(-1.0f, 0.0f, 1.0f));
-        Float3 p1 = Permute(p + Pi.Y - 1.0f);
-        Float3 p2 = Permute(p + Pi.Y);
-        Float3 p3 = Permute(p + Pi.Y + 1.0f);
+        Float3 p = Permute(pi.X + new Float3(-1.0f, 0.0f, 1.0f));
+        Float3 p1 = Permute(p + pi.Y - 1.0f);
+        Float3 p2 = Permute(p + pi.Y);
+        Float3 p3 = Permute(p + pi.Y + 1.0f);
 
-        Float3 p11 = Permute(p1 + Pi.Z - 1.0f);
-        Float3 p12 = Permute(p1 + Pi.Z);
-        Float3 p13 = Permute(p1 + Pi.Z + 1.0f);
+        Float3 p11 = Permute(p1 + pi.Z - 1.0f);
+        Float3 p12 = Permute(p1 + pi.Z);
+        Float3 p13 = Permute(p1 + pi.Z + 1.0f);
 
-        Float3 p21 = Permute(p2 + Pi.Z - 1.0f);
-        Float3 p22 = Permute(p2 + Pi.Z);
-        Float3 p23 = Permute(p2 + Pi.Z + 1.0f);
+        Float3 p21 = Permute(p2 + pi.Z - 1.0f);
+        Float3 p22 = Permute(p2 + pi.Z);
+        Float3 p23 = Permute(p2 + pi.Z + 1.0f);
 
-        Float3 p31 = Permute(p3 + Pi.Z - 1.0f);
-        Float3 p32 = Permute(p3 + Pi.Z);
-        Float3 p33 = Permute(p3 + Pi.Z + 1.0f);
+        Float3 p31 = Permute(p3 + pi.Z - 1.0f);
+        Float3 p32 = Permute(p3 + pi.Z);
+        Float3 p33 = Permute(p3 + pi.Z + 1.0f);
 
         Float3 ox11 = Maths.Frac(p11 * K) - Ko;
         Float3 oy11 = Mod7(Maths.Floor(p11 * K)) * K - Ko;
@@ -76,41 +76,41 @@ public static partial class Noise
         Float3 oy33 = Mod7(Maths.Floor(p33 * K)) * K - Ko;
         Float3 oz33 = Maths.Floor(p33 * K2) * Kz - Kzo;
 
-        Float3 dx11 = Pfx + jitter * ox11;
-        Float3 dy11 = Pfy.X + jitter * oy11;
-        Float3 dz11 = Pfz.X + jitter * oz11;
+        Float3 dx11 = pfx + Jitter * ox11;
+        Float3 dy11 = pfy.X + Jitter * oy11;
+        Float3 dz11 = pfz.X + Jitter * oz11;
 
-        Float3 dx12 = Pfx + jitter * ox12;
-        Float3 dy12 = Pfy.X + jitter * oy12;
-        Float3 dz12 = Pfz.Y + jitter * oz12;
+        Float3 dx12 = pfx + Jitter * ox12;
+        Float3 dy12 = pfy.X + Jitter * oy12;
+        Float3 dz12 = pfz.Y + Jitter * oz12;
 
-        Float3 dx13 = Pfx + jitter * ox13;
-        Float3 dy13 = Pfy.X + jitter * oy13;
-        Float3 dz13 = Pfz.Z + jitter * oz13;
+        Float3 dx13 = pfx + Jitter * ox13;
+        Float3 dy13 = pfy.X + Jitter * oy13;
+        Float3 dz13 = pfz.Z + Jitter * oz13;
 
-        Float3 dx21 = Pfx + jitter * ox21;
-        Float3 dy21 = Pfy.Y + jitter * oy21;
-        Float3 dz21 = Pfz.X + jitter * oz21;
+        Float3 dx21 = pfx + Jitter * ox21;
+        Float3 dy21 = pfy.Y + Jitter * oy21;
+        Float3 dz21 = pfz.X + Jitter * oz21;
 
-        Float3 dx22 = Pfx + jitter * ox22;
-        Float3 dy22 = Pfy.Y + jitter * oy22;
-        Float3 dz22 = Pfz.Y + jitter * oz22;
+        Float3 dx22 = pfx + Jitter * ox22;
+        Float3 dy22 = pfy.Y + Jitter * oy22;
+        Float3 dz22 = pfz.Y + Jitter * oz22;
 
-        Float3 dx23 = Pfx + jitter * ox23;
-        Float3 dy23 = Pfy.Y + jitter * oy23;
-        Float3 dz23 = Pfz.Z + jitter * oz23;
+        Float3 dx23 = pfx + Jitter * ox23;
+        Float3 dy23 = pfy.Y + Jitter * oy23;
+        Float3 dz23 = pfz.Z + Jitter * oz23;
 
-        Float3 dx31 = Pfx + jitter * ox31;
-        Float3 dy31 = Pfy.Z + jitter * oy31;
-        Float3 dz31 = Pfz.X + jitter * oz31;
+        Float3 dx31 = pfx + Jitter * ox31;
+        Float3 dy31 = pfy.Z + Jitter * oy31;
+        Float3 dz31 = pfz.X + Jitter * oz31;
 
-        Float3 dx32 = Pfx + jitter * ox32;
-        Float3 dy32 = Pfy.Z + jitter * oy32;
-        Float3 dz32 = Pfz.Y + jitter * oz32;
+        Float3 dx32 = pfx + Jitter * ox32;
+        Float3 dy32 = pfy.Z + Jitter * oy32;
+        Float3 dz32 = pfz.Y + Jitter * oz32;
 
-        Float3 dx33 = Pfx + jitter * ox33;
-        Float3 dy33 = Pfy.Z + jitter * oy33;
-        Float3 dz33 = Pfz.Z + jitter * oz33;
+        Float3 dx33 = pfx + Jitter * ox33;
+        Float3 dy33 = pfy.Z + Jitter * oy33;
+        Float3 dz33 = pfz.Z + Jitter * oz33;
 
         Float3 d11 = dx11 * dx11 + dy11 * dy11 + dz11 * dz11;
         Float3 d12 = dx12 * dx12 + dy12 * dy12 + dz12 * dz12;

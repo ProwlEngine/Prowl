@@ -284,19 +284,19 @@ public sealed class PropertyGridBuilder
 /// <summary>Rendering logic for the PropertyGrid builder.</summary>
 public static class PropertyGridRenderer
 {
-    [ThreadStatic] private static object? _rootTarget;
-    [ThreadStatic] private static PropertyGridConfig? _activeConfig;
+    [ThreadStatic] private static object? s_rootTarget;
+    [ThreadStatic] private static PropertyGridConfig? s_activeConfig;
 
     /// <summary>
     /// True while the field currently being drawn has differing values across a multi-object selection.
     /// FieldDrawers may read this to render a "mixed" placeholder; the grid also marks it visually.
     /// </summary>
-    [ThreadStatic] internal static bool IsMixedField;
+    [ThreadStatic] internal static bool s_isMixedField;
 
     // The overridden field about to be drawn, consumed by DrawField so the marker also shows on fields an attribute handler draws.
-    [ThreadStatic] private static string? _pendingOverride;
-    [ThreadStatic] private static Action<string>? _onMarkerClicked;
-    [ThreadStatic] private static string? _markerTooltip;
+    [ThreadStatic] private static string? s_pendingOverride;
+    [ThreadStatic] private static Action<string>? s_onMarkerClicked;
+    [ThreadStatic] private static string? s_markerTooltip;
 
     /// <summary>Single-target entry point.</summary>
     public static void Draw(Paper paper, string id, object target, PropertyGridConfig config,
@@ -325,15 +325,15 @@ public static class PropertyGridRenderer
         bool isRoot = depth == 0;
         bool multi = targets.Count > 1;
 
-        Action<string>? outerMarkerClicked = _onMarkerClicked;
-        string? outerMarkerTooltip = _markerTooltip;
-        _onMarkerClicked = onMarkerClicked;
-        _markerTooltip = markerTooltip;
+        Action<string>? outerMarkerClicked = s_onMarkerClicked;
+        string? outerMarkerTooltip = s_markerTooltip;
+        s_onMarkerClicked = onMarkerClicked;
+        s_markerTooltip = markerTooltip;
 
         if (isRoot)
         {
-            _rootTarget = representative;
-            _activeConfig = config;
+            s_rootTarget = representative;
+            s_activeConfig = config;
             for (int t = 0; t < targets.Count; t++)
                 if (targets[t] != null) config.OnBeginRoot?.Invoke(targets[t]);
         }
@@ -364,7 +364,7 @@ public static class PropertyGridRenderer
                         break;
                 }
 
-                _pendingOverride = overrides != null && overrides.Contains(field.Name) ? field.Name : null;
+                s_pendingOverride = overrides != null && overrides.Contains(field.Name) ? field.Name : null;
                 if (begun == attrs.Length) // no handler hid the field
                 {
                     bool isMixed = multi && IsFieldMixed(targets, field);
@@ -377,9 +377,9 @@ public static class PropertyGridRenderer
                         if (handler != null)
                         {
                             string label = meta.Label;
-                            IsMixedField = isMixed;
+                            s_isMixedField = isMixed;
                             bool h = handler.OnDraw(paper, fieldId, label, attr, field, representative, applyAll, depth);
-                            IsMixedField = false;
+                            s_isMixedField = false;
                             if (h) { handled = true; break; }
                         }
                     }
@@ -392,7 +392,7 @@ public static class PropertyGridRenderer
                         DrawField(paper, fieldId, label, fieldType, value, config, applyAll, depth, isMixed: isMixed);
                     }
                 }
-                _pendingOverride = null;
+                s_pendingOverride = null;
 
                 // Post-draw attribute handlers: exactly the ones that began, so a hidden field still closes their scopes
                 for (int a = 0; a < begun; a++)
@@ -419,11 +419,11 @@ public static class PropertyGridRenderer
 
         if (isRoot)
         {
-            _rootTarget = null;
-            _activeConfig = null;
+            s_rootTarget = null;
+            s_activeConfig = null;
         }
-        _onMarkerClicked = outerMarkerClicked;
-        _markerTooltip = outerMarkerTooltip;
+        s_onMarkerClicked = outerMarkerClicked;
+        s_markerTooltip = outerMarkerTooltip;
     }
 
     // ── DrawField (public for external callers like MaterialPropertyDrawer) ──
@@ -431,8 +431,8 @@ public static class PropertyGridRenderer
     public static void DrawField(Paper paper, string id, string label, Type fieldType,
         object? value, PropertyGridConfig config, Action<object?> onChange, int depth, bool isOverridden = false, bool isMixed = false)
     {
-        string? overriddenField = _pendingOverride;
-        _pendingOverride = null;
+        string? overriddenField = s_pendingOverride;
+        s_pendingOverride = null;
         isOverridden |= overriddenField != null;
 
         // Notify host before drawing
@@ -480,12 +480,12 @@ public static class PropertyGridRenderer
             if (isOverridden || isMixed)
             {
                 Color dot = isOverridden ? theme.Primary.C500 : theme.Amber.C400;
-                Action<string>? onMarkerClicked = isOverridden && overriddenField != null ? _onMarkerClicked : null;
+                Action<string>? onMarkerClicked = isOverridden && overriddenField != null ? s_onMarkerClicked : null;
                 ElementBuilder marker = paper.Box("ov").Width(8).Height(m.RowHeight);
                 if (onMarkerClicked != null)
                 {
                     marker.Cursor(PaperCursor.Pointer).OnClick(overriddenField!, (name, _) => onMarkerClicked(name));
-                    if (_markerTooltip != null) marker.Tooltip(_markerTooltip);
+                    if (s_markerTooltip != null) marker.Tooltip(s_markerTooltip);
                 }
                 else marker.IsNotInteractable();
                 using (marker.Enter())
@@ -528,9 +528,9 @@ public static class PropertyGridRenderer
             // The label (above) and control split the row by the theme's LabelWidthPercent.
             using (paper.Box("ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
             {
-                IsMixedField = isMixed;
+                s_isMixedField = isMixed;
                 DrawFieldControl(paper, $"{id}_v", fieldType, value, config, onChange, depth);
-                IsMixedField = false;
+                s_isMixedField = false;
             }
         }
     }
@@ -694,7 +694,7 @@ public static class PropertyGridRenderer
         Scribe.FontFile semi = theme.SemiBold ?? font;
         Scribe.FontFile mono = theme.Mono ?? font;
 
-        UnitValue ST = UnitValue.Stretch();
+        UnitValue st = UnitValue.Stretch();
         Color bd = theme.BorderSoft;
         Color glass = theme.Glass;
         Color tHi = theme.Ink.C500; Color tMid = theme.Ink.C300; Color tLo = theme.Ink.C200; Color tDim = theme.Ink.C100;
@@ -704,7 +704,7 @@ public static class PropertyGridRenderer
         // Null collection: a full-width Create button.
         if (list == null)
         {
-            using (paper.Row($"{id}_null").Width(ST).Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Enter())
+            using (paper.Row($"{id}_null").Width(st).Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Enter())
                 Origami.Button(paper, $"{id}_create", "Create", () =>
                     onChange(collectionType.IsArray ? Array.CreateInstance(elementType, 0) : Activator.CreateInstance(collectionType))).Show();
             return;
@@ -816,7 +816,7 @@ public static class PropertyGridRenderer
             float rowH = m.RowHeight + 6f;
             float headH = m.RowHeight + 2f;
             float cr = m.ContainerRounding;
-            using (paper.Column($"{id}_coll").Width(ST).Height(UnitValue.Auto)
+            using (paper.Column($"{id}_coll").Width(st).Height(UnitValue.Auto)
                 .Rounded(cr).BorderColor(bd).BorderWidth(1).Clip().Enter())
             {
                 ElementHandle listEl = paper.CurrentParent;
@@ -824,30 +824,30 @@ public static class PropertyGridRenderer
                 float anim = paper.AnimateBool(expanded, 0.18f);
                 float headBottom = expanded || anim > 0.001f ? 0f : cr;
 
-                using (paper.Row("ch").Width(ST).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium).BackgroundColor(glass)
+                using (paper.Row("ch").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium).BackgroundColor(glass)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => paper.SetElementStorage(listEl, "exp", !paper.GetElementStorage<bool>(listEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer)
                     .Enter())
                 {
-                    paper.Box("ci").Width(14).Height(headH).Margin(0, 0, ST, ST).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, acc, size: 12f);
-                    paper.Box("cc").Width(ST).Height(headH).IsNotInteractable()
+                    paper.Box("ci").Width(14).Height(headH).Margin(0, 0, st, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, acc, size: 12f);
+                    paper.Box("cc").Width(st).Height(headH).IsNotInteractable()
                         .Text(string.IsNullOrEmpty(label) ? $"{list.Count} elements" : $"{label}  ({list.Count})", font)
                         .TextColor(tMid).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("cv").Width(12).Height(headH).Margin(0, 0, ST, ST).IsNotInteractable()
+                    paper.Box("cv").Width(12).Height(headH).Margin(0, 0, st, st).IsNotInteractable()
                         .Icon(paper, expanded ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
                 }
 
                 if (!expanded && anim <= 0.001f) return;
 
-                using (paper.Column("body").Width(ST).Height(UnitValue.Lerp(0, UnitValue.Auto, anim)).Clip().Enter())
+                using (paper.Column("body").Width(st).Height(UnitValue.Lerp(0, UnitValue.Auto, anim)).Clip().Enter())
                 {
-                    paper.Box("chd").Width(ST).Height(1).BackgroundColor(bd).IsNotInteractable();
+                    paper.Box("chd").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
 
                     for (int i = 0; i < list.Count; i++)
                     {
                         int idx = i; string sk = stableIds[i];
-                        ElementBuilder rowB = paper.Row($"{id}_r_{sk}").Width(ST).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.PaddingSmall, m.Padding, m.PaddingSmall, m.PaddingSmall).Gap(m.SpacingLarge);
+                        ElementBuilder rowB = paper.Row($"{id}_r_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.PaddingSmall, m.Padding, m.PaddingSmall, m.PaddingSmall).Gap(m.SpacingLarge);
                         if (BeingDragged(sk)) rowB.BackgroundColor(theme.Selected);
                         CaptureRow(idx, rowB);
                         using (rowB.Enter())
@@ -858,19 +858,19 @@ public static class PropertyGridRenderer
                             paper.Box($"{id}_i_{sk}").Width(14).Height(rowH).IsNotInteractable()
                                 .Text(idx.ToString(), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
 
-                            using (paper.Box($"{id}_v_{sk}").Width(ST).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
+                            using (paper.Box($"{id}_v_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
                                 DrawFieldControl(paper, $"{id}_el_{sk}", elementType, list[idx], config, v => { list[idx] = v; onChange(list); }, depth + 1);
 
-                            paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, ST, ST)
+                            paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, st, st)
                                 .Hovered.BackgroundColor(redBg).End()
                                 .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
                                 .OnClick(idx, (j, _) => RemoveAt(j)).Cursor(PaperCursor.Pointer);
                         }
                         if (i < list.Count - 1)
-                            paper.Box($"{id}_d_{sk}").Width(ST).Height(1).BackgroundColor(bd).IsNotInteractable();
+                            paper.Box($"{id}_d_{sk}").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
                     }
 
-                    paper.Box("add").Width(ST).Height(headH).RoundedBottom(cr)
+                    paper.Box("add").Width(st).Height(headH).RoundedBottom(cr)
                         .Hovered.BackgroundColor(theme.Hover).End()
                         .Text("+ Add Element", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
                         .OnClick(0, (_, _) => AddNew()).Cursor(PaperCursor.Pointer);
@@ -883,7 +883,7 @@ public static class PropertyGridRenderer
         {
             float rowH = m.RowHeight + 4f;
             float cr = m.ContainerRounding;
-            ElementBuilder cardB = paper.Column($"{id}_nel_{sk}").Width(ST).Height(UnitValue.Auto)
+            ElementBuilder cardB = paper.Column($"{id}_nel_{sk}").Width(st).Height(UnitValue.Auto)
                 .Rounded(cr).BorderColor(bd).BorderWidth(1)
                 .BackgroundColor(BeingDragged(sk) ? theme.Selected : System.Drawing.Color.FromArgb(6, 255, 255, 255)).Clip();
             CaptureRow(i, cardB);
@@ -892,7 +892,7 @@ public static class PropertyGridRenderer
                 ElementHandle nelEl = paper.CurrentParent;
                 bool exp = paper.GetElementStorage<bool>(nelEl, "exp", config.ExpandByDefault);
 
-                ElementBuilder nh = paper.Row($"{id}_nh_{sk}").Width(ST).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium)
+                ElementBuilder nh = paper.Row($"{id}_nh_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingMedium)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(sk, (k, _) => paper.SetElementStorage(nelEl, "exp", !paper.GetElementStorage<bool>(nelEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer);
@@ -913,10 +913,10 @@ public static class PropertyGridRenderer
                         .Text(i.ToString(), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
 
                     // Show the element's actual concrete type, not the list's (base) element type.
-                    paper.Box($"{id}_nt_{sk}").Width(ST).Height(rowH).IsNotInteractable()
+                    paper.Box($"{id}_nt_{sk}").Width(st).Height(rowH).IsNotInteractable()
                         .Text(list[i]?.GetType().Name ?? elementType.Name, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-                    paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, ST, ST)
+                    paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, st, st)
                         .Hovered.BackgroundColor(redBg).End()
                         .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
                         .OnClick(i, (j, e) => { e.StopPropagation(); RemoveAt(j); }).Cursor(PaperCursor.Pointer);
@@ -924,8 +924,8 @@ public static class PropertyGridRenderer
 
                 if (exp)
                 {
-                    paper.Box($"{id}_nd_{sk}").Width(ST).Height(1).BackgroundColor(bd).IsNotInteractable();
-                    using (paper.Column($"{id}_nbody_{sk}").Width(ST).Height(UnitValue.Auto).Padding(0, 0, m.SpacingSmall, m.PaddingSmall).Enter())
+                    paper.Box($"{id}_nd_{sk}").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
+                    using (paper.Column($"{id}_nbody_{sk}").Width(st).Height(UnitValue.Auto).Padding(0, 0, m.SpacingSmall, m.PaddingSmall).Enter())
                     {
                         object? elem = list[i];
                         int capIdx = i;
@@ -936,7 +936,7 @@ public static class PropertyGridRenderer
                             Draw(paper, $"{id}_nbf_{sk}", elem, config, changed => { list[capIdx] = changed; onChange(list); }, null, depth + 1);
                         else
                             // Null element: a type picker to assign / instantiate a value.
-                            using (paper.Row($"{id}_npw_{sk}").Width(ST).Height(UnitValue.Auto).Padding(m.SpacingLarge, m.SpacingLarge, m.PaddingSmall, m.PaddingSmall).Enter())
+                            using (paper.Row($"{id}_npw_{sk}").Width(st).Height(UnitValue.Auto).Padding(m.SpacingLarge, m.SpacingLarge, m.PaddingSmall, m.PaddingSmall).Enter())
                                 config.DrawTypePicker?.Invoke(paper, $"{id}_np_{sk}", elementType, null, v => { list[capIdx] = v; onChange(list); });
                     }
                 }
@@ -949,7 +949,7 @@ public static class PropertyGridRenderer
             Color color = DepthColor(depth);
             float headH = m.RowHeight + 6f;
             float cr = m.ContainerRounding;
-            using (paper.Column($"{id}_nl").Width(ST).Height(UnitValue.Auto)
+            using (paper.Column($"{id}_nl").Width(st).Height(UnitValue.Auto)
                 .Rounded(cr).BorderColor(bd).BorderWidth(1).BackgroundColor(System.Drawing.Color.FromArgb(36, 0, 0, 0)).Clip().Enter())
             {
                 ElementHandle listEl = paper.CurrentParent;
@@ -957,36 +957,36 @@ public static class PropertyGridRenderer
                 float anim = paper.AnimateBool(expanded, 0.18f);
                 float headBottom = expanded || anim > 0.001f ? 0f : cr;
 
-                using (paper.Row("nlh").Width(ST).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingLarge).BackgroundColor(glass)
+                using (paper.Row("nlh").Width(st).Height(headH).Rounded(cr, cr, headBottom, headBottom).Padding(m.SpacingLarge, m.SpacingLarge, 0, 0).Gap(m.SpacingLarge).BackgroundColor(glass)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => paper.SetElementStorage(listEl, "exp", !paper.GetElementStorage<bool>(listEl, "exp", config.ExpandByDefault)))
                     .Cursor(PaperCursor.Pointer)
                     .Enter())
                 {
-                    paper.Box("nli").Width(14).Height(headH).Margin(0, 0, ST, ST).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, color, size: 13f);
+                    paper.Box("nli").Width(14).Height(headH).Margin(0, 0, st, st).IsNotInteractable().Icon(paper, OrigamiGlyphs.LayerGroup_I, color, size: 13f);
                     paper.Box("nlt").Width(UnitValue.Auto).Height(headH).IsNotInteractable()
                         .Text(string.IsNullOrEmpty(label) ? elementType.Name : label, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("nlc").Width(ST).Height(headH).Margin(4, 0, 0, 0).IsNotInteractable()
+                    paper.Box("nlc").Width(st).Height(headH).Margin(4, 0, 0, 0).IsNotInteractable()
                         .Text($"[{list.Count}]", mono).TextColor(tLo).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("nlv").Width(12).Height(headH).Margin(0, 0, ST, ST).IsNotInteractable()
+                    paper.Box("nlv").Width(12).Height(headH).Margin(0, 0, st, st).IsNotInteractable()
                         .Icon(paper, expanded ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
                 }
 
                 if (!expanded && anim <= 0.001f) return;
 
-                using (paper.Column("nlwrap").Width(ST).Height(UnitValue.Lerp(0, UnitValue.Auto, anim)).Clip().Enter())
+                using (paper.Column("nlwrap").Width(st).Height(UnitValue.Lerp(0, UnitValue.Auto, anim)).Clip().Enter())
                 {
-                    paper.Box("nlhd").Width(ST).Height(1).BackgroundColor(bd).IsNotInteractable();
+                    paper.Box("nlhd").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
 
-                    using (paper.Column("nlb").Width(ST).Height(UnitValue.Auto).Padding(m.Padding, m.Padding, m.Padding, m.Padding).Gap(m.SpacingMedium).Enter())
+                    using (paper.Column("nlb").Width(st).Height(UnitValue.Auto).Padding(m.Padding, m.Padding, m.Padding, m.Padding).Gap(m.SpacingMedium).Enter())
                     {
                         if (list.Count == 0)
-                            paper.Box("nle").Width(ST).Height(m.RowHeight).IsNotInteractable()
+                            paper.Box("nle").Width(st).Height(m.RowHeight).IsNotInteractable()
                                 .Text("Empty list", font).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
                         for (int i = 0; i < list.Count; i++)
                             DrawElement(i, stableIds[i]);
 
-                        paper.Box("nladd").Width(ST).Height(m.RowHeight + 2f).Rounded(m.Rounding)
+                        paper.Box("nladd").Width(st).Height(m.RowHeight + 2f).Rounded(m.Rounding)
                             .Hovered.BackgroundColor(theme.Hover).End()
                             .Text($"+ Add {elementType.Name}", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
                             .OnClick(0, (_, _) => AddNew()).Cursor(PaperCursor.Pointer);
@@ -1279,13 +1279,13 @@ public static class PropertyGridRenderer
 
     private static FieldInfo[] ComputeSerializableFields(Type type)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         var fields = new List<FieldInfo>();
         Type? current = type;
 
         while (current != null && current != typeof(object))
         {
-            foreach (FieldInfo field in current.GetFields(flags))
+            foreach (FieldInfo field in current.GetFields(Flags))
             {
                 if (field.IsStatic) continue;
                 bool shouldSerialize = field.IsPublic || field.GetCustomAttribute<SerializeFieldAttribute>() != null;

@@ -16,49 +16,49 @@ internal sealed class GeometryBuffer<T>
 {
     private const int MinimumCapacity = 256;
 
-    internal T[] Array;
-    internal int Count;
+    internal T[] _array;
+    internal int _count;
 
     internal GeometryBuffer(int capacity = MinimumCapacity)
     {
-        Array = new T[capacity < MinimumCapacity ? MinimumCapacity : capacity];
+        _array = new T[capacity < MinimumCapacity ? MinimumCapacity : capacity];
     }
 
-    internal ReadOnlySpan<T> AsSpan() => new ReadOnlySpan<T>(Array, 0, Count);
+    internal ReadOnlySpan<T> AsSpan() => new ReadOnlySpan<T>(_array, 0, _count);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Add(in T item)
     {
-        if (Count == Array.Length)
-            Grow(Count + 1);
+        if (_count == _array.Length)
+            Grow(_count + 1);
 
-        Array[Count++] = item;
+        _array[_count++] = item;
     }
 
     internal void AddRange(List<T> items)
     {
         int count = items.Count;
         Reserve(count);
-        items.CopyTo(Array, Count);
-        Count += count;
+        items.CopyTo(_array, _count);
+        _count += count;
     }
 
     /// <summary>Ensures room for <paramref name="additional"/> more items without reallocating.</summary>
     internal void Reserve(int additional)
     {
-        int needed = Count + additional;
-        if (needed > Array.Length)
+        int needed = _count + additional;
+        if (needed > _array.Length)
             Grow(needed);
     }
 
-    internal void Clear() => Count = 0;
+    internal void Clear() => _count = 0;
 
     private void Grow(int needed)
     {
-        int capacity = Array.Length;
+        int capacity = _array.Length;
         while (capacity < needed)
             capacity *= 2;
 
-        System.Array.Resize(ref Array, capacity);
+        System.Array.Resize(ref _array, capacity);
     }
 }

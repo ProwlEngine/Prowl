@@ -368,27 +368,27 @@ public sealed class ColorFieldBuilder
 
     // ── HSV Inputs ───────────────────────────────────────────────
 
-    private static readonly SysColor HueCol = SysColor.FromArgb(255, 251, 113, 133);
-    private static readonly SysColor SatCol = SysColor.FromArgb(255, 74, 222, 128);
-    private static readonly SysColor ValCol = SysColor.FromArgb(255, 96, 165, 250);
-    private static readonly SysColor AlphaCol = SysColor.FromArgb(255, 148, 143, 171);
-    private static readonly SysColor RedCol = SysColor.FromArgb(255, 251, 113, 133);
-    private static readonly SysColor GreenCol = SysColor.FromArgb(255, 74, 222, 128);
-    private static readonly SysColor BlueCol = SysColor.FromArgb(255, 96, 165, 250);
+    private static readonly SysColor s_hueCol = SysColor.FromArgb(255, 251, 113, 133);
+    private static readonly SysColor s_satCol = SysColor.FromArgb(255, 74, 222, 128);
+    private static readonly SysColor s_valCol = SysColor.FromArgb(255, 96, 165, 250);
+    private static readonly SysColor s_alphaCol = SysColor.FromArgb(255, 148, 143, 171);
+    private static readonly SysColor s_redCol = SysColor.FromArgb(255, 251, 113, 133);
+    private static readonly SysColor s_greenCol = SysColor.FromArgb(255, 74, 222, 128);
+    private static readonly SysColor s_blueCol = SysColor.FromArgb(255, 96, 165, 250);
 
     private void DrawHSVInputs(ElementHandle popEl, float h, float s, float v, float a)
     {
         using (_paper.Row($"{_id}_cf_hsv_row").Height(UnitValue.Auto).Gap(_theme.Metrics.Spacing).Enter())
         {
             ChannelNumeric("H", $"{_id}_cf_h", (int)h, 0, 360, nh =>
-            { _paper.SetElementStorage(popEl, "h", (float)nh); EmitFromHSV(popEl); }, HueCol);
+            { _paper.SetElementStorage(popEl, "h", (float)nh); EmitFromHSV(popEl); }, s_hueCol);
             ChannelNumeric("S", $"{_id}_cf_s", (int)(s * 100), 0, 100, ns =>
-            { _paper.SetElementStorage(popEl, "s", ns / 100f); EmitFromHSV(popEl); }, SatCol);
+            { _paper.SetElementStorage(popEl, "s", ns / 100f); EmitFromHSV(popEl); }, s_satCol);
             ChannelNumeric("V", $"{_id}_cf_v", (int)(v * 100), 0, 100, nv =>
-            { _paper.SetElementStorage(popEl, "v", nv / 100f); EmitFromHSV(popEl); }, ValCol);
+            { _paper.SetElementStorage(popEl, "v", nv / 100f); EmitFromHSV(popEl); }, s_valCol);
             if (_showAlpha)
                 ChannelNumeric("A", $"{_id}_cf_a", (int)(a * 255), 0, 255, na =>
-                { _paper.SetElementStorage(popEl, "a", na / 255f); EmitFromHSV(popEl); }, AlphaCol);
+                { _paper.SetElementStorage(popEl, "a", na / 255f); EmitFromHSV(popEl); }, s_alphaCol);
         }
     }
 
@@ -399,16 +399,16 @@ public sealed class ColorFieldBuilder
         using (_paper.Row($"{_id}_cf_rgb_row").Height(UnitValue.Auto).Gap(_theme.Metrics.Spacing).Enter())
         {
             ChannelNumeric("R", $"{_id}_cf_r", Clamp255(c.R), 0, 255, nr =>
-            { var nc = new Color(nr / 255f, c.G, c.B, c.A); SyncHSV(popEl, nc); _setter(nc); }, RedCol);
+            { var nc = new Color(nr / 255f, c.G, c.B, c.A); SyncHSV(popEl, nc); _setter(nc); }, s_redCol);
             ChannelNumeric("G", $"{_id}_cf_g", Clamp255(c.G), 0, 255, ng =>
-            { var nc = new Color(c.R, ng / 255f, c.B, c.A); SyncHSV(popEl, nc); _setter(nc); }, GreenCol);
+            { var nc = new Color(c.R, ng / 255f, c.B, c.A); SyncHSV(popEl, nc); _setter(nc); }, s_greenCol);
             ChannelNumeric("B", $"{_id}_cf_b", Clamp255(c.B), 0, 255, nb =>
-            { var nc = new Color(c.R, c.G, nb / 255f, c.A); SyncHSV(popEl, nc); _setter(nc); }, BlueCol);
+            { var nc = new Color(c.R, c.G, nb / 255f, c.A); SyncHSV(popEl, nc); _setter(nc); }, s_blueCol);
             if (_showAlpha)
             {
                 float a = _paper.GetElementStorage(popEl, "a", 1f);
                 ChannelNumeric("A", $"{_id}_cf_a2", Clamp255(a), 0, 255, na =>
-                { _paper.SetElementStorage(popEl, "a", na / 255f); _setter(new Color(c.R, c.G, c.B, na / 255f)); }, AlphaCol);
+                { _paper.SetElementStorage(popEl, "a", na / 255f); _setter(new Color(c.R, c.G, c.B, na / 255f)); }, s_alphaCol);
             }
         }
     }

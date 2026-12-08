@@ -133,8 +133,8 @@ public static class TextMeasurement
 
                 if (LogicalW(text) > availableWidth)
                 {
-                    const string ell = "...";
-                    float ellW = LogicalW(ell);
+                    const string Ell = "...";
+                    float ellW = LogicalW(Ell);
                     // Binary-search the longest prefix whose width + ellipsis still fits.
                     int lo = 0, hi = text.Length;
                     while (lo < hi)
@@ -143,7 +143,7 @@ public static class TextMeasurement
                         if (LogicalW(text[..mid]) + ellW <= availableWidth) lo = mid;
                         else hi = mid - 1;
                     }
-                    text = lo > 0 ? text[..lo] + ell : ell;
+                    text = lo > 0 ? text[..lo] + Ell : Ell;
                     wasCut = true;
                 }
             }
@@ -226,45 +226,45 @@ internal sealed class TextLayoutCache
 /// <summary>Fingerprint of everything that decides a plain text layout. A mismatch rebuilds it.</summary>
 internal readonly struct PlainTextKey : IEquatable<PlainTextKey>
 {
-    readonly string Text;
-    readonly float PixelSize, LetterSpacing, WordSpacing, LineHeight, FbScale, Width;
-    readonly int TabSize;
-    readonly FontQuality Quality;
-    readonly FontFile? Font;
-    readonly GlyphCustomizer? Customizer;
-    readonly bool NoLigatures, Truncated;
-    readonly TextWrapMode Wrap;
-    readonly Scribe.TextAlignment Alignment;
+    readonly string _text;
+    readonly float _pixelSize, _letterSpacing, _wordSpacing, _lineHeight, _fbScale, _width;
+    readonly int _tabSize;
+    readonly FontQuality _quality;
+    readonly FontFile? _font;
+    readonly GlyphCustomizer? _customizer;
+    readonly bool _noLigatures, _truncated;
+    readonly TextWrapMode _wrap;
+    readonly Scribe.TextAlignment _alignment;
 
     // Width is 0 for text whose layout does not depend on the element width.
     public PlainTextKey(string text, in TextLayoutSettings s, float fbScale, float width, bool truncated)
     {
-        Text = text;
-        PixelSize = s.PixelSize;
-        LetterSpacing = s.LetterSpacing;
-        WordSpacing = s.WordSpacing;
-        LineHeight = s.LineHeight;
-        TabSize = s.TabSize;
-        Quality = s.Quality;
-        Font = s.Font;
-        Customizer = s.Customizer;
-        NoLigatures = s.NoLigatures;
-        Wrap = s.WrapMode;
-        Alignment = s.Alignment;
-        FbScale = fbScale;
-        Width = width;
-        Truncated = truncated;
+        _text = text;
+        _pixelSize = s.PixelSize;
+        _letterSpacing = s.LetterSpacing;
+        _wordSpacing = s.WordSpacing;
+        _lineHeight = s.LineHeight;
+        _tabSize = s.TabSize;
+        _quality = s.Quality;
+        _font = s.Font;
+        _customizer = s.Customizer;
+        _noLigatures = s.NoLigatures;
+        _wrap = s.WrapMode;
+        _alignment = s.Alignment;
+        _fbScale = fbScale;
+        _width = width;
+        _truncated = truncated;
     }
 
     public bool Equals(PlainTextKey o) =>
-        ReferenceEquals(Font, o.Font) && ReferenceEquals(Customizer, o.Customizer)
-        && TabSize == o.TabSize && Quality == o.Quality && NoLigatures == o.NoLigatures
-        && Wrap == o.Wrap && Alignment == o.Alignment && Truncated == o.Truncated
-        && PixelSize == o.PixelSize && LetterSpacing == o.LetterSpacing && WordSpacing == o.WordSpacing
-        && LineHeight == o.LineHeight && FbScale == o.FbScale && Width.Equals(o.Width)
-        && (ReferenceEquals(Text, o.Text) || string.Equals(Text, o.Text));
+        ReferenceEquals(_font, o._font) && ReferenceEquals(_customizer, o._customizer)
+        && _tabSize == o._tabSize && _quality == o._quality && _noLigatures == o._noLigatures
+        && _wrap == o._wrap && _alignment == o._alignment && _truncated == o._truncated
+        && _pixelSize == o._pixelSize && _letterSpacing == o._letterSpacing && _wordSpacing == o._wordSpacing
+        && _lineHeight == o._lineHeight && _fbScale == o._fbScale && _width.Equals(o._width)
+        && (ReferenceEquals(_text, o._text) || string.Equals(_text, o._text));
 
     public override bool Equals(object? obj) => obj is PlainTextKey o && Equals(o);
 
-    public override int GetHashCode() => HashCode.Combine(Text, PixelSize, TabSize, (int)Quality, Font, FbScale, Width);
+    public override int GetHashCode() => HashCode.Combine(_text, _pixelSize, _tabSize, (int)_quality, _font, _fbScale, _width);
 }

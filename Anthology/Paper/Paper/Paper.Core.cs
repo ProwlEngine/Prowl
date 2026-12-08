@@ -21,7 +21,7 @@ public partial class Paper
     // Layout and hierarchy management
     private ElementHandle _rootElementHandle;
     internal Stack<ElementHandle> _elementStack = new Stack<ElementHandle>();
-    private readonly Stack<int> _IDStack = new Stack<int>();
+    private readonly Stack<int> _idStack = new Stack<int>();
     private readonly HashSet<int> _createdElements = [];
 
     private readonly Dictionary<int, Hashtable> _storage = [];
@@ -122,7 +122,7 @@ public partial class Paper
 
         // Clear collections
         _elementStack.Clear();
-        _IDStack.Clear();
+        _idStack.Clear();
         _createdElements.Clear();
 
         // Push the root element onto the stack
@@ -193,8 +193,8 @@ public partial class Paper
 
         // Initialize stacks
         _elementStack.Push(_rootElementHandle);
-        _IDStack.Clear();
-        _IDStack.Push(0);
+        _idStack.Clear();
+        _idStack.Push(0);
         _createdElements.Clear();
         _builderCount = 0;
 
@@ -211,44 +211,44 @@ public partial class Paper
     {
         // Build the DevTools UI (if open) so it is part of this frame's tree, then time each phase.
         _devTools.OnEndFrameStart();
-        long __t = _devTools.Timing ? Stopwatch.GetTimestamp() : 0;
+        long t = _devTools.Timing ? Stopwatch.GetTimestamp() : 0;
 
         // Update element styles
         UpdateStyles(DeltaTime, RootElement);
-        __t = _devTools.Phase("Styles", __t);
+        t = _devTools.Phase("Styles", t);
 
         // Layout phase
         OnEndOfFramePreLayout?.Invoke();
         ComputeLayout();
         OnEndOfFramePostLayout?.Invoke();
-        __t = _devTools.Phase("Layout", __t);
+        t = _devTools.Phase("Layout", t);
 
         // Post-layout callbacks
         CallPostLayoutRecursive(RootElement);
-        __t = _devTools.Phase("PostLayout", __t);
+        t = _devTools.Phase("PostLayout", t);
 
         // Resolve every element's transform once, now that positions are final. Rendering,
         // culling, layer collection and both hit-test walks all need it, and each of them used
         // to rebuild it from the style itself.
         ComputeTransforms(_rootElementHandle, Transform2D.Identity, true);
-        __t = _devTools.Phase("Transforms", __t);
+        t = _devTools.Phase("Transforms", t);
 
         // Compute per-element subtree culling bounds now that positions are final, so
         // RenderElement can skip subtrees that fall entirely outside the clip.
         ComputeCullingBounds(_rootElementHandle);
-        __t = _devTools.Phase("Culling", __t);
+        t = _devTools.Phase("Culling", t);
 
         // Collect layered elements for independent hit testing
         _layeredElements.Clear();
         CollectLayeredElements(_rootElementHandle);
-        __t = _devTools.Phase("Layered", __t);
+        t = _devTools.Phase("Layered", t);
 
         // Reset rendering state
         _canvas.ResetState();
 
         // Input and interaction handling
         HandleInteractions();
-        __t = _devTools.Phase("Interaction", __t);
+        t = _devTools.Phase("Interaction", t);
 
         // Render all elements.
         //
@@ -260,14 +260,14 @@ public partial class Paper
         deferred.Clear();
         RenderElement(_rootElementHandle, Layer.Base, deferred);
         DrainDeferred(deferred);
-        __t = _devTools.Phase("Render", __t);
+        t = _devTools.Phase("Render", t);
 
         // Update stats
         CountOfAllElements = (uint)_createdElements.Count;
 
         // Finalize rendering
         _canvas.Render();
-        __t = _devTools.Phase("Upload", __t);
+        t = _devTools.Phase("Upload", t);
 
         EndInputFrame();
 
@@ -877,7 +877,7 @@ public partial class Paper
     {
         ArgumentNullException.ThrowIfNull(stringID);
 
-        int storageHash = HashCode.Combine(CurrentParent.Data.ID, _IDStack.Peek(), stringID, intID, lineID);
+        int storageHash = HashCode.Combine(CurrentParent.Data.ID, _idStack.Peek(), stringID, intID, lineID);
 
         if (!_createdElements.Add(storageHash))
             throw new Exception($"Element already exists with this ID: {stringID}:{intID}:{lineID} = {storageHash} Parent: {CurrentParent.Data.ID}\nPlease use a different ID.");
@@ -1027,7 +1027,7 @@ public partial class Paper
     /// </summary>
     public void PushID(int id)
     {
-        _IDStack.Push(HashCode.Combine(id, _IDStack.Peek()));
+        _idStack.Push(HashCode.Combine(id, _idStack.Peek()));
     }
 
     /// <summary>
@@ -1035,8 +1035,8 @@ public partial class Paper
     /// </summary>
     public void PopID()
     {
-        if (_IDStack.Count > 1)
-            _IDStack.Pop();
+        if (_idStack.Count > 1)
+            _idStack.Pop();
         else
             throw new Exception("Cannot pop the root ID.");
     }

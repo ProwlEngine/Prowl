@@ -44,16 +44,16 @@ public static class FileDialog
     // ── State ────────────────────────────────────────────────
     // The floating overlay is just the shared browser rendered on the modal stack over its own
     // EmbeddedState — the exact same code path as an inline DrawEmbedded.
-    private static bool _isOpen;
-    private static Action<string?>? _onComplete;
-    private static FileDialogConfig? _config;
-    private static FileDialogMode _overlayMode;
-    private static EmbeddedState _overlayState = new();
-    private static IModal? _modalHandle;
+    private static bool s_isOpen;
+    private static Action<string?>? s_onComplete;
+    private static FileDialogConfig? s_config;
+    private static FileDialogMode s_overlayMode;
+    private static EmbeddedState s_overlayState = new();
+    private static IModal? s_modalHandle;
 
-    public static bool IsOpen => _isOpen;
+    public static bool IsOpen => s_isOpen;
 
-    private static readonly Color SideBg = Color.FromArgb(36, 0, 0, 0);        // sidebar background
+    private static readonly Color s_sideBg = Color.FromArgb(36, 0, 0, 0);        // sidebar background
 
     // ── API ──────────────────────────────────────────────────
 
@@ -63,32 +63,32 @@ public static class FileDialog
         string? startPath = null, string[]? filters = null, string[]? filterLabels = null,
         FileDialogConfig? config = null)
     {
-        _isOpen = true;
-        _onComplete = onComplete;
-        _config = config;
-        _overlayMode = mode;
+        s_isOpen = true;
+        s_onComplete = onComplete;
+        s_config = config;
+        s_overlayMode = mode;
 
-        _overlayState = new EmbeddedState { Filters = filters };
+        s_overlayState = new EmbeddedState { Filters = filters };
         string path = startPath ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
         if (!Directory.Exists(path)) path = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        EnsureInit(_overlayState, path);
+        EnsureInit(s_overlayState, path);
 
-        _modalHandle = new CustomDrawModal((paper, layer, stackIndex) =>
-            RenderBrowser(paper, "__fd_overlay", 820f, 560f, _overlayState, _config, _overlayMode,
+        s_modalHandle = new CustomDrawModal((paper, layer, stackIndex) =>
+            RenderBrowser(paper, "__fd_overlay", 820f, 560f, s_overlayState, s_config, s_overlayMode,
                 onChoose: p => Close(p),
                 onClose: () => Close(null),
                 floating: true, layer: layer))
         { CloseOnEscape = true };
-        Modal.Push(_modalHandle);
+        Modal.Push(s_modalHandle);
     }
 
     public static void Close(string? result = null)
     {
-        _isOpen = false;
-        if (_modalHandle != null) { Modal.Remove(_modalHandle); _modalHandle = null; }
-        if (result != null) _config?.OnFileOpened?.Invoke(result);
-        Action<string?>? cb = _onComplete;
-        _onComplete = null;
+        s_isOpen = false;
+        if (s_modalHandle != null) { Modal.Remove(s_modalHandle); s_modalHandle = null; }
+        if (result != null) s_config?.OnFileOpened?.Invoke(result);
+        Action<string?>? cb = s_onComplete;
+        s_onComplete = null;
         cb?.Invoke(result);
     }
 
@@ -141,24 +141,24 @@ public static class FileDialog
     }
 
     // Quick access folders and drives, asked of the system once a second instead of every frame.
-    private static readonly List<(string Label, string Path)> _drives = [];
-    private static string _home = "", _desktop = "", _docs = "", _downloads = "";
-    private static long _placesStamp = long.MinValue;
+    private static readonly List<(string Label, string Path)> s_drives = [];
+    private static string s_home = "", s_desktop = "", s_docs = "", s_downloads = "";
+    private static long s_placesStamp = long.MinValue;
 
     private static void RefreshPlaces()
     {
         long now = Environment.TickCount64;
-        if (_placesStamp != long.MinValue && now - _placesStamp < 1000) return;
-        _placesStamp = now;
+        if (s_placesStamp != long.MinValue && now - s_placesStamp < 1000) return;
+        s_placesStamp = now;
 
         static string Existing(string path) => !string.IsNullOrEmpty(path) && Directory.Exists(path) ? path : "";
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _home = Existing(home);
-        _desktop = Existing(Environment.GetFolderPath(Environment.SpecialFolder.Desktop));
-        _docs = Existing(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-        _downloads = Existing(string.IsNullOrEmpty(home) ? "" : Path.Combine(home, "Downloads"));
+        s_home = Existing(home);
+        s_desktop = Existing(Environment.GetFolderPath(Environment.SpecialFolder.Desktop));
+        s_docs = Existing(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        s_downloads = Existing(string.IsNullOrEmpty(home) ? "" : Path.Combine(home, "Downloads"));
 
-        _drives.Clear();
+        s_drives.Clear();
         try
         {
             var seen = new HashSet<string>();
@@ -169,18 +169,18 @@ public static class FileDialog
                 // One path can be mounted more than once, and its row ID is built from the path
                 if (!seen.Add(dn)) continue;
                 string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? dn : $"{d.VolumeLabel} ({dn.TrimEnd(Path.DirectorySeparatorChar)})";
-                _drives.Add((label, dn));
+                s_drives.Add((label, dn));
             }
         }
         catch { }
     }
 
-    private static readonly string[] SystemMountRoots = ["/proc", "/sys", "/dev", "/run", "/snap", "/boot"];
+    private static readonly string[] s_systemMountRoots = ["/proc", "/sys", "/dev", "/run", "/snap", "/boot"];
 
     private static bool IsSystemMount(string path)
-        => !OperatingSystem.IsWindows() && SystemMountRoots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal));
+        => !OperatingSystem.IsWindows() && s_systemMountRoots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal));
 
-    private static readonly Dictionary<string, EmbeddedState> _embedded = [];
+    private static readonly Dictionary<string, EmbeddedState> s_embedded = [];
 
     /// <summary>
     /// Draw a self-contained file browser inline at the current layout position (no modal
@@ -190,8 +190,8 @@ public static class FileDialog
     public static void DrawEmbedded(Paper paper, string id, float width, float height,
         string? startPath = null, FileDialogConfig? config = null)
     {
-        if (!_embedded.TryGetValue(id, out EmbeddedState? st))
-            _embedded[id] = st = new EmbeddedState();
+        if (!s_embedded.TryGetValue(id, out EmbeddedState? st))
+            s_embedded[id] = st = new EmbeddedState();
         EnsureInit(st, startPath);
         RenderBrowser(paper, id, width, height, st, config, FileDialogMode.Open,
             onChoose: config?.OnFileOpened, onClose: null, floating: false, layer: 0);
@@ -311,8 +311,8 @@ public static class FileDialog
 
         static IOrigamiIcon Ico(IconPainter p, Color col)
         {
-            if (!_icons.TryGetValue((p, col), out IOrigamiIcon? icon))
-                _icons[(p, col)] = icon = new IconAction((canvas, rect, _, _) => DrawIcon(canvas, rect, p, (float)rect.Size.X, col));
+            if (!s_icons.TryGetValue((p, col), out IOrigamiIcon? icon))
+                s_icons[(p, col)] = icon = new IconAction((canvas, rect, _, _) => DrawIcon(canvas, rect, p, (float)rect.Size.X, col));
             return icon;
         }
 
@@ -336,10 +336,10 @@ public static class FileDialog
         }
 
         // ── layout metrics ───────────────────────────────────────
-        const float toolbarH = 34f, footH = 44f, sideW = 142f;
-        const float iconW = 26f, rowPadL = 12f;
-        float bodyH = height - toolbarH - footH - 2f;   // dividers below toolbar + above foot
-        float listAreaW = width - sideW - 1f;           // vertical divider
+        const float ToolbarH = 34f, FootH = 44f, SideW = 142f;
+        const float IconW = 26f, RowPadL = 12f;
+        float bodyH = height - ToolbarH - FootH - 2f;   // dividers below toolbar + above foot
+        float listAreaW = width - SideW - 1f;           // vertical divider
 
         List<FileEntry> display = string.IsNullOrEmpty(st.Search)
             ? st.Entries
@@ -377,19 +377,19 @@ public static class FileDialog
                 crumbs.Add((parts[i], accum));
             }
 
-            const int maxCrumbs = 4;
-            int start = Math.Max(0, crumbs.Count - maxCrumbs);
+            const int MaxCrumbs = 4;
+            int start = Math.Max(0, crumbs.Count - MaxCrumbs);
 
-            using (paper.Row($"{id}_crumbs").Width(UnitValue.Stretch()).Height(toolbarH)
+            using (paper.Row($"{id}_crumbs").Width(UnitValue.Stretch()).Height(ToolbarH)
                 .PaddingLeft(4).Gap(1).Clip().Enter())
             {
-                void Sep(string sid) => paper.Box(sid).Width(UnitValue.Auto).Height(toolbarH).Padding(2, 2, 0, 0)
+                void Sep(string sid) => paper.Box(sid).Width(UnitValue.Auto).Height(ToolbarH).Padding(2, 2, 0, 0)
                     .Text(">", font).TextColor(ink.C200).FontSize(m.FontSizeSmall - 1).Alignment(TextAlignment.MiddleCenter);
 
                 if (start > 0)
                 {
                     string tp = crumbs[start - 1].Path;
-                    ElementBuilder eb = paper.Box("cr_ell").Width(UnitValue.Auto).Height(toolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
+                    ElementBuilder eb = paper.Box("cr_ell").Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
                         .Text("...", font).TextColor(ink.C300).FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleCenter)
                         .Hovered.BackgroundColor(theme.Hover).End();
                     eb.OnClick(0, (_, _) => NavigateTo(tp, true));
@@ -400,7 +400,7 @@ public static class FileDialog
                 {
                     (string? label, string? cpath) = crumbs[i];
                     bool last = i == crumbs.Count - 1;
-                    ElementBuilder cb = paper.Box("cr", i).Width(UnitValue.Auto).Height(toolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
+                    ElementBuilder cb = paper.Box("cr", i).Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
                         .Text(label, last ? titleFont : font).TextColor(last ? ink.C500 : ink.C300)
                         .FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
                     if (!last)
@@ -467,7 +467,7 @@ public static class FileDialog
             // Toolbar: back / fwd / up + breadcrumb + search + new folder (+ close X when floating).
             // Use Padding: the edge buttons set an explicit Margin for vertical
             // centering, which would override container child-margins and touch the edges.
-            using (paper.Row("tb").Height(toolbarH)
+            using (paper.Row("tb").Height(ToolbarH)
                 .BackgroundColor(theme.Glass).RoundedTop(m.ContainerRounding)
                 .Padding(10, 10, 0, 0).Gap(4).Enter())
             {
@@ -475,7 +475,7 @@ public static class FileDialog
                 TbBtn($"{id}_fwd", DrawForward, st.HistoryIndex < st.History.Count - 1, NavFwd);
                 TbBtn($"{id}_up", DrawUp, ParentOf(st) != null, NavUp);
                 Breadcrumb();
-                VC($"{id}_swrap", UnitValue.Pixels(132), toolbarH, () =>
+                VC($"{id}_swrap", UnitValue.Pixels(132), ToolbarH, () =>
                     Origami.TextField(paper, $"{id}_search", st.Search, v => st.Search = v)
                         .Search("Search").Width(UnitValue.Stretch()).Height(26).Show());
                 TbBtn($"{id}_toggle_hidden", st.ShowHiddenEntries ? DrawOpenEye : DrawClosedEye, true, () => { st.ShowHiddenEntries = !st.ShowHiddenEntries; Reload(); }, tooltip: st.ShowHiddenEntries ? "Hide hidden files" : "Show hidden files");
@@ -488,21 +488,21 @@ public static class FileDialog
             // Body: sidebar + (column header + list)
             using (paper.Row("body").Height(bodyH).Enter())
             {
-                using (paper.Column("side").Width(sideW).Height(UnitValue.Stretch())
-                    .BackgroundColor(SideBg)
+                using (paper.Column("side").Width(SideW).Height(UnitValue.Stretch())
+                    .BackgroundColor(s_sideBg)
                     .Padding(7, 7, 7, 7).Gap(1).Enter())
                 {
                     RefreshPlaces();
 
                     SideSection("qa", "Quick Access");
-                    if (_home.Length > 0) SideRow($"{id}_qa_home", DrawHome, theme.Primary.C500, "Home", _home);
-                    if (_desktop.Length > 0) SideRow($"{id}_qa_desk", DrawFolder, theme.Amber.C500, "Desktop", _desktop);
-                    if (_docs.Length > 0) SideRow($"{id}_qa_docs", DrawDoc, theme.Blue.C500, "Documents", _docs);
-                    if (_downloads.Length > 0) SideRow($"{id}_qa_dl", DrawFolder, theme.Amber.C500, "Downloads", _downloads);
+                    if (s_home.Length > 0) SideRow($"{id}_qa_home", DrawHome, theme.Primary.C500, "Home", s_home);
+                    if (s_desktop.Length > 0) SideRow($"{id}_qa_desk", DrawFolder, theme.Amber.C500, "Desktop", s_desktop);
+                    if (s_docs.Length > 0) SideRow($"{id}_qa_docs", DrawDoc, theme.Blue.C500, "Documents", s_docs);
+                    if (s_downloads.Length > 0) SideRow($"{id}_qa_dl", DrawFolder, theme.Amber.C500, "Downloads", s_downloads);
 
                     SideSep("drv");
                     SideSection("drv", "Drives");
-                    foreach ((string? dlabel, string? dn) in _drives)
+                    foreach ((string? dlabel, string? dn) in s_drives)
                         SideRow($"{id}_drv_{dn}", DrawDrive, ink.C400, dlabel, dn);
                 }
                 paper.Box("vsep").Width(1).Height(UnitValue.Stretch()).BackgroundColor(theme.BorderSoft);
@@ -523,9 +523,9 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("rn").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(rowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
                         {
-                            using (paper.Box("rn_i").Width(iconW).Height(m.RowHeight).IsNotInteractable().Enter())
+                            using (paper.Box("rn_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawPencil, 15f, theme.Primary.C500));
                             Origami.TextField(paper, $"{id}_rn_n", st.RenameName, v => st.RenameName = v)
                                 .Placeholder("New name").Width(UnitValue.Stretch()).Show();
@@ -539,9 +539,9 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("nf").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(rowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
                         {
-                            using (paper.Box("nf_i").Width(iconW).Height(m.RowHeight).IsNotInteractable().Enter())
+                            using (paper.Box("nf_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawFolder, 15f, theme.Amber.C500));
                             Origami.TextField(paper, $"{id}_nf_n", st.NewFolderName, v => st.NewFolderName = v)
                                 .Placeholder("Name").Width(UnitValue.Stretch()).Show();
@@ -625,14 +625,14 @@ public static class FileDialog
                 FileDialogMode.SelectFolder => "Select Folder",
                 _ => "Open",
             };
-            using (paper.Row("foot").Height(footH)
+            using (paper.Row("foot").Height(FootH)
                 .BackgroundColor(theme.Glass).RoundedBottom(m.ContainerRounding)
                 .Padding(11, 11, 0, 0).Gap(8).Enter())
             {
-                paper.Box("foot_l").Width(UnitValue.Auto).Height(footH)
+                paper.Box("foot_l").Width(UnitValue.Auto).Height(FootH)
                     .Text(mode == FileDialogMode.SelectFolder ? "Folder:" : "File name:", font).TextColor(ink.C200)
                     .FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                VC($"{id}_fnwrap", UnitValue.Stretch(), footH, () =>
+                VC($"{id}_fnwrap", UnitValue.Stretch(), FootH, () =>
                     Origami.TextField(paper, $"{id}_fn", st.FileName, v =>
                     {
                         if (Path.IsPathRooted(v.Trim(['"', '\''])))
@@ -647,13 +647,13 @@ public static class FileDialog
                         }
                     })
                         .Width(UnitValue.Stretch()).Show());
-                VC($"{id}_cwrap", UnitValue.Auto, footH, () =>
+                VC($"{id}_cwrap", UnitValue.Auto, FootH, () =>
                     Origami.Button(paper, $"{id}_cancel", "Cancel", () =>
                     {
                         if (onClose != null) onClose();
                         else { st.Selected = ""; st.FileName = ""; }
                     }).Show());
-                VC($"{id}_owrap", UnitValue.Auto, footH, () =>
+                VC($"{id}_owrap", UnitValue.Auto, FootH, () =>
                     Origami.Button(paper, $"{id}_open", primaryLabel, () =>
                     {
                         string target = mode == FileDialogMode.SelectFolder
@@ -673,7 +673,7 @@ public static class FileDialog
     private delegate void IconPainter(Canvas canvas, float cx, float cy, float size, Color color);
 
     // One icon per painter and colour, shared by every row that uses it.
-    private static readonly Dictionary<(IconPainter, Color), IOrigamiIcon> _icons = [with(new IconKeyComparer())];
+    private static readonly Dictionary<(IconPainter, Color), IOrigamiIcon> s_icons = [with(new IconKeyComparer())];
 
     // Painters are compared by reference, which avoids the reflection a delegate's own hash does.
     private sealed class IconKeyComparer : IEqualityComparer<(IconPainter Painter, Color Color)>
@@ -685,17 +685,17 @@ public static class FileDialog
             => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Painter) ^ key.Color.ToArgb();
     }
 
-    private static readonly HashSet<string> _imgExts = [with(StringComparer.OrdinalIgnoreCase), ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".ico", ".tga", ".tiff"];
-    private static readonly HashSet<string> _codeExts =
+    private static readonly HashSet<string> s_imgExts = [with(StringComparer.OrdinalIgnoreCase), ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".ico", ".tga", ".tiff"];
+    private static readonly HashSet<string> s_codeExts =
         [         with(StringComparer.OrdinalIgnoreCase),
 ".cs", ".js", ".ts", ".py", ".cpp", ".c", ".h", ".hpp", ".java", ".json", ".xml",
           ".html", ".css", ".go", ".rs", ".rb", ".php", ".sh", ".lua", ".glsl", ".shader", ".yml", ".yaml", ".toml" ];
 
     private static IconPainter FileGlyph(string ext) =>
-        _imgExts.Contains(ext) ? DrawImage : _codeExts.Contains(ext) ? DrawCode : DrawFile;
+        s_imgExts.Contains(ext) ? DrawImage : s_codeExts.Contains(ext) ? DrawCode : DrawFile;
 
     private static Color FileTint(OrigamiTheme theme, OrigamiRamp ink, string ext) =>
-        _imgExts.Contains(ext) ? theme.Blue.C500 : _codeExts.Contains(ext) ? theme.Green.C500 : ink.C300;
+        s_imgExts.Contains(ext) ? theme.Blue.C500 : s_codeExts.Contains(ext) ? theme.Green.C500 : ink.C300;
 
     private static void DrawIcon(Canvas canvas, Rect rect, IconPainter painter, float size, Color color)
     {

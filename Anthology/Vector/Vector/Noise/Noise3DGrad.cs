@@ -9,12 +9,12 @@ public static partial class Noise
     // Returns the noise value and outputs the gradient through a ref parameter
     public static float SNoise(Float3 v, out Float3 gradient)
     {
-        Float2 C = new Float2(1.0f / 6.0f, 1.0f / 3.0f);
-        Float4 D = new Float4(0.0f, 0.5f, 1.0f, 2.0f);
+        Float2 c = new Float2(1.0f / 6.0f, 1.0f / 3.0f);
+        Float4 d = new Float4(0.0f, 0.5f, 1.0f, 2.0f);
 
         // First corner
-        Float3 i = Maths.Floor(v + Float3.Dot(v, C.YYY));
-        Float3 x0 = v - i + Float3.Dot(i, C.XXX);
+        Float3 i = Maths.Floor(v + Float3.Dot(v, c.YYY));
+        Float3 x0 = v - i + Float3.Dot(i, c.XXX);
 
         // Other corners
         Float3 g = Maths.Step(x0.YZX, x0.XYZ);
@@ -26,9 +26,9 @@ public static partial class Noise
         //   x1 = x0 - i1  + 1.0 * C.xxx;
         //   x2 = x0 - i2  + 2.0 * C.xxx;
         //   x3 = x0 - 1.0 + 3.0 * C.xxx;
-        Float3 x1 = x0 - i1 + C.XXX;
-        Float3 x2 = x0 - i2 + C.YYY; // 2.0*C.x = 1/3 = C.y
-        Float3 x3 = x0 - D.YYY;      // -1.0+3.0*C.x = -0.5 = -D.y
+        Float3 x1 = x0 - i1 + c.XXX;
+        Float3 x2 = x0 - i2 + c.YYY; // 2.0*C.x = 1/3 = C.y
+        Float3 x3 = x0 - d.YYY;      // -1.0+3.0*C.x = -0.5 = -D.y
 
         // Permutations
         i = Mod289(i);
@@ -40,7 +40,7 @@ public static partial class Noise
         // Gradients: 7x7 points over a square, mapped onto an octahedron.
         // The ring size 17*17 = 289 is close to a multiple of 49 (49*6 = 294)
         float n_ = 0.142857142857f; // 1.0/7.0
-        Float3 ns = n_ * D.WYZ - D.XZX;
+        Float3 ns = n_ * d.WYZ - d.XZX;
 
         Float4 j = p - 49.0f * Maths.Floor(p * ns.Z * ns.Z);  //  mod(p,7*7)
 

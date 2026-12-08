@@ -168,12 +168,12 @@ public static class Intersection
         Float3 oc = rayOrigin - sphereCenter;
 
         //float a = Maths.Dot(rayDir, rayDir); // Should be 1.0 if rayDir is normalized
-        const float a = 1.0f;
+        const float A = 1.0f;
 
         float b = 2.0f * Float3.Dot(oc, rayDir);
         float c = Float3.LengthSquared(oc) - sphereRadius * sphereRadius;
 
-        float discriminant = b * b - 4 * a * c; // a is 1.0
+        float discriminant = b * b - 4 * A * c; // a is 1.0
 
         if (discriminant < 0.0) return false;
 
@@ -866,14 +866,14 @@ public static class Intersection
     /// <returns>True if the triangles intersect or touch.</returns>
     public static bool TriangleTriangle(Float3 a0, Float3 a1, Float3 a2, Float3 b0, Float3 b1, Float3 b2)
     {
-        const float eps = INTERSECTION_EPSILON;
+        const float Eps = INTERSECTION_EPSILON;
 
         // Quick AABB test first (super cheap early-out)
         float minAx = Maths.Min(a0.X, Maths.Min(a1.X, a2.X));
         float maxAx = Maths.Max(a0.X, Maths.Max(a1.X, a2.X));
         float minBx = Maths.Min(b0.X, Maths.Min(b1.X, b2.X));
         float maxBx = Maths.Max(b0.X, Maths.Max(b1.X, b2.X));
-        if (maxAx < minBx - eps || maxBx < minAx - eps) return false;
+        if (maxAx < minBx - Eps || maxBx < minAx - Eps) return false;
 
         // Compute normals (cheap early-out #2)
         Float3 normalA = Float3.Cross(a1 - a0, a2 - a0);
@@ -881,7 +881,7 @@ public static class Intersection
 
         float lenSqA = Float3.LengthSquared(normalA);
         float lenSqB = Float3.LengthSquared(normalB);
-        if (lenSqA < eps * eps || lenSqB < eps * eps)
+        if (lenSqA < Eps * Eps || lenSqB < Eps * Eps)
             return false;
 
         // Normalize in-place
@@ -897,7 +897,7 @@ public static class Intersection
         float proj2 = Float3.Dot(normalA, b2);
         float minB = Maths.Min(proj0, Maths.Min(proj1, proj2));
         float maxB = Maths.Max(proj0, Maths.Max(proj1, proj2));
-        if (dA < minB - eps || dA > maxB + eps)
+        if (dA < minB - Eps || dA > maxB + Eps)
             return false;
 
         float dB = Float3.Dot(normalB, b0);
@@ -906,7 +906,7 @@ public static class Intersection
         proj2 = Float3.Dot(normalB, a2);
         float minA = Maths.Min(proj0, Maths.Min(proj1, proj2));
         float maxA = Maths.Max(proj0, Maths.Max(proj1, proj2));
-        if (dB < minA - eps || dB > maxA + eps)
+        if (dB < minA - Eps || dB > maxA + Eps)
             return false;
 
         // SAT test on edge cross products (no allocations)
@@ -920,7 +920,7 @@ public static class Intersection
                 Float3 axis = Float3.Cross(edgeA, edgeB);
 
                 float axisSqLen = Float3.LengthSquared(axis);
-                if (axisSqLen < eps * eps)
+                if (axisSqLen < Eps * Eps)
                     continue;
 
                 // Normalize
@@ -942,7 +942,7 @@ public static class Intersection
                 maxB = Maths.Max(proj0, Maths.Max(proj1, proj2));
 
                 // Separation test
-                if (maxA < minB - eps || maxB < minA - eps)
+                if (maxA < minB - Eps || maxB < minA - Eps)
                     return false;
             }
         }

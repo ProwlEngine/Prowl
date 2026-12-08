@@ -71,7 +71,7 @@ namespace Prowl.Quill.External
 
             class StackItem
             {
-                internal int p, r;
+                internal int _p, _r;
             };
 
             static void Swap(ref int a, ref int b)
@@ -95,12 +95,12 @@ namespace Prowl.Quill.External
                     _order[i] = piv;
                 }
 
-                stack.Push(new StackItem { p = p, r = r });
+                stack.Push(new StackItem { _p = p, _r = r });
                 while (stack.Count > 0)
                 {
                     StackItem top = stack.Pop();
-                    p = top.p;
-                    r = top.r;
+                    p = top._p;
+                    r = top._r;
 
                     while (r > p + 10)
                     {
@@ -120,12 +120,12 @@ namespace Prowl.Quill.External
                         Swap(ref _order[i], ref _order[j]);
                         if (i - p < r - j)
                         {
-                            stack.Push(new StackItem { p = j + 1, r = r });
+                            stack.Push(new StackItem { _p = j + 1, _r = r });
                             r = i - 1;
                         }
                         else
                         {
-                            stack.Push(new StackItem { p = p, r = i - 1 });
+                            stack.Push(new StackItem { _p = p, _r = i - 1 });
                             p = j + 1;
                         }
                     }

@@ -12,13 +12,13 @@ public static class TypeNameRegistry
 {
     // Generational so a lookup still running against an unloaded assembly when ClearCache runs can't
     // leave its stale result cached.
-    private static readonly GenerationalCache<Type, string> _compactNames = new();
-    private static readonly GenerationalCache<string, Type?> _compactNameLookup = new();
-    private static readonly GenerationalCache<Type, string> _fullNames = new();
-    private static readonly GenerationalCache<string, Type?> _fullNameLookup = new();
+    private static readonly GenerationalCache<Type, string> s_compactNames = new();
+    private static readonly GenerationalCache<string, Type?> s_compactNameLookup = new();
+    private static readonly GenerationalCache<Type, string> s_fullNames = new();
+    private static readonly GenerationalCache<string, Type?> s_fullNameLookup = new();
 
     // Predefined compact names for common types
-    private static readonly Dictionary<Type, string> _predefinedCompactNames = new()
+    private static readonly Dictionary<Type, string> s_predefinedCompactNames = new()
     {
         { typeof(int), "i" },
         { typeof(string), "s" },
@@ -38,7 +38,7 @@ public static class TypeNameRegistry
         { typeof(Guid), "g" },
     };
 
-    private static readonly Dictionary<string, Type> _predefinedTypeLookup;
+    private static readonly Dictionary<string, Type> s_predefinedTypeLookup;
 
     /// <summary>
     /// Optional override consulted before the normal assembly scan when resolving a type name (both the
@@ -49,23 +49,23 @@ public static class TypeNameRegistry
 
     static TypeNameRegistry()
     {
-        _predefinedTypeLookup = _predefinedCompactNames.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
+        s_predefinedTypeLookup = s_predefinedCompactNames.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
     }
 
     public static void ClearCache()
     {
-        _compactNames.Clear();
-        _compactNameLookup.Clear();
-        _fullNames.Clear();
-        _fullNameLookup.Clear();
+        s_compactNames.Clear();
+        s_compactNameLookup.Clear();
+        s_fullNames.Clear();
+        s_fullNameLookup.Clear();
     }
 
     public static string GetCompactTypeName(Type type)
     {
-        return _compactNames.GetOrAdd(type, t =>
+        return s_compactNames.GetOrAdd(type, t =>
         {
             // Check predefined compact names first
-            if (_predefinedCompactNames.TryGetValue(t, out string? predefined))
+            if (s_predefinedCompactNames.TryGetValue(t, out string? predefined))
                 return predefined;
 
             // For enums, record the namespace-qualified name and assembly so two enums with the same
@@ -92,10 +92,10 @@ public static class TypeNameRegistry
 
     public static Type? ResolveCompactTypeName(string name)
     {
-        return _compactNameLookup.GetOrAdd(name, n =>
+        return s_compactNameLookup.GetOrAdd(name, n =>
         {
             // Check predefined types first
-            if (_predefinedTypeLookup.TryGetValue(n, out Type? predefined))
+            if (s_predefinedTypeLookup.TryGetValue(n, out Type? predefined))
                 return predefined;
 
             // Handle enum notation
@@ -120,7 +120,7 @@ public static class TypeNameRegistry
 
     public static string GetFullTypeName(Type type)
     {
-        return _fullNames.GetOrAdd(type, t =>
+        return s_fullNames.GetOrAdd(type, t =>
         {
             // Use assembly qualified name for better resolution
             return t.AssemblyQualifiedName ?? t.FullName ?? t.Name;
@@ -129,7 +129,7 @@ public static class TypeNameRegistry
 
     public static Type? ResolveFullTypeName(string name)
     {
-        return _fullNameLookup.GetOrAdd(name, n =>
+        return s_fullNameLookup.GetOrAdd(name, n =>
         {
             try
             {

@@ -42,8 +42,8 @@ public sealed class LightmapTarget
     /// bake once the rasterise phase completes; empty before then. Length <c>Width*Height</c>,
     /// row-major (<c>y*Width + x</c>). Useful for runtime seam handling, re-bakes, and debugging.
     /// </summary>
-    internal byte[]? CoverageMask;
-    public System.ReadOnlySpan<byte> Coverage => CoverageMask;
+    internal byte[]? _coverageMask;
+    public System.ReadOnlySpan<byte> Coverage => _coverageMask;
 
     /// <summary>
     /// Per-texel sampling role, for tooling that wants to see where the bake actually spent its rays:
@@ -51,8 +51,8 @@ public sealed class LightmapTarget
     /// contact point. Every covered texel is 2 when sparse sampling is off. Same layout as
     /// <see cref="Coverage"/>, populated at the same time.
     /// </summary>
-    internal byte[]? SamplePointMask;
-    public System.ReadOnlySpan<byte> SamplePoints => SamplePointMask;
+    internal byte[]? _samplePointMask;
+    public System.ReadOnlySpan<byte> SamplePoints => _samplePointMask;
 
     internal LightmapTarget(string name, int width, int height)
     {

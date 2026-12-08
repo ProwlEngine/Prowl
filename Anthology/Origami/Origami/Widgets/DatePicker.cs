@@ -358,7 +358,7 @@ internal static class OrigamiCalendar
     /// <summary>bd-soft — the hairline lavender border.</summary>
     /// <summary>hover wash — rgba(168,85,247,0.12).</summary>
 
-    private static readonly string[] DowLetters = { "S", "M", "T", "W", "T", "F", "S" };
+    private static readonly string[] s_dowLetters = { "S", "M", "T", "W", "T", "F", "S" };
 
     private const float Gap = 2f;
     private static float DayRound => Origami.Current.Metrics.Rounding;
@@ -405,7 +405,7 @@ internal static class OrigamiCalendar
                 for (int i = 0; i < 7; i++)
                     paper.Box("dow", i).Width(cell).Height(cell * 0.62f)
                         .IsNotInteractable()
-                        .Text(DowLetters[i], font).TextColor(ink.C200)
+                        .Text(s_dowLetters[i], font).TextColor(ink.C200)
                         .FontSize(dowSize).Alignment(TextAlignment.MiddleCenter);
             }
 

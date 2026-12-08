@@ -242,10 +242,10 @@ public class DockSpace
             {
                 // A hairline divider spans the length of the splitter at all times, inset a few
                 // pixels at each end with rounded caps.
-                const float lineThickness = 1f;
-                const float lineInset = 4f;
-                float lineW = horiz ? lineThickness : w - lineInset * 2f;
-                float lineH = horiz ? h - lineInset * 2f : lineThickness;
+                const float LineThickness = 1f;
+                const float LineInset = 4f;
+                float lineW = horiz ? LineThickness : w - LineInset * 2f;
+                float lineH = horiz ? h - LineInset * 2f : LineThickness;
                 float lx = rect.Min.X + (w - lineW) / 2f;
                 float ly = rect.Min.Y + (h - lineH) / 2f;
                 canvas.RectFilled(lx, ly, lineW, lineH, theme.Splitter);
@@ -263,7 +263,7 @@ public class DockSpace
                 float gripLenAlong = horiz ? gripH : gripW;
                 float localPointer = horiz ? pointer.Y - rect.Min.Y : pointer.X - rect.Min.X;
                 float alongPos = Math.Clamp(localPointer - gripLenAlong / 2f,
-                    lineInset, axisLen - lineInset - gripLenAlong);
+                    LineInset, axisLen - LineInset - gripLenAlong);
 
                 float gx = rect.Min.X + (horiz ? (w - gripW) / 2f : alongPos);
                 float gy = rect.Min.Y + (horiz ? alongPos : (h - gripH) / 2f);

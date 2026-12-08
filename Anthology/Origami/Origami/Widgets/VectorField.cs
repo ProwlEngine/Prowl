@@ -18,10 +18,10 @@ namespace Prowl.OrigamiUI;
 internal static class VectorFieldInternal
 {
     // Nebula axis colors (.w2vaxis): X #fb7185, Y #4ade80, Z #60a5fa, W #d96bd8.
-    internal static readonly SysColor XColor = SysColor.FromArgb(255, 251, 113, 133);
-    internal static readonly SysColor YColor = SysColor.FromArgb(255, 74, 222, 128);
-    internal static readonly SysColor ZColor = SysColor.FromArgb(255, 96, 165, 250);
-    internal static readonly SysColor WColor = SysColor.FromArgb(255, 217, 107, 216);
+    internal static readonly SysColor s_xColor = SysColor.FromArgb(255, 251, 113, 133);
+    internal static readonly SysColor s_yColor = SysColor.FromArgb(255, 74, 222, 128);
+    internal static readonly SysColor s_zColor = SysColor.FromArgb(255, 96, 165, 250);
+    internal static readonly SysColor s_wColor = SysColor.FromArgb(255, 217, 107, 216);
 
     private static void Cell<T>(Paper paper, string id, string label, T v, SysColor c, Action<T> set, float h)
         where T : struct, INumber<T>
@@ -97,8 +97,8 @@ public sealed class VectorField2Builder<T> where T : struct, INumber<T>
     public VectorField2Builder<T> Height(float h) { _h = MathF.Max(18f, h); return this; }
 
     public void Show() => VectorFieldInternal.Draw2(_paper, _id, _theme,
-        "X", _x, VectorFieldInternal.XColor, _setX,
-        "Y", _y, VectorFieldInternal.YColor, _setY, _h);
+        "X", _x, VectorFieldInternal.s_xColor, _setX,
+        "Y", _y, VectorFieldInternal.s_yColor, _setY, _h);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -126,9 +126,9 @@ public sealed class VectorField3Builder<T> where T : struct, INumber<T>
     public VectorField3Builder<T> Height(float h) { _h = MathF.Max(18f, h); return this; }
 
     public void Show() => VectorFieldInternal.Draw3(_paper, _id, _theme,
-        "X", _x, VectorFieldInternal.XColor, _setX,
-        "Y", _y, VectorFieldInternal.YColor, _setY,
-        "Z", _z, VectorFieldInternal.ZColor, _setZ, _h);
+        "X", _x, VectorFieldInternal.s_xColor, _setX,
+        "Y", _y, VectorFieldInternal.s_yColor, _setY,
+        "Z", _z, VectorFieldInternal.s_zColor, _setZ, _h);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -157,8 +157,8 @@ public sealed class VectorField4Builder<T> where T : struct, INumber<T>
     public VectorField4Builder<T> Height(float h) { _h = MathF.Max(18f, h); return this; }
 
     public void Show() => VectorFieldInternal.Draw4(_paper, _id, _theme,
-        "X", _x, VectorFieldInternal.XColor, _setX,
-        "Y", _y, VectorFieldInternal.YColor, _setY,
-        "Z", _z, VectorFieldInternal.ZColor, _setZ,
-        "W", _w, VectorFieldInternal.WColor, _setW, _h);
+        "X", _x, VectorFieldInternal.s_xColor, _setX,
+        "Y", _y, VectorFieldInternal.s_yColor, _setY,
+        "Z", _z, VectorFieldInternal.s_zColor, _setZ,
+        "W", _w, VectorFieldInternal.s_wColor, _setW, _h);
 }

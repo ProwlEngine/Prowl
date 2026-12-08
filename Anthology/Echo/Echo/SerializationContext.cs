@@ -35,7 +35,7 @@ public delegate (bool handled, object? result) DeserializeOverride(EchoObject da
 /// </remarks>
 public class SerializationContext
 {
-    internal TypeMode TypeMode = TypeMode.Auto;
+    internal TypeMode _typeMode = TypeMode.Auto;
 
     public Dictionary<object, int> ObjectToId { get; } = [with(ReferenceEqualityComparer.Instance)];
     public Dictionary<int, object> IdToObject { get; } = [];
@@ -149,7 +149,7 @@ public class SerializationContext
     {
         // Ids start at 1; id 0 is left free so external/hand-authored data using a 0-based id scheme
         // resolves normally instead of colliding with a reserved sentinel.
-        TypeMode = typeMode;
+        _typeMode = typeMode;
         NextId = 1;
     }
 }

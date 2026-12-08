@@ -19,22 +19,22 @@ namespace Prowl.OrigamiUI;
 /// </summary>
 public static partial class Origami
 {
-    [ThreadStatic] private static Stack<OrigamiTheme>? t_stack;
+    [ThreadStatic] private static Stack<OrigamiTheme>? s_stack;
 
-    private static OrigamiTheme _root = OrigamiTheme.CreateDefaults();
+    private static OrigamiTheme s_root = OrigamiTheme.CreateDefaults();
 
     // ── Read-only state ────────────────────────────────────────
-    private static int _readOnlyDepth;
+    private static int s_readOnlyDepth;
 
     /// <summary>True when inside a BeginReadOnly/EndReadOnly block.</summary>
-    public static bool IsReadOnly => _readOnlyDepth > 0;
+    public static bool IsReadOnly => s_readOnlyDepth > 0;
 
     /// <summary>Begin a read-only scope. All Origami widgets rendered between
     /// Begin/EndReadOnly will be disabled/non-interactive. Nestable.</summary>
-    public static void BeginReadOnly() => _readOnlyDepth++;
+    public static void BeginReadOnly() => s_readOnlyDepth++;
 
     /// <summary>End a read-only scope.</summary>
-    public static void EndReadOnly() { if (_readOnlyDepth > 0) _readOnlyDepth--; }
+    public static void EndReadOnly() { if (s_readOnlyDepth > 0) s_readOnlyDepth--; }
 
     // ── Visual-effect toggles ──────────────────────────────────
     // Origami separates a dark elevation "drop shadow" from an accent-tinted "glow" — two things
@@ -63,22 +63,22 @@ public static partial class Origami
     public static bool LegendSelectionEnabled { get; set; } = true;
 
     // Transition state (lerp from start → target over duration).
-    private static OrigamiTheme? _transitionStart;
-    private static OrigamiTheme? _transitionTarget;
-    private static float _transitionDuration;
-    private static float _transitionElapsed;
+    private static OrigamiTheme? s_transitionStart;
+    private static OrigamiTheme? s_transitionTarget;
+    private static float s_transitionDuration;
+    private static float s_transitionElapsed;
 
     /// <summary>
     /// The active root theme. During a transition this is a frame-fresh interpolated
     /// theme; otherwise it's whatever was last assigned via <see cref="SetTheme"/>.
     /// </summary>
-    public static OrigamiTheme Root => _root;
+    public static OrigamiTheme Root => s_root;
 
     /// <summary>The currently active theme — top of the push stack, or <see cref="Root"/> if empty.</summary>
-    public static OrigamiTheme Current => (t_stack is { Count: > 0 } s) ? s.Peek() : _root;
+    public static OrigamiTheme Current => (s_stack is { Count: > 0 } s) ? s.Peek() : s_root;
 
     /// <summary>True while a <see cref="SetTheme"/> transition is in progress.</summary>
-    public static bool IsTransitioning => _transitionTarget != null;
+    public static bool IsTransitioning => s_transitionTarget != null;
 
     /// <summary>
     /// Replace the root theme. When <paramref name="transitionSeconds"/> is &gt; 0, the change
@@ -96,19 +96,19 @@ public static partial class Origami
 
         if (transitionSeconds <= 0f)
         {
-            _root = target;
-            _transitionStart = null;
-            _transitionTarget = null;
-            _transitionElapsed = 0f;
-            _transitionDuration = 0f;
+            s_root = target;
+            s_transitionStart = null;
+            s_transitionTarget = null;
+            s_transitionElapsed = 0f;
+            s_transitionDuration = 0f;
             return;
         }
 
         // Snapshot the present root as the lerp source — handles re-targeting mid-transition.
-        _transitionStart = _root.Clone();
-        _transitionTarget = target;
-        _transitionDuration = transitionSeconds;
-        _transitionElapsed = 0f;
+        s_transitionStart = s_root.Clone();
+        s_transitionTarget = target;
+        s_transitionDuration = transitionSeconds;
+        s_transitionElapsed = 0f;
     }
 
     /// <summary>
@@ -117,22 +117,22 @@ public static partial class Origami
     /// </summary>
     public static void TickTransition(float deltaSeconds)
     {
-        if (_transitionTarget == null || _transitionStart == null) return;
+        if (s_transitionTarget == null || s_transitionStart == null) return;
 
-        _transitionElapsed += deltaSeconds;
-        float t = _transitionDuration > 0f ? Math.Clamp(_transitionElapsed / _transitionDuration, 0f, 1f) : 1f;
+        s_transitionElapsed += deltaSeconds;
+        float t = s_transitionDuration > 0f ? Math.Clamp(s_transitionElapsed / s_transitionDuration, 0f, 1f) : 1f;
 
         if (t >= 1f)
         {
-            _root = _transitionTarget;
-            _transitionStart = null;
-            _transitionTarget = null;
-            _transitionElapsed = 0f;
-            _transitionDuration = 0f;
+            s_root = s_transitionTarget;
+            s_transitionStart = null;
+            s_transitionTarget = null;
+            s_transitionElapsed = 0f;
+            s_transitionDuration = 0f;
             return;
         }
 
-        _root = OrigamiTheme.Lerp(_transitionStart, _transitionTarget, t);
+        s_root = OrigamiTheme.Lerp(s_transitionStart, s_transitionTarget, t);
     }
 
     /// <summary>
@@ -151,7 +151,7 @@ public static partial class Origami
     public static IDisposable PushTheme(OrigamiTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
-        (t_stack ??= new Stack<OrigamiTheme>()).Push(theme);
+        (s_stack ??= new Stack<OrigamiTheme>()).Push(theme);
         return new Scope();
     }
 
@@ -162,7 +162,7 @@ public static partial class Origami
         {
             if (_popped) return;
             _popped = true;
-            t_stack?.Pop();
+            s_stack?.Pop();
         }
     }
 

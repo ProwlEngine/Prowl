@@ -253,12 +253,12 @@ public partial struct Double4x4 : System.IEquatable<Double4x4>, IFormattable
     /// </summary>
     public static Double4x4 CreateTRS(Double3 translation, Quaternion rotation, Double3 scale)
     {
-        var S = Double4x4.CreateScale(scale);
-        var R = Double4x4.CreateFromQuaternion(rotation);
-        var T = Double4x4.CreateTranslation(translation);
+        var s = Double4x4.CreateScale(scale);
+        var r = Double4x4.CreateFromQuaternion(rotation);
+        var t = Double4x4.CreateTranslation(translation);
 
         // Column-vector convention: apply S, then R, then T
-        return T * (R * S); // Maths.Mul(T, Maths.Mul(R, S))
+        return t * (r * s); // Maths.Mul(T, Maths.Mul(R, S))
     }
 
     /// <summary>

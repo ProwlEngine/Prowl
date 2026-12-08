@@ -387,8 +387,8 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
     private ElementBuilder _owner = null!;
     private bool _isActive;
     // One pool per thread, so taking a style never locks even with several Paper instances around.
-    [ThreadStatic] private static ObjectPool<StateDrivenStyle>? _pool;
-    private static ObjectPool<StateDrivenStyle> Pool => _pool ??= new ObjectPool<StateDrivenStyle>(() => new StateDrivenStyle());
+    [ThreadStatic] private static ObjectPool<StateDrivenStyle>? s_pool;
+    private static ObjectPool<StateDrivenStyle> Pool => s_pool ??= new ObjectPool<StateDrivenStyle>(() => new StateDrivenStyle());
 
     // Private constructor for the pool
     private StateDrivenStyle() : base(default)
@@ -2238,22 +2238,22 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
             if (currentState.SelectionStart < 0) return;
 
             // Auto-scroll when dragging near edges
-            const float edgeScrollSensitivity = 20.0f;
-            const float scrollSpeed = 2.0f;
+            const float EdgeScrollSensitivity = 20.0f;
+            const float ScrollSpeed = 2.0f;
 
             Rect area = TextInputArea;
             Float2 local = e.RelativePosition - area.Min;
-            if (local.X < edgeScrollSensitivity)
-                currentState.ScrollOffsetX = Maths.Max(0, currentState.ScrollOffsetX - scrollSpeed);
-            else if (local.X > area.Size.X - edgeScrollSensitivity)
-                currentState.ScrollOffsetX += scrollSpeed;
+            if (local.X < EdgeScrollSensitivity)
+                currentState.ScrollOffsetX = Maths.Max(0, currentState.ScrollOffsetX - ScrollSpeed);
+            else if (local.X > area.Size.X - EdgeScrollSensitivity)
+                currentState.ScrollOffsetX += ScrollSpeed;
 
             if (isMultiLine)
             {
-                if (local.Y < edgeScrollSensitivity)
-                    currentState.ScrollOffsetY = Maths.Max(0, currentState.ScrollOffsetY - scrollSpeed);
-                else if (local.Y > area.Size.Y - edgeScrollSensitivity)
-                    currentState.ScrollOffsetY += scrollSpeed;
+                if (local.Y < EdgeScrollSensitivity)
+                    currentState.ScrollOffsetY = Maths.Max(0, currentState.ScrollOffsetY - ScrollSpeed);
+                else if (local.Y > area.Size.Y - EdgeScrollSensitivity)
+                    currentState.ScrollOffsetY += ScrollSpeed;
             }
 
             // Clamp scroll offsets after auto-scroll (textLayout.Size is pixel-space; convert

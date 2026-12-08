@@ -18,16 +18,16 @@ internal static class TextMask
     // One customizer per mask character, kept because Scribe's layout cache matches customizers
     // by identity, so a fresh delegate each frame would miss the cache every frame. Shared by
     // every Paper instance, which may live on different threads, hence the lock.
-    private static readonly Dictionary<char, GlyphCustomizer> _masks = [];
+    private static readonly Dictionary<char, GlyphCustomizer> s_masks = [];
 
     public static GlyphCustomizer? For(char? mask)
     {
         if (!mask.HasValue) return null;
 
-        lock (_masks)
+        lock (s_masks)
         {
-            if (!_masks.TryGetValue(mask.Value, out GlyphCustomizer? customizer))
-                _masks[mask.Value] = customizer = Create(mask.Value);
+            if (!s_masks.TryGetValue(mask.Value, out GlyphCustomizer? customizer))
+                s_masks[mask.Value] = customizer = Create(mask.Value);
 
             return customizer;
         }

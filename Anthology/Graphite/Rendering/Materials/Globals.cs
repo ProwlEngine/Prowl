@@ -72,6 +72,8 @@ public sealed class GlobalProperties
 
     public void SetInt(PropertyID name, int value) => Set(name, MaterialValue.FromInt(value));
 
+    public void SetBool(PropertyID name, bool value) => Set(name, MaterialValue.FromBool(value));
+
     public void SetInt2(PropertyID name, Int2 value) => Set(name, MaterialValue.FromInt2(value));
 
     public void SetInt3(PropertyID name, Int3 value) => Set(name, MaterialValue.FromInt3(value));

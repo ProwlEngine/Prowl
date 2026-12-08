@@ -103,7 +103,7 @@ public sealed class TabsBuilder
     private void ShowUnderline(float fs, OrigamiRamp accent, Prowl.Scribe.FontFile? font)
     {
         float th = _height > 0 ? _height : fs + 16f;
-        const float padX = 13f;
+        const float PadX = 13f;
 
         using (_paper.Row(_id).Width(_width ?? UnitValue.Auto).Height(th).Enter())
         {
@@ -113,7 +113,7 @@ public sealed class TabsBuilder
                 .IsNotInteractable().BackgroundColor(_theme.Neutral.C200);
 
             for (int i = 0; i < _items.Count; i++)
-                Tab(i, th, padX, fs, accent, font, pills: false);
+                Tab(i, th, PadX, fs, accent, font, pills: false);
         }
     }
 
@@ -122,7 +122,7 @@ public sealed class TabsBuilder
     private void ShowPills(float fs, OrigamiRamp accent, Prowl.Scribe.FontFile? font)
     {
         float th = _height > 0 ? _height : fs + 16f;
-        const float padX = 14f;
+        const float PadX = 14f;
 
         using (_paper.Row(_id).Width(_width ?? UnitValue.Auto).Height(th)
             .Rounded(MathF.Min(th * 0.5f, _theme.Metrics.Rounding * 2.5f)).BackgroundColor(_theme.Glass) // glass-in track
@@ -130,7 +130,7 @@ public sealed class TabsBuilder
         {
             HandleKeys();
             for (int i = 0; i < _items.Count; i++)
-                Tab(i, th - 6f, padX, fs, accent, font, pills: true);
+                Tab(i, th - 6f, PadX, fs, accent, font, pills: true);
         }
     }
 
@@ -267,7 +267,7 @@ public sealed class TabsBuilder
 
         // Content row: icon, label, badge — left group, close reserved on the right.
         float iconSize = s.FontSize;
-        const float gap = 7f;
+        const float Gap = 7f;
         bool hasIcon = s.Icon != null || !string.IsNullOrEmpty(s.Glyph);
         Float2 labelSize = !string.IsNullOrEmpty(s.Label) ? canvas.MeasureText(s.Label, s.FontSize, s.Font) : new Float2(0, 0);
         float badgeW = 0f, badgeTextW = 0f;
@@ -278,7 +278,7 @@ public sealed class TabsBuilder
             badgeW = 8f + badgeTextW + 14f;
         }
 
-        float contentW = (hasIcon ? iconSize + gap : 0f) + (float)labelSize.X + badgeW;
+        float contentW = (hasIcon ? iconSize + Gap : 0f) + (float)labelSize.X + badgeW;
         float avail = w - s.CloseInset;
         float cx = x + (avail - contentW) * 0.5f;
         if (cx < x + s.PadX) cx = x + s.PadX;
@@ -289,7 +289,7 @@ public sealed class TabsBuilder
             float iy = y + (h - iconSize) * 0.5f;
             if (s.Icon != null) s.Icon.Draw(canvas, new Rect(new Float2(cx, iy), new Float2(cx + iconSize, iy + iconSize)), labelCol);
             else canvas.DrawText(s.Glyph!, cx, iy, labelCol, s.FontSize, s.Font);
-            cx += iconSize + gap;
+            cx += iconSize + Gap;
         }
         if (!string.IsNullOrEmpty(s.Label))
         {

@@ -31,14 +31,14 @@ public static partial class Noise
     // Simplex noise 4D
     public static float SNoise(Float4 v)
     {
-        Float4 C = new Float4(0.138196601125011f,  // (5 - sqrt(5))/20  G4
+        Float4 c = new Float4(0.138196601125011f,  // (5 - sqrt(5))/20  G4
                               0.276393202250021f,  // 2 * G4
                               0.414589803375032f,  // 3 * G4
                              -0.447213595499958f); // -1 + 4 * G4
 
         // First corner
         Float4 i = Maths.Floor(v + Float4.Dot(v, new Float4(F4)));
-        Float4 x0 = v - i + Float4.Dot(i, C.XXXX);
+        Float4 x0 = v - i + Float4.Dot(i, c.XXXX);
 
         // Other corners
         // Rank sorting originally contributed by Bill Licea-Kane, AMD (formerly ATI)
@@ -63,10 +63,10 @@ public static partial class Noise
         //  x2 = x0 - i2  + 2.0 * C.xxxx
         //  x3 = x0 - i3  + 3.0 * C.xxxx
         //  x4 = x0 - 1.0 + 4.0 * C.xxxx
-        Float4 x1 = x0 - i1 + C.XXXX;
-        Float4 x2 = x0 - i2 + C.YYYY;
-        Float4 x3 = x0 - i3 + C.ZZZZ;
-        Float4 x4 = x0 + C.WWWW;
+        Float4 x1 = x0 - i1 + c.XXXX;
+        Float4 x2 = x0 - i2 + c.YYYY;
+        Float4 x3 = x0 - i3 + c.ZZZZ;
+        Float4 x4 = x0 + c.WWWW;
 
         // Permutations
         i = Mod289(i);

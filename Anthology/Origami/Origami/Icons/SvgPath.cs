@@ -22,8 +22,8 @@ internal static class SvgPath
     public static void Stroke(Canvas vg, string path, float x, float y, float size, Color color, float strokeWidth = 1.5f, bool fill = false)
     {
         float s = size / 16f;
-        float px(double vx) => x + (float)vx * s;
-        float py(double vy) => y + (float)vy * s;
+        float Px(double vx) => x + (float)vx * s;
+        float Py(double vy) => y + (float)vy * s;
         Vector.Color c32 = Color32.FromArgb(color.A, color.R, color.G, color.B);
 
         vg.SaveState();
@@ -37,9 +37,9 @@ internal static class SvgPath
         {
             if (sub.Points.Count == 0) continue;
             vg.BeginPath();
-            vg.MoveTo(px(sub.Points[0].x), py(sub.Points[0].y));
+            vg.MoveTo(Px(sub.Points[0].x), Py(sub.Points[0].y));
             for (int i = 1; i < sub.Points.Count; i++)
-                vg.LineTo(px(sub.Points[i].x), py(sub.Points[i].y));
+                vg.LineTo(Px(sub.Points[i].x), Py(sub.Points[i].y));
             if (sub.Closed) vg.ClosePath();
 
             if (fill) vg.Fill();
@@ -53,12 +53,12 @@ internal static class SvgPath
 
     // A path string always flattens to the same points, so parse each unique path once and reuse it
     // (the result is only read during Stroke, never mutated). Bounded by the number of distinct icons.
-    private static readonly Dictionary<string, List<Sub>> _parseCache = [];
+    private static readonly Dictionary<string, List<Sub>> s_parseCache = [];
 
     private static List<Sub> ParseCached(string d)
     {
-        if (!_parseCache.TryGetValue(d, out List<Sub>? subs))
-            _parseCache[d] = subs = Parse(d);
+        if (!s_parseCache.TryGetValue(d, out List<Sub>? subs))
+            s_parseCache[d] = subs = Parse(d);
         return subs;
     }
 
@@ -224,10 +224,10 @@ internal static class SvgPath
     {
         // Icons are tiny (16px viewBox), so a few segments per curve is plenty and keeps the point
         // count (and therefore the polyline mesh) small.
-        const int steps = 6;
-        for (int k = 1; k <= steps; k++)
+        const int Steps = 6;
+        for (int k = 1; k <= Steps; k++)
         {
-            double t = k / (double)steps, u = 1 - t;
+            double t = k / (double)Steps, u = 1 - t;
             double a = u * u * u, b = 3 * u * u * t, cc = 3 * u * t * t, dd = t * t * t;
             pts.Add((a * x0 + b * x1 + cc * x2 + dd * x3, a * y0 + b * y1 + cc * y2 + dd * y3));
         }
@@ -235,10 +235,10 @@ internal static class SvgPath
 
     private static void FlattenQuad(List<(double, double)> pts, double x0, double y0, double x1, double y1, double x2, double y2)
     {
-        const int steps = 6;
-        for (int k = 1; k <= steps; k++)
+        const int Steps = 6;
+        for (int k = 1; k <= Steps; k++)
         {
-            double t = k / (double)steps, u = 1 - t;
+            double t = k / (double)Steps, u = 1 - t;
             double a = u * u, b = 2 * u * t, cc = t * t;
             pts.Add((a * x0 + b * x1 + cc * x2, a * y0 + b * y1 + cc * y2));
         }

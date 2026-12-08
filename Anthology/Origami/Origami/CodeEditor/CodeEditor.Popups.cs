@@ -772,10 +772,10 @@ public sealed partial class CodeEditor
 
         CodeEditorColors pal = Palette();
         var lines = new List<PopupLine>();
-        const int width = 56;
-        WrapTagged(info.Signature, width, pal, lines);
+        const int Width = 56;
+        WrapTagged(info.Signature, Width, pal, lines);
         if (info.Documentation.Count > 0) lines.Add(new PopupLine());
-        foreach (string doc in info.Documentation) Wrap(doc, width, pal.PopupTextDim, lines);
+        foreach (string doc in info.Documentation) Wrap(doc, Width, pal.PopupTextDim, lines);
         if (lines.Count > 24) lines.RemoveRange(24, lines.Count - 24);
 
         float lh = PopupLineH;
@@ -822,7 +822,7 @@ public sealed partial class CodeEditor
         CodeEditorColors pal = Palette();
         int index = Math.Clamp(_sigIndex, 0, help.Signatures.Count - 1);
         CodeSignature sig = help.Signatures[index];
-        const int width = 90;
+        const int Width = 90;
 
         var line = new PopupLine();
         if (help.Signatures.Count > 1) line.Add($"{index + 1}/{help.Signatures.Count}  ", pal.PopupTextDim);
@@ -849,14 +849,14 @@ public sealed partial class CodeEditor
         {
             lines.Add(new PopupLine());
             var docs = new List<PopupLine>();
-            Wrap(active.Documentation!, width, pal.PopupTextDim, docs);
+            Wrap(active.Documentation!, Width, pal.PopupTextDim, docs);
             if (docs.Count > 0) docs[0].Runs.Insert(0, (active.Name + ": ", pal.PopupText, false));
             lines.AddRange(docs);
         }
         if (!string.IsNullOrEmpty(sig.Documentation))
         {
             lines.Add(new PopupLine());
-            Wrap(sig.Documentation!, width, pal.PopupTextDim, lines);
+            Wrap(sig.Documentation!, Width, pal.PopupTextDim, lines);
         }
         if (lines.Count > 16) lines.RemoveRange(16, lines.Count - 16);
 

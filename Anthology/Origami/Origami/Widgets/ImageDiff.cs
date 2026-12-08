@@ -187,26 +187,26 @@ public sealed class ImageDiffBuilder
                     // .w2diff-tag — "Before" bottom-left, "After" bottom-right pills.
                     if (font != null)
                     {
-                        const float tagFont = 10f;
-                        const float padTX = 8f, padTY = 2f, margin = 8f;
+                        const float TagFont = 10f;
+                        const float PadTX = 8f, PadTY = 2f, Margin = 8f;
                         Color tagBg = Color.FromArgb(140, 0, 0, 0);
                         Color tagFg = Color.FromArgb(255, 255, 255, 255);
 
-                        Float2 bs = canvas.MeasureText("Before", tagFont, font);
-                        float bpw = (float)bs.X + padTX * 2f;
-                        float bph = (float)bs.Y + padTY * 2f;
-                        float bpx = x + margin;
-                        float bpy = y + h - margin - bph;
+                        Float2 bs = canvas.MeasureText("Before", TagFont, font);
+                        float bpw = (float)bs.X + PadTX * 2f;
+                        float bph = (float)bs.Y + PadTY * 2f;
+                        float bpx = x + Margin;
+                        float bpy = y + h - Margin - bph;
                         canvas.RoundedRectFilled(bpx, bpy, bpw, bph, _theme.Metrics.SmallRounding, tagBg);
-                        canvas.DrawText("Before", bpx + padTX, bpy + padTY, tagFg, tagFont, font);
+                        canvas.DrawText("Before", bpx + PadTX, bpy + PadTY, tagFg, TagFont, font);
 
-                        Float2 as_ = canvas.MeasureText("After", tagFont, font);
-                        float apw = (float)as_.X + padTX * 2f;
-                        float aph = (float)as_.Y + padTY * 2f;
-                        float apx = x + w - margin - apw;
-                        float apy = y + h - margin - aph;
+                        Float2 as_ = canvas.MeasureText("After", TagFont, font);
+                        float apw = (float)as_.X + PadTX * 2f;
+                        float aph = (float)as_.Y + PadTY * 2f;
+                        float apx = x + w - Margin - apw;
+                        float apy = y + h - Margin - aph;
                         canvas.RoundedRectFilled(apx, apy, apw, aph, _theme.Metrics.SmallRounding, tagBg);
-                        canvas.DrawText("After", apx + padTX, apy + padTY, tagFg, tagFont, font);
+                        canvas.DrawText("After", apx + PadTX, apy + PadTY, tagFg, TagFont, font);
                     }
                 }));
         }

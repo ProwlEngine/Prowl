@@ -253,12 +253,12 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// </summary>
     public static Float4x4 CreateTRS(Float3 translation, Quaternion rotation, Float3 scale)
     {
-        var S = Float4x4.CreateScale(scale);
-        var R = Float4x4.CreateFromQuaternion(rotation);
-        var T = Float4x4.CreateTranslation(translation);
+        var s = Float4x4.CreateScale(scale);
+        var r = Float4x4.CreateFromQuaternion(rotation);
+        var t = Float4x4.CreateTranslation(translation);
 
         // Column-vector convention: apply S, then R, then T
-        return T * (R * S); // Maths.Mul(T, Maths.Mul(R, S))
+        return t * (r * s); // Maths.Mul(T, Maths.Mul(R, S))
     }
 
     /// <summary>

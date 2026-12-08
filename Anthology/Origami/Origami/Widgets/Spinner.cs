@@ -234,17 +234,17 @@ public sealed class SpinnerBuilder
     /// <summary>Four bars pulsing scaleY+opacity (prototype .w2bars / w2barpulse 1s, delays .12).</summary>
     private static void PaintBars(Canvas canvas, float cx, float cy, float r, Color color, float time)
     {
-        const int n = 4;
+        const int N = 4;
         float bw = r * 0.36f;          // 4px @ r=11
         float gap = r * 0.27f;         // 1.5px margins each side
         float step = bw + gap;
-        float x0 = cx - (n * step - gap) * 0.5f;
+        float x0 = cx - (N * step - gap) * 0.5f;
         float maxH = r * 1.64f;        // 18px @ r=11
-        const float period = 1f;
+        const float Period = 1f;
 
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < N; i++)
         {
-            float t = ((time - 0.12f * i) / period) % 1f;
+            float t = ((time - 0.12f * i) / Period) % 1f;
             if (t < 0f) t += 1f;
             // w2barpulse: 0/100% -> scaleY .4 op .5; 50% -> scaleY 1 op 1
             float p = 0.5f - 0.5f * MathF.Cos(t * Maths.PI * 2f);
@@ -266,15 +266,15 @@ public sealed class SpinnerBuilder
         canvas.TransformBy(Transform2D.CreateTranslation(cx, cy));
         canvas.TransformBy(Transform2D.CreateRotation(rot));
 
-        const int segments = 8;
-        const float arcLen = Maths.PI * 1.4f;       // ~252° total spread
-        float segLen = arcLen / segments;
+        const int Segments = 8;
+        const float ArcLen = Maths.PI * 1.4f;       // ~252° total spread
+        float segLen = ArcLen / Segments;
         float thickness = MathF.Max(1.5f, r * 0.20f);
 
-        for (int i = 0; i < segments; i++)
+        for (int i = 0; i < Segments; i++)
         {
             // Tail starts faint, head is full alpha.
-            byte alpha = (byte)Math.Clamp((int)(255 * ((i + 1) / (float)segments)), 32, 255);
+            byte alpha = (byte)Math.Clamp((int)(255 * ((i + 1) / (float)Segments)), 32, 255);
             Vector.Color col = Color32.FromArgb(alpha, color.R, color.G, color.B);
 
             float a0 = i * segLen;
@@ -294,12 +294,12 @@ public sealed class SpinnerBuilder
         float dotR = r * 0.32f;        // 7px dia @ r=11
         float spacing = r * 0.75f;
         float baseX = cx - spacing;
-        const float period = 1.2f;
+        const float Period = 1.2f;
         System.ReadOnlySpan<float> delays = stackalloc float[] { 0f, 0.15f, 0.3f };
 
         for (int i = 0; i < 3; i++)
         {
-            float t = ((time - delays[i]) / period) % 1f;
+            float t = ((time - delays[i]) / Period) % 1f;
             if (t < 0f) t += 1f;
             // w2bounce: 0/80/100% -> (opacity .3, scale .7); 40% -> (opacity 1, scale 1)
             float p = t < 0.4f ? t / 0.4f : (t < 0.8f ? 1f - (t - 0.4f) / 0.4f : 0f);

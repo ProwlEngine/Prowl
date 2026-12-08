@@ -81,7 +81,7 @@ public partial class Canvas
         // The whole border is one colour, so premultiply it once and append vertices raw (skips the
         // per-vertex premultiply that AddVertex does), matching how Stroke() feeds the polyline mesher.
         Color32 pm = PremultiplyColor(color);
-        uint b = (uint)_vertices.Count;
+        uint b = (uint)_vertices._count;
         int ring = 0;
 
         // Vertex/index counts are known from the segment counts, so reserve both buffers once up front
@@ -183,7 +183,7 @@ public partial class Canvas
         Float2 solid = new Float2(covCore, 0f); // full coverage, or a faded peak for sub-pixel borders
         Float2 edge = new Float2(0f, 0f);
         Color32 pm = PremultiplyColor(color); // premultiply once; append raw (see RoundedRectBorder)
-        uint b = (uint)_vertices.Count;
+        uint b = (uint)_vertices._count;
         bool fringe = hp > 0f;
         _vertices.Reserve(segments * (fringe ? 4 : 2));
         _indices.Reserve(segments * (fringe ? 18 : 6));

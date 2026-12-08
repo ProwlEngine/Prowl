@@ -56,7 +56,7 @@ Shader "Hidden/Paper/Canvas"
 
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
-            uniform int texturePremultiplied;   // 1 when texture0 is premultiplied, 0 for straight-alpha
+            uniform bool texturePremultiplied;  // true when texture0 is premultiplied, false for straight-alpha
 
             uniform float sdfPxRange;
             uniform vec4 textOutlineColor;
@@ -73,12 +73,12 @@ Shader "Hidden/Paper/Canvas"
             uniform vec2 viewportOrigin;
             uniform float backdropBlurAmount;
             uniform float backdropMix;
-            uniform int linearOutput;
-            uniform int topRowFirst;
+            uniform bool linearOutput;
+            uniform bool topRowFirst;
 
             vec4 toOutput(vec4 premultiplied)
             {
-                if (linearOutput == 0 || premultiplied.a <= 0.0) return premultiplied;
+                if (!linearOutput || premultiplied.a <= 0.0) return premultiplied;
                 return vec4(Paper_DecodeSrgb(premultiplied.rgb / premultiplied.a) * premultiplied.a, premultiplied.a);
             }
 
@@ -105,13 +105,13 @@ Shader "Hidden/Paper/Canvas"
 
                 // The blend expects premultiplied colour, which Quill's vertex colours are but straight images are not
                 vec4 texel = texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
-                if (texturePremultiplied == 0) texel.rgb *= texel.a;
+                if (!texturePremultiplied) texel.rgb *= texel.a;
                 vec4 fill = color * texel;
 
                 if (backdropBlurAmount > 0.0)
                 {
                     vec2 local = (fragPos - viewportOrigin) / viewportSize;
-                    vec2 uv = vec2(local.x, topRowFirst != 0 ? local.y : 1.0 - local.y);
+                    vec2 uv = vec2(local.x, topRowFirst ? local.y : 1.0 - local.y);
                     vec3 blurred = mix(texture(backdropSharpTexture, uv).rgb, texture(backdropTexture, uv).rgb, backdropMix);
                     // The backdrop already holds the target's own colour, so only the fill is converted
                     vec4 over = toOutput(fill);

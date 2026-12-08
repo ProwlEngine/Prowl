@@ -206,7 +206,7 @@ public sealed class ButtonBuilder
         bool hasLeading = _loading || !string.IsNullOrEmpty(_leadingIcon) || _leadingIconObj != null;
         bool hasTrailing = !string.IsNullOrEmpty(_trailingIcon) || _trailingIconObj != null;
         bool hasLabel = !string.IsNullOrEmpty(_label);
-        const float gap = 7f;
+        const float Gap = 7f;
 
         float content = 0f;
         if (hasLeading) content += fontSize;
@@ -221,8 +221,8 @@ public sealed class ButtonBuilder
             {
                 content += _label.Length * fontSize * 0.55f; // crude fallback
             }
-            if (hasLeading) content += gap;
-            if (hasTrailing) content += gap;
+            if (hasLeading) content += Gap;
+            if (hasTrailing) content += Gap;
         }
         if (hasTrailing) content += fontSize;
         return content + _padX * 2f;
@@ -484,13 +484,13 @@ public sealed class ButtonBuilder
         bool drawLabel = !string.IsNullOrEmpty(s.Label) && !s.IconOnly;
 
         float iconSize = s.FontSize;
-        const float gap = 7f;
+        const float Gap = 7f;
         Color labelCol = c.Label;
 
         Float2 labelSize = drawLabel ? canvas.MeasureText(s.Label, s.FontSize, s.Font) : new Float2(0, 0);
-        float contentW = (drawLeading ? iconSize + (drawLabel ? gap : 0) : 0)
+        float contentW = (drawLeading ? iconSize + (drawLabel ? Gap : 0) : 0)
                        + (drawLabel ? (float)labelSize.X : 0)
-                       + (drawTrailing ? gap + iconSize : 0);
+                       + (drawTrailing ? Gap + iconSize : 0);
         float contentX = s.IconOnly ? x + (w - iconSize) * 0.5f : x + (w - contentW) * 0.5f;
         float contentY = y + (h - s.FontSize) * 0.5f;
 
@@ -503,7 +503,7 @@ public sealed class ButtonBuilder
                 s.LeadingIconObj.Draw(canvas, new Rect(new Float2(lx, ly), new Float2(lx + iconSize, ly + iconSize)), labelCol);
             else if (s.LeadingIcon != null)
                 canvas.DrawText(s.LeadingIcon, lx, ly, labelCol, s.FontSize, s.Font);
-            contentX += iconSize + (drawLabel ? gap : 0);
+            contentX += iconSize + (drawLabel ? Gap : 0);
         }
 
         if (drawLabel)
@@ -515,7 +515,7 @@ public sealed class ButtonBuilder
                 byte ulA = (byte)Math.Clamp((int)(255 * s.HoverT), 0, 255);
                 canvas.RectFilled(contentX, ulY, (float)labelSize.X, 1f, Color.FromArgb(ulA, labelCol.R, labelCol.G, labelCol.B));
             }
-            contentX += (float)labelSize.X + (drawTrailing ? gap : 0);
+            contentX += (float)labelSize.X + (drawTrailing ? Gap : 0);
         }
 
         if (drawTrailing)

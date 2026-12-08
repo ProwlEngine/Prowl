@@ -27,14 +27,14 @@ internal static class CosineHemisphereLUT
     public const int Size = 16384;
     private const int Mask = Size - 1;
 
-    private static readonly Float3[] _dirs = Build();
+    private static readonly Float3[] s_dirs = Build();
 
     /// <summary>Lookup by any 32-bit value (auto-masked). Returns a unit-length cosine-weighted hemisphere direction.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public static Float3 Get(uint index) => _dirs[(int)(index & Mask)];
+    public static Float3 Get(uint index) => s_dirs[(int)(index & Mask)];
 
     /// <summary>Direct array access (read-only). Useful for debug/diagnostic callers.</summary>
-    public static System.ReadOnlySpan<Float3> Directions => _dirs;
+    public static System.ReadOnlySpan<Float3> Directions => s_dirs;
 
     private static Float3[] Build()
     {

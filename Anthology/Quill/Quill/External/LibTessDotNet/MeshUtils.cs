@@ -116,16 +116,16 @@ namespace Prowl.Quill.External
 
         public abstract class Pooled<T> where T : Pooled<T>, new()
         {
-            private static Stack<T> _stack;
+            private static Stack<T> s_stack;
 
             public abstract void Reset();
             public virtual void OnFree() {}
 
             public static T Create()
             {
-                if (_stack != null && _stack.Count > 0)
+                if (s_stack != null && s_stack.Count > 0)
                 {
-                    return _stack.Pop();
+                    return s_stack.Pop();
                 }
                 return new T();
             }
@@ -134,11 +134,11 @@ namespace Prowl.Quill.External
             {
                 OnFree();
                 Reset();
-                if (_stack == null)
+                if (s_stack == null)
                 {
-                    _stack = new Stack<T>();
+                    s_stack = new Stack<T>();
                 }
-                _stack.Push((T)this);
+                s_stack.Push((T)this);
             }
         }
 
@@ -183,7 +183,7 @@ namespace Prowl.Quill.External
                         Edge eCur = _anEdge;
                     do {
                         n++;
-                        eCur = eCur._Lnext;
+                        eCur = eCur._lnext;
                     } while (eCur != _anEdge);
                     return n;
                 }
@@ -225,36 +225,36 @@ namespace Prowl.Quill.External
         public class Edge : Pooled<Edge>
         {
             internal EdgePair _pair;
-            internal Edge _next, _Sym, _Onext, _Lnext;
-            internal Vertex _Org;
-            internal Face _Lface;
+            internal Edge _next, _sym, _onext, _lnext;
+            internal Vertex _org;
+            internal Face _lface;
             internal Tess.ActiveRegion _activeRegion;
             internal int _winding;
 
-            internal Face _Rface { get { return _Sym._Lface; } set { _Sym._Lface = value; } }
-            internal Vertex _Dst { get { return _Sym._Org; }  set { _Sym._Org = value; } }
+            internal Face _Rface { get { return _sym._lface; } set { _sym._lface = value; } }
+            internal Vertex _Dst { get { return _sym._org; }  set { _sym._org = value; } }
 
-            internal Edge _Oprev { get { return _Sym._Lnext; } set { _Sym._Lnext = value; } }
-            internal Edge _Lprev { get { return _Onext._Sym; } set { _Onext._Sym = value; } }
-            internal Edge _Dprev { get { return _Lnext._Sym; } set { _Lnext._Sym = value; } }
-            internal Edge _Rprev { get { return _Sym._Onext; } set { _Sym._Onext = value; } }
-            internal Edge _Dnext { get { return _Rprev._Sym; } set { _Rprev._Sym = value; } }
-            internal Edge _Rnext { get { return _Oprev._Sym; } set { _Oprev._Sym = value; } }
+            internal Edge _Oprev { get { return _sym._lnext; } set { _sym._lnext = value; } }
+            internal Edge _Lprev { get { return _onext._sym; } set { _onext._sym = value; } }
+            internal Edge _Dprev { get { return _lnext._sym; } set { _lnext._sym = value; } }
+            internal Edge _Rprev { get { return _sym._onext; } set { _sym._onext = value; } }
+            internal Edge _Dnext { get { return _Rprev._sym; } set { _Rprev._sym = value; } }
+            internal Edge _Rnext { get { return _Oprev._sym; } set { _Oprev._sym = value; } }
 
             internal static void EnsureFirst(ref Edge e)
             {
                 if (e == e._pair._eSym)
                 {
-                    e = e._Sym;
+                    e = e._sym;
                 }
             }
 
             public override void Reset()
             {
                 _pair.Reset();
-                _next = _Sym = _Onext = _Lnext = null;
-                _Org = null;
-                _Lface = null;
+                _next = _sym = _onext = _lnext = null;
+                _org = null;
+                _lface = null;
                 _activeRegion = null;
                 _winding = 0;
             }
@@ -278,25 +278,25 @@ namespace Prowl.Quill.External
 
                 // Insert in circular doubly-linked list before eNext.
                 // Note that the prev pointer is stored in Sym->next.
-                Edge ePrev = eNext._Sym._next;
+                Edge ePrev = eNext._sym._next;
             eSym._next = ePrev;
-            ePrev._Sym._next = e;
+            ePrev._sym._next = e;
             e._next = eNext;
-            eNext._Sym._next = eSym;
+            eNext._sym._next = eSym;
 
-            e._Sym = eSym;
-            e._Onext = e;
-            e._Lnext = eSym;
-            e._Org = null;
-            e._Lface = null;
+            e._sym = eSym;
+            e._onext = e;
+            e._lnext = eSym;
+            e._org = null;
+            e._lface = null;
             e._winding = 0;
             e._activeRegion = null;
 
-            eSym._Sym = e;
-            eSym._Onext = eSym;
-            eSym._Lnext = e;
-            eSym._Org = null;
-            eSym._Lface = null;
+            eSym._sym = e;
+            eSym._onext = eSym;
+            eSym._lnext = e;
+            eSym._org = null;
+            eSym._lface = null;
             eSym._winding = 0;
             eSym._activeRegion = null;
 
@@ -312,13 +312,13 @@ namespace Prowl.Quill.External
         /// </summary>
         public static void Splice(Edge a, Edge b)
         {
-                Edge aOnext = a._Onext;
-                Edge bOnext = b._Onext;
+                Edge aOnext = a._onext;
+                Edge bOnext = b._onext;
 
-            aOnext._Sym._Lnext = b;
-            bOnext._Sym._Lnext = a;
-            a._Onext = bOnext;
-            b._Onext = aOnext;
+            aOnext._sym._lnext = b;
+            bOnext._sym._lnext = a;
+            a._onext = bOnext;
+            b._onext = aOnext;
         }
 
         /// <summary>
@@ -345,8 +345,8 @@ namespace Prowl.Quill.External
                 // fix other edges on this vertex loop
                 Edge e = eOrig;
             do {
-                e._Org = vNew;
-                e = e._Onext;
+                e._org = vNew;
+                e = e._onext;
             } while (e != eOrig);
         }
 
@@ -379,8 +379,8 @@ namespace Prowl.Quill.External
                 // fix other edges on this face loop
                 Edge e = eOrig;
             do {
-                e._Lface = fNew;
-                e = e._Lnext;
+                e._lface = fNew;
+                e = e._lnext;
             } while (e != eOrig);
         }
 
@@ -395,9 +395,9 @@ namespace Prowl.Quill.External
 
                 // delete from circular doubly-linked list
                 Edge eNext = eDel._next;
-                Edge ePrev = eDel._Sym._next;
-            eNext._Sym._next = ePrev;
-            ePrev._Sym._next = eNext;
+                Edge ePrev = eDel._sym._next;
+            eNext._sym._next = ePrev;
+            ePrev._sym._next = eNext;
 
             eDel.Free();
         }
@@ -413,8 +413,8 @@ namespace Prowl.Quill.External
                 // change the origin of all affected edges
                 Edge e = eStart;
             do {
-                e._Org = newOrg;
-                e = e._Onext;
+                e._org = newOrg;
+                e = e._onext;
             } while (e != eStart);
 
                 // delete from circular doubly-linked list
@@ -437,8 +437,8 @@ namespace Prowl.Quill.External
                 // change the left face of all affected edges
                 Edge e = eStart;
             do {
-                e._Lface = newLFace;
-                e = e._Lnext;
+                e._lface = newLFace;
+                e = e._lnext;
             } while (e != eStart);
 
                 // delete from circular doubly-linked list
@@ -459,8 +459,8 @@ namespace Prowl.Quill.External
                 Edge e = f._anEdge;
             do
             {
-                area += (e._Org._s - e._Dst._s) * (e._Org._t + e._Dst._t);
-                e = e._Lnext;
+                area += (e._org._s - e._Dst._s) * (e._org._t + e._Dst._t);
+                e = e._lnext;
             } while (e != f._anEdge);
             return area;
         }

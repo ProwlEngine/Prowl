@@ -56,23 +56,23 @@ internal static class ConservativeTexelMapper
         float invArea = 1f / areaTimes2;
 
         // world transform for positions, inverse-transpose for normals
-        Float4x4 W = instance.WorldTransform;
-        Float4x4 NM = NormalMatrix(W);
+        Float4x4 w = instance.WorldTransform;
+        Float4x4 nm = NormalMatrix(w);
 
         // Per-texel world radius: how big this triangle's pixels are in world space. Every scale-
         // relative decision downstream measures against it, regardless of mesh scale or atlas density.
-        Float3 w_v0 = Raytracing.RayMath.Transform(W, v0L, 1f);
-        Float3 w_v1 = Raytracing.RayMath.Transform(W, v1L, 1f);
-        Float3 w_v2 = Raytracing.RayMath.Transform(W, v2L, 1f);
+        Float3 w_v0 = Raytracing.RayMath.Transform(w, v0L, 1f);
+        Float3 w_v1 = Raytracing.RayMath.Transform(w, v1L, 1f);
+        Float3 w_v2 = Raytracing.RayMath.Transform(w, v2L, 1f);
         float worldAreaTwice = Float3.Length(Float3.Cross(w_v1 - w_v0, w_v2 - w_v0));
         float pixelAreaTwice = System.Math.Abs(areaTimes2);
         float worldPerPixel = pixelAreaTwice > 1e-12f ? worldAreaTwice / pixelAreaTwice : 0f;
         float texelRadius = (float)System.Math.Sqrt(worldPerPixel) * 0.5f;
 
         // World-space vertex normals + geometric normal, shared by every texel of this triangle.
-        var wn0 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(NM, n0, 0f), Float3.UnitY);
-        var wn1 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(NM, n1, 0f), Float3.UnitY);
-        var wn2 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(NM, n2, 0f), Float3.UnitY);
+        var wn0 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(nm, n0, 0f), Float3.UnitY);
+        var wn1 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(nm, n1, 0f), Float3.UnitY);
+        var wn2 = Float3.NormalizeSafe(Raytracing.RayMath.Transform(nm, n2, 0f), Float3.UnitY);
         var faceNormal = Float3.NormalizeSafe(Float3.Cross(w_v1 - w_v0, w_v2 - w_v0), wn0);
         // Meshes with winding that disagrees with their shading normals are common enough that
         // trusting the winding alone would push samples into the surface instead of out of it.
@@ -113,8 +113,8 @@ internal static class ConservativeTexelMapper
                 if (Float3.Dot(nL, nL) < 1e-10f) continue; // skip degenerate normal
 
                 // to world
-                Float3 pW = Raytracing.RayMath.Transform(W, pL, 1f);
-                var nW = Float3.Normalize(Raytracing.RayMath.Transform(NM, nL, 0f));
+                Float3 pW = Raytracing.RayMath.Transform(w, pL, 1f);
+                var nW = Float3.Normalize(Raytracing.RayMath.Transform(nm, nL, 0f));
 
                 Float2 uv0 = uv0_0 * w0 + uv1_0 * w1 + uv2_0 * w2;
 

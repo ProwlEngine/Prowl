@@ -169,9 +169,9 @@ public static class Easing
     /// </summary>
     public static float BackIn(float t)
     {
-        const float c1 = 1.70158f;
-        const float c3 = c1 + 1;
-        return c3 * t * t * t - c1 * t * t;
+        const float C1 = 1.70158f;
+        const float C3 = C1 + 1;
+        return C3 * t * t * t - C1 * t * t;
     }
 
     /// <summary>
@@ -179,9 +179,9 @@ public static class Easing
     /// </summary>
     public static float BackOut(float t)
     {
-        const float c1 = 1.70158f;
-        const float c3 = c1 + 1;
-        return 1 + c3 * Maths.Pow(t - 1, 3) + c1 * Maths.Pow(t - 1, 2);
+        const float C1 = 1.70158f;
+        const float C3 = C1 + 1;
+        return 1 + C3 * Maths.Pow(t - 1, 3) + C1 * Maths.Pow(t - 1, 2);
     }
 
     /// <summary>
@@ -189,11 +189,11 @@ public static class Easing
     /// </summary>
     public static float BackInOut(float t)
     {
-        const float c1 = 1.70158f;
-        const float c2 = c1 * 1.525f;
+        const float C1 = 1.70158f;
+        const float C2 = C1 * 1.525f;
         return t < 0.5f ?
-               (Maths.Pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2 :
-               (Maths.Pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2;
+               (Maths.Pow(2 * t, 2) * ((C2 + 1) * 2 * t - C2)) / 2 :
+               (Maths.Pow(2 * t - 2, 2) * ((C2 + 1) * (t * 2 - 2) + C2) + 2) / 2;
     }
 
     #endregion
@@ -205,9 +205,9 @@ public static class Easing
     /// </summary>
     public static float ElasticIn(float t)
     {
-        const float c4 = (2 * Maths.PI) / 3;
+        const float C4 = (2 * Maths.PI) / 3;
         return t == 0f ? 0f : t == 1f ? 1f :
-               -Maths.Pow(2, 10 * t - 10) * Maths.Sin((t * 10 - 10.75f) * c4);
+               -Maths.Pow(2, 10 * t - 10) * Maths.Sin((t * 10 - 10.75f) * C4);
     }
 
     /// <summary>
@@ -215,9 +215,9 @@ public static class Easing
     /// </summary>
     public static float ElasticOut(float t)
     {
-        const float c4 = (2 * Maths.PI) / 3;
+        const float C4 = (2 * Maths.PI) / 3;
         return t == 0f ? 0f : t == 1f ? 1f :
-               Maths.Pow(2, -10 * t) * Maths.Sin((t * 10 - 0.75f) * c4) + 1;
+               Maths.Pow(2, -10 * t) * Maths.Sin((t * 10 - 0.75f) * C4) + 1;
     }
 
     /// <summary>
@@ -225,10 +225,10 @@ public static class Easing
     /// </summary>
     public static float ElasticInOut(float t)
     {
-        const float c5 = (2 * Maths.PI) / 4.5f;
+        const float C5 = (2 * Maths.PI) / 4.5f;
         return t == 0f ? 0f : t == 1f ? 1f : t < 0.5f ?
-               -(Maths.Pow(2, 20 * t - 10) * Maths.Sin((20 * t - 11.125f) * c5)) / 2 :
-               (Maths.Pow(2, -20 * t + 10) * Maths.Sin((20 * t - 11.125f) * c5)) / 2 + 1;
+               -(Maths.Pow(2, 20 * t - 10) * Maths.Sin((20 * t - 11.125f) * C5)) / 2 :
+               (Maths.Pow(2, -20 * t + 10) * Maths.Sin((20 * t - 11.125f) * C5)) / 2 + 1;
     }
 
     #endregion
@@ -240,17 +240,17 @@ public static class Easing
     /// </summary>
     public static float BounceOut(float t)
     {
-        const float n1 = 7.5625f;
-        const float d1 = 2.75f;
+        const float N1 = 7.5625f;
+        const float D1 = 2.75f;
 
-        if (t < 1 / d1)
-            return n1 * t * t;
-        else if (t < 2 / d1)
-            return n1 * (t -= 1.5f / d1) * t + 0.75f;
-        else if (t < 2.5 / d1)
-            return n1 * (t -= 2.25f / d1) * t + 0.9375f;
+        if (t < 1 / D1)
+            return N1 * t * t;
+        else if (t < 2 / D1)
+            return N1 * (t -= 1.5f / D1) * t + 0.75f;
+        else if (t < 2.5 / D1)
+            return N1 * (t -= 2.25f / D1) * t + 0.9375f;
         else
-            return n1 * (t -= 2.625f / d1) * t + 0.984375f;
+            return N1 * (t -= 2.625f / D1) * t + 0.984375f;
     }
 
     /// <summary>

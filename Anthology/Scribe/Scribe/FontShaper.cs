@@ -47,14 +47,14 @@ public partial class FontFile
     // Returns null when the font has no GSUB table.
     private List<int>? GetGsubLookups(string feature)
     {
-        if (this.gsub == 0)
+        if (this._gsub == 0)
             return null;
         _gsubLookupCache ??= [with(4)];
         if (_gsubLookupCache.TryGetValue(feature, out List<int>? cached))
             return cached;
 
         var list = new List<int>();
-        FakePtr<byte> table = this.data + this.gsub;
+        FakePtr<byte> table = this._data + this._gsub;
         if (!GetFeatureLookups(table, "latn", null, feature, list))
             GetFeatureLookups(table, "DFLT", null, feature, list);
         _gsubLookupCache[feature] = list;
@@ -69,7 +69,7 @@ public partial class FontFile
     /// </summary>
     internal void ApplyGsub(List<GsubGlyph> buf, bool noLigatures = false)
     {
-        if (this.gsub == 0 || buf.Count == 0)
+        if (this._gsub == 0 || buf.Count == 0)
             return;
         ApplyGsubFeature(buf, "ccmp");
         if (!noLigatures) ApplyGsubFeature(buf, "liga");
@@ -113,7 +113,7 @@ public partial class FontFile
 
     private ulong[] GetFirstGlyphs(int lookupIndex)
     {
-        FakePtr<byte> table = this.data + this.gsub;
+        FakePtr<byte> table = this._data + this._gsub;
         if (_gsubFirstGlyphs == null)
         {
             FakePtr<byte> lookupList = table + ttUSHORT(table + 8);
@@ -126,7 +126,7 @@ public partial class FontFile
         if (bits != null)
             return bits;
 
-        bits = new ulong[(System.Math.Min(this.numGlyphs, 0xFFFF) >> 6) + 1];
+        bits = new ulong[(System.Math.Min(this._numGlyphs, 0xFFFF) >> 6) + 1];
         FakePtr<byte> lookup = GetLookup(table, lookupIndex, out int lookupType, out int subtableCount);
         for (int sIndex = 0; !lookup.IsNull && sIndex < subtableCount; sIndex++)
         {
@@ -197,7 +197,7 @@ public partial class FontFile
         if (i < 0 || i >= buf.Count)
             return 0;
 
-        FakePtr<byte> table = this.data + this.gsub;
+        FakePtr<byte> table = this._data + this._gsub;
         FakePtr<byte> lookup = GetLookup(table, lookupIndex, out int lookupType, out int subtableCount);
         if (lookup.IsNull)
             return 0;

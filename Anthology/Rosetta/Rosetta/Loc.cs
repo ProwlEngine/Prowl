@@ -12,32 +12,32 @@ namespace Prowl.Rosetta;
 /// </summary>
 public static partial class Loc
 {
-    private static readonly List<ILocalizationProvider> _providers = [];
+    private static readonly List<ILocalizationProvider> s_providers = [];
     // locale → (key → value)
-    private static readonly Dictionary<string, Dictionary<string, string>> _cache = [];
+    private static readonly Dictionary<string, Dictionary<string, string>> s_cache = [];
     // Recursive, because providers are loaded under the write lock and a provider may itself look up a translation.
-    private static readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.SupportsRecursion);
+    private static readonly ReaderWriterLockSlim s_lock = new(LockRecursionPolicy.SupportsRecursion);
 
-    private static string _currentLocale = "en";
-    private static string _fallbackLocale = "en";
-    private static MissingKeyBehavior _missingKeyBehavior = MissingKeyBehavior.ReturnFallback;
+    private static string s_currentLocale = "en";
+    private static string s_fallbackLocale = "en";
+    private static MissingKeyBehavior s_missingKeyBehavior = MissingKeyBehavior.ReturnFallback;
 
     // Hot reload state.
-    private static readonly Timer _timer = CreateReloadTimer();
-    private static int _retryCount = 0;
+    private static readonly Timer s_timer = CreateReloadTimer();
+    private static int s_retryCount = 0;
     private const int InitialDelayInMs = 100;
     private const int MaxRetryCount = 3;
     private const int RetryDelayInMs = 400;
 
     // Async local rather than thread static, so a scope follows its code across awaits and never leaks onto
     // whatever else runs on the thread it started on.
-    private static readonly AsyncLocal<string?> _scopedLocale = new();
+    private static readonly AsyncLocal<string?> s_scopedLocale = new();
 
     /// <summary>The currently active locale.</summary>
-    public static string CurrentLocale => _scopedLocale.Value ?? _currentLocale;
+    public static string CurrentLocale => s_scopedLocale.Value ?? s_currentLocale;
 
     /// <summary>The fallback locale used when a key is missing in the current locale.</summary>
-    public static string FallbackLocale => _fallbackLocale;
+    public static string FallbackLocale => s_fallbackLocale;
 
     /// <summary>Fired when the global locale changes. Args: (oldLocale, newLocale).</summary>
     public static event Action<string, string>? LocaleChanged;
@@ -61,36 +61,36 @@ public static partial class Loc
         var config = new LocConfig();
         configure(config);
 
-        _lock.EnterWriteLock();
+        s_lock.EnterWriteLock();
         try
         {
             // Unbind any previous event handlers.
-            foreach (ILocalizationProvider provider in _providers)
+            foreach (ILocalizationProvider provider in s_providers)
                 provider.Changed -= OnProviderTranslationsChanged;
 
-            _cache.Clear();
+            s_cache.Clear();
             LocaleChanged = null;
             MissingKey = null;
-            _scopedLocale.Value = null;
+            s_scopedLocale.Value = null;
 
-            _fallbackLocale = config.Fallback ?? "en";
-            _missingKeyBehavior = config.MissingBehavior;
-            _currentLocale = config.InitialLocale ?? _fallbackLocale;
-            _providers.Clear();
-            _providers.AddRange(config.Providers);
+            s_fallbackLocale = config.Fallback ?? "en";
+            s_missingKeyBehavior = config.MissingBehavior;
+            s_currentLocale = config.InitialLocale ?? s_fallbackLocale;
+            s_providers.Clear();
+            s_providers.AddRange(config.Providers);
 
             // Pre-load current and fallback
-            LoadLocale(_currentLocale);
-            if (_currentLocale != _fallbackLocale)
-                LoadLocale(_fallbackLocale);
+            LoadLocale(s_currentLocale);
+            if (s_currentLocale != s_fallbackLocale)
+                LoadLocale(s_fallbackLocale);
 
             // Bind event handlers for all providers.
-            foreach (ILocalizationProvider provider in _providers)
+            foreach (ILocalizationProvider provider in s_providers)
                 provider.Changed += OnProviderTranslationsChanged;
         }
         finally
         {
-            _lock.ExitWriteLock();
+            s_lock.ExitWriteLock();
         }
     }
 
@@ -102,17 +102,17 @@ public static partial class Loc
     public static void SetLocale(string locale)
     {
         string previousLocale;
-        _lock.EnterWriteLock();
+        s_lock.EnterWriteLock();
         try
         {
-            if (_currentLocale == locale) return;
-            previousLocale = _currentLocale;
-            _currentLocale = locale;
+            if (s_currentLocale == locale) return;
+            previousLocale = s_currentLocale;
+            s_currentLocale = locale;
             LoadLocale(locale);
         }
         finally
         {
-            _lock.ExitWriteLock();
+            s_lock.ExitWriteLock();
         }
 
         // Never call user-provided callbacks inside a lock.
@@ -128,16 +128,16 @@ public static partial class Loc
     /// <param name="provider">The provider to register.</param>
     public static void AddProvider(ILocalizationProvider provider)
     {
-        _lock.EnterWriteLock();
+        s_lock.EnterWriteLock();
         try
         {
-            _providers.Add(provider);
+            s_providers.Add(provider);
             provider.Changed += OnProviderTranslationsChanged;
             ReloadInternal();
         }
         finally
         {
-            _lock.ExitWriteLock();
+            s_lock.ExitWriteLock();
         }
     }
 
@@ -147,23 +147,23 @@ public static partial class Loc
     /// <remarks>The fallback locale is reloaded as well.</remarks>
     public static void Reload()
     {
-        _lock.EnterWriteLock();
+        s_lock.EnterWriteLock();
         try
         {
             ReloadInternal();
         }
         finally
         {
-            _lock.ExitWriteLock();
+            s_lock.ExitWriteLock();
         }
     }
 
     private static void ReloadInternal()
     {
-        _cache.Clear();
-        LoadLocale(_currentLocale);
-        if (_currentLocale != _fallbackLocale)
-            LoadLocale(_fallbackLocale);
+        s_cache.Clear();
+        LoadLocale(s_currentLocale);
+        if (s_currentLocale != s_fallbackLocale)
+            LoadLocale(s_fallbackLocale);
     }
 
     /// <summary>
@@ -173,25 +173,25 @@ public static partial class Loc
     /// <returns>An <see cref="IDisposable"/> that restores the previous scoped locale when disposed.</returns>
     public static IDisposable BeginScope(string locale)
     {
-        _lock.EnterUpgradeableReadLock();
+        s_lock.EnterUpgradeableReadLock();
         try
         {
-            if (!_cache.ContainsKey(locale))
+            if (!s_cache.ContainsKey(locale))
             {
-                _lock.EnterWriteLock();
+                s_lock.EnterWriteLock();
                 try
                 {
                     LoadLocale(locale);
                 }
                 finally
                 {
-                    _lock.ExitWriteLock();
+                    s_lock.ExitWriteLock();
                 }
             }
         }
         finally
         {
-            _lock.ExitUpgradeableReadLock();
+            s_lock.ExitUpgradeableReadLock();
         }
 
         return new LocaleScope(locale);
@@ -232,7 +232,7 @@ public static partial class Loc
     /// <returns><c>true</c> if the key exists in the current locale; otherwise <c>false</c>.</returns>
     public static bool TryGet(string key, [NotNullWhen(true)] out string? translation)
     {
-        _lock.EnterReadLock();
+        s_lock.EnterReadLock();
         try
         {
             // Try current locale
@@ -241,7 +241,7 @@ public static partial class Loc
         }
         finally
         {
-            _lock.ExitReadLock();
+            s_lock.ExitReadLock();
         }
         return false;
     }
@@ -334,7 +334,7 @@ public static partial class Loc
     {
         string? value = null;
 
-        _lock.EnterReadLock();
+        s_lock.EnterReadLock();
         try
         {
             // Try current locale
@@ -342,12 +342,12 @@ public static partial class Loc
                 return value;
 
             // Try fallback
-            if (_missingKeyBehavior == MissingKeyBehavior.ReturnFallback && locale != _fallbackLocale)
-                TryGetInternal(key, _fallbackLocale, out value);
+            if (s_missingKeyBehavior == MissingKeyBehavior.ReturnFallback && locale != s_fallbackLocale)
+                TryGetInternal(key, s_fallbackLocale, out value);
         }
         finally
         {
-            _lock.ExitReadLock();
+            s_lock.ExitReadLock();
         }
 
         // Never call user-provided callbacks inside a lock.
@@ -355,14 +355,14 @@ public static partial class Loc
 
         if (value is not null)
             return value;
-        if (_missingKeyBehavior == MissingKeyBehavior.Throw)
+        if (s_missingKeyBehavior == MissingKeyBehavior.Throw)
             throw new KeyNotFoundException($"Localization key '{key}' not found for locale '{locale}'.");
         return key;
     }
 
     private static bool TryGetInternal(string key, string locale, [MaybeNullWhen(returnValue: false)] out string value)
     {
-        if (!_cache.TryGetValue(locale, out Dictionary<string, string>? translations))
+        if (!s_cache.TryGetValue(locale, out Dictionary<string, string>? translations))
         {
             value = null;
             return false;
@@ -372,17 +372,17 @@ public static partial class Loc
 
     private static void LoadLocale(string locale)
     {
-        if (_cache.ContainsKey(locale)) return;
+        if (s_cache.ContainsKey(locale)) return;
 
         var merged = new Dictionary<string, string>();
-        foreach (ILocalizationProvider provider in _providers)
+        foreach (ILocalizationProvider provider in s_providers)
         {
             if (!provider.SupportsLocale(locale)) continue;
             IReadOnlyDictionary<string, string> entries = provider.Load(locale);
             foreach (KeyValuePair<string, string> kvp in entries)
                 merged[kvp.Key] = kvp.Value; // Later providers override earlier ones
         }
-        _cache[locale] = merged;
+        s_cache[locale] = merged;
     }
 
     private static string Interpolate(string template, object args)
@@ -420,8 +420,8 @@ public static partial class Loc
         // Additionally, it may not be safe to reload the translations yet.
         // By triggering a timer, we "debounce" the file system event and additionally we ensure that loading is done
         // off the file system watcher thread.
-        _retryCount = 0;
-        _timer.Change(InitialDelayInMs, Timeout.Infinite);
+        s_retryCount = 0;
+        s_timer.Change(InitialDelayInMs, Timeout.Infinite);
     }
 
     // The timer lives as long as the process, so it must not hold what the first caller of Loc had around.
@@ -441,8 +441,8 @@ public static partial class Loc
         catch (Exception)
         {
             // If hot-reload fails, try again later.
-            if (Interlocked.Increment(ref _retryCount) <= MaxRetryCount)
-                _timer.Change(RetryDelayInMs, Timeout.Infinite);
+            if (Interlocked.Increment(ref s_retryCount) <= MaxRetryCount)
+                s_timer.Change(RetryDelayInMs, Timeout.Infinite);
         }
     }
 
@@ -456,11 +456,11 @@ public static partial class Loc
 
         public LocaleScope(string locale)
         {
-            _previous = _scopedLocale.Value;
-            _scopedLocale.Value = locale;
+            _previous = s_scopedLocale.Value;
+            s_scopedLocale.Value = locale;
         }
 
-        public void Dispose() => _scopedLocale.Value = _previous;
+        public void Dispose() => s_scopedLocale.Value = _previous;
     }
 
     #endregion

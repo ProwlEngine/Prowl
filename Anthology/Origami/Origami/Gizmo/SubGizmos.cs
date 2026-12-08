@@ -24,7 +24,7 @@ public class RotationSubGizmo : ISubGizmo
     private readonly RotationParams _params;
     private RotationState _state;
     private readonly TransformGizmo _gizmo;
-    internal bool focused;
+    internal bool _focused;
 
     public RotationSubGizmo(TransformGizmo gizmo, RotationParams parameters)
     {
@@ -35,7 +35,7 @@ public class RotationSubGizmo : ISubGizmo
 
     public void SetFocused(bool focused)
     {
-        this.focused = focused;
+        this._focused = focused;
     }
 
     public static float Atan2(float y, float x) => MathF.Atan2(y, x);
@@ -76,7 +76,7 @@ public class RotationSubGizmo : ISubGizmo
         _state.CurrentDelta = 0;
 
         t = planeT;
-        return distFromGizmoEdge <= _gizmo.FocusDistance && MathF.Abs(angle) < ArcAngle();
+        return distFromGizmoEdge <= _gizmo._focusDistance && MathF.Abs(angle) < ArcAngle();
     }
 
     public GizmoResult? Update(Ray ray, Float2 screenPos)
@@ -116,17 +116,17 @@ public class RotationSubGizmo : ISubGizmo
     {
         Float4x4 transform = RotationMatrix();
 
-        using (_gizmo.Draw3D.Matrix(_gizmo.ViewProjection * transform))
+        using (_gizmo._draw3D.Matrix(_gizmo._viewProjection * transform))
         {
-            Color32 color = GizmoUtils.GizmoColor(_gizmo, focused, _params.Direction);
+            Color32 color = GizmoUtils.GizmoColor(_gizmo, _focused, _params.Direction);
             var stroke = new Stroke3D() { Thickness = _gizmo.StrokeWidth, Color = color };
 
             float radius = ArcRadius();
 
-            if (!focused)
+            if (!_focused)
             {
                 float angle = ArcAngle();
-                _gizmo.Draw3D.Arc(radius, (MathF.PI / 2 - angle) * GizmoUtils.Rad2Deg, (MathF.PI / 2 + angle) * GizmoUtils.Rad2Deg, stroke);
+                _gizmo._draw3D.Arc(radius, (MathF.PI / 2 - angle) * GizmoUtils.Rad2Deg, (MathF.PI / 2 + angle) * GizmoUtils.Rad2Deg, stroke);
             }
             else
             {
@@ -154,7 +154,7 @@ public class RotationSubGizmo : ISubGizmo
                     (startAngle2, endAngle2) = (endAngle2, startAngle2);
                 }
 
-                _gizmo.Draw3D.Polyline([
+                _gizmo._draw3D.Polyline([
                     new Float3(MathF.Cos(startAngle) * radius, 0, MathF.Sin(startAngle) * radius),
                     Float3.Zero,
                     new Float3(MathF.Cos(endAngle) * radius, 0, MathF.Sin(endAngle) * radius)
@@ -164,13 +164,13 @@ public class RotationSubGizmo : ISubGizmo
                 if (fullCircles > 0)
                 {
                     w.Color.A = (byte)(stroke.Color.A * MathF.Min(0.25f * fullCircles, 1f));
-                    _gizmo.Draw3D.Sector(radius, startAngle2 * GizmoUtils.Rad2Deg, endAngle2 * GizmoUtils.Rad2Deg, w);
+                    _gizmo._draw3D.Sector(radius, startAngle2 * GizmoUtils.Rad2Deg, endAngle2 * GizmoUtils.Rad2Deg, w);
                 }
 
                 w.Color.A = (byte)(stroke.Color.A * MathF.Min(0.25f * (fullCircles + 1), 1f));
-                _gizmo.Draw3D.Sector(radius, startAngle * GizmoUtils.Rad2Deg, endAngle * GizmoUtils.Rad2Deg, w);
+                _gizmo._draw3D.Sector(radius, startAngle * GizmoUtils.Rad2Deg, endAngle * GizmoUtils.Rad2Deg, w);
 
-                _gizmo.Draw3D.Circle(radius, stroke);
+                _gizmo._draw3D.Circle(radius, stroke);
 
                 if (_gizmo.Snapping)
                 {
@@ -179,7 +179,7 @@ public class RotationSubGizmo : ISubGizmo
                     {
                         float angle = i * (_gizmo.SnapAngle * GizmoUtils.Deg2Rad) + endAngle;
                         var pos = new Float3(MathF.Cos(angle), 0, MathF.Sin(angle));
-                        _gizmo.Draw3D.LineSegment(pos * radius * 1.1f, pos * radius * 1.2f, new Stroke3D() { Thickness = strokeWidth, Color = stroke.Color });
+                        _gizmo._draw3D.LineSegment(pos * radius * 1.1f, pos * radius * 1.2f, new Stroke3D() { Thickness = strokeWidth, Color = stroke.Color });
                     }
                 }
             }
@@ -189,10 +189,10 @@ public class RotationSubGizmo : ISubGizmo
     private float ArcAngle()
     {
         float dot = MathF.Abs(Float3.Dot(GizmoUtils.GizmoNormal(_gizmo, _params.Direction), _gizmo.ViewForward));
-        const float minDot = 0.990f;
-        const float maxDot = 0.995f;
+        const float MinDot = 0.990f;
+        const float MaxDot = 0.995f;
 
-        float angle = MathF.Min(1, MathF.Max(0, dot - minDot) / (maxDot - minDot)) * (MathF.PI / 2) + (MathF.PI / 2);
+        float angle = MathF.Min(1, MathF.Max(0, dot - MinDot) / (MaxDot - MinDot)) * (MathF.PI / 2) + (MathF.PI / 2);
         return MathF.Abs(angle - MathF.PI) < 1e-2f ? MathF.PI : angle;
     }
 
@@ -268,7 +268,7 @@ public class RotationSubGizmo : ISubGizmo
 
     private float? RotationAngle(Float2 cursorPos)
     {
-        Float2? gizmoPos = GizmoUtils.WorldToScreen(_gizmo.Viewport, (_gizmo.ViewProjection * _gizmo.Model), Float3.Zero);
+        Float2? gizmoPos = GizmoUtils.WorldToScreen(_gizmo.Viewport, (_gizmo._viewProjection * _gizmo._model), Float3.Zero);
         if (!gizmoPos.HasValue)
             return null;
 
@@ -304,7 +304,7 @@ public class RotationSubGizmo : ISubGizmo
     {
         return _params.Direction == GizmoDirection.View
             ? GizmoUtils.OuterCircleRadius(_gizmo)
-            : _gizmo.ScaleFactor * _gizmo.GizmoSize;
+            : _gizmo._scaleFactor * _gizmo.GizmoSize;
     }
 
 
@@ -352,7 +352,7 @@ public class ScaleSubGizmo : ISubGizmo
     private readonly ScaleParams _params;
     private ScaleState _state;
     private readonly TransformGizmo _gizmo;
-    internal bool focused;
+    internal bool _focused;
 
     public ScaleSubGizmo(TransformGizmo gizmo, ScaleParams parameters)
     {
@@ -363,7 +363,7 @@ public class ScaleSubGizmo : ISubGizmo
 
     public void SetFocused(bool focused)
     {
-        this.focused = focused;
+        this._focused = focused;
     }
 
     // Scale only exists along the object's own axes, so its handles follow them whatever the gizmo's orientation
@@ -380,7 +380,7 @@ public class ScaleSubGizmo : ISubGizmo
         if (_params.Mode == TransformGizmoMode.ScaleUniform)
         {
             // If were scale Uniform and Translate view exists
-            if (_gizmo.Mode.HasFlag(TransformGizmoMode.TranslateView))
+            if (_gizmo._mode.HasFlag(TransformGizmoMode.TranslateView))
             {
                 // then we only show if ctrl is pressed
                 if (!_gizmo.IsShiftDown)
@@ -474,7 +474,7 @@ public class ScaleSubGizmo : ISubGizmo
         if (_params.Mode == TransformGizmoMode.ScaleUniform)
         {
             // If were scale Uniform and Translate view exists
-            if (_gizmo.Mode.HasFlag(TransformGizmoMode.TranslateView))
+            if (_gizmo._mode.HasFlag(TransformGizmoMode.TranslateView))
             {
                 // then we only show if ctrl is pressed
                 if (!_gizmo.IsShiftDown)
@@ -486,20 +486,20 @@ public class ScaleSubGizmo : ISubGizmo
         switch (_params.TransformKind)
         {
             case TransformKind.Axis:
-                GizmoUtils.DrawArrow(_gizmo, focused, transform, _params.Direction, _params.Mode);//, Float3.Dot(_state.Scale, GizmoUtils.GizmoNormal(_gizmo, _params.Direction)));
+                GizmoUtils.DrawArrow(_gizmo, _focused, transform, _params.Direction, _params.Mode);//, Float3.Dot(_state.Scale, GizmoUtils.GizmoNormal(_gizmo, _params.Direction)));
                 break;
             case TransformKind.Plane when _params.Direction == GizmoDirection.View:
-                GizmoUtils.DrawQuad(_gizmo, focused, transform);
+                GizmoUtils.DrawQuad(_gizmo, _focused, transform);
                 break;
             case TransformKind.Plane:
-                GizmoUtils.DrawPlane(_gizmo, focused, transform, _params.Direction);
+                GizmoUtils.DrawPlane(_gizmo, _focused, transform, _params.Direction);
                 break;
         }
     }
 
-    private static float? DistanceFromOrigin2D(TransformGizmo _gizmo, Float2 cursorPos)
+    private static float? DistanceFromOrigin2D(TransformGizmo gizmo, Float2 cursorPos)
     {
-        Float2? gizmoPos = GizmoUtils.WorldToScreen(_gizmo.Viewport, (_gizmo.ViewProjection * _gizmo.Model), Float3.Zero);
+        Float2? gizmoPos = GizmoUtils.WorldToScreen(gizmo.Viewport, (gizmo._viewProjection * gizmo._model), Float3.Zero);
         if (!gizmoPos.HasValue)
             return null;
 
@@ -525,7 +525,7 @@ public class TranslationSubGizmo : ISubGizmo
     private readonly TranslationParams _params;
     private TranslationState _state;
     private readonly TransformGizmo _gizmo;
-    internal bool focused;
+    internal bool _focused;
 
     public TranslationSubGizmo(TransformGizmo gizmo, TranslationParams parameters)
     {
@@ -536,7 +536,7 @@ public class TranslationSubGizmo : ISubGizmo
 
     public void SetFocused(bool focused)
     {
-        this.focused = focused;
+        this._focused = focused;
     }
 
     public bool Pick(Ray ray, Float2 screenPos, out float t)
@@ -544,7 +544,7 @@ public class TranslationSubGizmo : ISubGizmo
         if (_params.Mode == TransformGizmoMode.TranslateView)
         {
             // If were TranslateView and scale Uniform exists
-            if (_gizmo.Mode.HasFlag(TransformGizmoMode.ScaleUniform))
+            if (_gizmo._mode.HasFlag(TransformGizmoMode.ScaleUniform))
             {
                 // then we only show if ctrl is notpressed
                 if (_gizmo.IsShiftDown)
@@ -630,7 +630,7 @@ public class TranslationSubGizmo : ISubGizmo
         if (_params.Mode == TransformGizmoMode.TranslateView)
         {
             // If were TranslateView and scale Uniform exists
-            if (_gizmo.Mode.HasFlag(TransformGizmoMode.ScaleUniform))
+            if (_gizmo._mode.HasFlag(TransformGizmoMode.ScaleUniform))
             {
                 // then we only show if ctrl is notpressed
                 if (_gizmo.IsShiftDown)
@@ -642,13 +642,13 @@ public class TranslationSubGizmo : ISubGizmo
         switch (_params.TransformKind)
         {
             case TransformKind.Axis:
-                GizmoUtils.DrawArrow(_gizmo, focused, transform, _params.Direction, _params.Mode);
+                GizmoUtils.DrawArrow(_gizmo, _focused, transform, _params.Direction, _params.Mode);
                 break;
             case TransformKind.Plane when _params.Direction == GizmoDirection.View:
-                GizmoUtils.DrawCircle(_gizmo, focused, transform);
+                GizmoUtils.DrawCircle(_gizmo, _focused, transform);
                 break;
             case TransformKind.Plane:
-                GizmoUtils.DrawPlane(_gizmo, focused, transform, _params.Direction);
+                GizmoUtils.DrawPlane(_gizmo, _focused, transform, _params.Direction);
                 break;
         }
     }

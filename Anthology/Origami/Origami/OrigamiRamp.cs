@@ -42,14 +42,14 @@ public sealed class OrigamiRamp
         C700 = LerpColor(a.C700, b.C700, t),
     };
 
-    public static Color LerpColor(Color a, Color b, float t)
+    public static Color LerpColor(Color x, Color y, float t)
     {
-        if (t <= 0f) return a;
-        if (t >= 1f) return b;
-        int A = (int)(a.A + (b.A - a.A) * t);
-        int R = (int)(a.R + (b.R - a.R) * t);
-        int G = (int)(a.G + (b.G - a.G) * t);
-        int B = (int)(a.B + (b.B - a.B) * t);
-        return Color.FromArgb(A, R, G, B);
+        if (t <= 0f) return x;
+        if (t >= 1f) return y;
+        int a = (int)(x.A + (y.A - x.A) * t);
+        int r = (int)(x.R + (y.R - x.R) * t);
+        int g = (int)(x.G + (y.G - x.G) * t);
+        int b = (int)(x.B + (y.B - x.B) * t);
+        return Color.FromArgb(a, r, g, b);
     }
 }

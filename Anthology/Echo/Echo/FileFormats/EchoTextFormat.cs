@@ -65,7 +65,7 @@ public sealed class EchoTextFormat : IFileFormat
 
     // Writing:
 
-    private static readonly string[] SpecialKeys = { "$id", "$type", "$dependencies" };
+    private static readonly string[] s_specialKeys = { "$id", "$type", "$dependencies" };
     private static string Indent(int level) => TextFormatting.Spaces(level * 2);
 
     private static void WriteTag(EchoObject prop, TextWriter writer, int indentLevel)
@@ -198,7 +198,7 @@ public sealed class EchoTextFormat : IFileFormat
         bool wroteAny = false;
 
         // Write "$id", "$type", "$dependencies" keys first, if they exist
-        foreach (string key in SpecialKeys)
+        foreach (string key in s_specialKeys)
         {
             if (!dict.TryGetValue(key, out EchoObject? special))
                 continue;

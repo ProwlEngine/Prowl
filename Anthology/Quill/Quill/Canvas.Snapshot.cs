@@ -43,9 +43,9 @@ public partial class Canvas
         if (_capture != null) throw new InvalidOperationException("A snapshot is already being captured.");
 
         _capture = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
-        snapshot.Owner = this;
-        _captureVertexStart = _vertices.Count;
-        _captureIndexStart = _indices.Count;
+        snapshot._owner = this;
+        _captureVertexStart = _vertices._count;
+        _captureIndexStart = _indices._count;
         _captureDrawCall = _drawCalls.Count - 1;
         _captureDrawCallElements = _captureDrawCall >= 0 ? _drawCalls[_captureDrawCall].ElementCount : 0;
         _captureStateDepth = _savedStateCount;
@@ -56,21 +56,21 @@ public partial class Canvas
         _captureTessellations = _tessellations;
         _captureNewDrawCallRequests = _newDrawCallRequests;
 
-        ref readonly Transform2D t = ref _state.transform;
-        snapshot.OriginX = t.A * x + t.C * y + t.E;
-        snapshot.OriginY = t.B * x + t.D * y + t.F;
-        snapshot.A = t.A;
-        snapshot.B = t.B;
-        snapshot.C = t.C;
-        snapshot.D = t.D;
-        snapshot.FramebufferScale = _framebufferScale;
-        snapshot.GlobalAlpha = _globalAlpha;
-        snapshot.AntiAlias = _antiAlias;
-        snapshot.IncomingBrush = _state.brush;
-        snapshot.IncomingBrushIsPlain = IsPlain(in _state.brush);
-        snapshot.IncomingScissor = _state.scissor;
-        snapshot.IncomingScissorExtent = _state.scissorExtent;
-        snapshot.AtlasVersion = _scribeRenderer.FontEngine.AtlasVersion;
+        ref readonly Transform2D t = ref _state._transform;
+        snapshot._originX = t.A * x + t.C * y + t.E;
+        snapshot._originY = t.B * x + t.D * y + t.F;
+        snapshot._a = t.A;
+        snapshot._b = t.B;
+        snapshot._c = t.C;
+        snapshot._d = t.D;
+        snapshot._framebufferScale = _framebufferScale;
+        snapshot._globalAlpha = _globalAlpha;
+        snapshot._antiAlias = _antiAlias;
+        snapshot._incomingBrush = _state._brush;
+        snapshot._incomingBrushIsPlain = IsPlain(in _state._brush);
+        snapshot._incomingScissor = _state._scissor;
+        snapshot._incomingScissorExtent = _state._scissorExtent;
+        snapshot._atlasVersion = _scribeRenderer.FontEngine.AtlasVersion;
         snapshot.IsValid = false;
     }
 
@@ -88,21 +88,21 @@ public partial class Canvas
 
         bool valid = !_captureBroken
             && _savedStateCount == savedStates
-            && _globalAlpha == s.GlobalAlpha
-            && _antiAlias == s.AntiAlias
-            && _scribeRenderer.FontEngine.AtlasVersion == s.AtlasVersion
+            && _globalAlpha == s._globalAlpha
+            && _antiAlias == s._antiAlias
+            && _scribeRenderer.FontEngine.AtlasVersion == s._atlasVersion
             && SameStateAsCapture();
 
-        int vertexCount = _vertices.Count - _captureVertexStart;
-        int indexCount = _indices.Count - _captureIndexStart;
+        int vertexCount = _vertices._count - _captureVertexStart;
+        int indexCount = _indices._count - _captureIndexStart;
         s.EnsureCapacity(vertexCount, indexCount);
-        Array.Copy(_vertices.Array, _captureVertexStart, s.Vertices, 0, vertexCount);
+        Array.Copy(_vertices._array, _captureVertexStart, s._vertices, 0, vertexCount);
 
         // Rebase to zero. An index below the captured range wraps to a huge value and fails the bound too.
         uint start = (uint)_captureVertexStart;
         uint max = 0;
-        uint[] src = _indices.Array;
-        uint[] dst = s.Indices;
+        uint[] src = _indices._array;
+        uint[] dst = s._indices;
         for (int i = 0; i < indexCount; i++)
         {
             uint index = src[_captureIndexStart + i] - start;
@@ -112,9 +112,9 @@ public partial class Canvas
         if (indexCount > 0 && max >= (uint)vertexCount)
             valid = false;
 
-        int previousSegments = s.SegmentCount;
-        s.SegmentCount = 0;
-        s.HasCustomShader = false;
+        int previousSegments = s._segmentCount;
+        s._segmentCount = 0;
+        s._hasCustomShader = false;
         int total = 0;
         for (int d = Math.Max(_captureDrawCall, 0); d < _drawCalls.Count; d++)
         {
@@ -125,30 +125,30 @@ public partial class Canvas
 
             // A fresh draw call whose state matches the one before it was split on request.
             bool fresh = d != _captureDrawCall || _captureDrawCallElements == 0;
-            bool forced = fresh && d > 0 && SameDrawState(in _drawCalls[d - 1], in call.Brush, in call.scissor, call.scissorExtent, call.fontAtlas, in call.textEffect);
+            bool forced = fresh && d > 0 && SameDrawState(in _drawCalls[d - 1], in call.Brush, in call._scissor, call._scissorExtent, call._fontAtlas, in call._textEffect);
 
             s.AddSegment(new CanvasSnapshot.Segment {
                 ElementCount = elements,
                 Brush = call.Brush,
-                Scissor = call.scissor,
-                ScissorExtent = call.scissorExtent,
-                FontAtlas = call.fontAtlas,
-                TextEffect = call.textEffect,
+                Scissor = call._scissor,
+                ScissorExtent = call._scissorExtent,
+                FontAtlas = call._fontAtlas,
+                TextEffect = call._textEffect,
                 Forced = forced,
             });
-            s.HasCustomShader |= call.Brush.Shader != null;
+            s._hasCustomShader |= call.Brush.Shader != null;
             total += elements;
         }
         s.TrimSegments(previousSegments);
 
-        s.VertexCountInternal = vertexCount;
-        s.IndexCountInternal = indexCount;
-        s.HasText = _textDraws != _captureTextDraws;
-        s.HasTessellation = _tessellations != _captureTessellations;
-        s.EndFontAtlas = _currentFontAtlas;
-        s.EndTextEffect = _currentTextEffect;
-        s.Pinned = _anchorVersion != _captureAnchorVersion;
-        s.EndsWithNewDrawCallRequest = _isNewDrawCallRequested && _newDrawCallRequests != _captureNewDrawCallRequests;
+        s._vertexCountInternal = vertexCount;
+        s._indexCountInternal = indexCount;
+        s._hasText = _textDraws != _captureTextDraws;
+        s._hasTessellation = _tessellations != _captureTessellations;
+        s._endFontAtlas = _currentFontAtlas;
+        s._endTextEffect = _currentTextEffect;
+        s._pinned = _anchorVersion != _captureAnchorVersion;
+        s._endsWithNewDrawCallRequest = _isNewDrawCallRequested && _newDrawCallRequests != _captureNewDrawCallRequests;
         s.IsValid = valid && total == indexCount;
         return s.IsValid;
     }
@@ -164,50 +164,50 @@ public partial class Canvas
         ArgumentNullException.ThrowIfNull(snapshot);
 
         CanvasSnapshot s = snapshot;
-        if (!s.IsValid || s.Owner != this)
+        if (!s.IsValid || s._owner != this)
             return false;
 
-        ref readonly Transform2D t = ref _state.transform;
-        if (t.A != s.A || t.B != s.B || t.C != s.C || t.D != s.D
-            || _framebufferScale != s.FramebufferScale
-            || _globalAlpha != s.GlobalAlpha
-            || _antiAlias != s.AntiAlias
-            || (s.HasText && _scribeRenderer.FontEngine.AtlasVersion != s.AtlasVersion)
-            || !_state.brush.Matches(in s.IncomingBrush))
+        ref readonly Transform2D t = ref _state._transform;
+        if (t.A != s._a || t.B != s._b || t.C != s._c || t.D != s._d
+            || _framebufferScale != s._framebufferScale
+            || _globalAlpha != s._globalAlpha
+            || _antiAlias != s._antiAlias
+            || (s._hasText && _scribeRenderer.FontEngine.AtlasVersion != s._atlasVersion)
+            || !_state._brush.Matches(in s._incomingBrush))
             return false;
 
-        float dx = t.A * x + t.C * y + t.E - s.OriginX;
-        float dy = t.B * x + t.D * y + t.F - s.OriginY;
+        float dx = t.A * x + t.C * y + t.E - s._originX;
+        float dy = t.B * x + t.D * y + t.F - s._originY;
         bool moved = dx != 0f || dy != 0f;
 
         // Only brushes set inside the capture follow the anchor, and custom shader uniforms may
         // hold positions, so any of these can only replay where they were recorded.
-        if (moved && (s.Pinned || s.HasCustomShader || !s.IncomingBrushIsPlain))
+        if (moved && (s._pinned || s._hasCustomShader || !s._incomingBrushIsPlain))
             return false;
 
         // A pinned snapshot may have intersected the scissor it was handed.
-        if (s.Pinned && (_state.scissorExtent.X != s.IncomingScissorExtent.X
-            || _state.scissorExtent.Y != s.IncomingScissorExtent.Y
-            || !DrawCall.SameTransform(in _state.scissor, in s.IncomingScissor)))
+        if (s._pinned && (_state._scissorExtent.X != s._incomingScissorExtent.X
+            || _state._scissorExtent.Y != s._incomingScissorExtent.Y
+            || !DrawCall.SameTransform(in _state._scissor, in s._incomingScissor)))
             return false;
 
-        int vertexCount = s.VertexCountInternal;
-        int indexCount = s.IndexCountInternal;
+        int vertexCount = s._vertexCountInternal;
+        int indexCount = s._indexCountInternal;
 
         // Replaying inside another capture has to leave the same marks drawing it directly would.
-        if (s.HasText) _textDraws++;
-        if (s.Pinned) _anchorVersion++;
+        if (s._hasText) _textDraws++;
+        if (s._pinned) _anchorVersion++;
 
         if (indexCount > 0)
         {
-            int vertexBase = _vertices.Count;
+            int vertexBase = _vertices._count;
             _vertices.Reserve(vertexCount);
-            Vertex[] vertices = _vertices.Array;
+            Vertex[] vertices = _vertices._array;
             if (moved)
             {
                 float px = dx * _framebufferScale;
                 float py = dy * _framebufferScale;
-                Vertex[] src = s.Vertices;
+                Vertex[] src = s._vertices;
                 for (int i = 0; i < vertexCount; i++)
                 {
                     ref Vertex v = ref vertices[vertexBase + i];
@@ -218,17 +218,17 @@ public partial class Canvas
             }
             else
             {
-                Array.Copy(s.Vertices, 0, vertices, vertexBase, vertexCount);
+                Array.Copy(s._vertices, 0, vertices, vertexBase, vertexCount);
             }
-            _vertices.Count += vertexCount;
+            _vertices._count += vertexCount;
 
             _indices.Reserve(indexCount);
-            AddOffset(s.Indices, _indices.Array, _indices.Count, indexCount, (uint)vertexBase);
-            _indices.Count += indexCount;
+            AddOffset(s._indices, _indices._array, _indices._count, indexCount, (uint)vertexBase);
+            _indices._count += indexCount;
 
-            for (int i = 0; i < s.SegmentCount; i++)
+            for (int i = 0; i < s._segmentCount; i++)
             {
-                ref readonly CanvasSnapshot.Segment segment = ref s.Segments[i];
+                ref readonly CanvasSnapshot.Segment segment = ref s._segments[i];
                 Brush brush = segment.Brush;
                 if (moved)
                 {
@@ -245,21 +245,21 @@ public partial class Canvas
                 }
 
                 // Shapes never sample the atlas, so only segments holding text need their own.
-                object? atlas = s.HasText ? segment.FontAtlas ?? _currentFontAtlas : _currentFontAtlas;
-                TextEffect effect = s.HasText ? segment.TextEffect : _currentTextEffect;
-                if (s.Pinned)
+                object? atlas = s._hasText ? segment.FontAtlas ?? _currentFontAtlas : _currentFontAtlas;
+                TextEffect effect = s._hasText ? segment.TextEffect : _currentTextEffect;
+                if (s._pinned)
                     AppendSegment(segment.ElementCount, in brush, in segment.Scissor, segment.ScissorExtent, atlas, in effect, segment.Forced);
                 else
-                    AppendSegment(segment.ElementCount, in brush, in _state.scissor, _state.scissorExtent, atlas, in effect, segment.Forced);
+                    AppendSegment(segment.ElementCount, in brush, in _state._scissor, _state._scissorExtent, atlas, in effect, segment.Forced);
             }
         }
 
-        if (s.HasText)
+        if (s._hasText)
         {
-            SetFontAtlas(s.EndFontAtlas);
-            SetDrawTextEffect(in s.EndTextEffect);
+            SetFontAtlas(s._endFontAtlas);
+            SetDrawTextEffect(in s._endTextEffect);
         }
-        if (s.EndsWithNewDrawCallRequest)
+        if (s._endsWithNewDrawCallRequest)
             RequestNewDrawCall();
         _verifiedDrawCall = -1;
         return true;
@@ -282,12 +282,12 @@ public partial class Canvas
     }
 
     private static bool SameDrawState(in DrawCall call, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas, in TextEffect textEffect)
-        => ReferenceEquals(call.fontAtlas, fontAtlas)
-            && call.textEffect.Equals(textEffect)
-            && call.scissorExtent.X == scissorExtent.X
-            && call.scissorExtent.Y == scissorExtent.Y
+        => ReferenceEquals(call._fontAtlas, fontAtlas)
+            && call._textEffect.Equals(textEffect)
+            && call._scissorExtent.X == scissorExtent.X
+            && call._scissorExtent.Y == scissorExtent.Y
             && call.Brush.Matches(in brush)
-            && DrawCall.SameTransform(in call.scissor, in scissor);
+            && DrawCall.SameTransform(in call._scissor, in scissor);
 
     // Mirrors AddTriangleCount, but with the state carried by a snapshot segment instead of _state.
     private void AppendSegment(int elements, in Brush brush, in Transform2D scissor, Float2 scissorExtent, object? fontAtlas, in TextEffect textEffect, bool forceNew)
@@ -306,14 +306,14 @@ public partial class Canvas
         ref DrawCall call = ref _drawCalls.Count > 0 && _drawCalls.Last.ElementCount == 0 ? ref _drawCalls.Last : ref _drawCalls.Add();
         call.ElementCount = elements;
         call.Brush = brush;
-        call.scissor = scissor;
-        call.scissorExtent = scissorExtent;
-        call.fontAtlas = fontAtlas;
-        call.textEffect = textEffect;
-        call.scissorInverse = scissor.Inverse();
-        call.brushInverse = brush.Transform.Inverse();
-        call.textureInverse = brush.TextureTransform.Inverse();
-        call.stateHash = ComputeStateHash(in scissorExtent, in scissor, in brush, fontAtlas, in textEffect);
+        call._scissor = scissor;
+        call._scissorExtent = scissorExtent;
+        call._fontAtlas = fontAtlas;
+        call._textEffect = textEffect;
+        call._scissorInverse = scissor.Inverse();
+        call._brushInverse = brush.Transform.Inverse();
+        call._textureInverse = brush.TextureTransform.Inverse();
+        call._stateHash = ComputeStateHash(in scissorExtent, in scissor, in brush, fontAtlas, in textEffect);
         _isNewDrawCallRequested = false;
     }
 
@@ -322,21 +322,21 @@ public partial class Canvas
     {
         ref readonly ProwlCanvasState a = ref _state;
         ref readonly ProwlCanvasState b = ref _captureState;
-        return DrawCall.SameTransform(in a.transform, in b.transform)
-            && DrawCall.SameTransform(in a.scissor, in b.scissor)
-            && a.scissorExtent.X == b.scissorExtent.X && a.scissorExtent.Y == b.scissorExtent.Y
-            && a.brush.Matches(in b.brush)
-            && a.fillColor.Equals(b.fillColor)
-            && a.fillMode == b.fillMode
-            && a.textEffect.Equals(b.textEffect)
-            && a.strokeColor.Equals(b.strokeColor)
-            && a.strokeWidth == b.strokeWidth
-            && a.strokeScale == b.strokeScale
-            && a.strokeJoint == b.strokeJoint
-            && a.strokeStartCap == b.strokeStartCap
-            && a.strokeEndCap == b.strokeEndCap
-            && a.miterLimit == b.miterLimit
-            && a.tess_tol == b.tess_tol
-            && a.roundingMinDistance == b.roundingMinDistance;
+        return DrawCall.SameTransform(in a._transform, in b._transform)
+            && DrawCall.SameTransform(in a._scissor, in b._scissor)
+            && a._scissorExtent.X == b._scissorExtent.X && a._scissorExtent.Y == b._scissorExtent.Y
+            && a._brush.Matches(in b._brush)
+            && a._fillColor.Equals(b._fillColor)
+            && a._fillMode == b._fillMode
+            && a._textEffect.Equals(b._textEffect)
+            && a._strokeColor.Equals(b._strokeColor)
+            && a._strokeWidth == b._strokeWidth
+            && a._strokeScale == b._strokeScale
+            && a._strokeJoint == b._strokeJoint
+            && a._strokeStartCap == b._strokeStartCap
+            && a._strokeEndCap == b._strokeEndCap
+            && a._miterLimit == b._miterLimit
+            && a._tess_tol == b._tess_tol
+            && a._roundingMinDistance == b._roundingMinDistance;
     }
 }

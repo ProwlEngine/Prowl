@@ -9,25 +9,25 @@ namespace Prowl.Scribe;
 
 internal class BinPacker
 {
-    private int currentAtlasWidth;
-    private int currentAtlasHeight;
-    private readonly List<AtlasNode> skyline;
+    private int _currentAtlasWidth;
+    private int _currentAtlasHeight;
+    private readonly List<AtlasNode> _skyline;
 
     public BinPacker(int initialWidth, int initialHeight)
     {
-        currentAtlasWidth = initialWidth;
-        currentAtlasHeight = initialHeight;
-        skyline = [new AtlasNode(0, 0, initialWidth)];
+        _currentAtlasWidth = initialWidth;
+        _currentAtlasHeight = initialHeight;
+        _skyline = [new AtlasNode(0, 0, initialWidth)];
     }
 
     public void Clear(int newWidth, int newHeight)
     {
-        currentAtlasWidth = newWidth;
-        currentAtlasHeight = newHeight;
-        skyline.Clear();
+        _currentAtlasWidth = newWidth;
+        _currentAtlasHeight = newHeight;
+        _skyline.Clear();
         if (newWidth > 0 && newHeight > 0)
         {
-            skyline.Add(new AtlasNode(0, 0, newWidth));
+            _skyline.Add(new AtlasNode(0, 0, newWidth));
         }
     }
 
@@ -42,21 +42,21 @@ internal class BinPacker
         (int X, int Y) bestPosition = (X: 0, Y: 0);
 
         // Try Best-Fit heuristic: minimize wasted area
-        for (int i = 0; i < skyline.Count; i++)
+        for (int i = 0; i < _skyline.Count; i++)
         {
             (int X, int Y) fit = RectangleFits(i, rectWidth, rectHeight);
             if (fit.Y == -1) continue;
 
             // Calculate horizontal wastage
             int wastage = 0;
-            int x = skyline[i].X;
+            int x = _skyline[i].X;
             int widthLeft = rectWidth;
             int j = i;
 
-            while (widthLeft > 0 && j < skyline.Count)
+            while (widthLeft > 0 && j < _skyline.Count)
             {
-                wastage += Math.Max(0, skyline[j].Y - fit.Y);
-                widthLeft -= skyline[j].Width;
+                wastage += Math.Max(0, _skyline[j].Y - fit.Y);
+                widthLeft -= _skyline[j].Width;
                 j++;
             }
 
@@ -82,26 +82,26 @@ internal class BinPacker
 
     private (int X, int Y) RectangleFits(int skylineNodeIndex, int width, int height)
     {
-        int x = skyline[skylineNodeIndex].X;
+        int x = _skyline[skylineNodeIndex].X;
 
         // Check if rectangle would extend beyond right edge
-        if (x + width > currentAtlasWidth)
+        if (x + width > _currentAtlasWidth)
             return (-1, -1);
 
-        int y = skyline[skylineNodeIndex].Y;
+        int y = _skyline[skylineNodeIndex].Y;
         int widthLeft = width;
         int i = skylineNodeIndex;
 
         // Find the maximum Y coordinate across all nodes this rect would span
-        while (widthLeft > 0 && i < skyline.Count)
+        while (widthLeft > 0 && i < _skyline.Count)
         {
-            y = Math.Max(y, skyline[i].Y);
+            y = Math.Max(y, _skyline[i].Y);
 
             // Check if rectangle would extend beyond top edge
-            if (y + height > currentAtlasHeight)
+            if (y + height > _currentAtlasHeight)
                 return (-1, -1);
 
-            widthLeft -= skyline[i].Width;
+            widthLeft -= _skyline[i].Width;
             i++;
         }
 
@@ -112,16 +112,16 @@ internal class BinPacker
     private void AddRectangleToSkyline(int skylineNodeIndex, int x, int y, int width, int height)
     {
         // First, handle the node at the left edge
-        if (skyline[skylineNodeIndex].X < x)
+        if (_skyline[skylineNodeIndex].X < x)
         {
             // Split the first node
-            AtlasNode left = skyline[skylineNodeIndex];
+            AtlasNode left = _skyline[skylineNodeIndex];
             int oldWidth = left.Width;
             int leftX = left.X;
             int originalY = left.Y;
 
-            skyline[skylineNodeIndex] = new AtlasNode(leftX, originalY, x - leftX);
-            skyline.Insert(skylineNodeIndex + 1,
+            _skyline[skylineNodeIndex] = new AtlasNode(leftX, originalY, x - leftX);
+            _skyline.Insert(skylineNodeIndex + 1,
                 new AtlasNode(x, originalY, oldWidth - (x - leftX)));
             skylineNodeIndex++;
 
@@ -136,25 +136,25 @@ internal class BinPacker
 
         // Remove or modify nodes that are completely or partially covered
         int currentIndex = skylineNodeIndex;
-        while (currentIndex < skyline.Count && skyline[currentIndex].X < x + width)
+        while (currentIndex < _skyline.Count && _skyline[currentIndex].X < x + width)
         {
-            if (skyline[currentIndex].X + skyline[currentIndex].Width <= x + width)
+            if (_skyline[currentIndex].X + _skyline[currentIndex].Width <= x + width)
             {
                 // Completely covered - remove it
-                skyline.RemoveAt(currentIndex);
+                _skyline.RemoveAt(currentIndex);
             }
             else
             {
                 // Partially covered - shrink it
                 int newX = x + width;
-                int newWidth = skyline[currentIndex].X + skyline[currentIndex].Width - newX;
-                skyline[currentIndex] = new AtlasNode(newX, skyline[currentIndex].Y, newWidth);
+                int newWidth = _skyline[currentIndex].X + _skyline[currentIndex].Width - newX;
+                _skyline[currentIndex] = new AtlasNode(newX, _skyline[currentIndex].Y, newWidth);
                 break;
             }
         }
 
         // Add the new skyline segment
-        skyline.Insert(currentIndex, new AtlasNode(x, y + height, width));
+        _skyline.Insert(currentIndex, new AtlasNode(x, y + height, width));
 
         // Merge adjacent segments with the same height
         MergeSkylineNodes();
@@ -162,16 +162,16 @@ internal class BinPacker
 
     private void MergeSkylineNodes()
     {
-        for (int i = 0; i < skyline.Count - 1;)
+        for (int i = 0; i < _skyline.Count - 1;)
         {
-            if (skyline[i].Y == skyline[i + 1].Y)
+            if (_skyline[i].Y == _skyline[i + 1].Y)
             {
                 // Merge the nodes
-                skyline[i] = new AtlasNode(
-                    skyline[i].X,
-                    skyline[i].Y,
-                    skyline[i].Width + skyline[i + 1].Width);
-                skyline.RemoveAt(i + 1);
+                _skyline[i] = new AtlasNode(
+                    _skyline[i].X,
+                    _skyline[i].Y,
+                    _skyline[i].Width + _skyline[i + 1].Width);
+                _skyline.RemoveAt(i + 1);
             }
             else
             {

@@ -96,6 +96,78 @@ public sealed class MaterialTests : IDisposable
     }
 
     [Fact]
+    public void BoolProperties_PackAsOneOrZero()
+    {
+        Shader shader = new(ShaderParser.Parse("""
+            Shader "Test/Bool"
+            {
+                Properties
+                {
+                    _On("On", Bool) = true
+                    _Off("Off", Bool) = false
+                }
+                Pass
+                {
+                    GLSLPROGRAM
+                    ENDGLSL
+                }
+            }
+            """), _compiler);
+        Assert.Equal([MaterialPropertyType.Bool, MaterialPropertyType.Bool], shader.Properties.Select(p => p.Type));
+
+        Material material = _system.Create(shader);
+        Assert.Equal([1u, 0u], Record(material)[0..2]);
+
+        material.SetInt("_On", 0);
+        material.SetInt("_Off", 5);
+        Assert.Equal([0u, 1u], Record(material)[0..2]);
+    }
+
+    [Fact]
+    public void BoolProperties_DriveToggleAxes()
+    {
+        Shader shader = new(ShaderParser.Parse("""
+            Shader "Test/BoolToggle"
+            {
+                Properties
+                {
+                    _Flip("Flip", Bool) = true [Toggle(_FLIP)]
+                    _Tint("Tint", Bool) = false [Toggle(_TINT)]
+                }
+                Pass
+                {
+                    GLSLPROGRAM
+                    Shared
+                    {
+                        #pragma variant _FLIP
+                        #pragma variant _TINT
+                    }
+                    ENDGLSL
+                }
+            }
+            """), _compiler);
+        MaterialAxis flip = shader.Axis("_FLIP"), tint = shader.Axis("_TINT");
+        string off = VariantSpace.ToggleValues[0], on = VariantSpace.ToggleValues[1];
+
+        // Shader defaults
+        Material material = _system.Create(shader);
+        Assert.Equal(on, material.Get(flip));
+        Assert.Equal(off, material.Get(tint));
+
+        // Values set as bools, and inherited by a child
+        material.SetBool("_Flip", false);
+        material.SetBool("_Tint", true);
+        Material child = material.CreateChild();
+        Assert.Equal(off, child.Get(flip));
+        Assert.Equal(on, child.Get(tint));
+
+        // A child override wins
+        child.SetBool("_Flip", true);
+        Assert.Equal(on, child.Get(flip));
+        Assert.Equal(off, material.Get(flip));
+    }
+
+    [Fact]
     public void Values_ResolveLocalThenParentsThenDefault()
     {
         Material root = _system.Create(_shader);

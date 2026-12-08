@@ -34,7 +34,7 @@ internal static class SamplePositionRefiner
     /// two rings: the shallow ring finds walls and neighbouring objects, the steep one finds anything
     /// resting on or overhanging the surface.
     /// </summary>
-    private static readonly (float Tilt, float Azimuth)[] ProximityProbes = BuildProximityProbes();
+    private static readonly (float Tilt, float Azimuth)[] s_proximityProbes = BuildProximityProbes();
 
     private static (float, float)[] BuildProximityProbes()
     {
@@ -70,27 +70,27 @@ internal static class SamplePositionRefiner
     private static void MeasureProximity(TargetWorkspace[] workspaces, Blas blas, BakeOptions options,
                                          System.Threading.Tasks.ParallelOptions parallelOpts)
     {
-        const float contactTexels = ContactWidthTexels;
+        const float ContactTexels = ContactWidthTexels;
 
         foreach (TargetWorkspace ws in workspaces)
         {
-            int W = ws.Width, H = ws.Height;
-            System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+            int w = ws.Width, h = ws.Height;
+            System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
             {
-                for (int x = 0; x < W; x++)
+                for (int x = 0; x < w; x++)
                 {
-                    int idx = y * W + x;
+                    int idx = y * w + x;
                     if (!ws.Covered[idx]) continue;
                     TexelSample s = ws.Samples[idx];
 
-                    float radius = s.WorldRadius * 2f * contactTexels;
+                    float radius = s.WorldRadius * 2f * ContactTexels;
                     if (radius <= options.EffectiveRayBias) continue;
 
                     Hemisphere.BuildOrthonormalBasis(s.Normal, out Float3 tangent, out Float3 bitangent);
                     Float3 origin = RayMath.OffsetOrigin(s.Position, s.FaceNormal, options.EffectiveRayBias);
 
                     float nearest = radius;
-                    foreach ((float Tilt, float Azimuth) probe in ProximityProbes)
+                    foreach ((float Tilt, float Azimuth) probe in s_proximityProbes)
                     {
                         float tilt = probe.Tilt * (System.MathF.PI / 180f);
                         float azimuth = probe.Azimuth * (System.MathF.PI / 180f);
@@ -127,12 +127,12 @@ internal static class SamplePositionRefiner
     {
         foreach (TargetWorkspace ws in workspaces)
         {
-            int W = ws.Width, H = ws.Height;
-            System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+            int w = ws.Width, h = ws.Height;
+            System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
             {
-                for (int x = 0; x < W; x++)
+                for (int x = 0; x < w; x++)
                 {
-                    int idx = y * W + x;
+                    int idx = y * w + x;
                     if (!ws.Covered[idx]) continue;
                     TexelSample s = ws.Samples[idx];
                     if (s.TriangleId < 0 || s.TriangleId >= useFlat.Length || useFlat[s.TriangleId]) continue;
@@ -154,12 +154,12 @@ internal static class SamplePositionRefiner
     {
         foreach (TargetWorkspace ws in workspaces)
         {
-            int W = ws.Width, H = ws.Height;
-            System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+            int w = ws.Width, h = ws.Height;
+            System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
             {
-                for (int x = 0; x < W; x++)
+                for (int x = 0; x < w; x++)
                 {
-                    int idx = y * W + x;
+                    int idx = y * w + x;
                     if (!ws.Covered[idx]) continue;
                     int id = ws.Samples[idx].TriangleId;
                     if (id >= 0 && id < useFlat.Length && useFlat[id]) continue;
@@ -179,12 +179,12 @@ internal static class SamplePositionRefiner
     {
         foreach (TargetWorkspace ws in workspaces)
         {
-            int W = ws.Width, H = ws.Height;
-            System.Threading.Tasks.Parallel.For(0, H, parallelOpts, y =>
+            int w = ws.Width, h = ws.Height;
+            System.Threading.Tasks.Parallel.For(0, h, parallelOpts, y =>
             {
-                for (int x = 0; x < W; x++)
+                for (int x = 0; x < w; x++)
                 {
-                    int idx = y * W + x;
+                    int idx = y * w + x;
                     if (!ws.Covered[idx]) continue;
                     TexelSample s = ws.Samples[idx];
                     float reach = s.WorldRadius * ProbeDiagonal;

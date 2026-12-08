@@ -33,8 +33,8 @@ public partial class Paper
     /// <summary> All defined PaperMouseBtn values, cached for iteration. </summary>
     public readonly PaperMouseBtn[] MouseValues = Enum.GetValues<PaperMouseBtn>();
 
-    private static readonly int KeyCount = Enum.GetValues<PaperKey>().Length;
-    private static readonly int MouseCount = Enum.GetValues<PaperMouseBtn>().Length;
+    private static readonly int s_keyCount = Enum.GetValues<PaperKey>().Length;
+    private static readonly int s_mouseCount = Enum.GetValues<PaperMouseBtn>().Length;
 
     // Events
     /// <summary> Raised when the pointer position is set. The Float2 parameter contains the new pointer coordinates. </summary>
@@ -45,9 +45,9 @@ public partial class Paper
     #region Keyboard State
 
     // Keyboard state tracking
-    private bool[] _keyCurState = new bool[KeyCount];
-    private bool[] _keyPrevState = new bool[KeyCount];
-    private float[] _keyPressedTime = new float[KeyCount];
+    private bool[] _keyCurState = new bool[s_keyCount];
+    private bool[] _keyPrevState = new bool[s_keyCount];
+    private float[] _keyPressedTime = new float[s_keyCount];
     /// <summary> Gets the most recently pressed key, or PaperKey.Unknown if no key has been pressed since the last reset. </summary>
     public PaperKey LastKeyPressed { get; private set; } = PaperKey.Unknown;
 
@@ -59,8 +59,8 @@ public partial class Paper
     private float _autoRepeatRate = SystemInformation.KeyRepeatInterval; // Time between repeats once started
 
     // Auto-repeat state tracking
-    private float[] _keyRepeatTimer = new float[KeyCount];
-    private bool[] _keyRepeating = new bool[KeyCount];
+    private float[] _keyRepeatTimer = new float[s_keyCount];
+    private bool[] _keyRepeating = new bool[s_keyCount];
 
     // Public properties for configuration
 
@@ -92,10 +92,10 @@ public partial class Paper
     #region Mouse State
 
     // Mouse state tracking
-    private bool[] _pointerCurState = new bool[MouseCount];
-    private bool[] _pointerPrevState = new bool[MouseCount];
-    private float[] _pointerPressedTime = new float[MouseCount];
-    private Float2[] _pointerClickPos = new Float2[MouseCount];
+    private bool[] _pointerCurState = new bool[s_mouseCount];
+    private bool[] _pointerPrevState = new bool[s_mouseCount];
+    private float[] _pointerPressedTime = new float[s_mouseCount];
+    private Float2[] _pointerClickPos = new Float2[s_mouseCount];
     public PaperMouseBtn LastButtonPressed { get; private set; } = PaperMouseBtn.Unknown;
     public Float2 PreviousPointerPos { get; private set; } = Float2.Zero;
 
@@ -170,11 +170,11 @@ public partial class Paper
     public bool IsPointerMoving => Float2.LengthSquared(PointerDelta) > 0;
 
     // Double-click tracking
-    private float[] _pointerLastClickTime = new float[MouseCount];
-    private Float2[] _pointerLastClickPos = new Float2[MouseCount];
+    private float[] _pointerLastClickTime = new float[s_mouseCount];
+    private Float2[] _pointerLastClickPos = new Float2[s_mouseCount];
     // Set when a press completes a double-click, so the release that follows does not re-arm the
     // window; without this a third click keeps chaining into further double-clicks.
-    private bool[] _pointerDoubleClickConsumed = new bool[MouseCount];
+    private bool[] _pointerDoubleClickConsumed = new bool[s_mouseCount];
 
     #endregion
 
