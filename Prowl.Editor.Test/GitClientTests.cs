@@ -313,4 +313,13 @@ public sealed class GitClientTests
             if (File.Exists(seen)) File.Delete(seen);
         }
     }
+
+    [Fact]
+    public void TheTokenlessClientIsMadeOnce()
+    {
+        var git = new GitClient { GitHubToken = "secret" };
+        GitClient tokenless = git.WithoutGitHubToken();
+        Assert.Null(tokenless.GitHubToken);
+        Assert.Same(tokenless, git.WithoutGitHubToken());
+    }
 }

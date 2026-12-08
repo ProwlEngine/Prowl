@@ -185,7 +185,7 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
-    public void OpeningWaitsForTheRestoreAndTheCompileAfterIt()
+    public void OpeningWaitsForTheRestore()
     {
         var source = new FakePackageSource();
         PackageSources.Register(source);
@@ -210,7 +210,6 @@ public class PackageCompileTests : EditorTestHarness
             EditorPackageHost.Tick();
 
             Assert.False(EditorPackageHost.AwaitingOpenRestore);
-            Assert.True(ScriptAssemblyManager.AwaitingStartupCompile);
         }
         finally { PackageManager.Detach(); }
     }

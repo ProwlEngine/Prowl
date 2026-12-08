@@ -450,6 +450,40 @@ public sealed class GitSourceTests : IDisposable
         }
     }
 
+    // Answers every request with one status and body.
+    private sealed class Answer(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+    }
+
+    [Fact]
+    public async Task ATreeTooLargeToListFallsBackToGitWithTheToken()
+    {
+        string tree = $$"""{"sha":"{{new string('a', 40)}}","url":"http://api.test/t","tree":[{"path":"package.json","mode":"100644","type":"blob","sha":"{{new string('b', 40)}}","size":1,"url":"http://api.test/b"}],"truncated":true}""";
+        var api = new GitHubClient(new Answer(HttpStatusCode.OK, tree), "token", "http://api.test", "http://codeload.test");
+        var git = new GitClient { GitHubToken = "token" };
+        var source = new GitHubSource(api, git);
+
+        PackageException error = await Assert.ThrowsAnyAsync<PackageException>(() => api.ListPackageFoldersAsync("acme", "tool", null, CancellationToken.None));
+
+        Assert.True(source.ShouldFallBack(error));
+        Assert.Same(git, source.GitAfter(error));
+    }
+
+    [Fact]
+    public async Task AMissingRefKeepsTheTokenButADeniedRepositoryDropsIt()
+    {
+        var git = new GitClient { GitHubToken = "token" };
+        var missingRef = new GitHubClient(new Answer(HttpStatusCode.UnprocessableEntity, """{"message":"No commit found for SHA: v9"}"""), "token", "http://api.test", "http://codeload.test");
+        PackageException noRef = await Assert.ThrowsAnyAsync<PackageException>(() => missingRef.ResolveCommitAsync("acme", "tool", "v9", CancellationToken.None));
+        Assert.Same(git, new GitHubSource(missingRef, git).GitAfter(noRef));
+
+        var denied = new GitHubClient(new Answer(HttpStatusCode.NotFound, """{"message":"Not Found"}"""), "token", "http://api.test", "http://codeload.test");
+        PackageException noRepo = await Assert.ThrowsAnyAsync<PackageException>(() => denied.ResolveCommitAsync("acme", "tool", null, CancellationToken.None));
+        Assert.NotSame(git, new GitHubSource(denied, git).GitAfter(noRepo));
+    }
+
     // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
     private sealed class FakeGitHub(HttpStatusCode status) : HttpMessageHandler
     {

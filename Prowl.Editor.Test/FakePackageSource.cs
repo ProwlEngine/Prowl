@@ -38,8 +38,12 @@ internal sealed class FakePackageSource : IPackageSource
     /// <summary>Addresses containing this are refused by <see cref="Normalize"/>.</summary>
     public string? RefusedAddress { get; set; }
 
+    /// <summary>Makes Normalize throw an unexpected exception.</summary>
+    public bool Broken { get; set; }
+
     public string Normalize(string spec)
     {
+        if (Broken) throw new InvalidOperationException("broken");
         if (RefusedAddress != null && spec.Contains(RefusedAddress, StringComparison.Ordinal)) throw new PackageException("This address is refused.");
         return "fake:" + PackageSources.AddressOf(spec).Trim().ToLowerInvariant();
     }

@@ -13,7 +13,12 @@ internal sealed class TestPackageHost : IPackageHost
     public string? UnsavedFolder;
     public bool HasUnsavedEdits(string folder) => UnsavedFolder != null && Path.GetFullPath(folder) == Path.GetFullPath(UnsavedFolder);
     public Action<string>? Reconciling;
-    public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel) => Reconciling?.Invoke(assetPathPrefix);
+    public Action<string, CancellationToken>? OnReconcile;
+    public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel)
+    {
+        Reconciling?.Invoke(assetPathPrefix);
+        OnReconcile?.Invoke(assetPathPrefix, cancel);
+    }
     public readonly List<PackageOperation> Finished = [];
     public void OperationFinished(PackageOperation operation) { lock (Finished) Finished.Add(operation); }
     public Func<string, (string Importer, int Version)> ImporterLookup() => _ => ("DefaultImporter", 1);

@@ -192,4 +192,58 @@ public sealed class NuGetFeedTests : IDisposable
 
         Assert.True(stream.Length > 0);
     }
+
+    [Fact]
+    public async Task FlatOnlyFeed_ResolvesTheNewestRelease_ARange_AndListsReleasesFromItsVersions()
+    {
+        var feed = new Feed("flat.test", null);
+        feed.Add("acme.lib", "1.0.0", "a");
+        feed.Add("acme.lib", "1.2.0", "b");
+        feed.Add("acme.lib", "2.0.0-beta", "c");
+        var source = new NuGetSource(Client(feed));
+
+        Assert.Equal("1.2.0", (await source.ResolveAsync("nuget:acme.lib", null, CancellationToken.None)).Resolved);
+        Assert.Equal("1.0.0", (await source.ResolveAsync("nuget:acme.lib", "[1.0.0, 2.0.0)", CancellationToken.None)).Resolved);
+        Assert.Equal(["2.0.0-beta", "1.2.0", "1.0.0"], (await source.ListReleasesAsync("nuget:acme.lib", CancellationToken.None)).Select(r => r.Version));
+    }
+
+    // Holds the first package listing until released, so a feed change can land while it is asked.
+    private sealed class Gate : DelegatingHandler
+    {
+        public readonly TaskCompletionSource Asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/index.json") && request.RequestUri.AbsolutePath.Contains("/flat/"))
+            {
+                Asked.TrySetResult();
+                await Release.Task;
+            }
+            return await base.SendAsync(request, cancel);
+        }
+    }
+
+    [Fact]
+    public async Task ALookupStartedBeforeTheFeedsChangeDoesNotKeepTheOldFeed()
+    {
+        var old = new NuGetTestFeed("old.test");
+        var current = new NuGetTestFeed("current.test");
+        old.Add("acme.lib", "1.0.0", NuGetTestFeed.Nupkg("acme.lib"));
+        current.Add("acme.lib", "1.0.0", NuGetTestFeed.Nupkg("acme.lib"));
+        var gate = new Gate { InnerHandler = old };
+        var source = new NuGetSource(new NuGetClient(old.Index, gate));
+
+        Task<IReadOnlyList<string>> listing = source.ListVersionsAsync("nuget:acme.lib", CancellationToken.None);
+        await gate.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        source.UseFeeds([new NuGetClient(current.Index, current)]);
+        gate.Release.SetResult();
+        await listing;
+        lock (old.Seen) old.Seen.Clear();
+
+        await source.UpdateCandidatesAsync("nuget:acme.lib", ["1.0.0"], CancellationToken.None);
+
+        Assert.Empty(old.Seen);
+        Assert.Contains(current.Seen, url => url.Contains("/reg/"));
+    }
 }

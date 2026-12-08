@@ -193,6 +193,20 @@ public sealed class LocalSourceTests : IDisposable
     public void ZipAddressCarryingASecretIsRefused(string address)
     {
         PackageException error = Assert.Throws<PackageException>(() => new ZipSource().Normalize("zip:" + address));
-        Assert.Contains("Leave passwords and tokens out", error.Message);
+        Assert.Contains("carries a password or token", error.Message);
+    }
+
+    [Theory]
+    [InlineData("private_token")]
+    [InlineData("api-key")]
+    [InlineData("X-Api-Key")]
+    [InlineData("access_key")]
+    [InlineData("client_secret")]
+    [InlineData("credential")]
+    public void ZipAddressWithASecretParameterIsRefused(string parameter)
+    {
+        PackageException error = Assert.Throws<PackageException>(() => new ZipSource().Normalize($"zip:https://example.test/tool.zip?{parameter}=abc"));
+        Assert.Contains("carries a password or token", error.Message);
+        Assert.Equal("zip:https://example.test/tool.zip?version=2", new ZipSource().Normalize("zip:https://example.test/tool.zip?version=2"));
     }
 }

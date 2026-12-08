@@ -140,6 +140,21 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.True((bool)probe.GetField("Flag")!.GetValue(null)!);
     }
 
+    [Fact]
+    public void ADefaultAssemblyLeftWithoutScriptsLosesItsOldBuild()
+    {
+        WriteScript("GameThing.cs", "public class GameThing { }");
+        WriteScript(Path.Combine("Editor", "EditorThing.cs"), "public class EditorThing { }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.True(File.Exists(Project.EditorAssemblyPath));
+
+        File.Delete(Path.Combine(Project.AssetsPath, "Editor", "EditorThing.cs"));
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, $"Compile failed:\n{result.Errors}");
+        Assert.False(File.Exists(Project.EditorAssemblyPath));
+    }
+
     // An asmdef that only exists for the editor through a define constraint is left out of players.
     [Fact]
     public void PlayerCompile_SkipsAsmdefsConstrainedToTheEditor()

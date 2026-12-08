@@ -735,4 +735,18 @@ public class MultiSceneTests : EditorTestHarness
         Assert.False(EditorSceneManager.SaveAs(a, path));
     }
 
+    [Theory]
+    [InlineData("Scenes./Main.scene")]
+    [InlineData("Scenes /Main.scene")]
+    [InlineData("Main.scene.")]
+    public void SaveAs_RefusesAPathWindowsWouldSpellAnotherWay(string path)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows trims trailing dots and spaces from names.");
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, path));
+        Assert.False(File.Exists(Path.Combine(Project.AssetsPath, "Scenes", "Main.scene")));
+        Assert.False(File.Exists(Path.Combine(Project.AssetsPath, "Main.scene")));
+    }
+
 }

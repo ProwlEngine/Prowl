@@ -134,4 +134,75 @@ public class FodyWeaverTests : WeaverTestBase
 
         Assert.Single(FodyWeaver.Weavers(Target()));
     }
+
+    private string TaskFolder()
+    {
+        string folder = Path.Combine(Root, "task");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        File.WriteAllText(Path.Combine(folder, "a.dll"), "a");
+        File.WriteAllText(Path.Combine(folder, "sub", "b.dll"), "bb");
+        return folder;
+    }
+
+    private string ShadowRoot => Path.Combine(Root, "shadows");
+
+    [Fact]
+    public void ACopyBeatenToTheShadowIsDeletedAndTheShadowUsed()
+    {
+        string folder = TaskFolder();
+        string shadow = FodyWeaver.ShadowCopy(folder, "key", ShadowRoot);
+        string partial = FodyWeaver.CopyBeside(folder, shadow);
+
+        Assert.Equal(shadow, FodyWeaver.Place(partial, shadow));
+        Assert.False(Directory.Exists(partial));
+        Assert.Single(Directory.GetDirectories(ShadowRoot));
+    }
+
+    [Fact]
+    public void ABrokenShadowIsReplacedByAFreshCopy()
+    {
+        string folder = TaskFolder();
+        string shadow = Path.Combine(ShadowRoot, "key");
+        Directory.CreateDirectory(shadow);
+        File.WriteAllText(Path.Combine(shadow, "a.dll"), "a");
+
+        Assert.Equal(shadow, FodyWeaver.ShadowCopy(folder, "key", ShadowRoot));
+        Assert.True(File.Exists(Path.Combine(shadow, "sub", "b.dll")));
+        Assert.Single(Directory.GetDirectories(ShadowRoot));
+    }
+
+    [Fact]
+    public void ABrokenShadowInUseIsLeftWhole()
+    {
+        Assert.SkipUnless(System.OperatingSystem.IsWindows(), "Open files only block a rename on Windows.");
+        string folder = TaskFolder();
+        string shadow = Path.Combine(ShadowRoot, "key");
+        Directory.CreateDirectory(shadow);
+        File.WriteAllText(Path.Combine(shadow, "a.dll"), "a");
+        File.WriteAllText(Path.Combine(shadow, "held.dll"), "held");
+
+        string used;
+        using (File.Open(Path.Combine(shadow, "held.dll"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            used = FodyWeaver.ShadowCopy(folder, "key", ShadowRoot);
+
+        Assert.NotEqual(shadow, used);
+        Assert.True(File.Exists(Path.Combine(used, "sub", "b.dll")));
+        Assert.True(File.Exists(Path.Combine(shadow, "a.dll")));
+    }
+
+    [Fact]
+    public void PruningDeletesOldCopiesButNotFreshOnesOrThoseInUse()
+    {
+        string folder = TaskFolder();
+        string inUse = FodyWeaver.ShadowCopy(folder, "inuse", ShadowRoot);
+        string old = FodyWeaver.ShadowCopy(folder, "old", ShadowRoot);
+        string oldPartial = FodyWeaver.CopyBeside(folder, Path.Combine(ShadowRoot, "gone"));
+        string fresh = FodyWeaver.ShadowCopy(folder, "fresh", ShadowRoot);
+        foreach (string dir in new[] { inUse, old, oldPartial })
+            Directory.SetLastWriteTimeUtc(dir, System.DateTime.UtcNow.AddDays(-30));
+
+        FodyWeaver.Prune(ShadowRoot, [inUse]);
+
+        Assert.Equal([fresh, inUse], Directory.GetDirectories(ShadowRoot).Order(System.StringComparer.Ordinal));
+    }
 }
