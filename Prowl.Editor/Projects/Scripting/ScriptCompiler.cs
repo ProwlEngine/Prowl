@@ -98,13 +98,22 @@ public static partial class ScriptCompiler
         GenerateSolutionIfMissing(project, generated);
 
         var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
+        CompileResult result;
         if (compileUnits.Count == 0)
-            return RestorePackagesOnly(project, units);
+            result = RestorePackagesOnly(project, units);
+        else
+        {
+            Directory.CreateDirectory(project.ScriptAssemblyPath);
+            // Debug keeps breakpoints working and matches the code Ember's hot reload is tested against
+            result = CompileUnits(project, compileUnits, RoslynScriptBackend.EditorParseOptions,
+                Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath);
+        }
 
-        Directory.CreateDirectory(project.ScriptAssemblyPath);
-        // Debug keeps breakpoints working and matches the code Ember's hot reload is tested against
-        return CompileUnits(project, compileUnits, RoslynScriptBackend.EditorParseOptions,
-            Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath);
+        // A default assembly left without scripts drops its old build, which would otherwise still load beside the rest.
+        if (result.Success)
+            foreach (CompilationUnit unit in units.Where(u => u.Source == null && u.Scripts.Count == 0))
+                File.Delete(unit.OutputDllPath);
+        return result;
     }
 
     /// <summary>The result of compiling the game assemblies a player ships.</summary>
