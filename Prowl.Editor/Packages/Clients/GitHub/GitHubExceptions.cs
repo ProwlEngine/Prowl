@@ -19,5 +19,8 @@ public sealed class GitHubAccessException(string message, bool tokenLacksAccess 
     public bool TokenLacksAccess { get; } = tokenLacksAccess;
 }
 
+/// <summary>GitHub cut a listing short, so it is read some other way.</summary>
+public sealed class GitHubListingTruncatedException(string message) : PackageException(message);
+
 /// <summary>GitHub refused the token itself. git would send the same one, so it is no way around.</summary>
 public sealed class GitHubTokenRefusedException(string message) : PackageException(message);

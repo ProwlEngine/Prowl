@@ -50,8 +50,8 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public override string? VersionIn(string spec) => Parse(spec).Ref;
     protected override string? SubPathOf(string spec) => Parse(spec).SubPath;
 
-    // A private repository, or the API's limit, still works through git and its credential helpers.
-    internal bool ShouldFallBack(Exception ex) => FallBackToGit && ex is GitHubAccessException or PackageRateLimitException;
+    // A private repository, a listing cut short, or the API's limit, still works through git and its credential helpers.
+    internal bool ShouldFallBack(Exception ex) => FallBackToGit && ex is GitHubAccessException or GitHubListingTruncatedException or PackageRateLimitException;
 
     // A token the API says cannot read the repository would fail git the same way, so git goes without it.
     internal GitClient GitAfter(Exception ex) => ex is GitHubAccessException { TokenLacksAccess: true } && Api.HasToken ? _git.WithoutGitHubToken() : _git;

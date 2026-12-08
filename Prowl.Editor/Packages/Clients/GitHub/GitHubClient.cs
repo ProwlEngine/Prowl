@@ -113,7 +113,7 @@ public sealed class GitHubClient
         List<string> folders = GitClient.PackageFoldersIn(tree.Tree.Select(node => node.Path ?? ""));
         // A listing GitHub cut short may miss folders, so it is read through git instead.
         if (tree.Truncated)
-            throw new GitHubAccessException($"{owner}/{repo} is too large for GitHub to list whole.");
+            throw new GitHubListingTruncatedException($"{owner}/{repo} is too large for GitHub to list whole.");
         return folders;
     }
 
