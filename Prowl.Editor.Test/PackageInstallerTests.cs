@@ -82,12 +82,12 @@ public class PackageInstallerTests : IDisposable
     [Fact]
     public async Task AStagedPackageOnAnotherDriveIsPlacedEvenIfItsStagingCannotBeDeleted()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Needs a second fixed drive, as Windows has.");
         string tempDrive = Path.GetPathRoot(_root)!;
         DriveInfo? other = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed
             && !d.RootDirectory.FullName.Equals(tempDrive, StringComparison.OrdinalIgnoreCase));
-        if (other == null) return;
-        string library = Path.Combine(other.RootDirectory.FullName, "prowl-install-" + Guid.NewGuid().ToString("N"));
+        Assert.SkipWhen(other == null, "There is no second fixed drive.");
+        string library = Path.Combine(other!.RootDirectory.FullName, "prowl-install-" + Guid.NewGuid().ToString("N"));
         try
         {
             var layout = new PackageLayout(_layout.PackagesFolder, _layout.AssetsFolder, library);
