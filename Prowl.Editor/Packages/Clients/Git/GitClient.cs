@@ -24,7 +24,7 @@ namespace Prowl.Editor.Packages;
 public sealed partial class GitClient
 {
     /// <summary>What to do without git, for messages that need it.</summary>
-    public const string InstallHint = "Install git from https://git-scm.com, then restart the editor";
+    private const string InstallHint = "Install git from https://git-scm.com, then restart the editor";
 
     private static readonly TimeSpan s_listTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan s_fetchTimeout = TimeSpan.FromMinutes(15);

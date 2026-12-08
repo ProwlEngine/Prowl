@@ -31,7 +31,7 @@ public sealed record GitHubRelease(string Tag, string Name, string Body, DateTim
 public sealed class GitHubClient
 {
     /// <summary>How to give the editor a token, for messages that need one.</summary>
-    public const string TokenHint = "set GITHUB_TOKEN (or GH_TOKEN, or PROWL_GITHUB_TOKEN) and restart the editor";
+    private const string TokenHint = "set GITHUB_TOKEN (or GH_TOKEN, or PROWL_GITHUB_TOKEN) and restart the editor";
 
     private const int MaxTagPages = 50;
 
