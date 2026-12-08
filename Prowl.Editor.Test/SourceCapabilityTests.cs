@@ -1,9 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Net;
-using System.Text;
-
 using Prowl.Editor.Packages;
 
 using Xunit;
@@ -12,28 +9,15 @@ namespace Prowl.Editor.Test;
 
 public class SourceCapabilityTests
 {
-    private sealed class Routes(Func<string, HttpResponseMessage?> answer) : HttpMessageHandler
-    {
-        public List<string> Asked { get; } = [];
+    private static HttpResponseMessage Json(string body) => HttpStub.Json(body);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            string url = request.RequestUri!.ToString();
-            lock (Asked) Asked.Add(url);
-            return Task.FromResult(answer(url) ?? new HttpResponseMessage(HttpStatusCode.NotFound));
-        }
-    }
-
-    private static HttpResponseMessage Json(string body)
-        => new() { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-
-    private static GitHubSource GitHub(Routes routes)
+    private static GitHubSource GitHub(HttpStub routes)
         => new(new GitHubClient(routes, null, "http://api.test", "http://codeload.test"), new GitClient("prowl-no-such-git-program"));
 
     [Fact]
     public async Task GitHubReleasesComeFirstAndATagWithoutOneIsMarked()
     {
-        var routes = new Routes(url =>
+        var routes = HttpStub.ByUrl(url =>
             url.Contains("/releases") ? Json("""[{"tag_name":"v2.0.0","name":"Two","body":"notes","published_at":"2024-02-01T00:00:00Z","prerelease":false},{"tag_name":"v1.0.0-rc","name":"","body":"","prerelease":true}]""")
             : url.Contains("/tags") ? Json("""[{"name":"v2.0.0","commit":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},{"name":"v1.0.0-rc","commit":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},{"name":"v0.9.0","commit":{"sha":"cccccccccccccccccccccccccccccccccccccccc"}}]""")
             : null);
@@ -50,35 +34,25 @@ public class SourceCapabilityTests
     [Fact]
     public async Task RateLimitedReleasesFallBackToGitTagsAndAreNotRetried()
     {
-        if (!LocalGitRepository.GitIsInstalled()) return;
-        var routes = new Routes(_ =>
-        {
-            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
-            response.Headers.Add("x-ratelimit-remaining", "0");
-            response.Headers.Add("x-ratelimit-reset", DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds().ToString());
-            return response;
-        });
-        string github = Path.Combine(Path.GetTempPath(), "prowl-github-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Assert.SkipUnless(LocalGitRepository.GitIsInstalled(), "git is not installed.");
+        var routes = HttpStub.Always(() => HttpStub.RateLimited());
+        using var github = new TempFolder();
         using var repo = new LocalGitRepository(Path.Combine(github, "acme", "tool.git"));
         repo.Commit(new() { ["package.json"] = "{}" });
         repo.Tag("v1.0.0", annotated: false);
         var source = new GitHubSource(new GitHubClient(routes, null, "http://api.test", "http://codeload.test"),
             new GitClient { GitHubBase = new Uri(github).AbsoluteUri.TrimEnd('/') + "/", GitHubToken = null });
 
-        try
-        {
-            Assert.Equal(["v1.0.0"], (await source.ListReleasesAsync("github:acme/tool", TestContext.Current.CancellationToken)).Select(r => r.Version));
-            int first = routes.Asked.Count;
-            Assert.Equal(["v1.0.0"], await source.ListVersionsAsync("github:acme/tool", TestContext.Current.CancellationToken));
-            Assert.Equal(first, routes.Asked.Count);
-        }
-        finally { PackageFiles.DeleteDirectory(github); }
+        Assert.Equal(["v1.0.0"], (await source.ListReleasesAsync("github:acme/tool", TestContext.Current.CancellationToken)).Select(r => r.Version));
+        int first = routes.Asked.Count;
+        Assert.Equal(["v1.0.0"], await source.ListVersionsAsync("github:acme/tool", TestContext.Current.CancellationToken));
+        Assert.Equal(first, routes.Asked.Count);
     }
 
     [Fact]
     public async Task RepositoryIndexListsFoldersWithAPackageJson()
     {
-        var routes = new Routes(url => url.Contains("/git/trees/")
+        var routes = HttpStub.ByUrl(url => url.Contains("/git/trees/")
             ? Json("""{"tree":[{"path":"package.json","type":"blob"},{"path":"Packages/a/package.json","type":"blob"},{"path":"node_modules/x/package.json","type":"blob"},{"path":"Packages/a/Runtime/A.cs","type":"blob"}]}""")
             : null);
 
@@ -90,7 +64,7 @@ public class SourceCapabilityTests
     [Fact]
     public async Task GitHubSearchListsRepositoriesAsSpecsAndPages()
     {
-        var routes = new Routes(url => url.Contains("/search/repositories")
+        var routes = HttpStub.ByUrl(url => url.Contains("/search/repositories")
             ? Json("""{"items":[{"name":"tool","owner":{"login":"acme","avatar_url":"http://a/x.png"},"description":"d","stargazers_count":42,"default_branch":"main"}]}""")
             : null);
 
@@ -115,14 +89,14 @@ public class SourceCapabilityTests
             + vulnerable + "," + Leaf("1.1.0", false) + "," + Leaf("2.0.0-beta.1", true) + "]}]}";
     }
 
-    private static NuGetSource NuGet(Routes routes) => new(new NuGetClient(s_indexUrl, routes));
+    private static NuGetSource NuGet(HttpStub routes) => new(new NuGetClient(s_indexUrl, routes));
 
     private const string Index = """{"version":"3.0.0","resources":[{"@type":"SearchQueryService/Versioned","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""";
 
     [Fact]
     public async Task NuGetUnlistedVersionsAreMarkedAndSearchPages()
     {
-        var routes = new Routes(url =>
+        var routes = HttpStub.ByUrl(url =>
             url == s_indexUrl ? Json(Index)
             : url.Contains("/reg/") ? Json(Registration())
             : url.Contains("/search") ? Json("""{"data":[{"id":"Acme.Lib","version":"1.0.0","description":"d","authors":["A"],"totalDownloads":5,"iconUrl":"http://feed.test/icon.png"}]}""")
