@@ -206,6 +206,14 @@ public static class ProjectBuilder
         if (overrides != null)
             settings.GetOrCreateProfile(pipeline.GetType()).ApplyOverrides(overrides);
 
+        // Packages stay as they are until the build is done, so it never reads a folder mid-swap.
+        IDisposable? packageHold = null;
+        if (Packages.PackageManager.Instance is { } packages && (packageHold = packages.HoldForBuild(out string? busy)) == null)
+        {
+            Runtime.Debug.LogError($"[Build] {busy} Try again once that finishes.");
+            return null;
+        }
+
         // The build reads the Library caches straight off disk, so reconcile them against the actual
         // files first. Waiting on the watcher would ship whatever the assets were before the last save.
         EditorAssetBackend.Instance?.Refresh();
@@ -219,11 +227,14 @@ public static class ProjectBuilder
         // build blocks the main thread instead, so it builds there.
         if (!Program.BuildMode)
         {
-            System.Threading.Tasks.Task.Run(() => ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun));
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                using (packageHold) ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
+            });
         }
         else
         {
-            ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
+            using (packageHold) ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
         }
 
         return progress;
