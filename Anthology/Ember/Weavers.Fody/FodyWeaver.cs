@@ -120,7 +120,7 @@ public sealed class FodyWeaver : IWeaver
         {
             if (!s_tasks.TryGetValue(key, out Type? type))
             {
-                string shadow = ShadowCopy(folder, key);
+                string shadow = ShadowCopy(folder, key, ShadowRoot());
                 s_tasks[key] = type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
                     .GetType("Fody.WeavingTask", throwOnError: true)!;
             }
@@ -140,22 +140,54 @@ public sealed class FodyWeaver : IWeaver
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];
     }
 
+    internal static string ShadowRoot() => Path.Combine(Path.GetTempPath(), "prowl-fody");
+
     // Fody's task finds its siblings by its own location, so it loads from a copy rather than a stream, leaving the package's files free.
-    private static string ShadowCopy(string folder, string key)
+    internal static string ShadowCopy(string folder, string key, string root)
     {
-        string shadow = Path.Combine(Path.GetTempPath(), "prowl-fody", key);
-        if (Directory.Exists(shadow)) return shadow;
+        string shadow = Path.Combine(root, key);
+        if (Directory.Exists(shadow))
+        {
+            if (IsComplete(shadow)) return shadow;
+            try { Directory.Delete(shadow, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
         string partial = shadow + "." + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(partial);
+        var copied = new StringBuilder();
         foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
         {
-            string dest = Path.Combine(partial, Path.GetRelativePath(folder, file));
+            string relative = Path.GetRelativePath(folder, file);
+            string dest = Path.Combine(partial, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             File.Copy(file, dest);
+            copied.Append(relative).Append('\t').Append(new FileInfo(dest).Length).Append('\n');
         }
+        File.WriteAllText(Path.Combine(partial, CopiedList), copied.ToString());
+
+        // A broken copy another process still holds open is left alone, and this one is used instead.
+        if (Directory.Exists(shadow)) return partial;
         try { Directory.Move(partial, shadow); }
         catch (IOException) when (Directory.Exists(shadow)) { Directory.Delete(partial, recursive: true); }
         return shadow;
+    }
+
+    private const string CopiedList = ".copied";
+
+    // Every file the copy listed once it was written is still there at the same size.
+    private static bool IsComplete(string shadow)
+    {
+        string list = Path.Combine(shadow, CopiedList);
+        if (!File.Exists(list)) return false;
+        foreach (string line in File.ReadAllLines(list))
+        {
+            int tab = line.LastIndexOf('\t');
+            if (tab < 0 || !long.TryParse(line.AsSpan(tab + 1), out long length)) return false;
+            var info = new FileInfo(Path.Combine(shadow, line[..tab]));
+            if (!info.Exists || info.Length != length) return false;
+        }
+        return true;
     }
 
     // Fody's task and what it ships load beside the host's own Mono.Cecil; MSBuild's interfaces are shared.

@@ -20,4 +20,8 @@
     <ProjectReference Include="..\Weavers\Prowl.Ember.Weavers.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Ember.Tests" />
+  </ItemGroup>
+
 </Project>
