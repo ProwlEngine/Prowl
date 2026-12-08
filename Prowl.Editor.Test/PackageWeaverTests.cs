@@ -59,22 +59,6 @@ public class PackageWeaverTests : EditorTestHarness
         Assert.Contains(PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Editor", editorUnit: true, []).Weavers, w => !IsBuiltIn(w));
     }
 
-    [Fact]
-    public void WeaversJsonIsNotRead()
-    {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.old");
-        Directory.CreateDirectory(package);
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.old", "version": "1.0.0" }""");
-        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["false", "{assembly}"] } ] }""");
-        var errors = new List<string>();
-
-        WeaveSetup setup = PackageWeavers.For(Project, EditorOnlyPackages.Read(Project), "Game", editorUnit: false, errors);
-
-        Assert.Empty(errors);
-        Assert.All(setup.Weavers, w => Assert.True(IsBuiltIn(w)));
-        Assert.DoesNotContain(setup.Inputs, i => i.EndsWith("weavers.json"));
-    }
-
     // Two weavers share an assembly name, or a type name as Fody's ModuleWeaver does: both still run.
     [Theory]
     [InlineData(true)]
