@@ -125,7 +125,7 @@ internal static class RoslynScriptBackend
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         var buildProperties = new Dictionary<string, string>(weaving?.Target.Properties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
-        string[] analyzerKeys = [.. analyzers.Select(FileKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
+        string[] analyzerKeys = [.. analyzers.Select(FolderKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
         string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
         parseOptions ??= s_editorParseOptions;
         lock (s_lock)
