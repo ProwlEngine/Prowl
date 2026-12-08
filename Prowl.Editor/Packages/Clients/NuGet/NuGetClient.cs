@@ -74,7 +74,11 @@ public sealed class NuGetClient
             handler = new BasicAuthHandler(uri.Host, username ?? "", password!) { InnerHandler = handler ?? PackageHttp.CreateHandler() };
         if (handler != null) providers.Insert(0, new HandlerProvider(handler));
         _repository = new SourceRepository(new NuGet.Configuration.PackageSource(serviceIndex), providers);
+        _http = new Lazy<HttpClient>(() => PackageHttp.Create(handler ?? PackageHttp.CreateHandler()));
     }
+
+    // Downloads go through this rather than the library, which writes the whole body to disk before the size limit applies.
+    private readonly Lazy<HttpClient> _http;
 
     // Sends the sign-in before being asked, to the feed's own host only, so it never goes to another one a service index names.
     private sealed class BasicAuthHandler(string host, string username, string password) : DelegatingHandler
@@ -167,10 +171,24 @@ public sealed class NuGetClient
         if (!NuGetVersion.TryParse(version, out NuGetVersion? parsed))
             throw new PackageException($"'{version}' is not a NuGet version.");
 
-        bool found = await CallAsync(s_downloadTimeout, $"{id} {version}", cancel, async token =>
+        string what = $"{id} {version}";
+        bool found = await CallAsync(s_downloadTimeout, what, cancel, async token =>
         {
+            // The flat container address, as the protocol lays it out, read with the limit counted as it arrives.
+            ServiceIndexResourceV3? index = await _repository.GetResourceAsync<ServiceIndexResourceV3>(token).ConfigureAwait(false);
+            Uri? baseAddress = index?.GetServiceEntryUri("PackageBaseAddress/3.0.0");
+            if (baseAddress != null)
+            {
+                string lowerId = id.ToLowerInvariant(), lowerVersion = parsed.ToNormalizedString().ToLowerInvariant();
+                var url = new Uri(baseAddress, $"{lowerId}/{lowerVersion}/{lowerId}.{lowerVersion}.nupkg");
+                using HttpResponseMessage response = await _http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+                if (!response.IsSuccessStatusCode) throw new PackageException($"The NuGet feed {_host} answered {(int)response.StatusCode} {response.ReasonPhrase} for {what}.");
+                await GitHubClient.CopyLimitedAsync(response, destination, MaxPackageBytes, what, null, token, cancel).ConfigureAwait(false);
+                return true;
+            }
             FindPackageByIdResource resource = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
-            return await resource.CopyNupkgToStreamAsync(id, parsed, new LimitedStream(destination, MaxPackageBytes, $"{id} {version}"), _cache, _log, token).ConfigureAwait(false);
+            return await resource.CopyNupkgToStreamAsync(id, parsed, new LimitedStream(destination, MaxPackageBytes, what), _cache, _log, token).ConfigureAwait(false);
         }).ConfigureAwait(false);
         if (!found) throw new PackageException($"NuGet has no {id} {version}.");
     }

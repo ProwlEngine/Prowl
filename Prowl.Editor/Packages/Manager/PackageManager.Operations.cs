@@ -530,7 +530,7 @@ public sealed partial class PackageManager
                 string spec = impl.Normalize(p.Spec);
                 IReadOnlyList<string> versions = await impl.ListVersionsAsync(spec, cancel);
                 status.AvailableVersions = [.. PackageVersion.NewestFirst(versions)];
-                status.LatestVersion = PackageVersion.Latest(versions);
+                status.LatestVersion = PackageVersion.Latest(await impl.UpdateCandidatesAsync(spec, versions, cancel));
                 if (PackageVersion.ParseOrNull(p.Pin) is { } current && PackageVersion.ParseOrNull(status.LatestVersion) is { } latest)
                     status.UpdateAvailable = latest > current;
                 else
