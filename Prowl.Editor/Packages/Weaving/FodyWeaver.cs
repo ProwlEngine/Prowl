@@ -20,17 +20,12 @@ using Prowl.Ember.Weavers;
 
 namespace Prowl.Editor.Packages.Weaving;
 
-/// <summary>
-/// Runs the Fody weavers packages ship, through the Fody package's own MSBuild task without MSBuild: the task gets its inputs
-/// set directly and a build engine that only reports. Fody reads FodyWeavers.xml, orders and configures the weavers.
-/// </summary>
+/// <summary>Runs packages' Fody weavers through the Fody package's own task without MSBuild: its inputs are set directly and
+/// its build engine only reports. Fody reads FodyWeavers.xml, orders and configures the weavers.</summary>
 [Weaver(Order = 1000)]
 public sealed class FodyWeaver : IWeaver
 {
-    /// <summary>Where a package keeps its Fody weavers, whatever folder its nupkg had them in.</summary>
     public const string WeaverFolder = ".tools/fody";
-
-    /// <summary>Fody's configuration: in the project folder for every assembly, or beside an assembly definition for that one.</summary>
     public const string ConfigFile = "FodyWeavers.xml";
 
     /// <summary>Where the Fody package keeps its task, newest layout first (Fody 6.9, then earlier).</summary>
@@ -41,7 +36,6 @@ public sealed class FodyWeaver : IWeaver
         => SameAssembly.FirstOfEach(target.PackageFolders.Select(f => Path.Combine(f, WeaverFolder)).Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "*.Fody.dll").Order(StringComparer.Ordinal)), Path.GetFileName, f => f, differs);
 
-    /// <summary>The Fody task of whichever package ships one, or null without the Fody package.</summary>
     public static string? Task(WeaveTarget target)
         => target.PackageFolders.SelectMany(f => TaskPaths.Select(p => Path.Combine(f, PackageBuildFiles.Folder, p))).FirstOrDefault(File.Exists);
 
@@ -99,10 +93,8 @@ public sealed class FodyWeaver : IWeaver
 
     private static readonly Dictionary<string, (Type Type, string Shadow)> s_tasks = new(StringComparer.Ordinal);
 
-    // Each Fody version loads once and stays, as in MSBuild's reused nodes: Fody unloads the weavers itself, and its own
-    // context can't hang off one that unloads. It runs from a copy of its folder, keyed by the task file's time and size,
-    // so an update in place loads anew and the package's files can still be replaced or removed. A copy that lost files is
-    // restored where it is, and one gone whole is loaded again from a fresh one.
+    // Each Fody version loads once for good (Fody unloads its weavers itself), from a copy of its folder keyed by its files'
+    // times and sizes, so the package stays replaceable. A copy that lost files is restored, one gone whole is made again.
     private static Type TaskType(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;

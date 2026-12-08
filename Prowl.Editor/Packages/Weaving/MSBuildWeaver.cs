@@ -17,11 +17,8 @@ using Prowl.Ember.Weavers;
 
 namespace Prowl.Editor.Packages.Weaving;
 
-/// <summary>
-/// Runs the MSBuild targets packages ship around an assembly that is already compiled. A stub project imports their props and
-/// targets, stands in for the compile, and is built by the user's .NET SDK, which this needs. Packages whose build files
-/// hook nothing after the compile (properties, restore or analyzer bookkeeping) are left alone.
-/// </summary>
+/// <summary>Runs package MSBuild targets that hook after the compile, through a stub project built by the user's .NET SDK.
+/// Packages whose build files hook nothing after the compile are left alone.</summary>
 [Weaver(Order = 2000)]
 public sealed class MSBuildWeaver(string dotnet) : IWeaver
 {

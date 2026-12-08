@@ -18,7 +18,6 @@ public sealed record WeaveSetup(WeaveTarget Target, IReadOnlyList<IWeaver> Weave
 
 public static class PackageWeavers
 {
-    /// <summary>Where a package keeps its own weaver assemblies, as the weavers/ folder of a nupkg.</summary>
     public const string Folder = "Weavers";
 
     /// <summary>

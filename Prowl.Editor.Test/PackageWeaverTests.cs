@@ -13,10 +13,8 @@ namespace Prowl.Editor.Test;
 /// <summary>Which weavers the packages of a project bring to one assembly. How each kind weaves is tested in Prowl.Ember.Tests.</summary>
 public class PackageWeaverTests : EditorTestHarness
 {
-    /// <summary>The assemblies a Fody weaver is built against.</summary>
     internal static string[] FodyReferences => [.. new[] { "FodyHelpers.dll", "Mono.Cecil.dll" }.Select(f => Path.Combine(WeaverTestBase.Restored("PkgFody"), "tasks", "netstandard2.0", f))];
 
-    /// <summary>The Fody package, laid out as an install of it is.</summary>
     internal static void InstallFody(string packages)
     {
         string fody = Path.Combine(packages, "fody");
@@ -25,7 +23,6 @@ public class PackageWeaverTests : EditorTestHarness
         File.WriteAllText(Path.Combine(fody, "package.json"), """{ "name": "fody", "version": "6.9.3" }""");
     }
 
-    /// <summary>A package with one Fody weaver, laid out as an install of it is.</summary>
     internal static void InstallWeaver(string packages, string name, string weaverFile, byte[] weaver)
     {
         string package = Path.Combine(packages, name);
@@ -34,7 +31,6 @@ public class PackageWeaverTests : EditorTestHarness
         File.WriteAllBytes(Path.Combine(package, FodyWeaver.WeaverFolder, weaverFile), weaver);
     }
 
-    /// <summary>A native weaver, built against the Ember contract, in a package's Weavers folder.</summary>
     internal static string InstallNativeWeaver(string packages, string name, string source)
     {
         string package = Path.Combine(packages, name);
