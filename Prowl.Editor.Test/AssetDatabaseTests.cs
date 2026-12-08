@@ -395,12 +395,6 @@ public class AssetDatabaseTests : EditorTestHarness
     [Fact]
     public void ChangingWeaverSettingsRequestsARecompile()
     {
-        string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
-        File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [], }");
-        string before = Packages.EditorPackageHost.CompileKey(manifest);
-        File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"], }");
-        Assert.NotEqual(before, Packages.EditorPackageHost.CompileKey(manifest));
-
         string config = Path.Combine(Project.AssetsPath, Ember.Weavers.Fody.FodyWeaver.ConfigFile);
         File.WriteAllText(config, "<Weavers />");
         Assets.Refresh();
@@ -454,18 +448,6 @@ public class AssetDatabaseTests : EditorTestHarness
             seen = watcher.DrainEvents(force: true).Any(e => e.Path == file);
         }
         Assert.True(seen);
-    }
-
-    [Fact]
-    public void FixingAnUnreadableManifestChangesTheCompileKey()
-    {
-        string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
-        File.WriteAllText(manifest, """{ "dependencies": { "com.acme.x": { "version": "1.0.0" } } }""");
-        string broken = Packages.EditorPackageHost.CompileKey(manifest);
-
-        File.WriteAllText(manifest, """{ "dependencies": {} }""");
-
-        Assert.NotEqual(broken, Packages.EditorPackageHost.CompileKey(manifest));
     }
 
     [Fact]

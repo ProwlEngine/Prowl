@@ -204,7 +204,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         File.WriteAllText(CodeFile("com.a.lib"), "class Code { int mine; }");
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
 
         Run(_manager.DiscardChanges("com.a.lib"));
@@ -507,7 +507,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         File.WriteAllText(CodeFile("com.a.lib"), "edited");
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
 
         PackageOperation op = Run(_manager.DiscardChanges("com.a.lib"));
@@ -1092,10 +1092,10 @@ public class PackageManagerFacadeTests : IDisposable
     public async Task ARenamedFileCountsAsAChange()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
 
         File.Move(CodeFile("com.a.lib"), Path.Combine(_layout.FolderOf("com.a.lib"), "Runtime", "Renamed.cs"));
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.True(_manager.StatusOf("com.a.lib").Modified);
     }
@@ -1286,7 +1286,7 @@ public class PackageManagerFacadeTests : IDisposable
         _manager.Reload();
         File.WriteAllText(CodeFile("com.a.lib"), "edited");
 
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
     }
@@ -1411,7 +1411,7 @@ public class PackageManagerFacadeTests : IDisposable
             return hash;
         };
 
-        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _manager.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
     }
@@ -1465,18 +1465,35 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void ACheckTellsWhenTheCompileInputsChange()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        string tool = """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""";
+        File.WriteAllText(_layout.ManifestPath, """{ "dependencies": {}, "editorOnly": [] }""");
+        _manager.Check();
+
+        File.WriteAllText(_layout.ManifestPath, tool);
+        Assert.True(_manager.Check().CompileInputs);
+        File.WriteAllText(_layout.ManifestPath, "{ broken");
+        Assert.True(_manager.Check().CompileInputs);
+        File.WriteAllText(_layout.ManifestPath, tool);
+        Assert.True(_manager.Check().CompileInputs);
+        Assert.False(_manager.Check().CompileInputs);
+    }
+
+    [Fact]
     public void AReloadThatThrewIsTriedAgain()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        _manager.ReloadIfChanged();
+        _manager.Check();
         var manifest = ProjectManifest.Load(_layout.ManifestPath);
         manifest.Dependencies["com.a.lib"] = manifest.Dependencies["com.a.lib"] with { Version = "2.0.0-changed" };
         manifest.Save(_layout.ManifestPath);
 
         _source.Broken = true;
-        try { Assert.Throws<InvalidOperationException>(_manager.ReloadIfChanged); }
+        try { Assert.Throws<InvalidOperationException>(() => _manager.Check()); }
         finally { _source.Broken = false; }
-        _manager.ReloadIfChanged();
+        _manager.Check();
 
         Assert.Equal(FolderState.NeedsRestore, _manager.Find("com.a.lib")!.State);
     }
@@ -1503,13 +1520,13 @@ public class PackageManagerFacadeTests : IDisposable
     {
         if (!OperatingSystem.IsWindows()) return;
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        _manager.ReloadIfChanged();
+        _manager.Check();
         File.SetLastWriteTimeUtc(_layout.ManifestPath, DateTime.UtcNow.AddMinutes(1));
 
         using (File.Open(_layout.ManifestPath, FileMode.Open, FileAccess.Read, FileShare.None))
-            _manager.ReloadIfChanged();
+            _manager.Check();
         Assert.Equal(PackageBlock.Unreadable, _manager.Block);
-        _manager.ReloadIfChanged();
+        _manager.Check();
 
         Assert.Equal(PackageBlock.None, _manager.Block);
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
@@ -1625,11 +1642,11 @@ public class PackageManagerFacadeTests : IDisposable
     public void ADependencyPulledIntoALocalPackageIsSeen()
     {
         Run(_manager.CreateLocal(new NewPackageOptions("com.me.local", "Local")));
-        _manager.ReloadIfChanged();
+        _manager.Check();
         File.WriteAllText(Path.Combine(_layout.FolderOf("com.me.local"), "package.json"),
             """{"name":"com.me.local","version":"0.1.0","dependencies":{"com.a.lib":{"source":"fake:com.a.lib","version":"2.0.0"}}}""");
 
-        _manager.ReloadIfChanged();
+        _manager.Check();
 
         Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")?.State);
     }

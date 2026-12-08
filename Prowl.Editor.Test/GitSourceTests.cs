@@ -239,7 +239,7 @@ public sealed class GitSourceTests : IDisposable
 
         string file = _bed.FileOf("com.acme.gittool", "Runtime/Tool.cs");
         File.WriteAllText(file, "// edited");
-        await _bed.Manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
+        await _bed.Manager.CheckAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _bed.Manager.Find("com.acme.gittool")!.State);
 
         Run(_bed.Manager.DiscardChanges("com.acme.gittool"));

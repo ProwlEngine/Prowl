@@ -176,7 +176,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(spriteGuid, collected.AllAssets); // sub-asset itself, via parent backfill
         Assert.Contains(texGuidB, collected.AllAssets);   // what the sub-asset ITSELF depends on
@@ -242,7 +242,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(texGuid, collected.AllAssets);
     }
@@ -260,7 +260,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Guid sceneGuid = AuthorEmptyScene("Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: false);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: false);
 
         Assert.DoesNotContain(texGuid, collected.AllAssets);
     }
@@ -278,7 +278,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Guid sceneGuid = AuthorEmptyScene("Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.None, [sceneGuid], dependenciesOnly: false);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: false);
 
         Assert.DoesNotContain(texGuid, collected.AllAssets);
         Assert.DoesNotContain(collected.ResourcesMap, r => r.Guid == texGuid);
