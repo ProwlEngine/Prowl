@@ -379,7 +379,9 @@ public sealed partial class PackageManager : IDisposable
 
         if (unlisted) return Make(FolderState.Unlisted);
         if (!Directory.Exists(folder)) return Make(FolderState.Missing);
-        if (descriptor == null) return Make(FolderState.Invalid, "Its package.json could not be read.");
+        // Gone (its files deleted, a copy cut short) it is installed again; there but unreadable, it may be an edit to look at.
+        if (descriptor == null)
+            return File.Exists(Path.Combine(folder, PackageDescriptor.FileName)) ? Make(FolderState.Invalid, "Its package.json could not be read.") : Make(FolderState.NeedsRestore);
 
         PackageMarker? marker = PackageMarker.Read(folder);
         bool lockMatchesManifest = entry != null && entry.Spec == normalized && entry.Pin == pin;

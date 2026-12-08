@@ -400,7 +400,9 @@ public sealed partial class PackageManager
         IPackageSource impl = PackageSources.For(target.Spec);
         string spec = impl.Normalize(target.Spec);
 
-        if (Directory.Exists(folder) && PackageInstaller.InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is { } installedHash
+        // Without its package.json there is no package left to keep, so it is replaced; what is left goes to the backup folder.
+        if (Directory.Exists(folder) && File.Exists(Path.Combine(folder, PackageDescriptor.FileName))
+            && PackageInstaller.InstalledHash(folder, lockFile.Packages.GetValueOrDefault(name)) is { } installedHash
             && PackageFiles.ContentHash(folder, cancel) != installedHash)
         {
             ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, await ChangedFilesAsync(name, cancel), cancel);
