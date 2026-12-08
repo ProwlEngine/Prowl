@@ -126,45 +126,48 @@ public sealed partial class PackageManagerPanel
 
     private void DrawHeader(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy, bool narrow)
     {
-        FontFile semi = EditorTheme.FontSemiBold ?? font;
-        FontFile mono = EditorTheme.FontMono ?? font;
         (string icon, Color color) = SourceGlyph(package);
-
-        // Narrow panes put the actions under the title, so a long name is not squeezed to a few letters.
-        using (paper.Column("pm_d_head_col").Height(UnitValue.Auto).Padding(Gutter, Gutter, 0, 0).Gap(10).Enter())
+        DetailHeader(paper, "pm_d", icon, color, SourceLabel(package), PackageIcons.OnDisk(package.Folder), package.Title, narrow, () =>
         {
-            using (paper.Row("pm_d_head").Height(UnitValue.Auto).Gap(12).Enter())
-            {
-                Badge(paper, "pm_d_badge", icon, color, 40f, SourceLabel(package), PackageIcons.OnDisk(package.Folder));
+            paper.Box("pm_d_name").Width(UnitValue.Auto).Height(18).Tooltip(Loc.Get("pkg.click_to_copy"))
+                .Text(package.Name, EditorTheme.FontMono ?? font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
+                .Hovered.TextColor(EditorTheme.Ink500).End()
+                .Alignment(TextAlignment.MiddleLeft).Cursor(PaperCursor.Pointer)
+                .OnClick(package.Name, (n, _) => CopyToClipboard(paper, n));
+            Pill(paper, "pm_d_ver", ShortVersion(package), EditorTheme.Ink400, font);
+            Pill(paper, "pm_d_src", SourceLabel(package), color, font);
+        }, () => DrawHeaderActions(paper, manager, package, status, busy));
+    }
 
-                using (paper.Column("pm_d_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
+    // A detail pane's header. Narrow panes put the actions under the title, so a long name is not squeezed to a few letters.
+    private static void DetailHeader(Paper paper, string id, string icon, Color color, string tooltip, string? image, string title, bool narrow,
+        Action sub, Action actions)
+    {
+        using (paper.Column($"{id}_head_col").Height(UnitValue.Auto).Padding(Gutter, Gutter, 0, 0).Gap(10).Enter())
+        {
+            using (paper.Row($"{id}_head").Height(UnitValue.Auto).Gap(12).Enter())
+            {
+                Badge(paper, $"{id}_badge", icon, color, 40f, tooltip, image);
+
+                using (paper.Column($"{id}_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
                     .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                 {
-                    paper.Box("pm_d_title").Height(UnitValue.Auto).IsNotInteractable()
-                        .Text(package.Title, semi).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeLarge)
+                    paper.Box($"{id}_title").Height(UnitValue.Auto).IsNotInteractable()
+                        .Text(title, EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeLarge)
                         .Alignment(TextAlignment.MiddleLeft).Wrap(TextWrapMode.Wrap);
-
-                    using (paper.Row("pm_d_sub").Height(18).Gap(6).Enter())
-                    {
-                        paper.Box("pm_d_name").Width(UnitValue.Auto).Height(18).Tooltip(Loc.Get("pkg.click_to_copy"))
-                            .Text(package.Name, mono).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
-                            .Hovered.TextColor(EditorTheme.Ink500).End()
-                            .Alignment(TextAlignment.MiddleLeft).Cursor(PaperCursor.Pointer)
-                            .OnClick(package.Name, (n, _) => CopyToClipboard(paper, n));
-                        Pill(paper, "pm_d_ver", ShortVersion(package), EditorTheme.Ink400, font);
-                        Pill(paper, "pm_d_src", SourceLabel(package), color, font);
-                    }
+                    using (paper.Row($"{id}_sub").Height(18).Gap(6).Enter())
+                        sub();
                 }
 
                 if (!narrow)
-                    using (paper.Row("pm_d_actions").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6)
+                    using (paper.Row($"{id}_actions").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6)
                         .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                        DrawHeaderActions(paper, manager, package, status, busy);
+                        actions();
             }
 
             if (narrow)
-                using (paper.Row("pm_d_actions").Height(UnitValue.Auto).Gap(6).Enter())
-                    DrawHeaderActions(paper, manager, package, status, busy);
+                using (paper.Row($"{id}_actions").Height(UnitValue.Auto).Gap(6).Enter())
+                    actions();
         }
     }
 

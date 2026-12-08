@@ -313,7 +313,6 @@ public sealed partial class PackageManagerPanel
         PackageOperation? op = installed != null ? manager.OperationFor(installed.Name) : _galleryAdds.GetValueOrDefault(result.Spec) is { IsDone: false } adding ? adding : null;
         bool busy = op != null || !CanChange(manager);
         bool narrow = width < NarrowDetail;
-        FontFile semi = EditorTheme.FontSemiBold ?? font;
         string name = NameOf(result);
 
         // The versions come from the source's plain version list, newest first.
@@ -367,40 +366,16 @@ public sealed partial class PackageManagerPanel
         {
             using (paper.Column("pm_gd").Height(UnitValue.Auto).Padding(0, 0, 16, 16).Gap(12).Enter())
             {
-                // Narrow panes put the actions under the title, as the installed package's header does.
-                using (paper.Column("pm_gd_head_col").Height(UnitValue.Auto).Padding(Gutter, Gutter, 0, 0).Gap(10).Enter())
+                DetailHeader(paper, "pm_gd", EditorIcons.Cube, CatalogColor(_galleryScheme), SchemeLabel(_galleryScheme), result.IconUrl, result.Title, narrow, () =>
                 {
-                    using (paper.Row("pm_gd_head").Height(UnitValue.Auto).Gap(12).Enter())
-                    {
-                        Badge(paper, "pm_gd_badge", EditorIcons.Cube, CatalogColor(_galleryScheme), 40f, SchemeLabel(_galleryScheme), result.IconUrl);
-                        using (paper.Column("pm_gd_titles").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Gap(4)
-                            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                        {
-                            paper.Box("pm_gd_title").Height(UnitValue.Auto).IsNotInteractable()
-                                .Text(result.Title, semi).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeLarge)
-                                .Alignment(TextAlignment.MiddleLeft).Wrap(TextWrapMode.Wrap);
-                            using (paper.Row("pm_gd_sub").Height(18).Gap(6).Enter())
-                            {
-                                paper.Box("pm_gd_by").Width(UnitValue.Auto).Height(18).IsNotInteractable()
-                                    .Text(Loc.Get("pkg.by", new { authors = result.Author }), font).TextColor(EditorTheme.Ink300)
-                                    .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                                if (result.Downloads is { } downloads)
-                                    Pill(paper, "pm_gd_dl", Loc.Get("pkg.downloads", new { downloads = FormatCount(downloads) }), EditorTheme.Ink400, font);
-                                else if (result.Stars is { } stars)
-                                    Pill(paper, "pm_gd_stars", Loc.Get("pkg.stars", new { stars = FormatCount(stars) }), EditorTheme.Ink400, font);
-                            }
-                        }
-
-                        if (!narrow)
-                            using (paper.Row("pm_gd_actions").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(6)
-                                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                                Actions();
-                    }
-
-                    if (narrow)
-                        using (paper.Row("pm_gd_actions").Height(UnitValue.Auto).Gap(6).Enter())
-                            Actions();
-                }
+                    paper.Box("pm_gd_by").Width(UnitValue.Auto).Height(18).IsNotInteractable()
+                        .Text(Loc.Get("pkg.by", new { authors = result.Author }), font).TextColor(EditorTheme.Ink300)
+                        .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
+                    if (result.Downloads is { } downloads)
+                        Pill(paper, "pm_gd_dl", Loc.Get("pkg.downloads", new { downloads = FormatCount(downloads) }), EditorTheme.Ink400, font);
+                    else if (result.Stars is { } stars)
+                        Pill(paper, "pm_gd_stars", Loc.Get("pkg.stars", new { stars = FormatCount(stars) }), EditorTheme.Ink400, font);
+                }, Actions);
 
                 if (op != null) DrawOperationCard(paper, font, op);
                 DrawVulnerabilities(paper, "pm_gd_vuln", name, releases, exact);
