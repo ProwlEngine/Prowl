@@ -309,7 +309,12 @@ public sealed partial class PackageManager : IDisposable
 
         if (!PackageDescriptor.IsValidName(name, out string nameError)) return Make(FolderState.Invalid, nameError);
         IPackageSource impl;
-        try { impl = PackageSources.For(source); }
+        string normalized;
+        try
+        {
+            impl = PackageSources.For(source);
+            normalized = impl.Normalize(source);
+        }
         catch (PackageException ex) { return Make(FolderState.Invalid, ex.Message); }
 
         if (unlisted) return Make(FolderState.Unlisted);
@@ -317,7 +322,7 @@ public sealed partial class PackageManager : IDisposable
         if (descriptor == null) return Make(FolderState.Invalid, "Its package.json could not be read.");
 
         PackageMarker? marker = PackageMarker.Read(folder);
-        bool lockMatchesManifest = entry != null && entry.Spec == impl.Normalize(source) && entry.Pin == pin;
+        bool lockMatchesManifest = entry != null && entry.Spec == normalized && entry.Pin == pin;
         if (marker == null || entry == null || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
             return Make(FolderState.NeedsRestore);
 
