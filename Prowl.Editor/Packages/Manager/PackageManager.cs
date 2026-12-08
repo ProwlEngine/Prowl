@@ -618,6 +618,8 @@ public sealed class PackageManager : IDisposable
         return operation;
     }
 
+    private PackageOperation NotRemote(string title, string name) => Failed(title, name, $"'{name}' is not a package installed from a source.");
+
     // Refused before it was queued: kept in the history and reported like any other, so the user hears why.
     private PackageOperation Failed(string title, string? name, string message)
     {
@@ -769,8 +771,7 @@ public sealed class PackageManager : IDisposable
     public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
     {
         reference = Blank(reference);
-        if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0)
-            return Failed($"Change {name}", name, $"'{name}' is not a package installed from a source.");
+        if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0) return NotRemote($"Change {name}", name);
         if (package.State == FolderState.Modified && !overwriteChanges)
             return Failed($"Change {name}", name, $"'{name}' has changes of its own. Review them first.");
 
@@ -1054,8 +1055,7 @@ public sealed class PackageManager : IDisposable
     /// <summary>Puts a package back as the lock has it. Its changed files are kept in the backup folder.</summary>
     public PackageOperation DiscardChanges(string name)
     {
-        if (Find(name) is not { Source: PackageSource.Remote } package)
-            return Failed($"Discard changes to {name}", name, $"'{name}' is not a package installed from a source.");
+        if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Discard changes to {name}", name);
 
         return Enqueue($"Discard changes to {package.Title}", package.Name, (op, cancel) => DiscardNow(op, package.Name, cancel));
     }
@@ -1283,8 +1283,7 @@ public sealed class PackageManager : IDisposable
     /// <summary>Unlocks a package so its files may be edited, or locks it again.</summary>
     public PackageOperation SetEditable(string name, bool editable)
     {
-        if (Find(name) is not { Source: PackageSource.Remote } package)
-            return Failed($"Change {name}", name, $"'{name}' is not a package installed from a source.");
+        if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Change {name}", name);
         return Enqueue(editable ? $"Unlock {package.Title}" : $"Lock {package.Title}", package.Name, (op, _) =>
         {
             SetEditableNow(op, package.Name, editable);
@@ -1312,8 +1311,7 @@ public sealed class PackageManager : IDisposable
     /// <summary>Takes a package out of the manifest and keeps its folder as the project's own, remembering where it came from.</summary>
     public PackageOperation MakeLocalCopy(string name)
     {
-        if (Find(name) is not { Source: PackageSource.Remote } package)
-            return Failed($"Make {name} local", name, $"'{name}' is not a package installed from a source.");
+        if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Make {name} local", name);
         return Enqueue($"Make {package.Title} a local copy", package.Name, (op, _) =>
         {
             MakeLocalNow(op, package.Name);
@@ -1369,8 +1367,7 @@ public sealed class PackageManager : IDisposable
     /// <summary>Asks what to do about a locked package's edits, then does it. Its success is told only when something was done.</summary>
     public PackageOperation ReviewChanges(string name, OperationOrigin origin = OperationOrigin.User)
     {
-        if (Find(name) is not { Source: PackageSource.Remote } package)
-            return Failed($"Review {name}", name, $"'{name}' is not a package installed from a source.");
+        if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Review {name}", name);
 
         return Enqueue($"Review changes to {package.Title}", package.Name, async (op, cancel) =>
         {
