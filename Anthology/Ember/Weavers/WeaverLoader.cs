@@ -38,10 +38,9 @@ public static class WeaverLoader
             {
                 // Keyed by every assembly beside it too, so an updated helper gets a fresh context, not the old one.
                 string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
-                string key = Path.GetFullPath(path) + "|" + string.Join("|", Directory.EnumerateFiles(dir, "*.dll").Order(StringComparer.Ordinal)
-                    .Select(f => new FileInfo(f)).Select(f => $"{f.Name}:{f.LastWriteTimeUtc.Ticks}:{f.Length}"));
+                string key = Path.GetFullPath(path) + "|" + FolderStamp(dir, "*.dll");
                 if (!s_loaded.TryGetValue(key, out assembly!))
-                    s_loaded[key] = assembly = new WeaverContext(Path.GetDirectoryName(Path.GetFullPath(path))!).LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
+                    s_loaded[key] = assembly = new WeaverContext(dir).LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
             }
 
             var weavers = new List<IWeaver>();
@@ -64,6 +63,11 @@ public static class WeaverLoader
             return [];
         }
     }
+
+    // Each file by name, time and size, so one replaced in place gives a new stamp.
+    internal static string FolderStamp(string folder, string pattern)
+        => string.Join("|", Directory.EnumerateFiles(folder, pattern).Order(StringComparer.Ordinal)
+            .Select(f => new FileInfo(f)).Select(f => $"{f.Name}:{f.LastWriteTimeUtc.Ticks}:{f.Length}"));
 
     private static bool ReferencesContract(string path)
     {

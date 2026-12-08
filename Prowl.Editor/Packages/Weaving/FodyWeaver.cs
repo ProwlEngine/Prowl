@@ -106,7 +106,7 @@ public sealed class FodyWeaver : IWeaver
     private static Type TaskType(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        string key = FolderKey(folder);
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder + "|" + WeaverLoader.FolderStamp(folder, "*"))))[..32];
         lock (s_tasks)
         {
             if (s_tasks.TryGetValue(key, out (Type Type, string Shadow) loaded) && Restore(folder, loaded.Shadow) && KeepAlive(loaded.Shadow))
@@ -128,18 +128,6 @@ public sealed class FodyWeaver : IWeaver
         try { Directory.SetLastWriteTimeUtc(shadow, DateTime.UtcNow); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return true;
-    }
-
-    // The task folder by path and each file's size and time, so a Fody updated in place is a new version.
-    private static string FolderKey(string folder)
-    {
-        var text = new StringBuilder(folder);
-        foreach (string file in Directory.EnumerateFiles(folder).Order(StringComparer.Ordinal))
-        {
-            var info = new FileInfo(file);
-            text.Append('|').Append(info.Name).Append(':').Append(info.Length).Append(':').Append(info.LastWriteTimeUtc.Ticks);
-        }
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];
     }
 
     // Under the user's own folder, so no other account can place files where the task loads from.
