@@ -322,10 +322,8 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         string architecture = ArchitectureOf(target.RuntimeIdentifiers[0]);
 
-        var wrong = PluginScanner.ScanAll(_project)
-            .Where(p => p.IsNative && p.AppliesToBuild(PlatformOf(target)))
-            .Where(p => !p.Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase)
-                     && !p.Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase))
+        var wrong = PluginScanner.ForBuild(PluginScanner.ScanAll(_project), PlatformOf(target), architecture)
+            .Where(p => p.IsNative && !p.RunsOn(architecture))
             .Select(p => $"{p.FileName} ({p.Cpu})")
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -1136,11 +1134,9 @@ public class DesktopBuildPipeline : BuildPipeline
         int managed = 0, native = 0;
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (PluginInfo plugin in PluginScanner.ScanAll(project))
+        foreach (PluginInfo plugin in PluginScanner.ForBuild(PluginScanner.ScanAll(project), platform, architecture))
         {
             ct.ThrowIfCancellationRequested();
-
-            if (!plugin.AppliesToBuild(platform)) continue;
 
             string dest;
             if (plugin.IsManaged)

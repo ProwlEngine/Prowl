@@ -51,12 +51,19 @@ public sealed class PluginInfo
     /// <summary>Native CPU architecture: "x64", "arm64", or "AnyCPU".</summary>
     public string Cpu { get; init; } = "x64";
 
+    /// <summary>True when <see cref="Cpu"/> was taken from the runtimes folder the native sits in.</summary>
+    public bool CpuFromRuntimeFolder { get; init; }
+
     public bool IsManaged => !IsNative;
+
+    /// <summary>Whether this plugin runs on the given CPU architecture.</summary>
+    public bool RunsOn(string architecture)
+        => Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase) || Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase);
 
     internal PluginInfo WithEditorOnly() => new()
     {
         AbsolutePath = AbsolutePath, IsNative = IsNative, EditorOnly = true, AutoReferenced = AutoReferenced,
-        AnyPlatform = AnyPlatform, Platforms = Platforms, Cpu = Cpu,
+        AnyPlatform = AnyPlatform, Platforms = Platforms, Cpu = Cpu, CpuFromRuntimeFolder = CpuFromRuntimeFolder,
     };
 
     /// <summary>Whether this plugin should be shipped when building for the given player platform.</summary>
@@ -153,6 +160,22 @@ public static class PluginScanner
         return result;
     }
 
+    /// <summary>
+    /// The plugins a build of this platform and architecture ships. A native of another CPU is left out
+    /// when its CPU came from a runtimes folder or another plugin of its file name matches the build.
+    /// </summary>
+    public static List<PluginInfo> ForBuild(IEnumerable<PluginInfo> plugins, string platform, string architecture)
+    {
+        List<PluginInfo> applicable = plugins.Where(p => p.AppliesToBuild(platform)).ToList();
+        var matched = applicable.Where(p => p.IsNative && p.RunsOn(architecture))
+            .Select(p => p.FileName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return applicable
+            .Where(p => !p.IsNative || p.RunsOn(architecture) || (!p.CpuFromRuntimeFolder && !matched.Contains(p.FileName)))
+            .ToList();
+    }
+
     /// <summary>The editor-only packages. Throws InvalidOperationException when the manifest can't be read.</summary>
     internal static HashSet<string> EditorOnlyPackages(Project project)
         => Packages.ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json"));
@@ -168,6 +191,7 @@ public static class PluginScanner
         bool anyPlatform = true;
         var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string cpu = "x64";
+        bool cpuFromFolder = false;
 
         string metaPath = MetaFile.GetMetaPath(file);
         if (File.Exists(metaPath))
@@ -197,6 +221,7 @@ public static class PluginScanner
             anyPlatform = false;
             platforms.Add(platform);
             cpu = arch;
+            cpuFromFolder = true;
         }
 
         return new PluginInfo
@@ -208,6 +233,7 @@ public static class PluginScanner
             AnyPlatform = anyPlatform,
             Platforms = platforms,
             Cpu = cpu,
+            CpuFromRuntimeFolder = cpuFromFolder,
         };
     }
 
