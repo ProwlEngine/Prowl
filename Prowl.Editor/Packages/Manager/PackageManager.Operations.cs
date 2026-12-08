@@ -29,7 +29,7 @@ public sealed partial class PackageManager
             string identity = impl.Identity(spec);
             foreach (InstalledPackage other in _packages)
             {
-                if (other.Spec.Length > 0 && other.Spec != spec && SafeIdentity(other.Spec) == identity)
+                if (other.Spec.Length > 0 && SafeNormalize(other.Spec) != spec && SafeIdentity(other.Spec) == identity)
                     throw new PackageException($"'{other.Name}' is already installed as {other.Spec}, which is the same repository. Use {other.Spec} instead.");
             }
 
@@ -67,6 +67,12 @@ public sealed partial class PackageManager
     private static string? SafeIdentity(string spec)
     {
         try { return PackageSources.For(spec).Identity(spec); }
+        catch (PackageException) { return null; }
+    }
+
+    private static string? SafeNormalize(string spec)
+    {
+        try { return PackageSources.For(spec).Normalize(spec); }
         catch (PackageException) { return null; }
     }
 
