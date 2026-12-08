@@ -36,12 +36,7 @@ public sealed class GitHubClient
     /// <summary>How to give the editor a token, for messages that need one.</summary>
     public const string TokenHint = "set GITHUB_TOKEN (or GH_TOKEN, or PROWL_GITHUB_TOKEN) and restart the editor";
 
-    /// <summary>The largest archive downloaded; a bigger repository is refused rather than left to fill the disk.</summary>
-    public const long MaxArchiveBytes = 1L * 1024 * 1024 * 1024;
-
     private const int MaxTagPages = 50;
-    private static readonly TimeSpan s_apiTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
 
     private readonly Octokit.GitHubClient _api;
     private readonly HttpClient _http;
@@ -61,7 +56,7 @@ public sealed class GitHubClient
         var credentials = _token == null ? Credentials.Anonymous : new Credentials(_token);
         var connection = new Connection(new Octokit.ProductHeaderValue("Prowl-Editor-PackageManager", "1.0"), new Uri(_apiBase + "/"),
             new InMemoryCredentialStore(credentials), new HttpClientAdapter(() => handler), new SimpleJsonSerializer());
-        connection.SetRequestTimeout(s_apiTimeout);
+        connection.SetRequestTimeout(PackageHttp.ApiTimeout);
         _api = new Octokit.GitHubClient(connection);
     }
 
@@ -142,20 +137,16 @@ public sealed class GitHubClient
         IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
     {
         // With the API limit used up, a public repository still downloads from codeload, which the limit does not cover.
-        bool limited;
-        lock (_limitLock) limited = _limits.TryGetValue(CoreLimit, out (DateTimeOffset Until, string Message) core) && DateTimeOffset.Now < core.Until;
-        bool viaApi = _token != null && !limited;
+        bool viaApi = _token != null && UsedUp(CoreLimit) == null;
         // codeload keeps a limit of its own, which says nothing about the API's.
         string limit = viaApi ? CoreLimit : CodeloadLimit;
-        lock (_limitLock)
-            if (_limits.TryGetValue(limit, out (DateTimeOffset Until, string Message) used) && DateTimeOffset.Now < used.Until)
-                throw new PackageRateLimitException(used.Message, used.Until);
+        ThrowIfUsedUp(limit);
         using var request = new HttpRequestMessage(HttpMethod.Get, viaApi
             ? $"{_apiBase}/repos/{owner}/{repo}/zipball/{EscapeRef(reference)}"
             : $"{_codeloadBase}/{owner}/{repo}/zip/{EscapeRef(reference)}");
         if (viaApi) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
 
-        using CancellationTokenSource timeout = Timeout(s_downloadTimeout, cancel);
+        using CancellationTokenSource timeout = PackageHttp.Timeout(PackageHttp.DownloadTimeout, cancel);
         HttpResponseMessage response;
         try
         {
@@ -163,7 +154,7 @@ public sealed class GitHubClient
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            throw new PackageException("GitHub did not answer in time. Check the connection and try again.");
+            throw PackageHttp.NoAnswer("GitHub");
         }
 
         using (response)
@@ -176,7 +167,7 @@ public sealed class GitHubClient
                     ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
                 throw Failure(response.StatusCode, rateLimited, reset, response.ReasonPhrase, $"{owner}/{repo}", reference, limit, tokenSent: viaApi);
             }
-            await CopyLimitedAsync(response, destination, MaxArchiveBytes, $"{owner}/{repo}", progress, timeout.Token, cancel).ConfigureAwait(false);
+            await CopyLimitedAsync(response, destination, PackageHttp.MaxDownloadBytes, $"{owner}/{repo}", progress, timeout.Token, cancel).ConfigureAwait(false);
         }
     }
 
@@ -212,14 +203,6 @@ public sealed class GitHubClient
         }
     }
 
-    /// <summary>A token that fires when <paramref name="cancel"/> does or <paramref name="after"/> has passed.</summary>
-    internal static CancellationTokenSource Timeout(TimeSpan after, CancellationToken cancel)
-    {
-        CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        source.CancelAfter(after);
-        return source;
-    }
-
     // Once GitHub says a limit is used up, every call it covers fails the same way until it lifts, so the rest of a
     // batch is answered here rather than spending requests to hear it again. Search has a limit of its own.
     private const string CoreLimit = "core";
@@ -228,12 +211,20 @@ public sealed class GitHubClient
     private readonly object _limitLock = new();
     private readonly Dictionary<string, (DateTimeOffset Until, string Message)> _limits = [];
 
+    private (DateTimeOffset Until, string Message)? UsedUp(string limit)
+    {
+        lock (_limitLock) return _limits.TryGetValue(limit, out var used) && DateTimeOffset.Now < used.Until ? used : null;
+    }
+
+    private void ThrowIfUsedUp(string limit)
+    {
+        if (UsedUp(limit) is { } used) throw new PackageRateLimitException(used.Message, used.Until);
+    }
+
     // Octokit calls take no cancellation token, so a cancel abandons the call rather than stopping it.
     private async Task<T> CallAsync<T>(Func<Task<T>> call, string repo, string? reference, CancellationToken cancel, string limit = CoreLimit)
     {
-        lock (_limitLock)
-            if (_limits.TryGetValue(limit, out (DateTimeOffset Until, string Message) used) && DateTimeOffset.Now < used.Until)
-                throw new PackageRateLimitException(used.Message, used.Until);
+        ThrowIfUsedUp(limit);
 
         try
         {
@@ -241,7 +232,7 @@ public sealed class GitHubClient
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            throw new PackageException("GitHub did not answer in time. Check the connection and try again.");
+            throw PackageHttp.NoAnswer("GitHub");
         }
         catch (ApiException ex)
         {

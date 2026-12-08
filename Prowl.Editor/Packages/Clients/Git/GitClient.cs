@@ -313,8 +313,8 @@ public sealed partial class GitClient
             .Where(f => only == null || only.Contains(Path.GetRelativePath(repo, f).Replace('\\', '/')))
             .Order(StringComparer.Ordinal)];
         long total = files.Sum(f => new FileInfo(f).Length);
-        if (total > GitHubClient.MaxArchiveBytes)
-            throw new PackageException($"{what} is {total / (1024 * 1024):N0} MB, over the {GitHubClient.MaxArchiveBytes / (1024 * 1024):N0} MB download limit.");
+        if (total > PackageHttp.MaxDownloadBytes)
+            throw new PackageException($"{what} is {total / (1024 * 1024):N0} MB, over the {PackageHttp.MaxDownloadBytes / (1024 * 1024):N0} MB download limit.");
 
         using var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         zip.Comment = commit;
@@ -460,7 +460,7 @@ public sealed partial class GitClient
             Task outputDone = ReadAllAsync(process.StandardOutput, output);
             Task errorDone = ReadLinesAsync(process.StandardError, error, onErrorLine);
 
-            using CancellationTokenSource limit = GitHubClient.Timeout(timeout, cancel);
+            using CancellationTokenSource limit = PackageHttp.Timeout(timeout, cancel);
             try { await process.WaitForExitAsync(limit.Token).ConfigureAwait(false); }
             catch (OperationCanceledException)
             {

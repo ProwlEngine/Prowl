@@ -26,12 +26,6 @@ public sealed class NuGetClient
 {
     public const string NuGetOrgIndex = "https://api.nuget.org/v3/index.json";
 
-    /// <summary>The largest .nupkg downloaded.</summary>
-    public const long MaxPackageBytes = 1L * 1024 * 1024 * 1024;
-
-    private static readonly TimeSpan s_apiTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan s_downloadTimeout = TimeSpan.FromMinutes(10);
-
     private readonly SourceRepository _repository;
 
     internal string Host { get; }
@@ -95,7 +89,7 @@ public sealed class NuGetClient
 
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int take, CancellationToken cancel, int skip = 0)
     {
-        return await CallAsync(s_apiTimeout, "NuGet search", cancel, async token =>
+        return await CallAsync(PackageHttp.ApiTimeout, "NuGet search", cancel, async token =>
         {
             PackageSearchResource search = await _repository.GetResourceAsync<PackageSearchResource>(token).ConfigureAwait(false);
             IEnumerable<IPackageSearchMetadata> found = await search.SearchAsync(query.Trim(), new SearchFilter(includePreRelease),
@@ -110,7 +104,7 @@ public sealed class NuGetClient
     public async Task<string?> GetLatestListedAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
-        return await CallAsync(s_apiTimeout, id, cancel, async token =>
+        return await CallAsync(PackageHttp.ApiTimeout, id, cancel, async token =>
         {
             IEnumerable<NuGetVersion> versions;
             if (await MetadataAsync(token).ConfigureAwait(false) is { } resource)
@@ -136,7 +130,7 @@ public sealed class NuGetClient
     public async Task<IReadOnlyList<string>> GetVersionsAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
-        return await CallAsync(s_apiTimeout, id, cancel, async token =>
+        return await CallAsync(PackageHttp.ApiTimeout, id, cancel, async token =>
         {
             FindPackageByIdResource resource = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
             IEnumerable<NuGetVersion> versions = await resource.GetAllVersionsAsync(id, _cache, _log, token).ConfigureAwait(false);
@@ -155,7 +149,7 @@ public sealed class NuGetClient
         if (!IsValidId(id)) throw new PackageException($"'{id}' is not a valid NuGet package id.");
     }
 
-    /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>, refusing one over <see cref="MaxPackageBytes"/>.</summary>
+    /// <summary>Downloads the .nupkg of one version into <paramref name="destination"/>.</summary>
     public async Task DownloadPackageAsync(string id, string version, Stream destination, CancellationToken cancel)
     {
         CheckId(id);
@@ -163,7 +157,7 @@ public sealed class NuGetClient
             throw new PackageException($"'{version}' is not a NuGet version.");
 
         string what = $"{id} {version}";
-        bool found = await CallAsync(s_downloadTimeout, what, cancel, async token =>
+        bool found = await CallAsync(PackageHttp.DownloadTimeout, what, cancel, async token =>
         {
             // The flat container address, as the protocol lays it out, read with the limit counted as it arrives.
             ServiceIndexResourceV3? index = await _repository.GetResourceAsync<ServiceIndexResourceV3>(token).ConfigureAwait(false);
@@ -176,11 +170,11 @@ public sealed class NuGetClient
                 using HttpResponseMessage response = await _http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
                 if (!response.IsSuccessStatusCode) throw new PackageException($"The NuGet feed {Host} answered {(int)response.StatusCode} {response.ReasonPhrase} for {what}.");
-                await GitHubClient.CopyLimitedAsync(response, destination, MaxPackageBytes, what, null, token, cancel).ConfigureAwait(false);
+                await GitHubClient.CopyLimitedAsync(response, destination, PackageHttp.MaxDownloadBytes, what, null, token, cancel).ConfigureAwait(false);
                 return true;
             }
             FindPackageByIdResource resource = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
-            return await resource.CopyNupkgToStreamAsync(id, parsed, new LimitedStream(destination, MaxPackageBytes, what), _cache, _log, token).ConfigureAwait(false);
+            return await resource.CopyNupkgToStreamAsync(id, parsed, new LimitedStream(destination, PackageHttp.MaxDownloadBytes, what), _cache, _log, token).ConfigureAwait(false);
         }).ConfigureAwait(false);
         if (!found) throw new PackageException($"NuGet has no {id} {version}.");
     }
@@ -241,7 +235,7 @@ public sealed class NuGetClient
     public async Task<IReadOnlyList<NuGetRelease>?> GetReleasesAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
-        return await CallAsync(s_apiTimeout, id, cancel, async token =>
+        return await CallAsync(PackageHttp.ApiTimeout, id, cancel, async token =>
         {
             if (await MetadataAsync(token).ConfigureAwait(false) is not { } resource) return null;
             IEnumerable<IPackageSearchMetadata> all = await resource.GetMetadataAsync(id, includePrerelease: true, includeUnlisted: true, _cache, _log, token).ConfigureAwait(false);
@@ -262,20 +256,20 @@ public sealed class NuGetClient
     private async Task<T> CallAsync<T>(TimeSpan limit, string what, CancellationToken cancel, Func<CancellationToken, Task<T>> call)
     {
         if (_setupProblem != null) throw new PackageException(_setupProblem);
-        using CancellationTokenSource timeout = GitHubClient.Timeout(limit, cancel);
+        using CancellationTokenSource timeout = PackageHttp.Timeout(limit, cancel);
         try
         {
             return await call(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            throw new PackageException($"The NuGet feed {Host} did not answer in time. Check the connection and try again.");
+            throw PackageHttp.NoAnswer($"The NuGet feed {Host}");
         }
         // NuGet wraps a cancellation in FatalProtocolException, which must still read as a cancel or a timeout.
         catch (FatalProtocolException) when (timeout.IsCancellationRequested)
         {
             cancel.ThrowIfCancellationRequested();
-            throw new PackageException($"The NuGet feed {Host} did not answer in time. Check the connection and try again.");
+            throw PackageHttp.NoAnswer($"The NuGet feed {Host}");
         }
         catch (FatalProtocolException ex) when (ex.InnerException is HttpRequestException http)
         {

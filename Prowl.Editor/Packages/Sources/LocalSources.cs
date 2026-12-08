@@ -168,14 +168,14 @@ public sealed class ZipSource : IPackageSource
         }
 
         string temp = Path.Combine(DownloadFolder(), Guid.NewGuid().ToString("N") + ".zip");
-        using CancellationTokenSource timeout = GitHubClient.Timeout(DownloadTimeout, cancel);
+        using CancellationTokenSource timeout = PackageHttp.Timeout(DownloadTimeout, cancel);
         try
         {
             using HttpResponseMessage response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!response.IsSuccessStatusCode)
                 throw new PackageException($"{address} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
             await using (FileStream output = File.Create(temp))
-                await GitHubClient.CopyLimitedAsync(response, output, GitHubClient.MaxArchiveBytes, address, null, timeout.Token, cancel);
+                await GitHubClient.CopyLimitedAsync(response, output, PackageHttp.MaxDownloadBytes, address, null, timeout.Token, cancel);
         }
         catch (Exception ex)
         {
