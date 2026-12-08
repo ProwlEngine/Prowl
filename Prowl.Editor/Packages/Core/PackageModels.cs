@@ -300,7 +300,6 @@ public sealed class PackageOperation
         {
             _cancel.Token.ThrowIfCancellationRequested();
             _committing = true;
-            ChangedAnything = true;
         }
     }
 
@@ -313,11 +312,6 @@ public sealed class PackageOperation
             if (_cancelAfterStep) _cancel.Cancel();
         }
     }
-
-    /// <summary>Whether it has changed the project at all, which a cancelled stepwise operation may have.</summary>
-    internal bool ChangedAnything { get; private set; }
-
-    internal void MarkChanged() => ChangedAnything = true;
 
     internal void SetState(PackageOperationState state, string? error = null)
     {
