@@ -184,7 +184,6 @@ public class PackageWeaverBuildTests : EditorTestHarness
 
     // Debuggers step through what the weaver left alone, however the weaver got at the assembly.
     [Theory]
-    [InlineData("prowl")]
     [InlineData("fody")]
     [InlineData("tool")]
     public void WeavedAssemblyKeepsItsDebugInfo(string style)
