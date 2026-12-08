@@ -327,6 +327,9 @@ public sealed partial class PackageManager : IDisposable
         PackageLock lockFile;
         try { lockFile = PackageLock.Load(Layout.LockPath); }
         catch (JsonException ex) { throw new JsonException($"packages-lock.json: {ex.Message}", ex); }
+        // The file is told by name, so an unreadable lock is not blamed on the manifest.
+        catch (IOException ex) { throw new IOException($"packages-lock.json: {ex.Message}", ex); }
+        catch (UnauthorizedAccessException ex) { throw new UnauthorizedAccessException($"packages-lock.json: {ex.Message}", ex); }
         return (manifest, lockFile);
     }
 
