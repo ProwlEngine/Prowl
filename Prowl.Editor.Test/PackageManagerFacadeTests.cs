@@ -1036,6 +1036,29 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public async Task AJournalThatCannotBeUndoneYetStopsChangesUntilItIs()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string lockText = File.ReadAllText(_layout.LockPath);
+        Crash(committed: false);
+        Directory.CreateDirectory(_layout.LockPath + ".tmp");
+        PackageOperation op;
+        try
+        {
+            op = _manager.Remove("com.a.lib");
+            await op.Completion;
+        }
+        finally { Directory.Delete(_layout.LockPath + ".tmp"); }
+        Assert.Equal(PackageOperationState.Failed, op.State);
+
+        using var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
+        other.Start();
+
+        Assert.Equal(lockText, File.ReadAllText(_layout.LockPath));
+        Assert.Equal(FolderState.Ok, other.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
     public void StartingFinishesACommitACrashCutShortOnceItsFilesWereWritten()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
