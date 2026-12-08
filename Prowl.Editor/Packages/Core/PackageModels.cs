@@ -170,6 +170,19 @@ public sealed class PackageStatus
 
 public enum PackageOperationState { Queued, Running, Succeeded, Failed, Cancelled }
 
+/// <summary>Who asked for an operation, which decides how it runs and how it is told.</summary>
+public enum OperationOrigin
+{
+    /// <summary>The user, in the editor or on the command line.</summary>
+    User,
+    /// <summary>The restore a project starts on opening.</summary>
+    OnOpen,
+    /// <summary>A restore of a broken dependency chain, started on its own.</summary>
+    ChainRestore,
+    /// <summary>A look at a locked package edited outside the editor, started on its own.</summary>
+    ChangeReview,
+}
+
 /// <summary>
 /// One change the package manager is making or has made, shown as it runs. Operations run one at a time in the
 /// background, in the order they were asked for.
@@ -186,15 +199,27 @@ public sealed class PackageOperation
     /// <summary>Whether the user has put its failure, warnings or notes away, so the editor stops showing them.</summary>
     public bool Dismissed { get; set; }
 
-    internal PackageOperation(string title, string? packageName, IReadOnlyCollection<string>? covers = null)
+    internal PackageOperation(string title, string? packageName, IReadOnlyCollection<string>? covers = null, OperationOrigin origin = OperationOrigin.User)
     {
         Title = title;
         PackageName = packageName;
         _covers = covers ?? [];
+        Origin = origin;
         Started = DateTime.Now;
     }
 
     public string Title { get; }
+
+    public OperationOrigin Origin { get; }
+
+    /// <summary>
+    /// Not asked for just now by the user: it never opens a sign-in, leaves alone packages with unsaved edits, and keeps
+    /// installed the packages it leaves nothing needing.
+    /// </summary>
+    public bool Unattended => Origin != OperationOrigin.User;
+
+    /// <summary>Whether its problems go to the console only, as a look the editor took on its own.</summary>
+    public bool ProblemsToConsole => Origin == OperationOrigin.ChangeReview;
 
     /// <summary>The package this is about, when there is one.</summary>
     public string? PackageName { get; }
@@ -242,14 +267,8 @@ public sealed class PackageOperation
     /// </summary>
     public bool Stepwise { get; internal set; }
 
-    /// <summary>Whether its success goes without saying, as a switch the user just watched flip: only a problem is told.</summary>
+    /// <summary>Whether its success goes without saying, as a switch the user just watched flip or a review that changed nothing.</summary>
     public bool Quiet { get; internal set; }
-
-    /// <summary>
-    /// Turned away before it began, because packages can't be changed just now (a build, another editor): nothing about
-    /// the package went wrong, so it isn't kept or shown as a failure of the package.
-    /// </summary>
-    public bool Refused { get; internal set; }
 
     public bool IsDone => _state is PackageOperationState.Succeeded or PackageOperationState.Failed or PackageOperationState.Cancelled;
 
@@ -265,6 +284,10 @@ public sealed class PackageOperation
 
     private volatile bool _committing;
     private int _commitDepth;
+    private IDisposable? _hold;
+
+    /// <summary>The lock file builds and compiles share, which a commit waits to have to itself; none in tests of the operation alone.</summary>
+    internal string? HoldPath { get; init; }
     private bool _cancelAfterStep;
     private readonly object _commitGate = new();
 
@@ -301,14 +324,26 @@ public sealed class PackageOperation
     }
 
     /// <summary>
-    /// From here on the operation changes the project, so it runs to the end rather than stopping halfway. Calls nest:
-    /// only the outermost one can be refused by a cancel.
+    /// From here on the operation changes the project, so it runs to the end rather than stopping halfway. The outermost
+    /// call first waits for builds and compiles to stop reading the packages, and only it can be refused by a cancel.
     /// </summary>
     internal void BeginCommit()
     {
+        IDisposable? hold = null;
+        if (_commitDepth == 0 && HoldPath != null)
+        {
+            string status = _status;
+            hold = PackageOperationLock.Acquire(HoldPath, "A build or script compile", _cancel.Token, () => Report("Waiting for a build or script compile to finish..."));
+            _status = status;
+        }
         lock (_commitGate)
         {
-            if (_commitDepth == 0) _cancel.Token.ThrowIfCancellationRequested();
+            if (_commitDepth == 0)
+            {
+                if (_cancel.IsCancellationRequested) hold?.Dispose();
+                _cancel.Token.ThrowIfCancellationRequested();
+                _hold = hold;
+            }
             _commitDepth++;
             _committing = true;
         }
@@ -321,6 +356,8 @@ public sealed class PackageOperation
         {
             if (--_commitDepth > 0) return;
             _committing = false;
+            _hold?.Dispose();
+            _hold = null;
             if (_cancelAfterStep) _cancel.Cancel();
         }
     }
@@ -339,9 +376,6 @@ public enum PackageBlock
 
     /// <summary>The manifest or lock file couldn't be read.</summary>
     Unreadable,
-
-    /// <summary>Another editor or a command line build has the packages, or a build is reading the project.</summary>
-    Busy,
 }
 
 /// <summary>What the package manager needs from the editor around it, so it can run headless in tests and builds.</summary>
