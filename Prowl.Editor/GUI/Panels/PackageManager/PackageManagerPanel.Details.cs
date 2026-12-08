@@ -764,19 +764,13 @@ public sealed partial class PackageManagerPanel
         catch (PackageException ex) { return Task.FromException<IReadOnlyList<string>>(ex); }
     }
 
-    private static string ChoiceLabel(string choice, bool current, ReleaseInfo? release = null)
+    private static string ChoiceLabel(string choice, bool current, ReleaseInfo? release = null) => ReleaseLabel(choice switch
     {
-        string label = choice switch
-        {
-            DefaultBranchChoice => Loc.Get("pkg.default_branch"),
-            OtherRefChoice => Loc.Get("pkg.other_ref"),
-            NoChoice => Loc.Get("pkg.no_version"),
-            _ => ShortResolved(choice),
-        };
-        if (release != null)
-            label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";
-        return current ? Loc.Get("pkg.choice_current", new { label }) : label;
-    }
+        DefaultBranchChoice => Loc.Get("pkg.default_branch"),
+        OtherRefChoice => Loc.Get("pkg.other_ref"),
+        NoChoice => Loc.Get("pkg.no_version"),
+        _ => ShortResolved(choice),
+    }, release, current);
 
     // Short enough for a button: "Switch to Default Branch".
     private static string ButtonLabel(string choice)

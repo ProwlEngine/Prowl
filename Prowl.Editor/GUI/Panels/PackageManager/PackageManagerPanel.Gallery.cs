@@ -402,7 +402,7 @@ public sealed partial class PackageManagerPanel
                     {
                         int index = Math.Max(0, versions.ToList().FindIndex(x => x.Equals(chosen, StringComparison.OrdinalIgnoreCase)));
                         DropdownBuilder<int> dd = Origami.Dropdown(paper, "pm_gd_ver_dd", index, i => _galleryVersion[result.Spec] = versions[i],
-                            [.. versions.Select(x => VersionLabel(x, ReleaseOf(releases, x), installed != null && x.Equals(have, StringComparison.OrdinalIgnoreCase)))]);
+                            [.. versions.Select(x => ReleaseLabel(x.Length == 0 ? Loc.Get("pkg.default_branch") : x, ReleaseOf(releases, x), installed != null && x.Equals(have, StringComparison.OrdinalIgnoreCase)))]);
                         if (versions.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
                         // Not changed while a change to the package runs, as in the installed package's picker.
                         if (busy) Origami.BeginReadOnly();
@@ -465,10 +465,9 @@ public sealed partial class PackageManagerPanel
     private static ReleaseInfo? ReleaseOf(IReadOnlyList<ReleaseInfo> releases, string version)
         => releases.FirstOrDefault(r => r.Version.Equals(version, StringComparison.OrdinalIgnoreCase));
 
-    // The version as the picker lists it, with what its release says about it.
-    private static string VersionLabel(string version, ReleaseInfo? release, bool current)
+    // A version as a picker lists it, with what its release says about it.
+    private static string ReleaseLabel(string label, ReleaseInfo? release, bool current)
     {
-        string label = version.Length == 0 ? Loc.Get("pkg.default_branch") : version;
         if (release != null)
             label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";
         return current ? Loc.Get("pkg.choice_current", new { label }) : label;
