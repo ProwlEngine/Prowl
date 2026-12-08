@@ -291,7 +291,7 @@ public sealed partial class PackageManager : IDisposable
             if (planned != null && planned.TryGetValue(name, out IReadOnlyDictionary<string, PackageDependency>? deps))
                 return deps.Where(d => !Gone(d.Key)).Select(d => (d.Key, (PackageDependency?)d.Value));
             lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
-            if (PackageDescriptor.IsValidName(name) && Directory.Exists(Layout.FolderOf(name)))
+            if (Layout.IsChildFolder(name) && Directory.Exists(Layout.FolderOf(name)))
             {
                 string folder = Layout.FolderOf(name);
                 PackageMarker? marker = PackageMarker.Read(folder);
