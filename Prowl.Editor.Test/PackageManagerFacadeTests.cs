@@ -1661,27 +1661,28 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
     }
 
-    [Fact]
-    public async Task ARestoreWithoutAnArchiveHashStillChecksTheFiles()
+    // Files made by another converter hash differently, so only an archive hash could check them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALockEntryWithNothingToCheckAgainstIsNotRestored(bool otherConverter)
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         PackageLock lockFile = PackageLock.Load(_layout.LockPath);
-        lockFile.Packages["com.a.lib"].ArchiveHash = null;
+        PackageLockEntry entry = lockFile.Packages["com.a.lib"];
+        entry.ArchiveHash = null;
+        if (otherConverter) entry.Converter = 0;
+        else entry.ContentHash = null;
         lockFile.Save(_layout.LockPath);
         Directory.Delete(_layout.FolderOf("com.a.lib"), true);
-        Directory.Delete(Path.Combine(_root, "cache"), true);
-        _source.Publish("com.a.lib", "2.0.0", new()
-        {
-            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"2.0.0\"}",
-            ["Runtime/Code.cs"] = "class Code { int changed; }",
-        });
         _manager.Reload();
 
         PackageOperation op = _manager.RestoreMissing();
         await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.False(File.Exists(CodeFile("com.a.lib")));
+        Assert.Contains("can't be checked", op.Error);
+        Assert.Equal(1, _source.FetchCount);
     }
 
     [Fact]

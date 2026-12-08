@@ -29,8 +29,8 @@ public class PackageCacheTests : IDisposable
     public void AddedArchiveIsFoundByItsResolvedId()
     {
         var cache = new PackageCache(Path.Combine(_root, "c"));
-        (string hash, string path) = cache.Add(_pkg, Download("one"));
-        Assert.Equal(path, cache.TryGet(_pkg, hash));
+        (_, string path) = cache.Add(_pkg, Download("one"));
+        Assert.Equal(path, cache.TryGet(_pkg));
         Assert.Null(cache.TryGet(_pkg with { Resolved = "a@2" }));
     }
 
@@ -43,26 +43,17 @@ public class PackageCacheTests : IDisposable
         string publicFeed = new NuGetSource(new NuGetClient("https://api.nuget.org/v3/index.json")).CacheScope;
         cache.Add(nuget, Download("private"), privateFeed);
 
-        Assert.Null(cache.TryGet(nuget, null, publicFeed));
-        Assert.NotNull(cache.TryGet(nuget, null, privateFeed));
-    }
-
-    [Fact]
-    public void HashMismatchDropsTheEntry()
-    {
-        var cache = new PackageCache(Path.Combine(_root, "c"));
-        cache.Add(_pkg, Download("one"));
-        Assert.Null(cache.TryGet(_pkg, "sha256:" + new string('0', 64)));
-        Assert.Null(cache.TryGet(_pkg));
+        Assert.Null(cache.TryGet(nuget, publicFeed));
+        Assert.NotNull(cache.TryGet(nuget, privateFeed));
     }
 
     [Fact]
     public void ArchiveWhoseBytesChangedIsDropped()
     {
         var cache = new PackageCache(Path.Combine(_root, "c"));
-        (string hash, string path) = cache.Add(_pkg, Download("one"));
+        (_, string path) = cache.Add(_pkg, Download("one"));
         File.WriteAllText(path, "tampered");
-        Assert.Null(cache.TryGet(_pkg, hash));
+        Assert.Null(cache.TryGet(_pkg));
         Assert.False(File.Exists(path));
     }
 
