@@ -100,7 +100,7 @@ public class InputActionMapEditor : AssetImporterEditor
         List<string> shared = SharedWith(action, usage);
         Color kindColor = InputBindingDisplay.KindColor(kind);
 
-        const float rowHeight = 42f;
+        const float RowHeight = 42f;
         using IDisposable group = paper.Column($"{id}_group").Height(UnitValue.Auto)
             .Rounded(m.ContainerRounding)
             .BackgroundColor(open ? EditorTheme.Neutral400 : Color.Transparent)
@@ -108,7 +108,7 @@ public class InputActionMapEditor : AssetImporterEditor
             .Margin(0, 0, 0, open ? m.SpacingLarge : 0)
             .Enter();
 
-        using (paper.Row($"{id}_row").Height(rowHeight).Padding(12, 12, 0, 0).Gap(m.SpacingLarge + 2).Clip()
+        using (paper.Row($"{id}_row").Height(RowHeight).Padding(12, 12, 0, 0).Gap(m.SpacingLarge + 2).Clip()
             .Rounded(m.ContainerRounding)
             .BackgroundColor(Color.Transparent)
             .Hovered.BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Ink300, open ? 10 : 18)).End()
@@ -126,7 +126,7 @@ public class InputActionMapEditor : AssetImporterEditor
                 .Text(InputBindingDisplay.KindIcon(kind), font).TextColor(kindColor)
                 .FontSize(InputBindingDisplay.LabelSize).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
 
-            paper.Box($"{id}_name").Width(UnitValue.Auto).Height(rowHeight)
+            paper.Box($"{id}_name").Width(UnitValue.Auto).Height(RowHeight)
                 .Text(action.Name, EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink500)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
 
@@ -146,7 +146,7 @@ public class InputActionMapEditor : AssetImporterEditor
                     InputBindingDisplay.Tag(paper, $"{id}_more", $"+{controls.Count - 3}", EditorTheme.Ink400).IsNotInteractable();
             }
 
-            paper.Box($"{id}_chev").Width(20).Height(rowHeight)
+            paper.Box($"{id}_chev").Width(20).Height(RowHeight)
                 .Text(open ? EditorIcons.ChevronDown : EditorIcons.ChevronRight, font).TextColor(EditorTheme.Ink400)
                 .FontSize(InputBindingDisplay.LabelSize).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
         }

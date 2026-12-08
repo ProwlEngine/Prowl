@@ -21,23 +21,23 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Distance Limit")]
 public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
 {
-    [SerializeField] private Float3 anchor = Float3.Zero;
-    [SerializeField] private Float3 connectedAnchor = Float3.Zero;
-    [SerializeField] private float targetDistance = 1.0f;
-    [SerializeField] private float minDistance = 1.0f;
-    [SerializeField] private float maxDistance = 1.0f;
-    [SerializeField] private float softness = 0.001f;
-    [SerializeField] private float biasFactor = 0.2f;
+    [SerializeField] [FormerlySerializedAs("anchor")] private Float3 _anchor = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("connectedAnchor")] private Float3 _connectedAnchor = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("targetDistance")] private float _targetDistance = 1.0f;
+    [SerializeField] [FormerlySerializedAs("minDistance")] private float _minDistance = 1.0f;
+    [SerializeField] [FormerlySerializedAs("maxDistance")] private float _maxDistance = 1.0f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// The anchor point in local space of this rigidbody.
     /// </summary>
     public Float3 Anchor
     {
-        get => anchor;
+        get => _anchor;
         set
         {
-            anchor = value;
+            _anchor = value;
             UpdateAnchors();
         }
     }
@@ -47,10 +47,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public Float3 ConnectedAnchor
     {
-        get => connectedAnchor;
+        get => _connectedAnchor;
         set
         {
-            connectedAnchor = value;
+            _connectedAnchor = value;
             UpdateAnchors();
         }
     }
@@ -60,10 +60,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public float TargetDistance
     {
-        get => targetDistance;
+        get => _targetDistance;
         set
         {
-            targetDistance = value;
+            _targetDistance = value;
             RecreateConstraint();
         }
     }
@@ -73,10 +73,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public float MinDistance
     {
-        get => minDistance;
+        get => _minDistance;
         set
         {
-            minDistance = value;
+            _minDistance = value;
             RecreateConstraint();
         }
     }
@@ -86,10 +86,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public float MaxDistance
     {
-        get => maxDistance;
+        get => _maxDistance;
         set
         {
-            maxDistance = value;
+            _maxDistance = value;
             RecreateConstraint();
         }
     }
@@ -99,10 +99,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -112,10 +112,10 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -132,37 +132,37 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAnchor1 = LocalToWorld(anchor, Body1.Transform);
-        JVector worldAnchor2 = ConnectedPointToWorld(connectedAnchor);
+        JVector worldAnchor1 = LocalToWorld(_anchor, Body1.Transform);
+        JVector worldAnchor2 = ConnectedPointToWorld(_connectedAnchor);
 
         constraint = world.CreateConstraint<DistanceLimit>(body1, body2);
 
         // Jitter measures the limit as an offset from the target distance.
-        LinearLimit limit = minDistance < maxDistance
-            ? new LinearLimit(minDistance - targetDistance, maxDistance - targetDistance)
+        LinearLimit limit = _minDistance < _maxDistance
+            ? new LinearLimit(_minDistance - _targetDistance, _maxDistance - _targetDistance)
             : LinearLimit.Fixed;
         constraint.Initialize(worldAnchor1, worldAnchor2, limit);
-        constraint.TargetDistance = targetDistance;
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
+        constraint.TargetDistance = _targetDistance;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
     private void UpdateAnchors()
     {
         if (!IsLive(constraint)) return;
-        constraint.Anchor1 = LocalToWorld(anchor, Body1.Transform);
-        constraint.Anchor2 = ConnectedPointToWorld(connectedAnchor);
+        constraint.Anchor1 = LocalToWorld(_anchor, Body1.Transform);
+        constraint.Anchor2 = ConnectedPointToWorld(_connectedAnchor);
     }
 
-    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
+    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(_anchor));
 
     // The whole joint is about the gap between two points, so the gizmo is that gap: both ends, the
     // span between them, where the range starts and stops, and where it is trying to sit.
     public override void DrawGizmosSelected()
     {
         float scale = GizmoScale;
-        Float3 a = WorldAnchor(anchor);
-        Float3 b = WorldConnectedAnchor(connectedAnchor);
+        Float3 a = WorldAnchor(_anchor);
+        Float3 b = WorldConnectedAnchor(_connectedAnchor);
 
         DrawAnchorPair(a, b);
 
@@ -171,9 +171,9 @@ public class DistanceLimitConstraint : PhysicsConstraint<DistanceLimit>
         if (length <= 1e-5f) return;
 
         Float3 dir = span / length;
-        Debug.DrawLinearRange(a, dir, minDistance, maxDistance, length + scale * 2.0f, scale * 0.35f, RangeColor, LimitColor);
+        Debug.DrawLinearRange(a, dir, _minDistance, _maxDistance, length + scale * 2.0f, scale * 0.35f, RangeColor, LimitColor);
 
         // The rest distance it pulls toward, marked on the same line the limits live on.
-        Debug.DrawCrossBar(a + dir * targetDistance, dir, scale * 0.22f, AxisColor);
+        Debug.DrawCrossBar(a + dir * _targetDistance, dir, scale * 0.22f, AxisColor);
     }
 }

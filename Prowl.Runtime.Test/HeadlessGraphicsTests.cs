@@ -127,7 +127,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void AnIncludePastedOnce_CanHoldAWholeSection()
     {
-        const string vertex = "Vertex\n{\n    void main() { gl_Position = vec4(0.0); }\n}";
+        const string Vertex = "Vertex\n{\n    void main() { gl_Position = vec4(0.0); }\n}";
         CompileEveryPass(Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Section Include"
             {
@@ -143,7 +143,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Vertex Section" ? vertex : null)));
+            """, name => name == "Vertex Section" ? Vertex : null)));
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void AnErrorInsideAProjectIncludePastedOnce_ReportsItsFileAndLine()
     {
-        const string broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
+        const string Broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
         Shader shader = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Broken Include Once"
             {
@@ -177,7 +177,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Grid.glsl" ? broken : null));
+            """, name => name == "Grid.glsl" ? Broken : null));
 
         ShaderCompileException ex = CompileError(shader);
         Assert.Equal("Grid.glsl", ex.File);
@@ -187,7 +187,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void AnErrorInsideAProjectIncludePastedInMultipleStages_ReportsItsFileAndLine()
     {
-        const string broken = "float Ok() { return 1.0; }\n#ifdef GRAPHITE_FRAGMENT\nfloat Broken() { return nope; }\n#endif\n";
+        const string Broken = "float Ok() { return 1.0; }\n#ifdef GRAPHITE_FRAGMENT\nfloat Broken() { return nope; }\n#endif\n";
         Shader shader = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Broken Include Guarded"
             {
@@ -208,7 +208,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Grid.glsl" ? broken : null));
+            """, name => name == "Grid.glsl" ? Broken : null));
 
         ShaderCompileException ex = CompileError(shader);
         Assert.Equal("Grid.glsl", ex.File);
@@ -349,7 +349,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void NestedIncludes_ReportEachFilesOwnLineNumbers()
     {
-        const string shaderTemplate = """
+        const string ShaderTemplate = """
             Shader "Test/Nested"
             {
                 Pass
@@ -371,7 +371,7 @@ public class HeadlessGraphicsTests
             ["Inner.glsl"] = "float InnerOk() { return 1.0; }\nfloat InnerBad() { return nope; }\n",
             ["Outer.glsl"] = "#include \"Inner.glsl\"\nfloat OuterOk() { return InnerOk(); }\n",
         };
-        ShaderCompileException innerEx = CompileError(Shader.FromSource(Shader.ExpandIncludes(shaderTemplate, name => innerBrokenFiles.GetValueOrDefault(name))));
+        ShaderCompileException innerEx = CompileError(Shader.FromSource(Shader.ExpandIncludes(ShaderTemplate, name => innerBrokenFiles.GetValueOrDefault(name))));
         Assert.Equal("Inner.glsl", innerEx.File);
         Assert.Equal(2, innerEx.Line);
 
@@ -380,7 +380,7 @@ public class HeadlessGraphicsTests
             ["Inner.glsl"] = "float InnerA() { return 1.0; }\nfloat InnerB() { return 2.0; }\n",
             ["Outer.glsl"] = "#include \"Inner.glsl\"\nfloat OuterOk() { return InnerA() + InnerB(); }\nfloat OuterBad() { return nope; }\n",
         };
-        ShaderCompileException outerEx = CompileError(Shader.FromSource(Shader.ExpandIncludes(shaderTemplate, name => outerBrokenFiles.GetValueOrDefault(name))));
+        ShaderCompileException outerEx = CompileError(Shader.FromSource(Shader.ExpandIncludes(ShaderTemplate, name => outerBrokenFiles.GetValueOrDefault(name))));
         Assert.Equal("Outer.glsl", outerEx.File);
         Assert.Equal(3, outerEx.Line);
 
@@ -494,7 +494,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void SurfaceShaderWithInclude_ReportsIncludeAndMainShaderLines()
     {
-        const string broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
+        const string Broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
         Shader brokenInclude = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Surface Broken Include"
             {
@@ -506,7 +506,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Grid.glsl" ? broken : null));
+            """, name => name == "Grid.glsl" ? Broken : null));
 
         ShaderCompileException includeEx = CompileError(brokenInclude);
         Assert.Equal("Grid.glsl", includeEx.File);
@@ -536,7 +536,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void WholeSectionInclude_ReportsSectionIncludeAndLaterStageLines()
     {
-        const string brokenVertex = "Vertex\n{\n    void main() { gl_Position = vec4(nope); }\n}";
+        const string BrokenVertex = "Vertex\n{\n    void main() { gl_Position = vec4(nope); }\n}";
         Shader brokenSection = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Broken Section Include"
             {
@@ -548,13 +548,13 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Vertex Section" ? brokenVertex : null));
+            """, name => name == "Vertex Section" ? BrokenVertex : null));
 
         ShaderCompileException sectionEx = CompileError(brokenSection);
         Assert.Equal("Vertex Section", sectionEx.File);
         Assert.Equal(3, sectionEx.Line);
 
-        const string validVertex = "Vertex\n{\n    void main()\n    {\n        gl_Position = vec4(0.0);\n    }\n}";
+        const string ValidVertex = "Vertex\n{\n    void main()\n    {\n        gl_Position = vec4(0.0);\n    }\n}";
         Shader laterStage = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Section Later"
             {
@@ -570,7 +570,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Vertex Section" ? validVertex : null));
+            """, name => name == "Vertex Section" ? ValidVertex : null));
 
         ShaderCompileException laterEx = CompileError(laterStage);
         Assert.Equal("Test/Section Later", laterEx.File);
@@ -580,12 +580,12 @@ public class HeadlessGraphicsTests
     [Fact]
     public void ComputeShaderWithInclude_ReportsIncludeAndMainLines()
     {
-        const string broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
+        const string Broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
         string expandedBroken = Shader.ExpandIncludes("""
             #pragma kernel Main 64
             #include "Grid.glsl"
             void Main() { float x = Ok(); }
-            """, name => name == "Grid.glsl" ? broken : null, "MyCompute");
+            """, name => name == "Grid.glsl" ? Broken : null, "MyCompute");
 
         ComputeShader brokenCompute = ComputeShader.FromSource("MyCompute", expandedBroken);
         ShaderPass brokenPass = new() { State = new PassState(), Source = brokenCompute.KernelSource(0), SourceName = "MyCompute/Main" };
@@ -609,7 +609,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void IncludeNamesWithSpacesOrBackslashesAndNoOpIncludes_WorkProperly()
     {
-        const string broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
+        const string Broken = "float Ok() { return 1.0; }\nfloat Broken() { return nope; }\n";
         Shader escaped = Shader.FromSource(Shader.ExpandIncludes("""
             Shader "Test/Escaped Include"
             {
@@ -625,7 +625,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == @"Sub\Grid.glsl" ? broken : null));
+            """, name => name == @"Sub\Grid.glsl" ? Broken : null));
 
         ShaderCompileException ex = CompileError(escaped);
         Assert.Equal("Sub/Grid.glsl", ex.File);
@@ -646,13 +646,13 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Occlusion Grid.glsl" ? broken : null));
+            """, name => name == "Occlusion Grid.glsl" ? Broken : null));
 
         ShaderCompileException spacesEx = CompileError(withSpaces);
         Assert.Equal("Occlusion Grid.glsl", spacesEx.File);
         Assert.Equal(2, spacesEx.Line);
 
-        const string unchangedSource = """
+        const string UnchangedSource = """
             Shader "Test/No Project Includes"
             {
                 Pass
@@ -668,7 +668,7 @@ public class HeadlessGraphicsTests
                 }
             }
             """;
-        Assert.Same(unchangedSource, Shader.ExpandIncludes(unchangedSource, _ => null));
+        Assert.Same(UnchangedSource, Shader.ExpandIncludes(UnchangedSource, _ => null));
     }
 
     [Fact]
@@ -730,7 +730,7 @@ public class HeadlessGraphicsTests
     [Fact]
     public void ShaderDefLevelIncludes_ExpandOutsideGlslProgram_AndPreserveLines()
     {
-        const string props = """
+        const string Props = """
             Properties
             {
                 _Tint("Tint", Float) = 1.0
@@ -752,7 +752,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Props.shaderpart" ? props : null));
+            """, name => name == "Props.shaderpart" ? Props : null));
 
         Assert.Null(withProps.Error);
         Assert.Contains("_Tint", PropertyNames(withProps));
@@ -760,7 +760,7 @@ public class HeadlessGraphicsTests
         Assert.Equal("Test/Included Props", propsEx.File);
         Assert.Equal(9, propsEx.Line);
 
-        const string brokenPass = """
+        const string BrokenPass = """
             Pass
             {
                 Name "IncludedPass"
@@ -786,14 +786,14 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "IncludedPass.shaderpart" ? brokenPass : null));
+            """, name => name == "IncludedPass.shaderpart" ? BrokenPass : null));
 
         Assert.Null(includedBrokenPass.Error);
         ShaderCompileException includedPassEx = CompileError(includedBrokenPass);
         Assert.Equal("IncludedPass.shaderpart", includedPassEx.File);
         Assert.Equal(7, includedPassEx.Line);
 
-        const string validPass = """
+        const string ValidPass = """
             Pass
             {
                 Name "IncludedPass"
@@ -822,7 +822,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "IncludedPass.shaderpart" ? validPass : null));
+            """, name => name == "IncludedPass.shaderpart" ? ValidPass : null));
 
         Assert.Null(afterIncludedPass.Error);
         ShaderCompileException explicitPassEx = CompileError(afterIncludedPass);
@@ -834,7 +834,7 @@ public class HeadlessGraphicsTests
             {
                 #include "IncludedPass.shaderpart"
             }
-            """, name => name == "IncludedPass.shaderpart" ? brokenPass : null));
+            """, name => name == "IncludedPass.shaderpart" ? BrokenPass : null));
 
         Assert.Null(onlyIncludedPass.Error);
         ShaderCompileException onlyPassEx = CompileError(onlyIncludedPass);
@@ -855,7 +855,7 @@ public class HeadlessGraphicsTests
                     ENDGLSL
                 }
             }
-            """, name => name == "Props.shaderpart" ? props : null));
+            """, name => name == "Props.shaderpart" ? Props : null));
 
         Assert.Null(surfaceWithProps.Error);
         Assert.Contains("_Tint", PropertyNames(surfaceWithProps));

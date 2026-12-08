@@ -34,35 +34,35 @@ public class EditorTask
         {
             try
             {
-                if (!wait.Condition()) continue;
+                if (!wait._condition()) continue;
             }
             catch (Exception ex)
             {
-                wait.Failure = ExceptionDispatchInfo.Capture(ex);
+                wait._failure = ExceptionDispatchInfo.Capture(ex);
             }
 
             lock (s_waiting) s_waiting.Remove(wait);
 
-            try { wait.Continuation!(); }
+            try { wait._continuation!(); }
             catch (Exception ex) { Runtime.Debug.LogException($"[EditorTask] A continuation threw", ex); }
         }
     }
 
     public sealed class IdleAwaitable : INotifyCompletion
     {
-        internal readonly Func<bool> Condition;
-        internal Action? Continuation;
-        internal ExceptionDispatchInfo? Failure;
+        internal readonly Func<bool> _condition;
+        internal Action? _continuation;
+        internal ExceptionDispatchInfo? _failure;
 
-        internal IdleAwaitable(Func<bool> condition) => Condition = condition;
+        internal IdleAwaitable(Func<bool> condition) => _condition = condition;
 
         public IdleAwaitable GetAwaiter() => this;
 
-        public bool IsCompleted => Condition();
+        public bool IsCompleted => _condition();
 
         public void OnCompleted(Action continuation)
         {
-            Continuation = continuation;
+            _continuation = continuation;
             lock (s_waiting) s_waiting.Add(this);
         }
 
@@ -70,7 +70,7 @@ public class EditorTask
         {
             // An editor flow outlives the gameplay session it may have started in, so it follows the current one.
             Runtime.Tasks.MainThreadContext.LeaveSession();
-            Failure?.Throw();
+            _failure?.Throw();
         }
     }
 }

@@ -32,7 +32,7 @@ public sealed class PaperRenderer : ICanvasRenderer
 
     // Measured blur of the pipeline, as a standard deviation in screen pixels. Rows are 1 to 4 iterations, columns are
     // offsets 1 to 3 in steps of 0.25. Offset 3 on one row matches offset 1 on the next, so the table is one smooth range.
-    private static readonly float[,] BlurSigmaTable =
+    private static readonly float[,] s_blurSigmaTable =
     {
         { 4.17f, 5.02f, 5.69f, 6.36f, 6.93f, 7.43f, 7.86f, 8.32f, 8.72f },
         { 8.72f, 11.07f, 12.64f, 14.04f, 15.15f, 16.09f, 16.93f, 17.89f, 18.80f },
@@ -44,9 +44,9 @@ public sealed class PaperRenderer : ICanvasRenderer
     private const float CaptureSigma = 0.866f;
     private const float SigmaPerRadius = 0.25f;
 
-    private static readonly Keyword BlurDown = new("MODE", "DOWN");
-    private static readonly Keyword BlurUp = new("MODE", "UP");
-    private static readonly Keyword BlurCopy = new("MODE", "COPY");
+    private static readonly Keyword s_blurDown = new("MODE", "DOWN");
+    private static readonly Keyword s_blurUp = new("MODE", "UP");
+    private static readonly Keyword s_blurCopy = new("MODE", "COPY");
 
     private Texture2D _defaultTexture = null!;
     private int _fbWidth;
@@ -288,13 +288,13 @@ public sealed class PaperRenderer : ICanvasRenderer
 
     /// <summary>
     /// Maps a pixel blur radius onto dual Kawase iterations and a sample offset using the measured
-    /// <see cref="BlurSigmaTable"/>. <paramref name="blurMix"/> is how much of the blurred result to use over the sharp
+    /// <see cref="s_blurSigmaTable"/>. <paramref name="blurMix"/> is how much of the blurred result to use over the sharp
     /// capture, below 1 only for radii weaker than the pyramid's lightest blur.
     /// </summary>
     private static void ComputeBlurParams(float radius, out int iterations, out float offset, out float blurMix)
     {
         float sigma = radius * SigmaPerRadius;
-        float minSigma = BlurSigmaTable[0, 0];
+        float minSigma = s_blurSigmaTable[0, 0];
         iterations = 1;
         offset = BlurOffsetMin;
         blurMix = 1f;
@@ -306,14 +306,14 @@ public sealed class PaperRenderer : ICanvasRenderer
             return;
         }
 
-        int rows = BlurSigmaTable.GetLength(0), cols = BlurSigmaTable.GetLength(1);
+        int rows = s_blurSigmaTable.GetLength(0), cols = s_blurSigmaTable.GetLength(1);
         int row = 0;
-        while (row < rows - 1 && sigma > BlurSigmaTable[row, cols - 1]) row++;
+        while (row < rows - 1 && sigma > s_blurSigmaTable[row, cols - 1]) row++;
         iterations = row + 1;
 
         int col = 1;
-        while (col < cols - 1 && sigma > BlurSigmaTable[row, col]) col++;
-        float lo = BlurSigmaTable[row, col - 1], hi = BlurSigmaTable[row, col];
+        while (col < cols - 1 && sigma > s_blurSigmaTable[row, col]) col++;
+        float lo = s_blurSigmaTable[row, col - 1], hi = s_blurSigmaTable[row, col];
         float t = Math.Clamp((sigma - lo) / (hi - lo), 0f, 1f);
         offset = BlurOffsetMin + (col - 1 + t) * BlurOffsetStep;
     }
@@ -491,12 +491,12 @@ public sealed class PaperRenderer : ICanvasRenderer
             dirty = false;
             lastRadius = radius;
 
-            Blit(cmd, draw.Source, _captureFB!, BlurCopy, 1f, view.LinearClamp);
-            Blit(cmd, _capture!, _blurFB[0]!, BlurDown, 1f, view.LinearClamp);
+            Blit(cmd, draw.Source, _captureFB!, s_blurCopy, 1f, view.LinearClamp);
+            Blit(cmd, _capture!, _blurFB[0]!, s_blurDown, 1f, view.LinearClamp);
             for (int i = 0; i < iterations; i++)
-                Blit(cmd, _blurTex[i]!, _blurFB[i + 1]!, BlurDown, offset, view.LinearClamp);
+                Blit(cmd, _blurTex[i]!, _blurFB[i + 1]!, s_blurDown, offset, view.LinearClamp);
             for (int i = iterations; i > 0; i--)
-                Blit(cmd, _blurTex[i]!, _blurFB[i - 1]!, BlurUp, offset, view.LinearClamp);
+                Blit(cmd, _blurTex[i]!, _blurFB[i - 1]!, s_blurUp, offset, view.LinearClamp);
             return _blurTex[0]!;
         }
 

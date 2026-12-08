@@ -17,16 +17,16 @@ public static class RenameOverlay
 {
     private const int MissedFramesBeforeCancel = 3;
 
-    private static bool _active;
-    private static string _text = "";
-    private static Action<string>? _onConfirm;
-    private static Action? _onCancel;
-    private static string? _activeId;
-    private static bool _drawn;
-    private static int _missedFrames;
+    private static bool s_active;
+    private static string s_text = "";
+    private static Action<string>? s_onConfirm;
+    private static Action? s_onCancel;
+    private static string? s_activeId;
+    private static bool s_drawn;
+    private static int s_missedFrames;
 
     /// <summary> Whether a rename operation is currently active. </summary>
-    public static bool IsActive => _active;
+    public static bool IsActive => s_active;
 
     /// <summary>
     /// Begins renaming an item, cancelling any other rename. onConfirm gets the trimmed text, onCancel runs on Escape,
@@ -35,30 +35,30 @@ public static class RenameOverlay
     public static void Begin(string itemId, string initialText, Action<string> onConfirm, Action? onCancel = null)
     {
         Cancel();
-        _active = true;
-        _activeId = itemId;
-        _text = initialText;
-        _onConfirm = onConfirm;
-        _onCancel = onCancel;
-        _drawn = false;
-        _missedFrames = 0;
+        s_active = true;
+        s_activeId = itemId;
+        s_text = initialText;
+        s_onConfirm = onConfirm;
+        s_onCancel = onCancel;
+        s_drawn = false;
+        s_missedFrames = 0;
     }
 
     /// <summary> Cancels the active rename operation and invokes the onCancel callback. </summary>
     public static void Cancel()
     {
-        if (!_active) return;
-        Action? onCancel = _onCancel;
+        if (!s_active) return;
+        Action? onCancel = s_onCancel;
         Reset();
         onCancel?.Invoke();
     }
 
     private static void Confirm()
     {
-        if (!_active) return;
-        Action<string>? onConfirm = _onConfirm;
-        Action? onCancel = _onCancel;
-        string text = _text.Trim();
+        if (!s_active) return;
+        Action<string>? onConfirm = s_onConfirm;
+        Action? onCancel = s_onCancel;
+        string text = s_text.Trim();
         Reset();
         if (text.Length > 0) onConfirm?.Invoke(text);
         else onCancel?.Invoke();
@@ -66,30 +66,30 @@ public static class RenameOverlay
 
     private static void Reset()
     {
-        _active = false;
-        _onConfirm = null;
-        _onCancel = null;
-        _activeId = null;
+        s_active = false;
+        s_onConfirm = null;
+        s_onCancel = null;
+        s_activeId = null;
     }
 
     /// <summary> Returns true if a rename operation is active and targets the specified itemId. </summary>
-    public static bool IsRenaming(string itemId) => _active && _activeId == itemId;
+    public static bool IsRenaming(string itemId) => s_active && s_activeId == itemId;
 
     /// <summary> Runs once per editor frame after the panels drew, to cancel a rename nobody draws any more. </summary>
     public static void EndFrame()
     {
-        if (!_active) return;
-        if (_drawn) _missedFrames = 0;
-        else if (++_missedFrames >= MissedFramesBeforeCancel) Cancel();
-        _drawn = false;
+        if (!s_active) return;
+        if (s_drawn) s_missedFrames = 0;
+        else if (++s_missedFrames >= MissedFramesBeforeCancel) Cancel();
+        s_drawn = false;
     }
 
     /// <summary> Draws the rename field in the current layout flow, where the item's label would be. </summary>
     public static void Draw(Paper paper, string id, float height = 0)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
-        if (font == null || !_active) return;
-        _drawn = true;
+        if (font == null || !s_active) return;
+        s_drawn = true;
 
         if (paper.IsKeyPressed(PaperKey.Enter) || paper.IsKeyPressed(PaperKey.KeypadEnter)) { Confirm(); return; }
         if (paper.IsKeyPressed(PaperKey.Escape)) { Cancel(); return; }
@@ -130,9 +130,9 @@ public static class RenameOverlay
                 .Width(UnitValue.Stretch())
                 .Height(EditorTheme.FontSize)
                 .FontSize(EditorTheme.FontSizeSmall)
-                .TextField(_text, settings,
-                    onChange: v => _text = v,
-                    intID: _activeId?.GetHashCode() ?? 0);
+                .TextField(s_text, settings,
+                    onChange: v => s_text = v,
+                    intID: s_activeId?.GetHashCode() ?? 0);
 
             // The field row takes the focus, after its text child exists so the focus reaches it and selects the text.
             // Clicks inside keep the row focused, so they place the caret instead of selecting everything again.

@@ -339,11 +339,11 @@ public sealed class NoiseNode : AnimationGraphNode
 public sealed class ParameterNode : AnimationGraphNode
 {
     /// <summary>The parameter read, which a Virtual Parameter names the same way.</summary>
-    internal static readonly TextSetting NameSetting = new("Name");
+    internal static readonly TextSetting s_nameSetting = new("Name");
 
     public ParameterNode() : base(AnimationNodeIds.Parameter, "Parameter", "Values", "Reads a value the game sets on the animator.")
     {
-        Settings(NameSetting);
+        Settings(s_nameSetting);
     }
 
     public override NodePinKind Output => NodePinKind.Number;
@@ -354,7 +354,7 @@ public sealed class ParameterNode : AnimationGraphNode
     public override NodePinKind OutputOf(AnimationGraph? asset, GraphNodeRecord r)
     {
         if (asset.IsNotValid()) return Output;
-        string name = r.Get(NameSetting);
+        string name = r.Get(s_nameSetting);
         foreach (GraphParameterRecord parameter in asset.Parameters)
             if (parameter.Name == name) return PinKindOf(parameter.Kind);
         return Output;
@@ -362,7 +362,7 @@ public sealed class ParameterNode : AnimationGraphNode
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
-        string name = r.Get(NameSetting);
+        string name = r.Get(s_nameSetting);
         if (ctx.Parameters.TryGetValue(name, out int index)) return index;
         if (ctx.VirtualParameter(name) is { } named) return ctx.Node(named.Id);
         Debug.LogWarning($"[AnimationGraph] A node reads the parameter '{name}', which the graph does not declare.");
@@ -550,14 +550,14 @@ public sealed class VirtualParameterNode : AnimationGraphNode
     public VirtualParameterNode() : base(AnimationNodeIds.VirtualParameter, "Virtual Parameter", "Values", "Names a value, which Parameter nodes can then read by that name like any parameter.")
     {
         Pins(_value);
-        Settings(ParameterNode.NameSetting);
+        Settings(ParameterNode.s_nameSetting);
     }
 
     public override NodePinKind Output => NodePinKind.Number;
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
-        string name = r.Get(ParameterNode.NameSetting);
+        string name = r.Get(ParameterNode.s_nameSetting);
         int value = ctx.Input(r, _value);
         return name.Length > 0 && ctx.ClaimName(r, name) ? ctx.Graph.AddVirtualParameter(name, value) : value;
     }

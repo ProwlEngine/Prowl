@@ -456,7 +456,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         _count = count;
         particles[.._count].CopyTo(_particles);
         for (int i = 0; i < _count; i++)
-            _particles[i].TrailSlot = 0;
+            _particles[i]._trailSlot = 0;
         if (_count > 0) PlayWithoutEmitting();
         RefreshSpaces();
         RecalculateBounds();
@@ -712,10 +712,10 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// <summary>Advances <paramref name="systems"/> side by side in thirtieths of a second. <paramref name="stayStill"/> ignores emitter motion.</summary>
     private static void StepTogether(ReadOnlySpan<ParticleSystemComponent> systems, float time, bool stayStill)
     {
-        const float step = 1f / 30f;
-        for (float done = 0f; done < time - 1e-6f; done += step)
+        const float StepLength = 1f / 30f;
+        for (float done = 0f; done < time - 1e-6f; done += StepLength)
         {
-            float dt = MathF.Min(step, time - done);
+            float dt = MathF.Min(StepLength, time - done);
             foreach (ParticleSystemComponent system in systems)
             {
                 if (stayStill) system._hasEmitterHistory = false;
@@ -870,7 +870,7 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (Trails.ResetIfResized())
             for (int i = 0; i < _count; i++)
-                _particles[i].TrailSlot = 0;
+                _particles[i]._trailSlot = 0;
 
         int index = 0;
         while (index < _count)
@@ -988,7 +988,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// <summary>Last step of every spawn, after any overrides have settled the particle's lifetime.</summary>
     private void FinishSpawn(ref Particle p)
     {
-        if (Trails.Enabled) p.TrailSlot = Trails.Allocate(in p);
+        if (Trails.Enabled) p._trailSlot = Trails.Allocate(in p);
     }
 
     /// <summary>Whether particles show all three rotation axes, rather than only a roll around the view.</summary>
@@ -1044,7 +1044,7 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (TextureSheet.Enabled) TextureSheet.Apply(ref p, age, speed);
         if (CustomData.Enabled) CustomData.Apply(ref p, age);
-        if (p.TrailSlot != 0) Trails.Record(this, in p, _simTime);
+        if (p._trailSlot != 0) Trails.Record(this, in p, _simTime);
         if (_hasBirthSubEmitters) QueueBirth(in p, previous, dt);
 
         return p.Lifetime > 0f;
@@ -1053,7 +1053,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     private void Kill(int index)
     {
         ref Particle p = ref _particles[index];
-        if (p.TrailSlot != 0)
+        if (p._trailSlot != 0)
             Trails.Release(this, in p, _simTime);
         if (_hasDeathSubEmitters)
             QueueSubEmitters(SubEmitterType.Death, SimPointToWorld(p.Position), in p);
@@ -1068,7 +1068,7 @@ public class ParticleSystemComponent : Component, IRenderSync
         while (_count > max)
         {
             ref Particle p = ref _particles[--_count];
-            if (p.TrailSlot != 0)
+            if (p._trailSlot != 0)
                 Trails.Release(this, in p, _simTime);
         }
         if (_particles.Length > max)
@@ -1196,8 +1196,8 @@ public class ParticleSystemComponent : Component, IRenderSync
 
     private static Float3 SafeScale(Float3 scale)
     {
-        const float min = 1e-4f;
-        static float Safe(float v) => MathF.Abs(v) < min ? (v < 0f ? -min : min) : v;
+        const float Min = 1e-4f;
+        static float Safe(float v) => MathF.Abs(v) < Min ? (v < 0f ? -Min : Min) : v;
         return new Float3(Safe(scale.X), Safe(scale.Y), Safe(scale.Z));
     }
 
@@ -1226,7 +1226,7 @@ public class ParticleSystemComponent : Component, IRenderSync
             p.Velocity = Vector(convert, p.Velocity);
             if (turn)
                 p.Rotation = Quaternion.ToEuler(delta * Quaternion.FromEuler(p.Rotation));
-            p.TrailSlot = 0;
+            p._trailSlot = 0;
         }
         Trails.Clear();
     }
@@ -1483,8 +1483,8 @@ public class ParticleSystemComponent : Component, IRenderSync
             ref Particle p = ref AddParticle();
             InitParticle(ref p, Point(emitterToSim, localPosition),
                 Float3.NormalizeSafe(Vector(emitterToSim, localDirection), Float3.UnitY), time01, inherited);
-            p.InheritedVelocity = inherited;
-            p.HasInheritedVelocity = true;
+            p._inheritedVelocity = inherited;
+            p._hasInheritedVelocity = true;
 
             if (entry.InheritColor) p.Color = p.StartColor *= request.Color;
             if (entry.InheritSize) p.Size = p.StartSize *= request.Size;

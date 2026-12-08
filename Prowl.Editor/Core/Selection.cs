@@ -12,13 +12,13 @@ namespace Prowl.Editor.Core;
 /// </summary>
 public static class Selection
 {
-    private static readonly List<object> _selected = [];
+    private static readonly List<object> s_selected = [];
 
     /// <summary>Currently selected objects.</summary>
-    public static IReadOnlyList<object> Selected => _selected;
+    public static IReadOnlyList<object> Selected => s_selected;
 
     /// <summary>The primary/active selected object (last selected).</summary>
-    public static object? ActiveObject => _selected.Count > 0 ? _selected[^1] : null;
+    public static object? ActiveObject => s_selected.Count > 0 ? s_selected[^1] : null;
 
     /// <summary>Fires when the selection changes.</summary>
     public static event Action? OnSelectionChanged;
@@ -26,7 +26,7 @@ public static class Selection
     /// <summary>Clear all selection.</summary>
     public static void Clear()
     {
-        _selected.Clear();
+        s_selected.Clear();
         OnSelectionChanged?.Invoke();
     }
 
@@ -34,36 +34,36 @@ public static class Selection
     public static void Select(object obj)
     {
         // Don't fire OnSelectionChanged if nothing has changed.
-        if (_selected.Count == 1 && Equals(_selected[0], obj))
+        if (s_selected.Count == 1 && Equals(s_selected[0], obj))
             return;
-        _selected.Clear();
-        _selected.Add(obj);
+        s_selected.Clear();
+        s_selected.Add(obj);
         OnSelectionChanged?.Invoke();
     }
 
     /// <summary>Add an object to the selection (Ctrl+Click).</summary>
     public static void AddToSelection(object obj)
     {
-        int index = _selected.IndexOf(obj);
+        int index = s_selected.IndexOf(obj);
         if (index == -1)
-            _selected.Add(obj);
-        else if (index < _selected.Count - 1)
+            s_selected.Add(obj);
+        else if (index < s_selected.Count - 1)
             // Make sure the most recently added object is at the end of the list.
-            (_selected[index], _selected[^1]) = (_selected[^1], _selected[index]);
+            (s_selected[index], s_selected[^1]) = (s_selected[^1], s_selected[index]);
         OnSelectionChanged?.Invoke();
     }
 
     /// <summary>Remove an object from the selection (Ctrl+Click on selected).</summary>
     public static void RemoveFromSelection(object obj)
     {
-        _selected.Remove(obj);
+        s_selected.Remove(obj);
         OnSelectionChanged?.Invoke();
     }
 
     /// <summary>Toggle an object in the selection (Ctrl+Click).</summary>
     public static void ToggleSelection(object obj)
     {
-        if (_selected.Contains(obj))
+        if (s_selected.Contains(obj))
             RemoveFromSelection(obj);
         else
             AddToSelection(obj);
@@ -72,22 +72,22 @@ public static class Selection
     /// <summary>Replaces the current selection with the given list.</summary>
     public static void ReplaceSelection(IEnumerable<object> objects)
     {
-        _selected.Clear();
-        _selected.AddRange(objects);
+        s_selected.Clear();
+        s_selected.AddRange(objects);
         OnSelectionChanged?.Invoke();
     }
 
     /// <summary>Check if an object is currently selected.</summary>
-    public static bool IsSelected(object obj) => _selected.Contains(obj);
+    public static bool IsSelected(object obj) => s_selected.Contains(obj);
 
     /// <summary>Get all selected objects of a specific type.</summary>
-    public static IEnumerable<T> GetSelected<T>() => _selected.OfType<T>();
+    public static IEnumerable<T> GetSelected<T>() => s_selected.OfType<T>();
 
     /// <summary>Get the active object as a specific type, or null.</summary>
     public static T? GetActiveAs<T>() where T : class => ActiveObject as T;
 
     /// <summary>Number of selected objects.</summary>
-    public static int Count => _selected.Count;
+    public static int Count => s_selected.Count;
 
     #region Snapshots
 
@@ -96,18 +96,18 @@ public static class Selection
     {
         public void Restore()
         {
-            _selected.Clear();
+            s_selected.Clear();
             foreach (object obj in objects)
             {
                 if (obj is EngineObject eo && eo.IsNotValid()) continue;
-                _selected.Add(obj);
+                s_selected.Add(obj);
             }
             OnSelectionChanged?.Invoke();
         }
     }
 
     /// <summary>The current selection, to put back later. The edit world never changes during play, so its objects come back as they were.</summary>
-    internal static Snapshot TakeSnapshot() => new([.. _selected]);
+    internal static Snapshot TakeSnapshot() => new([.. s_selected]);
 
     /// <summary>Restores <paramref name="snapshot"/>, dropping objects destroyed since.</summary>
     internal static void RestoreSnapshot(Snapshot snapshot) => snapshot.Restore();

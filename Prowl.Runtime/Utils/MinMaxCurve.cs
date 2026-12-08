@@ -104,11 +104,11 @@ public class MinMaxCurve
                 return MathF.Max(MinValue, MaxValue);
         }
 
-        const int samples = 16;
+        const int Samples = 16;
         float max = float.MinValue;
-        for (int i = 0; i <= samples; i++)
+        for (int i = 0; i <= Samples; i++)
         {
-            float t = i / (float)samples;
+            float t = i / (float)Samples;
             max = MathF.Max(max, Evaluate(t, 0f));
             if (Mode == MinMaxCurveMode.RandomBetweenTwoCurves)
                 max = MathF.Max(max, Evaluate(t, 1f));

@@ -33,17 +33,17 @@ public static class CSGSelection
         {
             any = true;
             CSGModel? model = ModelOf(selected);
-            if (model.IsValid() && IsEdited(model!)) return _pinned = model;
+            if (model.IsValid() && IsEdited(model!)) return s_pinned = model;
         }
 
-        if (any || _pinned.IsNotValid() || !IsEdited(_pinned!)) _pinned = null;
-        return _pinned;
+        if (any || s_pinned.IsNotValid() || !IsEdited(s_pinned!)) s_pinned = null;
+        return s_pinned;
     }
 
     // A model asleep under a model or prefab being edited is out of reach, its world is not the one being edited
     private static bool IsEdited(CSGModel model) => model.GameObject.Scene == EditorSceneManager.EditedWorld;
 
-    private static CSGModel? _pinned;
+    private static CSGModel? s_pinned;
 
     /// <summary>The model an object belongs to, itself included.</summary>
     public static CSGModel? ModelOf(GameObject? go)
@@ -111,21 +111,21 @@ public static class CSGSelection
 
     public static List<CSGBrush> Brushes() => Components<CSGBrush>();
 
-    private static CSGBrush? _single;
+    private static CSGBrush? s_single;
 
     static CSGSelection()
     {
-        Selection.OnSelectionChanged += () => _single = null;
+        Selection.OnSelectionChanged += () => s_single = null;
         Undo.UndoRedoPerformed += ForgetSeen;
     }
 
     /// <summary>The brush when exactly one is selected, else null. Kept until the selection changes or the brush goes.</summary>
     public static CSGBrush? SingleBrush()
     {
-        if (_single.IsValid()) return _single;
+        if (s_single.IsValid()) return s_single;
         List<CSGBrush> brushes = Brushes();
-        _single = brushes.Count == 1 ? brushes[0] : null;
-        return _single;
+        s_single = brushes.Count == 1 ? brushes[0] : null;
+        return s_single;
     }
 
     /// <summary>The selected brushes and groups, without any that sit inside another selected one.</summary>
@@ -552,7 +552,7 @@ public static class CSGSelection
     /// <summary>Moves the selection by an exact amount, optionally leaving a copy behind.</summary>
     public static void MoveBy(Float3 offset, bool clone)
     {
-        if (clone) _lastClone = offset;
+        if (clone) s_lastClone = offset;
         if (Roots().Count == 0) return;
         if (clone) Duplicate();
 
@@ -648,15 +648,15 @@ public static class CSGSelection
         }
     }
 
-    private static Float3? _lastClone;
+    private static Float3? s_lastClone;
 
     /// <summary>The step a clone was dragged by, which <see cref="RepeatClone"/> repeats.</summary>
-    public static void RememberClone(Float3 step) => _lastClone = step;
+    public static void RememberClone(Float3 step) => s_lastClone = step;
 
     /// <summary>Clones the selection once more by the last clone's step.</summary>
     public static void RepeatClone()
     {
-        if (_lastClone is Float3 step) MoveBy(step, clone: true);
+        if (s_lastClone is Float3 step) MoveBy(step, clone: true);
     }
 
     /// <summary>Centre of the selected brushes and groups, the default pivot for a rotation.</summary>

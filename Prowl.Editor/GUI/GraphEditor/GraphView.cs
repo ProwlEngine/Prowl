@@ -678,12 +678,12 @@ public abstract class GraphCanvas
     {
         if (Domain == null) return null;
 
-        const float margin = 24f, header = 32f;
+        const float Margin = 24f, Header = 32f;
         if (!NodeGraphPreview.TryMeasure(around, Origami.Current.Metrics, out Float2 min, out Float2 size))
             return Domain.AddGroup(at, new GraphGroupRecord().Size, GroupOwner);
 
-        return Domain.AddGroup(new Float2(min.X - margin, min.Y - margin - header),
-            new Float2(size.X + margin * 2f, size.Y + margin * 2f + header), GroupOwner);
+        return Domain.AddGroup(new Float2(min.X - Margin, min.Y - Margin - Header),
+            new Float2(size.X + Margin * 2f, size.Y + Margin * 2f + Header), GroupOwner);
     }
 
     public GraphNoteRecord? AddNote(Float2 at) => Domain?.AddNote(at, GroupOwner);

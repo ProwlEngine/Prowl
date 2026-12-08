@@ -44,14 +44,14 @@ public static class GameIcon
 
     private const string Missing = "The game icon texture no longer exists. Pick another or clear the Icon setting.";
 
-    private static readonly int[] WindowsSizes = [256, 128, 64, 48, 32, 16];
+    private static readonly int[] s_windowsSizes = [256, 128, 64, 48, 32, 16];
 
     // An icns holds only these sizes, each under its own four letter type.
-    private static readonly (int Size, string Type)[] MacSizes =
+    private static readonly (int Size, string Type)[] s_macSizes =
         [(1024, "ic10"), (512, "ic09"), (256, "ic08"), (128, "ic07"), (64, "icp6"), (32, "icp5"), (16, "icp4")];
 
     // The same pixels again as the double density version of a smaller size.
-    private static readonly (int Size, string Type)[] MacRetinaSizes =
+    private static readonly (int Size, string Type)[] s_macRetinaSizes =
         [(32, "ic11"), (64, "ic12"), (256, "ic13"), (512, "ic14")];
 
     /// <summary>What is wrong with an icon of this size, or null when it is usable.</summary>
@@ -99,7 +99,7 @@ public static class GameIcon
     /// </summary>
     public static List<IconImage> WindowsImages(Source source)
     {
-        List<int> sizes = [.. WindowsSizes.Where(s => s <= source.Width)];
+        List<int> sizes = [.. s_windowsSizes.Where(s => s <= source.Width)];
         if (source.Width < 256 && !sizes.Contains(source.Width))
         {
             sizes.Add(source.Width);
@@ -110,7 +110,7 @@ public static class GameIcon
 
     /// <summary>The source at each size an icns holds, largest first, never larger than the source.</summary>
     public static List<IconImage> MacImages(Source source)
-        => Shrink(source, [.. MacSizes.Select(s => s.Size).Where(s => s <= source.Width)]);
+        => Shrink(source, [.. s_macSizes.Select(s => s.Size).Where(s => s <= source.Width)]);
 
     /// <summary>An ico holding each image as a PNG.</summary>
     public static byte[] ToIco(IReadOnlyList<IconImage> images)
@@ -149,7 +149,7 @@ public static class GameIcon
         Dictionary<int, byte[]> pngs = images.ToDictionary(i => i.Size, ToPng);
         List<(string Type, byte[] Png)> chunks =
         [
-            .. MacSizes.Concat(MacRetinaSizes).Where(s => pngs.ContainsKey(s.Size)).Select(s => (s.Type, pngs[s.Size])),
+            .. s_macSizes.Concat(s_macRetinaSizes).Where(s => pngs.ContainsKey(s.Size)).Select(s => (s.Type, pngs[s.Size])),
         ];
 
         using MemoryStream stream = new();

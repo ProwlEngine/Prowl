@@ -162,7 +162,7 @@ public sealed class RenderTexture : Asset, ISerializable
 
     ~RenderTexture()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 
     public void Serialize(ref EchoObject compoundTag, SerializationContext ctx)
@@ -226,8 +226,8 @@ public sealed class RenderTexture : Asset, ISerializable
         public static bool operator !=(RenderTextureKey left, RenderTextureKey right) => !(left == right);
     }
 
-    private static Dictionary<RenderTextureKey, List<(RenderTexture, long frameCreated)>> pool = [];
-    private static Dictionary<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> active = [];
+    private static Dictionary<RenderTextureKey, List<(RenderTexture, long frameCreated)>> s_pool = [];
+    private static Dictionary<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> s_active = [];
     private const int MaxUnusedFrames = 10;
     private const int MaxActiveFrames = 3; // Warn if held longer than 3 frames
 
@@ -239,7 +239,7 @@ public sealed class RenderTexture : Asset, ISerializable
         var key = new RenderTextureKey(width, height, hasDepth, format);
 
         RenderTexture renderTexture;
-        if (pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list) && list.Count > 0)
+        if (s_pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list) && list.Count > 0)
         {
             int i = list.Count - 1;
             renderTexture = list[i].Item1;
@@ -251,10 +251,10 @@ public sealed class RenderTexture : Asset, ISerializable
         }
 
         // Track in active pool
-        if (!active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
+        if (!s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
         {
             activeList = [];
-            active[key] = activeList;
+            s_active[key] = activeList;
         }
         activeList.Add((renderTexture, Time.FrameCount));
 
@@ -269,7 +269,7 @@ public sealed class RenderTexture : Asset, ISerializable
                                        renderTexture._hasDepthAttachment, renderTexture._textureFormats);
 
         // Remove from active pool
-        if (active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
+        if (s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
         {
             for (int i = activeList.Count - 1; i >= 0; i--)
             {
@@ -282,10 +282,10 @@ public sealed class RenderTexture : Asset, ISerializable
         }
 
         // Add to pool for reuse
-        if (!pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list))
+        if (!s_pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list))
         {
             list = [];
-            pool[key] = list;
+            s_pool[key] = list;
         }
 
         list.Add((renderTexture, Time.FrameCount));
@@ -296,7 +296,7 @@ public sealed class RenderTexture : Asset, ISerializable
         var disposableTextures = new List<RenderTexture>();
 
         // Check for leaked active render textures (held longer than MaxActiveFrames)
-        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> pair in active)
+        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> pair in s_active)
         {
             for (int i = pair.Value.Count - 1; i >= 0; i--)
             {
@@ -313,7 +313,7 @@ public sealed class RenderTexture : Asset, ISerializable
         }
 
         // Clean up unused textures in pool
-        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameCreated)>> pair in pool)
+        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameCreated)>> pair in s_pool)
         {
             for (int i = pair.Value.Count - 1; i >= 0; i--)
             {
@@ -331,16 +331,16 @@ public sealed class RenderTexture : Asset, ISerializable
 
         // Clean up empty dictionary entries to prevent unbounded key accumulation
         List<RenderTextureKey>? emptyKeys = null;
-        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameCreated)>> pair in pool)
+        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameCreated)>> pair in s_pool)
             if (pair.Value.Count == 0)
                 (emptyKeys ??= []).Add(pair.Key);
-        if (emptyKeys != null) foreach (RenderTextureKey k in emptyKeys) pool.Remove(k);
+        if (emptyKeys != null) foreach (RenderTextureKey k in emptyKeys) s_pool.Remove(k);
 
         emptyKeys = null;
-        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> pair in active)
+        foreach (KeyValuePair<RenderTextureKey, List<(RenderTexture, long frameAcquired)>> pair in s_active)
             if (pair.Value.Count == 0)
                 (emptyKeys ??= []).Add(pair.Key);
-        if (emptyKeys != null) foreach (RenderTextureKey k in emptyKeys) active.Remove(k);
+        if (emptyKeys != null) foreach (RenderTextureKey k in emptyKeys) s_active.Remove(k);
     }
 
     #endregion

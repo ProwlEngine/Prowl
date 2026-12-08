@@ -111,7 +111,7 @@ public static class PropertyGridUtils
     /// Set by the inspector before drawing a prefab instance's component.
     /// </summary>
     [ThreadStatic]
-    internal static HashSet<string>? OverriddenFields;
+    internal static HashSet<string>? s_overriddenFields;
 
     /// <summary>Draw a full property grid for an object.</summary>
     public static void Draw(Paper paper, string id, object target, Action<object>? onChanged = null, int depth = 0)
@@ -119,7 +119,7 @@ public static class PropertyGridUtils
         using EditorSceneManager.DrawingScope? scope = target is GameObject or Component ? EditorSceneManager.DrawingFor([target]) : null;
         Origami.PropertyGrid(paper, id, target, EditorApplication.PropertyGridConfig)
             .OnChanged(onChanged ?? (_ => { }))
-            .Overrides(OverriddenFields)
+            .Overrides(s_overriddenFields)
             .Depth(depth)
             .Show();
     }
@@ -131,7 +131,7 @@ public static class PropertyGridUtils
         using EditorSceneManager.DrawingScope? scope = targets.Any(t => t is GameObject or Component) ? EditorSceneManager.DrawingFor(targets) : null;
         Origami.PropertyGrid(paper, id, targets, EditorApplication.PropertyGridConfig)
             .OnChanged(onChanged ?? (_ => { }))
-            .Overrides(OverriddenFields)
+            .Overrides(s_overriddenFields)
             .Depth(depth)
             .Show();
     }

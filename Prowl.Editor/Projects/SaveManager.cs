@@ -50,12 +50,12 @@ public static class SaveManager
     public static event Action<List<string>>? CollectUnsaved;
 
     // Set only while handlers run for an unsaved changes prompt, see TakeAfterSaveAs.
-    private static Action? _afterSaveAs;
-    private static bool _saveAsStarted;
-    private static DialogModal? _prompt;
+    private static Action? s_afterSaveAs;
+    private static bool s_saveAsStarted;
+    private static DialogModal? s_prompt;
 
-    private static double _timeSinceLastSave;
-    private static bool _saveRequestedThisFrame;
+    private static double s_timeSinceLastSave;
+    private static bool s_saveRequestedThisFrame;
 
     /// <summary>
     /// Call once per frame from the editor's update loop.
@@ -63,7 +63,7 @@ public static class SaveManager
     /// </summary>
     public static void Update(float deltaTime)
     {
-        _saveRequestedThisFrame = false;
+        s_saveRequestedThisFrame = false;
 
         // Ctrl+S saves everything, in play mode too. Handlers skip what play mode cannot save.
         if (ShortcutManager.IsPressed("Global/Save"))
@@ -72,8 +72,8 @@ public static class SaveManager
         // Auto-save timer
         if (AutoSaveEnabled && AutoSaveInterval > 0 && !Application.IsPlaying)
         {
-            _timeSinceLastSave += deltaTime;
-            if (_timeSinceLastSave >= AutoSaveInterval)
+            s_timeSinceLastSave += deltaTime;
+            if (s_timeSinceLastSave >= AutoSaveInterval)
             {
                 RequestSave(isAutoSave: true);
             }
@@ -88,9 +88,9 @@ public static class SaveManager
 
     private static void RequestSave(bool isAutoSave, Action? afterSaveAs)
     {
-        if (_saveRequestedThisFrame) return;
-        _saveRequestedThisFrame = true;
-        _timeSinceLastSave = 0;
+        if (s_saveRequestedThisFrame) return;
+        s_saveRequestedThisFrame = true;
+        s_timeSinceLastSave = 0;
         IsAutoSave = isAutoSave;
 
         if (OnSave == null)
@@ -100,8 +100,8 @@ public static class SaveManager
         }
 
         var labels = new List<string>();
-        _afterSaveAs = afterSaveAs;
-        _saveAsStarted = false;
+        s_afterSaveAs = afterSaveAs;
+        s_saveAsStarted = false;
 
         foreach (SaveHandler handler in OnSave.GetInvocationList())
         {
@@ -116,7 +116,7 @@ public static class SaveManager
                 Debug.LogError($"Save handler failed: {ex.Message}");
             }
         }
-        _afterSaveAs = null;
+        s_afterSaveAs = null;
 
         if (labels.Count == 0)
         {
@@ -140,8 +140,8 @@ public static class SaveManager
     /// <summary>For a save handler about to open a Save As dialog: what to run once the file is written, so an unsaved changes prompt can carry on.</summary>
     public static Action? TakeAfterSaveAs()
     {
-        _saveAsStarted = _afterSaveAs != null;
-        return _afterSaveAs;
+        s_saveAsStarted = s_afterSaveAs != null;
+        return s_afterSaveAs;
     }
 
     /// <summary>Everything with unsaved changes, as labels.</summary>
@@ -168,7 +168,7 @@ public static class SaveManager
             {
                 RequestSave(false, () => ConfirmUnsaved(proceed));
                 // A Save As dialog carries on by itself. Anything else still unsaved is asked about again.
-                if (!_saveAsStarted) ConfirmUnsaved(proceed);
+                if (!s_saveAsStarted) ConfirmUnsaved(proceed);
             },
             discard: proceed);
     }
@@ -176,7 +176,7 @@ public static class SaveManager
     /// <summary>The Save, Don't Save, Cancel prompt for a list of unsaved items. Cancel and Escape do nothing.</summary>
     public static void AskToSave(IReadOnlyList<string> items, string? note, Action save, Action discard)
     {
-        if (_prompt != null && Modal.Contains(_prompt)) return;
+        if (s_prompt != null && Modal.Contains(s_prompt)) return;
 
         DialogModal dialog = Origami.Dialog(Loc.Get("dialog.unsaved_changes"), paper =>
         {
@@ -187,7 +187,7 @@ public static class SaveManager
         }, 420);
         dialog.CloseOnEscape = true;
         dialog.CloseOnBackdrop = false;
-        _prompt = dialog;
+        s_prompt = dialog;
 
         dialog.Button(Loc.Get("dialog.save"), () => { Modal.Remove(dialog); save(); }, OrigamiVariant.Primary)
             .Button(Loc.Get("dialog.dont_save"), () => { Modal.Remove(dialog); discard(); })
@@ -195,5 +195,5 @@ public static class SaveManager
     }
 
     /// <summary>Reset the auto-save timer (e.g. after a manual save).</summary>
-    public static void ResetTimer() => _timeSinceLastSave = 0;
+    public static void ResetTimer() => s_timeSinceLastSave = 0;
 }

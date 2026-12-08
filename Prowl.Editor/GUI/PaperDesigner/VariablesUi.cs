@@ -96,18 +96,18 @@ internal sealed partial class Designer
     {
         bool instance = owner?.IsInstance == true;
         var list = owner?.Variables ?? Doc.Variables;
-        using (Ui.Column("var", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+        using (_ui.Column("var", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("head"))
             {
-                Ui.Box("dot").Size(8).Rounded(4).BackgroundColor(BindTint).IsNotInteractable();
+                _ui.Box("dot").Size(8).Rounded(4).BackgroundColor(BindTint).IsNotInteractable();
                 if (instance)
                     Label("name", v.Name, 13.5f, T.Ink.C600, UiMedium).Width(UnitValue.Stretch());
                 else
-                    Origami.TextField(Ui, "name", v.Name, name => RenameVariable(v, name, owner)).Mono().Height(28).Width(UnitValue.Stretch()).Show();
+                    Origami.TextField(_ui, "name", v.Name, name => RenameVariable(v, name, owner)).Mono().Height(28).Width(UnitValue.Stretch()).Show();
                 if (!instance)
                 {
-                    Origami.Dropdown(Ui, "type", (int)v.Type, t =>
+                    Origami.Dropdown(_ui, "type", (int)v.Type, t =>
                     {
                         Record();
                         v.Type = (VarType)t;
@@ -129,10 +129,10 @@ internal sealed partial class Designer
                 switch (v.Type)
                 {
                     case VarType.Bool:
-                        Origami.Switch(Ui, "v", VariableStore.Truthy(v.Default), b => SetDefault(b)).NoLabel().Show();
+                        Origami.Switch(_ui, "v", VariableStore.Truthy(v.Default), b => SetDefault(b)).NoLabel().Show();
                         break;
                     case VarType.Text:
-                        Origami.TextField(Ui, "v", VariableStore.Format(v.Default), s => SetDefault(s)).Height(28).Width(UnitValue.Stretch()).Show();
+                        Origami.TextField(_ui, "v", VariableStore.Format(v.Default), s => SetDefault(s)).Height(28).Width(UnitValue.Stretch()).Show();
                         break;
                     default:
                         NumValue("v", null, VariableStore.Number(v.Default), f => SetDefault(f), "0.##");
@@ -232,20 +232,20 @@ internal sealed partial class Designer
             if (ComponentSync.InsideComponent(node)) _docDirty = true;
         }
 
-        using (Ui.Column("bind", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+        using (_ui.Column("bind", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("prop"))
             {
                 int pi = Math.Max(0, Array.IndexOf(s_bindable, binding.Prop));
-                Origami.Dropdown(Ui, "p", pi, i => Change(() => { binding.Prop = s_bindable[i]; binding.A = binding.B = null; }), s_bindable.Select(p => Props.Info(p).Label).ToArray())
+                Origami.Dropdown(_ui, "p", pi, i => Change(() => { binding.Prop = s_bindable[i]; binding.A = binding.B = null; }), s_bindable.Select(p => Props.Info(p).Label).ToArray())
                     .Searchable().Width(UnitValue.Stretch()).Height(28).Show();
                 IconBox("del", Icons.Trash, T.Ink.C300, () => Change(() => node.Bindings.Remove(binding)), "Remove binding");
             }
             using (Row("var"))
             {
                 int vi = names.IndexOf(binding.Variable);
-                Origami.Dropdown(Ui, "v", vi, i => Change(() => binding.Variable = names[i]), names).Placeholder("Variable").Width(UnitValue.Stretch()).Height(28).Show();
-                Origami.Dropdown(Ui, "m", (int)binding.Mode, i => Change(() => binding.Mode = (BindMode)i), s_bindModes).Width(110).Height(28).Show();
+                Origami.Dropdown(_ui, "v", vi, i => Change(() => binding.Variable = names[i]), names).Placeholder("Variable").Width(UnitValue.Stretch()).Height(28).Show();
+                Origami.Dropdown(_ui, "m", (int)binding.Mode, i => Change(() => binding.Mode = (BindMode)i), s_bindModes).Width(110).Height(28).Show();
             }
 
             switch (binding.Mode)
@@ -257,7 +257,7 @@ internal sealed partial class Designer
                     using (Row("cmp"))
                     {
                         Label("l", "Equals", 12.5f, T.Ink.C300).Width(LabelWidth);
-                        Origami.TextField(Ui, "c", binding.Compare, s => Change(() => binding.Compare = s)).Height(28).Width(UnitValue.Stretch()).Show();
+                        Origami.TextField(_ui, "c", binding.Compare, s => Change(() => binding.Compare = s)).Height(28).Width(UnitValue.Stretch()).Show();
                     }
                     CaptureRow(node, binding, true, "When equal", Change);
                     CaptureRow(node, binding, false, "Otherwise", Change);
@@ -286,7 +286,7 @@ internal sealed partial class Designer
         {
             Label("l", label, 12.5f, T.Ink.C300).Width(LabelWidth);
             Label("v", Summary(first ? binding.A : binding.B), 13, T.Ink.C500, UiMono).Width(UnitValue.Stretch()).TextTruncate();
-            Origami.Button(Ui, "use", "Use current", () => change(() =>
+            Origami.Button(_ui, "use", "Use current", () => change(() =>
             {
                 var value = DesignRenderer.ResolveFor<object>(node, binding.Prop, _editBreakpoint, _editState);
                 if (first) binding.A = value; else binding.B = value;
@@ -302,9 +302,9 @@ internal sealed partial class Designer
 
     private void PreviewPanel()
     {
-        using (Ui.Column("previewPanel").Width(280).Height(UnitValue.Stretch()).Enter())
+        using (_ui.Column("previewPanel").Width(280).Height(UnitValue.Stretch()).Enter())
         {
-            Origami.ScrollView(Ui, "previewScroll", 280, BodyHeight).Padding(0, 0, 0, 16).Body(() =>
+            Origami.ScrollView(_ui, "previewScroll", 280, BodyHeight).Padding(0, 0, 0, 16).Body(() =>
             {
                 Section("pvars", "Game variables", () =>
                 {
@@ -320,13 +320,13 @@ internal sealed partial class Designer
                             switch (v.Type)
                             {
                                 case VarType.Bool:
-                                    Origami.Switch(Ui, "b", VariableStore.Truthy(value), b => _runtime.Variables.SetGlobal(v.Name, b)).NoLabel().Show();
+                                    Origami.Switch(_ui, "b", VariableStore.Truthy(value), b => _runtime.Variables.SetGlobal(v.Name, b)).NoLabel().Show();
                                     break;
                                 case VarType.Text:
-                                    Origami.TextField(Ui, "t", VariableStore.Format(value), s => _runtime.Variables.SetGlobal(v.Name, s)).Height(28).Width(UnitValue.Stretch()).Show();
+                                    Origami.TextField(_ui, "t", VariableStore.Format(value), s => _runtime.Variables.SetGlobal(v.Name, s)).Height(28).Width(UnitValue.Stretch()).Show();
                                     break;
                                 default:
-                                    Origami.Slider(Ui, "n", VariableStore.Number(value), f => _runtime.Variables.SetGlobal(v.Name, f), v.Min, v.Max).ShowValue(true).Show();
+                                    Origami.Slider(_ui, "n", VariableStore.Number(value), f => _runtime.Variables.SetGlobal(v.Name, f), v.Min, v.Max).ShowValue(true).Show();
                                     break;
                             }
                         }

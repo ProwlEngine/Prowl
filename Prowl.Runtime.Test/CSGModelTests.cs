@@ -545,7 +545,7 @@ public class CSGModelTests : RuntimeTestBase
         try
         {
             int builds = _model.BuildCount;
-            CSGModel.EditorHidden = b => ReferenceEquals(b, hidden);
+            CSGModel.s_editorHidden = b => ReferenceEquals(b, hidden);
             _model.RefreshHidden();
             Assert.Equal(builds, _model.BuildCount);
 
@@ -557,7 +557,7 @@ public class CSGModelTests : RuntimeTestBase
         }
         finally
         {
-            CSGModel.EditorHidden = null;
+            CSGModel.s_editorHidden = null;
         }
     }
 
@@ -571,7 +571,7 @@ public class CSGModelTests : RuntimeTestBase
 
         try
         {
-            CSGModel.EditorHidden = b => ReferenceEquals(b, only);
+            CSGModel.s_editorHidden = b => ReferenceEquals(b, only);
             _model.RefreshHidden();
 
             MeshRenderer? renderer = _model.GetComponent<MeshRenderer>();
@@ -579,13 +579,13 @@ public class CSGModelTests : RuntimeTestBase
             Assert.True(renderer.DrawsNothing);
             Assert.Equal(8f, VolumeOf(renderer.Mesh!), 2);
 
-            CSGModel.EditorHidden = _ => false;
+            CSGModel.s_editorHidden = _ => false;
             _model.RefreshHidden();
             Assert.False(renderer.DrawsNothing);
         }
         finally
         {
-            CSGModel.EditorHidden = null;
+            CSGModel.s_editorHidden = null;
         }
     }
 
@@ -873,7 +873,7 @@ public class CSGModelTests : RuntimeTestBase
 
         try
         {
-            CSGModel.EditorHidden = b => ReferenceEquals(b, hidden);
+            CSGModel.s_editorHidden = b => ReferenceEquals(b, hidden);
             _model.RefreshHidden();
 
             moved.Transform.Position += new Float3(0.5f, 0f, 0f);
@@ -886,7 +886,7 @@ public class CSGModelTests : RuntimeTestBase
         }
         finally
         {
-            CSGModel.EditorHidden = null;
+            CSGModel.s_editorHidden = null;
         }
     }
 

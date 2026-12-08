@@ -103,7 +103,7 @@ public static partial class ScriptCompiler
 
         Directory.CreateDirectory(project.ScriptAssemblyPath);
         // Debug keeps breakpoints working and matches the code Ember's hot reload is tested against
-        return CompileUnits(project, compileUnits, RoslynScriptBackend.EditorParseOptions,
+        return CompileUnits(project, compileUnits, RoslynScriptBackend.s_editorParseOptions,
             Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath);
     }
 

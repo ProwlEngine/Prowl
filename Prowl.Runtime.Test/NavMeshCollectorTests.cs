@@ -183,16 +183,16 @@ public class NavMeshCollectorTests : RuntimeTestBase
         GameObject go = CreateGameObject("Terrain");
         scene.Add(go);
 
-        const int res = 129;
+        const int Res = 129;
         var data = new TerrainData { Size = TerrainSize, Height = height };
-        data.ResizeHeightmap(res);
+        data.ResizeHeightmap(Res);
         if (normalizedHeight != null)
         {
-            float cell = TerrainSize / (res - 1);
-            float[] heights = new float[res * res];
-            for (int z = 0; z < res; z++)
-                for (int x = 0; x < res; x++)
-                    heights[z * res + x] = normalizedHeight(x * cell, z * cell);
+            float cell = TerrainSize / (Res - 1);
+            float[] heights = new float[Res * Res];
+            for (int z = 0; z < Res; z++)
+                for (int x = 0; x < Res; x++)
+                    heights[z * Res + x] = normalizedHeight(x * cell, z * cell);
             data.SetHeights(heights);
         }
 
@@ -379,17 +379,17 @@ public class NavMeshCollectorTests : RuntimeTestBase
 
         // Coarse enough that sampling actually decimates (a stride of 1 samples every cell, and
         // then there is no phase to get wrong): 2 units over 0.5-unit cells strides by 4.
-        const float voxelSize = 2f;
+        const float VoxelSize = 2f;
         List<NavMeshGeometrySource> whole = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
-            LayerMask.Everything, voxelSize, NavMeshAreas.Walkable, whole);
+            LayerMask.Everything, VoxelSize, NavMeshAreas.Walkable, whole);
         Assert.Single(whole);
 
         // A world-space region well inside the terrain, whatever the yaw is.
         var region = new AABB(new Float3(20, -8, 20), new Float3(28, 16, 28));
         List<NavMeshGeometrySource> bounded = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
-            LayerMask.Everything, voxelSize, NavMeshAreas.Walkable, bounded, region);
+            LayerMask.Everything, VoxelSize, NavMeshAreas.Walkable, bounded, region);
         Assert.Single(bounded);
 
         Assert.True(bounded[0].TriangleCount < whole[0].TriangleCount / 4,

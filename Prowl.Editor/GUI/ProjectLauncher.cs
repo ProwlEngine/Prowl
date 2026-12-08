@@ -29,17 +29,17 @@ public static class ProjectLauncher
     /// <summary> Gets whether the project launcher is currently open. </summary>
     public static bool IsOpen { get; private set; } = true;
 
-    private static string _newProjectName = "Untitled";
-    private static string _newProjectPath = "";
-    private static string _search = "";
-    private static int _tab;   // 0 = Recent, 1 = New Project
-    private static float _animTime;
-    private static NebulaBackground? _nebula;
+    private static string s_newProjectName = "Untitled";
+    private static string s_newProjectPath = "";
+    private static string s_search = "";
+    private static int s_tab;   // 0 = Recent, 1 = New Project
+    private static float s_animTime;
+    private static NebulaBackground? s_nebula;
 
     // Favorite-star icon in both Font Awesome weights: outline when unfavored, filled when favored.
     // EditorGlyphIcon resolves the face at draw time, so building these before fonts load is fine.
-    private static readonly IOrigamiIcon _starOutline = new EditorGlyphIcon(EditorIcons.Star, weight: GlyphWeight.Outline);
-    private static readonly IOrigamiIcon _starSolid = new EditorGlyphIcon(EditorIcons.Star, weight: GlyphWeight.Solid);
+    private static readonly IOrigamiIcon s_starOutline = new EditorGlyphIcon(EditorIcons.Star, weight: GlyphWeight.Outline);
+    private static readonly IOrigamiIcon s_starSolid = new EditorGlyphIcon(EditorIcons.Star, weight: GlyphWeight.Solid);
 
     private const float TS = 1.4f;
 
@@ -52,7 +52,7 @@ public static class ProjectLauncher
     private static OrigamiMetrics M => Origami.Current.Metrics;
 
     // Cycled tip strip drawn at the bottom of the launcher background.
-    private static readonly string[] _tipKeys =
+    private static readonly string[] s_tipKeys =
     [
         "launcher.tip.orbit",
         "launcher.tip.dolly",
@@ -81,41 +81,41 @@ public static class ProjectLauncher
         "launcher.tip.nuget",
     ];
 
-    private const float _tipDuration = 8f;
-    private const float _tipFadeTime = 0.45f;
-    private static int _tipIndex;
-    private static float _tipTimer;
+    private const float TipDuration = 8f;
+    private const float TipFadeTime = 0.45f;
+    private static int s_tipIndex;
+    private static float s_tipTimer;
 
-    private static readonly Dictionary<string, string> _versions = [];
+    private static readonly Dictionary<string, string> s_versions = [];
 
     /// <summary> Sets the default new-project path and resets the launcher to its initial state. </summary>
     public static void Initialize()
     {
-        _newProjectPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Prowl Projects");
+        s_newProjectPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Prowl Projects");
         IsOpen = true;
-        _tab = 0;
-        _animTime = 0;
-        _tipIndex = Random.Shared.Next(_tipKeys.Length);
-        _tipTimer = 0;
-        _versions.Clear();
+        s_tab = 0;
+        s_animTime = 0;
+        s_tipIndex = Random.Shared.Next(s_tipKeys.Length);
+        s_tipTimer = 0;
+        s_versions.Clear();
     }
 
     private static string VersionOf(string path)
     {
-        if (!_versions.TryGetValue(path, out string? version))
+        if (!s_versions.TryGetValue(path, out string? version))
         {
             // An unreadable .prowl file is reported when the project is opened
             try { version = Project.ReadVersion(path); }
             catch (InvalidOperationException) { version = ""; }
-            _versions[path] = version;
+            s_versions[path] = version;
         }
         return version;
     }
 
     private static void AdvanceTip()
     {
-        _tipIndex = (_tipIndex + 1) % _tipKeys.Length;
-        _tipTimer = 0;
+        s_tipIndex = (s_tipIndex + 1) % s_tipKeys.Length;
+        s_tipTimer = 0;
     }
 
     /// <summary> Closes the project launcher. </summary>
@@ -131,14 +131,14 @@ public static class ProjectLauncher
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
-        _animTime += dt;
+        s_animTime += dt;
 
         float w = paper.ScreenRect.Size.X;
         float h = paper.ScreenRect.Size.Y;
 
         // Animated Nebula backdrop.
-        _nebula ??= new NebulaBackground(paper);
-        NebulaBackground.DrawEditorBackground(paper, _nebula, "pl_bg", w, h, dt, showStarsAndComets: true);
+        s_nebula ??= new NebulaBackground(paper);
+        NebulaBackground.DrawEditorBackground(paper, s_nebula, "pl_bg", w, h, dt, showStarsAndComets: true);
 
         using (paper.Box("pl_container").PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h).Enter())
         using (paper.Column("pl_window")
@@ -154,42 +154,42 @@ public static class ProjectLauncher
         {
             Header(paper, font);
             EditorGUI.Divider(paper, "pl_head_div");
-            if (_tab == 0) RecentBody(paper, font);
+            if (s_tab == 0) RecentBody(paper, font);
             else NewProjectBody(paper, font);
         }
     }
 
     // ---- Header (brand + tab pills) ---------------------------------
-    private static void Header(Paper P, Scribe.FontFile font)
+    private static void Header(Paper p, Scribe.FontFile font)
     {
         Scribe.FontFile display = EditorTheme.FontDisplay ?? EditorTheme.DefaultBoldFont ?? font;
 
-        using (P.Row("pl_header").Height(64).Padding(26, 26, 0, 0).Enter())
+        using (p.Row("pl_header").Height(64).Padding(26, 26, 0, 0).Enter())
         {
-            using (P.Box("pl_logo").Width(60).Height(60).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                P.Draw((vg, r) => EditorIcons.ProwlLogo.Draw(vg, r, EditorTheme.Ink500, 1f));
+            using (p.Box("pl_logo").Width(60).Height(60).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                p.Draw((vg, r) => EditorIcons.ProwlLogo.Draw(vg, r, EditorTheme.Ink500, 1f));
 
             // Wordmark scaled up to fill the header height (version line removed), vertically centered.
-            P.Box("pl_prowl").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(13, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            p.Box("pl_prowl").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(13, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                 .Text("PROWL", EditorTheme.FontLogo ?? display).FontSize(30f * TS).LetterSpacing(6f).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
 
-            P.Box("pl_hspacer");
+            p.Box("pl_hspacer");
 
-            using (P.Row("pl_lang_wrap").Width(UnitValue.Auto).Height(34).Margin(0, 10, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                LanguageDropdown(P, font);
+            using (p.Row("pl_lang_wrap").Width(UnitValue.Auto).Height(34).Margin(0, 10, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                LanguageDropdown(p, font);
 
-            using (P.Row("pl_tabs").Width(UnitValue.Auto).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            using (p.Row("pl_tabs").Width(UnitValue.Auto).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                 .BackgroundColor(EditorTheme.Glass).BorderColor(InputBd).BorderWidth(1).Rounded(M.ContainerRounding).Enter())
             {
-                TabChip(P, Loc.Get("launcher.tab_recent"), 0);
-                TabChip(P, Loc.Get("launcher.new_project"), 1);
+                TabChip(p, Loc.Get("launcher.tab_recent"), 0);
+                TabChip(p, Loc.Get("launcher.new_project"), 1);
             }
         }
     }
 
     // Language picker: globe + name + region chip + chevron trigger; rows show chip + name + a
     // checkmark on the current locale.
-    private static void LanguageDropdown(Paper P, Scribe.FontFile font)
+    private static void LanguageDropdown(Paper p, Scribe.FontFile font)
     {
         int cur = LocaleHelper.GetIndex(EditorSettings.Instance.Locale);
         var globe = new FontIcon(font, EditorIcons.Globe);
@@ -197,111 +197,111 @@ public static class ProjectLauncher
         int[] items = new int[LocaleHelper.Codes.Length];
         for (int i = 0; i < items.Length; i++) items[i] = i;
 
-        Origami.Dropdown<int>(P, "pl_lang", cur, LocaleHelper.SetLocale, items)
+        Origami.Dropdown<int>(p, "pl_lang", cur, LocaleHelper.SetLocale, items)
             .Width(UnitValue.Auto).Height(34)
             .PopoverWidth(210).ItemHeight(30)
             .CustomTrigger(ctx =>
             {
-                P.Box("pl_lang_ic").Width(20).Margin(12, 8, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                    .Icon(P, globe, EditorTheme.Ink300, size: 15f);
-                P.Box("pl_lang_nm").Width(UnitValue.Auto).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                p.Box("pl_lang_ic").Width(20).Margin(12, 8, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Icon(p, globe, EditorTheme.Ink300, size: 15f);
+                p.Box("pl_lang_nm").Width(UnitValue.Auto).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Text(LocaleHelper.Names[cur], font).FontSize(13f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
-                LangChip(P, "pl_lang_tag", LocaleHelper.Tags[cur], font);
-                P.Box("pl_lang_chev").Width(16).Margin(6, 12, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                    .Icon(P, new FontIcon(font, ctx.IsOpen ? EditorIcons.ChevronUp : EditorIcons.ChevronDown), EditorTheme.Ink300, size: 10f);
+                LangChip(p, "pl_lang_tag", LocaleHelper.Tags[cur], font);
+                p.Box("pl_lang_chev").Width(16).Margin(6, 12, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Icon(p, new FontIcon(font, ctx.IsOpen ? EditorIcons.ChevronUp : EditorIcons.ChevronDown), EditorTheme.Ink300, size: 10f);
             })
             .ItemRender((i, ctx) =>
             {
-                LangChip(P, $"pl_lang_r{i}_tag", LocaleHelper.Tags[i], font);
-                P.Box($"pl_lang_r{i}_nm").IsNotInteractable()
+                LangChip(p, $"pl_lang_r{i}_tag", LocaleHelper.Tags[i], font);
+                p.Box($"pl_lang_r{i}_nm").IsNotInteractable()
                     .Text(LocaleHelper.Names[i], font).FontSize(12.5f * TS)
                     .TextColor(ctx.IsSelected ? EditorTheme.Ink500 : EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
                 if (ctx.IsSelected)
-                    P.Box($"pl_lang_r{i}_ck").Width(16).IsNotInteractable()
-                        .Icon(P, new FontIcon(font, EditorIcons.Check), EditorTheme.Accent, size: 11f);
+                    p.Box($"pl_lang_r{i}_ck").Width(16).IsNotInteractable()
+                        .Icon(p, new FontIcon(font, EditorIcons.Check), EditorTheme.Accent, size: 11f);
             })
             .Show();
     }
 
     // Small pill showing a language's region tag (e.g. "US"), sized to its text.
-    private static void LangChip(Paper P, string id, string text, Scribe.FontFile font)
+    private static void LangChip(Paper p, string id, string text, Scribe.FontFile font)
     {
-        P.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, 5, UnitValue.StretchOne, UnitValue.StretchOne).Padding(6, 6, 0, 0)
+        p.Box(id).Width(UnitValue.Auto).Height(17).Rounded(M.SmallRounding).Margin(5, 5, UnitValue.StretchOne, UnitValue.StretchOne).Padding(6, 6, 0, 0)
             .BackgroundColor(Col(255, 255, 255, 0.06f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable()
             .Text(text, font).FontSize(9.5f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter);
     }
 
-    private static void TabChip(Paper P, string label, int index)
+    private static void TabChip(Paper p, string label, int index)
     {
-        bool on = _tab == index;
+        bool on = s_tab == index;
         float leftM = index == 0 ? 3 : 4;
         float rightM = index == 1 ? 3 : 0;
-        P.Box("pl_tab" + index).Width(UnitValue.Auto).Height(28).Rounded(M.Rounding)
+        p.Box("pl_tab" + index).Width(UnitValue.Auto).Height(28).Rounded(M.Rounding)
             .Margin(leftM, rightM, UnitValue.StretchOne, UnitValue.StretchOne).Padding(14, 14, 0, 0)
             .BackgroundColor(on ? EditorTheme.Accent : Color.Transparent)
             .Text(label, EditorTheme.FontMedium ?? EditorTheme.DefaultFont)
             .FontSize(13f * TS).TextColor(on ? EditorTheme.Ink700 : EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter)
-            .OnClick(_ => _tab = index);
+            .OnClick(_ => s_tab = index);
     }
 
     // ---- Recent tab -------------------------------------------------
-    private static void RecentBody(Paper P, Scribe.FontFile font)
+    private static void RecentBody(Paper p, Scribe.FontFile font)
     {
-        using (P.Column("pl_recent").Enter())
+        using (p.Column("pl_recent").Enter())
         {
-            using (P.Row("pl_rbar").Height(58).Enter())
+            using (p.Row("pl_rbar").Height(58).Enter())
             {
-                P.Box("pl_rtitle").Height(UnitValue.Auto).Margin(26, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                p.Box("pl_rtitle").Height(UnitValue.Auto).Margin(26, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(Loc.Get("launcher.recent_projects"), EditorTheme.FontSemiBold ?? font).FontSize(18f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
 
-                using (P.Box("pl_search_wrap").Width(220).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.TextField(P, "pl_search", _search, v => _search = v)
+                using (p.Box("pl_search_wrap").Width(220).Height(34).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    Origami.TextField(p, "pl_search", s_search, v => s_search = v)
                         .Search(Loc.Get("launcher.search"))
                         .Height(34).Show();
 
-                using (P.Row("pl_open").Width(UnitValue.Auto).Height(34).Rounded(M.Rounding).Margin(9, 26, UnitValue.StretchOne, UnitValue.StretchOne)
+                using (p.Row("pl_open").Width(UnitValue.Auto).Height(34).Rounded(M.Rounding).Margin(9, 26, UnitValue.StretchOne, UnitValue.StretchOne)
                     .BackgroundColor(EditorTheme.Glass).BorderColor(InputBd).BorderWidth(1)
                     .Hovered.BorderColor(EditorTheme.BorderStrong).End()
                     .OnClick(_ => OpenProjectDialog())
                     .Enter())
                 {
-                    IconBox(P, "pl_oico", EditorIcons.FolderOpen_I, 15, EditorTheme.Ink300, 1.4f, 12);
-                    P.Box("pl_otxt").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(7, 13, UnitValue.StretchOne, UnitValue.StretchOne)
+                    IconBox(p, "pl_oico", EditorIcons.FolderOpen_I, 15, EditorTheme.Ink300, 1.4f, 12);
+                    p.Box("pl_otxt").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(7, 13, UnitValue.StretchOne, UnitValue.StretchOne)
                         .Text(Loc.Get("launcher.open"), font).FontSize(13 * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
                 }
             }
 
             List<RecentProjectEntry> entries = RecentProjects.FavoritesFirst();
-            bool searching = !string.IsNullOrWhiteSpace(_search);
+            bool searching = !string.IsNullOrWhiteSpace(s_search);
             if (searching)
             {
-                string q = _search.Trim();
+                string q = s_search.Trim();
                 entries = entries.FindAll(e =>
                     e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                     e.Path.Contains(q, StringComparison.OrdinalIgnoreCase));
             }
 
-            Origami.ScrollView(P, "pl_cards_sv", 938, 555 - 58).Padding(22, 22, 4, 22).ColSpacing(7).Body(() =>
+            Origami.ScrollView(p, "pl_cards_sv", 938, 555 - 58).Padding(22, 22, 4, 22).ColSpacing(7).Body(() =>
             {
                 if (entries.Count == 0)
                 {
-                    P.Box("pl_empty").Height(120)
+                    p.Box("pl_empty").Height(120)
                         .Text(Loc.Get(searching ? "launcher.no_results" : "launcher.no_recent"), font).FontSize(14f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleCenter);
                     return;
                 }
                 for (int i = 0; i < entries.Count; i++)
-                    Card(P, font, entries[i], i);
+                    Card(p, font, entries[i], i);
             });
         }
     }
 
-    private static void Card(Paper P, Scribe.FontFile font, RecentProjectEntry entry, int i)
+    private static void Card(Paper p, Scribe.FontFile font, RecentProjectEntry entry, int i)
     {
         bool exists = Directory.Exists(entry.Path);
         Scribe.FontFile mono = EditorTheme.FontMono ?? font;
 
-        using (P.Row("pl_card" + i).Height(70).Rounded(M.ContainerRounding)
+        using (p.Row("pl_card" + i).Height(70).Rounded(M.ContainerRounding)
             .BackgroundColor(CardBg).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Transition(GuiProp.BackgroundColor, 0.15f)
             .Transition(GuiProp.BorderColor, 0.15f)
@@ -316,7 +316,7 @@ public static class ProjectLauncher
             .OnClick(entry, (e, _) => { if (Directory.Exists(e.Path)) TryOpenProject(e.Path); })
             .Enter())
         {
-            RecentCardContextMenu(P, "pl_cardctx" + i, entry, exists);
+            RecentCardContextMenu(p, "pl_cardctx" + i, entry, exists);
 
             // Favorite toggle: outline star normally, filled yellow when favored. Drawn with the FA
             // weight directly (solid vs regular) because the fallback chain otherwise always resolves
@@ -324,18 +324,18 @@ public static class ProjectLauncher
             // click off the card's open-project handler.
             bool fav = entry.Favorite;
             Color amber = EditorTheme.Amber400;
-            using (P.Box("pl_fav" + i).Width(44).Height(44).Rounded(M.Rounding).Margin(16, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            using (p.Box("pl_fav" + i).Width(44).Height(44).Rounded(M.Rounding).Margin(16, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                 .Hovered.BackgroundColor(Col(255, 255, 255, 0.08f)).End()
                 .StopEventPropagation()
                 .OnClick(entry, (e, _) => RecentProjects.SetFavorite(e.Path, !e.Favorite))
                 .Enter())
-                P.Draw((vg, r) => DrawIcon(vg, r, fav ? _starSolid : _starOutline, 22, fav ? amber : Color.White, 1.5f));
+                p.Draw((vg, r) => DrawIcon(vg, r, fav ? s_starSolid : s_starOutline, 22, fav ? amber : Color.White, 1.5f));
 
-            using (P.Column("pl_ci" + i).Height(UnitValue.Auto).Margin(15, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (p.Column("pl_ci" + i).Height(UnitValue.Auto).Margin(15, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
             {
-                using (P.Row("pl_cn" + i).Height(UnitValue.Auto).Enter())
+                using (p.Row("pl_cn" + i).Height(UnitValue.Auto).Enter())
                 {
-                    P.Box("pl_cname" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    p.Box("pl_cname" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .Text(entry.Name, EditorTheme.FontSemiBold ?? font).FontSize(15 * TS).TextColor(exists ? EditorTheme.Ink500 : EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
 
                     // The version the project was saved with, amber when opening it migrates it (or a "missing" chip when the folder is gone).
@@ -343,36 +343,36 @@ public static class ProjectLauncher
                     {
                         string version = VersionOf(entry.Path);
                         bool current = EngineVersion.TryParse(version, out EngineVersion parsed) && parsed == Project.CurrentVersion;
-                        P.Box("pl_cver" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
+                        p.Box("pl_cver" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
                             .BackgroundColor(current ? Raised : Color.FromArgb(90, EditorTheme.Amber400))
                             .Text(version.Length > 0 ? version : Loc.Get("launcher.version_unknown"), mono).FontSize(10 * TS)
                             .TextColor(current ? EditorTheme.Ink300 : EditorTheme.Amber400).Alignment(TextAlignment.MiddleCenter);
                     }
                     else
-                        P.Box("pl_cmiss" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
+                        p.Box("pl_cmiss" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Rounded(M.SmallRounding).Margin(9, 0, UnitValue.StretchOne, UnitValue.StretchOne).Padding(7, 7, 3, 3)
                             .BackgroundColor(Color.FromArgb(128, EditorTheme.Red300))
                             .Text(Loc.Get("launcher.missing"), mono).FontSize(10 * TS).TextColor(EditorTheme.Red400).Alignment(TextAlignment.MiddleCenter);
 
-                    P.Box("pl_cnsp" + i);
+                    p.Box("pl_cnsp" + i);
                 }
 
-                P.Box("pl_cp" + i).Height(UnitValue.Auto).Margin(0, 0, 5, 0)
+                p.Box("pl_cp" + i).Height(UnitValue.Auto).Margin(0, 0, 5, 0)
                     .Text(entry.Path, mono).FontSize(11.5f * TS).TextColor(EditorTheme.InkDim).Alignment(TextAlignment.MiddleLeft);
             }
 
-            P.Box("pl_ct" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            p.Box("pl_ct" + i).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                 .Text(FormatTimeAgo(entry.LastOpened), font).FontSize(12 * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleRight);
 
             // Arrow, revealed on hover
-            Color arrowCol = Color.FromArgb(P.IsParentHovered ? 255 : 0, EditorTheme.AccentText.R, EditorTheme.AccentText.G, EditorTheme.AccentText.B);
-            using (P.Box("pl_carr" + i).Width(18).Height(18).Margin(10, 16, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable().Enter())
-                P.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.ArrowRight_I, 17, arrowCol, 1.6f));
+            Color arrowCol = Color.FromArgb(p.IsParentHovered ? 255 : 0, EditorTheme.AccentText.R, EditorTheme.AccentText.G, EditorTheme.AccentText.B);
+            using (p.Box("pl_carr" + i).Width(18).Height(18).Margin(10, 16, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable().Enter())
+                p.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.ArrowRight_I, 17, arrowCol, 1.6f));
         }
     }
 
-    private static void RecentCardContextMenu(Paper P, string id, RecentProjectEntry entry, bool exists)
+    private static void RecentCardContextMenu(Paper p, string id, RecentProjectEntry entry, bool exists)
     {
-        Origami.RightClickMenu(P, id, b =>
+        Origami.RightClickMenu(p, id, b =>
         {
             if (exists)
             {
@@ -380,7 +380,7 @@ public static class ProjectLauncher
                 b.Item(Loc.Get("project.show_in_explorer"), () => EditorUtils.OpenFileSystemPath(entry.Path), icon: EditorIcons.FolderTree);
                 b.Separator();
             }
-            b.Item(Loc.Get("project.copy_path"), () => P.SetClipboard(entry.Path), icon: EditorIcons.Copy);
+            b.Item(Loc.Get("project.copy_path"), () => p.SetClipboard(entry.Path), icon: EditorIcons.Copy);
             b.Item(Loc.Get("launcher.remove_recent"), () => RecentProjects.Remove(entry.Path), icon: EditorIcons.Xmark);
             if (exists)
             {
@@ -403,63 +403,63 @@ public static class ProjectLauncher
     }
 
     // ---- New Project tab --------------------------------------------
-    private static void NewProjectBody(Paper P, Scribe.FontFile font)
+    private static void NewProjectBody(Paper p, Scribe.FontFile font)
     {
-        using (P.Row("pl_new").Enter())
+        using (p.Row("pl_new").Enter())
         {
-            using (P.Column("pl_tplcol").Padding(26, 26, 20, 20).Enter())
+            using (p.Column("pl_tplcol").Padding(26, 26, 20, 20).Enter())
             {
-                P.Box("pl_tplhead").Height(UnitValue.Auto).Margin(0, 0, 0, 16)
+                p.Box("pl_tplhead").Height(UnitValue.Auto).Margin(0, 0, 0, 16)
                     .Text(Loc.Get("launcher.choose_template"), EditorTheme.FontSemiBold ?? font).FontSize(18f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
 
                 for (int r = 0; r < 2; r++)
-                    using (P.Row("pl_tplrow" + r).Height(134).Margin(0, 0, r == 0 ? 0 : 12, 0).Enter())
+                    using (p.Row("pl_tplrow" + r).Height(134).Margin(0, 0, r == 0 ? 0 : 12, 0).Enter())
                         for (int c = 0; c < 2; c++)
                         {
                             int idx = r * 2 + c;
-                            if (idx == 0) BlankCard(P, font, c);
-                            else EmptySlot(P, idx, c);
+                            if (idx == 0) BlankCard(p, font, c);
+                            else EmptySlot(p, idx, c);
                         }
             }
 
-            using (P.Column("pl_cfg").Width(308).Padding(24, 24, 24, 24)
+            using (p.Column("pl_cfg").Width(308).Padding(24, 24, 24, 24)
                 .BackgroundColor(Col(0, 0, 0, 0.18f)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
-                P.Box("pl_cfghead").Height(UnitValue.Auto).Margin(0, 0, 0, 14)
+                p.Box("pl_cfghead").Height(UnitValue.Auto).Margin(0, 0, 0, 14)
                     .Text(Loc.Get("launcher.configure"), EditorTheme.FontSemiBold ?? font).FontSize(11f * TS).LetterSpacing(1f).TextColor(EditorTheme.InkDim).Alignment(TextAlignment.MiddleLeft);
 
-                P.Box("pl_nmlbl").Height(UnitValue.Auto).Margin(0, 0, 0, 7)
+                p.Box("pl_nmlbl").Height(UnitValue.Auto).Margin(0, 0, 0, 7)
                     .Text(Loc.Get("launcher.name"), font).FontSize(12f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
-                Origami.TextField(P, "pl_nm", _newProjectName, v => _newProjectName = v)
+                Origami.TextField(p, "pl_nm", s_newProjectName, v => s_newProjectName = v)
                     .Height(38).Show();
 
-                P.Box("pl_loclbl").Height(UnitValue.Auto).Margin(0, 0, 16, 7)
+                p.Box("pl_loclbl").Height(UnitValue.Auto).Margin(0, 0, 16, 7)
                     .Text(Loc.Get("launcher.path"), font).FontSize(12f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
-                Origami.TextField(P, "pl_loc", _newProjectPath, v => _newProjectPath = v)
+                Origami.TextField(p, "pl_loc", s_newProjectPath, v => s_newProjectPath = v)
                     .Height(38).Mono()
                     .TrailingContent(() =>
                     {
-                        using (P.Box("pl_locbtn").Width(24).Height(24).Margin(2, 6, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(M.SmallRounding)
+                        using (p.Box("pl_locbtn").Width(24).Height(24).Margin(2, 6, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(M.SmallRounding)
                             .Hovered.BackgroundColor(Col(255, 255, 255, 0.07f)).End()
                             .OnClick(_ => BrowseLocation())
                             .Enter())
-                            P.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.FolderOpen_I, 14, EditorTheme.Ink300, 1.4f));
+                            p.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.FolderOpen_I, 14, EditorTheme.Ink300, 1.4f));
                     })
                     .Show();
 
-                P.Box("pl_cfgsp");
+                p.Box("pl_cfgsp");
 
-                using (P.Row("pl_cta").Height(44).Rounded(M.Rounding)
+                using (p.Row("pl_cta").Height(44).Rounded(M.Rounding)
                     .BackgroundLinearGradient(0, 0, 1, 1, EditorTheme.Accent, EditorTheme.AccentBright)
                     .Glow(0, 8, 26, -4, Color.FromArgb(153, EditorTheme.Purple400))
                     .OnClick(_ => TryCreateProject())
                     .Enter())
                 {
-                    P.Box("pl_ctal");
-                    IconBox(P, "pl_ctaico", EditorIcons.Bolt_I, 16, EditorTheme.Ink700, 1.4f, 0);
-                    P.Box("pl_ctatxt").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    p.Box("pl_ctal");
+                    IconBox(p, "pl_ctaico", EditorIcons.Bolt_I, 16, EditorTheme.Ink700, 1.4f, 0);
+                    p.Box("pl_ctatxt").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .Text(Loc.Get("launcher.create_project"), EditorTheme.FontSemiBold ?? font).FontSize(14f * TS).TextColor(EditorTheme.Ink700).Alignment(TextAlignment.MiddleLeft);
-                    P.Box("pl_ctar");
+                    p.Box("pl_ctar");
                 }
             }
         }
@@ -467,30 +467,30 @@ public static class ProjectLauncher
 
     // The only real template today (a blank project). Remaining grid cells are drawn as empty
     // placeholder slots to signal that more templates are coming.
-    private static void BlankCard(Paper P, Scribe.FontFile font, int col)
+    private static void BlankCard(Paper p, Scribe.FontFile font, int col)
     {
         (Color c1, Color c2) = GlyphColors(0.0, true);
-        using (P.Column("pl_tpl0").Margin(col == 0 ? 0 : 6, col == 1 ? 0 : 6, 0, 0)
+        using (p.Column("pl_tpl0").Margin(col == 0 ? 0 : 6, col == 1 ? 0 : 6, 0, 0)
             .Rounded(M.ContainerRounding).Padding(17, 17, 17, 17)
             .BackgroundColor(EditorTheme.Selected)
             .BorderColor(EditorTheme.Accent).BorderWidth(1.5f)
             .Enter())
         {
-            using (P.Box("pl_tplico0").Width(46).Height(46).Rounded(M.Rounding).Margin(0, 0, 0, 11)
+            using (p.Box("pl_tplico0").Width(46).Height(46).Rounded(M.Rounding).Margin(0, 0, 0, 11)
                 .BackgroundLinearGradient(0, 0, 1, 1, c1, c2).Enter())
-                P.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.FileLines_I, 24, EditorTheme.Ink700, 1.3f));
+                p.Draw((vg, r) => DrawIcon(vg, r, EditorIcons.FileLines_I, 24, EditorTheme.Ink700, 1.3f));
 
-            P.Box("pl_tpln0").Height(UnitValue.Auto).Margin(0, 0, 0, 4)
+            p.Box("pl_tpln0").Height(UnitValue.Auto).Margin(0, 0, 0, 4)
                 .Text(Loc.Get("launcher.tpl_blank_name"), EditorTheme.FontSemiBold ?? font).FontSize(15f * TS).TextColor(EditorTheme.Ink500).Alignment(TextAlignment.MiddleLeft);
-            P.Box("pl_tpld0").Height(UnitValue.Auto)
+            p.Box("pl_tpld0").Height(UnitValue.Auto)
                 .Text(Loc.Get("launcher.tpl_blank_desc"), font).FontSize(12f * TS).TextColor(EditorTheme.Ink300).Alignment(TextAlignment.MiddleLeft);
         }
     }
 
     // Placeholder for a future template: the card frame with no content inside.
-    private static void EmptySlot(Paper P, int idx, int col)
+    private static void EmptySlot(Paper p, int idx, int col)
     {
-        using (P.Column("pl_tpl" + idx).Margin(col == 0 ? 0 : 6, col == 1 ? 0 : 6, 0, 0)
+        using (p.Column("pl_tpl" + idx).Margin(col == 0 ? 0 : 6, col == 1 ? 0 : 6, 0, 0)
             .Rounded(M.ContainerRounding)
             .BackgroundColor(Col(255, 255, 255, 0.015f))
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
@@ -499,10 +499,10 @@ public static class ProjectLauncher
     }
 
     // ---- helpers ----------------------------------------------------
-    private static void IconBox(Paper P, string id, IOrigamiIcon icon, float size, Color color, float sw, float leftM, float rightM = 0)
+    private static void IconBox(Paper p, string id, IOrigamiIcon icon, float size, Color color, float sw, float leftM, float rightM = 0)
     {
-        using (P.Box(id).Width(size).Height(size).Margin(leftM, rightM, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-            P.Draw((vg, r) => icon.Draw(vg, r, color, sw));
+        using (p.Box(id).Width(size).Height(size).Margin(leftM, rightM, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            p.Draw((vg, r) => icon.Draw(vg, r, color, sw));
     }
 
     private static void DrawIcon(Canvas vg, Rect box, IOrigamiIcon icon, float size, Color color, float sw)
@@ -560,8 +560,8 @@ public static class ProjectLauncher
     {
         EditorApplication.OpenFileDialog(FileDialogMode.SelectFolder, path =>
         {
-            if (path != null) _newProjectPath = path;
-        }, _newProjectPath);
+            if (path != null) s_newProjectPath = path;
+        }, s_newProjectPath);
     }
 
     /// <summary>
@@ -578,12 +578,12 @@ public static class ProjectLauncher
         float w = paper.ScreenRect.Size.X;
         float h = paper.ScreenRect.Size.Y;
 
-        _tipTimer += dt;
-        if (_tipTimer >= _tipDuration)
+        s_tipTimer += dt;
+        if (s_tipTimer >= TipDuration)
             AdvanceTip();
 
-        float fadeIn = Math.Min(_tipTimer / _tipFadeTime, 1f);
-        float fadeOut = Math.Min((_tipDuration - _tipTimer) / _tipFadeTime, 1f);
+        float fadeIn = Math.Min(s_tipTimer / TipFadeTime, 1f);
+        float fadeOut = Math.Min((TipDuration - s_tipTimer) / TipFadeTime, 1f);
         float alpha = Math.Clamp(Math.Min(fadeIn, fadeOut), 0f, 1f) * Math.Clamp(globalAlpha, 0f, 1f);
 
         Color iconBase = EditorTheme.Purple500;
@@ -593,14 +593,14 @@ public static class ProjectLauncher
         var textColor = Color.FromArgb((int)(textBase.A * alpha), textBase.R, textBase.G, textBase.B);
         var labelColor = Color.FromArgb((int)(labelBase.A * alpha), labelBase.R, labelBase.G, labelBase.B);
 
-        const float stripHeight = 36f;
-        float y = h - stripHeight - 16f;
-        string tipText = Loc.Get(_tipKeys[_tipIndex]);
+        const float StripHeight = 36f;
+        float y = h - StripHeight - 16f;
+        string tipText = Loc.Get(s_tipKeys[s_tipIndex]);
 
         using (paper.Row("pl_tip_strip")
             .PositionType(PositionType.SelfDirected)
             .Position(0, y)
-            .Size(w, stripHeight)
+            .Size(w, StripHeight)
             .JustifyContent(LayoutJustification.Center)
 
             .Gap(6)
@@ -609,7 +609,7 @@ public static class ProjectLauncher
         {
             paper.Box("pl_tip_icon")
                 .Width(20)
-                .Height(stripHeight)
+                .Height(StripHeight)
                 .Text(EditorIcons.Lightbulb, font)
                 .TextColor(iconColor)
                 .FontSize(EditorTheme.FontSize)
@@ -617,7 +617,7 @@ public static class ProjectLauncher
 
             paper.Box("pl_tip_label")
                 .Width(UnitValue.Auto)
-                .Height(stripHeight)
+                .Height(StripHeight)
                 .Text(Loc.Get("launcher.tip_label"), font)
                 .TextColor(labelColor)
                 .FontSize(EditorTheme.FontSizeSmall)
@@ -625,7 +625,7 @@ public static class ProjectLauncher
 
             paper.Box("pl_tip_text")
                 .Width(UnitValue.Auto)
-                .Height(stripHeight)
+                .Height(StripHeight)
                 .Text(tipText, font)
                 .TextColor(textColor)
                 .FontSize(EditorTheme.FontSizeSmall)
@@ -675,7 +675,7 @@ public static class ProjectLauncher
                     Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
                     return;
                 }
-                _versions.Remove(path);
+                s_versions.Remove(path);
                 Activate(project);
             });
     }
@@ -688,7 +688,7 @@ public static class ProjectLauncher
 
     private static void TryCreateProject()
     {
-        if (string.IsNullOrWhiteSpace(_newProjectName))
+        if (string.IsNullOrWhiteSpace(s_newProjectName))
         {
             Toasts.Show(Loc.Get("launcher.invalid_name"), Loc.Get("launcher.name_empty"), ToastType.Warning);
             return;
@@ -696,9 +696,9 @@ public static class ProjectLauncher
 
         // The name becomes a folder, and Path.Combine hands back somewhere else entirely for one that is
         // rooted or carries a separator, so the project would be created outside the chosen directory.
-        string name = EditorUtils.SafeFileName(_newProjectName, "New Project");
+        string name = EditorUtils.SafeFileName(s_newProjectName, "New Project");
 
-        string targetPath = Path.Combine(_newProjectPath, name);
+        string targetPath = Path.Combine(s_newProjectPath, name);
         if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
         {
             Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
@@ -707,7 +707,7 @@ public static class ProjectLauncher
 
         try
         {
-            var project = Project.Create(_newProjectPath, name);
+            var project = Project.Create(s_newProjectPath, name);
             project.SetActive();
             Close();
         }

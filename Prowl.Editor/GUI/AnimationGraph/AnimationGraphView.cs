@@ -399,7 +399,7 @@ public sealed class AnimationGraphDomain : GraphDomain<GraphNodeRecord>
     {
         var names = new List<string>();
         foreach (GraphNodeRecord record in graph.Nodes)
-            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.NameSetting) is { Length: > 0 } name
+            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.s_nameSetting) is { Length: > 0 } name
                 && !names.Contains(name))
                 names.Add(name);
         return names;

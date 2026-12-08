@@ -184,7 +184,7 @@ internal sealed partial class Designer
     {
         if (EditingComponent && node == Screen.Root)
         {
-            using (Ui.Column("component").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+            using (_ui.Column("component").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
                 .BackgroundColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.12f)).BorderColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.45f)).BorderWidth(1).Enter())
             {
                 Label("t", "Component", 13, ComponentTint, UiSemi);
@@ -197,16 +197,16 @@ internal sealed partial class Designer
         if (root == null) return;
         var owner = Doc.OwnerOf(root.SourceId);
         int overrides = root.Walk().Sum(n => n.Overridden.Count(k => n != root || !ComponentSync.IsPlacement(k.Prop)));
-        using (Ui.Column("instance").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+        using (_ui.Column("instance").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
             .BackgroundColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.08f)).BorderColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.3f)).BorderWidth(1).Enter())
         {
             Label("t", $"Instance of {(owner.IsValid() ? owner.Name : "a missing component")}", 13, ComponentTint, UiSemi);
             Hint("h", overrides == 0 ? "Matches its component exactly. Change anything here to override it for this instance only." : $"{overrides} override{(overrides == 1 ? "" : "s")}. Purple labels are overridden here, click one to take the component value again.");
             using (Row("btns"))
             {
-                Origami.Button(Ui, "main", "Edit component", () => { if (owner.IsValid()) PaperDesignerWindow.OpenFor(owner.AssetID); }).Small().Disabled(owner.IsNotValid()).Show();
-                Origami.Button(Ui, "reset", "Reset all", () => { Record(); ComponentSync.ResetOverrides(root); }).Small().Ghost().Disabled(overrides == 0).Show();
-                Origami.Button(Ui, "detach", "Detach", DetachSelection).Small().Ghost().Show();
+                Origami.Button(_ui, "main", "Edit component", () => { if (owner.IsValid()) PaperDesignerWindow.OpenFor(owner.AssetID); }).Small().Disabled(owner.IsNotValid()).Show();
+                Origami.Button(_ui, "reset", "Reset all", () => { Record(); ComponentSync.ResetOverrides(root); }).Small().Ghost().Disabled(overrides == 0).Show();
+                Origami.Button(_ui, "detach", "Detach", DetachSelection).Small().Ghost().Show();
             }
         }
     }
@@ -222,7 +222,7 @@ internal sealed partial class Designer
         {
             var c = component;
             int count = InstanceCount(c);
-            using (Ui.Row("comp", i++).Height(34).Padding(10, 10, 0, 0).Gap(8).Rounded(8).AlignItems(LayoutAlignment.Center)
+            using (_ui.Row("comp", i++).Height(34).Padding(10, 10, 0, 0).Gap(8).Rounded(8).AlignItems(LayoutAlignment.Center)
                 .BackgroundColor(Th(EditorTheme.Glass))
                 .Hovered.BackgroundColor(Th(EditorTheme.Hover)).End()
                 .Cursor(PaperCursor.Grab)
@@ -231,11 +231,11 @@ internal sealed partial class Designer
                 .OnDoubleClick(_ => PaperDesignerWindow.OpenFor(c.AssetID))
                 .Tooltip(c.Name, $"{count} instance{(count == 1 ? "" : "s")} here. Click to place one in the selection, drag onto the canvas, double click to edit it.").Enter())
             {
-                Ui.Box("icon").Size(16).Icon(Ui, Icons.Component, ComponentTint, 1.4f, 14).IsNotInteractable();
+                _ui.Box("icon").Size(16).Icon(_ui, Icons.Component, ComponentTint, 1.4f, 14).IsNotInteractable();
                 Label("name", c.Name, 13.5f, T.Ink.C500).Width(UnitValue.Stretch());
                 Label("count", count.ToString(), 12, T.Ink.C200);
             }
         }
-        Ui.Box("compGap").Height(14).IsNotInteractable();
+        _ui.Box("compGap").Height(14).IsNotInteractable();
     }
 }

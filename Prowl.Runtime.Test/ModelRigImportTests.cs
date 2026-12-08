@@ -372,12 +372,12 @@ public class ModelRigImportTests
     [Fact]
     public void AnOcclusionMapKeepsItsStrength()
     {
-        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
         string gltf = MaterialGltf(
             """{ "name": "Red", "occlusionTexture": { "index": 0, "strength": 0.4 } }""",
             $$"""
 
-          "images": [ { "uri": "data:image/png;base64,{{png}}" } ],
+          "images": [ { "uri": "data:image/png;base64,{{Png}}" } ],
           "textures": [ { "source": 0 } ],
         """);
         var resolver = new ReferenceTextureResolver();

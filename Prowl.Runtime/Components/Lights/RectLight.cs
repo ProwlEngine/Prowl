@@ -16,11 +16,11 @@ namespace Prowl.Runtime;
 [ComponentIcon("")] // Lightbulb
 public sealed class RectLight : AreaLight
 {
-    public float Width { get => width; set { width = value; Wake(); } }
-    [SerializeField] private float width = 1.0f;
+    public float Width { get => _width; set { _width = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("width")] private float _width = 1.0f;
 
-    public float Height { get => height; set { height = value; Wake(); } }
-    [SerializeField] private float height = 1.0f;
+    public float Height { get => _height; set { _height = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 1.0f;
 
     private static readonly LightPreset[] s_presets =
     [
@@ -37,8 +37,8 @@ public sealed class RectLight : AreaLight
 
     protected override void ApplyShape(LightPreset preset)
     {
-        if (preset.Width is float presetWidth) width = presetWidth;
-        if (preset.Height is float presetHeight) height = presetHeight;
+        if (preset.Width is float presetWidth) _width = presetWidth;
+        if (preset.Height is float presetHeight) _height = presetHeight;
     }
 
     protected override bool HasShape(LightPreset preset)

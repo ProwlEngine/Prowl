@@ -37,7 +37,7 @@ public class PlatformBuildProfile
 
 public sealed class PlatformOverrides
 {
-    private static Dictionary<Type, Func<string, object>> _parsers = new()
+    private static Dictionary<Type, Func<string, object>> s_parsers = new()
     {
         { typeof(bool), (x) => bool.Parse(x) },
         { typeof(int), (x) => int.Parse(x) },
@@ -75,7 +75,7 @@ public sealed class PlatformOverrides
             if (typeof(T).IsEnum)
                 return Enum.Parse<T>(value, true);
 
-            if (_parsers.TryGetValue(typeof(T), out Func<string, object>? parser))
+            if (s_parsers.TryGetValue(typeof(T), out Func<string, object>? parser))
                 return (T)parser.Invoke(value);
         }
         catch (Exception e)

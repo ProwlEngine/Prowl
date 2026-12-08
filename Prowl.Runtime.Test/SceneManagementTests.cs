@@ -618,7 +618,7 @@ public class SceneManagementTests : RuntimeTestBase
         Assert.Equal(1, b.SiblingIndex);
         b.SiblingIndex = 0;
         Assert.Equal(["B", "A"], world.ActiveSection.Roots.Select(r => r.Name));
-        Assert.DoesNotContain(child, world.ActiveSection.RootsList);
+        Assert.DoesNotContain(child, world.ActiveSection._rootsList);
     }
 
     [Fact]

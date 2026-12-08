@@ -32,11 +32,11 @@ public class NavMeshSurface : Component
     [Header("Bake")]
     [Tooltip("The agent type this navmesh is built for (radius, height, slope, climb come from the project's agent table). Agents only use navmeshes of their own type. One surface per agent type per scene.")]
     [InspectorName("Agent Type")]
-    [SerializeField] private NavMeshAgentTypeId agentTypeId = NavMeshAgentTypes.Humanoid;
+    [SerializeField] [FormerlySerializedAs("agentTypeId")] private NavMeshAgentTypeId _agentTypeId = NavMeshAgentTypes.Humanoid;
 
     [Tooltip("Surface-level rasterization settings (voxel/tile sizes and Recast detail). Most bakes never need to change these.")]
     [HideInInspector] // drawn inside the editor's Advanced foldout
-    [SerializeField] private NavMeshBuildOverrides buildOverrides = new();
+    [SerializeField] [FormerlySerializedAs("buildOverrides")] private NavMeshBuildOverrides _buildOverrides = new();
 
     /// <summary>The resolved bake input: the agent type's envelope composed with this
     /// surface's <see cref="BuildOverrides"/>. What gets handed to
@@ -45,25 +45,25 @@ public class NavMeshSurface : Component
         => NavMeshAgentTypes.GetBuildSettings(AgentTypeId, BuildOverrides);
 
     [Tooltip("Which objects contribute bake geometry. NavMeshAgents and their children never contribute — agents walk the mesh rather than forming it.")]
-    [SerializeField] private NavMeshCollectObjects collectObjects = NavMeshCollectObjects.All;
+    [SerializeField] [FormerlySerializedAs("collectObjects")] private NavMeshCollectObjects _collectObjects = NavMeshCollectObjects.All;
 
     [Tooltip("Volume center (local to this GameObject) when CollectObjects is Volume.")]
     [ShowIf(nameof(IsVolumeMode))]
-    [SerializeField] private Float3 center;
+    [SerializeField] [FormerlySerializedAs("center")] private Float3 _center;
 
     [Tooltip("Volume size when CollectObjects is Volume.")]
     [ShowIf(nameof(IsVolumeMode))]
-    [SerializeField] private Float3 size = new(10, 10, 10);
+    [SerializeField] [FormerlySerializedAs("size")] private Float3 _size = new(10, 10, 10);
 
     [Tooltip("Only objects on these layers contribute bake geometry.")]
-    [SerializeField] private LayerMask layers = LayerMask.Everything;
+    [SerializeField] [FormerlySerializedAs("layers")] private LayerMask _layers = LayerMask.Everything;
 
     [Tooltip("Voxelize render meshes or physics colliders.")]
-    [SerializeField] private NavMeshCollectGeometry useGeometry = NavMeshCollectGeometry.RenderMeshes;
+    [SerializeField] [FormerlySerializedAs("useGeometry")] private NavMeshCollectGeometry _useGeometry = NavMeshCollectGeometry.RenderMeshes;
 
     [Tooltip("Area applied to all walkable geometry in this bake.")]
     [HideInInspector] // drawn inside the editor's Advanced foldout
-    [SerializeField] private NavMeshArea defaultArea = NavMeshAreas.Walkable;
+    [SerializeField] [FormerlySerializedAs("defaultArea")] private NavMeshArea _defaultArea = NavMeshAreas.Walkable;
 
     [Tooltip("The baked navmesh. Assigned by baking, or point it at an existing .navmesh asset.")]
     public NavMeshData? NavMeshData;
@@ -84,14 +84,14 @@ public class NavMeshSurface : Component
     /// </summary>
     public Runtime.NavMeshData? RuntimeData => _runtimeData;
 
-    public NavMeshAgentTypeId AgentTypeId { get => agentTypeId; set => agentTypeId = value; }
-    public NavMeshBuildOverrides BuildOverrides { get => buildOverrides; set => buildOverrides = value; }
-    public NavMeshCollectObjects CollectObjects { get => collectObjects; set => collectObjects = value; }
-    public Float3 Center { get => center; set => center = value; }
-    public Float3 Size { get => size; set => size = value; }
-    public LayerMask Layers { get => layers; set => layers = value; }
-    public NavMeshCollectGeometry UseGeometry { get => useGeometry; set => useGeometry = value; }
-    public NavMeshArea DefaultArea { get => defaultArea; set => defaultArea = value; }
+    public NavMeshAgentTypeId AgentTypeId { get => _agentTypeId; set => _agentTypeId = value; }
+    public NavMeshBuildOverrides BuildOverrides { get => _buildOverrides; set => _buildOverrides = value; }
+    public NavMeshCollectObjects CollectObjects { get => _collectObjects; set => _collectObjects = value; }
+    public Float3 Center { get => _center; set => _center = value; }
+    public Float3 Size { get => _size; set => _size = value; }
+    public LayerMask Layers { get => _layers; set => _layers = value; }
+    public NavMeshCollectGeometry UseGeometry { get => _useGeometry; set => _useGeometry = value; }
+    public NavMeshArea DefaultArea { get => _defaultArea; set => _defaultArea = value; }
 
     /// <summary>The scene's navigation world, or null when not in a scene.</summary>
     private NavMeshWorld? World => IsInWorld ? Scene.Navigation : null;
@@ -455,7 +455,7 @@ public class NavMeshSurface : Component
         if (world == null || instance == null || _runtimeData.IsNotValid() || rebuilt.Count == 0)
             return false;
 
-        if (!instance.CachePending)
+        if (!instance._cachePending)
             return ApplyRebuiltTilesImmediately(rebuilt);
 
         DeferSwap(world, instance, rebuilt);

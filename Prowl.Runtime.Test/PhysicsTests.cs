@@ -42,13 +42,13 @@ public class PhysicsTests : RuntimeTestBase
         Scene scene = CreatePhysicsScene();
         Rigidbody3D rb = AddDynamicBox(scene, Float3.Zero);
 
-        SetField(rb, "angularDamping", 1.5f);
-        SetField(rb, "linearDamping", -1f);
-        SetField(rb, "restitution", 3f);
-        SetField(rb, "friction", -2f);
-        SetField(rb, "deactivationTime", -1f);
-        SetField(rb, "linearSleepThreshold", -1f);
-        SetField(rb, "mass", 0f);
+        SetField(rb, "_angularDamping", 1.5f);
+        SetField(rb, "_linearDamping", -1f);
+        SetField(rb, "_restitution", 3f);
+        SetField(rb, "_friction", -2f);
+        SetField(rb, "_deactivationTime", -1f);
+        SetField(rb, "_linearSleepThreshold", -1f);
+        SetField(rb, "_mass", 0f);
         rb.OnValidate();
 
         Assert.Equal(1f, rb.AngularDamping);
@@ -67,8 +67,8 @@ public class PhysicsTests : RuntimeTestBase
         Scene scene = CreatePhysicsScene();
         Rigidbody3D rb = AddDynamicBox(scene, Float3.Zero);
 
-        SetField(rb, "linearSleepThreshold", 0.25f);
-        SetField(rb, "angularSleepThreshold", 0.75f);
+        SetField(rb, "_linearSleepThreshold", 0.25f);
+        SetField(rb, "_angularSleepThreshold", 0.75f);
         rb.OnValidate();
         Assert.Equal(0.25f, (float)rb.Native!.DeactivationVelocity.linear, 4);
         Assert.Equal(0.75f, (float)rb.Native.DeactivationVelocity.angular, 4);
@@ -245,7 +245,7 @@ public class PhysicsTests : RuntimeTestBase
         Rigidbody3D rb = AddDynamicBox(scene, new Float3(0, 10, 0));
         Tick(scene, 5);
 
-        Assert.False(rb.SyncQueued);
+        Assert.False(rb._syncQueued);
     }
 
     [Fact]
@@ -1861,7 +1861,7 @@ public class PhysicsTests : RuntimeTestBase
 
         if (inspector)
         {
-            typeof(Rigidbody3D).GetField("constraints", System.Reflection.BindingFlags.NonPublic |
+            typeof(Rigidbody3D).GetField("_constraints", System.Reflection.BindingFlags.NonPublic |
                 System.Reflection.BindingFlags.Instance)!.SetValue(rb, frozen);
             rb.OnValidate();
         }
@@ -2645,8 +2645,8 @@ public class PhysicsTests : RuntimeTestBase
     {
         (Scene? scene, Rigidbody3D? body) = WeightlessBox(Float3.Zero);
         BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        typeof(Rigidbody3D).GetField("overrideInertia", flags)!.SetValue(body, true);
-        typeof(Rigidbody3D).GetField("inertiaOverride", flags)!.SetValue(body, new Float3(0f, 1f, 1f));
+        typeof(Rigidbody3D).GetField("_overrideInertia", flags)!.SetValue(body, true);
+        typeof(Rigidbody3D).GetField("_inertiaOverride", flags)!.SetValue(body, new Float3(0f, 1f, 1f));
 
         body.OnValidate();
 

@@ -283,7 +283,7 @@ public partial class GameObject : EngineObject, ISerializable
     }
 
     // Kept between calls, so joining a section makes no garbage however much the section holds.
-    [ThreadStatic] private static HashSet<Guid>? t_arriving, t_taken;
+    [ThreadStatic] private static HashSet<Guid>? s_arriving, s_taken;
 
     // A set that once held a very large tree is dropped: it would keep that memory, and clearing it costs its capacity.
     private const int MostIdentifiersKept = 1024;
@@ -292,8 +292,8 @@ public partial class GameObject : EngineObject, ISerializable
     private void GiveFreshIdentifiersAgainst(SceneSection section)
     {
         // Taken out while in use, so a call from inside this one gets sets of its own.
-        HashSet<Guid> arriving = t_arriving ?? [], taken = t_taken ?? [];
-        t_arriving = t_taken = null;
+        HashSet<Guid> arriving = s_arriving ?? [], taken = s_taken ?? [];
+        s_arriving = s_taken = null;
 
         Gather(this);
         Scene.FindIdentifiersIn(section, arriving, taken);
@@ -302,7 +302,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (arriving.Count > MostIdentifiersKept) return;
         arriving.Clear();
         taken.Clear();
-        (t_arriving, t_taken) = (arriving, taken);
+        (s_arriving, s_taken) = (arriving, taken);
 
         void Gather(GameObject go)
         {
@@ -705,9 +705,9 @@ public partial class GameObject : EngineObject, ISerializable
                 // The index counts live roots only, so roots disposed this frame do not shift it.
                 List<GameObject> live = [.. section.LiveRoots.Where(root => !ReferenceEquals(root, this))];
                 index = Maths.Max(0, Maths.Min(index, live.Count));
-                section.RootsList.Remove(this);
-                int at = index < live.Count ? section.RootsList.IndexOf(live[index]) : section.RootsList.Count;
-                section.RootsList.Insert(at, this);
+                section._rootsList.Remove(this);
+                int at = index < live.Count ? section._rootsList.IndexOf(live[index]) : section._rootsList.Count;
+                section._rootsList.Insert(at, this);
             }
             return;
         }
@@ -1556,7 +1556,7 @@ public partial class GameObject : EngineObject, ISerializable
         // Unless the caller asked for the stored ones, which is how a load can be told which
         // serialized object each live one came from.
         LoadedIdentifier = Guid.TryParse(value["Identifier"]?.StringValue, out Guid storedId) ? storedId : Guid.Empty;
-        _identifier = PreservingIdentifiers && LoadedIdentifier != Guid.Empty ? storedId : Guid.NewGuid();
+        _identifier = s_preservingIdentifiers && LoadedIdentifier != Guid.Empty ? storedId : Guid.NewGuid();
         _static = value["Static"]?.ByteValue == 1;
         _enabled = value["Enabled"]?.ByteValue == 1;
         // A live object keeps the state its world has registered, so whoever fills it in place recomputes from that

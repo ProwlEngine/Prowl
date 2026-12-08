@@ -42,14 +42,14 @@ public abstract class Asset : EngineObject
     private int _contentVersion;
 
     // Database bookkeeping, owned by AssetDatabase.
-    internal bool Registered;
-    internal int LoadCount;
-    internal bool WasEvicted;
-    internal int MarkEpoch;
-    internal int UnreachedWalks;
-    internal long LastReached;
-    internal int ReadGeneration;
-    internal bool ReportedEmpty;
+    internal bool _registered;
+    internal int _loadCount;
+    internal bool _wasEvicted;
+    internal int _markEpoch;
+    internal int _unreachedWalks;
+    internal long _lastReached;
+    internal int _readGeneration;
+    internal bool _reportedEmpty;
 
     protected Asset() { }
 
@@ -107,9 +107,9 @@ public abstract class Asset : EngineObject
         {
             case AssetState.Missing:
             case AssetState.Failed:
-                if (!ReportedEmpty)
+                if (!_reportedEmpty)
                 {
-                    ReportedEmpty = true;
+                    _reportedEmpty = true;
                     Debug.LogWarning($"{GetType().Name} '{Name}' ({_assetId}) is {State.ToString().ToLowerInvariant()}, so '{member}' reads it as empty.");
                 }
                 return;
@@ -121,7 +121,7 @@ public abstract class Asset : EngineObject
             return;
         }
 
-        if (WasEvicted && LoadCount > 0)
+        if (_wasEvicted && _loadCount > 0)
             Debug.LogWarningOnce($"Asset.Reload.{_assetId}",
                 $"{GetType().Name} '{Name}' was read by '{member}' after it was unloaded. Keep it in a field or hold it.");
 
@@ -162,8 +162,8 @@ public abstract class Asset : EngineObject
         TakeContent(staging);
         AssetContent.Emptied(staging);
         _contentVersion++;
-        LoadCount++;
-        ReportedEmpty = false;
+        _loadCount++;
+        _reportedEmpty = false;
         SetState(AssetState.Loaded);
     }
 

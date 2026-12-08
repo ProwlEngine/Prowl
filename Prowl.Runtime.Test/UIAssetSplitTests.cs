@@ -18,7 +18,7 @@ public class UIAssetSplitTests : RuntimeTestBase
     {
         var component = new UIComponent { Name = name };
         component.Root.Name = name;
-        if (inner != null)
+        if (inner is not null)
         {
             component.Components.Add(inner);
             component.Root.Add(new DesignNode(NodeKind.Frame, inner.Name) { SourceId = inner.Root.Id });

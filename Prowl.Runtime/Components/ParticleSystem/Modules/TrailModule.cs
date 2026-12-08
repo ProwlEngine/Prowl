@@ -145,7 +145,7 @@ public class TrailModule : ParticleSystemModule
     /// <summary>Adds a point where the particle is once it has moved far enough, and drops expired points.</summary>
     internal void Record(ParticleSystemComponent system, in Particle p, double time)
     {
-        int slot = p.TrailSlot - 1;
+        int slot = p._trailSlot - 1;
         if (slot < 0 || slot >= _slots) return;
 
         ref TrailState s = ref _states[slot];
@@ -164,7 +164,7 @@ public class TrailModule : ParticleSystemModule
     /// <summary>The particle died. Its trail either goes with it or fades out on its own.</summary>
     internal void Release(ParticleSystemComponent system, in Particle p, double time)
     {
-        int slot = p.TrailSlot - 1;
+        int slot = p._trailSlot - 1;
         if (slot < 0 || slot >= _slots) return;
 
         ref TrailState s = ref _states[slot];
@@ -242,7 +242,7 @@ public class TrailModule : ParticleSystemModule
         for (int i = 0; i < particles.Length; i++)
         {
             ref readonly Particle p = ref particles[i];
-            int slot = p.TrailSlot - 1;
+            int slot = p._trailSlot - 1;
             if (slot < 0 || slot >= _slots) continue;
 
             ref TrailState s = ref _states[slot];

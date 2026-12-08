@@ -54,7 +54,7 @@ public class BuildSettingsPanel : DockPanel
 
     public static float BuildProgress { get; set; }
 
-    public static bool IsBuildRunning => _activeProgress != null && !_activeProgress.IsComplete;
+    public static bool IsBuildRunning => s_activeProgress != null && !s_activeProgress.IsComplete;
 
     public override string Title => Loc.Get("panel.build");
 
@@ -62,7 +62,7 @@ public class BuildSettingsPanel : DockPanel
 
     private BuildSettings _buildSettings;
 
-    private static BuildProgress _activeProgress;
+    private static BuildProgress s_activeProgress;
 
     private int _selectedIndex;
 
@@ -100,8 +100,8 @@ public class BuildSettingsPanel : DockPanel
 
         // Dropped once finished so nothing holds on to the last build's log for the rest of the
         // session. Progress itself is the modal's business now, not this window's.
-        if (_activeProgress is { IsComplete: true })
-            _activeProgress = null;
+        if (s_activeProgress is { IsComplete: true })
+            s_activeProgress = null;
 
         float bodyH = height - FooterH;
         float scenesW = Math.Max(width - PlatformW - 1, 200);
@@ -166,9 +166,9 @@ public class BuildSettingsPanel : DockPanel
             ? System.IO.Path.GetFileNameWithoutExtension(scene.Path)
             : sk[..8];
 
-        const float rowH = 28f;
+        const float RowH = 28f;
 
-        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(rowH).Rounded(Origami.Current.Metrics.Rounding).Margin(0, 0, 0, 3)
+        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(RowH).Rounded(Origami.Current.Metrics.Rounding).Margin(0, 0, 0, 3)
             .Padding(8, 4, 0, 0).Gap(8)
             .BackgroundColor(beingDragged || on ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Hover).End();
@@ -232,7 +232,7 @@ public class BuildSettingsPanel : DockPanel
                 .Text(displayName, font).TextColor(on ? EditorTheme.Ink500 : EditorTheme.Ink300)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-            paper.Box($"bp_sc_{sk}_rm").Width(rowH).Rounded(Origami.Current.Metrics.Rounding)
+            paper.Box($"bp_sc_{sk}_rm").Width(RowH).Rounded(Origami.Current.Metrics.Rounding)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(EditorIcons.Xmark, font).TextColor(EditorTheme.Ink300)
                 .Hovered.TextColor(EditorTheme.Red400).End()
@@ -295,11 +295,11 @@ public class BuildSettingsPanel : DockPanel
             return;
         }
 
-        _activeProgress = ProjectBuilder.StartBuildAsync(andRun, _buildSettings.OutputDirectory, null, null);
+        s_activeProgress = ProjectBuilder.StartBuildAsync(andRun, _buildSettings.OutputDirectory, null, null);
 
         // Every other reason to return null is logged where it happens, so this only has to stop the
         // click looking like it did nothing.
-        if (_activeProgress == null)
+        if (s_activeProgress == null)
         {
             Toasts.Warning(Loc.Get("build.toast_start_failed"), Loc.Get("build.toast_start_failed_msg"));
             return;
@@ -307,7 +307,7 @@ public class BuildSettingsPanel : DockPanel
 
         // Locks the editor for the duration. A build reads the asset database from another thread, so
         // importing or deleting something underneath it is a corrupted output at best.
-        BuildProgressModal.Show(_activeProgress);
+        BuildProgressModal.Show(s_activeProgress);
     }
 
     // ---------------------------------------------------------------------

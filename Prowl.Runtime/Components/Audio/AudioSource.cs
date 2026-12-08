@@ -38,12 +38,12 @@ public sealed class AudioSource : Component
 {
     private class SourceInfo
     {
-        public IntPtr handle;
-        public bool atEnd;
-        public long startOrder;
+        public IntPtr Handle;
+        public bool AtEnd;
+        public long StartOrder;
 
         /// <summary>Shared clip buffer this voice holds a reference on, 0 if it holds none.</summary>
-        public ulong clipHash;
+        public ulong ClipHash;
     }
 
     // Audio clip and playback settings
@@ -119,7 +119,7 @@ public sealed class AudioSource : Component
 
     // Native handles
     private SourceInfo _mainSource;
-    private bool HasMainVoice => _mainSource != null && _mainSource.handle != IntPtr.Zero;
+    private bool HasMainVoice => _mainSource != null && _mainSource.Handle != IntPtr.Zero;
     private readonly List<SourceInfo> _oneShots = [];
     private long _oneShotCounter;
     private bool _isPaused;
@@ -244,7 +244,7 @@ public sealed class AudioSource : Component
         {
             _loop = value;
             if (HasMainVoice)
-                MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, value ? (uint)1 : 0);
+                MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.Handle, value ? (uint)1 : 0);
         }
     }
 
@@ -426,7 +426,7 @@ public sealed class AudioSource : Component
         {
             if (!HasMainVoice)
                 return false;
-            return MiniAudioExNative.ma_ex_audio_source_get_is_playing(_mainSource.handle) > 0;
+            return MiniAudioExNative.ma_ex_audio_source_get_is_playing(_mainSource.Handle) > 0;
         }
     }
 
@@ -448,12 +448,12 @@ public sealed class AudioSource : Component
         {
             if (!HasMainVoice)
                 return 0;
-            return MiniAudioExNative.ma_ex_audio_source_get_pcm_position(_mainSource.handle);
+            return MiniAudioExNative.ma_ex_audio_source_get_pcm_position(_mainSource.Handle);
         }
         set
         {
             if (HasMainVoice)
-                MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, value);
+                MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.Handle, value);
         }
     }
 
@@ -471,7 +471,7 @@ public sealed class AudioSource : Component
         {
             if (!HasMainVoice)
                 return 0;
-            return MiniAudioExNative.ma_ex_audio_source_get_pcm_length(_mainSource.handle);
+            return MiniAudioExNative.ma_ex_audio_source_get_pcm_length(_mainSource.Handle);
         }
     }
 
@@ -607,10 +607,10 @@ public sealed class AudioSource : Component
             // Create main audio source
             _mainSource = new SourceInfo
             {
-                handle = MiniAudioExNative.ma_ex_audio_source_init(AudioContext.NativeContext),
-                atEnd = false
+                Handle = MiniAudioExNative.ma_ex_audio_source_init(AudioContext.NativeContext),
+                AtEnd = false
             };
-            MiniAudioExNative.ma_ex_audio_source_set_group(_mainSource.handle, _soundGroup.pointer);
+            MiniAudioExNative.ma_ex_audio_source_set_group(_mainSource.Handle, _soundGroup.pointer);
 
             RouteToOutputGroup();
 
@@ -786,9 +786,9 @@ public sealed class AudioSource : Component
         }
 
         // Check for end of playback
-        if (HasMainVoice && !_mainSource.atEnd && MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.handle) > 0)
+        if (HasMainVoice && !_mainSource.AtEnd && MiniAudioExNative.ma_ex_audio_source_get_is_at_end(_mainSource.Handle) > 0)
         {
-            _mainSource.atEnd = true;
+            _mainSource.AtEnd = true;
             End?.Invoke();
         }
     }
@@ -942,10 +942,10 @@ public sealed class AudioSource : Component
         if (_soundGroup.pointer == IntPtr.Zero || _clip.IsNotValid()) return;
         if (!HasMainVoice) return;
 
-        _mainSource.atEnd = false;
+        _mainSource.AtEnd = false;
         _isPaused = false;
         _playingProcedural = false;
-        MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, _loop ? (uint)1 : 0);
+        MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.Handle, _loop ? (uint)1 : 0);
 
         StartVoice(_mainSource, _clip);
     }
@@ -968,15 +968,15 @@ public sealed class AudioSource : Component
         ulong retained = AudioContext.RetainClipHandle(clip.Hash) ? clip.Hash : 0;
 
         ReleaseVoiceClip(voice);
-        voice.clipHash = retained;
+        voice.ClipHash = retained;
 
         // A clip whose buffer could not be referenced has no memory to play from, whether it never
         // had any or it has just been released, so it falls back to the file the same way one that
         // was never loaded into memory does.
         if (retained != 0)
-            MiniAudioExNative.ma_ex_audio_source_play_from_memory(voice.handle, clip.Handle, clip.DataSize);
+            MiniAudioExNative.ma_ex_audio_source_play_from_memory(voice.Handle, clip.Handle, clip.DataSize);
         else
-            MiniAudioExNative.ma_ex_audio_source_play_from_file(voice.handle, clip.FilePath, clip.StreamFromDisk ? (uint)1 : 0);
+            MiniAudioExNative.ma_ex_audio_source_play_from_file(voice.Handle, clip.FilePath, clip.StreamFromDisk ? (uint)1 : 0);
 
         // The only reference to the clip may be the argument, and the native side now holds a raw
         // pointer into its data, so the finalizer must not be allowed to run before this point.
@@ -994,11 +994,11 @@ public sealed class AudioSource : Component
     /// </remarks>
     private static void ReleaseVoiceClip(SourceInfo voice)
     {
-        if (voice.clipHash == 0)
+        if (voice.ClipHash == 0)
             return;
 
-        AudioContext.ReleaseClipHandle(voice.clipHash);
-        voice.clipHash = 0;
+        AudioContext.ReleaseClipHandle(voice.ClipHash);
+        voice.ClipHash = 0;
     }
 
     /// <summary>
@@ -1010,10 +1010,10 @@ public sealed class AudioSource : Component
         if (_soundGroup.pointer == IntPtr.Zero) return;
         if (!HasMainVoice) return;
 
-        _mainSource.atEnd = false;
+        _mainSource.AtEnd = false;
         _isPaused = false;
         _playingProcedural = true;
-        MiniAudioExNative.ma_ex_audio_source_play_from_callback(_mainSource.handle, _proceduralProcessCallback, IntPtr.Zero);
+        MiniAudioExNative.ma_ex_audio_source_play_from_callback(_mainSource.Handle, _proceduralProcessCallback, IntPtr.Zero);
 
         // The callback has replaced whatever clip was feeding this voice.
         ReleaseVoiceClip(_mainSource);
@@ -1028,9 +1028,9 @@ public sealed class AudioSource : Component
         AssertOwner();
         if (!HasMainVoice) return;
 
-        MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
-        MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.handle, 0);
-        _mainSource.atEnd = false;
+        MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.Handle);
+        MiniAudioExNative.ma_ex_audio_source_set_pcm_position(_mainSource.Handle, 0);
+        _mainSource.AtEnd = false;
         _isPaused = false;
         _pausedCursor = 0;
     }
@@ -1047,7 +1047,7 @@ public sealed class AudioSource : Component
 
         _pausedCursor = Cursor;
         _isPaused = true;
-        MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.handle);
+        MiniAudioExNative.ma_ex_audio_source_stop(_mainSource.Handle);
     }
 
     /// <summary>
@@ -1094,11 +1094,11 @@ public sealed class AudioSource : Component
 
         if (voice == null) return;
 
-        voice.atEnd = false;
-        voice.startOrder = ++_oneShotCounter;
+        voice.AtEnd = false;
+        voice.StartOrder = ++_oneShotCounter;
 
-        MiniAudioExNative.ma_ex_audio_source_set_loop(voice.handle, 0);
-        MiniAudioExNative.ma_ex_audio_source_set_volume(voice.handle, volumeScale);
+        MiniAudioExNative.ma_ex_audio_source_set_loop(voice.Handle, 0);
+        MiniAudioExNative.ma_ex_audio_source_set_volume(voice.Handle, volumeScale);
 
         StartVoice(voice, clip);
     }
@@ -1109,8 +1109,8 @@ public sealed class AudioSource : Component
         AssertOwner();
         foreach (SourceInfo voice in _oneShots)
         {
-            if (voice.handle != IntPtr.Zero)
-                MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
+            if (voice.Handle != IntPtr.Zero)
+                MiniAudioExNative.ma_ex_audio_source_stop(voice.Handle);
         }
     }
 
@@ -1126,7 +1126,7 @@ public sealed class AudioSource : Component
 
             foreach (SourceInfo voice in _oneShots)
             {
-                if (voice.handle != IntPtr.Zero && MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.handle) > 0)
+                if (voice.Handle != IntPtr.Zero && MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.Handle) > 0)
                     count++;
             }
 
@@ -1145,13 +1145,13 @@ public sealed class AudioSource : Component
 
         foreach (SourceInfo voice in _oneShots)
         {
-            if (voice.handle == IntPtr.Zero)
+            if (voice.Handle == IntPtr.Zero)
                 continue;
 
-            if (MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.handle) == 0)
+            if (MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.Handle) == 0)
                 return voice;
 
-            if (oldest == null || voice.startOrder < oldest.startOrder)
+            if (oldest == null || voice.StartOrder < oldest.StartOrder)
                 oldest = voice;
         }
 
@@ -1164,13 +1164,13 @@ public sealed class AudioSource : Component
 
             MiniAudioExNative.ma_ex_audio_source_set_group(handle, _soundGroup.pointer);
 
-            var created = new SourceInfo { handle = handle };
+            var created = new SourceInfo { Handle = handle };
             _oneShots.Add(created);
             return created;
         }
 
         if (oldest != null)
-            MiniAudioExNative.ma_ex_audio_source_stop(oldest.handle);
+            MiniAudioExNative.ma_ex_audio_source_stop(oldest.Handle);
 
         return oldest;
     }
@@ -1194,13 +1194,13 @@ public sealed class AudioSource : Component
 
             foreach (SourceInfo voice in _oneShots)
             {
-                if (voice.handle == IntPtr.Zero || MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.handle) == 0)
+                if (voice.Handle == IntPtr.Zero || MiniAudioExNative.ma_ex_audio_source_get_is_playing(voice.Handle) == 0)
                 {
                     victim = voice;
                     break;
                 }
 
-                if (victim == null || voice.startOrder < victim.startOrder)
+                if (victim == null || voice.StartOrder < victim.StartOrder)
                     victim = voice;
             }
 
@@ -1225,10 +1225,10 @@ public sealed class AudioSource : Component
     /// </summary>
     private static void DisposeVoice(SourceInfo voice, bool live)
     {
-        if (live && voice.handle != IntPtr.Zero)
+        if (live && voice.Handle != IntPtr.Zero)
         {
-            MiniAudioExNative.ma_ex_audio_source_stop(voice.handle);
-            MiniAudioExNative.ma_ex_audio_source_uninit(voice.handle);
+            MiniAudioExNative.ma_ex_audio_source_stop(voice.Handle);
+            MiniAudioExNative.ma_ex_audio_source_uninit(voice.Handle);
         }
 
         ReleaseVoiceClip(voice);
@@ -1524,7 +1524,7 @@ public sealed class AudioSource : Component
         MiniAudioNative.ma_sound_group_set_attenuation_model(_soundGroup, (ma_attenuation_model)_attenuationModel);
 
         if (HasMainVoice)
-            MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.handle, _loop ? (uint)1 : 0);
+            MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.Handle, _loop ? (uint)1 : 0);
     }
 
     // Native calls this on the audio thread, so an exception leaving it is undefined behaviour and in

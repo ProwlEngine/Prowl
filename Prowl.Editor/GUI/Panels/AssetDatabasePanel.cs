@@ -128,7 +128,7 @@ public class AssetDatabasePanel : DockPanel
 
         foreach (Asset asset in AssetDatabase.All)
         {
-            if (!asset.Registered || AssetDatabase.IsBuiltIn(asset)) continue;
+            if (!asset._registered || AssetDatabase.IsBuiltIn(asset)) continue;
             if (asset.IsLoaded) _loadedCount++;
             if (!_showUnloaded && !asset.IsLoaded) continue;
 

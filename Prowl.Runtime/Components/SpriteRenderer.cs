@@ -31,35 +31,35 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
     void IMaterialRenderer.SetMaterial(int slot, Material? material) { MaterialSlots.CheckSingle(slot); Material = material; }
     Color IColorTint.Tint { get => Color; set => Color = value; }
 
-    public Sprite? Sprite { get => sprite; set { sprite = value; Wake(); } }
-    [SerializeField] private Sprite? sprite;
+    public Sprite? Sprite { get => _sprite; set { _sprite = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sprite")] private Sprite? _sprite;
 
     /// <summary>Tint multiplied into the sprite, given to the shader as the object colour.</summary>
-    public Color Color { get => color; set { color = value; Wake(); } }
-    [SerializeField] private Color color = Color.White;
+    public Color Color { get => _color; set { _color = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("color")] private Color _color = Color.White;
 
-    public bool FlipX { get => flipX; set { flipX = value; Wake(); } }
-    [SerializeField] private bool flipX;
-    public bool FlipY { get => flipY; set { flipY = value; Wake(); } }
-    [SerializeField] private bool flipY;
+    public bool FlipX { get => _flipX; set { _flipX = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("flipX")] private bool _flipX;
+    public bool FlipY { get => _flipY; set { _flipY = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("flipY")] private bool _flipY;
 
     /// <summary>Optional material override. Defaults to the built-in unlit alpha-blended sprite material.</summary>
-    public Material? Material { get => material; set { material = value; Wake(); } }
-    [SerializeField] private Material? material;
+    public Material? Material { get => _material; set { _material = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("material")] private Material? _material;
 
     /// <summary>The layer it draws in. Later layers draw in front, whatever the render queue or depth.</summary>
-    public SortingLayer SortingLayer { get => sortingLayer; set { sortingLayer = value; Wake(); } }
-    [SerializeField] private SortingLayer sortingLayer;
+    public SortingLayer SortingLayer { get => _sortingLayer; set { _sortingLayer = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingLayer")] private SortingLayer _sortingLayer;
 
     /// <summary>Higher values draw in front of lower ones in the same sorting layer. Clamped to -32768 to 32767.</summary>
-    public int SortingOrder { get => sortingOrder; set { sortingOrder = value; Wake(); } }
-    [SerializeField] private int sortingOrder;
+    public int SortingOrder { get => _sortingOrder; set { _sortingOrder = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingOrder")] private int _sortingOrder;
 
-    public ShadowCasting ShadowCasting { get => shadowCasting; set { shadowCasting = value; Wake(); } }
-    [SerializeField] private ShadowCasting shadowCasting = ShadowCasting.Off;
+    public ShadowCasting ShadowCasting { get => _shadowCasting; set { _shadowCasting = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("shadowCasting")] private ShadowCasting _shadowCasting = ShadowCasting.Off;
 
     [System.NonSerialized, NotHeld] private readonly RenderableState _renderable = new();
-    [System.NonSerialized, NotHeld] private readonly OwnedMaterial _material = new();
+    [System.NonSerialized, NotHeld] private readonly OwnedMaterial _ownedMaterial = new();
     [System.NonSerialized, NotHeld] private readonly GMaterial[] _gpuMaterials = new GMaterial[1];
     [System.NonSerialized, NotHeld] private readonly HashSet<string> _secondaryBound = [];
     [System.NonSerialized, NotHeld] private readonly List<string> _secondaryStale = [];
@@ -149,14 +149,14 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
         Material assigned = Material;
         Material material = assigned.IsValid() ? assigned : DefaultSpriteMaterial;
-        GMaterial? gpu = _material.Of(material.IsLoaded ? material.GpuMaterial : null);
+        GMaterial? gpu = _ownedMaterial.Of(material.IsLoaded ? material.GpuMaterial : null);
         if (gpu == null)
         {
             material.RequestLoad();
             _renderable.Detach(world);
             return false;
         }
-        _material.SetTexture("_MainTex", tex);
+        _ownedMaterial.SetTexture("_MainTex", tex);
         BindSecondaryTextures(sprite);
         _gpuMaterials[0] = gpu;
 
@@ -189,7 +189,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
     {
         _drawnMesh = null;
         _renderable.Detach(world);
-        _material.Release();
+        _ownedMaterial.Release();
         _secondaryBound.Clear();
     }
 
@@ -202,13 +202,13 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
                 _secondaryStale.Add(name);
         foreach (string name in _secondaryStale)
         {
-            _material.ClearTexture(name);
+            _ownedMaterial.ClearTexture(name);
             _secondaryBound.Remove(name);
         }
         foreach (KeyValuePair<string, Texture2D> secondary in sprite.SecondaryTextures)
         {
             if (secondary.Value.IsNotValid()) continue;
-            _material.SetTexture(secondary.Key, secondary.Value);
+            _ownedMaterial.SetTexture(secondary.Key, secondary.Value);
             _secondaryBound.Add(secondary.Key);
         }
     }
@@ -254,19 +254,19 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 public class SortingGroup : Component
 {
     /// <summary>The layer the group draws in, as one item.</summary>
-    public SortingLayer SortingLayer { get => sortingLayer; set { sortingLayer = value; WakeMembers(); } }
-    [SerializeField] private SortingLayer sortingLayer;
+    public SortingLayer SortingLayer { get => _sortingLayer; set { _sortingLayer = value; WakeMembers(); } }
+    [SerializeField] [FormerlySerializedAs("sortingLayer")] private SortingLayer _sortingLayer;
 
     /// <summary>The group's order in its layer. Clamped to -32768 to 32767.</summary>
-    public int SortingOrder { get => sortingOrder; set { sortingOrder = value; WakeMembers(); } }
-    [SerializeField] private int sortingOrder;
+    public int SortingOrder { get => _sortingOrder; set { _sortingOrder = value; WakeMembers(); } }
+    [SerializeField] [FormerlySerializedAs("sortingOrder")] private int _sortingOrder;
 
     [System.NonSerialized] private SortGroupLevel[]? _chain, _outerChain;
     [System.NonSerialized] private SortGroupLevel _level;
 
-    internal override void JoinWorld(Scene world) => world.SortingGroupCount++;
+    internal override void JoinWorld(Scene world) => world._sortingGroupCount++;
 
-    internal override void LeaveWorld(Scene world) => world.SortingGroupCount--;
+    internal override void LeaveWorld(Scene world) => world._sortingGroupCount--;
 
     public override void OnEnable() => WakeMembers();
 
@@ -280,7 +280,7 @@ public class SortingGroup : Component
     public static SortingGroup? Nearest(GameObject? gameObject)
     {
         if (gameObject.IsNotValid()) return null;
-        if (gameObject.Scene is { ComponentsEnabled: true } scene && scene.SortingGroupCount == 0) return null;
+        if (gameObject.Scene is { ComponentsEnabled: true } scene && scene._sortingGroupCount == 0) return null;
         for (; gameObject.IsValid(); gameObject = gameObject.Parent)
             if (gameObject.GetComponent<SortingGroup>() is { } group && group.IsValid() && group.EnabledInHierarchy)
                 return group;
@@ -299,7 +299,7 @@ public class SortingGroup : Component
     {
         SortGroupLevel[]? outer = ChainAt(GameObject.Parent);
         Float3 anchor = Transform.Position;
-        SortGroupLevel level = new(TagLayerManager.SortingOrderOf(sortingLayer.Id, sortingOrder), (uint)InstanceID, new Double3(anchor.X, anchor.Y, anchor.Z));
+        SortGroupLevel level = new(TagLayerManager.SortingOrderOf(_sortingLayer.Id, _sortingOrder), (uint)InstanceID, new Double3(anchor.X, anchor.Y, anchor.Z));
         if (_chain != null && level == _level && ReferenceEquals(outer, _outerChain))
             return _chain;
         _level = level;

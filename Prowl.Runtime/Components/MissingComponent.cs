@@ -72,7 +72,7 @@ public class MissingComponent : Component, ISerializable
                 if (!ctx.UnresolvedDefinitions.TryGetValue(id, out EchoObject? definition)) return;
                 Load(definition, definition, ctx);
                 _loadedIdentifier = Identifier;
-                if (!GameObject.PreservingIdentifiers)
+                if (!GameObject.s_preservingIdentifiers)
                     Identifier = Guid.NewGuid();
                 CaptureReferences(ctx);
             });

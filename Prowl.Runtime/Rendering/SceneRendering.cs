@@ -244,10 +244,10 @@ public sealed class SceneRendering : IDisposable
     // graphics settings change or a sorting layer change
     internal void WakeChanged()
     {
-        if (_scene.BakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion
+        if (_scene._bakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion
             || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion)
         {
-            _lightingVersion = _scene.BakedLightingVersion;
+            _lightingVersion = _scene._bakedLightingVersion;
             _qualityVersion = QualitySettings.Version;
             _graphicsVersion = Graphics.SettingsVersion;
             _sortingLayersVersion = TagLayerManager.SortingLayersVersion;
@@ -307,9 +307,9 @@ public sealed class SceneRendering : IDisposable
     private void SyncProbes(RenderWorld world)
     {
         Scene.ProbeSet? baked = _scene.Probes;
-        if (baked == _probesFrom && _scene.BakedLightingVersion == _probesVersion) return;
+        if (baked == _probesFrom && _scene._bakedLightingVersion == _probesVersion) return;
         _probesFrom = baked;
-        _probesVersion = _scene.BakedLightingVersion;
+        _probesVersion = _scene._bakedLightingVersion;
 
         if (baked == null)
         {

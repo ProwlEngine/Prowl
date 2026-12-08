@@ -541,13 +541,13 @@ public class NavMeshComponentTests : RuntimeTestBase
 
         // Voxel height is half the 0.25 voxel size, so this ledge sits 0.3 of a voxel below the
         // bake's floor — deliberately not a whole multiple.
-        const float voxelHeight = 0.125f;
-        const float below = -0.3f * voxelHeight;
+        const float VoxelHeight = 0.125f;
+        const float Below = -0.3f * VoxelHeight;
 
         NavMeshGeometrySource[] sources =
         [
             FloorQuad(0, 0, 30, 30),
-            new([new(1, below, 1), new(1, below, 3), new(3, below, 3), new(3, below, 1)],
+            new([new(1, Below, 1), new(1, Below, 3), new(3, Below, 3), new(3, Below, 1)],
                 [0, 1, 2, 0, 2, 3], Float4x4.Identity),
         ];
 
@@ -797,11 +797,11 @@ public class NavMeshComponentTests : RuntimeTestBase
         Tick(scene, 2);
         Assert.True(agent.IsOnNavMesh);
 
-        SetFieldAsTheInspectorWould(agent, "agentTypeId", new NavMeshAgentTypeId(NavMeshAgentTypes.Humanoid + 7));
+        SetFieldAsTheInspectorWould(agent, "_agentTypeId", new NavMeshAgentTypeId(NavMeshAgentTypes.Humanoid + 7));
         agent.OnValidate();
         Assert.False(agent.IsOnNavMesh, "no surface bakes that type, so the agent must come off the mesh");
 
-        SetFieldAsTheInspectorWould(agent, "agentTypeId", surface.AgentTypeId);
+        SetFieldAsTheInspectorWould(agent, "_agentTypeId", surface.AgentTypeId);
         agent.OnValidate();
         Assert.True(agent.IsOnNavMesh);
     }
@@ -881,13 +881,13 @@ public class NavMeshComponentTests : RuntimeTestBase
         // the engine derives the affected tile set (tile (0,0) here, border included); the
         // sources cover that tile plus its erosion border (out to 18) — NOT the whole bake.
         // That partial coverage is the point of the overload.
-        const float pad = 18f;
+        const float Pad = 18f;
         NavMeshGeometrySource[] holeRegion =
         [
-            FloorQuad(0, 0, pad, 4),      // south strip
-            FloorQuad(0, 12, pad, pad),   // north strip
+            FloorQuad(0, 0, Pad, 4),      // south strip
+            FloorQuad(0, 12, Pad, Pad),   // north strip
             FloorQuad(0, 4, 4, 12),       // west strip
-            FloorQuad(12, 4, pad, 12),    // east strip
+            FloorQuad(12, 4, Pad, 12),    // east strip
         ];
 
         Assert.True(surface.RebuildTiles(new AABB(new Float3(4, -1, 4), new Float3(12, 1, 12)), holeRegion));

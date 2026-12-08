@@ -154,8 +154,8 @@ public class MultiSceneBakeTests : EditorTestHarness
     {
         (OpenScene a, OpenScene b) = OpenBoth(Author("A.scene", Float3.Zero), Author("B.scene", new Float3(4, 0, 0)));
         ReflectionProbe probe = b.Section!.Roots.First().AddComponent<ReflectionProbe>();
-        a.Dirty = false;
-        b.Dirty = false;
+        a._dirty = false;
+        b._dirty = false;
 
         probe.SetBaked(new ReflectionProbe.BakedCubemap { Size = 1, Mips = 1 });
 

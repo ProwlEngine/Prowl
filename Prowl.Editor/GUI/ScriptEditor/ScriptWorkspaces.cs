@@ -53,7 +53,7 @@ internal static class ScriptWorkspaces
         isFallback = true;
         if (!s_entries.TryGetValue(FallbackKey, out Entry? fallback))
         {
-            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = RoslynScriptBackend.ScriptAnalyzers } };
+            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = RoslynScriptBackend.s_scriptAnalyzers } };
             if (s_style != null) fallback.Workspace.SetOptions(s_style);
             fallback.Workspace.SetPreprocessorSymbols(ScriptCompiler.EditorDefines);
             s_entries[FallbackKey] = fallback;
@@ -86,7 +86,7 @@ internal static class ScriptWorkspaces
     {
         if (!s_entries.TryGetValue(context.UnitName, out Entry? entry))
         {
-            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = RoslynScriptBackend.ScriptAnalyzers } };
+            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = RoslynScriptBackend.s_scriptAnalyzers } };
             if (s_style != null) entry.Workspace.SetOptions(s_style);
             s_entries[context.UnitName] = entry;
         }

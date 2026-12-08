@@ -28,7 +28,7 @@ public sealed class CSGOverlayTool : SceneTool
     public override string Icon => EditorIcons.Cube;
     public override int Order => -1;
 
-    private static readonly (CSGMode mode, string label, string tip, string shortcut, string icon)[] Modes =
+    private static readonly (CSGMode mode, string label, string tip, string shortcut, string icon)[] s_modes =
     {
         (CSGMode.Select, "csg.mode_select", "csg.mode_select_tip", "CSG/ModeSelect", EditorIcons.ArrowPointer),
         (CSGMode.Create, "csg.mode_create", "csg.mode_create_tip", "CSG/ModeCreate", EditorIcons.SquarePlus),
@@ -36,9 +36,9 @@ public sealed class CSGOverlayTool : SceneTool
         (CSGMode.Surface, "csg.mode_surface", "csg.mode_surface_tip", "CSG/ModeSurface", EditorIcons.BorderAll),
     };
 
-    private static readonly EditorGlyphIcon[] ModeIcons = Array.ConvertAll(Modes, m => new EditorGlyphIcon(m.icon));
+    private static readonly EditorGlyphIcon[] s_modeIcons = Array.ConvertAll(s_modes, m => new EditorGlyphIcon(m.icon));
 
-    private static readonly (CSGGeneratorKind Kind, string Shortcut)[] ShapeKeys =
+    private static readonly (CSGGeneratorKind Kind, string Shortcut)[] s_shapeKeys =
     {
         (CSGGeneratorKind.Box, "CSG/ShapeBox"),
         (CSGGeneratorKind.Cylinder, "CSG/ShapeCylinder"),
@@ -56,10 +56,10 @@ public sealed class CSGOverlayTool : SceneTool
     {
         EditorGUI.ToolStripGroup(paper, $"{id}_modes", () =>
         {
-            for (int i = 0; i < Modes.Length; i++)
+            for (int i = 0; i < s_modes.Length; i++)
             {
-                (CSGMode mode, string label, _, string shortcut, _) = Modes[i];
-                EditorGUI.ToolStripButton(paper, $"{id}_{mode}", ModeIcons[i], ShortcutManager.GetTooltip(Loc.Get(label), shortcut),
+                (CSGMode mode, string label, _, string shortcut, _) = s_modes[i];
+                EditorGUI.ToolStripButton(paper, $"{id}_{mode}", s_modeIcons[i], ShortcutManager.GetTooltip(Loc.Get(label), shortcut),
                     CSGEditMode.Is(mode), () => CSGEditMode.Current = mode);
             }
         }, () => DrawOptions(ctx, paper, $"{id}_options"));
@@ -83,11 +83,11 @@ public sealed class CSGOverlayTool : SceneTool
 
         if (!ctx.Handles.KeyboardCaptured)
         {
-            foreach ((CSGMode mode, _, _, string shortcut, _) in Modes)
+            foreach ((CSGMode mode, _, _, string shortcut, _) in s_modes)
                 if (ctx.Handles.IsPressed(shortcut)) CSGEditMode.Current = mode;
 
             if (!edit)
-                foreach ((CSGGeneratorKind kind, string shortcut) in ShapeKeys)
+                foreach ((CSGGeneratorKind kind, string shortcut) in s_shapeKeys)
                     if (ctx.Handles.IsPressed(shortcut)) StartShape(kind);
 
             // The mesh tool tapers a selected face on the same keys
@@ -151,7 +151,7 @@ public sealed class CSGOverlayTool : SceneTool
         menu.Separator();
         menu.Submenu(Loc.Get("csg.tools"), sub =>
         {
-            foreach ((CSGMode mode, string label, _, string shortcut, _) in Modes)
+            foreach ((CSGMode mode, string label, _, string shortcut, _) in s_modes)
                 sub.Item(Loc.Get(label), () => CSGEditMode.Current = mode, shortcut: Keys(shortcut), on: CSGEditMode.Is(mode));
         });
     }
@@ -165,7 +165,7 @@ public sealed class CSGOverlayTool : SceneTool
     private static void ShapeCommands(ContextBuilder menu)
     {
         if (SceneToolManager.Get<CSGGenerateTool>() is not { } create) return;
-        foreach ((CSGGeneratorKind kind, string shortcut) in ShapeKeys)
+        foreach ((CSGGeneratorKind kind, string shortcut) in s_shapeKeys)
             menu.Item(CSGSections.ShapeName(kind), () => create.Generator = kind, shortcut: Keys(shortcut), on: create.Generator == kind);
         menu.Separator();
     }
@@ -473,7 +473,7 @@ public sealed class CSGOverlayTool : SceneTool
         using (paper.Row($"{id}_head").Width(UnitValue.Auto).Height(30).Padding(8, 6, 0, 0).Gap(3).Enter())
         {
             // The tool these options belong to, picked from the scene view tool strip
-            (_, string label, string tip, _, string icon) = Array.Find(Modes, m => CSGEditMode.Is(m.mode));
+            (_, string label, string tip, _, string icon) = Array.Find(s_modes, m => CSGEditMode.Is(m.mode));
             paper.Box($"{id}_head_i").Width(UnitValue.Auto).Height(30).IsNotInteractable()
                 .Text(icon ?? "", font).TextColor(EditorTheme.AccentText)
                 .FontSize(EditorTheme.FontSizeSmall - 2f).Alignment(TextAlignment.MiddleCenter);
@@ -516,7 +516,7 @@ public sealed class CSGOverlayTool : SceneTool
 
     private static string ModeLabel(CSGMode mode)
     {
-        foreach ((CSGMode m, string label, _, _, _) in Modes)
+        foreach ((CSGMode m, string label, _, _, _) in s_modes)
             if (m == mode) return label;
         return "csg.title";
     }
@@ -533,7 +533,7 @@ public sealed class CSGOverlayTool : SceneTool
             paper.Box($"{id}_warn_bad").Width(UnitValue.Auto).Height(22).Padding(6, 6, 0, 0).Rounded(5)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
-                .Text(Loc.Get("csg.status_invalid", new { count = invalid.Count }), font).TextColor(InvalidText)
+                .Text(Loc.Get("csg.status_invalid", new { count = invalid.Count }), font).TextColor(s_invalidText)
                 .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter)
                 .Tooltip(Loc.Get("csg.status_invalid_tip"))
                 .OnClick(invalid, (brushes, _) =>
@@ -546,10 +546,10 @@ public sealed class CSGOverlayTool : SceneTool
         if (CSGStatus.Current is string flash)
         {
             paper.Box($"{id}_warn_flash").Width(UnitValue.Auto).Height(30).Padding(6, 6, 0, 0).IsNotInteractable()
-                .Text(flash, font).TextColor(InvalidText)
+                .Text(flash, font).TextColor(s_invalidText)
                 .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
         }
     }
 
-    private static readonly SColor InvalidText = SColor.FromArgb(255, 255, 120, 110);
+    private static readonly SColor s_invalidText = SColor.FromArgb(255, 255, 120, 110);
 }

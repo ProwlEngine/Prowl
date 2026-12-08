@@ -18,39 +18,39 @@ namespace Prowl.Runtime;
 public sealed class Decal : Component, IRenderSync
 {
     /// <summary>The box the decal fills: width along Right, height along Up and depth along Forward.</summary>
-    public Float3 Size { get => size; set { size = value; Wake(); } }
-    [SerializeField] private Float3 size = new(1f, 1f, 0.5f);
+    public Float3 Size { get => _size; set { _size = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("size")] private Float3 _size = new(1f, 1f, 0.5f);
 
     /// <summary>Albedo with alpha as coverage. Without one the tint covers the whole box.</summary>
-    public Texture2D? Albedo { get => albedo; set { albedo = value; Wake(); } }
-    [SerializeField] private Texture2D? albedo;
+    public Texture2D? Albedo { get => _albedo; set { _albedo = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("albedo")] private Texture2D? _albedo;
 
     /// <summary>Tangent space normal map, none to leave the surface's normals alone.</summary>
-    public Texture2D? Normal { get => normal; set { normal = value; Wake(); } }
-    [SerializeField] private Texture2D? normal;
+    public Texture2D? Normal { get => _normal; set { _normal = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("normal")] private Texture2D? _normal;
 
     /// <summary>Occlusion in R, roughness in G and metallic in B, none to leave them alone.</summary>
-    public Texture2D? Mask { get => mask; set { mask = value; Wake(); } }
-    [SerializeField] private Texture2D? mask;
+    public Texture2D? Mask { get => _mask; set { _mask = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("mask")] private Texture2D? _mask;
 
     /// <summary>Tint, alpha scales coverage.</summary>
-    public Color Color { get => color; set { color = value; Wake(); } }
-    [SerializeField] private Color color = Color.White;
+    public Color Color { get => _color; set { _color = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("color")] private Color _color = Color.White;
 
-    public float NormalStrength { get => normalStrength; set { normalStrength = value; Wake(); } }
-    [SerializeField, Range(0f, 2f)] private float normalStrength = 1f;
+    public float NormalStrength { get => _normalStrength; set { _normalStrength = value; Wake(); } }
+    [SerializeField, Range(0f, 2f)] [FormerlySerializedAs("normalStrength")] private float _normalStrength = 1f;
 
     /// <summary>Surfaces turned away from Forward fade out below this cosine to it, 0 for none.</summary>
-    public float AngleFade { get => angleFade; set { angleFade = value; Wake(); } }
-    [SerializeField, Range(0f, 1f)] private float angleFade = 0.2f;
+    public float AngleFade { get => _angleFade; set { _angleFade = value; Wake(); } }
+    [SerializeField, Range(0f, 1f)] [FormerlySerializedAs("angleFade")] private float _angleFade = 0.2f;
 
     /// <summary>Higher draws over lower where decals overlap.</summary>
-    public int Priority { get => priority; set { priority = value; Wake(); } }
-    [SerializeField] private int priority;
+    public int Priority { get => _priority; set { _priority = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("priority")] private int _priority;
 
     /// <summary>The layers of the renderers it lands on.</summary>
-    public LayerMask LayerMask { get => layerMask; set { layerMask = value; Wake(); } }
-    [SerializeField] private LayerMask layerMask = LayerMask.Everything;
+    public LayerMask LayerMask { get => _layerMask; set { _layerMask = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("layerMask")] private LayerMask _layerMask = LayerMask.Everything;
 
     [System.NonSerialized, NotHeld] private DecalHandle _handle;
     [System.NonSerialized, NotHeld] private DecalDesc _last;

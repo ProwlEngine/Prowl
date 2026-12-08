@@ -303,7 +303,7 @@ public static class ModelEditingMode
     /// <summary>Bakes parts of each model object's own transform into its mesh, the mesh and its children staying where they are in the world.</summary>
     public static void ApplyTransform(IReadOnlyList<GameObject> selected, TransformParts parts)
     {
-        const string name = "Apply Transform";
+        const string Name = "Apply Transform";
         foreach (GameObject go in selected)
         {
             if (go.GetComponent<ModelObject>() is not { } model || model.IsNotValid()) continue;
@@ -313,9 +313,9 @@ public static class ModelEditingMode
             Float3 scale = parts.HasFlag(TransformParts.Scale) ? Float3.One : transform.LocalScale;
             Float4x4 change = Float4x4.CreateTRS(position, rotation, scale).Invert() * Float4x4.CreateTRS(transform.LocalPosition, transform.LocalRotation, transform.LocalScale);
 
-            Undo.RecordObject(model, name);
-            Undo.RecordObject(go, name);
-            foreach (GameObject child in go.Children) Undo.RecordObject(child, name);
+            Undo.RecordObject(model, Name);
+            Undo.RecordObject(go, Name);
+            foreach (GameObject child in go.Children) Undo.RecordObject(child, Name);
 
             List<string> shapes = [.. model.Mesh.LoopAttributeNames().Where(n => n.StartsWith(MeshGeometry.BlendShapePrefix, StringComparison.Ordinal))];
             Vector.Geometry.GeometryOperators.Transform(model.Mesh, change, shapes, [MeshGeometry.Normal]);

@@ -62,7 +62,7 @@ internal static class RoslynScriptBackend
     private static readonly Dictionary<string, UnitState> s_states = [];
     private static readonly Lock s_lock = new();
 
-    internal static readonly CSharpParseOptions EditorParseOptions = ParseOptions(ScriptCompiler.EditorDefines);
+    internal static readonly CSharpParseOptions s_editorParseOptions = ParseOptions(ScriptCompiler.EditorDefines);
 
     internal static CSharpParseOptions ParseOptions(IEnumerable<string> defines)
         => new CSharpParseOptions(LanguageVersion.Latest).WithPreprocessorSymbols(defines);
@@ -87,7 +87,7 @@ internal static class RoslynScriptBackend
                 if (!scripts.Contains(scriptPath, StringComparer.OrdinalIgnoreCase)) continue;
 
                 context = new ScriptContext(key.Substring(prefix.Length), state.References, scripts,
-                    BuildOptions(state.AllowUnsafe, state.Optimization), EditorParseOptions);
+                    BuildOptions(state.AllowUnsafe, state.Optimization), s_editorParseOptions);
                 return true;
             }
         }
@@ -114,7 +114,7 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string> nugetDllPaths,
         CSharpParseOptions? parseOptions = null)
     {
-        parseOptions ??= EditorParseOptions;
+        parseOptions ??= s_editorParseOptions;
         lock (s_lock)
         {
             // 1. Read + hash every source file.
@@ -239,7 +239,7 @@ internal static class RoslynScriptBackend
     }
 
     /// <summary>Prowl's script safety analyzers, also run live by the code editor.</summary>
-    internal static readonly ImmutableArray<DiagnosticAnalyzer> ScriptAnalyzers =
+    internal static readonly ImmutableArray<DiagnosticAnalyzer> s_scriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),
             new BlockingWaitAnalyzer(), new SceneAnalyzer());
@@ -249,7 +249,7 @@ internal static class RoslynScriptBackend
     {
         try
         {
-            return compilation.WithAnalyzers(ScriptAnalyzers)
+            return compilation.WithAnalyzers(s_scriptAnalyzers)
                 .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
         }

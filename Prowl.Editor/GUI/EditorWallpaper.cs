@@ -17,16 +17,16 @@ namespace Prowl.Editor.GUI;
 /// </summary>
 public static class EditorWallpaper
 {
-    private static string? _path;
-    private static Texture2D? _texture;
+    private static string? s_path;
+    private static Texture2D? s_texture;
 
     /// <summary>The loaded wallpaper for <paramref name="path"/>, or null when it is unset, missing or can't be decoded.</summary>
     public static Texture2D? Get(string path)
     {
-        if (path == _path) return _texture;
+        if (path == s_path) return s_texture;
 
         Release();
-        _path = path;
+        s_path = path;
         if (string.IsNullOrEmpty(path)) return null;
 
         if (!File.Exists(path))
@@ -40,13 +40,13 @@ public static class EditorWallpaper
             using Aperture.Image image = Aperture.Image.Load(path, new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
             var texture = new Texture2D((uint)image.Width, (uint)image.Height);
             texture.SetData<byte>(image.RootFrame.Pixels.ToArray());
-            _texture = texture;
+            s_texture = texture;
         }
         catch (Exception ex)
         {
             Debug.LogWarning($"Background image could not be loaded: {path} ({ex.Message})");
         }
-        return _texture;
+        return s_texture;
     }
 
     /// <summary>Draw <paramref name="texture"/> over <paramref name="rect"/> the way a desktop wallpaper is fitted, then darken it by <paramref name="dim"/>.</summary>
@@ -90,7 +90,7 @@ public static class EditorWallpaper
 
     private static void Release()
     {
-        if (_texture.IsValid()) _texture.Dispose();
-        _texture = null;
+        if (s_texture.IsValid()) s_texture.Dispose();
+        s_texture = null;
     }
 }

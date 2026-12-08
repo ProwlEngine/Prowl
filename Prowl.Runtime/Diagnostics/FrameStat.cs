@@ -44,17 +44,17 @@ public sealed class FrameStat
     public bool HiddenByDefault { get; }
 
     /// <summary>Where it sits in <see cref="FrameStats.Categories"/>. Always after its parent.</summary>
-    internal int Index;
+    internal int _index;
 
     // Copy-on-write, under the registry lock, so readers on any thread can enumerate without one.
     private FrameStat[] _children = [];
 
     private readonly float[] _ms = new float[FrameStats.HistoryLength];
-    private readonly int[] _calls = new int[FrameStats.HistoryLength];
+    private readonly int[] _callHistory = new int[FrameStats.HistoryLength];
 
     // The frame in progress. Main thread only.
-    internal long Ticks;
-    internal int Calls;
+    internal long _ticks;
+    internal int _calls;
 
     internal FrameStat(string name, Color color, FrameStat? parent = null, bool hiddenByDefault = false)
     {
@@ -78,7 +78,7 @@ public sealed class FrameStat
     public FrameStatSample GetSample(int framesAgo)
     {
         int slot = FrameStats.Slot(framesAgo);
-        return new FrameStatSample(_ms[slot], _calls[slot]);
+        return new FrameStatSample(_ms[slot], _callHistory[slot]);
     }
 
     /// <summary>Min, max and average time, and total scopes, over the most recent <paramref name="frames"/> frames.</summary>
@@ -96,7 +96,7 @@ public sealed class FrameStat
             min = Math.Min(min, ms);
             max = Math.Max(max, ms);
             sum += ms;
-            calls += _calls[slot];
+            calls += _callHistory[slot];
         }
         return new FrameStatSummary(min, max, sum / count, calls);
     }
@@ -104,7 +104,7 @@ public sealed class FrameStat
     internal void Record(int slot, float ms)
     {
         _ms[slot] = ms;
-        _calls[slot] = Calls;
+        _callHistory[slot] = _calls;
     }
 
     public override string ToString() => Path;

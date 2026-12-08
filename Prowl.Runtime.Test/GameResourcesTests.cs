@@ -15,9 +15,9 @@ public class GameResourcesTests : IDisposable
     private sealed class FakeMesh : Asset { }
     private sealed class FakePrefab : Asset { }
 
-    private static readonly Guid Grass = Guid.NewGuid();
-    private static readonly Guid Hero = Guid.NewGuid();
-    private static readonly Guid HeroBody = Guid.NewGuid();
+    private static readonly Guid s_grass = Guid.NewGuid();
+    private static readonly Guid s_hero = Guid.NewGuid();
+    private static readonly Guid s_heroBody = Guid.NewGuid();
 
     private readonly MemoryAssetBackend _backend = new();
     private readonly AssetBackend? _previousBackend = AssetDatabase.Backend;
@@ -27,9 +27,9 @@ public class GameResourcesTests : IDisposable
         AssetDatabase.ClearForTests();
         AssetDatabase.Backend = _backend;
         Initialize(
-            Entry("Art/Resources/Textures/Grass.png", Grass, new FakeTexture()),
-            Entry("Art/Resources/Models/Hero.fbx", Hero, new FakePrefab()),
-            Entry("Art/Resources/Models/Hero.fbx", HeroBody, new FakeMesh(), "Body"));
+            Entry("Art/Resources/Textures/Grass.png", s_grass, new FakeTexture()),
+            Entry("Art/Resources/Models/Hero.fbx", s_hero, new FakePrefab()),
+            Entry("Art/Resources/Models/Hero.fbx", s_heroBody, new FakeMesh(), "Body"));
     }
 
     public void Dispose()
@@ -85,8 +85,8 @@ public class GameResourcesTests : IDisposable
     [InlineData("Assets/Art/Resources/Textures/Grass.png")]
     public void Assets_ResolveByLoadPathOrCopiedPath(string path)
     {
-        Assert.Equal(Grass, AssetDatabase.FindResourceGuid<Asset>(path));
-        Assert.Equal(Grass, IdOf(AssetDatabase.FindResource<FakeTexture>(path)));
+        Assert.Equal(s_grass, AssetDatabase.FindResourceGuid<Asset>(path));
+        Assert.Equal(s_grass, IdOf(AssetDatabase.FindResource<FakeTexture>(path)));
     }
 
     [Theory]
@@ -94,14 +94,14 @@ public class GameResourcesTests : IDisposable
     [InlineData("Art/Resources/Models/Hero.fbx#Body")]
     public void SubAssets_ResolveByLoadPathOrCopiedPath(string path)
     {
-        Assert.Equal(HeroBody, AssetDatabase.FindResourceGuid<Asset>(path));
+        Assert.Equal(s_heroBody, AssetDatabase.FindResourceGuid<Asset>(path));
     }
 
     [Fact]
     public void ParentAndSubAsset_ResolveSeparately()
     {
-        Assert.Equal(Hero, AssetDatabase.FindResourceGuid<Asset>("Art/Resources/Models/Hero.fbx"));
-        Assert.Equal(HeroBody, AssetDatabase.FindResourceGuid<Asset>("Art/Resources/Models/Hero.fbx#Body"));
+        Assert.Equal(s_hero, AssetDatabase.FindResourceGuid<Asset>("Art/Resources/Models/Hero.fbx"));
+        Assert.Equal(s_heroBody, AssetDatabase.FindResourceGuid<Asset>("Art/Resources/Models/Hero.fbx#Body"));
         Assert.Equal(Guid.Empty, AssetDatabase.FindResourceGuid<Asset>("Models/Hero#Missing"));
     }
 
@@ -172,9 +172,9 @@ public class GameResourcesTests : IDisposable
     {
         List<FakeTexture> textures = AssetDatabase.FindAllResources<FakeTexture>();
 
-        Assert.Equal([Grass], textures.Select(IdOf));
+        Assert.Equal([s_grass], textures.Select(IdOf));
         Assert.All(textures, t => Assert.True(t.IsLoaded));
-        Assert.Equal([Grass, Hero, HeroBody], AssetDatabase.FindAllResources<Asset>().Select(IdOf));
+        Assert.Equal([s_grass, s_hero, s_heroBody], AssetDatabase.FindAllResources<Asset>().Select(IdOf));
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public class GameResourcesTests : IDisposable
     [Fact]
     public void FindAll_ForAFileReturnsItAndItsSubAssets()
     {
-        Assert.Equal([Hero, HeroBody], AssetDatabase.FindAllResources<Asset>("Models/Hero").Select(IdOf));
-        Assert.Equal([HeroBody], AssetDatabase.FindAllResources<FakeMesh>("Art/Resources/Models/Hero.fbx").Select(IdOf));
+        Assert.Equal([s_hero, s_heroBody], AssetDatabase.FindAllResources<Asset>("Models/Hero").Select(IdOf));
+        Assert.Equal([s_heroBody], AssetDatabase.FindAllResources<FakeMesh>("Art/Resources/Models/Hero.fbx").Select(IdOf));
     }
 }

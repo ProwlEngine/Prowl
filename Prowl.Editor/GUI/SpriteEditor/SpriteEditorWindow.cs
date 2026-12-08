@@ -926,14 +926,14 @@ public class SpriteEditorWindow : DockPanel
         var a = new Color32(46, 47, 52, 255);
         var b = new Color32(38, 39, 44, 255);
         canvas.RectFilled(x, y, w, h, b);
-        const float tile = 10f;
-        int cols = (int)(w / tile) + 1, rows = (int)(h / tile) + 1;
+        const float Tile = 10f;
+        int cols = (int)(w / Tile) + 1, rows = (int)(h / Tile) + 1;
         for (int row = 0; row < rows; row++)
             for (int col = 0; col < cols; col++)
             {
                 if (((row + col) & 1) != 0) continue;
-                float tx = x + col * tile, ty = y + row * tile;
-                float tw = MathF.Min(tile, x + w - tx), th = MathF.Min(tile, y + h - ty);
+                float tx = x + col * Tile, ty = y + row * Tile;
+                float tw = MathF.Min(Tile, x + w - tx), th = MathF.Min(Tile, y + h - ty);
                 if (tw > 0 && th > 0) canvas.RectFilled(tx, ty, tw, th, a);
             }
     }

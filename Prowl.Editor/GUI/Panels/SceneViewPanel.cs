@@ -194,7 +194,7 @@ public class SceneViewPanel : DockPanel
                 HeaderToggle(paper, font, "sv_hdr_rot_snap", EditorIcons.ArrowsRotate, Loc.Get("scene.rotation_snap"), SceneTools.RotationSnap,
                     () => SceneTools.RotationSnap = !SceneTools.RotationSnap);
                 // "45°" does not parse, but the field selects all on focus, so typing replaces the whole value.
-                HeaderField(paper, font, "sv_hdr_rot", RotateSnapLabels, () =>
+                HeaderField(paper, font, "sv_hdr_rot", s_rotateSnapLabels, () =>
                     Origami.NumericField<float>(paper, "sv_hdr_rot_field", SceneTools.RotateSnap, v => SceneTools.RotateSnap = v)
                         .Min(SceneTools.MinRotateSnap).Max(SceneTools.MaxRotateSnap).Format(SceneTools.RotateSnapFormat).DragHandle(false).Show());
                 HeaderStepper(paper, font, "sv_hdr_rot_step", SceneTools.StepRotateSnap);
@@ -204,7 +204,7 @@ public class SceneViewPanel : DockPanel
             {
                 HeaderToggle(paper, font, "sv_hdr_grid_snap", EditorIcons.TableCells, Loc.Get("scene.grid_snap"), SceneTools.GridSnap,
                     () => SceneTools.GridSnap = !SceneTools.GridSnap);
-                HeaderField(paper, font, "sv_hdr_grid", MoveSnapLabels, () =>
+                HeaderField(paper, font, "sv_hdr_grid", s_moveSnapLabels, () =>
                     Origami.NumericField<float>(paper, "sv_hdr_grid_field", SceneTools.MoveSnap, v => SceneTools.MoveSnap = v)
                         .Min(SceneTools.MinMoveSnap).Max(SceneTools.MaxMoveSnap).Format(SceneTools.CurrentMoveSnapFormat).DragHandle(false).Show());
                 HeaderStepper(paper, font, "sv_hdr_grid_step", SceneTools.StepMoveSnap);
@@ -316,9 +316,9 @@ public class SceneViewPanel : DockPanel
             .OnClick(_ => onClick());
 
     // Every value the steppers move between, as the fields show them.
-    private static readonly string[] RotateSnapLabels =
+    private static readonly string[] s_rotateSnapLabels =
         [.. SceneTools.RotateSnapSteps.Select(v => v.ToString(SceneTools.RotateSnapFormat))];
-    private static readonly string[] MoveSnapLabels =
+    private static readonly string[] s_moveSnapLabels =
         [.. Enumerable.Range(0, 14).Select(i => SceneTools.MinMoveSnap * MathF.Pow(2, i))
             .Where(v => v <= SceneTools.MaxMoveSnap).Select(v => v.ToString(SceneTools.MoveSnapFormat(v)))];
 
@@ -371,8 +371,8 @@ public class SceneViewPanel : DockPanel
                     bool occlusion = Graphics.OcclusionCulling;
                     b.Header(Loc.Get("scene.culling"));
                     b.Toggle(Loc.Get("scene.occlusion_culling"),
-                        () => { if (_editorCamera != null) _editorCamera.Camera.SkipsOcclusionCulling = !_editorCamera.Camera.SkipsOcclusionCulling; },
-                        () => occlusion && !(_editorCamera?.Camera.SkipsOcclusionCulling ?? false), occlusion);
+                        () => { if (_editorCamera != null) _editorCamera.Camera._skipsOcclusionCulling = !_editorCamera.Camera._skipsOcclusionCulling; },
+                        () => occlusion && !(_editorCamera?.Camera._skipsOcclusionCulling ?? false), occlusion);
                     b.Toggle(Loc.Get("scene.freeze_culling"), () => renderer.FreezeCulling = !renderer.FreezeCulling, () => renderer.FreezeCulling);
                 }
 
@@ -762,7 +762,7 @@ public class SceneViewPanel : DockPanel
             // An OS file drop over the viewport: remember where, so the files spawn here once imported.
             if (isHovered && ExternalAssetDrop.IsResolvingDropTarget)
             {
-                ExternalAssetDrop.SceneTarget = new SceneDropContext
+                ExternalAssetDrop.s_sceneTarget = new SceneDropContext
                 {
                     Scene = scene,
                     Camera = _editorCamera!,
@@ -1490,11 +1490,11 @@ public class SceneViewPanel : DockPanel
     {
         // About 16 float ulps of the coordinates' size: a drag far from the origin leaves float noise on the axes
         // it did not move, but a real move bigger than that still snaps.
-        float Moved = 2e-6f * (1f +MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Abs(p.Z)));
+        float moved = 2e-6f * (1f +MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Abs(p.Z)));
         return new Float3(
-            MathF.Abs(movement.X) > Moved ? MathF.Round(p.X / step) * step : p.X,
-            MathF.Abs(movement.Y) > Moved ? MathF.Round(p.Y / step) * step : p.Y,
-            MathF.Abs(movement.Z) > Moved ? MathF.Round(p.Z / step) * step : p.Z);
+            MathF.Abs(movement.X) > moved ? MathF.Round(p.X / step) * step : p.X,
+            MathF.Abs(movement.Y) > moved ? MathF.Round(p.Y / step) * step : p.Y,
+            MathF.Abs(movement.Z) > moved ? MathF.Round(p.Z / step) * step : p.Z);
     }
 
     // Every axis of the rotation lies along a world axis, so its grid is the world's.

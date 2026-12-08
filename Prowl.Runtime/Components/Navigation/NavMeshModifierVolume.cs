@@ -21,24 +21,24 @@ namespace Prowl.Runtime;
 public class NavMeshModifierVolume : Component
 {
     [Tooltip("Volume center, local to this GameObject.")]
-    [SerializeField] private Float3 center;
+    [SerializeField] [FormerlySerializedAs("center")] private Float3 _center;
 
     [Tooltip("Volume size, local to this GameObject (scaled and rotated by the Transform).")]
-    [SerializeField] private Float3 size = new(4, 3, 4);
+    [SerializeField] [FormerlySerializedAs("size")] private Float3 _size = new(4, 3, 4);
 
     [Tooltip("The area stamped inside the volume. Not Walkable erases walkability (punches a hole).")]
-    [SerializeField] private NavMeshArea area = NavMeshAreas.Walkable;
+    [SerializeField] [FormerlySerializedAs("area")] private NavMeshArea _area = NavMeshAreas.Walkable;
 
     [Tooltip("Agent types whose bakes this volume affects.")]
-    [SerializeField] private NavMeshAgentTypeSet agentTypes = new();
+    [SerializeField] [FormerlySerializedAs("agentTypes")] private NavMeshAgentTypeSet _agentTypes = new();
 
-    public Float3 Center { get => center; set => center = value; }
-    public Float3 Size { get => size; set => size = value; }
-    public NavMeshArea Area { get => area; set => area = value; }
-    public NavMeshAgentTypeSet AgentTypes { get => agentTypes; set => agentTypes = value ?? new(); }
+    public Float3 Center { get => _center; set => _center = value; }
+    public Float3 Size { get => _size; set => _size = value; }
+    public NavMeshArea Area { get => _area; set => _area = value; }
+    public NavMeshAgentTypeSet AgentTypes { get => _agentTypes; set => _agentTypes = value ?? new(); }
 
     /// <summary>Does this volume apply to bakes for the given agent type?</summary>
-    public bool AffectsAgentType(NavMeshAgentTypeId agentTypeId) => agentTypes.Contains(agentTypeId);
+    public bool AffectsAgentType(NavMeshAgentTypeId agentTypeId) => _agentTypes.Contains(agentTypeId);
 
     /// <summary>The world-space convex prism this volume marks (rotation and scale applied).</summary>
     public NavMeshAreaVolume ComputeAreaVolume()

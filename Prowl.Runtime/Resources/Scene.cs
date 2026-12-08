@@ -48,7 +48,7 @@ public class Scene : EngineObject, ISerializable
 {
     #region Scene Manager
 
-    private static Scene? _main;
+    private static Scene? s_main;
 
     // Weak, so a scene dropped without being disposed goes away with whatever it used rather than being walked forever.
     private static readonly List<WeakReference<Scene>> s_live = [];
@@ -84,7 +84,7 @@ public class Scene : EngineObject, ISerializable
     {
         get
         {
-            Scene? main = _main;
+            Scene? main = s_main;
             if (ReferenceEquals(main, null) || main._state == SceneState.Destroyed)
                 throw new InvalidOperationException("No world is bound as Scene.Main. The host binds it: the player at startup, the editor to the world it edits, a test through its test base.");
             return main;
@@ -95,14 +95,14 @@ public class Scene : EngineObject, ISerializable
     private static void Bind(Scene? value)
     {
         MainThreadContext.AssertMainThread(nameof(Main));
-        Scene? previous = _main;
+        Scene? previous = s_main;
         if (ReferenceEquals(previous, value)) return;
-        _main = value;
+        s_main = value;
         Raise(MainChanged, value, handler => handler(previous, value), nameof(MainChanged));
     }
 
     /// <summary>Whether a world is bound as <see cref="Main"/>.</summary>
-    public static bool HasMain => !ReferenceEquals(_main, null) && _main._state != SceneState.Destroyed;
+    public static bool HasMain => !ReferenceEquals(s_main, null) && s_main._state != SceneState.Destroyed;
 
     /// <summary>Fires when a world is created with <see cref="CreateScene(string, SceneMode)"/>.</summary>
     public static event Action<Scene>? Created;
@@ -164,7 +164,7 @@ public class Scene : EngineObject, ISerializable
         get
         {
             Scene? scene = s_active.Value;
-            if (ReferenceEquals(scene, null)) scene = _main;
+            if (ReferenceEquals(scene, null)) scene = s_main;
             return scene is { _state: not SceneState.Destroyed } ? scene : null;
         }
     }
@@ -245,7 +245,7 @@ public class Scene : EngineObject, ISerializable
     internal bool TicksWithEngine => Mode == SceneMode.Game && _state == SceneState.Running;
 
     // True while the engine or a host runs a world's frame, so Step refuses to reenter it.
-    [ThreadStatic] private static bool t_ticking;
+    [ThreadStatic] private static bool s_ticking;
 
     /// <summary>
     /// One full frame of this world: its clock advances, then the fixed steps the frame yields, then Update. A paused
@@ -254,8 +254,8 @@ public class Scene : EngineObject, ISerializable
     internal void Tick(float unscaledDelta)
     {
         if (IsDisposed || _state != SceneState.Running) return;
-        bool wasTicking = t_ticking;
-        t_ticking = true;
+        bool wasTicking = s_ticking;
+        s_ticking = true;
         try
         {
             if (Paused && !_stepRequested)
@@ -279,7 +279,7 @@ public class Scene : EngineObject, ISerializable
             }
             finally { Application.IsGameplayExecuting = wasExecuting; }
         }
-        finally { t_ticking = wasTicking; }
+        finally { s_ticking = wasTicking; }
     }
 
     /// <summary>
@@ -288,7 +288,7 @@ public class Scene : EngineObject, ISerializable
     /// </summary>
     public void Step(float deltaTime)
     {
-        if (t_ticking) throw new InvalidOperationException($"'{Name}' cannot step while a world's frame is running.");
+        if (s_ticking) throw new InvalidOperationException($"'{Name}' cannot step while a world's frame is running.");
         MainThreadContext.AssertOwner(this);
         if (_state != SceneState.Running) throw new InvalidOperationException($"'{Name}' is not running. Activate it first.");
         // A paused world steps exactly one frame, as asked.
@@ -308,7 +308,7 @@ public class Scene : EngineObject, ISerializable
     private static readonly List<object> s_queue = [];
 
     /// <summary>True from the start of an engine frame until its safe point. Outside one, a waited load activates at once.</summary>
-    internal static bool FrameRunning;
+    internal static bool s_frameRunning;
 
     /// <summary>The <see cref="SceneAsset.Load"/> queued for this world, null when there is none.</summary>
     public SceneLoad? PendingLoad
@@ -614,7 +614,7 @@ public class Scene : EngineObject, ISerializable
             if (entry is SceneLoad load) load.Cancel();
         s_queue.Clear();
 
-        Scene? main = _main;
+        Scene? main = s_main;
         Bind(null);
         if (!ReferenceEquals(main, null) && !main.IsDisposed)
             main.Dispose();
@@ -689,9 +689,9 @@ public class Scene : EngineObject, ISerializable
                     if (_section != null)
                     {
                         if (_sectionIndex > 0) return false;
-                        _roots = _section.RootsList;
+                        _roots = _section._rootsList;
                     }
-                    else if (_sections != null && _sectionIndex < _sections.Count) _roots = _sections[_sectionIndex].RootsList;
+                    else if (_sections != null && _sectionIndex < _sections.Count) _roots = _sections[_sectionIndex]._rootsList;
                     else return false;
                     _rootIndex = -1;
                 }
@@ -782,40 +782,40 @@ public class Scene : EngineObject, ISerializable
 
     /// <summary>The enabled cameras in this world, so finding them each frame doesn't walk every object.</summary>
     [SerializeIgnore, NotHeld]
-    internal readonly List<Camera> Cameras = [];
+    internal readonly List<Camera> _cameras = [];
 
     [SerializeIgnore, NotHeld]
-    internal readonly List<WindZone> WindZoneList = [];
+    internal readonly List<WindZone> _windZoneList = [];
 
     /// <summary>The enabled wind zones in this world.</summary>
-    public IReadOnlyList<WindZone> WindZones => WindZoneList;
+    public IReadOnlyList<WindZone> WindZones => _windZoneList;
 
     [SerializeIgnore, NotHeld]
-    internal readonly List<Volume> VolumeList = [];
+    internal readonly List<Volume> _volumeList = [];
 
     /// <summary>The enabled volumes in this world, which its cameras blend.</summary>
-    public IReadOnlyList<Volume> Volumes => VolumeList;
+    public IReadOnlyList<Volume> Volumes => _volumeList;
 
     [SerializeIgnore, NotHeld]
-    internal readonly List<AudioListener> AudioListeners = [];
+    internal readonly List<AudioListener> _audioListeners = [];
 
     [SerializeIgnore]
-    internal int SortingGroupCount;
+    internal int _sortingGroupCount;
 
     /// <summary>The first enabled audio listener in this world, or null. Only Main's listeners are heard.</summary>
-    public AudioListener? AudioListener => AudioListeners.Count > 0 ? AudioListeners[0] : null;
+    public AudioListener? AudioListener => _audioListeners.Count > 0 ? _audioListeners[0] : null;
 
     /// <summary>Where a host draws this world, which decides where its Paper surfaces read input from.</summary>
     public SceneInput Input { get; } = new();
 
     private void ClearRegistries()
     {
-        Cameras.Clear();
+        _cameras.Clear();
         _mainCamera = null;
-        WindZoneList.Clear();
-        VolumeList.Clear();
-        AudioListeners.Clear();
-        SortingGroupCount = 0;
+        _windZoneList.Clear();
+        _volumeList.Clear();
+        _audioListeners.Clear();
+        _sortingGroupCount = 0;
     }
 
     [SerializeIgnore, NotHeld]
@@ -1098,12 +1098,12 @@ public class Scene : EngineObject, ISerializable
     {
         _probes = probes;
         _probeVolume = null;
-        BakedLightingVersion++;
+        _bakedLightingVersion++;
     }
 
     /// <summary>Moves whenever the baked lighting changes, so the render world takes the new probes.</summary>
     [SerializeIgnore, NonSerialized]
-    internal int BakedLightingVersion;
+    internal int _bakedLightingVersion;
 
     /// <summary>How many objects are in this world, children included.</summary>
     public int ObjectCount { get { EnsureLive(); return _allObj.Count(o => !o.IsDisposed); } }
@@ -1517,14 +1517,14 @@ public class Scene : EngineObject, ISerializable
     {
         if (!ReferenceEquals(section.Instance, this)) throw new InvalidOperationException($"'{section.Name}' is a section of another world.");
         if (!section.IsLoaded) throw new InvalidOperationException($"'{section.Name}' has been unloaded.");
-        root._section?.RootsList.Remove(root);
+        root._section?._rootsList.Remove(root);
         root._section = section;
-        section.RootsList.Add(root);
+        section._rootsList.Add(root);
     }
 
     internal static void LeaveSection(GameObject root)
     {
-        root._section?.RootsList.Remove(root);
+        root._section?._rootsList.Remove(root);
         root._section = null;
     }
 
@@ -1747,7 +1747,7 @@ public class Scene : EngineObject, ISerializable
         CancelToken();
         Raise(Destroying, this, handler => handler(this), nameof(Destroying));
 
-        if (ReferenceEquals(_main, this))
+        if (ReferenceEquals(s_main, this))
             Bind(null);
 
         Gizmos.Release();
@@ -1896,7 +1896,7 @@ public class Scene : EngineObject, ISerializable
     {
         var cameras = new List<Camera>();
 
-        foreach (Camera camera in Cameras)
+        foreach (Camera camera in _cameras)
         {
             if (!camera.EnabledInHierarchy) continue;
             if ((camera.GameObject.HideFlags & HideFlags.HideAndDontSave) != 0) continue; // not HasFlag: it boxes in unoptimized builds
@@ -1934,7 +1934,7 @@ public class Scene : EngineObject, ISerializable
     private Camera? FindMainCamera()
     {
         Camera? main = null;
-        foreach (Camera camera in Cameras)
+        foreach (Camera camera in _cameras)
         {
             if (!camera.EnabledInHierarchy) continue;
             if ((camera.GameObject.HideFlags & HideFlags.HideAndDontSave) != 0) continue;
@@ -1955,7 +1955,7 @@ public class Scene : EngineObject, ISerializable
     public bool Render(RenderTexture? target = null, bool displayGizmos = false)
     {
         if (IsDisposed) return false;
-        if (t_ticking) throw new InvalidOperationException($"'{Name}' cannot render while a world's frame is running.");
+        if (s_ticking) throw new InvalidOperationException($"'{Name}' cannot render while a world's frame is running.");
         using SceneScope active = Enter(this);
 
         List<Camera> cameras = GatherActiveCameras();
@@ -2015,7 +2015,7 @@ public sealed class SceneSection
     /// <summary>Whether this section is still in its world.</summary>
     public bool IsLoaded { get; private set; } = true;
 
-    internal readonly List<GameObject> RootsList = [];
+    internal readonly List<GameObject> _rootsList = [];
 
     /// <summary>This section's root objects in sibling order. Enumerating does not allocate.</summary>
     public Scene.RootObjects Roots => new(null, this);

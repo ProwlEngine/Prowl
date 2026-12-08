@@ -142,36 +142,36 @@ public sealed class AntiRollBar : Component
 public sealed class WheelCollider : Component
 {
     // Geometry
-    [SerializeField] private float radius = 0.35f;
-    [SerializeField] private float width = 0.25f;
-    [SerializeField] private float camber = 0.0f;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.35f;
+    [SerializeField] [FormerlySerializedAs("width")] private float _width = 0.25f;
+    [SerializeField] [FormerlySerializedAs("camber")] private float _camber = 0.0f;
 
     // Ground detection
-    [SerializeField] private int forwardRayCount = 5;
-    [SerializeField] private int sideRayCount = 3;
-    [SerializeField] private LayerMask layerMask = LayerMask.Everything;
-    [SerializeField] private bool depenetrate = true;
+    [SerializeField] [FormerlySerializedAs("forwardRayCount")] private int _forwardRayCount = 5;
+    [SerializeField] [FormerlySerializedAs("sideRayCount")] private int _sideRayCount = 3;
+    [SerializeField] [FormerlySerializedAs("layerMask")] private LayerMask _layerMask = LayerMask.Everything;
+    [SerializeField] [FormerlySerializedAs("depenetrate")] private bool _depenetrate = true;
 
     // Suspension
-    [SerializeField] private float suspensionDistance = 0.3f;
-    [SerializeField] private float suspensionFrequency = 2.0f;
-    [SerializeField] private float suspensionDampingRatio = 0.5f;
-    [SerializeField] private float sprungMass = 0.0f;
-    [SerializeField] private float preload = 0.0f;
+    [SerializeField] [FormerlySerializedAs("suspensionDistance")] private float _suspensionDistance = 0.3f;
+    [SerializeField] [FormerlySerializedAs("suspensionFrequency")] private float _suspensionFrequency = 2.0f;
+    [SerializeField] [FormerlySerializedAs("suspensionDampingRatio")] private float _suspensionDampingRatio = 0.5f;
+    [SerializeField] [FormerlySerializedAs("sprungMass")] private float _sprungMass = 0.0f;
+    [SerializeField] [FormerlySerializedAs("preload")] private float _preload = 0.0f;
 
     // Grip
-    [SerializeField] private float forwardFriction = 1.6f;
-    [SerializeField] private float sidewaysFriction = 1.8f;
-    [SerializeField] private WheelFrictionCurve forwardCurve = WheelFrictionCurve.Forward;
-    [SerializeField] private WheelFrictionCurve sidewaysCurve = WheelFrictionCurve.Sideways;
-    [SerializeField] private float weightTransfer = 0.0f;
-    [SerializeField] private float camberThrust = 0.0f;
+    [SerializeField] [FormerlySerializedAs("forwardFriction")] private float _forwardFriction = 1.6f;
+    [SerializeField] [FormerlySerializedAs("sidewaysFriction")] private float _sidewaysFriction = 1.8f;
+    [SerializeField] [FormerlySerializedAs("forwardCurve")] private WheelFrictionCurve _forwardCurve = WheelFrictionCurve.Forward;
+    [SerializeField] [FormerlySerializedAs("sidewaysCurve")] private WheelFrictionCurve _sidewaysCurve = WheelFrictionCurve.Sideways;
+    [SerializeField] [FormerlySerializedAs("weightTransfer")] private float _weightTransfer = 0.0f;
+    [SerializeField] [FormerlySerializedAs("camberThrust")] private float _camberThrust = 0.0f;
 
     // Spin
-    [SerializeField] private float wheelMass = 15.0f;
-    [SerializeField] private float dragTorque = 30.0f;
-    [SerializeField] private float spinDamping = 0.25f;
-    [SerializeField] private float maxAngularVelocity = 600.0f;
+    [SerializeField] [FormerlySerializedAs("wheelMass")] private float _wheelMass = 15.0f;
+    [SerializeField] [FormerlySerializedAs("dragTorque")] private float _dragTorque = 30.0f;
+    [SerializeField] [FormerlySerializedAs("spinDamping")] private float _spinDamping = 0.25f;
+    [SerializeField] [FormerlySerializedAs("maxAngularVelocity")] private float _maxAngularVelocity = 600.0f;
 
     /// <summary>Steering angle in radians about the suspension axis, positive toward the wheel's right. Set by a controller.</summary>
     public float SteerAngle;
@@ -206,22 +206,22 @@ public sealed class WheelCollider : Component
 
 
     // Runtime state
-    private Rigidbody3D? rb;
+    private Rigidbody3D? _rb;
     private bool _bound;
     private PhysicsWorld? _boundWorld;
     private PhysicsWorld? _world;
     private DynamicTree.RayCastFilterPre _rayFilter = null!;
     private RigidBody? _rayCar;
-    private float displacement;
+    private float _displacement;
     private float _reach;
     private float _previousDisplacement;
     private float _side = 1.0f;
-    private bool onFloor;
-    private float angularVelocity;
-    private float wheelRotation;
-    private Float3 contactPoint;
-    private Float3 contactNormal = Float3.UnitY;
-    private RigidBody? groundBody;
+    private bool _onFloor;
+    private float _angularVelocity;
+    private float _wheelRotation;
+    private Float3 _contactPoint;
+    private Float3 _contactNormal = Float3.UnitY;
+    private RigidBody? _groundBody;
     private IDynamicTreeProxy? _groundProxy;
     private IDynamicTreeProxy? _surfaceProxy;
     private float _surfaceGrip = 1.0f;
@@ -234,71 +234,71 @@ public sealed class WheelCollider : Component
     // Per-step cache, set in PreStep and used by the per-substep forces in PreSubStep.
     private JVector _contactJ, _mountJ, _upJ, _wheelUpJ, _planeFwd, _planeRight, _bodyAtStep, _groundAtStep;
     private float _springK, _damperC, _damperCap, _preloadForce, _depenetrationStiffness;
-    private float _sprungMass;
+    private float _effectiveSprungMass;
     private float _load, _fLong, _fLat;
     private float _forwardSlip, _sidewaysSlip;
 
     // Public configuration
-    public float Radius { get => radius; set => radius = Maths.Max(0.01f, value); }
-    public float Width { get => width; set => width = Maths.Max(0.01f, value); }
+    public float Radius { get => _radius; set => _radius = Maths.Max(0.01f, value); }
+    public float Width { get => _width; set => _width = Maths.Max(0.01f, value); }
 
     /// <summary>Wheel tilt in degrees about the forward axis, mirrored per side so one value suits both. Positive leans the tops inward.</summary>
-    public float Camber { get => camber; set => camber = value; }
+    public float Camber { get => _camber; set => _camber = value; }
 
     /// <summary>Rays along the wheel's length. Always odd, so one ray sits under the wheel's centre.</summary>
-    public int ForwardRayCount { get => forwardRayCount; set => forwardRayCount = Odd(value); }
+    public int ForwardRayCount { get => _forwardRayCount; set => _forwardRayCount = Odd(value); }
 
     /// <summary>Rays across the wheel's width.</summary>
-    public int SideRayCount { get => sideRayCount; set => sideRayCount = Maths.Max(1, value); }
+    public int SideRayCount { get => _sideRayCount; set => _sideRayCount = Maths.Max(1, value); }
 
     /// <summary>The layers the wheel can rest on, on top of the layer collision rules for its body.</summary>
-    public LayerMask LayerMask { get => layerMask; set => layerMask = value; }
+    public LayerMask LayerMask { get => _layerMask; set => _layerMask = value; }
 
     /// <summary>Push the wheel (and chassis) out along the contact normal when the suspension bottoms out against an object.</summary>
-    public bool Depenetrate { get => depenetrate; set => depenetrate = value; }
-    public float SuspensionDistance { get => suspensionDistance; set => suspensionDistance = Maths.Max(0.01f, value); }
+    public bool Depenetrate { get => _depenetrate; set => _depenetrate = value; }
+    public float SuspensionDistance { get => _suspensionDistance; set => _suspensionDistance = Maths.Max(0.01f, value); }
 
     /// <summary>The spring's natural frequency in Hz, from 0.1 to 30. Higher is stiffer.</summary>
-    public float SuspensionFrequency { get => suspensionFrequency; set => suspensionFrequency = Maths.Clamp(value, 0.1f, 30.0f); }
-    public float SuspensionDampingRatio { get => suspensionDampingRatio; set => suspensionDampingRatio = Maths.Max(0.0f, value); }
+    public float SuspensionFrequency { get => _suspensionFrequency; set => _suspensionFrequency = Maths.Clamp(value, 0.1f, 30.0f); }
+    public float SuspensionDampingRatio { get => _suspensionDampingRatio; set => _suspensionDampingRatio = Maths.Max(0.0f, value); }
 
     /// <summary>Sprung mass (kg) this wheel supports. 0 shares the body's mass evenly between its wheels.</summary>
-    public float SprungMass { get => sprungMass; set => sprungMass = Maths.Max(0.0f, value); }
+    public float SprungMass { get => _sprungMass; set => _sprungMass = Maths.Max(0.0f, value); }
 
     /// <summary>The share of this wheel's weight the spring carries before it compresses at all, 0 to 1. Higher sits the car higher.</summary>
-    public float Preload { get => preload; set => preload = Maths.Clamp(value, 0.0f, 1.0f); }
-    public float ForwardFriction { get => forwardFriction; set => forwardFriction = Maths.Max(0.0f, value); }
-    public float SidewaysFriction { get => sidewaysFriction; set => sidewaysFriction = Maths.Max(0.0f, value); }
-    public WheelFrictionCurve ForwardCurve { get => forwardCurve; set => forwardCurve = value; }
-    public WheelFrictionCurve SidewaysCurve { get => sidewaysCurve; set => sidewaysCurve = value; }
+    public float Preload { get => _preload; set => _preload = Maths.Clamp(value, 0.0f, 1.0f); }
+    public float ForwardFriction { get => _forwardFriction; set => _forwardFriction = Maths.Max(0.0f, value); }
+    public float SidewaysFriction { get => _sidewaysFriction; set => _sidewaysFriction = Maths.Max(0.0f, value); }
+    public WheelFrictionCurve ForwardCurve { get => _forwardCurve; set => _forwardCurve = value; }
+    public WheelFrictionCurve SidewaysCurve { get => _sidewaysCurve; set => _sidewaysCurve = value; }
 
     /// <summary>
     /// Where grip pushes on the body, 0 to 1. At 0 it pushes at the body's centre height, so braking and cornering
     /// never pitch or roll it. At 1 it pushes at the ground, for full weight transfer.
     /// </summary>
-    public float WeightTransfer { get => weightTransfer; set => weightTransfer = Maths.Clamp(value, 0.0f, 1.0f); }
+    public float WeightTransfer { get => _weightTransfer; set => _weightTransfer = Maths.Clamp(value, 0.0f, 1.0f); }
 
     /// <summary>Sideways grip a leaning wheel gives toward the side it leans, as a share of its load per unit of lean. For motorcycles.</summary>
-    public float CamberThrust { get => camberThrust; set => camberThrust = Maths.Max(0.0f, value); }
-    public float WheelMass { get => wheelMass; set => wheelMass = Maths.Max(0.01f, value); }
+    public float CamberThrust { get => _camberThrust; set => _camberThrust = Maths.Max(0.0f, value); }
+    public float WheelMass { get => _wheelMass; set => _wheelMass = Maths.Max(0.01f, value); }
 
     /// <summary>Rolling resistance torque (N*m). Brakes the wheel toward rest so the car doesn't coast on perturbations.</summary>
-    public float DragTorque { get => dragTorque; set => dragTorque = Maths.Max(0.0f, value); }
+    public float DragTorque { get => _dragTorque; set => _dragTorque = Maths.Max(0.0f, value); }
 
     /// <summary>Torque in N m per rad/s that slows the spin at all times, in the air too.</summary>
-    public float SpinDamping { get => spinDamping; set => spinDamping = Maths.Max(0.0f, value); }
+    public float SpinDamping { get => _spinDamping; set => _spinDamping = Maths.Max(0.0f, value); }
 
     /// <summary>The fastest the wheel may spin, in rad/s. 0 for no limit.</summary>
-    public float MaxAngularVelocity { get => maxAngularVelocity; set => maxAngularVelocity = Maths.Max(0.0f, value); }
+    public float MaxAngularVelocity { get => _maxAngularVelocity; set => _maxAngularVelocity = Maths.Max(0.0f, value); }
 
     // Public state
-    public bool IsGrounded => onFloor && _reach > 0.0f;
-    public float SuspensionCompression => displacement / suspensionDistance;
-    public float AngularVelocity => angularVelocity;
-    public float WheelRotation => wheelRotation;
-    public float Rpm => angularVelocity * 60.0f / (2.0f * Maths.PI);
-    public Float3 ContactPoint => contactPoint;
-    public Float3 ContactNormal => contactNormal;
+    public bool IsGrounded => _onFloor && _reach > 0.0f;
+    public float SuspensionCompression => _displacement / _suspensionDistance;
+    public float AngularVelocity => _angularVelocity;
+    public float WheelRotation => _wheelRotation;
+    public float Rpm => _angularVelocity * 60.0f / (2.0f * Maths.PI);
+    public Float3 ContactPoint => _contactPoint;
+    public Float3 ContactNormal => _contactNormal;
 
     /// <summary>The load pressing the tyre into the ground, in newtons. Zero in the air.</summary>
     public float Load => IsGrounded ? _load : 0.0f;
@@ -308,7 +308,7 @@ public sealed class WheelCollider : Component
     public float AirTime => _airTime;
 
     /// <summary>The body this wheel pushes on.</summary>
-    public Rigidbody3D? Body => rb;
+    public Rigidbody3D? Body => _rb;
 
     /// <summary>
     /// How fast the tyre's surface slides over the ground along its heading, in m/s. Positive while the ground runs
@@ -321,32 +321,32 @@ public sealed class WheelCollider : Component
 
     public override void OnValidate()
     {
-        radius = Maths.Max(0.01f, radius);
-        width = Maths.Max(0.01f, width);
-        forwardRayCount = Odd(forwardRayCount);
-        sideRayCount = Maths.Max(1, sideRayCount);
-        suspensionDistance = Maths.Max(0.01f, suspensionDistance);
-        suspensionFrequency = Maths.Clamp(suspensionFrequency, 0.1f, 30.0f);
-        suspensionDampingRatio = Maths.Max(0.0f, suspensionDampingRatio);
-        sprungMass = Maths.Max(0.0f, sprungMass);
-        preload = Maths.Clamp(preload, 0.0f, 1.0f);
-        forwardFriction = Maths.Max(0.0f, forwardFriction);
-        sidewaysFriction = Maths.Max(0.0f, sidewaysFriction);
-        weightTransfer = Maths.Clamp(weightTransfer, 0.0f, 1.0f);
-        camberThrust = Maths.Max(0.0f, camberThrust);
-        dragTorque = Maths.Max(0.0f, dragTorque);
-        wheelMass = Maths.Max(0.01f, wheelMass);
-        spinDamping = Maths.Max(0.0f, spinDamping);
-        maxAngularVelocity = Maths.Max(0.0f, maxAngularVelocity);
+        _radius = Maths.Max(0.01f, _radius);
+        _width = Maths.Max(0.01f, _width);
+        _forwardRayCount = Odd(_forwardRayCount);
+        _sideRayCount = Maths.Max(1, _sideRayCount);
+        _suspensionDistance = Maths.Max(0.01f, _suspensionDistance);
+        _suspensionFrequency = Maths.Clamp(_suspensionFrequency, 0.1f, 30.0f);
+        _suspensionDampingRatio = Maths.Max(0.0f, _suspensionDampingRatio);
+        _sprungMass = Maths.Max(0.0f, _sprungMass);
+        _preload = Maths.Clamp(_preload, 0.0f, 1.0f);
+        _forwardFriction = Maths.Max(0.0f, _forwardFriction);
+        _sidewaysFriction = Maths.Max(0.0f, _sidewaysFriction);
+        _weightTransfer = Maths.Clamp(_weightTransfer, 0.0f, 1.0f);
+        _camberThrust = Maths.Max(0.0f, _camberThrust);
+        _dragTorque = Maths.Max(0.0f, _dragTorque);
+        _wheelMass = Maths.Max(0.01f, _wheelMass);
+        _spinDamping = Maths.Max(0.0f, _spinDamping);
+        _maxAngularVelocity = Maths.Max(0.0f, _maxAngularVelocity);
     }
 
     private static int Odd(int count) => Maths.Max(1, count) | 1;
 
     public override void OnEnable()
     {
-        _rayFilter = proxy => _world != null && _rayCar != null && _world.CastAccepts(_rayCar, proxy, layerMask);
+        _rayFilter = proxy => _world != null && _rayCar != null && _world.CastAccepts(_rayCar, proxy, _layerMask);
         Bind();
-        if (rb.IsNotValid())
+        if (_rb.IsNotValid())
         {
             Debug.LogError("WheelCollider requires an enabled Rigidbody3D on itself or a parent GameObject.");
             return;
@@ -377,7 +377,7 @@ public sealed class WheelCollider : Component
         // right = axle. Steer rotates about the suspension axis, camber tilts about forward, spin about the axle.
         Quaternion steer = Quaternion.AxisAngle(Float3.UnitY, SteerAngle);
         Quaternion camberQ = Quaternion.AxisAngle(Float3.UnitZ, CamberRadians());
-        Quaternion spin = Quaternion.AxisAngle(Float3.UnitX, wheelRotation);
+        Quaternion spin = Quaternion.AxisAngle(Float3.UnitX, _wheelRotation);
         VisualTransform.Rotation = Transform.Rotation * steer * camberQ * spin;
         VisualTransform.Position = GetWheelCenter();
     }
@@ -388,8 +388,8 @@ public sealed class WheelCollider : Component
     /// <summary>The wheel centre for drawing, between the last two physics steps like the interpolated body it hangs from.</summary>
     public Float3 GetWheelCenter()
     {
-        float shown = Maths.Lerp(_previousDisplacement, displacement, Time.FixedAlpha);
-        return Transform.Position - Transform.Up * (suspensionDistance - shown);
+        float shown = Maths.Lerp(_previousDisplacement, _displacement, Time.FixedAlpha);
+        return Transform.Position - Transform.Up * (_suspensionDistance - shown);
     }
 
     /// <summary>What the wheel rests on. False in the air.</summary>
@@ -398,17 +398,17 @@ public sealed class WheelCollider : Component
         hit = default;
         if (!IsGrounded) return false;
 
-        hit.Point = contactPoint;
-        hit.Normal = contactNormal;
+        hit.Point = _contactPoint;
+        hit.Normal = _contactNormal;
         hit.ForwardDir = _planeFwd.ToProwl();
         hit.SidewaysDir = _planeRight.ToProwl();
         hit.Force = _load;
         hit.ForwardSlip = _forwardSlip;
         hit.SidewaysSlip = _sidewaysSlip;
-        if (groundBody != null && groundBody.MotionType != MotionType.Static)
+        if (_groundBody != null && _groundBody.MotionType != MotionType.Static)
         {
-            JVector arm = contactPoint.ToJitter() - groundBody.Position;
-            hit.GroundVelocity = (groundBody.Velocity + JVector.Cross(groundBody.AngularVelocity, arm)).ToProwl();
+            JVector arm = _contactPoint.ToJitter() - _groundBody.Position;
+            hit.GroundVelocity = (_groundBody.Velocity + JVector.Cross(_groundBody.AngularVelocity, arm)).ToProwl();
         }
         if (_world != null && _groundProxy != null)
         {
@@ -442,12 +442,12 @@ public sealed class WheelCollider : Component
     {
         Rigidbody3D? found = FindBody();
         PhysicsWorld? world = ScenePhysics;
-        if (_bound && ReferenceEquals(found, rb) && ReferenceEquals(world, _boundWorld)) return;
+        if (_bound && ReferenceEquals(found, _rb) && ReferenceEquals(world, _boundWorld)) return;
 
         Unbind();
-        rb = found;
-        if (rb.IsNotValid() || world == null) return;
-        if (!world.WheelsOnBody.TryGetValue(rb!, out List<WheelCollider>? wheels)) world.WheelsOnBody[rb!] = wheels = [];
+        _rb = found;
+        if (_rb.IsNotValid() || world == null) return;
+        if (!world._wheelsOnBody.TryGetValue(_rb!, out List<WheelCollider>? wheels)) world._wheelsOnBody[_rb!] = wheels = [];
         wheels.Add(this);
         _boundWorld = world;
         _bound = true;
@@ -455,16 +455,16 @@ public sealed class WheelCollider : Component
 
     private void Unbind()
     {
-        if (_bound && !ReferenceEquals(rb, null) && _boundWorld!.WheelsOnBody.TryGetValue(rb, out List<WheelCollider>? wheels))
+        if (_bound && !ReferenceEquals(_rb, null) && _boundWorld!._wheelsOnBody.TryGetValue(_rb, out List<WheelCollider>? wheels))
         {
             wheels.Remove(this);
-            if (wheels.Count == 0) _boundWorld.WheelsOnBody.Remove(rb);
+            if (wheels.Count == 0) _boundWorld._wheelsOnBody.Remove(_rb);
         }
         _boundWorld = null;
         _bound = false;
     }
 
-    private int WheelCount => _bound && _boundWorld!.WheelsOnBody.TryGetValue(rb!, out List<WheelCollider>? wheels) ? Maths.Max(1, wheels.Count) : 1;
+    private int WheelCount => _bound && _boundWorld!._wheelsOnBody.TryGetValue(_rb!, out List<WheelCollider>? wheels) ? Maths.Max(1, wheels.Count) : 1;
 
     // ----------------------------------------------------------------
     //  Once a step: find the ground
@@ -474,18 +474,18 @@ public sealed class WheelCollider : Component
     {
         if (timeStep <= 0.0f) return;
         Bind();
-        if (rb.IsNotValid() || rb!.Native == null) return;
+        if (_rb.IsNotValid() || _rb!.Native == null) return;
 
-        RigidBody car = rb.Native;
+        RigidBody car = _rb.Native;
         World world = car.World;
         float gravity = _world != null ? Float3.Length(_world.Gravity) : 9.81f;
 
         // The Transform is interpolated for rendering and trails the simulation, so the wheel's pose is rebuilt
         // from where the physics body really is.
-        Quaternion toBody = Quaternion.Inverse(rb.Transform.Rotation);
-        Float3 localMount = toBody * (Transform.Position - rb.Transform.Position);
-        Quaternion wheelRotation = rb.Rotation * (toBody * Transform.Rotation);
-        Float3 mountF = rb.Position + rb.Rotation * localMount;
+        Quaternion toBody = Quaternion.Inverse(_rb.Transform.Rotation);
+        Float3 localMount = toBody * (Transform.Position - _rb.Transform.Position);
+        Quaternion wheelRotation = _rb.Rotation * (toBody * Transform.Rotation);
+        Float3 mountF = _rb.Position + _rb.Rotation * localMount;
 
         // Wheel frame: suspension axis (up), steered forward, axle toward the wheel's right.
         Float3 upF = Float3.Normalize(wheelRotation * Float3.UnitY);
@@ -503,14 +503,14 @@ public sealed class WheelCollider : Component
 
         _rayCar = car;
         bool grounded = CastGround(world, mount, up, fwd, axle, out float rawCompression, out Float3 normal, out Float3 point, out IDynamicTreeProxy? proxy, out RigidBody? gb);
-        float newDisplacement = grounded ? Maths.Clamp(rawCompression, 0.0f, suspensionDistance) : 0.0f;
+        float newDisplacement = grounded ? Maths.Clamp(rawCompression, 0.0f, _suspensionDistance) : 0.0f;
 
         // A body asleep on still ground stays asleep: nothing the wheel would push with has changed since it settled.
         if (!car.IsActive)
         {
             bool groundMoving = gb != null && gb.MotionType != MotionType.Static && gb.IsActive
                 && (gb.Velocity.LengthSquared() > 1e-4f || gb.AngularVelocity.LengthSquared() > 1e-4f);
-            bool changed = grounded != onFloor || Maths.Abs(newDisplacement - displacement) > 1e-3f || MotorTorque != 0.0f
+            bool changed = grounded != _onFloor || Maths.Abs(newDisplacement - _displacement) > 1e-3f || MotorTorque != 0.0f
                 || Maths.Abs(SteerAngle - _sleptSteer) > 1e-4f || Maths.Abs(BrakeTorque - _sleptBrake) > 1e-3f || groundMoving;
             if (!changed) return;
             car.SetActivationState(true);
@@ -518,14 +518,14 @@ public sealed class WheelCollider : Component
         _sleptSteer = SteerAngle;
         _sleptBrake = BrakeTorque;
 
-        _previousDisplacement = displacement;
+        _previousDisplacement = _displacement;
         if (!grounded)
         {
-            onFloor = false;
-            groundBody = null;
+            _onFloor = false;
+            _groundBody = null;
             _groundProxy = null;
             _anchored = false;
-            displacement = 0.0f;
+            _displacement = 0.0f;
             _groundedTime = 0.0f;
             _airTime += timeStep;
             return;
@@ -541,22 +541,22 @@ public sealed class WheelCollider : Component
             _groundedTime = 0.0f;
             _airTime += timeStep;
         }
-        onFloor = true;
+        _onFloor = true;
         _reach = rawCompression;
-        groundBody = gb;
+        _groundBody = gb;
         _groundProxy = proxy;
-        displacement = newDisplacement;
-        contactNormal = normal;
-        contactPoint = point;
+        _displacement = newDisplacement;
+        _contactNormal = normal;
+        _contactPoint = point;
         _surfaceGrip = SurfaceGrip(proxy);
 
-        float sMass = sprungMass > 0.0f ? sprungMass : (float)rb.Mass / WheelCount;
-        _sprungMass = sMass;
-        float omega = 2.0f * Maths.PI * suspensionFrequency;
+        float sMass = _sprungMass > 0.0f ? _sprungMass : (float)_rb.Mass / WheelCount;
+        _effectiveSprungMass = sMass;
+        float omega = 2.0f * Maths.PI * _suspensionFrequency;
         _springK = sMass * omega * omega;
-        _damperC = 2.0f * suspensionDampingRatio * sMass * omega;
-        _preloadForce = preload * sMass * gravity;
-        _damperCap = _springK * suspensionDistance + _preloadForce;
+        _damperC = 2.0f * _suspensionDampingRatio * sMass * omega;
+        _preloadForce = _preload * sMass * gravity;
+        _damperCap = _springK * _suspensionDistance + _preloadForce;
 
         // Grip acts in the ground plane.
         JVector cn = normal.ToJitter();
@@ -576,7 +576,7 @@ public sealed class WheelCollider : Component
         _planeRight = planeRight;
 
         // How hard a bottomed out wheel pushes back per metre it sinks in, counted as load so it still grips.
-        _depenetrationStiffness = depenetrate ? _sprungMass * Maths.Max(gravity, 1.0f) / radius : 0.0f;
+        _depenetrationStiffness = _depenetrate ? _effectiveSprungMass * Maths.Max(gravity, 1.0f) / _radius : 0.0f;
     }
 
     private float SurfaceGrip(IDynamicTreeProxy? proxy)
@@ -596,30 +596,30 @@ public sealed class WheelCollider : Component
 
     private void OnPreSubStep(float dt)
     {
-        if (rb.IsNotValid() || rb!.Native == null || dt <= 0.0f) return;
+        if (_rb.IsNotValid() || _rb!.Native == null || dt <= 0.0f) return;
 
-        RigidBody car = rb.Native;
+        RigidBody car = _rb.Native;
         if (!car.IsActive) return;
 
-        float inertia = Maths.Max(0.5f * wheelMass * radius * radius, 1e-6f);
+        float inertia = Maths.Max(0.5f * _wheelMass * _radius * _radius, 1e-6f);
         float brake = Maths.Max(0.0f, BrakeTorque);
         float frictionTorque = 0.0f;
         bool held = false;
         float groundSpeed = 0.0f;
 
-        if (onFloor)
+        if (_onFloor)
         {
             // The body has moved on since the ground was found, so the mount and contact move with it, and the
             // spring sees how far it closed on the ground in the meantime.
             JVector drift = car.Position - _bodyAtStep;
-            bool movingGround = groundBody != null && groundBody.MotionType != MotionType.Static;
-            JVector groundDrift = movingGround ? groundBody!.Position - _groundAtStep : JVector.Zero;
+            bool movingGround = _groundBody != null && _groundBody.MotionType != MotionType.Static;
+            JVector groundDrift = movingGround ? _groundBody!.Position - _groundAtStep : JVector.Zero;
             JVector mount = _mountJ + drift;
             JVector contact = _contactJ + drift;
-            JVector n = contactNormal.ToJitter();
+            JVector n = _contactNormal.ToJitter();
             float upOnNormal = Maths.Max(JVector.Dot(_upJ, n), 0.1f);
             float rawReach = _reach - JVector.Dot(drift - groundDrift, n) / upOnNormal;
-            float reach = Maths.Min(rawReach, suspensionDistance);
+            float reach = Maths.Min(rawReach, _suspensionDistance);
             float compression = Maths.Max(reach, 0.0f);
 
             // Damper speed is measured along the ground normal, so driving over flat ground with the body pitched
@@ -627,7 +627,7 @@ public sealed class WheelCollider : Component
             // share of mass, so even very stiff springs settle instead of bouncing the car.
             float closing = -(float)Double3.Dot(ContactVel(car, D(mount)), D(n)) / upOnNormal;
             float spring = _springK * compression;
-            float mass = Maths.Max(_sprungMass, 1e-3f);
+            float mass = Maths.Max(_effectiveSprungMass, 1e-3f);
             float implicitForce = (_springK * (reach + closing * dt) + _damperC * closing) / (1.0f + (_damperC * dt + _springK * dt * dt) / mass);
             float damperForce = Maths.Clamp(implicitForce - spring, -_damperCap, _damperCap);
 
@@ -636,7 +636,7 @@ public sealed class WheelCollider : Component
             // Suspension bottomed out and the wheel is inside the surface: extra load, by how deep it is and how fast it
             // is still closing, so the rigid wheel does not sink in. Worked out every substep, so it lets go the moment
             // the wheel starts back out.
-            float penetration = Maths.Max(0.0f, rawReach - suspensionDistance);
+            float penetration = Maths.Max(0.0f, rawReach - _suspensionDistance);
             float depenetration = penetration > 0.0f ? Maths.Max(0.0f, _depenetrationStiffness * (penetration * 12.0f + closing * 0.8f)) : 0.0f;
             float load = touching ? Maths.Max(0.0f, spring + _preloadForce + damperForce + depenetration) : 0.0f;
             _load = load;
@@ -648,7 +648,7 @@ public sealed class WheelCollider : Component
             PushGround(-suspensionImpulse, contact, dt);
 
             // Grip pushes somewhere between the body's centre height and the ground, by WeightTransfer.
-            double height = Double3.Dot(D(car.Position) - D(contact), D(n)) * (1.0f - weightTransfer);
+            double height = Double3.Dot(D(car.Position) - D(contact), D(n)) * (1.0f - _weightTransfer);
             if (height < 0.0) height = 0.0;
             JVector forcePoint = contact + n * (float)height;
 
@@ -663,11 +663,11 @@ public sealed class WheelCollider : Component
             // cannot creep it away. Sideways always; along the tyre only while the brake holds the wheel, below.
             float actualFwd = (float)Double3.Dot(vActual, D(_planeFwd));
             float actualLat = (float)Double3.Dot(vActual, D(_planeRight));
-            if (_anchored && (Maths.Abs(actualFwd) > ReleaseSpeed || Maths.Abs(actualLat) > ReleaseSpeed || _anchorGround != groundBody)) _anchored = false;
+            if (_anchored && (Maths.Abs(actualFwd) > ReleaseSpeed || Maths.Abs(actualLat) > ReleaseSpeed || _anchorGround != _groundBody)) _anchored = false;
             if (!_anchored && Maths.Abs(actualFwd) < AnchorSpeed && Maths.Abs(actualLat) < AnchorSpeed)
             {
                 _anchored = true;
-                _anchorGround = groundBody;
+                _anchorGround = _groundBody;
                 _anchor = ToGround(mount, movingGround);
             }
 
@@ -676,32 +676,32 @@ public sealed class WheelCollider : Component
             JVector creep = _anchored ? mount - FromGround(_anchor, movingGround) : JVector.Zero;
             if (_anchored) vLat += AnchorPull * JVector.Dot(creep, _planeRight) / dt;
 
-            float maxLong = forwardFriction * _surfaceGrip * load;
-            float maxLat = sidewaysFriction * _surfaceGrip * load;
+            float maxLong = _forwardFriction * _surfaceGrip * load;
+            float maxLat = _sidewaysFriction * _surfaceGrip * load;
             float speed = Maths.Max(Maths.Abs(vFwd), LowSpeed);
 
             // How much a force moves the slip within this substep: the body's share of mass, plus a moving ground's.
-            float bodyResponse = dt / Maths.Max(_sprungMass, 1e-3f);
-            if (movingGround && groundBody!.MotionType == MotionType.Dynamic) bodyResponse += dt / Maths.Max((float)groundBody.Mass, 1e-3f);
+            float bodyResponse = dt / Maths.Max(_effectiveSprungMass, 1e-3f);
+            if (movingGround && _groundBody!.MotionType == MotionType.Dynamic) bodyResponse += dt / Maths.Max((float)_groundBody.Mass, 1e-3f);
 
             // First the wheel is taken to keep turning, with the brake and rolling resistance as a steady torque against
             // its spin, and the tyre force is solved against the spin that leaves. A braked wheel then rolls on where the
             // ground's pull balances the brake.
-            float brakeHold = brake + dragTorque;
-            float turning = Maths.Abs(angularVelocity) > 1e-3f ? Maths.Sign(angularVelocity) : Maths.Sign(vFwd);
-            float spun = angularVelocity + (MotorTorque - brakeHold * turning) * dt / inertia;
-            float longSlip = vFwd - spun * radius;
-            float fLong = TyreForce(longSlip, speed, bodyResponse + dt * radius * radius / inertia, maxLong, forwardCurve);
+            float brakeHold = brake + _dragTorque;
+            float turning = Maths.Abs(_angularVelocity) > 1e-3f ? Maths.Sign(_angularVelocity) : Maths.Sign(vFwd);
+            float spun = _angularVelocity + (MotorTorque - brakeHold * turning) * dt / inertia;
+            float longSlip = vFwd - spun * _radius;
+            float fLong = TyreForce(longSlip, speed, bodyResponse + dt * _radius * _radius / inertia, maxLong, _forwardCurve);
 
             // Only if that would wind the wheel backwards has the brake really stopped it. A stopped wheel takes the
             // tyre's pull through the brake, so it stays still and grips only as hard as the brake can resist.
-            float spinAfter = spun - fLong * radius * dt / inertia;
+            float spinAfter = spun - fLong * _radius * dt / inertia;
             held = Maths.Abs(MotorTorque) <= brakeHold && (turning == 0.0f || Maths.Sign(spinAfter) != turning);
             if (held)
             {
                 longSlip = vFwd + (_anchored ? AnchorPull * JVector.Dot(creep, _planeFwd) / dt : 0.0f);
-                float strongest = (brakeHold + Maths.Abs(MotorTorque)) / radius;
-                fLong = Maths.Clamp(TyreForce(longSlip, speed, bodyResponse, maxLong, forwardCurve), -strongest, strongest);
+                float strongest = (brakeHold + Maths.Abs(MotorTorque)) / _radius;
+                fLong = Maths.Clamp(TyreForce(longSlip, speed, bodyResponse, maxLong, _forwardCurve), -strongest, strongest);
             }
             else if (_anchored)
             {
@@ -709,11 +709,11 @@ public sealed class WheelCollider : Component
                 _anchor = ToGround(FromGround(_anchor, movingGround) + _planeFwd * JVector.Dot(creep, _planeFwd), movingGround);
             }
 
-            float fLat = TyreForce(vLat, speed, bodyResponse, maxLat, sidewaysCurve);
-            fLat += camberThrust * load * JVector.Dot(_wheelUpJ, _planeRight);
+            float fLat = TyreForce(vLat, speed, bodyResponse, maxLat, _sidewaysCurve);
+            fLat += _camberThrust * load * JVector.Dot(_wheelUpJ, _planeRight);
 
             // Both directions share one budget, an ellipse through the two peak grips.
-            float peakLong = maxLong * forwardCurve.ExtremumValue, peakLat = maxLat * sidewaysCurve.ExtremumValue;
+            float peakLong = maxLong * _forwardCurve.ExtremumValue, peakLat = maxLat * _sidewaysCurve.ExtremumValue;
             float ex = peakLong > 0.0f ? fLong / peakLong : (fLong != 0.0f ? float.PositiveInfinity : 0.0f);
             float ey = peakLat > 0.0f ? fLat / peakLat : (fLat != 0.0f ? float.PositiveInfinity : 0.0f);
             float e = Maths.Sqrt(ex * ex + ey * ey);
@@ -724,7 +724,7 @@ public sealed class WheelCollider : Component
                 _anchored = false;
             }
 
-            frictionTorque = -fLong * radius;
+            frictionTorque = -fLong * _radius;
             _fLong = fLong;
             _fLat = fLat;
             groundSpeed = actualFwd;
@@ -738,24 +738,24 @@ public sealed class WheelCollider : Component
 
         // Spin: the tyre's reaction, the drive and a little damping, then the brake and rolling resistance pull
         // it toward rest without ever reversing it.
-        bool onGround = onFloor && _load > 0.0f;
+        bool onGround = _onFloor && _load > 0.0f;
         if (held)
         {
-            angularVelocity = 0.0f;
+            _angularVelocity = 0.0f;
             _forwardSlip = groundSpeed;
             return;
         }
-        if (onGround) angularVelocity += frictionTorque * dt / inertia;
-        angularVelocity += MotorTorque * dt / inertia;
-        angularVelocity /= 1.0f + spinDamping * dt / inertia;
+        if (onGround) _angularVelocity += frictionTorque * dt / inertia;
+        _angularVelocity += MotorTorque * dt / inertia;
+        _angularVelocity /= 1.0f + _spinDamping * dt / inertia;
 
-        float brakeDelta = (brake + (onGround ? dragTorque : 0.0f)) * dt / inertia;
-        if (Maths.Abs(angularVelocity) <= brakeDelta) angularVelocity = 0.0f;
-        else angularVelocity -= (angularVelocity > 0.0f ? 1.0f : -1.0f) * brakeDelta;
+        float brakeDelta = (brake + (onGround ? _dragTorque : 0.0f)) * dt / inertia;
+        if (Maths.Abs(_angularVelocity) <= brakeDelta) _angularVelocity = 0.0f;
+        else _angularVelocity -= (_angularVelocity > 0.0f ? 1.0f : -1.0f) * brakeDelta;
 
-        if (maxAngularVelocity > 0.0f) angularVelocity = Maths.Clamp(angularVelocity, -maxAngularVelocity, maxAngularVelocity);
-        if (onFloor) _forwardSlip = groundSpeed - angularVelocity * radius;
-        wheelRotation = (wheelRotation + angularVelocity * dt) % (2.0f * Maths.PI);
+        if (_maxAngularVelocity > 0.0f) _angularVelocity = Maths.Clamp(_angularVelocity, -_maxAngularVelocity, _maxAngularVelocity);
+        if (_onFloor) _forwardSlip = groundSpeed - _angularVelocity * _radius;
+        _wheelRotation = (_wheelRotation + _angularVelocity * dt) % (2.0f * Maths.PI);
     }
 
     // The tyre force for a slip speed, from the friction curve. The slip is first settled by how far that force
@@ -773,16 +773,16 @@ public sealed class WheelCollider : Component
         if (_world == null) return JVector.Zero;
         JVector gravity = _world.Gravity.ToJitter();
         JVector own = car.AffectedByGravity ? gravity : JVector.Zero;
-        if (movingGround && groundBody!.MotionType == MotionType.Dynamic && groundBody.AffectedByGravity) own -= gravity;
+        if (movingGround && _groundBody!.MotionType == MotionType.Dynamic && _groundBody.AffectedByGravity) own -= gravity;
         return own;
     }
 
-    private float CamberRadians() => camber * (Maths.PI / 180.0f) * _side;
+    private float CamberRadians() => _camber * (Maths.PI / 180.0f) * _side;
 
     // Tilt the axle about the forward axis by the (side-mirrored) camber angle.
     private JVector ApplyCamber(JVector axle, JVector fwd)
     {
-        if (camber == 0.0f) return axle;
+        if (_camber == 0.0f) return axle;
         JVector tilted = JVector.Transform(axle, JMatrix.CreateRotationMatrix(fwd, CamberRadians()));
         JVector.NormalizeInPlace(ref tilted);
         return tilted;
@@ -796,8 +796,8 @@ public sealed class WheelCollider : Component
     private Double3 ContactVel(RigidBody car, Double3 contactD)
     {
         Double3 v = D(car.Velocity) + Double3.Cross(D(car.AngularVelocity), contactD - D(car.Position));
-        if (groundBody != null && groundBody.MotionType != MotionType.Static)
-            v -= D(groundBody.Velocity) + Double3.Cross(D(groundBody.AngularVelocity), contactD - D(groundBody.Position));
+        if (_groundBody != null && _groundBody.MotionType != MotionType.Static)
+            v -= D(_groundBody.Velocity) + Double3.Cross(D(_groundBody.AngularVelocity), contactD - D(_groundBody.Position));
         return v;
     }
 
@@ -815,14 +815,14 @@ public sealed class WheelCollider : Component
         groundProxy = null;
         ground = null;
 
-        int lat = Maths.Max(1, sideRayCount);
-        int lon = Odd(forwardRayCount);
-        float halfW = width * 0.5f;
-        float stepX = lat == 1 ? 0.0f : width / (lat - 1);
-        float stepY = lon == 1 ? 0.0f : radius * 2.0f / (lon - 1);
+        int lat = Maths.Max(1, _sideRayCount);
+        int lon = Odd(_forwardRayCount);
+        float halfW = _width * 0.5f;
+        float stepX = lat == 1 ? 0.0f : _width / (lat - 1);
+        float stepY = lon == 1 ? 0.0f : _radius * 2.0f / (lon - 1);
         float patchX = lat == 1 ? halfW : stepX * 0.5f;
-        float patchY = lon == 1 ? radius : stepY * 0.5f;
-        float reach = suspensionDistance + radius + 0.05f;
+        float patchY = lon == 1 ? _radius : stepY * 0.5f;
+        float reach = _suspensionDistance + _radius + 0.05f;
 
         float best = float.NegativeInfinity;
         float weightSum = 0.0f;
@@ -835,7 +835,7 @@ public sealed class WheelCollider : Component
             float x = lat == 1 ? 0.0f : -halfW + stepX * xi;
             for (int yi = 0; yi < lon; yi++)
             {
-                float y = lon == 1 ? 0.0f : -radius + stepY * yi;
+                float y = lon == 1 ? 0.0f : -_radius + stepY * yi;
                 JVector origin = mount + fwd * y + axle * x;
 
                 if (!world.DynamicTree.RayCast(origin, -up, reach, _rayFilter, null, out IDynamicTreeProxy? proxy, out JVector n, out float dist))
@@ -846,8 +846,8 @@ public sealed class WheelCollider : Component
                 if (upward < MinSupportCos) continue;
 
                 JVector hit = origin - up * dist;
-                float curvature = Maths.Sqrt(Maths.Max(0.0f, radius * radius - y * y));
-                float c = suspensionDistance + curvature - dist;
+                float curvature = Maths.Sqrt(Maths.Max(0.0f, _radius * _radius - y * y));
+                float c = _suspensionDistance + curvature - dist;
                 JVector touch = hit;
 
                 // The wheel resting flat on this surface: its lowest point toward the surface, round across the
@@ -855,16 +855,16 @@ public sealed class WheelCollider : Component
                 float across = JVector.Dot(axle, n);
                 JVector inPlane = n - axle * across;
                 float inPlaneLength = inPlane.Length();
-                float lowest = radius * inPlaneLength + halfW * Maths.Abs(across);
+                float lowest = _radius * inPlaneLength + halfW * Maths.Abs(across);
                 float extension = (JVector.Dot(mount - hit, n) - lowest) / upward;
                 JVector center = mount - up * extension;
                 JVector tangent = center - axle * (halfW * Maths.Sign(across));
-                if (inPlaneLength > 1e-6f) tangent -= inPlane * (radius / inPlaneLength);
+                if (inPlaneLength > 1e-6f) tangent -= inPlane * (_radius / inPlaneLength);
                 float along = JVector.Dot(tangent - mount, fwd);
                 float side = JVector.Dot(tangent - mount, axle);
-                if (Maths.Abs(along - y) <= patchY + 1e-4f && Maths.Abs(side - x) <= patchX + 1e-4f && suspensionDistance - extension > c)
+                if (Maths.Abs(along - y) <= patchY + 1e-4f && Maths.Abs(side - x) <= patchX + 1e-4f && _suspensionDistance - extension > c)
                 {
-                    c = suspensionDistance - extension;
+                    c = _suspensionDistance - extension;
                     touch = tangent;
                 }
 
@@ -907,13 +907,13 @@ public sealed class WheelCollider : Component
     // pushing, so a car and the body under it can settle and sleep together.
     private void PushGround(JVector impulse, JVector point, float dt)
     {
-        if (groundBody == null || groundBody.MotionType != MotionType.Dynamic) return;
-        if (!groundBody.IsActive) groundBody.SetActivationState(true);
+        if (_groundBody == null || _groundBody.MotionType != MotionType.Dynamic) return;
+        if (!_groundBody.IsActive) _groundBody.SetActivationState(true);
 
-        float max = MaxGroundAcceleration * (float)groundBody.Mass * dt;
+        float max = MaxGroundAcceleration * (float)_groundBody.Mass * dt;
         if (impulse.LengthSquared() > max * max) impulse *= max / impulse.Length();
 
-        Push(groundBody, impulse, point);
+        Push(_groundBody, impulse, point);
     }
 
     // Jitter's ApplyImpulse restarts a body's sleep timer on every call, which would keep a parked car awake for
@@ -928,10 +928,10 @@ public sealed class WheelCollider : Component
 
     // The anchor is kept in the moving ground's own space, so it rides along with a platform.
     private JVector ToGround(JVector point, bool movingGround)
-        => movingGround ? JVector.ConjugatedTransform(point - groundBody!.Position, groundBody.Orientation) : point;
+        => movingGround ? JVector.ConjugatedTransform(point - _groundBody!.Position, _groundBody.Orientation) : point;
 
     private JVector FromGround(JVector local, bool movingGround)
-        => movingGround ? JVector.Transform(local, groundBody!.Orientation) + groundBody.Position : local;
+        => movingGround ? JVector.Transform(local, _groundBody!.Orientation) + _groundBody.Position : local;
 
     public override void DrawGizmos()
     {
@@ -948,36 +948,36 @@ public sealed class WheelCollider : Component
         Float3 r1 = Float3.Normalize(fwdJ.ToProwl());
         Float3 r2 = Float3.Normalize(Float3.Cross(axle, r1));
 
-        float halfW = width * 0.5f;
+        float halfW = _width * 0.5f;
         Float3 leftC = center + axle * halfW;
         Float3 rightC = center - axle * halfW;
 
-        Color color = onFloor ? new Color(0f, 1f, 0f, 1f) : new Color(1f, 0.5f, 0f, 1f);
+        Color color = _onFloor ? new Color(0f, 1f, 0f, 1f) : new Color(1f, 0.5f, 0f, 1f);
 
-        Debug.DrawWireCircle(leftC, axle, radius, color, 24);
-        Debug.DrawWireCircle(rightC, axle, radius, color, 24);
+        Debug.DrawWireCircle(leftC, axle, _radius, color, 24);
+        Debug.DrawWireCircle(rightC, axle, _radius, color, 24);
 
         // Spinning spokes (one red) so the wheel's spin is visible. If they don't turn, it isn't spinning.
         for (int i = 0; i < 4; i++)
         {
-            float a = i * (Maths.PI * 0.5f) + wheelRotation;
+            float a = i * (Maths.PI * 0.5f) + _wheelRotation;
             Float3 dir = r1 * Maths.Cos(a) + r2 * Maths.Sin(a);
             Color sc = i == 0 ? new Color(1f, 0f, 0f, 1f) : color;
-            Debug.DrawLine(leftC + dir * radius, rightC + dir * radius, sc);
-            Debug.DrawLine(center, center + dir * radius, sc);
+            Debug.DrawLine(leftC + dir * _radius, rightC + dir * _radius, sc);
+            Debug.DrawLine(center, center + dir * _radius, sc);
         }
 
         // Suspension travel line (yellow).
-        Debug.DrawLine(Transform.Position, Transform.Position - up * suspensionDistance, new Color(1f, 1f, 0f, 1f));
+        Debug.DrawLine(Transform.Position, Transform.Position - up * _suspensionDistance, new Color(1f, 1f, 0f, 1f));
 
-        if (onFloor)
+        if (_onFloor)
         {
-            DrawCross(contactPoint, 0.06f, new Color(1f, 1f, 1f, 1f));               // contact point (white)
-            Debug.DrawLine(contactPoint, contactPoint + contactNormal * 0.3f, new Color(0f, 0.8f, 1f, 1f));   // normal (cyan)
-            Debug.DrawLine(contactPoint, contactPoint + _planeFwd.ToProwl() * 0.4f, new Color(0.2f, 0.4f, 1f, 1f)); // roll dir (blue)
-            Debug.DrawLine(contactPoint, contactPoint + _planeRight.ToProwl() * 0.3f, new Color(1f, 0f, 1f, 1f));   // lateral (magenta)
-            Debug.DrawLine(contactPoint, contactPoint + _planeFwd.ToProwl() * (_fLong * 0.002f), new Color(1f, 1f, 0f, 1f));   // long force (yellow)
-            Debug.DrawLine(contactPoint, contactPoint + _planeRight.ToProwl() * (_fLat * 0.002f), new Color(1f, 0.5f, 0f, 1f)); // lat force (orange)
+            DrawCross(_contactPoint, 0.06f, new Color(1f, 1f, 1f, 1f));               // contact point (white)
+            Debug.DrawLine(_contactPoint, _contactPoint + _contactNormal * 0.3f, new Color(0f, 0.8f, 1f, 1f));   // normal (cyan)
+            Debug.DrawLine(_contactPoint, _contactPoint + _planeFwd.ToProwl() * 0.4f, new Color(0.2f, 0.4f, 1f, 1f)); // roll dir (blue)
+            Debug.DrawLine(_contactPoint, _contactPoint + _planeRight.ToProwl() * 0.3f, new Color(1f, 0f, 1f, 1f));   // lateral (magenta)
+            Debug.DrawLine(_contactPoint, _contactPoint + _planeFwd.ToProwl() * (_fLong * 0.002f), new Color(1f, 1f, 0f, 1f));   // long force (yellow)
+            Debug.DrawLine(_contactPoint, _contactPoint + _planeRight.ToProwl() * (_fLat * 0.002f), new Color(1f, 0.5f, 0f, 1f)); // lat force (orange)
         }
     }
 

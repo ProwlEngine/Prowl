@@ -206,14 +206,14 @@ public sealed class StateMachineNode : AnimationGraphNode
 
 public sealed class StateOutputNode : AnimationGraphNode
 {
-    internal static readonly InputPin Enter = FlagInput("Enter");
-    internal static readonly InputPin Exit = FlagInput("Exit");
+    internal static readonly InputPin s_enter = FlagInput("Enter");
+    internal static readonly InputPin s_exit = FlagInput("Exit");
 
     private readonly InputPin _pose = PoseInput();
 
     public StateOutputNode() : base(AnimationNodeIds.StateOutput, "State Output", "Logic", "What a state plays, whether it wants to be entered, and whether it is willing to be left.")
     {
-        Pins(_pose, Enter, Exit);
+        Pins(_pose, s_enter, s_exit);
     }
 
     public override bool Hidden => true;

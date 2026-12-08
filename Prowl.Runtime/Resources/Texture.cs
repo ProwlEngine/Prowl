@@ -125,16 +125,16 @@ public abstract class Texture : Asset
     private protected Graphite.PixelFormat GpuFormat => GraphicsFormats.ToPixelFormat(DecodesOnUpload ? TextureFormat.RGBA8 : _format, _srgb);
 
     private sealed record SampleSupport(Graphite.GraphicsDevice Device, ConcurrentDictionary<Graphite.PixelFormat, bool> Formats);
-    private static SampleSupport? _sampleSupport;
+    private static SampleSupport? s_sampleSupport;
 
     private static bool CanSample(Graphite.PixelFormat format)
     {
         Graphite.GraphicsDevice device = Graphics.Device!;
-        SampleSupport? support = Volatile.Read(ref _sampleSupport);
+        SampleSupport? support = Volatile.Read(ref s_sampleSupport);
         if (support == null || !ReferenceEquals(support.Device, device))
         {
             SampleSupport fresh = new(device, new());
-            support = Interlocked.CompareExchange(ref _sampleSupport, fresh, support) == support ? fresh : Volatile.Read(ref _sampleSupport)!;
+            support = Interlocked.CompareExchange(ref s_sampleSupport, fresh, support) == support ? fresh : Volatile.Read(ref s_sampleSupport)!;
         }
 
         return support.Formats.GetOrAdd(format, f => device.GetPixelFormatSupport(f, Graphite.TextureType.Texture2D, Graphite.TextureUsage.Sampled));
@@ -237,7 +237,7 @@ public abstract class Texture : Asset
     // A runtime texture nothing references still has to free its GPU texture. Database textures are never collected.
     ~Texture()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 
     /// <summary>Bytes per texel of a format, zero for a compressed format.</summary>

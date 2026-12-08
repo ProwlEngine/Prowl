@@ -77,8 +77,8 @@ public class HierarchyPanel : DockPanel
     private readonly ConditionalWeakTable<object, SceneHeader> _headers = [];
 
     // Ping state which GOs in the hierarchy match the pinged GUID
-    private static Guid _lastHierarchyPingGuid;
-    private static readonly HashSet<GameObject> _pingedGameObjects = [];
+    private static Guid s_lastHierarchyPingGuid;
+    private static readonly HashSet<GameObject> s_pingedGameObjects = [];
 
     // IDs of nodes that need force-expanding (parents of pinged GOs)
     private readonly HashSet<string> _forceExpandedIds = [];
@@ -248,15 +248,15 @@ public class HierarchyPanel : DockPanel
 
                 // Handle ping search for the pinged GUID among GameObjects and their component AssetRefs.
                 bool pingIsNew = false;
-                if (Selection.PingedGuid != Guid.Empty && Selection.PingedGuid != _lastHierarchyPingGuid)
+                if (Selection.PingedGuid != Guid.Empty && Selection.PingedGuid != s_lastHierarchyPingGuid)
                 {
-                    _lastHierarchyPingGuid = Selection.PingedGuid;
-                    _pingedGameObjects.Clear();
-                    FindGameObjectsWithGuid(scene, Selection.PingedGuid, _pingedGameObjects);
+                    s_lastHierarchyPingGuid = Selection.PingedGuid;
+                    s_pingedGameObjects.Clear();
+                    FindGameObjectsWithGuid(scene, Selection.PingedGuid, s_pingedGameObjects);
 
                     // Collect parent and scene header IDs to force-expand so pinged GOs are visible
                     _forceExpandedIds.Clear();
-                    foreach (GameObject pinged in _pingedGameObjects)
+                    foreach (GameObject pinged in s_pingedGameObjects)
                     {
                         _forceExpandedIds.Add(HeaderId(SectionKey(pinged.Section)));
                         GameObject? parent = pinged.Parent;
@@ -266,12 +266,12 @@ public class HierarchyPanel : DockPanel
                             parent = parent.Parent;
                         }
                     }
-                    pingIsNew = _pingedGameObjects.Count > 0 || EditorSceneManager.OpenScenes.Any(IsPingedScene);
+                    pingIsNew = s_pingedGameObjects.Count > 0 || EditorSceneManager.OpenScenes.Any(IsPingedScene);
                 }
                 if (Selection.PingedGuid == Guid.Empty)
                 {
-                    _lastHierarchyPingGuid = Guid.Empty;
-                    _pingedGameObjects.Clear();
+                    s_lastHierarchyPingGuid = Guid.Empty;
+                    s_pingedGameObjects.Clear();
                     _forceExpandedIds.Clear();
                 }
 
@@ -617,7 +617,7 @@ public class HierarchyPanel : DockPanel
     // A pinged object row, or the header of a scene whose asset is pinged.
     private static bool IsPingedNode(TreeNode node) => node.UserData switch
     {
-        GameObject go => _pingedGameObjects.Contains(go),
+        GameObject go => s_pingedGameObjects.Contains(go),
         SceneHeader { Open: { } open } => IsPingedScene(open),
         _ => false,
     };

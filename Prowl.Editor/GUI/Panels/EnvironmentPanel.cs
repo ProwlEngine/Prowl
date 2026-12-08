@@ -41,7 +41,7 @@ public class EnvironmentPanel : DockPanel
     private string _cat = "sky";
 
     // label holds a localization key, resolved via Loc.Get at render (see the Sidebar call).
-    private static readonly (string id, string label, string icon)[] Cats =
+    private static readonly (string id, string label, string icon)[] s_cats =
     [
         ("sky",      "env.tab_sky",      EditorIcons.Sun),
         ("fog",      "env.tab_fog",      EditorIcons.Cloud),
@@ -67,7 +67,7 @@ public class EnvironmentPanel : DockPanel
 
         using (paper.Row("env_root").Width(width).Height(height).Clip().Enter())
         {
-            (string id, string, string icon)[] cats = [.. Cats.Select(c => (c.id, Loc.Get(c.label), c.icon))];
+            (string id, string, string icon)[] cats = [.. s_cats.Select(c => (c.id, Loc.Get(c.label), c.icon))];
             float side = EditorGUI.Sidebar(paper, "env_side", cats, _cat, c => _cat = c);
             paper.Box("env_vdiv").Width(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 

@@ -13,7 +13,7 @@ namespace Prowl.Runtime.Resources;
 /// </summary>
 internal static class EmbeddedResources
 {
-    private static readonly Assembly RuntimeAssembly = Assembly.GetExecutingAssembly();
+    private static readonly Assembly s_runtimeAssembly = Assembly.GetExecutingAssembly();
 
     /// <summary>
     /// Gets an embedded resource stream by path
@@ -23,7 +23,7 @@ internal static class EmbeddedResources
         if (!TryGetResourceName(resourcePath, out string? resourceName) || resourceName == null)
             throw new FileNotFoundException($"Embedded resource '{resourcePath}' not found.");
 
-        return RuntimeAssembly.GetManifestResourceStream(resourceName)
+        return s_runtimeAssembly.GetManifestResourceStream(resourceName)
             ?? throw new FileNotFoundException($"Failed to load embedded resource '{resourceName}'.");
     }
 
@@ -52,7 +52,7 @@ internal static class EmbeddedResources
         // Normalize path separators
         resourcePath = resourcePath.Replace('\\', '/');
 
-        string[] resourceNames = RuntimeAssembly.GetManifestResourceNames();
+        string[] resourceNames = s_runtimeAssembly.GetManifestResourceNames();
 
         // Try exact match first
         resourceName = resourceNames.FirstOrDefault(r => r.Replace('\\', '/').EndsWith(resourcePath, StringComparison.OrdinalIgnoreCase) ||

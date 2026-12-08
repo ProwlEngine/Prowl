@@ -173,10 +173,10 @@ public sealed class AnimationGraphEditing : GraphEditing<GraphNodeRecord>
 
     internal new AnimationGraphView View { get; }
 
-    internal Action<GraphNodeRecord>? EnterStatesHandler;
-    internal Action<GraphNodeRecord>? OpenSubGraphHandler;
-    internal Action<string, string, Action<AnimationGraph>>? ExtractHandler;
-    internal Action<Paper, GraphNodeRecord, NodeSetting>? PropertyHandler;
+    internal Action<GraphNodeRecord>? _enterStatesHandler;
+    internal Action<GraphNodeRecord>? _openSubGraphHandler;
+    internal Action<string, string, Action<AnimationGraph>>? _extractHandler;
+    internal Action<Paper, GraphNodeRecord, NodeSetting>? _propertyHandler;
 
     public AnimationGraph? Graph => View.Graph;
 
@@ -206,16 +206,16 @@ public sealed class AnimationGraphEditing : GraphEditing<GraphNodeRecord>
     public int ActiveState(GraphNodeRecord machine) => Probe?.ActiveState(Graph, machine) ?? -1;
 
     /// <summary>Opens a state machine node's states.</summary>
-    public void EnterStates(GraphNodeRecord machine) => EnterStatesHandler?.Invoke(machine);
+    public void EnterStates(GraphNodeRecord machine) => _enterStatesHandler?.Invoke(machine);
 
     /// <summary>Opens the graph a sub graph node runs.</summary>
-    public void OpenSubGraph(GraphNodeRecord record) => OpenSubGraphHandler?.Invoke(record);
+    public void OpenSubGraph(GraphNodeRecord record) => _openSubGraphHandler?.Invoke(record);
 
     /// <summary>Moves the nodes an owner holds into a new graph asset, then hands the asset over to use in their place.</summary>
-    public void ExtractToAsset(string owner, string name, Action<AnimationGraph> use) => ExtractHandler?.Invoke(owner, name, use);
+    public void ExtractToAsset(string owner, string name, Action<AnimationGraph> use) => _extractHandler?.Invoke(owner, name, use);
 
     /// <summary>One setting of a node in the inspector, with the widget its kind calls for.</summary>
-    public void DrawProperty(Paper paper, GraphNodeRecord record, NodeSetting setting) => PropertyHandler?.Invoke(paper, record, setting);
+    public void DrawProperty(Paper paper, GraphNodeRecord record, NodeSetting setting) => _propertyHandler?.Invoke(paper, record, setting);
 
     /// <summary>A plan of a graph a sub graph node runs, for drawing as a thumbnail.</summary>
     internal AnimationGraphView InnerView(AnimationGraph inner, string scope = "") => View.InnerView(inner, scope);
@@ -455,8 +455,8 @@ public static partial class AnimationNodeFields
     }
 
     // Every humanoid bone, then Custom, which names a bone of the rig directly.
-    private static readonly string[] BoneChoices = BuildBoneChoices();
-    private static readonly int CustomBone = BoneChoices.Length - 1;
+    private static readonly string[] s_boneChoices = BuildBoneChoices();
+    private static readonly int s_customBone = s_boneChoices.Length - 1;
 
     private static string[] BuildBoneChoices()
     {
@@ -478,14 +478,14 @@ public static partial class AnimationNodeFields
     public static void BoneField(Paper paper, string id, string value, Action<string> setter)
     {
         int selected = value.Length > 1 && value[0] == GraphCompileContext.HumanoidBonePrefix
-            && Enum.TryParse(value[1..], true, out HumanBodyBone bone) ? (int)bone : CustomBone;
+            && Enum.TryParse(value[1..], true, out HumanBodyBone bone) ? (int)bone : s_customBone;
 
         using (paper.Row($"{id}_row").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(4).Enter())
         {
-            Origami.Dropdown(paper, id, selected, v => setter(v == CustomBone ? "" : GraphCompileContext.HumanoidBonePrefix + ((HumanBodyBone)v).ToString()), BoneChoices)
+            Origami.Dropdown(paper, id, selected, v => setter(v == s_customBone ? "" : GraphCompileContext.HumanoidBonePrefix + ((HumanBodyBone)v).ToString()), s_boneChoices)
                 .Searchable("Search bones...").Width(UnitValue.Stretch()).Show();
 
-            if (selected == CustomBone)
+            if (selected == s_customBone)
                 Origami.TextField(paper, $"{id}_name", value, setter).Placeholder("bone name").Width(UnitValue.Stretch()).CommitOnEnter().Show();
         }
     }

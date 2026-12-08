@@ -96,10 +96,10 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         int height = _heightProvider.Height;
 
         // In grid cells, since that is what t counts.
-        const float maxCells = 10000.0f;
+        const float MaxCells = 10000.0f;
         float t = 0f;
 
-        while (t <= maxCells)
+        while (t <= MaxCells)
         {
             if (HasLeftGrid(x, z, stepX, stepZ, width, height)) break;
 

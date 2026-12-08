@@ -124,8 +124,8 @@ public sealed class GraphCompileContext
             _records.TryAdd(node.Id, node);
             string lookup = node.Type switch
             {
-                AnimationNodeIds.ExternalGraphSlot => node.Get(ExternalGraphSlotNode.Slot),
-                AnimationNodeIds.VirtualParameter => node.Get(ParameterNode.NameSetting),
+                AnimationNodeIds.ExternalGraphSlot => node.Get(ExternalGraphSlotNode.s_slot),
+                AnimationNodeIds.VirtualParameter => node.Get(ParameterNode.s_nameSetting),
                 _ => string.Empty,
             };
             if (lookup.Length > 0) _lookupNames.Add(lookup);
@@ -187,7 +187,7 @@ public sealed class GraphCompileContext
     {
         if (name.Length == 0) return null;
         foreach (GraphNodeRecord record in _asset.Nodes)
-            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.NameSetting) == name) return record;
+            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.s_nameSetting) == name) return record;
         return null;
     }
 
@@ -234,7 +234,7 @@ public sealed class GraphCompileContext
     private StateEnds Ends(GraphNodeRecord? output)
     {
         if (output == null) return StateEnds.Empty;
-        return new StateEnds(Node(output.Id), GateOf(output, StateOutputNode.Enter, false), GateOf(output, StateOutputNode.Exit, true));
+        return new StateEnds(Node(output.Id), GateOf(output, StateOutputNode.s_enter, false), GateOf(output, StateOutputNode.s_exit, true));
     }
 
     /// <summary>A bool pin of a state output: the node wired to it, or the value its toggle is set to.</summary>
@@ -511,11 +511,11 @@ public sealed class GraphCompileContext
     /// <summary>The unset target parameter every unwired target pin shares.</summary>
     private int UnsetTarget()
     {
-        const string name = "$unsetTarget";
-        if (Parameters.TryGetValue(name, out int index)) return index;
+        const string Name = "$unsetTarget";
+        if (Parameters.TryGetValue(Name, out int index)) return index;
 
-        index = Graph.AddTargetParameter(name);
-        Parameters[name] = index;
+        index = Graph.AddTargetParameter(Name);
+        Parameters[Name] = index;
         return index;
     }
 

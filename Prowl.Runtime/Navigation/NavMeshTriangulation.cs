@@ -164,7 +164,7 @@ public struct NavMeshTriangulation
     /// on a polygon boundary.</summary>
     private static bool TryEdgeParameter(Float3 a, Float3 b, Float3 q, out float t)
     {
-        const float onEdgeSq = 0.001f * 0.001f;
+        const float OnEdgeSq = 0.001f * 0.001f;
         t = 0;
         float dx = b.X - a.X, dz = b.Z - a.Z;
         float lenSq = dx * dx + dz * dz;
@@ -174,6 +174,6 @@ public struct NavMeshTriangulation
         if (t <= 0 || t >= 1) return false;
 
         float ex = a.X + dx * t - q.X, ez = a.Z + dz * t - q.Z;
-        return ex * ex + ez * ez <= onEdgeSq;
+        return ex * ex + ez * ez <= OnEdgeSq;
     }
 }

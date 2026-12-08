@@ -24,11 +24,11 @@ namespace Prowl.Editor;
 /// </summary>
 public static class ExternalAssetDrop
 {
-    private static readonly ConcurrentQueue<string[]> _pending = new();
-    private static DateTime _forceProcessUntil = DateTime.MinValue;
-    private static string[]? _resolving;
-    private static int _resolveFrames;
-    private static readonly List<Reveal> _reveals = [];
+    private static readonly ConcurrentQueue<string[]> s_pending = new();
+    private static DateTime s_forceProcessUntil = DateTime.MinValue;
+    private static string[]? s_resolving;
+    private static int s_resolveFrames;
+    private static readonly List<Reveal> s_reveals = [];
 
     // A copied batch waiting on the watcher, with the in-project files dropped alongside it, so the whole drop is placed at once.
     private sealed record Reveal(EditorAssetBackend Db, string DestRel, List<string> Copied, List<string> InProject, SceneDropContext? Scene, DateTime Deadline);
@@ -37,49 +37,49 @@ public static class ExternalAssetDrop
     /// True briefly after a drop, so the import pump runs even when ReimportOnFocusOnly
     /// gates it - a drop does not necessarily focus the window.
     /// </summary>
-    public static bool ForceProcessActive => DateTime.UtcNow < _forceProcessUntil;
+    public static bool ForceProcessActive => DateTime.UtcNow < s_forceProcessUntil;
 
     /// <summary>
     /// True while a dropped batch waits for Paper's hover pass to identify the folder under
     /// the drop point - opens the ProjectPanel hover gates without an internal drag.
     /// </summary>
-    public static bool IsResolvingDropTarget => _resolving != null;
+    public static bool IsResolvingDropTarget => s_resolving != null;
 
     /// <summary> Enqueues file paths from an external drop for deferred processing. </summary>
-    public static void Enqueue(string[] paths) => _pending.Enqueue(paths);
+    public static void Enqueue(string[] paths) => s_pending.Enqueue(paths);
 
     /// <summary> Set by the scene view while a drop resolves over it; the dropped assets spawn there. </summary>
-    internal static SceneDropContext? SceneTarget;
+    internal static SceneDropContext? s_sceneTarget;
 
     /// <summary> Processes one batch of dropped files per frame, resolving the hover target folder and copying files into the project. </summary>
     public static void ProcessPending()
     {
         UpdateReveals();
 
-        if (_resolving == null && _pending.IsEmpty) return;
+        if (s_resolving == null && s_pending.IsEmpty) return;
 
         if (Project.Current == null || ProjectLauncher.IsOpen || EditorAssetBackend.Instance == null)
         {
-            _resolving = null;
-            _pending.Clear();
+            s_resolving = null;
+            s_pending.Clear();
             return;
         }
 
         // One batch at a time: the cursor position is sampled from the OS each frame, so it is at the
         // drop point, and holding a few frames lets the panel's hover callbacks resolve the folder under it.
-        if (_resolving == null)
+        if (s_resolving == null)
         {
-            if (!_pending.TryDequeue(out _resolving)) return;
-            _resolveFrames = 0;
+            if (!s_pending.TryDequeue(out s_resolving)) return;
+            s_resolveFrames = 0;
             ProjectPanel.Instance?.ClearDropHover();
-            SceneTarget = null;
+            s_sceneTarget = null;
         }
-        if (++_resolveFrames < 3) return;
+        if (++s_resolveFrames < 3) return;
 
-        string[] paths = _resolving;
-        _resolving = null;
-        SceneDropContext? sceneTarget = SceneTarget?.Freeze();
-        SceneTarget = null;
+        string[] paths = s_resolving;
+        s_resolving = null;
+        SceneDropContext? sceneTarget = s_sceneTarget?.Freeze();
+        s_sceneTarget = null;
         try { HandleDrop(paths, ProjectPanel.Instance?.ExternalDropHoverFolder, sceneTarget); }
         catch (Exception ex) { Runtime.Debug.LogError($"Failed to process dropped files: {ex.Message}"); }
     }
@@ -130,8 +130,8 @@ public static class ExternalAssetDrop
 
         // No import here. The watcher registers the whole batch before importing any of it
         // (so a model finds its sibling textures), and importing now would import twice.
-        _forceProcessUntil = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-        _reveals.Add(new Reveal(db, destRel, copied, plan.AlreadyInProject, sceneTarget, DateTime.UtcNow + TimeSpan.FromMinutes(2)));
+        s_forceProcessUntil = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        s_reveals.Add(new Reveal(db, destRel, copied, plan.AlreadyInProject, sceneTarget, DateTime.UtcNow + TimeSpan.FromMinutes(2)));
     }
 
     /// <summary>Spawn <paramref name="paths"/> on a scene drop; when that spawns nothing (or there's no scene target), ping the first if <paramref name="ping"/>.</summary>
@@ -164,19 +164,19 @@ public static class ExternalAssetDrop
     /// </summary>
     private static void UpdateReveals()
     {
-        for (int i = _reveals.Count - 1; i >= 0; i--)
+        for (int i = s_reveals.Count - 1; i >= 0; i--)
         {
-            Reveal r = _reveals[i];
+            Reveal r = s_reveals[i];
             bool live = ReferenceEquals(r.Db, EditorAssetBackend.Instance);
             // New entries start with NeedsReimport set; the importer clears it whether the import succeeds or fails.
             // Checked before the deadline, so an import that itself outlasted the deadline still places the drop.
             bool done = live && r.Copied.TrueForAll(p => r.Db.GetEntry(p) is { NeedsReimport: false });
             if (!done)
             {
-                if (!live || DateTime.UtcNow >= r.Deadline) _reveals.RemoveAt(i);
+                if (!live || DateTime.UtcNow >= r.Deadline) s_reveals.RemoveAt(i);
                 continue;
             }
-            _reveals.RemoveAt(i);
+            s_reveals.RemoveAt(i);
 
             // Ping only when the user is already viewing the destination - pinging navigates,
             // and a drop targeted at another folder shouldn't yank them there.

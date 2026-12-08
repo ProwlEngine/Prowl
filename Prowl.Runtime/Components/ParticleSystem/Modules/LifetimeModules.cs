@@ -134,7 +134,7 @@ public class InheritVelocityModule : ParticleSystemModule
         if (Mode != InheritVelocityMode.Current) return;
 
         // Particles from a sub emitter follow the parent particle they came from, not this emitter.
-        Float3 source = p.HasInheritedVelocity ? p.InheritedVelocity : system.EmitterVelocitySim;
+        Float3 source = p._hasInheritedVelocity ? p._inheritedVelocity : system.EmitterVelocitySim;
         p.AnimatedVelocity += source * Multiplier.Evaluate(age, p.Random(0xC1));
     }
 }

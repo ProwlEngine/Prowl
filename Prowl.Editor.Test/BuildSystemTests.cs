@@ -882,12 +882,12 @@ public class BuildSystemTests : IDisposable
     private static AssetChunk Chunk(IReadOnlyList<AssetChunk> chunks, string name)
         => Assert.Single(chunks, c => c.Name == name);
 
-    private static readonly Dictionary<Guid, IReadOnlyList<Guid>> NoSubAssets = [];
+    private static readonly Dictionary<Guid, IReadOnlyList<Guid>> s_noSubAssets = [];
 
     private static IReadOnlyList<AssetChunk> Plan(Graph source, IReadOnlyList<Guid> scenes,
         IReadOnlyCollection<Guid> resources, HashSet<Guid> shipped,
         Dictionary<Guid, IReadOnlyList<Guid>>? subAssets = null)
-        => ChunkPlanner.Plan(source.Dependencies, scenes, resources, shipped, subAssets ?? NoSubAssets);
+        => ChunkPlanner.Plan(source.Dependencies, scenes, resources, shipped, subAssets ?? s_noSubAssets);
 
     // An asset only one scene needs ships with that scene, which is what makes streaming possible.
     [Fact]
@@ -1535,7 +1535,7 @@ public class BuildSystemTests : IDisposable
 
     // ---- everything below is what a platform author would write, outside the engine ----
 
-    private static readonly PlatformTarget HandheldTarget = new()
+    private static readonly PlatformTarget s_handheldTarget = new()
     {
         Id = "handheld-arm64",
         DisplayName = "Handheld (arm64)",
@@ -1554,13 +1554,13 @@ public class BuildSystemTests : IDisposable
 
     private sealed class HandheldProvider : IBuildTargetProvider
     {
-        public IEnumerable<PlatformTarget> GetTargets() => [HandheldTarget];
+        public IEnumerable<PlatformTarget> GetTargets() => [s_handheldTarget];
     }
 
     /// <summary>A pipeline with a stage the engine does not define, and a packaging step of its own.</summary>
     private sealed class HandheldPipeline(string output) : BuildPipeline
     {
-        private static readonly BuildStage SignCartridge = new("handheld-sign-cartridge");
+        private static readonly BuildStage s_signCartridge = new("handheld-sign-cartridge");
 
         public override string DisplayName => "Handheld";
         public List<string> Ran { get; } = [];
@@ -1577,7 +1577,7 @@ public class BuildSystemTests : IDisposable
             new StageNode { Stage = BuildStage.Validate, Resources = StageResources.Exclusive },
             new StageNode { Stage = BuildStage.ProcessAssets, DependsOn = [BuildStage.Validate], Resources = StageResources.CpuBound, OnFailure = StageFailurePolicy.CollectAndContinue },
             new StageNode { Stage = BuildStage.WriteManifest, DependsOn = [BuildStage.ProcessAssets] },
-            new StageNode { Stage = SignCartridge, DependsOn = [BuildStage.WriteManifest], Resources = StageResources.Network },
+            new StageNode { Stage = s_signCartridge, DependsOn = [BuildStage.WriteManifest], Resources = StageResources.Network },
         ]);
 
         public override async IAsyncEnumerable<BuildOperation> PlanStageAsync(
@@ -1604,11 +1604,11 @@ public class BuildSystemTests : IDisposable
                     var spec = new MSBuildProjectSpec
                     {
                         TargetFramework = "net11.0-handheld",
-                        RuntimeIdentifiers = HandheldTarget.RuntimeIdentifiers,
+                        RuntimeIdentifiers = s_handheldTarget.RuntimeIdentifiers,
                         Properties = new Dictionary<string, string>
                         {
                             ["AssemblyName"] = ctx.Request.ProjectName,
-                            ["DefineConstants"] = string.Join(';', HandheldTarget.Defines),
+                            ["DefineConstants"] = string.Join(';', s_handheldTarget.Defines),
                         },
                         Compile = ["Program.cs"],
                     };
@@ -1622,7 +1622,7 @@ public class BuildSystemTests : IDisposable
                     _ => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes("cartridge"))),
                     Path.Combine(output, "cartridge.manifest"));
             }
-            else if (stage == SignCartridge)
+            else if (stage == s_signCartridge)
             {
                 yield return Custom("sign", (_, _) => { Ran.Add("sign"); return Task.CompletedTask; });
             }

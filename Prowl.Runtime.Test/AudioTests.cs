@@ -838,10 +838,10 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_ReturnsAnImpulseOneDelayLater()
     {
-        const int delayFrames = 8;
+        const int DelayFrames = 8;
 
         // Fully wet, so the repeat is on its own and nothing at frame zero can be the dry path.
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
 
         float[] input = new float[64 * Channels];
         input[0] = 1f;
@@ -849,13 +849,13 @@ public class AudioTests : RuntimeTestBase
 
         float[] output = Run(effect, input);
 
-        Assert.Equal((uint)delayFrames, effect.DelayInFrames);
-        Assert.Equal(1f, output[delayFrames * Channels], 4);
-        Assert.Equal(1f, output[delayFrames * Channels + 1], 4);
+        Assert.Equal((uint)DelayFrames, effect.DelayInFrames);
+        Assert.Equal(1f, output[DelayFrames * Channels], 4);
+        Assert.Equal(1f, output[DelayFrames * Channels + 1], 4);
 
         for (int frame = 0; frame < 64; frame++)
         {
-            if (frame == delayFrames) continue;
+            if (frame == DelayFrames) continue;
             Assert.Equal(0f, output[frame * Channels], 4);
         }
     }
@@ -947,10 +947,10 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_OnValidate_KeepsItsBufferedAudio()
     {
-        const int delayFrames = 8;
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
+        const int DelayFrames = 8;
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
 
-        float[] impulse = new float[delayFrames * Channels];
+        float[] impulse = new float[DelayFrames * Channels];
         impulse[0] = 1f;
         impulse[1] = 1f;
 
@@ -960,7 +960,7 @@ public class AudioTests : RuntimeTestBase
         // Stands in for an unrelated inspector edit somewhere else on the source.
         effect.OnValidate();
 
-        float[] output = Run(effect, new float[delayFrames * Channels]);
+        float[] output = Run(effect, new float[DelayFrames * Channels]);
 
         // It comes out on schedule. A fresh line would have swallowed it.
         Assert.Equal(1f, output[0], 4);
@@ -972,8 +972,8 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_KeepsTheDrySignal()
     {
-        const int delayFrames = 8;
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f };
+        const int DelayFrames = 8;
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f };
 
         float[] input = new float[32 * Channels];
         input[0] = 1f;
@@ -983,14 +983,14 @@ public class AudioTests : RuntimeTestBase
 
         // Half and half at the default, so the impulse is heard when it happens and again on the repeat.
         Assert.Equal(0.5f, output[0], 4);
-        Assert.Equal(0.5f, output[delayFrames * Channels], 4);
+        Assert.Equal(0.5f, output[DelayFrames * Channels], 4);
 
         // And fully dry is the input untouched, which is what makes it a mix rather than two levels.
         effect.Mix = 0f;
 
         float[] dry = Run(effect, input);
         Assert.Equal(1f, dry[0], 4);
-        Assert.Equal(0f, dry[delayFrames * Channels], 4);
+        Assert.Equal(0f, dry[DelayFrames * Channels], 4);
     }
 
     // Feedback is how much of each repeat feeds the next one. It used to decide something else as
@@ -999,22 +999,22 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_FeedbackDoesNotChangeWhenTheRepeatArrives()
     {
-        const int delayFrames = 4;
+        const int DelayFrames = 4;
 
         float[] input = new float[32 * Channels];
         input[0] = 1f;
         input[1] = 1f;
 
-        float[] withoutFeedback = Run(new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f }, input);
-        float[] withFeedback = Run(new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0.5f, Mix = 1f }, input);
+        float[] withoutFeedback = Run(new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f }, input);
+        float[] withFeedback = Run(new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0.5f, Mix = 1f }, input);
 
         // The first repeat lands in the same place either way.
-        Assert.Equal(1f, withoutFeedback[delayFrames * Channels], 4);
-        Assert.Equal(1f, withFeedback[delayFrames * Channels], 4);
+        Assert.Equal(1f, withoutFeedback[DelayFrames * Channels], 4);
+        Assert.Equal(1f, withFeedback[DelayFrames * Channels], 4);
 
         // Feedback only decides what happens after it: a second repeat at half the level.
-        Assert.Equal(0f, withoutFeedback[2 * delayFrames * Channels], 4);
-        Assert.Equal(0.5f, withFeedback[2 * delayFrames * Channels], 4);
+        Assert.Equal(0f, withoutFeedback[2 * DelayFrames * Channels], 4);
+        Assert.Equal(0.5f, withFeedback[2 * DelayFrames * Channels], 4);
     }
 
     // Same reasoning as the delay. A reverb on an insert chain that defaults to no dry signal takes

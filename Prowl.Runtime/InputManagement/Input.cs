@@ -34,24 +34,24 @@ namespace Prowl.Runtime;
 /// </remarks>
 public static class Input
 {
-    private static Stack<IInputHandler> _handlers = [];
-    [HeldStatic] private static List<InputActionMap> _actionMaps = [];
-    private static float _currentTime = 0;
+    private static Stack<IInputHandler> s_handlers = [];
+    [HeldStatic] private static List<InputActionMap> s_actionMaps = [];
+    private static float s_currentTime = 0;
 
     /// <summary>
     /// The stack of input handlers. The topmost handler is <see cref="Current"/> and receives every query;
     /// handlers lower down are only reached if the topmost one forwards to them (as the editor's Game View
     /// handler does). Prefer <see cref="PushHandler"/> and <see cref="PopHandler"/> over changing it directly.
     /// </summary>
-    public static Stack<IInputHandler> Handlers => _handlers;
-    private static readonly NullInputHandler _nullHandler = new();
+    public static Stack<IInputHandler> Handlers => s_handlers;
+    private static readonly NullInputHandler s_nullHandler = new();
 
     /// <summary>
     /// The handler that answers every query: the topmost entry of <see cref="Handlers"/>, or a no-op handler
     /// that reports nothing pressed, zero positions and an empty clipboard when the stack is empty. Never
     /// <c>null</c>.
     /// </summary>
-    public static IInputHandler Current => _handlers.Count > 0 ? _handlers.Peek() : _nullHandler;
+    public static IInputHandler Current => s_handlers.Count > 0 ? s_handlers.Peek() : s_nullHandler;
 
     /// <summary>
     /// Pushes <paramref name="handler"/> onto the handler stack, making it <see cref="Current"/>. Event
@@ -59,14 +59,14 @@ public static class Input
     /// on the previous handler.
     /// </summary>
     /// <param name="handler">The handler that should answer input queries from now on.</param>
-    public static void PushHandler(IInputHandler handler) => _handlers.Push(handler);
+    public static void PushHandler(IInputHandler handler) => s_handlers.Push(handler);
 
     /// <summary>
     /// Removes the topmost handler from the handler stack, so the one below it (or the no-op handler, if the
     /// stack is now empty) becomes <see cref="Current"/>. The removed handler is not disposed.
     /// </summary>
     /// <exception cref="InvalidOperationException">The handler stack is empty.</exception>
-    public static void PopHandler() => _handlers.Pop();
+    public static void PopHandler() => s_handlers.Pop();
 
     /// <summary>
     /// The system clipboard as text. Reads return an empty string, never <c>null</c>, when the clipboard is
@@ -263,8 +263,8 @@ public static class Input
     /// <param name="visible"><c>true</c> to show the cursor; <c>false</c> to hide it.</param>
     public static void SetCursorVisible(bool visible)
     {
-        _cursorVisible = visible;
-        Current.ApplyCursorState(_cursorVisible, _lockMode);
+        s_cursorVisible = visible;
+        Current.ApplyCursorState(s_cursorVisible, s_lockMode);
     }
 
     /// <summary>
@@ -284,7 +284,7 @@ public static class Input
     /// Whether <see cref="CursorLockState"/> is <see cref="CursorLockMode.Locked"/> (hidden and pinned to
     /// <see cref="CursorLockCenter"/>). <c>false</c> while merely <see cref="CursorLockMode.Confined"/>.
     /// </summary>
-    public static bool CursorLocked => _lockMode == CursorLockMode.Locked;
+    public static bool CursorLocked => s_lockMode == CursorLockMode.Locked;
 
     /// <summary>
     /// How the cursor is constrained, independently of <see cref="CursorVisible"/>. Defaults to
@@ -306,10 +306,10 @@ public static class Input
     /// </remarks>
     public static CursorLockMode CursorLockState
     {
-        get => _lockMode;
+        get => s_lockMode;
         set
         {
-            if (value == _lockMode) return;
+            if (value == s_lockMode) return;
 
             if (value != CursorLockMode.None && !TopLockContext.AllowLock)
             {
@@ -317,8 +317,8 @@ public static class Input
                 return;
             }
 
-            _lockMode = value;
-            Current.ApplyCursorState(_cursorVisible, _lockMode);
+            s_lockMode = value;
+            Current.ApplyCursorState(s_cursorVisible, s_lockMode);
 
             // Confined traps the pointer as effectively as Locked, so it needs the same escape prompt.
             if (value != CursorLockMode.None)
@@ -333,7 +333,7 @@ public static class Input
     /// </summary>
     public static bool CursorVisible
     {
-        get => _cursorVisible;
+        get => s_cursorVisible;
         set => SetCursorVisible(value);
     }
 
@@ -354,15 +354,15 @@ public static class Input
     /// </remarks>
     public static IntRect CursorConfineBounds => TopLockContext.GetConfineBounds();
 
-    private static CursorLockMode _lockMode = CursorLockMode.None;
-    private static bool _cursorVisible = true;
+    private static CursorLockMode s_lockMode = CursorLockMode.None;
+    private static bool s_cursorVisible = true;
 
-    private static readonly Stack<CursorLockContext> _lockContextStack = new();
-    private static readonly CursorLockContext _defaultLockContext = new();
+    private static readonly Stack<CursorLockContext> s_lockContextStack = new();
+    private static readonly CursorLockContext s_defaultLockContext = new();
 
-    private static CursorLockContext TopLockContext => _lockContextStack.Count > 0
-        ? _lockContextStack.Peek()
-        : _defaultLockContext;
+    private static CursorLockContext TopLockContext => s_lockContextStack.Count > 0
+        ? s_lockContextStack.Peek()
+        : s_defaultLockContext;
 
     /// <summary>
     /// Raised after the cursor becomes <see cref="CursorLockMode.Locked"/> or <see cref="CursorLockMode.Confined"/>,
@@ -385,7 +385,7 @@ public static class Input
     /// later lock requests are refused.
     /// </summary>
     /// <param name="context">The context to make topmost.</param>
-    public static void PushLockContext(CursorLockContext context) => _lockContextStack.Push(context);
+    public static void PushLockContext(CursorLockContext context) => s_lockContextStack.Push(context);
 
     /// <summary>Returns whether <paramref name="context"/> is the topmost pushed lock context.</summary>
     /// <param name="context">The context to check.</param>
@@ -393,7 +393,7 @@ public static class Input
     /// <c>true</c> if <paramref name="context"/> is the same instance as the topmost pushed context;
     /// <c>false</c> otherwise, including when no context has been pushed.
     /// </returns>
-    public static bool IsTopLockContext(CursorLockContext context) => _lockContextStack.Count > 0 && ReferenceEquals(_lockContextStack.Peek(), context);
+    public static bool IsTopLockContext(CursorLockContext context) => s_lockContextStack.Count > 0 && ReferenceEquals(s_lockContextStack.Peek(), context);
 
     /// <summary>
     /// Pops the topmost lock context. Does nothing if no context has been pushed. If the cursor is locked or
@@ -402,11 +402,11 @@ public static class Input
     /// </summary>
     public static void PopLockContext()
     {
-        if (_lockContextStack.Count == 0) return;
-        _lockContextStack.Pop();
+        if (s_lockContextStack.Count == 0) return;
+        s_lockContextStack.Pop();
 
         // If constrained but no context remains, or new top disallows it, release the cursor
-        if (_lockMode != CursorLockMode.None && (_lockContextStack.Count == 0 || !TopLockContext.AllowLock))
+        if (s_lockMode != CursorLockMode.None && (s_lockContextStack.Count == 0 || !TopLockContext.AllowLock))
             UnlockCursor();
     }
 
@@ -588,14 +588,14 @@ public static class Input
     public static void VibrateGamepad(float leftMotor, float rightMotor, float seconds, int gamepadIndex = 0)
     {
         Current.SetGamepadVibration(gamepadIndex, leftMotor, rightMotor);
-        s_vibrationEnds[gamepadIndex] = _currentTime + seconds;
+        s_vibrationEnds[gamepadIndex] = s_currentTime + seconds;
     }
 
     /// <summary>Stops every timed vibration whose end time has passed.</summary>
     private static void StopExpiredVibrations()
     {
         foreach ((int pad, float end) in s_vibrationEnds)
-            if (_currentTime >= end) s_expiredVibrations.Add(pad);
+            if (s_currentTime >= end) s_expiredVibrations.Add(pad);
 
         foreach (int pad in s_expiredVibrations)
         {
@@ -613,8 +613,8 @@ public static class Input
     /// <param name="map">The map to register.</param>
     public static void RegisterActionMap(InputActionMap map)
     {
-        if (!_actionMaps.Contains(map))
-            _actionMaps.Add(map);
+        if (!s_actionMaps.Contains(map))
+            s_actionMaps.Add(map);
     }
 
     /// <summary>
@@ -622,13 +622,13 @@ public static class Input
     /// registered.
     /// </summary>
     /// <param name="map">The map to unregister.</param>
-    public static void UnregisterActionMap(InputActionMap map) => _actionMaps.Remove(map);
+    public static void UnregisterActionMap(InputActionMap map) => s_actionMaps.Remove(map);
 
     /// <summary>
     /// The registered action maps, in registration order. This is a live read-only view, so it reflects later
     /// calls to <see cref="RegisterActionMap"/> and <see cref="UnregisterActionMap"/>.
     /// </summary>
-    public static IReadOnlyList<InputActionMap> ActionMaps => _actionMaps.AsReadOnly();
+    public static IReadOnlyList<InputActionMap> ActionMaps => s_actionMaps.AsReadOnly();
 
     /// <summary>
     /// Finds an action by name across all registered maps, enabled or not. If more than one map has an action
@@ -638,7 +638,7 @@ public static class Input
     /// <returns>The first matching action, or <c>null</c> if no registered map has one.</returns>
     public static InputAction? FindAction(string actionName)
     {
-        foreach (InputActionMap map in _actionMaps)
+        foreach (InputActionMap map in s_actionMaps)
         {
             InputAction? action = map.FindAction(actionName);
             if (action != null)
@@ -659,7 +659,7 @@ public static class Input
     /// </returns>
     public static InputAction? FindAction(string mapName, string actionName)
     {
-        InputActionMap? map = _actionMaps.FirstOrDefault(m => m.Name == mapName);
+        InputActionMap? map = s_actionMaps.FirstOrDefault(m => m.Name == mapName);
         return map.IsValid() ? map.FindAction(actionName) : null;
     }
 
@@ -668,17 +668,17 @@ public static class Input
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
 
-        _currentTime += deltaTime;
+        s_currentTime += deltaTime;
 
         if (s_vibrationEnds.Count > 0) StopExpiredVibrations();
 
-        if (_handlers.Count == 0)
+        if (s_handlers.Count == 0)
             return;
 
-        foreach (InputActionMap map in _actionMaps)
+        foreach (InputActionMap map in s_actionMaps)
         {
             if (map.Enabled)
-                map.UpdateActions(Current, _currentTime);
+                map.UpdateActions(Current, s_currentTime);
         }
     }
 

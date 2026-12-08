@@ -455,10 +455,10 @@ internal sealed unsafe class OpenXRInput
 
     private string PathToString(ulong path)
     {
-        const int capacity = 256;
-        byte* text = stackalloc byte[capacity];
+        const int Capacity = 256;
+        byte* text = stackalloc byte[Capacity];
         uint length;
-        return _xr.PathToString(_instance, path, capacity, &length, text) == Result.Success ? OpenXRSession.ReadString(text) : "";
+        return _xr.PathToString(_instance, path, Capacity, &length, text) == Result.Success ? OpenXRSession.ReadString(text) : "";
     }
 
     /// <summary>Reads every action and locates the hands and eyes for the frame displayed at <paramref name="time"/>.</summary>

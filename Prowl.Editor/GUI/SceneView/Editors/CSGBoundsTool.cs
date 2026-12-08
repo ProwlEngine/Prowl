@@ -32,12 +32,12 @@ public sealed class CSGBoundsTool : SceneTool
     private const string EdgeControl = "csg_bounds_edge";
     private const string LabelControl = "csg_bounds_label";
 
-    private static readonly Color32 HandleColor = new(120, 200, 255, 255);
-    private static readonly Color32 HotColor = new(255, 220, 90, 255);
-    private static readonly Color32 LabelColor = new(230, 240, 255, 255);
+    private static readonly Color32 s_handleColor = new(120, 200, 255, 255);
+    private static readonly Color32 s_hotColor = new(255, 220, 90, 255);
+    private static readonly Color32 s_labelColor = new(230, 240, 255, 255);
 
-    private static readonly Float3[] FaceAxes = [Float3.UnitX, -Float3.UnitX, Float3.UnitY, -Float3.UnitY, Float3.UnitZ, -Float3.UnitZ];
-    private static readonly (Float3 A, Float3 B)[] Edges = BuildEdges();
+    private static readonly Float3[] s_faceAxes = [Float3.UnitX, -Float3.UnitX, Float3.UnitY, -Float3.UnitY, Float3.UnitZ, -Float3.UnitZ];
+    private static readonly (Float3 A, Float3 B)[] s_edges = BuildEdges();
 
     private static (Float3, Float3)[] BuildEdges()
     {
@@ -127,22 +127,22 @@ public sealed class CSGBoundsTool : SceneTool
         Float3 centre = (bounds.Min + bounds.Max) * 0.5f, half = (bounds.Max - bounds.Min) * 0.5f;
         Float3 World(Float3 local) => Float4x4.TransformPoint(centre + local, toWorld);
 
-        foreach ((Float3 a, Float3 b) in Edges)
+        foreach ((Float3 a, Float3 b) in s_edges)
         {
             Float3 along = Float3.One - a * a - b * b;
-            CSGGizmos.Line(World((a + b - along) * half), World((a + b + along) * half), HandleColor, 1.5f);
+            CSGGizmos.Line(World((a + b - along) * half), World((a + b + along) * half), s_handleColor, 1.5f);
         }
 
         for (int face = 0; face < 6; face++)
         {
-            Float3 world = World(FaceAxes[face] * half);
+            Float3 world = World(s_faceAxes[face] * half);
             if (Handle(ctx, FaceControl, face, world, 8f, HandleCap.Circle))
-                BeginDrag(root, bounds, FaceControl, face, world, AlongAxis(handles.MouseRay, world, Direction(toWorld, FaceAxes[face])));
+                BeginDrag(root, bounds, FaceControl, face, world, AlongAxis(handles.MouseRay, world, Direction(toWorld, s_faceAxes[face])));
         }
 
-        for (int edge = 0; edge < Edges.Length; edge++)
+        for (int edge = 0; edge < s_edges.Length; edge++)
         {
-            (Float3 a, Float3 b) = Edges[edge];
+            (Float3 a, Float3 b) = s_edges[edge];
             Float3 world = World((a + b) * half);
             if (Handle(ctx, EdgeControl, edge, world, 6f, HandleCap.Square))
                 BeginDrag(root, bounds, EdgeControl, edge, world, 0f);
@@ -159,7 +159,7 @@ public sealed class CSGBoundsTool : SceneTool
         ControlID id = handles.GetControlID(control, index);
         handles.AddControl(id, world, size);
         handles.RequestCursor(id, PaperCursor.Pointer);
-        ctx.Draw.Dot(world, handles.IsHot(id) || handles.IsNearest(id) ? HotColor : HandleColor, size, cap);
+        ctx.Draw.Dot(world, handles.IsHot(id) || handles.IsNearest(id) ? s_hotColor : s_handleColor, size, cap);
         return handles.IsNearest(id) && handles.TryBeginDrag(id);
     }
 
@@ -188,16 +188,16 @@ public sealed class CSGBoundsTool : SceneTool
         Float3 size = _startBounds.Max - _startBounds.Min;
         if (_dragControl == FaceControl)
         {
-            Float3 axis = FaceAxes[_dragging];
+            Float3 axis = s_faceAxes[_dragging];
             float scale = AxisScale(toWorld, axis);
             float moved = (AlongAxis(handles.MouseRay, _startPoint, Direction(toWorld, axis)) - _startAlong) / scale;
             float length = Snap(handles, Length(size, axis) + moved, scale);
             Reshape(Resized(axis, length));
-            ctx.Draw.Label(_startPoint, Format(length * scale), HotColor);
+            ctx.Draw.Label(_startPoint, Format(length * scale), s_hotColor);
         }
         else
         {
-            (Float3 a, Float3 b) = Edges[_dragging];
+            (Float3 a, Float3 b) = s_edges[_dragging];
             Float3 worldA = Direction(toWorld, a), worldB = Direction(toWorld, b);
             if (OnPlane(handles.MouseRay, _startPoint, Float3.Cross(worldA, worldB), out Float3 hit))
             {
@@ -205,7 +205,7 @@ public sealed class CSGBoundsTool : SceneTool
                 float lengthA = Snap(handles, Length(size, a) + Float3.Dot(hit - _startPoint, worldA) / scaleA, scaleA);
                 float lengthB = Snap(handles, Length(size, b) + Float3.Dot(hit - _startPoint, worldB) / scaleB, scaleB);
                 Reshape(Resized(a, lengthA) * Resized(b, lengthB));
-                ctx.Draw.Label(_startPoint, $"{Format(lengthA * scaleA)} x {Format(lengthB * scaleB)}", HotColor);
+                ctx.Draw.Label(_startPoint, $"{Format(lengthA * scaleA)} x {Format(lengthB * scaleB)}", s_hotColor);
             }
         }
 
@@ -273,7 +273,7 @@ public sealed class CSGBoundsTool : SceneTool
             ControlID id = handles.GetControlID(LabelControl, i);
             handles.AddControl(id, world, 14f);
             handles.RequestCursor(id, PaperCursor.Text);
-            ctx.Draw.Label(world, text, typing || handles.IsNearest(id) ? HotColor : LabelColor);
+            ctx.Draw.Label(world, text, typing || handles.IsNearest(id) ? s_hotColor : s_labelColor);
 
             if (handles.IsNearest(id) && handles.TryBeginDrag(id))
             {

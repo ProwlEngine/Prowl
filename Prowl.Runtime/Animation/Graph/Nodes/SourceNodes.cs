@@ -64,17 +64,17 @@ public sealed class ClipNode : AnimationGraphNode
 public sealed class ExternalGraphSlotNode : AnimationGraphNode
 {
     private readonly InputPin _fallback = PoseInput("Fallback");
-    internal static readonly TextSetting Slot = new("Slot");
+    internal static readonly TextSetting s_slot = new("Slot");
 
     public ExternalGraphSlotNode() : base(AnimationNodeIds.ExternalGraphSlot, "Graph Slot", "Sources", "A named hole the game plugs a running graph into, falling back to its input.")
     {
         Pins(_fallback);
-        Settings(Slot);
+        Settings(s_slot);
     }
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
-        string name = r.Get(Slot);
+        string name = r.Get(s_slot);
         int fallback = ctx.Input(r, _fallback);
         return name.Length > 0 && ctx.ClaimName(r, name) ? ctx.Graph.AddExternalGraphSlot(name, fallback) : ctx.Graph.AddPassthrough(fallback);
     }
@@ -83,14 +83,14 @@ public sealed class ExternalGraphSlotNode : AnimationGraphNode
 public sealed class ExternalPoseNode : AnimationGraphNode
 {
     /// <summary>What the game finds the node by, through <see cref="Animator.GetExternalPose"/>.</summary>
-    internal static readonly TextSetting NameSetting = Name("Name");
+    internal static readonly TextSetting s_nameSetting = Name("Name");
 
     private readonly AssetSetting _source = Asset("Source", NodeValueKind.Avatar);
     private readonly ChoiceSetting<PoseTransferMode> _mode = Choice("Mode", PoseTransferMode.Auto);
 
     public ExternalPoseNode() : base(AnimationNodeIds.ExternalPose, "External Pose", "Sources", "A pose the game writes in each frame: a ragdoll, a hit reaction, a tracked performer.")
     {
-        Settings(NameSetting, _source, _mode);
+        Settings(s_nameSetting, _source, _mode);
     }
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
@@ -131,12 +131,12 @@ public sealed class ReferencePoseNode : AnimationGraphNode
 public sealed class SubGraphNode : AnimationGraphNode
 {
     /// <summary>Whether the node plays its own nodes rather than a graph asset.</summary>
-    internal static readonly FlagSetting Embedded = new("Embedded");
-    internal static readonly AssetSetting GraphAssetSetting = new("Graph", NodeValueKind.Graph);
+    internal static readonly FlagSetting s_embedded = new("Embedded");
+    internal static readonly AssetSetting s_graphAssetSetting = new("Graph", NodeValueKind.Graph);
 
     public SubGraphNode() : base(AnimationNodeIds.SubGraph, "Sub Graph", "Sources", "Runs another graph as one node, either its own nodes or a graph asset. An asset's parameters are ports: wire in what each should read, or leave one at its default.")
     {
-        Settings(Embedded, GraphAssetSetting);
+        Settings(s_embedded, s_graphAssetSetting);
     }
 
     public override IReadOnlyList<InputPin> NamedInputs(GraphNodeRecord r)
@@ -151,14 +151,14 @@ public sealed class SubGraphNode : AnimationGraphNode
 
     public override int Build(GraphCompileContext ctx, GraphNodeRecord r)
     {
-        if (r.Get(Embedded))
+        if (r.Get(s_embedded))
         {
             GraphNodeRecord? output = ctx.Asset.OwnedNode(r.Id, AnimationNodeIds.GraphOutput);
             int pose = output == null ? -1 : ctx.Node(output.Id);
             return pose < 0 ? ctx.Graph.AddReferencePose() : pose;
         }
 
-        MotionGraph? inner = ctx.SubGraph(r, GraphAssetSetting);
+        MotionGraph? inner = ctx.SubGraph(r, s_graphAssetSetting);
         if (inner == null) return ctx.Graph.AddReferencePose();
 
         int node = ctx.Graph.AddReferencedGraph(inner);
@@ -169,8 +169,8 @@ public sealed class SubGraphNode : AnimationGraphNode
     /// <summary>The graph the node plays as an asset, or null while it plays its own nodes.</summary>
     private static AnimationGraph? GraphAsset(GraphNodeRecord r)
     {
-        if (r.Get(Embedded)) return null;
-        AnimationGraph? asset = r.Get(GraphAssetSetting)?.Graph;
+        if (r.Get(s_embedded)) return null;
+        AnimationGraph? asset = r.Get(s_graphAssetSetting)?.Graph;
         return asset.IsValid() ? asset : null;
     }
 

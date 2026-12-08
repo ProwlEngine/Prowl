@@ -323,7 +323,7 @@ public class TextMeshComponent : Component, IMaterialRenderer, IColorTint, IRend
         }
 
         /// <summary>
-        /// Captures the next <see cref="FontSystem.DrawLayout"/>, mapping Scribe's +Y down layout space into +Y up
+        /// Captures the next <see cref="FontSystem.DrawLayout(TextLayout, Float2, FontColor)"/>, mapping Scribe's +Y down layout space into +Y up
         /// mesh space: <c>x -> (originX + x) * scale</c>, <c>y -> (baseY - y) * scale</c>.
         /// </summary>
         public void BeginCapture(float originX, float baseY, float scale)

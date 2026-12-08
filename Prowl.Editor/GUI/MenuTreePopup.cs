@@ -53,7 +53,7 @@ public sealed class MenuTreeState
     public List<string> Nav = [];
     /// <summary> Index of the search result Enter picks, moved with the arrow keys. </summary>
     public int Highlight;
-    internal string HighlightSearch = "";
+    internal string _highlightSearch = "";
 
     /// <summary> Clears the search text and navigation, returning to the root level. </summary>
     public void Reset()
@@ -61,7 +61,7 @@ public sealed class MenuTreeState
         Search = "";
         Nav.Clear();
         Highlight = 0;
-        HighlightSearch = "";
+        _highlightSearch = "";
     }
 }
 
@@ -116,7 +116,7 @@ public static class MenuTreePopup
         float triggerHeight = trigger.Data.LayoutRect.Size.Y > 0 ? (float)trigger.Data.LayoutRect.Size.Y : 28f;
         float width = MathF.Max(triggerWidth, minWidth);
 
-        const float padX = 5f, padY = 5f, searchH = 28f, searchGap = 4f;
+        const float PadX = 5f, PadY = 5f, SearchH = 28f, SearchGap = 4f;
 
         using (paper.Column($"{id}_pop")
             .PositionType(PositionType.SelfDirected)
@@ -127,8 +127,8 @@ public static class MenuTreePopup
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(padX, padX, padY, padY)
-            .Gap(searchGap)
+            .Padding(PadX, PadX, PadY, PadY)
+            .Gap(SearchGap)
             .HookToParent()
             .Layer(Layer.Topmost)
             .ClampToScreen()
@@ -136,14 +136,14 @@ public static class MenuTreePopup
             .IsNotFocusable()
             .Enter())
         {
-            using (paper.Row($"{id}_search_row").Height(searchH).Enter())
+            using (paper.Row($"{id}_search_row").Height(SearchH).Enter())
             {
                 Origami.SearchField(paper, $"{id}_search", state.Search, v => state.Search = v, searchPlaceholder)
                     .AutoFocus()
                     .Show();
             }
 
-            Origami.ScrollView(paper, $"{id}_scroll", width - padX * 2, MaxListHeight)
+            Origami.ScrollView(paper, $"{id}_scroll", width - PadX * 2, MaxListHeight)
                 .Padding(0)
                 .Body(() =>
             {
@@ -174,9 +174,9 @@ public static class MenuTreePopup
         }
 
         // Typing restarts the highlight at the best match, the arrows move it and Enter picks it.
-        if (state.HighlightSearch != state.Search)
+        if (state._highlightSearch != state.Search)
         {
-            state.HighlightSearch = state.Search;
+            state._highlightSearch = state.Search;
             state.Highlight = 0;
         }
         if (paper.IsKeyPressedOrRepeating(PaperKey.Down)) state.Highlight++;

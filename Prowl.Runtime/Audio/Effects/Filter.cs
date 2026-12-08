@@ -29,20 +29,20 @@ public enum FilterType
 /// <summary>A biquad filter that processes interleaved audio, keeping separate state for each channel.</summary>
 public sealed class Filter
 {
-    private FilterType type;
-    private int sampleRate;
-    private float frequency;
-    private float q;
-    private float gainDB;
-    private float a0;
-    private float a1;
-    private float a2;
-    private float b1;
-    private float b2;
+    private FilterType _type;
+    private int _sampleRate;
+    private float _frequency;
+    private float _q;
+    private float _gainDB;
+    private float _a0;
+    private float _a1;
+    private float _a2;
+    private float _b1;
+    private float _b2;
     // One delay pair per channel. A biquad carries state, so running an interleaved stereo stream
     // through a single pair is not a stereo filter, it is one filter fed two unrelated signals.
-    private float[] z1;
-    private float[] z2;
+    private float[] _z1;
+    private float[] _z2;
 
     /// <summary>
     /// Which response this filter has. Changing it re-picks the coefficient set and leaves the delay
@@ -50,13 +50,13 @@ public sealed class Filter
     /// </summary>
     public FilterType Type
     {
-        get => type;
+        get => _type;
         set
         {
-            if (type == value)
+            if (_type == value)
                 return;
 
-            type = value;
+            _type = value;
             Recalculate();
         }
     }
@@ -64,10 +64,10 @@ public sealed class Filter
     /// <summary>Cutoff or centre frequency, clamped to the range the coefficients stay stable over.</summary>
     public float Frequency
     {
-        get => frequency;
+        get => _frequency;
         set
         {
-            frequency = ClampFrequency(value);
+            _frequency = ClampFrequency(value);
             Recalculate();
         }
     }
@@ -75,10 +75,10 @@ public sealed class Filter
     /// <summary>Resonance. Clamped away from zero, which the coefficients divide by.</summary>
     public float Q
     {
-        get => q;
+        get => _q;
         set
         {
-            q = ClampQ(value);
+            _q = ClampQ(value);
             Recalculate();
         }
     }
@@ -87,10 +87,10 @@ public sealed class Filter
     /// Highshelf and Peak types use it.</summary>
     public float GainDB
     {
-        get => gainDB;
+        get => _gainDB;
         set
         {
-            gainDB = value;
+            _gainDB = value;
             Recalculate();
         }
     }
@@ -102,27 +102,27 @@ public sealed class Filter
     /// </summary>
     public Filter(FilterType type, float frequency, float q, float gainDB, int sampleRate = 0, int channels = 0)
     {
-        this.type = type;
-        this.sampleRate = sampleRate > 0 ? sampleRate : AudioContext.SampleRate;
-        this.frequency = ClampFrequency(frequency);
-        this.q = ClampQ(q);
-        this.gainDB = gainDB;
+        this._type = type;
+        this._sampleRate = sampleRate > 0 ? sampleRate : AudioContext.SampleRate;
+        this._frequency = ClampFrequency(frequency);
+        this._q = ClampQ(q);
+        this._gainDB = gainDB;
         AllocateState(channels > 0 ? channels : AudioContext.Channels);
         Recalculate();
     }
 
     // The coefficients run the frequency through tan(pi * f / sampleRate), which runs away as it
     // approaches Nyquist, so the top of the range keeps a margin below it.
-    private float ClampFrequency(float value) => Maths.Clamp(value, 1.0f, sampleRate * 0.49f);
+    private float ClampFrequency(float value) => Maths.Clamp(value, 1.0f, _sampleRate * 0.49f);
 
     private static float ClampQ(float value) => Maths.Max(value, 0.01f);
 
     /// <summary>Filters one sample of a single stream, using the first channel's state.</summary>
     public float Process(float input)
     {
-        float output = input * a0 + z1[0];
-        z1[0] = input * a1 + z2[0] - b1 * output;
-        z2[0] = input * a2 - b2 * output;
+        float output = input * _a0 + _z1[0];
+        _z1[0] = input * _a1 + _z2[0] - _b1 * output;
+        _z2[0] = input * _a2 - _b2 * output;
         return output;
     }
 
@@ -136,8 +136,8 @@ public sealed class Filter
     {
         if (channels <= 0)
             return;
-        if (channels > z1.Length)
-            throw new ArgumentOutOfRangeException(nameof(channels), channels, $"The filter was built for {z1.Length} channels.");
+        if (channels > _z1.Length)
+            throw new ArgumentOutOfRangeException(nameof(channels), channels, $"The filter was built for {_z1.Length} channels.");
 
         int frames = (int)frameCount;
         int available = Math.Min(framesIn.Length, framesOut.Length) / channels;
@@ -153,9 +153,9 @@ public sealed class Filter
             {
                 int i = start + channel;
                 float input = framesIn[i];
-                float output = input * a0 + z1[channel];
-                z1[channel] = input * a1 + z2[channel] - b1 * output;
-                z2[channel] = input * a2 - b2 * output;
+                float output = input * _a0 + _z1[channel];
+                _z1[channel] = input * _a1 + _z2[channel] - _b1 * output;
+                _z2[channel] = input * _a2 - _b2 * output;
                 framesOut[i] = output;
             }
         }
@@ -163,8 +163,8 @@ public sealed class Filter
 
     private void AllocateState(int channels)
     {
-        z1 = new float[Math.Max(1, channels)];
-        z2 = new float[Math.Max(1, channels)];
+        _z1 = new float[Math.Max(1, channels)];
+        _z2 = new float[Math.Max(1, channels)];
     }
 
     /// <summary>
@@ -178,94 +178,94 @@ public sealed class Filter
     /// </remarks>
     private void Recalculate()
     {
-        float k = (float)Maths.Tan(Maths.PI * frequency / sampleRate);
-        switch (type)
+        float k = (float)Maths.Tan(Maths.PI * _frequency / _sampleRate);
+        switch (_type)
         {
             case FilterType.Lowshelf: CalculateLowshelf(k); return;
             case FilterType.Highshelf: CalculateHighshelf(k); return;
             case FilterType.Peak: CalculatePeak(k); return;
         }
 
-        float norm = 1.0f / (1.0f + k / q + k * k);
-        b1 = 2.0f * (k * k - 1.0f) * norm;
-        b2 = (1.0f - k / q + k * k) * norm;
-        switch (type)
+        float norm = 1.0f / (1.0f + k / _q + k * k);
+        _b1 = 2.0f * (k * k - 1.0f) * norm;
+        _b2 = (1.0f - k / _q + k * k) * norm;
+        switch (_type)
         {
-            case FilterType.Lowpass: a0 = k * k * norm; a1 = 2.0f * a0; a2 = a0; break;
-            case FilterType.Highpass: a0 = norm; a1 = -2.0f * a0; a2 = a0; break;
-            case FilterType.Bandpass: a0 = k / q * norm; a1 = 0.0f; a2 = -a0; break;
-            case FilterType.Notch: a0 = (1.0f + k * k) * norm; a1 = b1; a2 = a0; break;
+            case FilterType.Lowpass: _a0 = k * k * norm; _a1 = 2.0f * _a0; _a2 = _a0; break;
+            case FilterType.Highpass: _a0 = norm; _a1 = -2.0f * _a0; _a2 = _a0; break;
+            case FilterType.Bandpass: _a0 = k / _q * norm; _a1 = 0.0f; _a2 = -_a0; break;
+            case FilterType.Notch: _a0 = (1.0f + k * k) * norm; _a1 = _b1; _a2 = _a0; break;
         }
     }
 
     private void CalculateLowshelf(float k)
     {
-        const float sqrt2 = 1.4142135623730951f;
-        float v = (float)Maths.Pow(10.0f, Maths.Abs(gainDB) / 20.0f);
+        const float Sqrt2 = 1.4142135623730951f;
+        float v = (float)Maths.Pow(10.0f, Maths.Abs(_gainDB) / 20.0f);
         float norm;
-        if (gainDB >= 0.0f) {
+        if (_gainDB >= 0.0f) {
             // boost
-            norm = 1.0f / (1.0f + sqrt2 * k + k * k);
-            a0 = (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
-            a1 = 2.0f * (v * k * k - 1.0f) * norm;
-            a2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
-            b1 = 2.0f * (k * k - 1.0f) * norm;
-            b2 = (1.0f - sqrt2 * k + k * k) * norm;
+            norm = 1.0f / (1.0f + Sqrt2 * k + k * k);
+            _a0 = (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            _a1 = 2.0f * (v * k * k - 1.0f) * norm;
+            _a2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            _b1 = 2.0f * (k * k - 1.0f) * norm;
+            _b2 = (1.0f - Sqrt2 * k + k * k) * norm;
         } else {
             // cut
             norm = 1.0f / (1.0f + (float)Maths.Sqrt(2.0f * v) * k + v * k * k);
-            a0 = (1.0f + sqrt2 * k + k * k) * norm;
-            a1 = 2.0f * (k * k - 1.0f) * norm;
-            a2 = (1.0f - sqrt2 * k + k * k) * norm;
-            b1 = 2.0f * (v * k * k - 1.0f) * norm;
-            b2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
+            _a0 = (1.0f + Sqrt2 * k + k * k) * norm;
+            _a1 = 2.0f * (k * k - 1.0f) * norm;
+            _a2 = (1.0f - Sqrt2 * k + k * k) * norm;
+            _b1 = 2.0f * (v * k * k - 1.0f) * norm;
+            _b2 = (1.0f - (float)Maths.Sqrt(2.0f * v) * k + v * k * k) * norm;
         }
     }
 
     private void CalculateHighshelf(float k)
     {
-        const float sqrt2 = 1.4142135623730951f;
-        float v = (float)Maths.Pow(10.0f, Maths.Abs(gainDB) / 20.0f);
+        const float Sqrt2 = 1.4142135623730951f;
+        float v = (float)Maths.Pow(10.0f, Maths.Abs(_gainDB) / 20.0f);
         float norm;
-        if (gainDB >= 0) {
+        if (_gainDB >= 0) {
             // boost
-            norm = 1.0f / (1.0f + sqrt2 * k + k * k);
-            a0 = (v + (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
-            a1 = 2.0f * (k * k - v) * norm;
-            a2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
-            b1 = 2.0f * (k * k - 1.0f) * norm;
-            b2 = (1.0f - sqrt2 * k + k * k) * norm;
+            norm = 1.0f / (1.0f + Sqrt2 * k + k * k);
+            _a0 = (v + (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            _a1 = 2.0f * (k * k - v) * norm;
+            _a2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            _b1 = 2.0f * (k * k - 1.0f) * norm;
+            _b2 = (1.0f - Sqrt2 * k + k * k) * norm;
         } else {
             // cut
             norm = 1.0f / (v + (float)Maths.Sqrt(2.0f * v) * k + k * k);
-            a0 = (1.0f + sqrt2 * k + k * k) * norm;
-            a1 = 2.0f * (k * k - 1.0f) * norm;
-            a2 = (1.0f - sqrt2 * k + k * k) * norm;
-            b1 = 2.0f * (k * k - v) * norm;
-            b2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
+            _a0 = (1.0f + Sqrt2 * k + k * k) * norm;
+            _a1 = 2.0f * (k * k - 1.0f) * norm;
+            _a2 = (1.0f - Sqrt2 * k + k * k) * norm;
+            _b1 = 2.0f * (k * k - v) * norm;
+            _b2 = (v - (float)Maths.Sqrt(2.0f * v) * k + k * k) * norm;
         }
     }
 
     private void CalculatePeak(float k)
     {
-        float v = (float)Maths.Pow(10, Maths.Abs(gainDB) / 20.0f);
+        float v = (float)Maths.Pow(10, Maths.Abs(_gainDB) / 20.0f);
         float norm;
-        if (gainDB >= 0.0f) {
+        if (_gainDB >= 0.0f) {
             //boost
-            norm = 1.0f / (1.0f + 1.0f / q * k + k * k);
-            a0 = (1.0f + v / q * k + k * k) * norm;
-            a1 = 2.0f * (k * k - 1.0f) * norm;
-            a2 = (1.0f - v / q * k + k * k) * norm;
-            b1 = a1;
-            b2 = (1.0f - 1.0f / q * k + k * k) * norm;
+            norm = 1.0f / (1.0f + 1.0f / _q * k + k * k);
+            _a0 = (1.0f + v / _q * k + k * k) * norm;
+            _a1 = 2.0f * (k * k - 1.0f) * norm;
+            _a2 = (1.0f - v / _q * k + k * k) * norm;
+            _b1 = _a1;
+            _b2 = (1.0f - 1.0f / _q * k + k * k) * norm;
         } else {
             //cut
-            norm = 1.0f / (1.0f + v / q * k + k * k);
-            a0 = (1.0f + 1.0f / q * k + k * k) * norm;
-            a1 = 2.0f * (k * k - 1.0f) * norm;
-            a2 = (1.0f - 1.0f / q * k + k * k) * norm;
-            b1 = a1;
-            b2 = (1.0f - v / q * k + k * k) * norm;
+            norm = 1.0f / (1.0f + v / _q * k + k * k);
+            _a0 = (1.0f + 1.0f / _q * k + k * k) * norm;
+            _a1 = 2.0f * (k * k - 1.0f) * norm;
+            _a2 = (1.0f - 1.0f / _q * k + k * k) * norm;
+            _b1 = _a1;
+            _b2 = (1.0f - v / _q * k + k * k) * norm;
         }
     }
 }

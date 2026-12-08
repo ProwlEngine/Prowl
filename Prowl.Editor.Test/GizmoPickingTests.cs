@@ -31,7 +31,7 @@ public sealed class HitboxProbe : Component
 
 public class GizmoPickingTests : EditorTestHarness
 {
-    private static readonly Float2 Screen = new(800, 600);
+    private static readonly Float2 s_screen = new(800, 600);
 
     public GizmoPickingTests()
     {
@@ -74,7 +74,7 @@ public class GizmoPickingTests : EditorTestHarness
 
     private static Float2 ScreenOf(Camera cam, Float3 world)
     {
-        Float3 p = cam.WorldToScreenPoint(world, Screen);
+        Float3 p = cam.WorldToScreenPoint(world, s_screen);
         return new Float2(p.X, p.Y);
     }
 
@@ -130,10 +130,10 @@ public class GizmoPickingTests : EditorTestHarness
         // Up close the icon is far wider than the old fixed pick radius: its corner still hits.
         cam.Transform.Position = new Float3(0, 0, -1);
         Float2 corner = ScreenOf(cam, new Float3(0.24f, 0.24f, 0));
-        Assert.Same(light, SceneViewPanel.PickGizmo(hitboxes, cam, corner, Screen).Owner);
+        Assert.Same(light, SceneViewPanel.PickGizmo(hitboxes, cam, corner, s_screen).Owner);
 
         Float2 outside = ScreenOf(cam, new Float3(0.4f, 0, 0));
-        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, outside, Screen).Owner);
+        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, outside, s_screen).Owner);
     }
 
     [Fact]
@@ -148,13 +148,13 @@ public class GizmoPickingTests : EditorTestHarness
         GizmoHitbox line = new(volume, GizmoHitboxKind.Segment, new Float3(-5, 0, -5), new Float3(5, 0, -5), 0f);
         GizmoHitbox icon = new(light, GizmoHitboxKind.Icon, Float3.Zero, Float3.Zero, 0.25f);
 
-        Assert.Same(volume, SceneViewPanel.PickGizmo([line], cam, center, Screen).Owner);
-        SceneViewPanel.GizmoPick pick = SceneViewPanel.PickGizmo([line, icon], cam, center, Screen);
+        Assert.Same(volume, SceneViewPanel.PickGizmo([line], cam, center, s_screen).Owner);
+        SceneViewPanel.GizmoPick pick = SceneViewPanel.PickGizmo([line, icon], cam, center, s_screen);
         Assert.Same(light, pick.Owner);
         Assert.True(pick.IsIcon);
 
         // Away from the line, inside the outline, nothing is hit.
-        Assert.Null(SceneViewPanel.PickGizmo([line], cam, center + new Float2(0, 40), Screen).Owner);
+        Assert.Null(SceneViewPanel.PickGizmo([line], cam, center + new Float2(0, 40), s_screen).Owner);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public class GizmoPickingTests : EditorTestHarness
 
         // Starts behind the camera at z = -10 and ends in front of it.
         GizmoHitbox line = new(volume, GizmoHitboxKind.Segment, new Float3(-1, -1, -15), new Float3(1, -1, 0), 0f);
-        Assert.Same(volume, SceneViewPanel.PickGizmo([line], cam, ScreenOf(cam, new Float3(0.5f, -1, -3.75f)), Screen).Owner);
+        Assert.Same(volume, SceneViewPanel.PickGizmo([line], cam, ScreenOf(cam, new Float3(0.5f, -1, -3.75f)), s_screen).Owner);
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class GizmoPickingTests : EditorTestHarness
         light.Enabled = false;
         GizmoHitbox[] hitboxes = [new(light, GizmoHitboxKind.Icon, Float3.Zero, Float3.Zero, 0.25f)];
 
-        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, ScreenOf(cam, Float3.Zero), Screen).Owner);
+        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, ScreenOf(cam, Float3.Zero), s_screen).Owner);
     }
 
     [Fact]

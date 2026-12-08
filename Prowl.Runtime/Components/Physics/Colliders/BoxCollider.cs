@@ -12,12 +12,12 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Colliders/Box Collider")]
 public sealed class BoxCollider : Collider
 {
-    [SerializeField] private Float3 size = new(1, 1, 1);
+    [SerializeField] [FormerlySerializedAs("size")] private Float3 _size = new(1, 1, 1);
 
     /// <summary>
     /// Gets or sets the dimensions of the box.
     /// </summary>
-    public Float3 Size { get => size; set { size = value; Rebuild(); } }
+    public Float3 Size { get => _size; set { _size = value; Rebuild(); } }
 
     /// <summary>
     /// Sets <see cref="Size"/> and <see cref="Collider.Center"/> to the bounds of the meshes drawn by this GameObject and
@@ -53,12 +53,12 @@ public sealed class BoxCollider : Collider
         Size = box.Max - box.Min;
     }
 
-    public override RigidBodyShape[] CreateShapes() => [new BoxShape(Maths.Max(size.X, 0.01f), Maths.Max(size.Y, 0.01f), Maths.Max(size.Z, 0.01f))];
+    public override RigidBodyShape[] CreateShapes() => [new BoxShape(Maths.Max(_size.X, 0.01f), Maths.Max(_size.Y, 0.01f), Maths.Max(_size.Z, 0.01f))];
 
     public override void DrawGizmosSelected()
     {
         Debug.PushMatrix(GizmoMatrix);
-        Debug.DrawWireCube(Float3.Zero, size * 0.5f, Color.Green);
+        Debug.DrawWireCube(Float3.Zero, _size * 0.5f, Color.Green);
         Debug.PopMatrix();
     }
 }

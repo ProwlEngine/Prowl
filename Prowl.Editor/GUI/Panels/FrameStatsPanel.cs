@@ -50,8 +50,8 @@ public class FrameStatsPanel : DockPanel
     private static float RowH => EditorTheme.RowHeight;
 
     // Toolbar choices; the labels sit with them in DrawToolbar.
-    private static readonly double[] RateSeconds = [0, 0.05, 0.1, 0.25, 1.0];
-    private static readonly float[] ScaleMs = [0f, 8f, 16.67f, 33.33f, 66.67f];
+    private static readonly double[] s_rateSeconds = [0, 0.05, 0.1, 0.25, 1.0];
+    private static readonly float[] s_scaleMs = [0f, 8f, 16.67f, 33.33f, 66.67f];
 
     private readonly History _history = new(ColumnCapacity);
     // Rows switched on or off by the user, by category path; any other row follows its category's HiddenByDefault.
@@ -112,7 +112,7 @@ public class FrameStatsPanel : DockPanel
             _effectiveHidden.Clear();
             foreach (FrameStat category in FrameStats.Categories)
                 if (IsHidden(category)) _effectiveHidden.Add(category);
-            _history.Sample(TimeSpan.FromSeconds(RateSeconds[_rate]), _effectiveHidden);
+            _history.Sample(TimeSpan.FromSeconds(s_rateSeconds[_rate]), _effectiveHidden);
         }
         _visibleColumns = Math.Min(_history.Count, (int)MathF.Ceiling(width / _columnW));
         _hoveredAgo = HoveredColumn(paper);
@@ -154,8 +154,8 @@ public class FrameStatsPanel : DockPanel
 
     public override void RestoreState(JsonObject state)
     {
-        if (TryRead(state["rate"], out int rate) && rate >= 0 && rate < RateSeconds.Length) _rate = rate;
-        if (TryRead(state["scale"], out int scale) && scale >= 0 && scale < ScaleMs.Length) _scale = scale;
+        if (TryRead(state["rate"], out int rate) && rate >= 0 && rate < s_rateSeconds.Length) _rate = rate;
+        if (TryRead(state["scale"], out int scale) && scale >= 0 && scale < s_scaleMs.Length) _scale = scale;
         if (TryRead(state["stackMax"], out bool stackMax)) _stackMax = stackMax;
         if (TryRead(state["hideUnselected"], out bool hideUnselected)) _hideUnselected = hideUnselected;
         if (TryRead(state["columnWidth"], out double columnW)) _columnW = Math.Clamp((float)columnW, MinColumnW, MaxColumnW);
@@ -422,7 +422,7 @@ public class FrameStatsPanel : DockPanel
         canvas.RectFilled(x, y, w, h, Color32.FromArgb(255, 10, 10, 14));
 
         IReadOnlyList<FrameStat> categories = FrameStats.Categories;
-        float scaleMs = ScaleMs[_scale] > 0 ? ScaleMs[_scale] : AutoScaleMs(TallestStackMs(categories));
+        float scaleMs = s_scaleMs[_scale] > 0 ? s_scaleMs[_scale] : AutoScaleMs(TallestStackMs(categories));
         float colW = _columnW;
         float barW = Math.Max(1f, colW - (colW > 3f ? 1f : 0f));
         float bottom = y + h;
@@ -457,9 +457,9 @@ public class FrameStatsPanel : DockPanel
         // Most important first, so when the chart is too short for all of them the common targets win. Stroking changes
         // canvas state, which a recording must hand back as it found it.
         canvas.SaveState();
-        Span<float> drawnY = stackalloc float[TargetLines.Length];
+        Span<float> drawnY = stackalloc float[s_targetLines.Length];
         int drawn = 0;
-        foreach ((int fps, Color32 color, string label) in TargetLines)
+        foreach ((int fps, Color32 color, string label) in s_targetLines)
         {
             float lineY = ToY(1000f / fps, bottom, h, scaleMs);
             bool crowded = false;
@@ -527,7 +527,7 @@ public class FrameStatsPanel : DockPanel
     // A collapsed group is one block of everything shown under it; otherwise its own time, then each subcategory.
     private void StackCategory(ref Bar bar, FrameStat c)
     {
-        if (bar.Stack >= bar.ScaleMs || c.Index >= bar.Count || RowOff(c)) return;
+        if (bar.Stack >= bar.ScaleMs || c._index >= bar.Count || RowOff(c)) return;
 
         if (c.Children.Count > 0 && !IsExpanded(c))
         {
@@ -536,7 +536,7 @@ public class FrameStatsPanel : DockPanel
         }
 
         if (c.Children.Count == 0 || !_otherHidden.Contains(c.Path))
-            StackBlock(ref bar, StackedMs(bar.Column, c.Index), c.Color, Lit(c, ownTime: true));
+            StackBlock(ref bar, StackedMs(bar.Column, c._index), c.Color, Lit(c, ownTime: true));
         foreach (FrameStat child in c.Children)
             StackCategory(ref bar, child);
     }
@@ -554,8 +554,8 @@ public class FrameStatsPanel : DockPanel
     // The category's own time and that of everything under it, leaving out what is switched off.
     private float ShownMs(History.Column column, int count, FrameStat c)
     {
-        if (c.Index >= count || RowOff(c)) return 0;
-        float ms = c.Children.Count > 0 && _otherHidden.Contains(c.Path) ? 0 : StackedMs(column, c.Index);
+        if (c._index >= count || RowOff(c)) return 0;
+        float ms = c.Children.Count > 0 && _otherHidden.Contains(c.Path) ? 0 : StackedMs(column, c._index);
         foreach (FrameStat child in c.Children)
             ms += ShownMs(column, count, child);
         return ms;
@@ -627,7 +627,7 @@ public class FrameStatsPanel : DockPanel
 
     // Frame rate targets marked on the chart, most important first: common monitor refresh rates, and 30 for
     // the lowest playable rate.
-    private static readonly (int Fps, Color32 Color, string Label)[] TargetLines =
+    private static readonly (int Fps, Color32 Color, string Label)[] s_targetLines =
     [
         (60, Color32.FromArgb(60, 80, 200, 100), "60 fps"),
         (30, Color32.FromArgb(60, 220, 180, 50), "30 fps"),
@@ -653,7 +653,7 @@ public class FrameStatsPanel : DockPanel
         return true;
     }
 
-    private static readonly float[] AutoScaleSteps = [1f, 1.5f, 2f, 3f, 4f, 5f, 6f, 8f, 10f];
+    private static readonly float[] s_autoScaleSteps = [1f, 1.5f, 2f, 3f, 4f, 5f, 6f, 8f, 10f];
 
     /// <summary>
     /// The chart height for Auto: the tallest stack plus a little headroom, rounded up to a round number of
@@ -663,7 +663,7 @@ public class FrameStatsPanel : DockPanel
     {
         float target = Math.Max(0.5f, tallestMs * 1.1f);
         float magnitude = MathF.Pow(10f, MathF.Floor(MathF.Log10(target)));
-        foreach (float step in AutoScaleSteps)
+        foreach (float step in s_autoScaleSteps)
             if (step * magnitude >= target * 0.9999f)
                 return step * magnitude;
         return 10f * magnitude;
@@ -818,7 +818,7 @@ public class FrameStatsPanel : DockPanel
 
     // Recording copies everything drawn, which only pays off if it is replayed. Running at a new column every frame, the
     // chart and table change every frame and never would be, while paused or between columns they replay until they do.
-    private bool WorthRecording => _paused || RateSeconds[_rate] > 0;
+    private bool WorthRecording => _paused || s_rateSeconds[_rate] > 0;
 
     // Everything the recorded header depends on.
     private readonly record struct HeaderKey(int NowLabel, bool HideUnselected, float Width, string Locale, ThemeKey Theme);
@@ -883,7 +883,7 @@ public class FrameStatsPanel : DockPanel
             bool other = row.Other;
             // A group row stands for everything under it; its own time alone is the Other row.
             bool group = !other && c.Children.Count > 0;
-            int i = c.Index;
+            int i = c._index;
             bool hidden = other ? IsOtherHidden(c) : IsRowHidden(c);
             Color32 nameInk = hidden ? EditorTheme.InkFaint : EditorTheme.Ink500;
             Color32 valueInk = hidden ? EditorTheme.InkFaint : EditorTheme.Ink400;
@@ -976,13 +976,13 @@ public class FrameStatsPanel : DockPanel
     {
         var level = new List<Row>();
         if (group != null && IsListed(group, other: true))
-            level.Add(new Row(group, true, depth, totals.AvgMs[group.Index]));
+            level.Add(new Row(group, true, depth, totals.AvgMs[group._index]));
         foreach (FrameStat c in group?.Children ?? categories)
         {
             // Registered since this frame's totals were taken, or met again under its parent.
-            if (c.Index >= categories.Count || (group == null && c.Parent != null)) continue;
+            if (c._index >= categories.Count || (group == null && c.Parent != null)) continue;
             if (!IsListed(c)) continue;
-            level.Add(new Row(c, false, depth, c.Children.Count > 0 ? totals.TreeAvgMs[c.Index] : totals.AvgMs[c.Index]));
+            level.Add(new Row(c, false, depth, c.Children.Count > 0 ? totals.TreeAvgMs[c._index] : totals.AvgMs[c._index]));
         }
         level.Sort((a, b) => b.AvgMs.CompareTo(a.AvgMs));
 
@@ -1040,7 +1040,7 @@ public class FrameStatsPanel : DockPanel
     }
 
     // What each built-in category measures. Categories made by game code get only the hint.
-    private static readonly Dictionary<FrameStat, string> DescriptionKeys = new()
+    private static readonly Dictionary<FrameStat, string> s_descriptionKeys = new()
     {
         [FrameStats.Input] = "frame_stats.desc_input",
         [FrameStats.Async] = "frame_stats.desc_async",
@@ -1064,7 +1064,7 @@ public class FrameStatsPanel : DockPanel
     };
 
     // Built-in categories' names in the editor's language. Categories made by game code keep the name they were given.
-    private static readonly Dictionary<FrameStat, string> NameKeys = new()
+    private static readonly Dictionary<FrameStat, string> s_nameKeys = new()
     {
         [FrameStats.Input] = "frame_stats.name_input",
         [FrameStats.Async] = "frame_stats.name_async",
@@ -1087,13 +1087,13 @@ public class FrameStatsPanel : DockPanel
         [FrameStats.Other] = "frame_stats.name_other",
     };
 
-    private static string DisplayName(FrameStat c) => NameKeys.TryGetValue(c, out string? key) ? Loc.Get(key) : c.Name;
+    private static string DisplayName(FrameStat c) => s_nameKeys.TryGetValue(c, out string? key) ? Loc.Get(key) : c.Name;
 
     // The category's path with each part in the editor's language, such as "Editor/Gizmos".
     private static string DisplayPath(FrameStat c) => c.Parent == null ? DisplayName(c) : $"{DisplayPath(c.Parent)}/{DisplayName(c)}";
 
     // What a group's own time is made of, where it is known. Other groups get the general description.
-    private static readonly Dictionary<FrameStat, string> OtherDescriptionKeys = new()
+    private static readonly Dictionary<FrameStat, string> s_otherDescriptionKeys = new()
     {
         [FrameStats.Editor] = "frame_stats.desc_editor_other",
     };
@@ -1101,8 +1101,8 @@ public class FrameStatsPanel : DockPanel
     private static string RowTooltip(FrameStat category, bool other, bool group)
     {
         var parts = new List<string>(3);
-        if (other) parts.Add(Loc.Get(OtherDescriptionKeys.TryGetValue(category, out string? otherKey) ? otherKey : "frame_stats.group_other_tip"));
-        else if (DescriptionKeys.TryGetValue(category, out string? key)) parts.Add(Loc.Get(key));
+        if (other) parts.Add(Loc.Get(s_otherDescriptionKeys.TryGetValue(category, out string? otherKey) ? otherKey : "frame_stats.group_other_tip"));
+        else if (s_descriptionKeys.TryGetValue(category, out string? key)) parts.Add(Loc.Get(key));
         if (group) parts.Add(Loc.Get("frame_stats.group_tip"));
         parts.Add(Loc.Get("frame_stats.row_tip"));
         return string.Join("\n\n", parts);
@@ -1245,8 +1245,8 @@ public class FrameStatsPanel : DockPanel
                     _sumTreeCalls[i] += _frameTreeCalls[i];
                     if (categories[i].Parent is { } parent)
                     {
-                        _frameTreeMs[parent.Index] += _frameTreeMs[i];
-                        _frameTreeCalls[parent.Index] += _frameTreeCalls[i];
+                        _frameTreeMs[parent._index] += _frameTreeMs[i];
+                        _frameTreeCalls[parent._index] += _frameTreeCalls[i];
                     }
                 }
                 _sumFrameMs += FrameStats.GetFrameMs(ago);

@@ -214,7 +214,7 @@ public class PaperSurface : Component
     private bool SeenByAnyCamera(Scene scene)
     {
         bool any = false;
-        foreach (Camera camera in scene.Cameras)
+        foreach (Camera camera in scene._cameras)
         {
             if (camera.IsNotValid() || !camera.EnabledInHierarchy) continue;
             any = true;
