@@ -58,7 +58,8 @@ public sealed class MSBuildWeaver(string dotnet) : IWeaver
         }
 
         string project = Path.Combine(context.WorkFolder, "Prowl.Weave.proj");
-        File.WriteAllText(project, Stub(context, imports));
+        // A claimed package's files are left out too: its own weaver runs it, and its targets would run again here.
+        File.WriteAllText(project, Stub(context, [.. imports.Where(f => !s_claimed.Contains(Path.GetFileNameWithoutExtension(f)))]));
         (int code, string output) = Run(["msbuild", project, "-nologo", "-noAutoResponse", "-v:minimal", "-t:Build"], context.WorkFolder);
         if (code == 0) return;
         string errors = string.Join('\n', output.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)));
