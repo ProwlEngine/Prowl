@@ -220,14 +220,32 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         if (a == null) return b;
         if (b == null) return a;
         if (!VersionRange.TryParse(a, out VersionRange? x) || !VersionRange.TryParse(b, out VersionRange? y)) return a;
-        if (x.IsFloating || y.IsFloating) return x.IsFloating ? a : b;
+        // A floating one is kept as it is, once the versions it can float to meet the other request.
+        if (x.IsFloating || y.IsFloating)
+            return Empty(VersionRange.CommonSubSet([FloatSpan(x), FloatSpan(y)])) ? null : x.IsFloating ? a : b;
 
         VersionRange both = VersionRange.CommonSubSet([x, y]);
-        if (both.HasLowerAndUpperBounds && (both.MinVersion > both.MaxVersion || both.MinVersion == both.MaxVersion && !(both.IsMinInclusive && both.IsMaxInclusive)))
-            return null;
+        if (Empty(both)) return null;
         foreach ((string text, VersionRange range) in new[] { (a, x), (b, y) })
             if (PackageVersion.TryParse(text, out _) && both.IsMinInclusive && both.MinVersion == range.MinVersion) return text;
         return both.Equals(x) ? a : both.Equals(y) ? b : both.ToNormalizedString();
+    }
+
+    private static bool Empty(VersionRange range)
+        => range.HasLowerAndUpperBounds && (range.MinVersion > range.MaxVersion || range.MinVersion == range.MaxVersion && !(range.IsMinInclusive && range.IsMaxInclusive));
+
+    // The versions a floating range can pick: 1.* is below 2.0, 1.2.* below 1.3. Other kinds keep their own bounds.
+    private static VersionRange FloatSpan(VersionRange range)
+    {
+        if (!range.IsFloating || range.MinVersion is not { } min) return range;
+        NuGetVersion? below = range.Float.FloatBehavior switch
+        {
+            NuGetVersionFloatBehavior.Minor => new NuGetVersion(min.Major + 1, 0, 0),
+            NuGetVersionFloatBehavior.Patch => new NuGetVersion(min.Major, min.Minor + 1, 0),
+            NuGetVersionFloatBehavior.Revision => new NuGetVersion(min.Major, min.Minor, min.Patch + 1),
+            _ => null,
+        };
+        return below == null ? range : new VersionRange(min, range.IsMinInclusive, below, includeMaxVersion: false);
     }
 
     public bool Satisfies(string resolved, string range)

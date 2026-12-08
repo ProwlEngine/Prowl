@@ -246,6 +246,15 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("2.1.0", source.Reconcile("2.1.0", "2.0.0"));
     }
 
+    [Fact]
+    public void AFloatingVersionConflictsWithARequestOutsideIt()
+    {
+        var source = new NuGetSource();
+        Assert.Null(source.Reconcile("2.0.0", "1.*"));
+        Assert.Null(source.Reconcile("1.*", "[2.0, 3.0)"));
+        Assert.Equal("1.*", source.Reconcile("1.2.0", "1.*"));
+    }
+
     // Each range is one dependent's requirement on acme.lib; the feed has no 1.0.0.
     [Theory]
     [InlineData("1.0.0", "1.0.1")]
