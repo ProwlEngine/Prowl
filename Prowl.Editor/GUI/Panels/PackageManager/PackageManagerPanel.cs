@@ -712,7 +712,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             .OnRightClick(_ =>
             {
                 _selected = package.Name;
-                OpenPackageMenu(paper, manager, package, status);
+                OpenPackageMenu(paper, manager, package);
             })
             .Enter())
         {
