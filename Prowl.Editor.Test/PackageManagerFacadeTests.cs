@@ -880,4 +880,20 @@ public class PackageManagerFacadeTests : IDisposable
         Run(_manager.Remove("com.a.mine"));
         Assert.Null(_manager.Find("com.a.lib"));
     }
+
+    [Fact]
+    public void DependenciesThatOnlyNeedEachOtherAreUnlisted()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.LockPath, """
+            {"version":1,"packages":{
+              "com.x.a":{"spec":"fake:com.x.a","resolved":"a@1","addedFor":["com.x.b"]},
+              "com.x.b":{"spec":"fake:com.x.b","resolved":"b@1","addedFor":["com.x.a"]}}}
+            """);
+
+        _manager.Reload();
+
+        Assert.All(_manager.Packages, p => Assert.Equal(FolderState.Unlisted, p.State));
+        Assert.Null(_manager.RestoreOnOpen());
+    }
 }

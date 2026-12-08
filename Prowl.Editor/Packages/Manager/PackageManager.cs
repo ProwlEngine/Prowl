@@ -207,13 +207,12 @@ public sealed partial class PackageManager : IDisposable
             list.Add(ReadListed(name, dep.Source, dep.Version, entry, manifest, false));
         }
 
+        HashSet<string> wanted = WantedDependencies(manifest, lockFile);
         foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
         {
             if (listed.Contains(name) || entry.AddedFor is not { Count: > 0 }) continue;
             listed.Add(name);
-            bool wanted = entry.AddedFor.Any(r => manifest.Dependencies.ContainsKey(r) || lockFile.Packages.ContainsKey(r)
-                || (PackageDescriptor.IsValidName(r) && Directory.Exists(Layout.FolderOf(r))));
-            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
+            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted.Contains(name)));
         }
 
         if (Directory.Exists(Layout.PackagesFolder))
@@ -260,6 +259,24 @@ public sealed partial class PackageManager : IDisposable
         }
 
         Publish(list);
+    }
+
+    // The lock's dependencies that something still needs: reached from the manifest or a local package, so ones that
+    // only name each other, as a merge can leave, are not.
+    private HashSet<string> WantedDependencies(ProjectManifest manifest, PackageLock lockFile)
+    {
+        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool Root(string r) => manifest.Dependencies.ContainsKey(r)
+            || Layout.IsChildFolder(r) && !(lockFile.Packages.TryGetValue(r, out PackageLockEntry? e) && e.AddedFor is { Count: > 0 })
+                && File.Exists(Path.Combine(Layout.FolderOf(r), PackageDescriptor.FileName)) && PackageMarker.Read(Layout.FolderOf(r)) == null;
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+                if (!wanted.Contains(name) && entry.AddedFor is { Count: > 0 } && entry.AddedFor.Any(r => wanted.Contains(r) || Root(r)))
+                    grew |= wanted.Add(name);
+        }
+        return wanted;
     }
 
     private void Publish(IReadOnlyList<InstalledPackage> list)
