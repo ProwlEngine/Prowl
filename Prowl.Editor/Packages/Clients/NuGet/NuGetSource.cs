@@ -38,8 +38,11 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     /// <summary>Reads packages from these feeds, in this order.</summary>
     internal void UseFeeds(IReadOnlyList<NuGetClient> clients)
     {
-        _clients = clients;
-        _owners.Clear();
+        lock (_owners)
+        {
+            _clients = clients;
+            _owners.Clear();
+        }
     }
 
     private readonly ConcurrentDictionary<string, NuGetClient> _owners = new(StringComparer.OrdinalIgnoreCase);
@@ -48,10 +51,13 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     // package cannot stand in for a private one whose only versions are pre-releases or unlisted.
     private async Task<(NuGetClient Feed, IReadOnlyList<string> Versions)?> OwnerAsync(string id, CancellationToken cancel)
     {
-        foreach (NuGetClient feed in Clients)
+        IReadOnlyList<NuGetClient> feeds = Clients;
+        foreach (NuGetClient feed in feeds)
             if (await feed.GetVersionsAsync(id, cancel).ConfigureAwait(false) is { Count: > 0 } versions)
             {
-                _owners[id] = feed;
+                // Feeds changed meanwhile leave the owner to be looked for again.
+                lock (_owners)
+                    if (ReferenceEquals(_clients, feeds)) _owners[id] = feed;
                 return (feed, versions);
             }
         return null;
