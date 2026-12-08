@@ -117,6 +117,15 @@ public sealed partial class PackageManager
     // A package moved to a version that no longer needs a dependency stops holding it, and one nothing else needs goes.
     private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
     {
+        try { DropUnneededNow(op, plan); }
+        catch (Exception ex) when (IsExpected(ex))
+        {
+            op.Warn($"Packages no longer needed could not be removed: {Describe(ex)}");
+        }
+    }
+
+    private void DropUnneededNow(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
+    {
         Reload();
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
         var unneeded = new List<string>();
