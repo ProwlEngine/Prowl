@@ -785,19 +785,23 @@ public sealed class PackageManager : IDisposable
         var tx = new PackageTransaction(this, _installer);
         op.Report($"Resolving {name}...");
         IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, tx.Lock, cancel);
+        op.Report($"Installing {name}...");
+        InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true);
+    }
+
+    // Installs plan as the one change of tx, merged with what is installed first when merge is set; the staged folders go either way.
+    private void InstallAndCommit(PackageOperation op, PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel,
+        bool merge = false, bool listsPlan = false, bool? dropUnneeded = null)
+    {
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            bool bumped = MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, writeManifest);
-            op.Report($"Installing {name}...");
-            tx.Install(plan, writeManifest || bumped, cancel);
-            DropUnneeded(op, tx);
+            if (merge && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan)) listed = true;
+            tx.Install(plan, listed, cancel);
+            if (dropUnneeded is { } remove) DropUnneeded(op, tx, remove);
             Commit(op, tx);
         }
-        finally
-        {
-            foreach (PlannedPackage p in staging) _installer.Discard(p.Staged);
-        }
+        finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
     }
 
     // The dependencies the change leaves nothing needing (a version that no longer asks for one, say) go with it, or
@@ -1024,13 +1028,7 @@ public sealed class PackageManager : IDisposable
             try { changed = await ChangedFilesAsync(name, cancel); }
             // What was installed here can't be fetched as it was any more, so the edits are asked about without a list.
             catch (PackageVerificationException) { changed = []; }
-            ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, changed, cancel);
-            switch (choice)
-            {
-                case ChangedFilesChoice.Keep: SetEditableNow(op, name, true); return false;
-                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, name); return false;
-                case ChangedFilesChoice.Later: return false;
-            }
+            if (!ActOn(op, name, await _host.AskAboutChangedFilesAsync(name, changed, cancel))) return false;
         }
 
         IReadOnlyList<PlannedPackage> plan;
@@ -1049,15 +1047,7 @@ public sealed class PackageManager : IDisposable
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 
-        IReadOnlyList<PlannedPackage> staging = plan;
-        try
-        {
-            bool bumped = !fromLock && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan: false);
-            tx.Install(plan, bumped, cancel);
-            if (!fromLock) DropUnneeded(op, tx, remove: !op.Unattended);
-            Commit(op, tx);
-        }
-        finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
+        InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock, dropUnneeded: fromLock ? null : !op.Unattended);
         return true;
     }
 
@@ -1067,13 +1057,7 @@ public sealed class PackageManager : IDisposable
         if (Find(name) is not { Source: PackageSource.Remote } package)
             return Failed($"Discard changes to {name}", name, $"'{name}' is not a package installed from a source.");
 
-        return Enqueue($"Discard changes to {package.Title}", package.Name, async (op, cancel) =>
-        {
-            var tx = new PackageTransaction(this, _installer);
-            PackageLockEntry entry = tx.Lock.Packages.GetValueOrDefault(package.Name)
-                ?? throw new PackageException($"'{package.Name}' is not in the lock file, so there is nothing to put back.");
-            await InstallLockedAsync(op, tx, package.Name, entry, listed: false, cancel);
-        });
+        return Enqueue($"Discard changes to {package.Title}", package.Name, (op, cancel) => DiscardNow(op, package.Name, cancel));
     }
 
     /// <summary>The files of a package that differ from what the lock installed, as relative paths.</summary>
@@ -1395,22 +1379,26 @@ public sealed class PackageManager : IDisposable
             if (files.Count == 0) return;
             ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(package.Name, files, cancel);
             op.Quiet = choice == ChangedFilesChoice.Later;
-            switch (choice)
-            {
-                case ChangedFilesChoice.Keep: SetEditableNow(op, package.Name, true); break;
-                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, package.Name); break;
-                case ChangedFilesChoice.Discard:
-                    op.Note("Discarding changes.");
-                    await DiscardNow(op, package.Name, cancel);
-                    break;
-            }
+            if (!ActOn(op, package.Name, choice)) return;
+            op.Note("Discarding changes.");
+            await DiscardNow(op, package.Name, cancel);
         }, origin: origin);
+    }
+
+    // Keeps the edits or makes a local copy as chosen. Returns whether they are to be discarded, which is left to the caller.
+    private bool ActOn(PackageOperation op, string name, ChangedFilesChoice choice)
+    {
+        if (choice == ChangedFilesChoice.Keep) SetEditableNow(op, name, true);
+        else if (choice == ChangedFilesChoice.MakeLocalCopy) MakeLocalNow(op, name);
+        return choice == ChangedFilesChoice.Discard;
     }
 
     private Task DiscardNow(PackageOperation op, string name, CancellationToken cancel)
     {
         var tx = new PackageTransaction(this, _installer);
-        return InstallLockedAsync(op, tx, name, tx.Lock.Packages[name], listed: false, cancel);
+        PackageLockEntry entry = tx.Lock.Packages.GetValueOrDefault(name)
+            ?? throw new PackageException($"'{name}' is not in the lock file, so there is nothing to put back.");
+        return InstallLockedAsync(op, tx, name, entry, listed: false, cancel);
     }
 
     // Installs what entry records, as the one change of tx; checked against its hashes unless check is false.
@@ -1418,12 +1406,7 @@ public sealed class PackageManager : IDisposable
         bool check = true)
     {
         StagedPackage staged = await (check ? _installer.StageLockedAsync(name, entry, cancel) : _installer.StageUncheckedAsync(name, entry, cancel));
-        try
-        {
-            tx.Install([new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? [])], listed, cancel);
-            Commit(op, tx);
-        }
-        finally { _installer.Discard(staged); }
+        InstallAndCommit(op, tx, [new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? [])], listed, cancel);
     }
 
     // ================================================================
