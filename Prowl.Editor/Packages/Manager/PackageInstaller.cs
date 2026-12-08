@@ -236,8 +236,11 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                     ContentHash = hashes[p.Name],
                     AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
                 };
+                // The entry the manifest already has keeps its spelling and range, with only its version moved.
                 if (writeManifest && p.AddedFor.Count == 0)
-                    manifest.Dependencies[p.Name] = new PackageDependency(p.Spec, p.Pin);
+                    manifest.Dependencies[p.Name] = manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? listed) && SameSource(listed.Source, p.Spec)
+                        ? listed with { Version = p.Pin }
+                        : new PackageDependency(p.Spec, p.Pin);
             }
             SaveState(lockFile, manifest, writeManifest);
         }
@@ -256,6 +259,12 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
             notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
         return notes;
+    }
+
+    private static bool SameSource(string listed, string spec)
+    {
+        try { return PackageSources.For(spec).Normalize(listed) == spec; }
+        catch (PackageException) { return false; }
     }
 
     private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
