@@ -137,7 +137,8 @@ public static class PackageSources
     public static IDisposable ForProject(string projectRoot)
     {
         string? before = s_projectRoot.Value;
-        s_projectRoot.Value = Path.GetFullPath(projectRoot);
+        // Without a trailing separator, which would make the project its own parent below.
+        s_projectRoot.Value = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
         return new Scope(() => s_projectRoot.Value = before);
     }
 
