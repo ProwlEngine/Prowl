@@ -353,16 +353,26 @@ public sealed partial class PackageManager : IDisposable
 
     internal (ProjectManifest Manifest, PackageLock Lock) ReadState()
     {
-        ProjectManifest manifest;
-        try { manifest = ProjectManifest.Load(Layout.ManifestPath); }
-        catch (JsonException ex) { throw new JsonException($"manifest.json: {ex.Message}", ex); }
-        PackageLock lockFile;
-        try { lockFile = PackageLock.Load(Layout.LockPath); }
-        catch (JsonException ex) { throw new JsonException($"packages-lock.json: {ex.Message}", ex); }
+        (string? manifest, string? lockFile) = ReadStateText();
+        return ParseState(manifest, lockFile);
+    }
+
+    internal (string? Manifest, string? Lock) ReadStateText()
+    {
+        string? manifest = File.Exists(Layout.ManifestPath) ? File.ReadAllText(Layout.ManifestPath) : null;
         // The file is told by name, so an unreadable lock is not blamed on the manifest.
+        try { return (manifest, File.Exists(Layout.LockPath) ? File.ReadAllText(Layout.LockPath) : null); }
         catch (IOException ex) { throw new IOException($"packages-lock.json: {ex.Message}", ex); }
         catch (UnauthorizedAccessException ex) { throw new UnauthorizedAccessException($"packages-lock.json: {ex.Message}", ex); }
-        return (manifest, lockFile);
+    }
+
+    internal (ProjectManifest Manifest, PackageLock Lock) ParseState(string? manifestText, string? lockText)
+    {
+        ProjectManifest manifest;
+        try { manifest = ProjectManifest.Parse(manifestText, Layout.ManifestPath); }
+        catch (JsonException ex) { throw new JsonException($"manifest.json: {ex.Message}", ex); }
+        try { return (manifest, PackageLock.Parse(lockText, Layout.LockPath)); }
+        catch (JsonException ex) { throw new JsonException($"packages-lock.json: {ex.Message}", ex); }
     }
 
     private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted,
