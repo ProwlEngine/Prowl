@@ -236,17 +236,27 @@ public sealed partial class PackageManager : IDisposable
             .Where(d => !listed.Contains(d.Name) && !Directory.Exists(Layout.FolderOf(d.Name)))
             .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {
-            PackageDependency dep = need.First().Dep;
-            // The version that suits every package needing it from the same source, where the source can combine them, else the first.
+            (string Name, PackageDependency Dep, string For) first = need.First();
+            PackageDependency dep = first.Dep;
+            // The version that suits every package needing it from the same source, where the source can combine them.
             string? version = dep.Version;
             string? identity = SafeIdentity(dep.Source);
-            foreach ((_, PackageDependency other, _) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
+            string? conflict = null;
+            foreach ((_, PackageDependency other, string otherFor) in need.Skip(1).Where(d => identity != null && SafeIdentity(d.Dep.Source) == identity))
             {
-                try { version = PackageSources.For(dep.Source).Reconcile(version, other.Version) ?? version; }
+                string? combined;
+                try { combined = PackageSources.For(dep.Source).Reconcile(version, other.Version); }
                 catch (PackageException) { break; }
+                if (combined == null && (version != null || other.Version != null))
+                {
+                    conflict = $"{first.For} needs {version ?? "the default"} and {otherFor} needs {other.Version ?? "the default"}, which can't both be installed.";
+                    break;
+                }
+                version = combined;
             }
             listed.Add(need.Key);
-            list.Add(ReadListed(need.Key, dep.Source, version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
+            InstalledPackage missing = ReadListed(need.Key, dep.Source, version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]);
+            list.Add(conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = conflict });
         }
 
         Publish(list);
