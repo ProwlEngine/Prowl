@@ -193,16 +193,10 @@ public sealed partial class PackageManagerPanel : DockPanel
         Forget(manager.CheckForUpdatesAsync());
     }
 
-    private static readonly Dictionary<string, (bool Exists, DateTime At)> s_exists = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimedCache<bool> s_exists = new(TimeSpan.FromSeconds(1), p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p));
 
-    // Whether a file or folder is there, looked up at most once a second: draw code asks every frame.
-    internal static bool Exists(string path)
-    {
-        if (s_exists.TryGetValue(path, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromSeconds(1)) return known.Exists;
-        bool exists = System.IO.File.Exists(path) || System.IO.Directory.Exists(path);
-        s_exists[path] = (exists, DateTime.UtcNow);
-        return exists;
-    }
+    // Whether a file or folder is there.
+    internal static bool Exists(string path) => s_exists.Get(path);
 
     // A task whose failure is shown another way, or not at all: its exception is read so it never reaches the crash reporter.
     internal static T Observed<T>(T task) where T : Task
@@ -1073,5 +1067,19 @@ public sealed partial class PackageManagerPanel : DockPanel
                 using (paper.Column($"{id}_a").Height(UnitValue.Auto).Margin(UnitValue.StretchOne, UnitValue.StretchOne, 8, 0).Width(UnitValue.Auto).Gap(6).Enter())
                     actions();
         }
+    }
+}
+
+/// <summary>A value per path, read again at most once per <c>ttl</c>: draw code asks every frame.</summary>
+internal sealed class TimedCache<T>(TimeSpan ttl, Func<string, T> read)
+{
+    private readonly Dictionary<string, (T Value, DateTime At)> _entries = new(StringComparer.OrdinalIgnoreCase);
+
+    public T Get(string key)
+    {
+        if (_entries.TryGetValue(key, out var known) && DateTime.UtcNow - known.At < ttl) return known.Value;
+        T value = read(key);
+        _entries[key] = (value, DateTime.UtcNow);
+        return value;
     }
 }
