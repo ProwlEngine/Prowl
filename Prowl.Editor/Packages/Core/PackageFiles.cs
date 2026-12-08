@@ -311,6 +311,13 @@ public static class PackageFiles
         Directory.Delete(folder, recursive: true);
     }
 
+    /// <summary>Deletes a file or folder, leaving it be when it can't be.</summary>
+    internal static void TryDelete(string path)
+    {
+        try { if (Directory.Exists(path)) DeleteDirectory(path); else File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     private static void ClearReadOnly(string file)
     {
         try
@@ -376,15 +383,13 @@ public static class PackageFiles
         catch
         {
             // Not left beside the destination, where nothing else would tidy it.
-            try { if (Directory.Exists(partial)) DeleteDirectory(partial); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            TryDelete(partial);
             throw;
         }
         try { Directory.Move(partial, to); }
         catch
         {
-            try { if (Directory.Exists(partial)) DeleteDirectory(partial); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            TryDelete(partial);
             throw;
         }
         try { DeleteDirectory(from); }

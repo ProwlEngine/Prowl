@@ -64,11 +64,7 @@ internal sealed class PackageCache
     private static string MakeFallbackRoot()
     {
         string root = Path.Combine(Path.GetTempPath(), FallbackPrefix + Guid.NewGuid().ToString("N"));
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try { PackageFiles.DeleteDirectory(root); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => PackageFiles.TryDelete(root);
         return root;
     }
 
@@ -178,13 +174,13 @@ internal sealed class PackageCache
         string? path = IsHash(hash) ? ArchivePath(hash) : null;
         if (path == null || !File.Exists(path))
         {
-            TryDelete(indexFile);
+            PackageFiles.TryDelete(indexFile);
             return null;
         }
         if (!HashEquals(HashFile(path), hash))
         {
-            TryDelete(path);
-            TryDelete(indexFile);
+            PackageFiles.TryDelete(path);
+            PackageFiles.TryDelete(indexFile);
             return null;
         }
 
@@ -194,7 +190,7 @@ internal sealed class PackageCache
     }
 
     /// <summary>Forgets which archive a resolved package has, leaving the archive for others that share it.</summary>
-    public void Forget(ResolvedPackage package, string scope = "") => TryDelete(IndexFile(package, scope));
+    public void Forget(ResolvedPackage package, string scope = "") => PackageFiles.TryDelete(IndexFile(package, scope));
 
     /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
     public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile, string scope = "")
@@ -211,7 +207,7 @@ internal sealed class PackageCache
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.Move(downloadedFile, temp);
             try { File.Move(temp, path, overwrite: true); }
-            catch { TryDelete(temp); throw; }
+            catch { PackageFiles.TryDelete(temp); throw; }
         }
 
         string indexFile = IndexFile(package, scope);
@@ -233,7 +229,7 @@ internal sealed class PackageCache
             string hash = Path.GetFileNameWithoutExtension(file.Name);
             if (keep != null && keep.Any(k => HashEquals(hash, k))) continue;
             total -= file.Length;
-            TryDelete(file.FullName);
+            PackageFiles.TryDelete(file.FullName);
         }
         DropDanglingIndex();
     }
@@ -285,9 +281,4 @@ internal sealed class PackageCache
     private static string StripPrefix(string hash) => hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? hash[7..] : hash;
     internal static bool HashEquals(string a, string b) => string.Equals(StripPrefix(a), StripPrefix(b), StringComparison.OrdinalIgnoreCase);
 
-    private static void TryDelete(string path)
-    {
-        try { File.Delete(path); }
-        catch (IOException) { }
-    }
 }

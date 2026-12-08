@@ -114,9 +114,7 @@ public sealed class ZipSource : IPackageSource
     {
         string normalized = Normalize(spec);
         await using FileStream file = await OpenAsync(PackageSources.AddressOf(normalized), null, cancel);
-        string hash = Convert.ToHexStringLower(SHA256.HashData(file));
-        file.Position = 0;
-
+        string hash = HashOf(file);
         using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
         string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e) && !e.Split('/').Any(seg => seg.StartsWith('.'))));
         return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
@@ -190,8 +188,7 @@ public sealed class ZipSource : IPackageSource
         }
         catch (Exception ex)
         {
-            try { File.Delete(temp); }
-            catch (IOException) { }
+            PackageFiles.TryDelete(temp);
             if (ex is OperationCanceledException && !cancel.IsCancellationRequested)
                 throw new PackageException($"{address} did not answer in time. Check the connection and try again.");
             throw;
@@ -201,8 +198,7 @@ public sealed class ZipSource : IPackageSource
         if (hash != null && HashOf(opened) != hash)
         {
             opened.Dispose();
-            try { File.Delete(temp); }
-            catch (IOException) { }
+            PackageFiles.TryDelete(temp);
             throw Changed(address);
         }
 
@@ -211,9 +207,7 @@ public sealed class ZipSource : IPackageSource
             // The download this one replaces is whichever is listed now: another resolve may have finished meanwhile.
             string? replaced = _downloads.GetValueOrDefault(address);
             _downloads[address] = temp;
-            if (replaced != null)
-                try { File.Delete(replaced); }
-                catch (IOException) { }
+            if (replaced != null) PackageFiles.TryDelete(replaced);
             return opened;
         }
     }
@@ -222,9 +216,7 @@ public sealed class ZipSource : IPackageSource
     private void DeleteDownloads()
     {
         lock (_downloads)
-            foreach (string file in _downloads.Values)
-                try { File.Delete(file); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            foreach (string file in _downloads.Values) PackageFiles.TryDelete(file);
     }
 
     private static string HashOf(FileStream file)

@@ -1462,7 +1462,7 @@ public sealed class PackageManager : IDisposable
             tx.WritesManifest = tx.Manifest.Editable.Remove(name);
             Commit(op, tx);
         }
-        finally { TryDelete(staged); }
+        finally { PackageFiles.TryDelete(staged); }
         op.InstalledName = name;
         return Task.CompletedTask;
     }
@@ -1481,12 +1481,6 @@ public sealed class PackageManager : IDisposable
         FolderLock.Clear(folder);
         string ignore = Path.Combine(folder, ".gitignore");
         if (File.Exists(ignore) && File.ReadAllText(ignore).Trim() == "*") File.Delete(ignore);
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (Directory.Exists(path)) PackageFiles.DeleteDirectory(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Copies a package, .meta files included, to <c>&lt;destination&gt;/&lt;name&gt;</c>, for use in another project.</summary>
@@ -1514,7 +1508,7 @@ public sealed class PackageManager : IDisposable
             }
             catch
             {
-                TryDelete(partial);
+                PackageFiles.TryDelete(partial);
                 throw;
             }
             op.Note($"Exported to {target}.");
