@@ -304,7 +304,7 @@ public sealed partial class PackageManagerPanel
                 if (op.Progress < 0f) bar.Indeterminate();
                 bar.Show();
             }
-            using (paper.Box("pm_d_op_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (Centered(paper, "pm_d_op_c"))
                 Origami.Button(paper, "pm_d_op_cancel", Loc.Get("common.cancel"), op.Cancel).Small().Ghost().Disabled(!op.CanCancel)
                     .Tooltip(CancelTooltip(op)).Show();
         }
@@ -367,7 +367,7 @@ public sealed partial class PackageManagerPanel
                 .Text(text, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeSmall)
                 .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
             if (action != null)
-                using (paper.Box($"{id}_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, $"{id}_a"))
                     action();
         }
     }
@@ -472,7 +472,7 @@ public sealed partial class PackageManagerPanel
                 paper.Box("pm_d_copy_t").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .IsNotInteractable().Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
                     .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
-                using (paper.Box("pm_d_copy_a").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_d_copy_a"))
                 {
                     Origami.Button(paper, "pm_d_copy_b", label, act).Small().Outline().LeadingIcon(icon).Disabled(busy)
                         .Tooltip(busy ? BusyTooltip(manager, package, busy) : "").Show();
@@ -660,7 +660,7 @@ public sealed partial class PackageManagerPanel
             {
                 // Asking again before GitHub's limit lifts only fails the same way.
                 bool limited = status.RetryAfter is { } until && until > DateTimeOffset.Now;
-                using (paper.Box("pm_d_upd_retry_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_d_upd_retry_w"))
                     Origami.Button(paper, "pm_d_upd_retry", status.UpdateCheckError != null ? Loc.Get("pkg.retry") : Loc.Get("pkg.check_now"),
                         () => Forget(manager.CheckForUpdatesAsync([package.Name])))
                         .Small().Ghost().Disabled(manager.IsCheckingForUpdates || limited)
@@ -724,7 +724,7 @@ public sealed partial class PackageManagerPanel
                     finally { if (busy || loading) Origami.EndReadOnly(); }
                 }
 
-                using (paper.Box("pm_d_ver_go_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_d_ver_go_w"))
                     Origami.Button(paper, "pm_d_ver_go", changed ? Loc.Get("pkg.switch_to", new { version = ButtonLabel(picked) })
                         : Loc.Get("pkg.install_version"), () =>
                     {
@@ -753,7 +753,7 @@ public sealed partial class PackageManagerPanel
                     .Tooltip(fetchError.Length > 0 ? fetchError : Loc.Get("pkg.versions_failed"))
                     .Text($"{CheckFailedIcon}  {Loc.Get("pkg.versions_failed")}", EditorTheme.DefaultFont!).TextColor(CheckFailedColor)
                     .FontSize(EditorTheme.FontSizeSmall).Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
-                using (paper.Box("pm_d_ver_err_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_d_ver_err_w"))
                     Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Spec)).Small().Ghost().Show();
             }
         else if (available.Count == 0 && repo)

@@ -227,7 +227,7 @@ public sealed partial class PackageManagerPanel
                 .Text(caption.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             if (IsSearching) Origami.Spinner(paper, "pm_gl_spin").XS().Show();
-            using (paper.Box("pm_gl_pre_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (Centered(paper, "pm_gl_pre_w"))
                 EditorGUI.Chip(paper, "pm_gl_pre", Loc.Get("pkg.include_prerelease"), _includePrerelease, () =>
                 {
                     _includePrerelease = !_includePrerelease;

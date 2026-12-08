@@ -297,7 +297,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
         using (paper.Row("pm_tb").Width(width).Height(ToolbarH).Padding(10, 10, 0, 0).Gap(8).Enter())
         {
-            using (paper.Box("pm_add_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (Centered(paper, "pm_add_wrap"))
                 Origami.Button(paper, "pm_add", Loc.Get("pkg.add"), () => OpenAddMenu(paper, manager))
                     .Primary().Small().LeadingIcon(EditorIcons.Plus)
                     .Disabled(!CanChange(manager))
@@ -352,12 +352,12 @@ public sealed partial class PackageManagerPanel : DockPanel
 
             bool checking = manager.IsCheckingForUpdates;
             string refreshKey = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates"));
-            using (paper.Box("pm_refresh_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (Centered(paper, "pm_refresh_wrap"))
                 Origami.IconButton(paper, "pm_refresh", EditorIcons.ArrowsRotate, () => CheckForUpdatesNow(manager))
                     .Small().Ghost().Loading(checking).Disabled(checking)
                     .Tooltip(checking ? Loc.Get("pkg.checking_updates") : $"{Loc.Get("pkg.check_updates")}  ({refreshKey})").Show();
 
-            using (paper.Box("pm_more_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (Centered(paper, "pm_more_wrap"))
                 Origami.IconButton(paper, "pm_more", EditorIcons.EllipsisVertical, () => OpenMoreMenu(paper, manager))
                     .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
         }
@@ -800,7 +800,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                         .Text(Loc.Get("pkg.queued", new { count = queued.Count }), font).TextColor(EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
-                using (paper.Box("pm_st_cancel_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_st_cancel_wrap"))
                     Origami.Button(paper, "pm_st_cancel", Loc.Get("common.cancel"), active.Cancel).Small().Ghost()
                         .Disabled(!active.CanCancel).Tooltip(CancelTooltip(active)).Show();
             }
@@ -820,7 +820,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 if (unresolved.Count > 1)
                     StatusButton(paper, "pm_st_more", Loc.Get("pkg.more_problems", new { count = unresolved.Count - 1 }), () => ShowProblems(unresolved));
                 if (failed) StatusButton(paper, "pm_st_det", Loc.Get("pkg.details"), () => ShowOperationDetails(last));
-                using (paper.Box("pm_st_x_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (Centered(paper, "pm_st_x_wrap"))
                     Origami.IconButton(paper, "pm_st_x", EditorIcons.Xmark, () => { foreach (PackageOperation o in unresolved) o.Dismissed = true; })
                         .Small().Ghost().Tooltip(unresolved.Count > 1 ? Loc.Get("pkg.dismiss_all") : Loc.Get("pkg.dismiss")).Show();
             }
@@ -838,7 +838,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 // The last change's warnings, or the notes it left (a step to take by hand, say), until they're read.
                 PackageOperation? told = operations.LastOrDefault(o => o.State == PackageOperationState.Succeeded && (o.Warnings.Count > 0 || o.Notes.Count > 0));
                 if (told is { Dismissed: false })
-                    using (paper.Box("pm_st_warn_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (Centered(paper, "pm_st_warn_wrap"))
                         Origami.Button(paper, "pm_st_warn",
                                 told.Warnings.Count > 0 ? Loc.GetPlural("pkg.warnings", told.Warnings.Count) : Loc.GetPlural("pkg.notes", told.Notes.Count),
                                 () => ShowOperationDetails(told))
@@ -881,9 +881,13 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (tooltip != null) box.Tooltip(tooltip); else box.IsNotInteractable();
     }
 
+    // An auto-sized box centred across its row.
+    private static IDisposable Centered(Paper paper, string id)
+        => paper.Box(id).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter();
+
     private static void StatusButton(Paper paper, string id, string label, Action click)
     {
-        using (paper.Box($"{id}_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (Centered(paper, $"{id}_wrap"))
             Origami.Button(paper, id, label, click).Small().Ghost().Show();
     }
 
