@@ -98,7 +98,11 @@ public sealed partial class PackageDescriptor
 
         string collapsed = Regex.Replace(new string([.. chars]), "[._-]{2,}", m => m.Value[..1]).Trim('.', '-', '_');
         if (collapsed.Length > MaxNameLength) collapsed = collapsed[..MaxNameLength].TrimEnd('.', '-', '_');
-        return IsValidName(collapsed) ? collapsed : fallback;
+        if (IsValidName(collapsed)) return collapsed;
+        // Only a reserved word in front ("con.tools", "editor") is wrong: keep the rest, behind the fallback.
+        string prefixed = $"{fallback}-{collapsed}";
+        if (prefixed.Length > MaxNameLength) prefixed = prefixed[..MaxNameLength].TrimEnd('.', '-', '_');
+        return collapsed.Length > 0 && IsValidName(prefixed) ? prefixed : fallback;
     }
 
     /// <summary>Reads the descriptor of the package in <paramref name="folder"/>, or null with the reason when there is none or it is unreadable.</summary>
