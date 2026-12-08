@@ -38,6 +38,12 @@ public sealed partial class GitClient
         _userSsh = new Lazy<bool>(UserSetsSsh);
     }
 
+    private GitClient(string git, Lazy<bool> userSsh)
+    {
+        _git = git;
+        _userSsh = userSsh;
+    }
+
     // Where git runs when it has no repository of its own, so no project's local settings apply.
     private static string OutsideAnyRepository => Path.GetTempPath();
 
@@ -82,7 +88,10 @@ public sealed partial class GitClient
     public string? GitHubToken { get; init; } = GitHubClient.TokenFromEnvironment();
 
     /// <summary>The same git, sending no GitHub token.</summary>
-    internal GitClient WithoutGitHubToken() => new(_git) { GitHubBase = GitHubBase, GitHubToken = null, FetchSingleCommits = FetchSingleCommits };
+    internal GitClient WithoutGitHubToken()
+        => GitHubToken == null ? this : _withoutToken ??= new(_git, _userSsh) { GitHubBase = GitHubBase, GitHubToken = null, FetchSingleCommits = FetchSingleCommits };
+
+    private GitClient? _withoutToken;
 
     /// <summary>The address git fetches a github.com repository from.</summary>
     public string GitHubUrl(string owner, string repository)
