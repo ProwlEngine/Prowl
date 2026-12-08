@@ -238,7 +238,8 @@ public sealed class EditorPackageHost : IPackageHost
 
         if (manager.Packages.Any(p => p.State is FolderState.Missing or FolderState.NeedsRestore))
         {
-            PackageOperation restore = manager.RestoreMissing(automatic: true);
+            // Not automatic, so a dependency the lock no longer has is removed rather than left to ship.
+            PackageOperation restore = manager.RestoreMissing();
             restore.Completion.GetAwaiter().GetResult();
             if (restore.State != PackageOperationState.Succeeded)
             {
@@ -254,7 +255,11 @@ public sealed class EditorPackageHost : IPackageHost
             || p.State == FolderState.Modified && !p.Editable)];
         foreach (InstalledPackage package in stale)
             Runtime.Debug.LogError($"[Packages] {package.Title} doesn't match the project's lock file and may hold edits made on this computer, so the build stopped. Restore it in the Package Manager, or discard its changes, then build again.");
-        return stale.Count == 0;
+        // One the project no longer lists would still ship with the build.
+        List<InstalledPackage> unlisted = [.. manager.Packages.Where(p => p.State == FolderState.Unlisted)];
+        foreach (InstalledPackage package in unlisted)
+            Runtime.Debug.LogError($"[Packages] {package.Title} is no longer in the project's packages, so the build stopped. Remove it in the Package Manager, then build again.");
+        return stale.Count == 0 && unlisted.Count == 0;
     }
 
     public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel)
