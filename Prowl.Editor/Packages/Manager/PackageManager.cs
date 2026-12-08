@@ -209,7 +209,8 @@ public sealed partial class PackageManager : IDisposable
         {
             if (listed.Contains(name) || entry.AddedFor is not { Count: > 0 }) continue;
             listed.Add(name);
-            bool wanted = entry.AddedFor.Any(r => manifest.Dependencies.ContainsKey(r) || lockFile.Packages.ContainsKey(r));
+            bool wanted = entry.AddedFor.Any(r => manifest.Dependencies.ContainsKey(r) || lockFile.Packages.ContainsKey(r)
+                || (PackageDescriptor.IsValidName(r) && Directory.Exists(Layout.FolderOf(r))));
             list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
         }
 
