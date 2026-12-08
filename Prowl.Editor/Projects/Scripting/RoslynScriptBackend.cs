@@ -421,7 +421,8 @@ internal static class RoslynScriptBackend
     {
         protected override Assembly? Load(AssemblyName name)
         {
-            try { return Default.LoadFromAssemblyName(name); }
+            // A process-wide resolver (Fody's) may answer with an assembly from another analyzer's context: not the editor's.
+            try { if (Default.LoadFromAssemblyName(name) is var found && GetLoadContext(found) == Default) return found; }
             catch (Exception) when (name.Name != null) { }
 
             string beside = Path.Combine(directory, name.Name + ".dll");
