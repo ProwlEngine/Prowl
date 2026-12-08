@@ -261,6 +261,14 @@ public sealed partial class PackageManager : IDisposable
             list.Add(conflict == null ? missing : missing with { State = FolderState.Invalid, Problem = conflict });
         }
 
+        // A lock entry nothing lists and whose folder is gone is still shown, so it can be removed.
+        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+        {
+            if (listed.Contains(name) || entry.Spec.Length == 0) continue;
+            listed.Add(name);
+            list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, true));
+        }
+
         Publish(list);
     }
 
