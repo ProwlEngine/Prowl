@@ -32,6 +32,6 @@ public static class PackageAnalyzers
         return PackageBuildFiles.CompilerVisibleProperties(PackageBuildFiles.All(Folders(project, editorOnly, editorUnit), NuGetFrameworks.ScriptFramework), seed);
     }
 
-    private static List<string> Folders(Project project, EditorOnlyPackages editorOnly, bool editorUnit)
+    internal static List<string> Folders(Project project, EditorOnlyPackages editorOnly, bool editorUnit)
         => [.. project.PackageFolders().Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))];
 }
