@@ -122,8 +122,26 @@ public sealed partial class PackageManager
             }
         Reconcile(plan.Select(p => p.Name));
 
-        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet()); }
+        try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(lockFile)); }
         catch (IOException) { }
+    }
+
+    // The lock's archive hashes, and the archive actually cached for each entry: one whose bytes differ from the lock but
+    // whose files match is what a restore uses.
+    private HashSet<string> ArchivesInUse(PackageLock lockFile)
+    {
+        var keep = lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (PackageLockEntry entry in lockFile.Packages.Values.Where(e => e.Spec.Length > 0))
+        {
+            try
+            {
+                IPackageSource source = PackageSources.For(entry.Spec);
+                if (_installer.Cache.CachedHash(new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version), source.CacheScope) is { } hash)
+                    keep.Add(hash);
+            }
+            catch (PackageException) { }
+        }
+        return keep;
     }
 
     /// <summary>
@@ -145,7 +163,14 @@ public sealed partial class PackageManager
                     throw new PackageException($"'{p.Name}' is the same package as '{other}' ({entry.Spec}), which is already installed.");
 
             if (p.AddedFor.Count > 0 && Directory.Exists(Layout.FolderOf(p.Name)) && lockFile.Packages.GetValueOrDefault(p.Name) is not { Spec.Length: > 0 })
-                throw new PackageException($"'{p.Name}' is a local package in this project, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove or rename the local package first.");
+            {
+                // A folder installed from a source but no longer in the lock is replaced when it came from the same place.
+                PackageMarker? marker = PackageMarker.Read(Layout.FolderOf(p.Name));
+                if (marker == null)
+                    throw new PackageException($"'{p.Name}' is a local package in this project, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove or rename the local package first.");
+                if (marker.Spec != p.Spec)
+                    throw new PackageException($"'{p.Name}' is in this project from {marker.Spec}, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove it first.");
+            }
 
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? installed) && installed.Spec.Length > 0 && installed.Spec != p.Spec)
                 throw new PackageException($"'{p.Name}' is installed from {installed.Spec}, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}.");
@@ -161,8 +186,10 @@ public sealed partial class PackageManager
                         if (!PackageSources.For(p.Spec).Satisfies(have.Resolved, range))
                             throw new PackageException($"'{p.Name}' is installed at {have.Resolved}, but {chain} only works with {range}.");
                     if (have.AddedFor != null)
-                        have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase)];
-                    continue;
+                        have.AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+                    if (Directory.Exists(Layout.FolderOf(p.Name))) continue;
+                    // In the lock but missing from disk: installed again as what it was.
+                    p = p with { AddedFor = have.AddedFor ?? [] };
                 }
 
                 if (have.AddedFor == null || manifest.Dependencies.ContainsKey(p.Name))
@@ -193,9 +220,13 @@ public sealed partial class PackageManager
             if (PackageDescriptor.TryRead(Layout.FolderOf(other), out _) is not { } descriptor) continue;
             foreach (PlannedPackage p in plan)
             {
-                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep) || dep.Range == null) continue;
-                if (!PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, dep.Range))
+                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
+                IPackageSource source = PackageSources.For(p.Spec);
+                if (dep.Range != null && !source.Satisfies(p.Staged.Resolved.Resolved, dep.Range))
                     throw new PackageException($"'{p.Name}' would be installed at {p.Staged.Resolved.Resolved}, but the installed '{other}' only works with {dep.Range}.");
+                // A pin that can't be combined with the new one is the same conflict the resolver refuses within a plan.
+                if (dep.Version != null && p.Pin != null && PackageSources.SchemeOf(dep.Source) == source.Scheme && source.Identity(dep.Source) == source.Identity(p.Spec) && source.Reconcile(dep.Version, p.Pin) == null)
+                    throw new PackageException($"'{p.Name}' would be installed at {p.Pin}, but the installed '{other}' needs {dep.Version}.");
             }
         }
     }
@@ -217,11 +248,11 @@ public sealed partial class PackageManager
         {
             var failures = new List<string>();
             var restored = new List<string>();
-            Reload();
             for (int i = 0; i < targets.Count; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                // Operations queued before this one may have removed or changed the package since it was asked for.
+                // Operations queued before this one, or an earlier restore in this one, may have changed the package.
+                Reload();
                 if (Find(targets[i].Name) is not { Source: PackageSource.Remote, State: FolderState.Missing or FolderState.NeedsRestore } target) continue;
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
                 try
@@ -269,9 +300,10 @@ public sealed partial class PackageManager
         else
         {
             plan = await ResolveAsync(name, spec, target.Pin, cancel);
-            // A dependency brought back for the packages that need it stays theirs, not a package of its own.
-            if (entry == null && target.AddedFor.Count > 0)
-                plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = target.AddedFor } : p)];
+            // A dependency resolved again, or brought back for the packages that need it, stays theirs.
+            IReadOnlyList<string>? neededBy = entry?.AddedFor is { Count: > 0 } had ? had : entry == null && target.AddedFor.Count > 0 ? target.AddedFor : null;
+            if (!manifest.Dependencies.ContainsKey(name) && neededBy != null)
+                plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 
         IReadOnlyList<PlannedPackage> staging = plan;
@@ -308,6 +340,10 @@ public sealed partial class PackageManager
         (_, PackageLock lockFile) = ReadState();
         string folder = Layout.FolderOf(name);
         if (!lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry)) return [];
+
+        // The folder is compared with what it was installed as, which after a pull may not be what the lock now names.
+        if (PackageMarker.Read(folder) is { } marker && (marker.Spec != entry.Spec || marker.Resolved != entry.Resolved))
+            entry = new PackageLockEntry { Spec = marker.Spec, Pin = marker.Pin, Resolved = marker.Resolved, Converter = marker.Converter, ContentHash = marker.ContentHash };
 
         StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
         try
@@ -391,8 +427,7 @@ public sealed partial class PackageManager
                         manifest.EditorOnly.Remove(n);
                         lockFile.Packages.Remove(n);
                     }
-                    lockFile.Save(Layout.LockPath);
-                    manifest.Save(Layout.ManifestPath);
+                    _installer.SaveState(lockFile, manifest, writeManifest: true);
                 }
                 catch
                 {
@@ -446,6 +481,8 @@ public sealed partial class PackageManager
                 if (fingerprint == status.HashedFingerprint && status.HashedAgainst == p.InstalledHash) continue;
 
                 bool modified = PackageFiles.ContentHash(p.Folder, cancel) != p.InstalledHash;
+                // An operation that started meanwhile may have replaced the folder, so its answer is stale.
+                if (IsBusy) break;
                 changed |= status.Modified != modified;
                 status.Modified = modified;
                 status.HashedFingerprint = fingerprint;

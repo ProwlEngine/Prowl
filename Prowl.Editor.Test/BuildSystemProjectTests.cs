@@ -284,6 +284,16 @@ public class BuildSystemProjectTests : EditorTestHarness
         Assert.DoesNotContain(collected.ResourcesMap, r => r.Guid == texGuid);
     }
 
+    [Fact]
+    public void Collect_RefusesWhenThePackageManifestCannotBeRead()
+    {
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ <<<<<<< HEAD");
+        Guid sceneGuid = AuthorEmptyScene("Main.scene");
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false));
+        Assert.Contains("manifest.json", ex.Message);
+    }
+
     // A HashSet does not promise an iteration order, so the same content could lay out differently on
     // every build, and a patch would then have to ship bytes that never changed. The manifest is the
     // cheapest place to observe that, since it records every shipped asset in the order it was written.

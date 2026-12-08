@@ -89,6 +89,15 @@ public class Project
         yield return (PackagesPath, PackagesPrefix);
     }
 
+    /// <summary> Whether the asset database keeps a file at this asset path: anywhere in Assets, or inside a package folder. </summary>
+    public bool KeepsAssetPath(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return !assetPath.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(assetPath);
+        string rest = assetPath[PackagesPrefix.Length..].TrimStart('/');
+        int slash = rest.IndexOf('/');
+        return slash > 0 && PackageFolders().Any(f => Path.GetFileName(f).Equals(rest[..slash], StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary> True for the Packages: root itself and anything under it, in any letter case. "Packages:x" is not one. </summary>
     public static bool IsPackagePath(string assetPath)
         => assetPath.StartsWith(PackagesPrefix, StringComparison.OrdinalIgnoreCase)

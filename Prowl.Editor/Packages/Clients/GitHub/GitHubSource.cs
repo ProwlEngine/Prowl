@@ -83,14 +83,10 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
             if (_releases.TryGetValue(key, out IReadOnlyList<ReleaseInfo>? known)) return known;
 
         IReadOnlyList<GitHubRelease> releases;
-        bool complete = true;
+        bool limited = false;
         try { releases = await Api.ListReleasesAsync(l.Owner, l.Repository, cancel); }
-        catch (Exception ex) when (ex is GitHubAccessException or PackageRateLimitException)
-        {
-            releases = [];
-            // Rate limited: not kept, so the release notes come back once the limit resets.
-            complete = ex is not PackageRateLimitException;
-        }
+        catch (PackageRateLimitException) { releases = []; limited = true; }
+        catch (GitHubAccessException) { releases = []; }
 
         IReadOnlyList<string> tags = await ListVersionsAsync(spec, cancel);
         var result = new List<ReleaseInfo>();
@@ -102,7 +98,8 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         foreach (string tag in tags)
             if (seen.Add(tag)) result.Add(new ReleaseInfo(tag, tag, "", null, PackageVersion.ParseOrNull(tag)?.IsPreRelease ?? false, IsTag: true));
 
-        if (complete) lock (_releases) _releases[key] = result;
+        // Tags alone, while the limit lasts, are not kept: the releases come back once it lifts.
+        if (!limited) lock (_releases) _releases[key] = result;
         return result;
     }
 
@@ -123,7 +120,9 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         lock (_folders)
             if (_folders.TryGetValue(key, out IReadOnlyList<string>? known)) return known;
 
-        IReadOnlyList<string> folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel);
+        IReadOnlyList<string> folders;
+        try { folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel); }
+        catch (Exception ex) when (ShouldFallBack(ex)) { folders = await _git.ListPackageFoldersAsync(HttpsUrl(l), reference, cancel); }
         lock (_folders) _folders[key] = folders;
         return folders;
     }

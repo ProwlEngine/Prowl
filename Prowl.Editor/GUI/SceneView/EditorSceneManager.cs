@@ -591,6 +591,16 @@ public static class EditorSceneManager
             Debug.LogWarning($"Cannot save a scene while editing {session.Name}. Leave it first.");
             return false;
         }
+        if (!Project.Current.KeepsAssetPath(relativePath))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: scenes are saved in Assets or inside a package.");
+            return false;
+        }
+        if (FolderLock.IsLocked(relativePath, out string reason))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: {reason}");
+            return false;
+        }
 
         string absolutePath = Project.Current.GetAbsolutePath(relativePath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);

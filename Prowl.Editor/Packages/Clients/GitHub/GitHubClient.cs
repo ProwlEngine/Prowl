@@ -110,19 +110,11 @@ public sealed class GitHubClient
         string target = string.IsNullOrEmpty(reference) ? "HEAD" : EscapeRef(reference);
         TreeResponse tree = await CallAsync(() => _api.Git.Tree.GetRecursive(owner, repo, target), $"{owner}/{repo}", null, cancel).ConfigureAwait(false);
         if (tree?.Tree == null) throw new PackageException($"GitHub answered with an unexpected listing for {owner}/{repo}.");
-        var folders = new List<string>();
-        foreach (TreeItem node in tree.Tree)
-        {
-            string path = node.Path ?? "";
-            if (path != "package.json" && !path.EndsWith("/package.json", StringComparison.Ordinal)) continue;
-            string folder = path.Length == "package.json".Length ? "" : path[..^("/package.json".Length)];
-            if (folder.Split('/').Any(seg => seg.StartsWith('.') || seg == "node_modules")) continue;
-            folders.Add(folder);
-        }
+        List<string> folders = GitClient.PackageFoldersIn(tree.Tree.Select(node => node.Path ?? ""));
         // A listing cut short by GitHub proves nothing when it found no package.json.
         if (folders.Count == 0 && tree.Truncated)
             throw new PackageException($"{owner}/{repo} is too large to list.");
-        return [.. folders.Order(StringComparer.Ordinal)];
+        return folders;
     }
 
     /// <summary>Searches repositories, most starred first. <paramref name="skip"/> should be a multiple of <paramref name="take"/> (at most 100).</summary>

@@ -71,10 +71,16 @@ public sealed class FolderSource : IPackageSource
 /// A package in a zip file, on this computer or at an http(s) address. It is pinned by the zip's SHA-256; a single
 /// wrapper folder around everything is looked through, and recorded in the resolved id after a bar.
 /// </summary>
-public sealed class ZipSource(HttpClient? http = null) : IPackageSource
+public sealed class ZipSource : IPackageSource
 {
-    private readonly HttpClient _http = http ?? PackageHttp.Create();
+    private readonly HttpClient _http;
     private readonly Dictionary<string, string> _downloads = new(StringComparer.Ordinal);
+
+    public ZipSource(HttpClient? http = null)
+    {
+        _http = http ?? PackageHttp.Create();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteDownloads();
+    }
 
     /// <summary>How long one download may take before it is given up.</summary>
     internal TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(15);
@@ -95,18 +101,18 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     public async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
     {
         string normalized = Normalize(spec);
-        string file = await GetFileAsync(PackageSources.AddressOf(normalized), null, cancel);
-        string hash = PackageCache.HashFile(file);
+        await using FileStream file = await OpenAsync(PackageSources.AddressOf(normalized), null, cancel);
+        string hash = Convert.ToHexStringLower(SHA256.HashData(file));
+        file.Position = 0;
 
-        using var zip = ZipFile.OpenRead(file);
-        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e)));
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
+        string wrapper = PackageFiles.CommonWrapperFolder(zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(e => !e.EndsWith('/') && !IsFinderMetadata(e) && !e.Split('/').Any(seg => seg.StartsWith('.'))));
         return new ResolvedPackage(Scheme, normalized, wrapper.Length == 0 ? hash : hash + "|" + wrapper, null);
     }
 
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
-        string file = await GetFileAsync(PackageSources.AddressOf(package.Spec), package.Resolved.Split('|')[0], cancel);
-        await using FileStream source = File.OpenRead(file);
+        await using FileStream source = await OpenAsync(PackageSources.AddressOf(package.Spec), package.Resolved.Split('|')[0], cancel);
         await source.CopyToAsync(archive, cancel);
     }
 
@@ -124,19 +130,30 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
     private static bool IsFinderMetadata(string entryPath) => entryPath.StartsWith("__MACOSX/", StringComparison.Ordinal);
 
     // An address is downloaded again on each resolve, and a fetch reuses that download while its hash still matches.
-    private async Task<string> GetFileAsync(string address, string? hash, CancellationToken cancel)
+    // Opened while the download list is held, and shared for deleting, so a newer download can replace the file under a reader.
+    private static FileStream OpenShared(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
+    private async Task<FileStream> OpenAsync(string address, string? hash, CancellationToken cancel)
     {
         if (!IsUrl(address))
         {
             string file = PackageSources.LocalPath(address);
             if (!File.Exists(file)) throw new PackageException($"The zip file '{file}' does not exist.");
-            if (hash != null && PackageCache.HashFile(file) != hash) throw Changed(address);
-            return file;
+            FileStream local = OpenShared(file);
+            if (hash != null && HashOf(local) != hash)
+            {
+                local.Dispose();
+                throw Changed(address);
+            }
+            return local;
         }
 
         string? previous;
-        lock (_downloads) _downloads.TryGetValue(address, out previous);
-        if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return previous;
+        lock (_downloads)
+        {
+            _downloads.TryGetValue(address, out previous);
+            if (hash != null && previous != null && File.Exists(previous) && PackageCache.HashFile(previous) == hash) return OpenShared(previous);
+        }
 
         string temp = Path.Combine(DownloadFolder(), Guid.NewGuid().ToString("N") + ".zip");
         using CancellationTokenSource timeout = GitHubClient.Timeout(DownloadTimeout, cancel);
@@ -164,11 +181,31 @@ public sealed class ZipSource(HttpClient? http = null) : IPackageSource
             throw Changed(address);
         }
 
-        lock (_downloads) _downloads[address] = temp;
-        if (previous != null)
-            try { File.Delete(previous); }
-            catch (IOException) { }
-        return temp;
+        lock (_downloads)
+        {
+            _downloads[address] = temp;
+            FileStream opened = OpenShared(temp);
+            if (previous != null)
+                try { File.Delete(previous); }
+                catch (IOException) { }
+            return opened;
+        }
+    }
+
+    // Downloads are kept for the session, for the fetch that follows a resolve, and removed when the editor closes.
+    private void DeleteDownloads()
+    {
+        lock (_downloads)
+            foreach (string file in _downloads.Values)
+                try { File.Delete(file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string HashOf(FileStream file)
+    {
+        string hash = Convert.ToHexStringLower(SHA256.HashData(file));
+        file.Position = 0;
+        return hash;
     }
 
     private static PackageException Changed(string address)

@@ -136,4 +136,35 @@ public class AssetRobustnessTests : EditorTestHarness
         }
     }
 
+    [Fact]
+    public void AWatchedRootDeletedAndMadeAgainIsWatchedOnceAskedAgain()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-watch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+        Directory.Delete(root);
+        Thread.Sleep(100);
+        Directory.CreateDirectory(root);
+        try
+        {
+            watcher.WatchNewRoots();
+            watcher.DrainEvents(force: true);
+            File.WriteAllText(Path.Combine(root, "b.txt"), "b");
+
+            bool seen = false;
+            for (int i = 0; i < 50 && !seen; i++)
+            {
+                Thread.Sleep(50);
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("b.txt"));
+            }
+            Assert.True(seen);
+        }
+        finally
+        {
+            watcher.Stop();
+            Directory.Delete(root, true);
+        }
+    }
+
 }

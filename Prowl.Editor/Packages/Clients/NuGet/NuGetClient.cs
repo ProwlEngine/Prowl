@@ -83,7 +83,9 @@ public sealed class NuGetClient
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
-            if (string.Equals(request.RequestUri?.Host, host, StringComparison.OrdinalIgnoreCase))
+            // Never in the clear: an https index can still name an http resource on its own host.
+            if (request.RequestUri is { } uri && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase)
+                && (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback))
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", _value);
             return base.SendAsync(request, cancel);
         }

@@ -656,17 +656,6 @@ public static partial class ScriptCompiler
     //  Helpers (kept stable for callers outside this class)
     // ================================================================
 
-    /// <summary>Classify every .cs file into game vs editor scripts (by an "Editor" folder segment).</summary>
-    internal static (List<string> game, List<string> editor) ClassifyScripts(Project project)
-    {
-        var game = new List<string>();
-        var editor = new List<string>();
-        foreach (string file in EnumerateScripts(project))
-            (IsEditorPath(project, file) ? editor : game).Add(file);
-
-        return (game, editor);
-    }
-
     /// <summary>Every .cs file under Assets and under the packages, hidden folders left out.</summary>
     internal static IEnumerable<string> EnumerateScripts(Project project)
         => project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*.cs"));

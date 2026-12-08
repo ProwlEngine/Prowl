@@ -98,7 +98,10 @@ public sealed partial class PackageManager : IDisposable
         try
         {
             using (PackageOperationLock.Acquire(Layout.OperationLockPath))
+            {
                 _installer.CleanStaging();
+                _installer.BackUpLeftovers();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotNowException) { }
         Reload();

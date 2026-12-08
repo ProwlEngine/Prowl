@@ -61,6 +61,22 @@ public sealed class LocalSourceTests : IDisposable
     }
 
     [Fact]
+    public void ZipSourceLooksThroughAWrapperBesideHiddenFiles()
+    {
+        string zipPath = Path.Combine(_src, "tool.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "package.json"), "tool-main/package.json");
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "Runtime", "T.cs"), "tool-main/Runtime/T.cs");
+            zip.CreateEntryFromFile(Path.Combine(_src, "tool", "package.json"), ".DS_Store");
+        }
+
+        PackageTestBed.Run(_bed.Manager.Add("zip:" + zipPath));
+
+        Assert.Equal("// v1", File.ReadAllText(_bed.FileOf("com.acme.local", "Runtime/T.cs")));
+    }
+
+    [Fact]
     public void ZipSourceLooksThroughOneWrapperFolder()
     {
         string zipPath = Path.Combine(_src, "tool.zip");

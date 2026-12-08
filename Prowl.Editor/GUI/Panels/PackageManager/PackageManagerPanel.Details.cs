@@ -689,7 +689,7 @@ public sealed partial class PackageManagerPanel
         if (available.Count == 0 && package.Spec.Length > 0)
         {
             if (!_versionFetches.TryGetValue(package.Spec, out Task<IReadOnlyList<string>>? fetch))
-                _versionFetches[package.Spec] = fetch = FetchVersions(manager, package.Spec);
+                _versionFetches[package.Spec] = fetch = Observed(FetchVersions(manager, package.Spec));
             if (fetch.IsCompletedSuccessfully) available = fetch.Result;
             else if (fetch.IsCompleted) fetchError = fetch.Exception?.GetBaseException().Message ?? "";
             else loading = true;

@@ -138,12 +138,6 @@ public static class AssetCollector
         return new CollectionResult { AllAssets = allAssets, ResourcesMap = resourcesMap };
     }
 
-    /// <summary>
-    /// An asset is editor-only (excluded from build packaging by default - see <see cref="Collect"/>'s
-    /// "still needed" check for the dependency override) when it lives under an Editor/ folder, or when
-    /// its importer declares <see cref="Importers.AssetImporter.IsEditorOnlyAsset"/> (scripts, plugins,
-    /// assembly definitions - things that aren't real runtime data assets).
-    /// </summary>
     private static bool InEditorOnlyPackage(string assetPath, HashSet<string> editorOnlyPackages)
     {
         if (editorOnlyPackages.Count == 0 || !assetPath.StartsWith(Project.PackagesPrefix + "/", StringComparison.OrdinalIgnoreCase)) return false;
@@ -152,6 +146,12 @@ public static class AssetCollector
         return editorOnlyPackages.Contains(slash < 0 ? rest : rest[..slash]);
     }
 
+    /// <summary>
+    /// An asset is editor-only (excluded from build packaging by default - see <see cref="Collect"/>'s
+    /// "still needed" check for the dependency override) when it lives under an Editor/ folder, or when
+    /// its importer declares <see cref="Importers.AssetImporter.IsEditorOnlyAsset"/> (scripts, plugins,
+    /// assembly definitions - things that aren't real runtime data assets).
+    /// </summary>
     public static bool IsEditorOnly(AssetEntry entry, Dictionary<string, bool> importerCache)
     {
         string[] segments = entry.Path.Split('/', '\\');

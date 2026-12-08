@@ -32,7 +32,30 @@ public sealed partial class GitClient
     private readonly string _git;
 
     /// <param name="git">The git program; by default the one on PATH.</param>
-    public GitClient(string git = "git") => _git = git;
+    public GitClient(string git = "git")
+    {
+        _git = git;
+        _userSsh = new Lazy<bool>(UserSetsSsh);
+    }
+
+    // Whether the user chose how git runs ssh, which is then left alone.
+    private readonly Lazy<bool> _userSsh;
+
+    private bool UserSetsSsh()
+    {
+        if (Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") != null || Environment.GetEnvironmentVariable("GIT_SSH") != null) return true;
+        try
+        {
+            using Process? config = Process.Start(new ProcessStartInfo(_git, ["config", "--get", "core.sshCommand"])
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            });
+            if (config == null) return false;
+            string output = config.StandardOutput.ReadToEnd();
+            return config.WaitForExit(5000) && config.ExitCode == 0 && output.Trim().Length > 0;
+        }
+        catch (Win32Exception) { return false; }
+    }
 
     /// <summary>
     /// Where repositories on github.com are fetched from with git, as <c>{GitHubBase}owner/repo.git</c>. Null leaves
@@ -159,6 +182,43 @@ public sealed partial class GitClient
         File.Delete(listing);
 
         WriteZip(repo, commit, destination, what, progress, cancel, exported);
+    }
+
+    /// <summary>The folders at <paramref name="reference"/> (null for the default branch) that hold a package.json, read without downloading the files.</summary>
+    public async Task<IReadOnlyList<string>> ListPackageFoldersAsync(string url, string? reference, CancellationToken cancel)
+    {
+        string commit = await ResolveCommitAsync(url, reference, cancel).ConfigureAwait(false);
+        string what = Display(url);
+        string repo = Path.Combine(Path.GetTempPath(), "prowl-git-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(repo);
+        try
+        {
+            await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+            (int exit, _, string error) = await RunAsync(repo, url, s_fetchTimeout, cancel, null, true,
+                "fetch", "--depth", "1", "--filter=blob:none", "--no-tags", "--", url, commit).ConfigureAwait(false);
+            if (exit != 0) throw Failure($"read {what}", error);
+            string listed = await RunOrThrowAsync(repo, null, s_listTimeout, $"read {what}", cancel, true, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
+            return PackageFoldersIn(listed.Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally
+        {
+            try { PackageFiles.DeleteDirectory(repo); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The folders among <paramref name="paths"/> that hold a package.json, leaving out hidden ones and node_modules.</summary>
+    internal static List<string> PackageFoldersIn(IEnumerable<string> paths)
+    {
+        var folders = new List<string>();
+        foreach (string path in paths)
+        {
+            if (path != "package.json" && !path.EndsWith("/package.json", StringComparison.Ordinal)) continue;
+            string folder = path.Length == "package.json".Length ? "" : path[..^"/package.json".Length];
+            if (folder.Split('/').Any(seg => seg.StartsWith('.') || seg == "node_modules")) continue;
+            folders.Add(folder);
+        }
+        return [.. folders.Order(StringComparer.Ordinal)];
     }
 
     /// <summary>Whether git can be run at all.</summary>
@@ -294,12 +354,10 @@ public sealed partial class GitClient
         // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
         foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        // The environment outranks core.sshCommand, so BatchMode is only added when the user has set up neither.
-        if (!start.Environment.ContainsKey("GIT_SSH_COMMAND") && !start.Environment.ContainsKey("GIT_SSH") && args is not ["config", ..]
-            && !await UserSetsSshCommandAsync(cancel).ConfigureAwait(false))
-            start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
+        // ssh asks for a host key or a passphrase on a terminal nobody sees, and would wait until the timeout.
+        if (!_userSsh.Value) start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
         // A look nobody asked for just now must not open a sign-in window: Git Credential Manager is told not to.
         if (!interactive || PackageSources.IsUnattended) start.Environment["GCM_INTERACTIVE"] = "never";
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
@@ -341,22 +399,6 @@ public sealed partial class GitClient
     }
 
     private static readonly TimeSpan PipeGrace = TimeSpan.FromSeconds(5);
-
-    private Task<bool>? _userSshCommand;
-
-    // Cached for the client, so it is read without the first caller's token: one cancel must not stick to every later call.
-    private Task<bool> UserSetsSshCommandAsync(CancellationToken cancel)
-        => (_userSshCommand ??= ReadUserSshCommandAsync(CancellationToken.None)).WaitAsync(cancel);
-
-    private async Task<bool> ReadUserSshCommandAsync(CancellationToken cancel)
-    {
-        try
-        {
-            (int exit, string output, _) = await RunAsync(null, null, TimeSpan.FromSeconds(20), cancel, null, false, "config", "--get", "core.sshCommand").ConfigureAwait(false);
-            return exit == 0 && output.Trim().Length > 0;
-        }
-        catch (PackageException) { return false; }
-    }
 
     private static readonly string[] s_repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
