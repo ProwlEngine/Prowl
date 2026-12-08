@@ -19,6 +19,7 @@ public sealed partial class PackageManager
     /// <summary>Installs the package at <paramref name="source"/> ("git:...", "nuget:...") with its dependencies.</summary>
     public PackageOperation Add(string source, string? version = null, bool overwriteChanges = false)
     {
+        source = source.Trim();
         string title = $"Add {source}";
         return Enqueue(title, null, async (op, cancel) =>
         {
@@ -652,8 +653,8 @@ public sealed partial class PackageManager
     public Task<IReadOnlyList<string>> VersionsAsync(string source, CancellationToken cancel = default)
     {
         using IDisposable project = ForProject();
-        IPackageSource impl = PackageSources.For(source);
-        return impl.ListVersionsAsync(impl.Normalize(source), cancel);
+        IPackageSource impl = PackageSources.For(source.Trim());
+        return impl.ListVersionsAsync(impl.Normalize(source.Trim()), cancel);
     }
 
     public Task<IReadOnlyList<CatalogEntry>> SearchAsync(string scheme, string query, bool includePreRelease, int skip, int take, CancellationToken cancel = default)
