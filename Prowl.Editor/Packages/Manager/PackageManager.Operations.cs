@@ -179,7 +179,10 @@ public sealed partial class PackageManager
             foreach ((string dep, PackageDependency wanted) in descriptor.Dependencies)
             {
                 if (wanted.Range == null || lockFile.Packages.GetValueOrDefault(dep) is not { Spec.Length: > 0, Resolved: { } resolved } installed) continue;
-                if (!PackageSources.For(installed.Spec).Satisfies(resolved, wanted.Range))
+                bool satisfied;
+                try { satisfied = PackageSources.For(installed.Spec).Satisfies(resolved, wanted.Range); }
+                catch (PackageException) { continue; }
+                if (!satisfied)
                     op.Warn($"{name} is still installed but only works with {dep} {wanted.Range}, and {dep} is now {resolved}. Remove {name}.");
             }
         }
