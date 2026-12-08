@@ -10,10 +10,7 @@ using Prowl.Editor.Projects;
 
 namespace Prowl.Editor;
 
-/// <summary>
-/// A .prowl-lock.json file in a folder locks it against editor-initiated changes. It does not stop
-/// other programs. Only the "locked" and "reason" fields are read here.
-/// </summary>
+/// <summary> A .prowl-lock.json in a folder locks it against editor changes, though not against other programs. </summary>
 public static class FolderLock
 {
     public const string FileName = ".prowl-lock.json";
@@ -25,7 +22,6 @@ public static class FolderLock
         return Project.Current is { } project && IsLocked(project, assetPath, out reason);
     }
 
-    /// <summary> True when the asset path is a locked folder of <paramref name="project"/> or inside one. </summary>
     public static bool IsLocked(Project project, string assetPath, out string reason)
     {
         reason = "";

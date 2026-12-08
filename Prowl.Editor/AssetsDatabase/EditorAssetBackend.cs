@@ -1556,10 +1556,7 @@ public class EditorAssetBackend : AssetBackend
         return SerializeForSave(owner) is { } serialized && SaveAsset(owner.AssetID, serialized);
     }
 
-    /// <summary>
-    /// True, after logging why, when the editor must not write at <paramref name="assetPath"/>: it is in a locked folder,
-    /// or under Packages: but outside every package (the root, the manifest, a loose file).
-    /// </summary>
+    /// <summary> True, after logging why, when the path is in a locked folder or under Packages: outside every package. </summary>
     public static bool RefusesWrite(string assetPath, bool removal = false)
         => Project.Current is { } project && Refuse(project, NormalizePath(assetPath), removal);
 

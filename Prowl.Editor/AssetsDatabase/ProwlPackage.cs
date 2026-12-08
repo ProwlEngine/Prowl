@@ -49,10 +49,7 @@ public class PackageManifest
     [JsonPropertyName("assets")]
     public List<PackageAssetEntry> Assets { get; set; } = [];
 
-    /// <summary>
-    /// Packages installed from a source whose files the exported assets use but were left out, by name, with where each is
-    /// installed from: a project that wants them installs the package.
-    /// </summary>
+    /// <summary> Source-installed packages the exported assets use but were left out, by name, with where each is from. </summary>
     [JsonPropertyName("packages")]
     public Dictionary<string, string> Packages { get; set; } = [];
 }
@@ -259,12 +256,8 @@ public static partial class ProwlPackage
         return ms.ToArray();
     }
 
-    /// <summary>
-    /// Where the assets of one .prowlpackage go in a project: over the project's asset with the same GUID wherever it is
-    /// now, else at the path they were exported from. A file of a package the project does not have goes nowhere, since
-    /// a copy would be a second package with the first one's GUIDs; an archive that carries the whole package (its
-    /// package.json too) is the exception, and becomes a package of the project's own.
-    /// </summary>
+    // A file of a package the project lacks goes nowhere, as a copy would reuse that package's GUIDs,
+    // unless the archive carries the whole package (package.json too).
     public sealed class ImportTargets
     {
         private readonly Project _project;
@@ -287,7 +280,6 @@ public static partial class ProwlPackage
 
         private HashSet<string>? _assetEntries;
 
-        /// <summary>Whether <paramref name="zipPath"/> is an asset the archive's manifest lists.</summary>
         public bool IsListedAsset(string zipPath)
         {
             _assetEntries ??= new HashSet<string>(ReadManifest(_archive)?.Assets.Select(a => ZipPath(a.Path)) ?? [], StringComparer.OrdinalIgnoreCase);
@@ -321,14 +313,10 @@ public static partial class ProwlPackage
             return carried ? file : null;
         }
 
-        /// <summary>The full path of <paramref name="file"/> when it is inside <paramref name="root"/>, otherwise null.</summary>
         private static string? Within(string root, string file) => Project.IsInside(file, root) ? Path.GetFullPath(file) : null;
     }
 
-    /// <summary>
-    /// Extract a single asset (file + .meta) from a package into the project, where <paramref name="targets"/> puts it.
-    /// Creates directories as needed. Returns true on success; false for one that goes nowhere or may not be written.
-    /// </summary>
+    /// <summary> Extracts an asset and its .meta where targets puts it. False for one that goes nowhere or may not be written. </summary>
     public static bool ExtractAsset(ZipArchive archive, PackageAssetEntry asset, ImportTargets targets)
     {
         string zipAssetPath = ZipPath(asset.Path);

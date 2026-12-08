@@ -46,10 +46,7 @@ public sealed class AssetWatcher : IDisposable
         WatchNewRoots();
     }
 
-    /// <summary>
-    /// Starts watching each root given to <see cref="Start"/> that exists now and is not watched yet. A root deleted since
-    /// it was watched, and perhaps made again, gets a new watcher, since the old one stopped with its folder.
-    /// </summary>
+    // A root deleted since it was watched gets a new watcher, since the old one stopped with its folder.
     public void WatchNewRoots()
     {
         string[] roots = [.. _roots()];

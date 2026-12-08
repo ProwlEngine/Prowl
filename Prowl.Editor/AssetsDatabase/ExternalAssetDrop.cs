@@ -240,10 +240,7 @@ public static class ExternalAssetDrop
         return plan;
     }
 
-    /// <summary>
-    /// The asset folder a drop onto <paramref name="folder"/> copies into: the Assets root when the folder is gone, or null,
-    /// after logging why, when nothing may be written there (a locked folder, the Packages root).
-    /// </summary>
+    /// <summary> Assets when the folder is gone, or null after logging why when nothing may be written there. </summary>
     internal static string? DropFolder(Project project, string? folder)
     {
         string destRel = EditorAssetBackend.NormalizePath(folder ?? "");
