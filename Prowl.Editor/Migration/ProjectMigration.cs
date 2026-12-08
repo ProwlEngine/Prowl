@@ -55,7 +55,7 @@ public static class ProjectMigration
     /// update would put them back anyway. Their .meta files are migrated all the same, being this project's. The packages
     /// that had files to change are returned, to be told about. A package of the project's own is migrated.
     /// </remarks>
-    public static MigrationResult Migrate(Project project)
+    public static void Migrate(Project project)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
@@ -89,7 +89,6 @@ public static class ProjectMigration
 
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
-        return new MigrationResult([.. context.HeldPackages.Keys.Order(StringComparer.OrdinalIgnoreCase)]);
     }
 
     /// <summary> Zips everything a migration can touch into the project's Backups folder and returns the zip path. </summary>
@@ -136,9 +135,6 @@ public abstract class MigrationRelease
 /// the step is written. It may run again on files it already converted when a migration is resumed.
 /// </summary>
 public sealed record MigrationStep(string Name, Action<MigrationContext> Run);
-
-/// <summary> What a migration left: the packages installed from a source with files it would have changed, by name. </summary>
-public sealed record MigrationResult(IReadOnlyList<string> HeldPackages);
 
 /// <summary> What a step works on, and helpers that walk the project's files for it. </summary>
 public sealed class MigrationContext

@@ -174,9 +174,8 @@ public class ProjectMigrationTests : IDisposable
         string held = WritePackageScene("com.acme.source", fromSource: true);
         string own = WritePackageScene("com.acme.own", fromSource: false);
 
-        MigrationResult result = ProjectMigration.Migrate(Project.Open(_root));
+        ProjectMigration.Migrate(Project.Open(_root));
 
-        Assert.Equal(["com.acme.source"], result.HeldPackages);
         Assert.True(Item(held)[0].TryGet("ShadowCasting", out _));
         Assert.Equal(0L, Item(own)[0]["shadowCasting"].LongValue);
     }
