@@ -221,7 +221,7 @@ public static class PackageFiles
         foreach (string file in FilesOutsideGit(folder))
         {
             string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
-            if (IsBookkeeping(relative) && !(includeMeta && relative.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))) continue;
+            if (IsBookkeeping(folder, relative) && !(includeMeta && relative.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))) continue;
             if (!includeHidden && relative.Split('/').Any(s => s.StartsWith('.'))) continue;
             yield return relative;
         }
@@ -256,12 +256,12 @@ public static class PackageFiles
     }
 
     // Files no package ships: written beside its own by the asset database, the package manager or the system, as
-    // well as the temporary files of a save in progress ("x.prefab.tmp") and macOS's "._x" companions.
-    private static bool IsBookkeeping(string relative)
+    // well as the temporary file of a save in progress ("x.prefab.tmp" beside "x.prefab") and macOS's "._x" companions.
+    private static bool IsBookkeeping(string folder, string relative)
     {
         string name = relative[(relative.LastIndexOf('/') + 1)..];
         if (name.StartsWith("._", StringComparison.Ordinal)) return true;
-        if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && Path.HasExtension(name[..^4])) return true;
+        if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && Path.HasExtension(name[..^4]) && IsSaveInProgress(folder, relative)) return true;
         return relative.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
             || relative.Equals(FolderLock.FileName, StringComparison.OrdinalIgnoreCase)
             || relative.Equals(".gitignore", StringComparison.OrdinalIgnoreCase)
@@ -269,6 +269,8 @@ public static class PackageFiles
             || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
             || name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsSaveInProgress(string folder, string relative) => File.Exists(Path.Combine(folder, relative[..^4]));
 
     /// <summary>
     /// A hash of the package's content files, their paths and bytes. .meta files are left out, since importing rewrites
