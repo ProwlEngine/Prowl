@@ -75,6 +75,7 @@ public sealed partial class PackageManager : IDisposable
         PackageSources.EnsureDefaults();
         foreach (IPackageSource source in sources ?? []) PackageSources.Register(source);
         var layout = new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath);
+        PackageCache.PrivateRoot = cacheRoot;
         var manager = new PackageManager(layout, host, new PackageCache(cacheRoot ?? PackageCache.DefaultRoot()), project);
         lock (s_instanceLock)
         {

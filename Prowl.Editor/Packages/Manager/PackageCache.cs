@@ -50,15 +50,18 @@ internal sealed class PackageCache
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
+    /// <summary>The cache <see cref="PrivateFolder"/> makes its folders in; <see cref="DefaultRoot"/> when null.</summary>
+    public static string? PrivateRoot { get; set; }
+
     private static readonly Lazy<string> s_fallbackRoot = new(() => Path.Combine(Path.GetTempPath(), "prowl-" + Guid.NewGuid().ToString("N")));
 
     /// <summary>
-    /// A folder under <see cref="DefaultRoot"/> that only the user can open, made if missing. Where the cache can't have
-    /// one (it can't be written, or its disk can't limit who opens a folder), the folder is made in one of this run's own instead.
+    /// A folder under the cache that only the user can open, made if missing. Where the cache can't have one (it can't
+    /// be written, or its disk can't limit who opens a folder), the folder is made in one of this run's own instead.
     /// </summary>
     public static string PrivateFolder(params string[] path)
     {
-        string root = DefaultRoot();
+        string root = PrivateRoot ?? DefaultRoot();
         try { return MakePrivate(Path.Combine([root, .. path])); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or InvalidOperationException)
         {
