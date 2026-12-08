@@ -36,7 +36,7 @@ internal sealed class NuGetTestFeed : HttpMessageHandler
         => new() { [$"{id}.nuspec"] = Encoding.UTF8.GetBytes(Nuspec(id, metadata)), [$"lib/net11.0/{id}.dll"] = "x"u8.ToArray() };
 
     public static string Dependencies(params (string Id, string Range)[] deps)
-        => "<dependencies>" + string.Concat(deps.Select(d => $"""<dependency id="{d.Id}" version="{d.Range}" />""")) + "</dependencies>";
+        => "<dependencies>" + string.Concat(deps.Select(d => $"""<dependency id="{d.Id}"{(d.Range == "" ? "" : $" version=\"{d.Range}\"")} />""")) + "</dependencies>";
 
     private IEnumerable<string> VersionsOf(string id) => _packages.Keys.Where(k => k.StartsWith(id + "/")).Select(k => k[(id.Length + 1)..]);
 
