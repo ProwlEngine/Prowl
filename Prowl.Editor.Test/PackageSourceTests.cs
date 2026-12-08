@@ -24,7 +24,8 @@ public class PackageSourceTests
     [Fact]
     public void TheManifestReadsSourceAndVersionAndKeepsUnknownProperties()
     {
-        string path = Path.Combine(PackageModelTests.TempDir(), "manifest.json");
+        using var folder = new TempFolder();
+        string path = folder["manifest.json"];
         File.WriteAllText(path, """
             { "dependencies": { "com.a.b": { "source": "git:acme/b", "version": "v1" } }, "editable": ["com.a.b"], "scopes": [1] }
             """);
