@@ -27,19 +27,15 @@ namespace Prowl.Editor.GUI.Panels;
 
 public sealed partial class PackageManagerPanel
 {
-    // The version picked in the detail pane's dropdown, per package source, until it is installed or the package changes.
     private readonly Dictionary<string, string?> _versionChoice = new(StringComparer.OrdinalIgnoreCase);
 
     // A switch the user just flipped shows its new state while the change runs, rather than snapping back until it lands.
     private readonly Dictionary<string, (bool Value, PackageOperation Operation)> _pendingSwitch = new(StringComparer.OrdinalIgnoreCase);
 
-    // Versions fetched for the picker when the update check has not brought them yet.
     private readonly Dictionary<string, Task<IReadOnlyList<string>>> _versionFetches = new(StringComparer.OrdinalIgnoreCase);
 
-    // Stands for "follow the default branch" in a repository package's version list.
     private const string DefaultBranchChoice = "\u0000default";
     private const string OtherRefChoice = "\u0000other";
-    // The picker's only item while a package has no versions to offer (loading, or the fetch failed).
     private const string NoChoice = "\u0000none";
 
     private void DrawInstalledDetail(Paper paper, FontFile font, PackageManager manager, float width, float height)
@@ -84,7 +80,6 @@ public sealed partial class PackageManagerPanel
                         : null);
                 }
 
-                // The last change to it failed: said here until dismissed, so it is still there when the package is looked at again.
                 if (op == null && LastFailure(manager, package) is { } failure)
                     Callout(paper, "pm_d_failed", EditorIcons.CircleXmark, EditorTheme.Red400,
                         Loc.Get("pkg.op_failed", new { title = failure.Title, error = failure.Error ?? "" }), () =>
@@ -97,14 +92,11 @@ public sealed partial class PackageManagerPanel
 
                 DrawLinks(paper, font, package);
 
-                // The version first, as it is what is looked for most; owning a copy, the rare change, after editing.
                 if (package.Source != PackageSource.Local && package.State is not (FolderState.Invalid or FolderState.Unlisted)) DrawVersionSection(paper, font, manager, package, status, busy);
 
-                // An unlisted package is neither the project's own nor managed, and an unusable entry can only be removed
-                // or fixed in its file: their cards say what to do, and nothing else applies.
+                // Unlisted and unusable entries can only be kept, removed or fixed in their file: their cards say how.
                 if (package.State is not (FolderState.Missing or FolderState.Unlisted or FolderState.Invalid))
                 {
-                    // Only a package from a source can be locked: a local package is the project's own to edit.
                     if (package.Source == PackageSource.Remote) DrawEditingSection(paper, font, manager, package, status, busy);
                     DrawLocalCopySection(paper, font, manager, package, busy);
                 }
@@ -116,10 +108,6 @@ public sealed partial class PackageManagerPanel
     }
 
     private static float Gutter => Origami.Current.Metrics.PaddingLarge;
-
-    // ================================================================
-    //  Header
-    // ================================================================
 
     private void DrawHeader(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy, bool narrow)
     {
@@ -205,17 +193,14 @@ public sealed partial class PackageManagerPanel
             .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
     }
 
-    // A package following a branch updates to the branch's newest commit, not to the newest tag.
     private static string UpdateTarget(InstalledPackage package, PackageStatus status)
         => FollowsBranch(package) ? Loc.Get("pkg.latest_commit") : status.LatestVersion ?? "";
 
-    // Whether the package comes from a repository (git or GitHub), where a pin is a tag, a branch or a commit.
     private static bool IsRepository(InstalledPackage package) => package is { Source: PackageSource.Remote, SourceScheme: "git" or "github" };
 
     private static bool FollowsBranch(InstalledPackage package)
         => IsRepository(package) && (package.Pin == null || !PackageVersion.TryParse(package.Pin, out _));
 
-    // The repository's address, read from the spec; null for a source that is not a repository.
     private static RepositoryLocator? RepositoryOf(InstalledPackage package)
         => IsRepository(package) && RepositoryLocator.TryParse(PackageSources.AddressOf(package.Spec), out RepositoryLocator locator) ? locator : null;
 
@@ -270,10 +255,6 @@ public sealed partial class PackageManagerPanel
             }
         });
 
-    // ================================================================
-    //  Cards above the sections
-    // ================================================================
-
     private static void DrawOperationCard(Paper paper, FontFile font, PackageOperation op)
     {
         using (paper.Row("pm_d_op").Height(UnitValue.Auto).Margin(Gutter, Gutter, 0, 0).Padding(12, 12, 10, 10).Gap(10)
@@ -308,13 +289,11 @@ public sealed partial class PackageManagerPanel
             () => Origami.Button(paper, $"{id}_b", Loc.Get(LastFailure(manager, package) != null ? "pkg.retry" : "pkg.restore"), () => manager.RestoreMissing(package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.Download).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
-    // Its files were changed on this computer: Review asks whether to keep the changes, discard them or make a local copy.
     private static void DrawChangedCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
         => Callout(paper, "pm_d_changed", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.changed_card_body"),
             () => Origami.Button(paper, "pm_d_review", Loc.Get("pkg.review_changes"), () => manager.ReviewChanges(package.Name))
                 .Primary().Small().LeadingIcon(EditorIcons.PenToSquare).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
-    // The project's files and this computer's disagree, as after a pull: one step puts them back in line.
     private void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
     {
         if (package.State == FolderState.NeedsRestore)
@@ -331,7 +310,6 @@ public sealed partial class PackageManagerPanel
             });
     }
 
-    /// <summary>A tinted note with an icon and, optionally, the button that resolves it.</summary>
     internal static void Callout(Paper paper, string id, string icon, Color color, string text, Action? action)
     {
         FontFile font = EditorTheme.DefaultFont!;
@@ -388,10 +366,6 @@ public sealed partial class PackageManagerPanel
     private static bool IsWebUrl(string? url)
         => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
-    // ================================================================
-    //  Sections
-    // ================================================================
-
     private void DrawEditingSection(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, PackageStatus status, bool busy)
     {
         EditorGUI.Group(paper, "pm_d_edit", Loc.Get("pkg.section_editing"), () =>
@@ -432,10 +406,8 @@ public sealed partial class PackageManagerPanel
         }, EditorIcons.PenToSquare);
     }
 
-    // Who owns the package's files: a downloaded package can be copied into the project, and a copy put back.
     private void DrawLocalCopySection(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, bool busy)
     {
-        // A package made here is not a copy of anything: for it the section is about sharing it.
         string heading = package.Source == PackageSource.Local && !package.IsLocalCopy ? Loc.Get("pkg.section_sharing") : Loc.Get("pkg.section_local_copy");
         EditorGUI.Group(paper, "pm_d_copy", heading, () =>
         {
@@ -443,7 +415,6 @@ public sealed partial class PackageManagerPanel
             {
                 { IsLocalCopy: true } when PackageManager.CanRevert(package) => (Loc.Get("pkg.copy_is_copy", new { origin = OriginText(package) }),
                     Loc.Get("pkg.revert_to_origin_ellipsis"), EditorIcons.RotateLeft, (Action)(() => ConfirmRevert(manager, package))),
-                // A copy whose record of where it came from can't be read: still the project's own, to share.
                 { IsLocalCopy: true } => (Loc.Get("pkg.copy_origin_unknown"),
                     Loc.Get("pkg.export_copy"), EditorIcons.FileExport, (Action)(() => ExportCopy(manager, package))),
                 { Source: PackageSource.Local } => (Loc.Get("pkg.copy_is_local"),
@@ -479,7 +450,6 @@ public sealed partial class PackageManagerPanel
 
     private void FlipSwitch(string name, bool value, PackageOperation operation) => _pendingSwitch[name] = (value, operation);
 
-    // Locking makes the files read-only, so scripts open on them with unsaved changes are saved first, after asking.
     private void SetEditable(PackageManager manager, InstalledPackage package, bool editable)
     {
         if (editable)
@@ -488,7 +458,6 @@ public sealed partial class PackageManagerPanel
             ConfirmLock(manager, package, op => FlipSwitch(package.Name, false, op));
     }
 
-    /// <summary>A package's folder as the project has it: Packages/&lt;name&gt;.</summary>
     internal static string FolderShown(InstalledPackage package)
         => (package.AssetFolder ?? package.Name).Replace(":/", "/");
 
@@ -511,10 +480,7 @@ public sealed partial class PackageManagerPanel
     private static IReadOnlyList<string> UnsavedScripts(InstalledPackage package)
         => package.Folder != null ? ScriptEditorWindow.UnsavedFilesIn(package.Folder) : [];
 
-    /// <summary>
-    /// Saves the package's open scripts that have unsaved changes, then runs <paramref name="then"/>. If any can't be
-    /// saved it says so and runs nothing, so no change locks or replaces edits that were never written.
-    /// </summary>
+    // A script that can't be saved stops the change, so nothing locks or replaces edits that were never written.
     private static void WithScriptsSaved(InstalledPackage package, Action then)
     {
         List<string> failed = package.Folder != null ? [.. ScriptEditorWindow.SaveFilesIn(package.Folder)] : [];
@@ -526,7 +492,6 @@ public sealed partial class PackageManagerPanel
         then();
     }
 
-    // Asks before a change to the package's files, which saves the scripts open on it first, and says so when there are any.
     private static void ConfirmSaving(InstalledPackage package, string title, string body, string label, bool danger, Action run,
         List<string> info, (string, Action)? alternative = null)
     {
@@ -590,8 +555,6 @@ public sealed partial class PackageManagerPanel
             if (IsRepository(package))
                 InfoRow(paper, "pm_d_ver_ref", Loc.Get("pkg.follows"), FollowsText(package), tooltip: Loc.Get("pkg.follows_tooltip"));
 
-            // Out of line with the project, the version is the project's to say: restoring it comes first, as the note
-            // above the details offers.
             if (package.State == FolderState.NeedsRestore)
             {
                 EditorGUI.Note(paper, "pm_d_ver_first", Loc.Get("pkg.version_restore_first"));
@@ -604,7 +567,6 @@ public sealed partial class PackageManagerPanel
         }, EditorIcons.Tag);
     }
 
-    // The version, and the exact id it resolved to when that tells something more (a commit).
     private static string InstalledText(InstalledPackage package)
     {
         string resolved = ShortResolved(package.Resolved);
@@ -612,7 +574,6 @@ public sealed partial class PackageManagerPanel
         return resolved.Length == 0 || resolved == package.Version ? package.Version : $"{package.Version}  -  {resolved}";
     }
 
-    // Whether a package's files were changed isn't known: being looked for, or not looked for, and why.
     private static (string Icon, Color Color, string Text) UnknownChanges(PackageManager manager, InstalledPackage package)
         => package.InstalledHash == null ? (EditorIcons.CircleQuestion, EditorTheme.Ink300, Loc.Get("pkg.changes_unknown"))
             : ChangesStopped(manager.Block) ? (EditorIcons.CirclePause, EditorTheme.Ink300, Loc.Get("pkg.changes_not_checked"))
@@ -684,7 +645,6 @@ public sealed partial class PackageManagerPanel
             else loading = true;
         }
 
-        // Choices: newest first, with the default branch and a free-form ref for repository packages.
         var choices = new List<string>();
         if (repo) choices.Add(DefaultBranchChoice);
         choices.AddRange(available);
@@ -750,7 +710,6 @@ public sealed partial class PackageManagerPanel
             EditorGUI.Note(paper, "pm_d_ver_notags", Loc.Get("pkg.no_tags"));
     }
 
-    // A long list can be searched; a picker is not changed while a change to the package runs.
     private static void ShowVersionDropdown(DropdownBuilder<int> dd, int count, bool readOnly)
     {
         if (count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
@@ -774,7 +733,6 @@ public sealed partial class PackageManagerPanel
         _ => ShortResolved(choice),
     }, release, current);
 
-    // Short enough for a button: "Switch to Default Branch".
     private static string ButtonLabel(string choice)
         => choice == DefaultBranchChoice ? Loc.Get("pkg.default_branch_short") : ChoiceLabel(choice, false);
 
@@ -835,7 +793,6 @@ public sealed partial class PackageManagerPanel
         }, EditorIcons.Sitemap);
     }
 
-    // One dependency: what it is, what is asked for, whether the project has it, and a click through to it.
     private static void DependencyRow(Paper paper, string id, string title, string detail, bool? installed, Action? select, FontFile font)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
@@ -896,11 +853,6 @@ public sealed partial class PackageManagerPanel
                 }, TaskScheduler.Default);
         });
 
-    // ================================================================
-    //  Confirmations: anything that loses work says so before doing it
-    // ================================================================
-
-    // Where kept files go, as the user would find it from the project folder.
     private static string BackupFolder(PackageManager manager)
         => Path.GetRelativePath(manager.Project.RootPath, manager.BackupRoot).Replace('\\', '/');
 
@@ -920,7 +872,6 @@ public sealed partial class PackageManagerPanel
         void ShowOwner()
         {
             _removeRefused = null;
-            // Through the filter and any collapsed group, so the row is there to show.
             GoToInstalled(owner.Name);
         }
 
@@ -954,8 +905,6 @@ public sealed partial class PackageManagerPanel
         if (package.State is not (FolderState.Invalid or FolderState.Missing) && (package.Source == PackageSource.Local || hasEdits))
             info.Add(Loc.Get("pkg.remove_keeps_backup", new { folder = BackupFolder(manager) }));
 
-        // The safer way out, where there is one: keep an unlisted package as the project's own, keep edits by owning
-        // the package, keep using a copied package by putting the original back, or keep the project's own work by exporting it.
         (string, Action)? alternative = package switch
         {
             { State: FolderState.Unlisted } => (Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name)),
