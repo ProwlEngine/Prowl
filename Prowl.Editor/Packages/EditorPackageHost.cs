@@ -33,6 +33,8 @@ public sealed class EditorPackageHost : IPackageHost
     {
         PackageManager manager = PackageManager.Attach(project, Instance);
         s_restorePending = true;
+        s_openRestore = null;
+        s_openRestoreSettled = false;
         // Counted from nothing, so packages left out of line on opening (ones the automatic restore leaves) are told.
         s_outOfLine = 0;
         s_lastBlock = PackageBlock.None;
@@ -71,6 +73,15 @@ public sealed class EditorPackageHost : IPackageHost
     private static int s_outOfLine;
     private static bool s_restorePending;
     private static DateTime s_nextModifiedLook;
+    private static PackageOperation? s_openRestore;
+    private static bool s_openRestoreSettled = true;
+
+    /// <summary>
+    /// True from opening a project until its restore on open has finished, or turned out not to be needed. The compile
+    /// that follows a restore is asked for as a startup compile, so it can be waited on too.
+    /// </summary>
+    public static bool AwaitingOpenRestore => !s_openRestoreSettled;
+
     private static readonly HashSet<string> s_askedAbout = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>How many packages no longer match the project's package files with nothing dealing with them, for the status bar.</summary>
@@ -102,12 +113,21 @@ public sealed class EditorPackageHost : IPackageHost
     /// </summary>
     public static void Tick()
     {
+        if (s_openRestore is { Completion.IsCompleted: true } && PackageManager.Instance is { } attached)
+        {
+            s_openRestore = null;
+            s_openRestoreSettled = true;
+            s_compileKey = CompileKey(attached.Layout.ManifestPath);
+            Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: true);
+        }
+
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         try { manager.ReloadIfChanged(); }
         catch (Exception ex)
         {
             Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {ex.Message}");
+            if (s_openRestore == null) s_openRestoreSettled = true;
             return;
         }
 
@@ -129,8 +149,11 @@ public sealed class EditorPackageHost : IPackageHost
         if (block != PackageBlock.Unreadable && s_restorePending)
         {
             s_restorePending = false;
-            manager.RestoreOnOpen();
+            s_openRestore = manager.RestoreOnOpen();
         }
+        // An unreadable package list is restored once it is fixed, which nothing opening should wait for.
+        if (s_openRestore == null)
+            s_openRestoreSettled = true;
         s_lastBlock = block;
 
         // Edits made outside the editor are looked for every few seconds; each package is asked about once a session.

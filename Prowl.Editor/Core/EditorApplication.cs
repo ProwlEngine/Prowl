@@ -708,8 +708,9 @@ public partial class EditorApplication : Game
         }
 
         // The project's scene opens only once its scripts have been built, so it is never deserialized
-        // against types that do not exist yet.
-        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile)
+        // against types that do not exist yet. Play only also waits for the packages restored on opening.
+        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile
+            && !(Program.PlayMode && Packages.EditorPackageHost.AwaitingOpenRestore))
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;

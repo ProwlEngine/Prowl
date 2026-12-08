@@ -27,6 +27,7 @@ public static class ScriptAssemblyManager
     private static DateTime _lastScriptChange;
     private static bool _isCompiling;
     private static bool _startupCompilePending;
+    private static bool _startupRequestedWhileCompiling;
     private static readonly Lock _pendingLock = new();
     private static ScriptCompiler.CompileResult? _pendingResult; // published cross-thread under _pendingLock
     private static DateTime _compileStartedUtc; // when the in-flight compile began, for the summary timing
@@ -121,7 +122,10 @@ public static class ScriptAssemblyManager
     {
         _recompileRequested = true;
         if (isStartup)
+        {
             _startupCompilePending = true;
+            _startupRequestedWhileCompiling = _isCompiling;
+        }
         _lastScriptChange = DateTime.UtcNow;
     }
 
@@ -222,7 +226,9 @@ public static class ScriptAssemblyManager
 
         // Decided, whichever way it went. A compile that failed leaves the scene no better off for
         // waiting, and the errors are in the console, so release the startup gate on every outcome.
-        SettleStartupCompile();
+        // A startup compile asked for while this one ran keeps it closed until that one is decided.
+        if (_startupRequestedWhileCompiling) _startupRequestedWhileCompiling = false;
+        else SettleStartupCompile();
 
         int elapsedMs = (int)(DateTime.UtcNow - _compileStartedUtc).TotalMilliseconds;
 
