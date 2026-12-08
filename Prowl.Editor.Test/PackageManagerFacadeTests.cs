@@ -896,4 +896,16 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.All(_manager.Packages, p => Assert.Equal(FolderState.Unlisted, p.State));
         Assert.Null(_manager.RestoreOnOpen());
     }
+
+    [Fact]
+    public void StartingPutsBackAPackageACrashLeftAside()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        Directory.Move(_layout.FolderOf("com.a.lib"), Path.Combine(_layout.PackagesFolder, ".com.a.lib.old"));
+
+        using var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache")));
+        other.Start();
+
+        Assert.Equal(FolderState.Ok, other.Find("com.a.lib")!.State);
+    }
 }

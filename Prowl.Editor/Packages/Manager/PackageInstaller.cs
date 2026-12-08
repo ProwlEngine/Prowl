@@ -41,14 +41,25 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
     }
 
-    /// <summary>Moves the .old folders a failed or interrupted change left behind into the backup folder.</summary>
+    /// <summary>
+    /// Deals with the .old folders an interrupted change left behind: one whose package never got its new folder, and
+    /// that the lock still has or the project owns, goes back in place; the rest go to the backup folder.
+    /// </summary>
     public void BackUpLeftovers()
     {
         if (!Directory.Exists(layout.PackagesFolder)) return;
+        PackageLock? lockFile;
+        try { lockFile = PackageLock.Load(layout.LockPath); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { lockFile = null; }
+
         foreach (string old in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.old"))
         {
             string name = Path.GetFileName(old)[1..^".old".Length];
-            Retire(name, old, keep: true);
+            string dest = layout.FolderOf(name);
+            bool ours = File.Exists(Path.Combine(old, PackageDescriptor.FileName))
+                && (PackageMarker.Read(old) == null || lockFile?.Packages.ContainsKey(name) == true);
+            if (!Directory.Exists(dest) && layout.IsChildFolder(name) && ours) PackageFiles.MoveDirectory(old, dest);
+            else Retire(name, old, keep: true);
         }
     }
 
