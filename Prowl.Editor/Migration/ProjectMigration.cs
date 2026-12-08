@@ -281,11 +281,11 @@ public sealed class MigrationContext
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder))
+        => Project.EnumerateContent()
             .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
     private IEnumerable<string> MetaFiles()
-        => Project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*.meta")).Order(StringComparer.Ordinal);
+        => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
 
     /// <summary>
     /// Writes a file a step changed. A content file of a package installed from a source (its folder has a package

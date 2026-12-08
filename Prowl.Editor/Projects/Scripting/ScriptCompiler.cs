@@ -670,7 +670,7 @@ public static partial class ScriptCompiler
 
     /// <summary>Every .cs file under Assets and under the packages, hidden folders left out.</summary>
     internal static IEnumerable<string> EnumerateScripts(Project project)
-        => project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*.cs"));
+        => project.EnumerateContent("*.cs");
 
     private static bool InEditorOnlyPackage(Project project, string absolutePath, Packages.EditorOnlyPackages editorOnly)
         => Project.PackageNameOf(project.GetAssetPath(absolutePath) ?? "") is { } name && editorOnly.Contains(name);

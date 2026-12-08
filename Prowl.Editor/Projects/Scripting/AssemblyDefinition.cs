@@ -210,7 +210,7 @@ public static class AssemblyDefinitionDatabase
     public static List<AsmDefFile> LoadAll(Project project)
     {
         var result = new List<AsmDefFile>();
-        foreach (string file in project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*" + Extension)))
+        foreach (string file in project.EnumerateContent("*" + Extension))
         {
             AssemblyDefinition def;
             try { def = AssemblyDefinition.ReadFromFile(file); }
