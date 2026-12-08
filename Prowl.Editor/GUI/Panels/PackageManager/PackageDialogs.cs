@@ -262,7 +262,7 @@ internal static class AddFromAddressDialog
             if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
             string key = normalized + "#" + version;
             if (folderFetches.TryGetValue(key, out Task<IReadOnlyList<string>>? known)) return known;
-            if (DateTime.UtcNow - edited < TypingPause) return null;
+            if (closing.IsCancellationRequested || DateTime.UtcNow - edited < TypingPause) return null;
             try
             {
                 if (PackageSources.For(spec) is not IRepositoryIndex index) return null;
@@ -276,9 +276,17 @@ internal static class AddFromAddressDialog
             catch (PackageException) { return null; }
         }
 
+        void StopLookups()
+        {
+            if (closing.IsCancellationRequested) return;
+            closing.Cancel();
+            lookup?.Dispose();
+            closing.Dispose();
+        }
+
         void Close()
         {
-            closing.Cancel();
+            StopLookups();
             Modal.Remove(dialog!);
         }
 
@@ -416,7 +424,7 @@ internal static class AddFromAddressDialog
 
         dialog.Button(Loc.Get("pkg.add"), Submit, OrigamiVariant.Primary, enabled: Valid);
         dialog.Button(Loc.Get("common.cancel"), Close);
-        dialog.OnDismissed = _ => closing.Cancel();
+        dialog.OnDismissed = _ => StopLookups();
         dialog.CloseOnEscape = true;
         dialog.Icon = EditorIcons.CodeBranch_I;
     }
