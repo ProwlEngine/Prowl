@@ -69,11 +69,11 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
 {
     // OnBeforeDraw/OnAfterDraw run as a strict pair on one thread per field; the stack keeps
     // nested [EnableIf] objects balanced. The entry carries the pushed-theme scope to pop.
-    [ThreadStatic] private static Stack<IDisposable?>? t_scopes;
+    [ThreadStatic] private static Stack<IDisposable?>? s_scopes;
 
     // Faded clone of the active theme, rebuilt only when the theme object changes.
-    private static OrigamiUI.OrigamiTheme? _dimSource;
-    private static OrigamiUI.OrigamiTheme? _dimTheme;
+    private static OrigamiUI.OrigamiTheme? s_dimSource;
+    private static OrigamiUI.OrigamiTheme? s_dimTheme;
 
     private static bool EvaluateCondition(string member, object target)
     {
@@ -89,15 +89,15 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
 
     private static OrigamiUI.OrigamiTheme GetDimmedTheme(OrigamiUI.OrigamiTheme source)
     {
-        if (!ReferenceEquals(_dimSource, source) || _dimTheme == null)
+        if (!ReferenceEquals(s_dimSource, source) || s_dimTheme == null)
         {
             OrigamiTheme dim = source.Clone();
             FadeRamp(dim.Ink);      // labels + field text
             FadeRamp(dim.Neutral);  // field backgrounds/borders
-            _dimSource = source;
-            _dimTheme = dim;
+            s_dimSource = source;
+            s_dimTheme = dim;
         }
-        return _dimTheme;
+        return s_dimTheme;
     }
 
     private static void FadeRamp(OrigamiUI.OrigamiRamp ramp)
@@ -143,14 +143,14 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
             OrigamiUI.Origami.BeginReadOnly();
             scope = OrigamiUI.Origami.PushTheme(GetDimmedTheme(OrigamiUI.Origami.Current));
         }
-        (t_scopes ??= new()).Push(scope); // null = field was enabled
+        (s_scopes ??= new()).Push(scope); // null = field was enabled
         return true;
     }
 
     public override void OnAfterDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
-        if (t_scopes == null || t_scopes.Count == 0) return;
-        IDisposable? scope = t_scopes.Pop();
+        if (s_scopes == null || s_scopes.Count == 0) return;
+        IDisposable? scope = s_scopes.Pop();
         if (scope == null) return; // was enabled
         scope.Dispose();
         OrigamiUI.Origami.EndReadOnly();
@@ -200,7 +200,7 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
             return false; // no slider for this type: let the grid draw the field untouched
 
         var range = (RangeAttribute)attr;
-        RangeSliderDrawer.Pending = range;
+        RangeSliderDrawer.s_pending = range;
         try
         {
             // The grid makes a numeric field's label a drag-scrubber that writes straight through
@@ -210,7 +210,7 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
         }
         finally
         {
-            RangeSliderDrawer.Pending = null;
+            RangeSliderDrawer.s_pending = null;
         }
         return true;
     }

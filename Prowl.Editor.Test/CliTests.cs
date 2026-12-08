@@ -692,7 +692,7 @@ public class CliEditorCommandTests : EditorTestHarness
     public void SceneNewReportsTheNewScene()
     {
         Ok("go", "create", "--name", "OnlyInTheOldScene");
-        EditorSceneManager.ActiveScene.Dirty = false;
+        EditorSceneManager.ActiveScene._dirty = false;
 
         JsonNode created = Ok("scene", "--action", "new")!;
 
@@ -995,7 +995,7 @@ public class CliEditorCommandTests : EditorTestHarness
             Assert.Contains("never been saved", Fails("quit", "--save"));
             Assert.False(CliServer.TakeCloseRequest());
 
-            EditorSceneManager.ActiveScene.Dirty = false;
+            EditorSceneManager.ActiveScene._dirty = false;
             CreateSceneAsset(new Scene(SceneMode.Edit), "QuitSave.scene");
             Ok("scene", "--action", "open", "--path", "QuitSave.scene");
             Ok("go", "create", "--name", "MadeBeforeQuit");

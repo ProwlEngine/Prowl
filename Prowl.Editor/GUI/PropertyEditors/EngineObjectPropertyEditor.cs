@@ -24,8 +24,8 @@ public class EngineObjectPropertyEditor : PropertyEditor
     {
         var eo = value as EngineObject;
         // Use the declared field type for the selector
-        Type fieldType = _lastFieldType ?? typeof(EngineObject);
-        _lastFieldType = null; // consume it
+        Type fieldType = s_lastFieldType ?? typeof(EngineObject);
+        s_lastFieldType = null; // consume it
 
         var asset = eo as Asset;
         bool isAsset = asset is { IsFromDatabase: true };
@@ -108,8 +108,8 @@ public class EngineObjectPropertyEditor : PropertyEditor
     /// Stores the declared field type so we search for the right asset type.
     /// Called by PropertyGrid before OnGUI.
     /// </summary>
-    [ThreadStatic] private static Type? _lastFieldType;
-    public static void SetFieldType(Type type) => _lastFieldType = type;
+    [ThreadStatic] private static Type? s_lastFieldType;
+    public static void SetFieldType(Type type) => s_lastFieldType = type;
 
     internal static void OpenAssetSelector(Type type, Action<object?> onChange, OpenScene? holder = null)
     {

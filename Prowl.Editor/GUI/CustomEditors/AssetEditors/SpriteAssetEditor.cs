@@ -79,16 +79,16 @@ public class SpriteAssetEditor : AssetImporterEditor
     private static void DrawPreview(Prowl.Quill.Canvas canvas, float minX, float minY, float w, float h, Sprite sprite, Texture2D? tex)
     {
         // Checkerboard so alpha reads clearly.
-        const float cell = 10f;
+        const float Cell = 10f;
         Vector.Color ca = Color32.FromArgb(255, 44, 40, 54);
         Vector.Color cb = Color32.FromArgb(255, 34, 30, 44);
-        int cols = (int)MathF.Ceiling(w / cell);
-        int crows = (int)MathF.Ceiling(h / cell);
+        int cols = (int)MathF.Ceiling(w / Cell);
+        int crows = (int)MathF.Ceiling(h / Cell);
         for (int cy = 0; cy < crows; cy++)
             for (int cx = 0; cx < cols; cx++)
             {
-                float px = minX + cx * cell, py = minY + cy * cell;
-                float cw = MathF.Min(cell, minX + w - px), ch = MathF.Min(cell, minY + h - py);
+                float px = minX + cx * Cell, py = minY + cy * Cell;
+                float cw = MathF.Min(Cell, minX + w - px), ch = MathF.Min(Cell, minY + h - py);
                 canvas.RectFilled(px, py, cw, ch, ((cx + cy) & 1) == 0 ? ca : cb);
             }
 

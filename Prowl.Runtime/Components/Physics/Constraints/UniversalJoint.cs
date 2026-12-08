@@ -18,22 +18,22 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Joints/Universal Joint")]
 public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.UniversalJoint>
 {
-    [SerializeField] private Float3 anchor = Float3.Zero;
-    [SerializeField] private Float3 axis1 = Float3.UnitX;
-    [SerializeField] private Float3 axis2 = Float3.UnitZ;
-    [SerializeField] private bool hasMotor = false;
-    [SerializeField] private float motorTargetVelocity = 0.0f;
-    [SerializeField] private float motorMaxForce = 100.0f;
+    [SerializeField] [FormerlySerializedAs("anchor")] private Float3 _anchor = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("axis1")] private Float3 _axis1 = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("axis2")] private Float3 _axis2 = Float3.UnitZ;
+    [SerializeField] [FormerlySerializedAs("hasMotor")] private bool _hasMotor = false;
+    [SerializeField] [FormerlySerializedAs("motorTargetVelocity")] private float _motorTargetVelocity = 0.0f;
+    [SerializeField] [FormerlySerializedAs("motorMaxForce")] private float _motorMaxForce = 100.0f;
 
     /// <summary>
     /// The anchor point in local space where the joint connects.
     /// </summary>
     public Float3 Anchor
     {
-        get => anchor;
+        get => _anchor;
         set
         {
-            anchor = value;
+            _anchor = value;
             RecreateConstraint();
         }
     }
@@ -43,10 +43,10 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// </summary>
     public Float3 Axis1
     {
-        get => axis1;
+        get => _axis1;
         set
         {
-            axis1 = RequireAxis(value);
+            _axis1 = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -56,10 +56,10 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// </summary>
     public Float3 Axis2
     {
-        get => axis2;
+        get => _axis2;
         set
         {
-            axis2 = RequireAxis(value);
+            _axis2 = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -69,12 +69,12 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// </summary>
     public bool HasMotor
     {
-        get => hasMotor;
+        get => _hasMotor;
         set
         {
-            if (hasMotor != value)
+            if (_hasMotor != value)
             {
-                hasMotor = value;
+                _hasMotor = value;
                 RecreateConstraint();
             }
         }
@@ -85,11 +85,11 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// </summary>
     public float MotorTargetVelocity
     {
-        get => motorTargetVelocity;
+        get => _motorTargetVelocity;
         set
         {
-            if (motorTargetVelocity == value) return;
-            motorTargetVelocity = value;
+            if (_motorTargetVelocity == value) return;
+            _motorTargetVelocity = value;
             if (IsLive(joint?.Motor))
                 joint.Motor.TargetVelocity = -value;
             WakeBodies();
@@ -101,11 +101,11 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
     /// </summary>
     public float MotorMaxForce
     {
-        get => motorMaxForce;
+        get => _motorMaxForce;
         set
         {
-            if (motorMaxForce == value) return;
-            motorMaxForce = value;
+            if (_motorMaxForce == value) return;
+            _motorMaxForce = value;
             if (IsLive(joint?.Motor))
                 joint.Motor.MaximumTorque = value;
             WakeBodies();
@@ -119,31 +119,31 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
-        JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = ConnectedDirToWorld(axis2);
+        JVector worldAnchor = LocalToWorld(_anchor, Body1.Transform);
+        JVector worldAxis1 = LocalDirToWorld(_axis1, Body1.Transform);
+        JVector worldAxis2 = ConnectedDirToWorld(_axis2);
 
         joint = new Jitter2.Dynamics.Constraints.UniversalJoint(
-            world, body1, body2, worldAnchor, worldAxis1, worldAxis2, hasMotor ? JointDrive.Motor : JointDrive.None);
+            world, body1, body2, worldAnchor, worldAxis1, worldAxis2, _hasMotor ? JointDrive.Motor : JointDrive.None);
 
-        if (hasMotor && IsLive(joint.Motor))
+        if (_hasMotor && IsLive(joint.Motor))
         {
             // Jitter's motor drives the connected side relative to this body, so positive is negated to turn this body along +axis.
-            joint.Motor.TargetVelocity = -motorTargetVelocity;
-            joint.Motor.MaximumTorque = motorMaxForce;
+            joint.Motor.TargetVelocity = -_motorTargetVelocity;
+            joint.Motor.MaximumTorque = _motorMaxForce;
         }
     }
 
-    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
+    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(_anchor));
 
     // Two crossed axes, one owned by each body, that can pivot about each other but not twist. Drawing
     // both in their owners' colours is what separates it from a hinge at a glance.
     public override void DrawGizmosSelected()
     {
         float scale = GizmoScale;
-        Float3 pivot = WorldAnchor(anchor);
-        Float3 a = WorldAxis(axis1);
-        Float3 b = WorldConnectedAxis(axis2);
+        Float3 pivot = WorldAnchor(_anchor);
+        Float3 a = WorldAxis(_axis1);
+        Float3 b = WorldConnectedAxis(_axis2);
 
         DrawJointMarker(pivot);
         Debug.DrawAxisLine(pivot, a, scale * 1.2f, AnchorColor);
@@ -153,9 +153,9 @@ public class UniversalJoint : PhysicsJoint<Jitter2.Dynamics.Constraints.Universa
         Debug.DrawWireCircle(pivot, a, scale * 0.75f, AnchorColor, 24);
         Debug.DrawWireCircle(pivot, b, scale * 0.75f, ConnectedColor, 24);
 
-        if (!hasMotor) return;
+        if (!_hasMotor) return;
 
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
-        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, DriveSweep(motorTargetVelocity), DriveColor(motorMaxForce));
+        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.55f, DriveSweep(_motorTargetVelocity), DriveColor(_motorMaxForce));
     }
 }

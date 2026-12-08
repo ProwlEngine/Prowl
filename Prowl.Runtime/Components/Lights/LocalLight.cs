@@ -12,8 +12,8 @@ namespace Prowl.Runtime;
 public abstract class LocalLight : Light
 {
     /// <summary>Whether <see cref="Range"/> is set by hand instead of worked out by <see cref="AutomaticRange"/>.</summary>
-    public bool OverrideRange { get => overrideRange; set { overrideRange = value; Wake(); } }
-    [SerializeField] private bool overrideRange;
+    public bool OverrideRange { get => _overrideRange; set { _overrideRange = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("overrideRange")] private bool _overrideRange;
 
     /// <summary>
     /// Distance from the light at which it reaches zero: the one set by hand while <see cref="OverrideRange"/> is on,
@@ -21,10 +21,10 @@ public abstract class LocalLight : Light
     /// </summary>
     public float Range
     {
-        get => overrideRange ? range : AutomaticRange;
-        set { range = value; overrideRange = true; Wake(); }
+        get => _overrideRange ? _range : AutomaticRange;
+        set { _range = value; _overrideRange = true; Wake(); }
     }
-    [SerializeField, ShowIf(nameof(OverrideRange))] private float range = 10.0f;
+    [SerializeField, ShowIf(nameof(OverrideRange))] [FormerlySerializedAs("range")] private float _range = 10.0f;
 
     /// <summary>The luminous intensity in candela along the light's brightest direction, a far field estimate for area lights.</summary>
     public abstract float AxisCandela { get; }

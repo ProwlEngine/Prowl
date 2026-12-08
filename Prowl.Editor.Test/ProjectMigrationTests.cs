@@ -492,14 +492,14 @@ public class ProjectMigrationTests : IDisposable
     [Fact]
     public void MigrationLiterals_MatchTheBuiltInAssets()
     {
-        Assert.Equal(GuidOf(DefaultShader.Lit), Release_1_0.LitShader);
-        Assert.Equal(GuidOf(DefaultShader.Unlit), Release_1_0.UnlitShader);
+        Assert.Equal(GuidOf(DefaultShader.Lit), Release_1_0.s_litShader);
+        Assert.Equal(GuidOf(DefaultShader.Unlit), Release_1_0.s_unlitShader);
         Assert.Equal(new[] { GuidOf(DefaultShader.ProceduralSky), GuidOf(DefaultShader.CubemapSky), GuidOf(DefaultShader.PanoramaSky), GuidOf(DefaultShader.SixSidedSky) },
-            Release_1_0.ExposedSkyShaders);
+            Release_1_0.s_exposedSkyShaders);
         Assert.Equal(new[] { BuiltInAssets.GuidFor(DefaultTexture.White), BuiltInAssets.GuidFor(DefaultTexture.Gray18), BuiltInAssets.GuidFor(DefaultTexture.Normal),
-            BuiltInAssets.DeterministicGuid("$Default:Texture/Surface"), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.PlaceholderTextures);
-        Assert.Equal(17, Release_1_0.LegacyShaders.Count);
-        foreach ((Guid guid, (string name, _)) in Release_1_0.LegacyShaders)
+            BuiltInAssets.DeterministicGuid("$Default:Texture/Surface"), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.s_placeholderTextures);
+        Assert.Equal(17, Release_1_0.s_legacyShaders.Count);
+        foreach ((Guid guid, (string name, _)) in Release_1_0.s_legacyShaders)
             Assert.Equal(BuiltInAssets.DeterministicGuid($"$Default:Shader/{name}"), guid);
     }
 
@@ -1172,7 +1172,7 @@ public class ProjectMigrationTests : IDisposable
     public static TheoryData<int, bool> OldGitIgnores()
     {
         var data = new TheoryData<int, bool>();
-        for (int i = 0; i < Release_1_0.OldDefaultGitIgnores.Length; i++)
+        for (int i = 0; i < Release_1_0.s_oldDefaultGitIgnores.Length; i++)
         {
             data.Add(i, false);
             data.Add(i, true);
@@ -1184,7 +1184,7 @@ public class ProjectMigrationTests : IDisposable
     [MemberData(nameof(OldGitIgnores))]
     public void DefaultGitIgnore_IsReplaced_InThePlatformsLineEndings(int index, bool crlf)
     {
-        string old = Release_1_0.OldDefaultGitIgnores[index];
+        string old = Release_1_0.s_oldDefaultGitIgnores[index];
         File.WriteAllText(GitIgnorePath, old.ReplaceLineEndings(crlf ? "\r\n" : "\n"));
         WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("A .gitignore left as Prowl wrote it"));
 
@@ -1194,8 +1194,8 @@ public class ProjectMigrationTests : IDisposable
     }
 
     public static TheoryData<string> EditedGitIgnores() => new(
-        Release_1_0.OldDefaultGitIgnores[^1].ReplaceLineEndings() + "Secrets/" + Environment.NewLine,
-        Release_1_0.OldDefaultGitIgnores[^1].ReplaceLineEndings().TrimEnd(),
+        Release_1_0.s_oldDefaultGitIgnores[^1].ReplaceLineEndings() + "Secrets/" + Environment.NewLine,
+        Release_1_0.s_oldDefaultGitIgnores[^1].ReplaceLineEndings().TrimEnd(),
         "");
 
     [Theory]

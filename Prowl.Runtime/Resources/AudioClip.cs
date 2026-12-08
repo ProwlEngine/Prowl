@@ -18,20 +18,20 @@ namespace Prowl.Runtime.Resources;
 /// </summary>
 public sealed class AudioClip : Asset, ISerializable
 {
-    private string filePath;
-    private string clipName;
-    private IntPtr handle;
-    private ulong dataSize;
-    private ulong hashCode;
-    private bool streamFromDisk;
-    private bool unique;
+    private string _filePath;
+    private string _clipName;
+    private IntPtr _handle;
+    private ulong _dataSize;
+    private ulong _hashCode;
+    private bool _streamFromDisk;
+    private bool _unique;
 
     // Format described by the encoded data, worked out by decoding it once on first ask. There is no
     // cheaper way to ask the decoder, so the PCM is thrown away again and only the shape is kept.
-    private bool infoLoaded;
-    private int channels;
-    private int sampleRate;
-    private ulong frameCount;
+    private bool _infoLoaded;
+    private int _channels;
+    private int _sampleRate;
+    private ulong _frameCount;
 
     /// <summary>
     /// If the constructor with 'string filePath' overloaded is used this will contain the file path, or string.Empty otherwise.
@@ -39,7 +39,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// <value></value>
     public string FilePath
     {
-        get { EnsureLoaded(); return filePath; }
+        get { EnsureLoaded(); return _filePath; }
     }
 
     /// <summary>
@@ -48,8 +48,8 @@ public sealed class AudioClip : Asset, ISerializable
     /// <value></value>
     public string ClipName
     {
-        get { EnsureLoaded(); return clipName; }
-        set { EnsureLoaded(); clipName = value; }
+        get { EnsureLoaded(); return _clipName; }
+        set { EnsureLoaded(); _clipName = value; }
     }
 
     /// <summary>
@@ -58,7 +58,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// <value></value>
     public bool StreamFromDisk
     {
-        get { EnsureLoaded(); return streamFromDisk; }
+        get { EnsureLoaded(); return _streamFromDisk; }
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// <value></value>
     public IntPtr Handle
     {
-        get { EnsureLoaded(); return handle; }
+        get { EnsureLoaded(); return _handle; }
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// <value></value>
     public ulong Hash
     {
-        get { EnsureLoaded(); return hashCode; }
+        get { EnsureLoaded(); return _hashCode; }
     }
 
     /// <summary>
@@ -88,9 +88,9 @@ public sealed class AudioClip : Asset, ISerializable
         get
         {
             EnsureLoaded();
-            if(handle != IntPtr.Zero)
+            if(_handle != IntPtr.Zero)
             {
-                return dataSize;
+                return _dataSize;
             }
             return 0;
         }
@@ -103,8 +103,8 @@ public sealed class AudioClip : Asset, ISerializable
     /// </summary>
     private AudioClip()
     {
-        filePath = string.Empty;
-        clipName = string.Empty;
+        _filePath = string.Empty;
+        _clipName = string.Empty;
     }
 
     /// <summary>
@@ -117,11 +117,11 @@ public sealed class AudioClip : Asset, ISerializable
         if(!System.IO.File.Exists(filePath))
             throw new System.IO.FileNotFoundException("Can't create AudioClip because the file does not exist: " + filePath);
 
-        this.filePath = filePath;
-        this.clipName = filePath;
-        this.streamFromDisk = streamFromDisk;
-        this.handle = IntPtr.Zero;
-        this.hashCode = 0;
+        this._filePath = filePath;
+        this._clipName = filePath;
+        this._streamFromDisk = streamFromDisk;
+        this._handle = IntPtr.Zero;
+        this._hashCode = 0;
     }
 
     /// <summary>
@@ -142,10 +142,10 @@ public sealed class AudioClip : Asset, ISerializable
         if (data.IsEmpty)
             throw new ArgumentException("An audio clip needs at least one byte of encoded audio data.", nameof(data));
 
-        this.filePath = string.Empty;
-        this.clipName = string.Empty;
-        this.streamFromDisk = false;
-        this.dataSize = (ulong)data.Length;
+        this._filePath = string.Empty;
+        this._clipName = string.Empty;
+        this._streamFromDisk = false;
+        this._dataSize = (ulong)data.Length;
 
         AcquireHandle(data, isUnique);
     }
@@ -167,32 +167,32 @@ public sealed class AudioClip : Asset, ISerializable
     {
         ReleaseHandle();
 
-        unique = isUnique;
+        _unique = isUnique;
 
         if (isUnique)
-            handle = AudioContext.AcquireUniqueClipHandle(data, out hashCode);
+            _handle = AudioContext.AcquireUniqueClipHandle(data, out _hashCode);
         else
-            handle = AudioContext.AcquireClipHandle(hashCode = ContentHash(data), data);
+            _handle = AudioContext.AcquireClipHandle(_hashCode = ContentHash(data), data);
 
-        dataSize = (ulong)data.Length;
+        _dataSize = (ulong)data.Length;
     }
 
     private void ReleaseHandle()
     {
-        if (handle == IntPtr.Zero)
+        if (_handle == IntPtr.Zero)
             return;
 
-        AudioContext.ReleaseClipHandle(hashCode);
-        handle = IntPtr.Zero;
-        hashCode = 0;
-        dataSize = 0;
-        unique = false;
+        AudioContext.ReleaseClipHandle(_hashCode);
+        _handle = IntPtr.Zero;
+        _hashCode = 0;
+        _dataSize = 0;
+        _unique = false;
 
         // The cached format described the data that just went away.
-        infoLoaded = false;
-        channels = 0;
-        sampleRate = 0;
-        frameCount = 0;
+        _infoLoaded = false;
+        _channels = 0;
+        _sampleRate = 0;
+        _frameCount = 0;
     }
 
     #region Format
@@ -200,19 +200,19 @@ public sealed class AudioClip : Asset, ISerializable
     /// <summary>Channel count of the decoded audio, 0 if it cannot be decoded.</summary>
     public int Channels
     {
-        get { EnsureLoaded(); EnsureInfo(); return channels; }
+        get { EnsureLoaded(); EnsureInfo(); return _channels; }
     }
 
     /// <summary>Sample rate of the decoded audio in hertz, 0 if it cannot be decoded.</summary>
     public int SampleRate
     {
-        get { EnsureLoaded(); EnsureInfo(); return sampleRate; }
+        get { EnsureLoaded(); EnsureInfo(); return _sampleRate; }
     }
 
     /// <summary>Length in sample frames. One frame holds one sample for each channel.</summary>
     public ulong SampleCount
     {
-        get { EnsureLoaded(); EnsureInfo(); return frameCount; }
+        get { EnsureLoaded(); EnsureInfo(); return _frameCount; }
     }
 
     /// <summary>Length in seconds, 0 if the clip cannot be decoded.</summary>
@@ -222,7 +222,7 @@ public sealed class AudioClip : Asset, ISerializable
         {
             EnsureLoaded();
             EnsureInfo();
-            return sampleRate > 0 ? (float)(frameCount / (double)sampleRate) : 0.0f;
+            return _sampleRate > 0 ? (float)(_frameCount / (double)_sampleRate) : 0.0f;
         }
     }
 
@@ -370,11 +370,11 @@ public sealed class AudioClip : Asset, ISerializable
     private IntPtr Decode(uint desiredChannels, uint desiredRate, out ulong sampleCount, out uint decodedChannels, out uint decodedRate)
     {
         // 0 for either desired value means "whatever the source already is".
-        if (handle != IntPtr.Zero && dataSize > 0)
-            return MiniAudioExNative.ma_ex_decode_memory(handle, dataSize, out sampleCount, out decodedChannels, out decodedRate, desiredChannels, desiredRate);
+        if (_handle != IntPtr.Zero && _dataSize > 0)
+            return MiniAudioExNative.ma_ex_decode_memory(_handle, _dataSize, out sampleCount, out decodedChannels, out decodedRate, desiredChannels, desiredRate);
 
-        if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
-            return MiniAudioExNative.ma_ex_decode_file(filePath, out sampleCount, out decodedChannels, out decodedRate, desiredChannels, desiredRate);
+        if (!string.IsNullOrEmpty(_filePath) && File.Exists(_filePath))
+            return MiniAudioExNative.ma_ex_decode_file(_filePath, out sampleCount, out decodedChannels, out decodedRate, desiredChannels, desiredRate);
 
         sampleCount = 0;
         decodedChannels = 0;
@@ -387,11 +387,11 @@ public sealed class AudioClip : Asset, ISerializable
     {
         EnsureLoaded();
 
-        if (handle == IntPtr.Zero || dataSize == 0)
+        if (_handle == IntPtr.Zero || _dataSize == 0)
             return [];
 
-        byte[] data = new byte[dataSize];
-        Marshal.Copy(handle, data, 0, data.Length);
+        byte[] data = new byte[_dataSize];
+        Marshal.Copy(_handle, data, 0, data.Length);
         return data;
     }
 
@@ -446,9 +446,9 @@ public sealed class AudioClip : Asset, ISerializable
 
     private void EnsureInfo()
     {
-        if (infoLoaded) return;
+        if (_infoLoaded) return;
 
-        infoLoaded = true;
+        _infoLoaded = true;
 
         // A WAVE container says what it holds in its first few dozen bytes, and everything this
         // engine writes itself is one: a procedurally built clip, and any clip an import converted.
@@ -476,13 +476,13 @@ public sealed class AudioClip : Asset, ISerializable
     /// </summary>
     private unsafe bool TryReadWaveFormat()
     {
-        if (handle == IntPtr.Zero || dataSize < 44)
+        if (_handle == IntPtr.Zero || _dataSize < 44)
             return false;
 
         // Only the header is read. The cap keeps a hand written file with an enormous chunk in front
         // of the format from being walked forever.
-        int available = (int)Math.Min(dataSize, 4096);
-        var data = new ReadOnlySpan<byte>((void*)handle, available);
+        int available = (int)Math.Min(_dataSize, 4096);
+        var data = new ReadOnlySpan<byte>((void*)_handle, available);
 
         if (!data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("WAVE"u8))
             return false;
@@ -511,12 +511,12 @@ public sealed class AudioClip : Asset, ISerializable
 
                 // The declared size is not trusted over the bytes that are actually there, the same
                 // way the stored length is not trusted when a clip is deserialized.
-                ulong dataBytes = Math.Min(size, dataSize - (ulong)body);
+                ulong dataBytes = Math.Min(size, _dataSize - (ulong)body);
 
-                infoLoaded = true;
-                channels = waveChannels;
-                sampleRate = waveRate;
-                frameCount = dataBytes / (ulong)blockAlign;
+                _infoLoaded = true;
+                _channels = waveChannels;
+                _sampleRate = waveRate;
+                _frameCount = dataBytes / (ulong)blockAlign;
                 return true;
             }
 
@@ -534,10 +534,10 @@ public sealed class AudioClip : Asset, ISerializable
 
     private void CaptureInfo(ulong sampleCount, uint decodedChannels, uint decodedRate)
     {
-        infoLoaded = true;
-        channels = (int)decodedChannels;
-        sampleRate = (int)decodedRate;
-        frameCount = decodedChannels > 0 ? sampleCount / decodedChannels : 0;
+        _infoLoaded = true;
+        _channels = (int)decodedChannels;
+        _sampleRate = (int)decodedRate;
+        _frameCount = decodedChannels > 0 ? sampleCount / decodedChannels : 0;
     }
 
     #endregion
@@ -554,7 +554,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// <summary>Releases the clip's native buffer if it was not disposed.</summary>
     ~AudioClip()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 
     /// <summary>
@@ -584,55 +584,55 @@ public sealed class AudioClip : Asset, ISerializable
     public void Serialize(ref EchoObject compound, SerializationContext ctx)
     {
         // Save the name
-        compound.Add("Name", new EchoObject(clipName ?? string.Empty));
+        compound.Add("Name", new EchoObject(_clipName ?? string.Empty));
 
         // Free for a WAVE, which everything built here is, and deliberately not decoded when it is
         // not one: working out a compressed clip's format is the importer's job, done once offline,
         // rather than something serializing a scene should discover it has to do.
-        if (!infoLoaded)
+        if (!_infoLoaded)
             TryReadWaveFormat();
 
         // Carried with the asset so nothing has to decode the audio to find out what shape it is.
         // Only written once it is actually known, since a zero here would be read back as a clip
         // that decodes to nothing rather than as a clip nobody has asked about yet.
-        if (infoLoaded && sampleRate > 0)
+        if (_infoLoaded && _sampleRate > 0)
         {
-            compound.Add("Channels", new EchoObject(channels));
-            compound.Add("SampleRate", new EchoObject(sampleRate));
-            compound.Add("FrameCount", new EchoObject((long)frameCount));
+            compound.Add("Channels", new EchoObject(_channels));
+            compound.Add("SampleRate", new EchoObject(_sampleRate));
+            compound.Add("FrameCount", new EchoObject((long)_frameCount));
         }
 
         // Check if this is a file-based clip
-        bool isFileBased = !string.IsNullOrEmpty(filePath);
+        bool isFileBased = !string.IsNullOrEmpty(_filePath);
         compound.Add("IsFileBased", new EchoObject(isFileBased));
 
         if (isFileBased)
         {
             // For file-based clips, just save the file path and streaming flag
-            compound.Add("FilePath", new EchoObject(filePath));
-            compound.Add("StreamFromDisk", new EchoObject(streamFromDisk));
+            compound.Add("FilePath", new EchoObject(_filePath));
+            compound.Add("StreamFromDisk", new EchoObject(_streamFromDisk));
 
             // Write empty data for consistency
             compound.Add("AudioData", new EchoObject(Array.Empty<byte>()));
             compound.Add("DataSize", new EchoObject(0L));
             compound.Add("HashCode", new EchoObject(0L));
         }
-        else if (handle != IntPtr.Zero && dataSize > 0)
+        else if (_handle != IntPtr.Zero && _dataSize > 0)
         {
             // For in-memory clips, serialize the actual data
             // Copy the audio data from unmanaged memory to a managed byte array
-            byte[] audioData = new byte[dataSize];
-            Marshal.Copy(handle, audioData, 0, (int)dataSize);
+            byte[] audioData = new byte[_dataSize];
+            Marshal.Copy(_handle, audioData, 0, (int)_dataSize);
 
             compound.Add("FilePath", new EchoObject(string.Empty));
             compound.Add("StreamFromDisk", new EchoObject(false));
             compound.Add("AudioData", new EchoObject(audioData));
-            compound.Add("DataSize", new EchoObject((long)dataSize));
-            compound.Add("IsUnique", new EchoObject(unique));
+            compound.Add("DataSize", new EchoObject((long)_dataSize));
+            compound.Add("IsUnique", new EchoObject(_unique));
 
             // Written for anything reading the file by hand. The bytes are what the buffer is keyed
             // on when this is loaded back, not this.
-            compound.Add("HashCode", new EchoObject((long)hashCode));
+            compound.Add("HashCode", new EchoObject((long)_hashCode));
         }
         else
         {
@@ -651,9 +651,9 @@ public sealed class AudioClip : Asset, ISerializable
     public void Deserialize(EchoObject value, SerializationContext ctx)
     {
         // Restore the name
-        clipName = value.Get("Name")?.StringValue ?? string.Empty;
-        if (!string.IsNullOrEmpty(clipName))
-            Name = clipName;
+        _clipName = value.Get("Name")?.StringValue ?? string.Empty;
+        if (!string.IsNullOrEmpty(_clipName))
+            Name = _clipName;
 
         bool isFileBased = value.Get("IsFileBased")?.BoolValue ?? false;
 
@@ -661,20 +661,20 @@ public sealed class AudioClip : Asset, ISerializable
         {
             // Reconstruct file-based clip
             ReleaseHandle();
-            filePath = value.Get("FilePath")?.StringValue ?? string.Empty;
-            streamFromDisk = value.Get("StreamFromDisk")?.BoolValue ?? false;
+            _filePath = value.Get("FilePath")?.StringValue ?? string.Empty;
+            _streamFromDisk = value.Get("StreamFromDisk")?.BoolValue ?? false;
 
             // Verify the file still exists
-            if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
+            if (string.IsNullOrEmpty(_filePath) || !System.IO.File.Exists(_filePath))
             {
-                Debug.LogError($"AudioClip '{Name}' points at a file that does not exist: '{filePath}'");
+                Debug.LogError($"AudioClip '{Name}' points at a file that does not exist: '{_filePath}'");
             }
         }
         else
         {
             // Reconstruct in-memory clip
-            filePath = string.Empty;
-            streamFromDisk = false;
+            _filePath = string.Empty;
+            _streamFromDisk = false;
 
             byte[]? audioData = value.Get("AudioData")?.ByteArrayValue;
 
@@ -698,10 +698,10 @@ public sealed class AudioClip : Asset, ISerializable
 
         if (storedChannels > 0 && storedRate > 0)
         {
-            channels = storedChannels;
-            sampleRate = storedRate;
-            frameCount = (ulong)(value.Get("FrameCount")?.LongValue ?? 0);
-            infoLoaded = true;
+            _channels = storedChannels;
+            _sampleRate = storedRate;
+            _frameCount = (ulong)(value.Get("FrameCount")?.LongValue ?? 0);
+            _infoLoaded = true;
         }
     }
 }

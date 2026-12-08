@@ -469,7 +469,7 @@ public readonly record struct MipChainOptions(bool Srgb, bool NormalMap = false,
 /// </summary>
 public static class TextureProcessing
 {
-    private static readonly float[] SrgbToLinear = BuildSrgbTable();
+    private static readonly float[] s_srgbToLinear = BuildSrgbTable();
 
     /// <summary>Whether any pixel is less than opaque.</summary>
     public static bool HasAlpha(ReadOnlySpan<byte> pixels)
@@ -512,8 +512,8 @@ public static class TextureProcessing
                 {
                     if (srgb && channel < 3)
                     {
-                        float light = SrgbToLinear[source[a + channel]] + SrgbToLinear[source[b + channel]]
-                            + SrgbToLinear[source[c + channel]] + SrgbToLinear[source[d + channel]];
+                        float light = s_srgbToLinear[source[a + channel]] + s_srgbToLinear[source[b + channel]]
+                            + s_srgbToLinear[source[c + channel]] + s_srgbToLinear[source[d + channel]];
                         result[to + channel] = LinearToSrgb(light * 0.25f);
                     }
                     else
@@ -556,7 +556,7 @@ public static class TextureProcessing
                     int from = ((y * width) + start + k) * 4;
                     float alpha = source[from + 3] / 255f;
                     for (int channel = 0; channel < 3; channel++)
-                        across[to + channel] += weights[k] * alpha * (srgb ? SrgbToLinear[source[from + channel]] : source[from + channel] / 255f);
+                        across[to + channel] += weights[k] * alpha * (srgb ? s_srgbToLinear[source[from + channel]] : source[from + channel] / 255f);
                     across[to + 3] += weights[k] * alpha;
                 }
             }

@@ -50,7 +50,7 @@ public sealed class CSGGenerateTool : SceneTool
     // The height a shape takes when none can be pulled, such as drawn looking straight down in an orthographic view
     private const float DefaultHeight = 1f;
 
-    private static readonly Color32 GuideColor = new(140, 200, 255, 200);
+    private static readonly Color32 s_guideColor = new(140, 200, 255, 200);
 
     /// <summary>Whether drawing is the CSG mode in force.</summary>
     private static bool Drawing => CSGEditMode.Is(CSGMode.Create);
@@ -712,7 +712,7 @@ public sealed class CSGGenerateTool : SceneTool
         }
 
         Float3 at = ToWorld(new Float3(_cornerB.X, _height, _cornerB.Z));
-        ctx.Draw.Label(at, $"{Field(0, "W")}  {Field(1, "D")}  {Field(2, "H")}", GuideColor);
+        ctx.Draw.Label(at, $"{Field(0, "W")}  {Field(1, "D")}  {Field(2, "H")}", s_guideColor);
     }
 
     /// <summary>The grid of the surface being drawn on, around the cursor, so snapping can be seen on walls and slopes too.</summary>
@@ -731,7 +731,7 @@ public sealed class CSGGenerateTool : SceneTool
         for (int i = -Lines; i <= Lines; i++)
         {
             byte alpha = (byte)(70 * (1f - MathF.Abs(i) / (float)(Lines + 1)));
-            var colour = new Color32(GuideColor.R, GuideColor.G, GuideColor.B, alpha);
+            var colour = new Color32(s_guideColor.R, s_guideColor.G, s_guideColor.B, alpha);
             CSGGizmos.Line(centre + x * (i * step) - z * reach, centre + x * (i * step) + z * reach, colour);
             CSGGizmos.Line(centre + z * (i * step) - x * reach, centre + z * (i * step) + x * reach, colour);
         }
@@ -768,9 +768,9 @@ public sealed class CSGGenerateTool : SceneTool
         FootprintCorners(0f, bottom);
         FootprintCorners(_height, top);
 
-        CSGGizmos.Polyline(bottom, GuideColor, 1f, closed: true);
-        CSGGizmos.Polyline(top, GuideColor, 1f, closed: true);
-        for (int i = 0; i < 4; i++) CSGGizmos.Line(bottom[i], top[i], GuideColor, 1f);
+        CSGGizmos.Polyline(bottom, s_guideColor, 1f, closed: true);
+        CSGGizmos.Polyline(top, s_guideColor, 1f, closed: true);
+        for (int i = 0; i < 4; i++) CSGGizmos.Line(bottom[i], top[i], s_guideColor, 1f);
 
         DrawShapePreview(ctx, tint.Color);
 

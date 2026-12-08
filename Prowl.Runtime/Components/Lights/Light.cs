@@ -63,49 +63,49 @@ public enum LightBakeMode
 public abstract class Light : Component, IRenderSync
 {
     /// <summary>Linear colour. With <see cref="UseTemperature"/> on it tints the temperature's colour, like a filter in front of the light.</summary>
-    public Color Color { get => color; set { color = value; Wake(); } }
-    [SerializeField] private Color color = Color.White;
+    public Color Color { get => _color; set { _color = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("color")] private Color _color = Color.White;
 
     /// <summary>Whether the light takes the colour of a black body at <see cref="Temperature"/>, times <see cref="Color"/>.</summary>
-    public bool UseTemperature { get => useTemperature; set { useTemperature = value; Wake(); } }
-    [SerializeField] private bool useTemperature = true;
+    public bool UseTemperature { get => _useTemperature; set { _useTemperature = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("useTemperature")] private bool _useTemperature = true;
 
     /// <summary>The colour temperature in Kelvin: a candle about 1900, a bulb 2700, daylight 5600, overcast sky 6500.</summary>
-    public float Temperature { get => temperature; set { temperature = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(UseTemperature)), Range(ColorTemperature.Min, ColorTemperature.Max)] private float temperature;
+    public float Temperature { get => _temperature; set { _temperature = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(UseTemperature)), Range(ColorTemperature.Min, ColorTemperature.Max)] [FormerlySerializedAs("temperature")] private float _temperature;
 
     /// <summary>The brightness in the unit the light keeps, the first of its <see cref="Units"/> other than EV100.</summary>
-    public float Intensity { get => intensity; set { intensity = value; Wake(); } }
-    [SerializeField] private float intensity;
+    public float Intensity { get => _intensity; set { _intensity = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("intensity")] private float _intensity;
 
     /// <summary>Which layers the light reaches.</summary>
-    public LayerMask LayerMask { get => layerMask; set { layerMask = value; Wake(); } }
-    [SerializeField] private LayerMask layerMask = LayerMask.Everything;
+    public LayerMask LayerMask { get => _layerMask; set { _layerMask = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("layerMask")] private LayerMask _layerMask = LayerMask.Everything;
 
-    public bool CastShadows { get => castShadows; set { castShadows = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(CanCastShadows))] private bool castShadows = true;
+    public bool CastShadows { get => _castShadows; set { _castShadows = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(CanCastShadows))] [FormerlySerializedAs("castShadows")] private bool _castShadows = true;
 
-    public float ShadowStrength { get => shadowStrength; set { shadowStrength = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(ShowsShadows)), Range(0f, 1f)] private float shadowStrength = 1.0f;
+    public float ShadowStrength { get => _shadowStrength; set { _shadowStrength = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(ShowsShadows)), Range(0f, 1f)] [FormerlySerializedAs("shadowStrength")] private float _shadowStrength = 1.0f;
 
     /// <summary>The light's largest shadow tile, capped to the quality level's.</summary>
-    public ShadowResolution ShadowResolution { get => shadowResolution; set { shadowResolution = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(ShowsShadows))] private ShadowResolution shadowResolution = ShadowResolution._1024;
+    public ShadowResolution ShadowResolution { get => _shadowResolution; set { _shadowResolution = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(ShowsShadows))] [FormerlySerializedAs("shadowResolution")] private ShadowResolution _shadowResolution = ShadowResolution._1024;
 
-    public ShadowFilter ShadowFilter { get => shadowFilter; set { shadowFilter = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(ShowsShadows))] private ShadowFilter shadowFilter = ShadowFilter.Tent;
+    public ShadowFilter ShadowFilter { get => _shadowFilter; set { _shadowFilter = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(ShowsShadows))] [FormerlySerializedAs("shadowFilter")] private ShadowFilter _shadowFilter = ShadowFilter.Tent;
 
     /// <summary>How far receivers are pushed toward the light before the shadow test, in shadow map texels.</summary>
-    public float DepthBias { get => depthBias; set { depthBias = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(ShowsShadows))] private float depthBias = 1.0f;
+    public float DepthBias { get => _depthBias; set { _depthBias = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(ShowsShadows))] [FormerlySerializedAs("depthBias")] private float _depthBias = 1.0f;
 
     /// <summary>How far receivers are pushed out along their surface normal before the shadow test, in shadow map texels.</summary>
-    public float NormalBias { get => normalBias; set { normalBias = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(ShowsShadows))] private float normalBias = 1.0f;
+    public float NormalBias { get => _normalBias; set { _normalBias = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(ShowsShadows))] [FormerlySerializedAs("normalBias")] private float _normalBias = 1.0f;
 
     /// <summary>Baked lights live only in the lightmaps and probes, Mixed and Realtime ones light in realtime.</summary>
-    public LightBakeMode BakeMode { get => bakeMode; set { bakeMode = value; Wake(); } }
-    [SerializeField] private LightBakeMode bakeMode = LightBakeMode.Realtime;
+    public LightBakeMode BakeMode { get => _bakeMode; set { _bakeMode = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("bakeMode")] private LightBakeMode _bakeMode = LightBakeMode.Realtime;
 
     [System.NonSerialized, NotHeld] private LightHandle _handle;
     [System.NonSerialized, NotHeld] private LightDesc _last;
@@ -136,9 +136,9 @@ public abstract class Light : Component, IRenderSync
     public void ApplyPreset(LightPreset preset)
     {
         ApplyShape(preset);
-        useTemperature = true;
-        temperature = preset.Kelvin;
-        intensity = ToStored(preset.Unit, preset.Amount);
+        _useTemperature = true;
+        _temperature = preset.Kelvin;
+        _intensity = ToStored(preset.Unit, preset.Amount);
         Wake();
     }
 

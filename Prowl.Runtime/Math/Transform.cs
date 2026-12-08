@@ -215,7 +215,7 @@ public class Transform : ISerializationCallbackReceiver
     public uint Version
     {
         get => _version;
-        set { AssertOwner(); _version = value; ChangeListener?.TransformChanged(); WakeDependents(); }
+        set { AssertOwner(); _version = value; _changeListener?.TransformChanged(); WakeDependents(); }
     }
 
     public Transform Root => Parent?.Root ?? this;
@@ -233,12 +233,12 @@ public class Transform : ISerializationCallbackReceiver
     uint _version = 1;
 
     // Told whenever Version changes, so the physics world can sync just the bodies that were edited.
-    [SerializeIgnore] internal ITransformChangeListener ChangeListener;
+    [SerializeIgnore] internal ITransformChangeListener _changeListener;
 
     private void Changed()
     {
         _version++;
-        ChangeListener?.TransformChanged();
+        _changeListener?.TransformChanged();
         WakeDependents();
     }
 

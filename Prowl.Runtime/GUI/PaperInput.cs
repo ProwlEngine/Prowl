@@ -142,7 +142,7 @@ public sealed class PaperInput : Component
         if (hit.IsValid() && _holders.TryGetValue(hit, out PaperPointer? holder) && !ReferenceEquals(holder, pointer) && holder.IsValid())
             hit = null;
 
-        PaperSurface? held = pointer.Holding.IsValid() && pointer.Holding.EnabledInHierarchy ? pointer.Holding : null;
+        PaperSurface? held = pointer._holding.IsValid() && pointer._holding.EnabledInHierarchy ? pointer._holding : null;
         PaperSurface? target = held.IsValid() ? held : hit;
         Float2 point = hitPoint;
         float? distance = hit.IsValid() ? hitDistance : null;
@@ -165,14 +165,14 @@ public sealed class PaperInput : Component
         }
 
         bool anyDown = false, anyHeld = false;
-        Span<bool> down = stackalloc bool[PaperPointer.Buttons.Length];
-        Span<bool> up = stackalloc bool[PaperPointer.Buttons.Length];
-        for (int i = 0; i < PaperPointer.Buttons.Length; i++)
+        Span<bool> down = stackalloc bool[PaperPointer.s_buttons.Length];
+        Span<bool> up = stackalloc bool[PaperPointer.s_buttons.Length];
+        for (int i = 0; i < PaperPointer.s_buttons.Length; i++)
         {
-            bool now = pointer.IsHeld(PaperPointer.Buttons[i]);
-            down[i] = now && !pointer.WasHeld[i];
-            up[i] = !now && pointer.WasHeld[i];
-            pointer.WasHeld[i] = now;
+            bool now = pointer.IsHeld(PaperPointer.s_buttons[i]);
+            down[i] = now && !pointer._wasHeld[i];
+            up[i] = !now && pointer._wasHeld[i];
+            pointer._wasHeld[i] = now;
             anyDown |= down[i];
             anyHeld |= now;
         }
@@ -183,10 +183,10 @@ public sealed class PaperInput : Component
             paper.PointerKind = pointer.Kind;
             paper.DragThreshold = new Float2(pointer.DragThreshold, pointer.DragThreshold);
             paper.SetPointerState(PaperMouseBtn.Unknown, point.X, point.Y, false, true);
-            for (int i = 0; i < PaperPointer.Buttons.Length; i++)
+            for (int i = 0; i < PaperPointer.s_buttons.Length; i++)
             {
-                if (down[i]) paper.SetPointerState(PaperPointer.Buttons[i], point.X, point.Y, true, false);
-                if (up[i]) paper.SetPointerState(PaperPointer.Buttons[i], point.X, point.Y, false, false);
+                if (down[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, true, false);
+                if (up[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, false, false);
             }
             float scroll = pointer.Scroll;
             if (Maths.Abs(scroll) > 0.0001f) paper.SetPointerWheel(scroll);
@@ -197,13 +197,13 @@ public sealed class PaperInput : Component
         else if (anyDown && _focused.IsValid() && _focused.Paper.WantsCaptureKeyboard) _focused.Paper.ClearFocus();
         if (anyDown)
         {
-            pointer.Holding = target;
+            pointer._holding = target;
             if (target.IsValid()) _holders[target] = pointer;
         }
-        else if (!anyHeld && pointer.Holding.IsValid())
+        else if (!anyHeld && pointer._holding.IsValid())
         {
-            _holders.Remove(pointer.Holding);
-            pointer.Holding = null;
+            _holders.Remove(pointer._holding);
+            pointer._holding = null;
         }
 
         pointer.Report(target, point, distance, anyDown, anyHeld);
@@ -233,9 +233,9 @@ public abstract class PaperPointer : Component
     /// <summary>Every enabled pointer, in every scene.</summary>
     public static IReadOnlyList<PaperPointer> Active => s_active;
 
-    internal static readonly PaperMouseBtn[] Buttons = [PaperMouseBtn.Left, PaperMouseBtn.Right, PaperMouseBtn.Middle];
-    internal readonly bool[] WasHeld = new bool[Buttons.Length];
-    internal PaperSurface? Holding;
+    internal static readonly PaperMouseBtn[] s_buttons = [PaperMouseBtn.Left, PaperMouseBtn.Right, PaperMouseBtn.Middle];
+    internal readonly bool[] _wasHeld = new bool[s_buttons.Length];
+    internal PaperSurface? _holding;
 
     /// <summary>How far the pointer reaches, in world units.</summary>
     public float MaxDistance = float.MaxValue;
@@ -303,8 +303,8 @@ public abstract class PaperPointer : Component
     public override void OnDisable()
     {
         s_active.Remove(this);
-        Array.Clear(WasHeld);
-        Holding = null;
+        Array.Clear(_wasHeld);
+        _holding = null;
         Target = null;
         Distance = null;
         Element = 0;

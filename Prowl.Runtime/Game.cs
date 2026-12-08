@@ -18,7 +18,7 @@ public abstract class Game
 {
     private PaperRenderer _paperRenderer;
     private Paper _paper;
-    private int frameCounter;
+    private int _frameCounter;
 
     public Paper PaperInstance => _paper;
 
@@ -114,7 +114,7 @@ public abstract class Game
 
                 UpdateFrame();
 
-                if (Debug.LogToConsole && (frameCounter++ % 60 == 0))
+                if (Debug.LogToConsole && (_frameCounter++ % 60 == 0))
                 {
                     double fps = delta > 0 ? 1.0 / delta : 0; // real (unscaled) frame rate
                     try { Console.Title = $"{title} - {Window.FramebufferSize.X}x{Window.FramebufferSize.Y} - FPS: {fps:F0}"; }
@@ -167,7 +167,7 @@ public abstract class Game
             }
             catch (Exception e)
             {
-                Scene.FrameRunning = false;
+                Scene.s_frameRunning = false;
                 ReportLoopFailure("Render", e);
             }
         };
@@ -204,7 +204,7 @@ public abstract class Game
     private void UpdateFrame()
     {
         Time.AdvanceFrame();
-        Scene.FrameRunning = true;
+        Scene.s_frameRunning = true;
 
         UpdateInputActions();
 
@@ -222,7 +222,7 @@ public abstract class Game
         // Then queued loads and unloads, so one requested this frame tears its sections down here rather
         // than under whatever was still running.
         Scene.ProcessPendingLoad();
-        Scene.FrameRunning = false;
+        Scene.s_frameRunning = false;
 
         // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
         AssetDatabase.EndFrame();
@@ -274,8 +274,8 @@ public abstract class Game
         Debug.LogSuccess("Headless initialization complete");
 
         _headlessQuitRequested = false;
-        void cancelHandler(object? _, ConsoleCancelEventArgs e) { e.Cancel = true; _headlessQuitRequested = true; }
-        try { Console.CancelKeyPress += cancelHandler; } catch { /* no console in some hosts */ }
+        void CancelHandler(object? _, ConsoleCancelEventArgs e) { e.Cancel = true; _headlessQuitRequested = true; }
+        try { Console.CancelKeyPress += CancelHandler; } catch { /* no console in some hosts */ }
 
         Application.TargetFrameRate = options.TargetFrameRate;
         var runClock = System.Diagnostics.Stopwatch.StartNew();
@@ -308,7 +308,7 @@ public abstract class Game
         }
         finally
         {
-            try { Console.CancelKeyPress -= cancelHandler; } catch { }
+            try { Console.CancelKeyPress -= CancelHandler; } catch { }
             Shutdown(windowed: false);
             Application.TargetFrameRate = 0; // and with it the finer system timer a limit holds
             Application.IsHeadless = false;

@@ -178,9 +178,9 @@ internal sealed class BlendSpaceNodeEditor : AnimationNodeEditor
         /// <summary>A corner button that frames every sample again.</summary>
         private void DrawRecenter(Paper paper, string id, IReadOnlyList<Sample> samples, bool twoD)
         {
-            const float size = 20f;
+            const float Size = 20f;
             ElementBuilder button = paper.Box(id + "_frame")
-                .PositionType(PositionType.SelfDirected).AnchorRight(2).AnchorTop(2).Width(size).Height(size)
+                .PositionType(PositionType.SelfDirected).AnchorRight(2).AnchorTop(2).Width(Size).Height(Size)
                 .Cursor(PaperCursor.Pointer)
                 .StopDragPropagation()
                 .Tooltip("Frame all samples")

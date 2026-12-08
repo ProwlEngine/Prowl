@@ -153,27 +153,27 @@ public sealed class SortingLayerTests : RuntimeTestBase
         child.SetParent(root);
         scene.Add(root);
         SpriteRenderer sprite = child.AddComponent<SpriteRenderer>();
-        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Equal(0, scene._sortingGroupCount);
         Assert.Null(SortingGroup.Nearest(child));
         Assert.Null(sprite.SortOrder().Groups);
 
         SortingGroup group = root.AddComponent<SortingGroup>();
-        Assert.Equal(1, scene.SortingGroupCount);
+        Assert.Equal(1, scene._sortingGroupCount);
         Assert.Same(group, SortingGroup.Nearest(child));
         Assert.Same(group.Chain(), sprite.SortOrder().Groups);
 
         group.Enabled = false;
-        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Equal(0, scene._sortingGroupCount);
         Assert.Null(SortingGroup.Nearest(child));
         Assert.Null(sprite.SortOrder().Groups);
 
         group.Enabled = true;
-        Assert.Equal(1, scene.SortingGroupCount);
+        Assert.Equal(1, scene._sortingGroupCount);
         Assert.Same(group, SortingGroup.Nearest(child));
 
         group.Destroy();
         EngineObject.ProcessDestroyed();
-        Assert.Equal(0, scene.SortingGroupCount);
+        Assert.Equal(0, scene._sortingGroupCount);
         Assert.Null(SortingGroup.Nearest(child));
 
         GameObject detachedRoot = CreateGameObject("DetachedRoot");

@@ -27,46 +27,46 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Drive")]
 public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
 {
-    [SerializeField] private Float3 targetPosition;
-    [SerializeField] private Quaternion targetRotation = Quaternion.Identity;
-    [SerializeField] private Float3 targetVelocity;
-    [SerializeField] private Float3 targetAngularVelocity;
-    [SerializeField] private float positionSpring = 1000f;
-    [SerializeField] private float positionDamper = 100f;
-    [SerializeField] private float maximumForce = 1000f;
-    [SerializeField] private float rotationSpring = 100f;
-    [SerializeField] private float rotationDamper = 10f;
-    [SerializeField] private float maximumTorque = 100f;
+    [SerializeField] [FormerlySerializedAs("targetPosition")] private Float3 _targetPosition;
+    [SerializeField] [FormerlySerializedAs("targetRotation")] private Quaternion _targetRotation = Quaternion.Identity;
+    [SerializeField] [FormerlySerializedAs("targetVelocity")] private Float3 _targetVelocity;
+    [SerializeField] [FormerlySerializedAs("targetAngularVelocity")] private Float3 _targetAngularVelocity;
+    [SerializeField] [FormerlySerializedAs("positionSpring")] private float _positionSpring = 1000f;
+    [SerializeField] [FormerlySerializedAs("positionDamper")] private float _positionDamper = 100f;
+    [SerializeField] [FormerlySerializedAs("maximumForce")] private float _maximumForce = 1000f;
+    [SerializeField] [FormerlySerializedAs("rotationSpring")] private float _rotationSpring = 100f;
+    [SerializeField] [FormerlySerializedAs("rotationDamper")] private float _rotationDamper = 10f;
+    [SerializeField] [FormerlySerializedAs("maximumTorque")] private float _maximumTorque = 100f;
 
     /// <summary>Where this body's origin is driven to, from the connected body's origin in its space, or in the world without one.</summary>
-    public Float3 TargetPosition { get => targetPosition; set { targetPosition = value; Push(); } }
+    public Float3 TargetPosition { get => _targetPosition; set { _targetPosition = value; Push(); } }
 
     /// <summary>The rotation this body is driven to, relative to the connected body's, or in the world without one.</summary>
-    public Quaternion TargetRotation { get => targetRotation; set { targetRotation = value; Push(); } }
+    public Quaternion TargetRotation { get => _targetRotation; set { _targetRotation = value; Push(); } }
 
     /// <summary>The velocity relative to the connected body the damper drives toward, in the connected body's space.</summary>
-    public Float3 TargetVelocity { get => targetVelocity; set { targetVelocity = value; Push(); } }
+    public Float3 TargetVelocity { get => _targetVelocity; set { _targetVelocity = value; Push(); } }
 
     /// <summary>The angular velocity relative to the connected body the rotation damper drives toward, in the connected body's space.</summary>
-    public Float3 TargetAngularVelocity { get => targetAngularVelocity; set { targetAngularVelocity = value; Push(); } }
+    public Float3 TargetAngularVelocity { get => _targetAngularVelocity; set { _targetAngularVelocity = value; Push(); } }
 
     /// <summary>The position spring, in newtons per metre of gap.</summary>
-    public float PositionSpring { get => positionSpring; set { positionSpring = MathF.Max(0f, value); Push(); } }
+    public float PositionSpring { get => _positionSpring; set { _positionSpring = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The position damper, in newtons per metre per second of speed off the target velocity.</summary>
-    public float PositionDamper { get => positionDamper; set { positionDamper = MathF.Max(0f, value); Push(); } }
+    public float PositionDamper { get => _positionDamper; set { _positionDamper = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The most the position drive pushes with, in newtons.</summary>
-    public float MaximumForce { get => maximumForce; set { maximumForce = MathF.Max(0f, value); Push(); } }
+    public float MaximumForce { get => _maximumForce; set { _maximumForce = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The rotation spring, in newton metres per radian of turn.</summary>
-    public float RotationSpring { get => rotationSpring; set { rotationSpring = MathF.Max(0f, value); Push(); } }
+    public float RotationSpring { get => _rotationSpring; set { _rotationSpring = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The rotation damper, in newton metres per radian per second of spin off the target.</summary>
-    public float RotationDamper { get => rotationDamper; set { rotationDamper = MathF.Max(0f, value); Push(); } }
+    public float RotationDamper { get => _rotationDamper; set { _rotationDamper = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The most the rotation drive twists with, in newton metres.</summary>
-    public float MaximumTorque { get => maximumTorque; set { maximumTorque = MathF.Max(0f, value); Push(); } }
+    public float MaximumTorque { get => _maximumTorque; set { _maximumTorque = MathF.Max(0f, value); Push(); } }
 
     /// <summary>The push the position drive gave on the last substep, in newton seconds.</summary>
     public Float3 Impulse => IsLive(constraint) ? constraint!.Data.Impulse.ToProwl() : Float3.Zero;
@@ -88,16 +88,16 @@ public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
         Float3 center1 = body1.IsValid() ? body1.AppliedCenterOfMass : Float3.Zero;
         Float3 center2 = connectedBody.IsValid() && connectedBody.IsSimulated ? connectedBody.AppliedCenterOfMass : Float3.Zero;
         data.LocalAnchor1 = (-center1).ToJitter();
-        data.TargetPosition = (targetPosition - center2).ToJitter();
-        data.TargetRotation = targetRotation.ToJitter();
-        data.TargetVelocity = targetVelocity.ToJitter();
-        data.TargetAngularVelocity = targetAngularVelocity.ToJitter();
-        data.PositionSpring = positionSpring;
-        data.PositionDamper = positionDamper;
-        data.MaxForce = maximumForce;
-        data.RotationSpring = rotationSpring;
-        data.RotationDamper = rotationDamper;
-        data.MaxTorque = maximumTorque;
+        data.TargetPosition = (_targetPosition - center2).ToJitter();
+        data.TargetRotation = _targetRotation.ToJitter();
+        data.TargetVelocity = _targetVelocity.ToJitter();
+        data.TargetAngularVelocity = _targetAngularVelocity.ToJitter();
+        data.PositionSpring = _positionSpring;
+        data.PositionDamper = _positionDamper;
+        data.MaxForce = _maximumForce;
+        data.RotationSpring = _rotationSpring;
+        data.RotationDamper = _rotationDamper;
+        data.MaxTorque = _maximumTorque;
         WakeBodies();
     }
 
@@ -116,8 +116,8 @@ public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
         public struct DriveData
         {
             internal int _internal;
-            internal uint DispatchId;
-            internal ulong ConstraintId;
+            internal uint _dispatchId;
+            internal ulong _constraintId;
 
             public JHandle<RigidBodyData> Body1;
             public JHandle<RigidBodyData> Body2;
@@ -139,14 +139,14 @@ public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
             public JSymmetricMatrix Mass, AngularMass;
         }
 
-        private static readonly uint RegisteredDispatchId = RegisterFullConstraint(&Prepare, &Iterate);
+        private static readonly uint s_registeredDispatchId = RegisterFullConstraint(&Prepare, &Iterate);
 
         protected override void Create()
         {
             if (sizeof(DriveData) > Precision.ConstraintSizeFull)
                 throw new InvalidOperationException($"{nameof(DriveData)} is {sizeof(DriveData)} bytes, more than a constraint can hold.");
 
-            DispatchId = RegisteredDispatchId;
+            DispatchId = s_registeredDispatchId;
             base.Create();
             ref DriveData data = ref Data;
             data.TargetRotation = JQuaternion.Identity;
@@ -197,8 +197,8 @@ public class DriveConstraint : PhysicsConstraint<DriveConstraint.SpringDrive>
         /// </summary>
         private static JSymmetricMatrix SoftInverse(JSymmetricMatrix response, float softness)
         {
-            const float locked = (float)1e-9;
-            bool x = response.M11 > locked, y = response.M22 > locked, z = response.M33 > locked;
+            const float Locked = (float)1e-9;
+            bool x = response.M11 > Locked, y = response.M22 > Locked, z = response.M33 > Locked;
             response.M11 += softness;
             response.M22 += softness;
             response.M33 += softness;

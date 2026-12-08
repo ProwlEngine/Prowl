@@ -64,16 +64,16 @@ public class TextureAssetEditor : ImportSettingsEditor
                 .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                 {
                     // Checkerboard so texture alpha reads clearly.
-                    const float cell = 10f;
+                    const float Cell = 10f;
                     Color ca = Prowl.Vector.Color32.FromArgb(255, 44, 40, 54);
                     Color cb = Prowl.Vector.Color32.FromArgb(255, 34, 30, 44);
-                    int cols = (int)MathF.Ceiling((float)r.Size.X / cell);
-                    int crows = (int)MathF.Ceiling((float)r.Size.Y / cell);
+                    int cols = (int)MathF.Ceiling((float)r.Size.X / Cell);
+                    int crows = (int)MathF.Ceiling((float)r.Size.Y / Cell);
                     for (int cy = 0; cy < crows; cy++)
                         for (int cx = 0; cx < cols; cx++)
                         {
-                            float px = (float)r.Min.X + cx * cell, py = (float)r.Min.Y + cy * cell;
-                            float cw = MathF.Min(cell, (float)r.Max.X - px), ch = MathF.Min(cell, (float)r.Max.Y - py);
+                            float px = (float)r.Min.X + cx * Cell, py = (float)r.Min.Y + cy * Cell;
+                            float cw = MathF.Min(Cell, (float)r.Max.X - px), ch = MathF.Min(Cell, (float)r.Max.Y - py);
                             canvas.RectFilled(px, py, cw, ch, ((cx + cy) & 1) == 0 ? ca : cb);
                         }
 

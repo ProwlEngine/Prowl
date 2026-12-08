@@ -72,7 +72,7 @@ public static partial class ProwlPackage
         return true;
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true
@@ -179,7 +179,7 @@ public static partial class ProwlPackage
         }
 
         // Write manifest
-        string manifestJson = JsonSerializer.Serialize(manifest, JsonOptions);
+        string manifestJson = JsonSerializer.Serialize(manifest, s_jsonOptions);
         ZipArchiveEntry manifestEntry = archive.CreateEntry("manifest.json");
         using (var writer = new StreamWriter(manifestEntry.Open()))
             writer.Write(manifestJson);
@@ -207,7 +207,7 @@ public static partial class ProwlPackage
 
         using var reader = new StreamReader(entry.Open());
         string json = reader.ReadToEnd();
-        return JsonSerializer.Deserialize<PackageManifest>(json, JsonOptions);
+        return JsonSerializer.Deserialize<PackageManifest>(json, s_jsonOptions);
     }
 
     /// <summary>

@@ -41,39 +41,39 @@ public sealed class SceneToolEntry
 /// </summary>
 public static class SceneToolManager
 {
-    private static readonly List<SceneToolEntry> _entries = [];
-    private static readonly List<SceneTool> _live = [];
-    private static readonly List<SceneTool> _scratch = [];
+    private static readonly List<SceneToolEntry> s_entries = [];
+    private static readonly List<SceneTool> s_live = [];
+    private static readonly List<SceneTool> s_scratch = [];
 
     /// <summary>Every registered tool, in strip order.</summary>
-    public static IReadOnlyList<SceneToolEntry> All => _entries;
+    public static IReadOnlyList<SceneToolEntry> All => s_entries;
 
     /// <summary>Tools ticking this frame.</summary>
-    public static IReadOnlyList<SceneTool> Live => _live;
+    public static IReadOnlyList<SceneTool> Live => s_live;
 
     /// <summary>Fires when a tool becomes available or stops being available.</summary>
     public static event Action<SceneTool, bool>? AvailabilityChanged;
 
     internal static void Clear()
     {
-        _live.Clear();
-        _entries.Clear();
+        s_live.Clear();
+        s_entries.Clear();
     }
 
     internal static void Register(SceneToolEntry entry)
     {
-        _entries.Add(entry);
-        _entries.Sort((a, b) => a.Tool.Order.CompareTo(b.Tool.Order));
+        s_entries.Add(entry);
+        s_entries.Sort((a, b) => a.Tool.Order.CompareTo(b.Tool.Order));
     }
 
     /// <summary> Returns the entry for the given tool, or null if the tool is not registered. </summary>
-    public static SceneToolEntry? EntryFor(SceneTool tool) => _entries.FirstOrDefault(e => e.Tool == tool);
+    public static SceneToolEntry? EntryFor(SceneTool tool) => s_entries.FirstOrDefault(e => e.Tool == tool);
 
     /// <summary>Look up a registered tool instance, for a tool that wants to talk to another.</summary>
-    public static T? Get<T>() where T : SceneTool => _entries.Select(e => e.Tool).OfType<T>().FirstOrDefault();
+    public static T? Get<T>() where T : SceneTool => s_entries.Select(e => e.Tool).OfType<T>().FirstOrDefault();
 
     /// <summary> Returns true if the tool is currently live (ticking this frame). </summary>
-    public static bool IsLive(SceneTool tool) => _live.Contains(tool);
+    public static bool IsLive(SceneTool tool) => s_live.Contains(tool);
 
     /// <summary>
     /// Recompute which tools are available and fire the lifecycle callbacks for anything that
@@ -81,24 +81,24 @@ public static class SceneToolManager
     /// </summary>
     internal static void SyncAvailability(SceneToolContext ctx)
     {
-        _scratch.Clear();
-        foreach (SceneToolEntry entry in _entries)
+        s_scratch.Clear();
+        foreach (SceneToolEntry entry in s_entries)
         {
             if (entry.ComponentType != null && !SelectionHasComponent(entry.ComponentType)) continue;
 
             ctx.CurrentTool = entry.Tool;
             if (!entry.Tool.IsAvailable(ctx)) continue;
 
-            _scratch.Add(entry.Tool);
+            s_scratch.Add(entry.Tool);
         }
 
         // Gone: tear down and forget any per-viewport state it accumulated.
-        for (int i = _live.Count - 1; i >= 0; i--)
+        for (int i = s_live.Count - 1; i >= 0; i--)
         {
-            SceneTool tool = _live[i];
-            if (_scratch.Contains(tool)) continue;
+            SceneTool tool = s_live[i];
+            if (s_scratch.Contains(tool)) continue;
 
-            _live.RemoveAt(i);
+            s_live.RemoveAt(i);
             try { tool.OnDeactivated(); }
             catch (Exception ex) { LogToolError(tool, nameof(SceneTool.OnDeactivated), ex); }
             ctx.ClearState(tool);
@@ -106,11 +106,11 @@ public static class SceneToolManager
         }
 
         // New: set up.
-        foreach (SceneTool tool in _scratch)
+        foreach (SceneTool tool in s_scratch)
         {
-            if (_live.Contains(tool)) continue;
+            if (s_live.Contains(tool)) continue;
 
-            _live.Add(tool);
+            s_live.Add(tool);
             ctx.CurrentTool = tool;
             try { tool.OnActivated(ctx); }
             catch (Exception ex) { LogToolError(tool, nameof(SceneTool.OnActivated), ex); }
@@ -121,7 +121,7 @@ public static class SceneToolManager
     /// <summary>Tick every live tool. One misbehaving tool must not take the viewport down.</summary>
     internal static void TickInput(SceneToolContext ctx)
     {
-        foreach (SceneTool tool in _live)
+        foreach (SceneTool tool in s_live)
         {
             ctx.CurrentTool = tool;
             try { tool.OnSceneInput(ctx); }
@@ -133,21 +133,21 @@ public static class SceneToolManager
     /// <summary>The first live tool's points for a snapped move of these objects, or null to snap their pivot.</summary>
     internal static IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects)
     {
-        foreach (SceneTool tool in _live)
+        foreach (SceneTool tool in s_live)
             if (tool.SnapPoints(objects) is { } points) return points;
         return null;
     }
 
     internal static bool AnySuppressesTransformGizmo()
     {
-        foreach (SceneTool tool in _live)
+        foreach (SceneTool tool in s_live)
             if (tool.SuppressTransformGizmo) return true;
         return false;
     }
 
     internal static bool AnyOverridesToolStrip()
     {
-        foreach (SceneTool tool in _live)
+        foreach (SceneTool tool in s_live)
             if (tool.OverridesToolStrip) return true;
         return false;
     }
@@ -165,7 +165,7 @@ public static class SceneToolManager
     //  Per-tool settings
     // ================================================================
 
-    private static readonly Dictionary<string, object> _settings = [];
+    private static readonly Dictionary<string, object> s_settings = [];
 
     /// <summary>
     /// Persistent per-tool settings, one shared instance per type. Stored in <see cref="EditorSettings"/> rather than project
@@ -175,7 +175,7 @@ public static class SceneToolManager
     public static T Settings<T>() where T : class, new()
     {
         string key = typeof(T).FullName ?? typeof(T).Name;
-        if (_settings.TryGetValue(key, out object? cached))
+        if (s_settings.TryGetValue(key, out object? cached))
         {
             if (cached is T live) return live;
             // A hot reload replaced the type, so carry the old values over by name.
@@ -183,17 +183,17 @@ public static class SceneToolManager
         }
 
         T settings = Load<T>(key);
-        _settings[key] = settings;
+        s_settings[key] = settings;
         return settings;
     }
 
     /// <summary>Drops the settings objects handed out so far, so the next <see cref="Settings{T}"/> reads them again from <see cref="EditorSettings"/>.</summary>
-    public static void ForgetSettings() => _settings.Clear();
+    public static void ForgetSettings() => s_settings.Clear();
 
     /// <summary>Writes every settings object handed out by <see cref="Settings{T}"/> into <see cref="EditorSettings"/>, ready for its next save.</summary>
     public static void StoreSettings()
     {
-        foreach ((string key, object settings) in _settings)
+        foreach ((string key, object settings) in s_settings)
             Store(key, settings);
     }
 

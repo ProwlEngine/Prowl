@@ -36,10 +36,10 @@ public class DesktopBuildPipeline : BuildPipeline
 
     // Steps that have no counterpart in the shared vocabulary. Stage ids are open precisely so a
     // pipeline can name its own without pushing them into the engine's list.
-    private static readonly BuildStage PlanBuild = new("desktop-plan");
-    private static readonly BuildStage PrepareEmbedded = new("desktop-prepare-embedded");
-    private static readonly BuildStage OrganizeOutput = new("desktop-organize-output");
-    private static readonly BuildStage BakeShaders = new("desktop-bake-shaders");
+    private static readonly BuildStage s_planBuild = new("desktop-plan");
+    private static readonly BuildStage s_prepareEmbedded = new("desktop-prepare-embedded");
+    private static readonly BuildStage s_organizeOutput = new("desktop-organize-output");
+    private static readonly BuildStage s_bakeShaders = new("desktop-bake-shaders");
 
     // What remains editor bound: the script compiler, the plugin copier and the settings exporter all
     // need the live Project and BuildSettings, and none of that belongs in a portable BuildRequest.
@@ -187,16 +187,16 @@ public class DesktopBuildPipeline : BuildPipeline
         {
             new() { Stage = BuildStage.Validate, Resources = StageResources.Exclusive },
             new() { Stage = BuildStage.CompileCode, DependsOn = [BuildStage.Validate], Resources = StageResources.Exclusive },
-            new() { Stage = PlanBuild, DependsOn = [BuildStage.CompileCode], Resources = StageResources.Exclusive },
-            new() { Stage = BuildStage.ProcessAssets, DependsOn = [PlanBuild] },
+            new() { Stage = s_planBuild, DependsOn = [BuildStage.CompileCode], Resources = StageResources.Exclusive },
+            new() { Stage = BuildStage.ProcessAssets, DependsOn = [s_planBuild] },
         };
 
         BuildStage beforeGenerate = BuildStage.ProcessAssets;
 
         if (embedded)
         {
-            nodes.Add(new StageNode { Stage = PrepareEmbedded, DependsOn = [BuildStage.ProcessAssets], Resources = StageResources.Exclusive });
-            beforeGenerate = PrepareEmbedded;
+            nodes.Add(new StageNode { Stage = s_prepareEmbedded, DependsOn = [BuildStage.ProcessAssets], Resources = StageResources.Exclusive });
+            beforeGenerate = s_prepareEmbedded;
         }
 
         nodes.Add(new StageNode { Stage = BuildStage.GeneratePlayer, DependsOn = [beforeGenerate], Resources = StageResources.Exclusive });
@@ -205,12 +205,12 @@ public class DesktopBuildPipeline : BuildPipeline
         // Plugins write into runtimes/ and OrganizeOutput then sweeps the output root, so these three
         // stay a chain. Overlapping them would change which files Organize sees.
         nodes.Add(new StageNode { Stage = BuildStage.CopyPlugins, DependsOn = [BuildStage.CompilePlayer] });
-        nodes.Add(new StageNode { Stage = OrganizeOutput, DependsOn = [BuildStage.CopyPlugins], Resources = StageResources.Exclusive });
+        nodes.Add(new StageNode { Stage = s_organizeOutput, DependsOn = [BuildStage.CopyPlugins], Resources = StageResources.Exclusive });
 
         // After publish, which clears the output directory the manifest has to sit in.
-        nodes.Add(new StageNode { Stage = BuildStage.WriteManifest, DependsOn = [OrganizeOutput] });
-        nodes.Add(new StageNode { Stage = BakeShaders, DependsOn = [BuildStage.WriteManifest] });
-        nodes.Add(new StageNode { Stage = BuildStage.PackAssets, DependsOn = [BakeShaders] });
+        nodes.Add(new StageNode { Stage = BuildStage.WriteManifest, DependsOn = [s_organizeOutput] });
+        nodes.Add(new StageNode { Stage = s_bakeShaders, DependsOn = [BuildStage.WriteManifest] });
+        nodes.Add(new StageNode { Stage = BuildStage.PackAssets, DependsOn = [s_bakeShaders] });
         nodes.Add(new StageNode { Stage = BuildStage.ExportSettings, DependsOn = [BuildStage.PackAssets] });
         nodes.Add(new StageNode { Stage = BuildStage.Finalize, DependsOn = [BuildStage.ExportSettings], Resources = StageResources.Exclusive });
 
@@ -230,15 +230,15 @@ public class DesktopBuildPipeline : BuildPipeline
 
         if (stage == BuildStage.Validate) yield return Step("validate", ValidateRequest);
         else if (stage == BuildStage.CompileCode) yield return Step("compile scripts", CompileScripts);
-        else if (stage == PlanBuild) yield return Step("plan build", PlanTheBuild);
+        else if (stage == s_planBuild) yield return Step("plan build", PlanTheBuild);
         else if (stage == BuildStage.ProcessAssets) yield return Step("collect assets", CollectAndVerify);
-        else if (stage == PrepareEmbedded) yield return Step("prepare embedded assets", PrepareEmbeddedAssets);
+        else if (stage == s_prepareEmbedded) yield return Step("prepare embedded assets", PrepareEmbeddedAssets);
         else if (stage == BuildStage.GeneratePlayer) yield return Step("generate player", GeneratePlayer);
         else if (stage == BuildStage.CompilePlayer) yield return Step("publish player", PublishPlayer);
         else if (stage == BuildStage.CopyPlugins) yield return Step("copy plugins", CopyPluginsStage);
-        else if (stage == OrganizeOutput) yield return Step("organize output", OrganizeOutputStage);
+        else if (stage == s_organizeOutput) yield return Step("organize output", OrganizeOutputStage);
         else if (stage == BuildStage.WriteManifest) yield return Step("write player manifest", WritePlayerManifest);
-        else if (stage == BakeShaders) yield return Step("bake shaders", BakeShadersStage);
+        else if (stage == s_bakeShaders) yield return Step("bake shaders", BakeShadersStage);
         else if (stage == BuildStage.PackAssets) yield return Step("package assets", PackageAssets);
         else if (stage == BuildStage.ExportSettings) yield return Step("export settings", ExportSettingsStage);
         else if (stage == BuildStage.Finalize) yield return Step("finalize", FinalizeBuild);
@@ -547,7 +547,7 @@ public class DesktopBuildPipeline : BuildPipeline
         Directory.CreateDirectory(embeddedDir);
 
         HashSet<Guid> embeddedAssets = CopyLooseAssets(collected.Collection.AllAssets, embeddedDir, _progress, ct);
-        ReportMissingAssets(context, PrepareEmbedded, collected.Collection.AllAssets, embeddedAssets);
+        ReportMissingAssets(context, s_prepareEmbedded, collected.Collection.AllAssets, embeddedAssets);
 
         GenerateManifest(Path.Combine(embeddedDir, "asset_manifest.bin"),
             embeddedAssets, collected.Collection.ResourcesMap, plan.DefaultScene);
@@ -819,11 +819,11 @@ public class DesktopBuildPipeline : BuildPipeline
 
     private static IEnumerable<string> GetEngineNativeLibraries()
     {
-        const string prefix = "NativeLibrary:";
+        const string Prefix = "NativeLibrary:";
         foreach (AssemblyMetadataAttribute attr in typeof(Prowl.Runtime.EngineObject).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
         {
-            if (attr.Key != null && attr.Key.StartsWith(prefix, StringComparison.Ordinal))
-                yield return attr.Key[prefix.Length..].Replace('\\', '/');
+            if (attr.Key != null && attr.Key.StartsWith(Prefix, StringComparison.Ordinal))
+                yield return attr.Key[Prefix.Length..].Replace('\\', '/');
         }
     }
 
@@ -1010,14 +1010,14 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         var result = new List<(string, string)>();
         Assembly runtimeAssembly = typeof(Prowl.Runtime.EngineObject).Assembly;
-        const string prefix = "PackageReference:";
+        const string Prefix = "PackageReference:";
 
         foreach (AssemblyMetadataAttribute attr in runtimeAssembly.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>())
         {
-            if (attr.Key == null || !attr.Key.StartsWith(prefix) || string.IsNullOrEmpty(attr.Value))
+            if (attr.Key == null || !attr.Key.StartsWith(Prefix) || string.IsNullOrEmpty(attr.Value))
                 continue;
 
-            string packageName = attr.Key.Substring(prefix.Length);
+            string packageName = attr.Key.Substring(Prefix.Length);
 
             // Skip SDK-implicit packages that aren't real dependencies
             if (packageName.StartsWith("Microsoft.NET.", StringComparison.OrdinalIgnoreCase))

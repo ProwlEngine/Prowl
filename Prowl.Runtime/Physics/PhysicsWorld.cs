@@ -39,10 +39,10 @@ public enum PhysicsThreadModel
 public class PhysicsWorld
 {
     /// <summary>Enabled character controllers in this world. They have no body, so trigger volumes test them directly.</summary>
-    internal readonly List<CharacterController> Characters = [];
+    internal readonly List<CharacterController> _characters = [];
 
     /// <summary>The wheels hanging from each body, so each shares the body's mass with the others.</summary>
-    internal readonly Dictionary<Rigidbody3D, List<WheelCollider>> WheelsOnBody = [];
+    internal readonly Dictionary<Rigidbody3D, List<WheelCollider>> _wheelsOnBody = [];
 
     /// <summary>
     /// Stops two rigidbodies colliding with each other, on top of whatever the layer matrix says. The
@@ -78,7 +78,7 @@ public class PhysicsWorld
 
     /// <summary>
     /// Bake (or fetch the cached) physics representation of a mesh. The bake is stored directly on
-    /// the <see cref="Mesh"/> instance (<see cref="Mesh.BakedPhysics"/>), so its lifetime is tied to
+    /// the <see cref="Mesh"/> instance (<see cref="Mesh._bakedPhysics"/>), so its lifetime is tied to
     /// the mesh rather than a separate global cache. The result is shared by every collider that uses
     /// the mesh, so the bake happens once instead of per MeshCollider instance, and is rebuilt
     /// automatically when the mesh's <see cref="Mesh.Version"/> changes.
@@ -92,7 +92,7 @@ public class PhysicsWorld
 
         lock (mesh)
         {
-            BakedPhysicsMesh? cached = mesh.BakedPhysics;
+            BakedPhysicsMesh? cached = mesh._bakedPhysics;
             if (cached != null && cached.Version == mesh.Version)
                 return cached;
         }
@@ -103,10 +103,10 @@ public class PhysicsWorld
 
         lock (mesh)
         {
-            BakedPhysicsMesh? cached = mesh.BakedPhysics;
+            BakedPhysicsMesh? cached = mesh._bakedPhysics;
             if (cached != null && cached.Version == mesh.Version)
                 return cached; // another thread baked the current version meanwhile
-            mesh.BakedPhysics = baked;
+            mesh._bakedPhysics = baked;
             return baked;
         }
     }
@@ -358,30 +358,30 @@ public class PhysicsWorld
 
     internal void RegisterBody(Rigidbody3D body)
     {
-        if (body.SyncIndex < 0)
+        if (body._syncIndex < 0)
         {
-            body.SyncIndex = _syncBodies.Count;
+            body._syncIndex = _syncBodies.Count;
             _syncBodies.Add(body);
         }
-        body.SyncWorld = this;
-        body.Transform.ChangeListener = body;
+        body._syncWorld = this;
+        body.Transform._changeListener = body;
         if (body.IsSimulated) HookContacts(body.Native);
     }
 
     internal void UnregisterBody(Rigidbody3D body)
     {
-        if (ReferenceEquals(body.SyncWorld, this)) body.SyncWorld = null;
-        if (body.GameObject.IsValid() && ReferenceEquals(body.Transform.ChangeListener, body)) body.Transform.ChangeListener = null;
+        if (ReferenceEquals(body._syncWorld, this)) body._syncWorld = null;
+        if (body.GameObject.IsValid() && ReferenceEquals(body.Transform._changeListener, body)) body.Transform._changeListener = null;
 
-        int index = body.SyncIndex;
+        int index = body._syncIndex;
         if (index < 0 || index >= _syncBodies.Count || !ReferenceEquals(_syncBodies[index], body)) return;
 
         int last = _syncBodies.Count - 1;
         Rigidbody3D moved = _syncBodies[last];
         _syncBodies[index] = moved;
-        moved.SyncIndex = index;
+        moved._syncIndex = index;
         _syncBodies.RemoveAt(last);
-        body.SyncIndex = -1;
+        body._syncIndex = -1;
     }
 
     // Jitter removes a body's constraints along with it, and a constraint created before its connected
@@ -554,7 +554,7 @@ public class PhysicsWorld
         for (int i = 0; i < _pendingSync.Count; i++)
         {
             Rigidbody3D body = _pendingSync[i];
-            body.SyncQueued = false;
+            body._syncQueued = false;
             if (body.IsValid()) body.SyncTransformToBody();
         }
         _pendingSync.Clear();
@@ -564,15 +564,15 @@ public class PhysicsWorld
 
     internal void QueueSync(Rigidbody3D body)
     {
-        if (body.SyncQueued) return;
-        body.SyncQueued = true;
+        if (body._syncQueued) return;
+        body._syncQueued = true;
         _pendingSync.Add(body);
     }
 
     internal void QueueCheck(Collider collider)
     {
-        if (ReferenceEquals(collider.CheckQueuedIn, this)) return;
-        collider.CheckQueuedIn = this;
+        if (ReferenceEquals(collider._checkQueuedIn, this)) return;
+        collider._checkQueuedIn = this;
         _pendingColliders.Add(collider);
     }
 
@@ -584,8 +584,8 @@ public class PhysicsWorld
         {
             Collider collider = _pendingColliders[i];
             if (ReferenceEquals(collider, null)) continue; // a hot reload nulls a removed type's references
-            if (!ReferenceEquals(collider.CheckQueuedIn, this)) continue; // it left for another world
-            collider.CheckQueuedIn = null;
+            if (!ReferenceEquals(collider._checkQueuedIn, this)) continue; // it left for another world
+            collider._checkQueuedIn = null;
             if (collider.IsValid() && collider.EnabledInHierarchy) collider.RefreshPlacement();
         }
         _pendingColliders.Clear();
@@ -820,22 +820,22 @@ public class PhysicsWorld
 
         // Clear the static rigidbodies dictionary - they will be recreated as needed
         _staticRigidbodiesByLayer.Clear();
-        WheelsOnBody.Clear();
+        _wheelsOnBody.Clear();
 
         // World.Clear removed every body, so the per-body registries hold nothing worth visiting.
         // The components re-register when they recreate their bodies.
         foreach (Rigidbody3D body in _syncBodies)
         {
-            body.SyncIndex = -1;
-            body.SyncWorld = null;
+            body._syncIndex = -1;
+            body._syncWorld = null;
         }
         _syncBodies.Clear();
         _movedBodies.Clear();
         foreach (Rigidbody3D body in _pendingSync)
-            body.SyncQueued = false;
+            body._syncQueued = false;
         _pendingSync.Clear();
         foreach (Collider collider in _pendingColliders)
-            if (ReferenceEquals(collider.CheckQueuedIn, this)) collider.CheckQueuedIn = null;
+            if (ReferenceEquals(collider._checkQueuedIn, this)) collider._checkQueuedIn = null;
         _pendingColliders.Clear();
         _shapeOwners.Clear();
         _shapeOwnersById.Clear();
@@ -922,15 +922,15 @@ public class PhysicsWorld
             if (!body.IsValid()) continue;
 
             body.CapturePose();
-            body.CaptureStamp = stamp;
+            body._captureStamp = stamp;
             _movedScratch.Add(body);
         }
 
         foreach (Rigidbody3D body in _movedBodies)
         {
-            if (!body.IsValid() || body.CaptureStamp == stamp || body.PoseSettled) continue;
+            if (!body.IsValid() || body._captureStamp == stamp || body.PoseSettled) continue;
             body.CapturePose();
-            body.CaptureStamp = stamp;
+            body._captureStamp = stamp;
             _movedScratch.Add(body);
         }
 

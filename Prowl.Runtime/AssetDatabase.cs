@@ -177,7 +177,7 @@ public static class AssetDatabase
         // Two threads can build one at once. Only the one that goes in stays registered.
         Asset created = CreateStable(assetId, type, state);
         if (s_assets.TryAdd(assetId, created)) return created;
-        created.Registered = false;
+        created._registered = false;
         return s_assets[assetId];
     }
 
@@ -188,7 +188,7 @@ public static class AssetDatabase
         asset.SetIdentity(assetId, path);
         if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : NameFromPath(path);
         asset.SetState(state);
-        asset.Registered = true;
+        asset._registered = true;
         return asset;
     }
 
@@ -211,11 +211,11 @@ public static class AssetDatabase
     /// </summary>
     public static void Register(Asset asset, Guid assetId, string path)
     {
-        if (asset.Registered && asset.AssetID == assetId) return;
-        if (asset.Registered) throw new InvalidOperationException($"'{asset.Name}' is already the asset {asset.AssetID}.");
+        if (asset._registered && asset.AssetID == assetId) return;
+        if (asset._registered) throw new InvalidOperationException($"'{asset.Name}' is already the asset {asset.AssetID}.");
 
         asset.SetIdentity(assetId, path);
-        asset.Registered = true;
+        asset._registered = true;
         asset.SetState(AssetState.Loaded);
         if (s_assets.TryGetValue(assetId, out Asset? previous) && previous != asset)
             Unregister(previous);
@@ -227,9 +227,9 @@ public static class AssetDatabase
     {
         if (!s_assets.TryGetValue(old.AssetID, out Asset? current) || !ReferenceEquals(current, old) && !ReferenceEquals(current, replacement)) return;
         replacement.SetIdentity(old.AssetID, old.AssetPath);
-        replacement.Registered = true;
+        replacement._registered = true;
         s_assets[old.AssetID] = replacement;
-        if (!ReferenceEquals(old, replacement)) old.Registered = false;
+        if (!ReferenceEquals(old, replacement)) old._registered = false;
     }
 
     /// <summary>Whether a GUID has a stable object yet, without making one.</summary>
@@ -268,11 +268,11 @@ public static class AssetDatabase
 
     internal static void Publish(Asset asset, Asset staging, ReloadReason reason)
     {
-        bool first = asset.LoadCount == 0 || asset.WasEvicted;
-        asset.WasEvicted = false;
+        bool first = asset._loadCount == 0 || asset._wasEvicted;
+        asset._wasEvicted = false;
         asset.Fill(staging);
-        asset.LastReached = Stopwatch.GetTimestamp();
-        asset.UnreachedWalks = 0;
+        asset._lastReached = Stopwatch.GetTimestamp();
+        asset._unreachedWalks = 0;
 
         if (reason == ReloadReason.Load && first) Raise(Loaded, asset);
         else RaiseReloaded(asset, reason);
@@ -298,21 +298,21 @@ public static class AssetDatabase
         // A read already in flight has the old content, so it reads again when it publishes.
         if (asset.State == AssetState.Loading)
         {
-            Interlocked.Increment(ref asset.ReadGeneration);
+            Interlocked.Increment(ref asset._readGeneration);
             return;
         }
 
         // Its source exists again, or imports now, so the next use or walk loads it.
         if (asset.State is AssetState.Missing or AssetState.Failed)
         {
-            asset.ReportedEmpty = false;
+            asset._reportedEmpty = false;
             asset.SetState(AssetState.Unloaded);
             return;
         }
         if (asset.State != AssetState.Loaded) return;
 
         // Reading may import first, and the import refills this asset too. The read here already has the result.
-        if (!(t_refilling ??= [with(ReferenceEqualityComparer.Instance)]).Add(asset)) return;
+        if (!(s_refilling ??= [with(ReferenceEqualityComparer.Instance)]).Add(asset)) return;
         try
         {
             Asset staging = CreateShell(asset.GetType());
@@ -325,12 +325,12 @@ public static class AssetDatabase
         }
         finally
         {
-            t_refilling.Remove(asset);
+            s_refilling.Remove(asset);
         }
         RaiseReloaded(asset, reason);
     }
 
-    [ThreadStatic] private static HashSet<Asset>? t_refilling;
+    [ThreadStatic] private static HashSet<Asset>? s_refilling;
 
     /// <summary>
     /// Frees an asset's payload and reads it again, so nothing built on its old content, such as a listener on one of its
@@ -380,7 +380,7 @@ public static class AssetDatabase
     {
         AssetLoader.Cancel(asset);
         asset.MarkMissing();
-        asset.Registered = false;
+        asset._registered = false;
     }
 
     private static void Raise(Action<Asset>? handler, Asset asset)
@@ -826,20 +826,20 @@ public static class AssetDatabase
         while (s_sweep.MoveNext())
         {
             Asset asset = s_sweep.Current.Value;
-            bool reached = asset.MarkEpoch == epoch;
-            if (!reached) asset.UnreachedWalks++;
+            bool reached = asset._markEpoch == epoch;
+            if (!reached) asset._unreachedWalks++;
             if (asset.IsLoaded)
             {
                 s_sweepResident += asset.EstimateBytes();
-                if (canEvict && !reached && (ignoreGrace || asset.UnreachedWalks >= 2)
-                    && (ignoreGrace || MemoryBudget > 0 || Stopwatch.GetElapsedTime(asset.LastReached, s_evictionsQueuedAt) >= GracePeriod))
+                if (canEvict && !reached && (ignoreGrace || asset._unreachedWalks >= 2)
+                    && (ignoreGrace || MemoryBudget > 0 || Stopwatch.GetElapsedTime(asset._lastReached, s_evictionsQueuedAt) >= GracePeriod))
                     s_evictions.Add(asset);
             }
 
             // A missing GUID nothing refers to any more has no identity worth keeping.
-            if (asset.IsMissing && asset.UnreachedWalks >= 2 && GetAssetType(asset.AssetID) == null
+            if (asset.IsMissing && asset._unreachedWalks >= 2 && GetAssetType(asset.AssetID) == null
                 && s_assets.TryRemove(new KeyValuePair<Guid, Asset>(asset.AssetID, asset)))
-                asset.Registered = false;
+                asset._registered = false;
 
             if (++sinceCheck < SweepsPerClockCheck) continue;
             sinceCheck = 0;
@@ -852,7 +852,7 @@ public static class AssetDatabase
         s_completedEpoch = epoch;
         s_completedWalks++;
         // Oldest first, so a memory budget frees what was used longest ago
-        if (MemoryBudget > 0) s_evictions.Sort((a, b) => a.LastReached.CompareTo(b.LastReached));
+        if (MemoryBudget > 0) s_evictions.Sort((a, b) => a._lastReached.CompareTo(b._lastReached));
         return true;
     }
 
@@ -863,7 +863,7 @@ public static class AssetDatabase
         for (int pass = 0; pass < 8; pass++)
         {
             Walk();
-            var pending = s_assets.Values.Where(a => a.MarkEpoch == s_epoch && a.State is AssetState.Unloaded or AssetState.Loading).ToList();
+            var pending = s_assets.Values.Where(a => a._markEpoch == s_epoch && a.State is AssetState.Unloaded or AssetState.Loading).ToList();
             if (pending.Count == 0) return;
             foreach (Asset asset in pending)
                 asset.Load();
@@ -886,7 +886,7 @@ public static class AssetDatabase
     }
 
     private static bool CanEvict(Asset asset)
-        => asset.Registered && asset.IsLoaded && !BuiltInAssets.IsBuiltIn(asset.AssetID)
+        => asset._registered && asset.IsLoaded && !BuiltInAssets.IsBuiltIn(asset.AssetID)
            && !AssetLoader.IsInFlight(asset);
 
     /// <summary>Frees queued assets until the frame's budget is spent, always at least one. Returns how many were freed.</summary>
@@ -896,7 +896,7 @@ public static class AssetDatabase
         while (s_nextEviction < s_evictions.Count)
         {
             Asset asset = s_evictions[s_nextEviction];
-            bool graceOver = Stopwatch.GetElapsedTime(asset.LastReached, s_evictionsQueuedAt) >= GracePeriod;
+            bool graceOver = Stopwatch.GetElapsedTime(asset._lastReached, s_evictionsQueuedAt) >= GracePeriod;
             if (!s_evictIgnoresGrace && !graceOver && (MemoryBudget == 0 || ResidentBytes <= MemoryBudget))
             {
                 s_nextEviction = s_evictions.Count;
@@ -905,7 +905,7 @@ public static class AssetDatabase
             s_nextEviction++;
 
             // Loaded or used again since it was queued
-            if (asset.UnreachedWalks == 0 || !CanEvict(asset)) continue;
+            if (asset._unreachedWalks == 0 || !CanEvict(asset)) continue;
 
             long bytes = asset.EstimateBytes();
             Evict(asset);
@@ -930,7 +930,7 @@ public static class AssetDatabase
     private static void Evict(Asset asset)
     {
         asset.Unload();
-        asset.WasEvicted = true;
+        asset._wasEvicted = true;
         asset.SetState(AssetState.Unloaded);
         Raise(Unloaded, asset);
     }
@@ -938,17 +938,17 @@ public static class AssetDatabase
     /// <summary>State, size, holders and whether the last walk reached the asset.</summary>
     public static AssetResidency Explain(Asset asset)
     {
-        bool reached = asset.MarkEpoch == s_completedEpoch && s_completedWalks > 0;
+        bool reached = asset._markEpoch == s_completedEpoch && s_completedWalks > 0;
         string? reachedBy = reached ? s_walker.PathTo(asset) : null;
         return new AssetResidency(asset.State, asset.IsLoaded ? asset.EstimateBytes() : 0, reached, reachedBy,
-            HoldOwnersOf(asset), Stopwatch.GetElapsedTime(asset.LastReached), asset.LoadCount);
+            HoldOwnersOf(asset), Stopwatch.GetElapsedTime(asset._lastReached), asset._loadCount);
     }
 
     /// <summary>Records the first object that reached each asset in a walk, for <see cref="Explain"/>. Costs a little per walk.</summary>
     public static bool RecordReachPaths
     {
-        get => s_walker.RecordPaths;
-        set => s_walker.RecordPaths = value;
+        get => s_walker._recordPaths;
+        set => s_walker._recordPaths = value;
     }
 
     internal static void ClearForTests()
@@ -1024,7 +1024,7 @@ public sealed class AssetWalker
     private long _stepBudget;
     private int _sinceCheck;
 
-    internal bool RecordPaths;
+    internal bool _recordPaths;
 
     internal void Begin(int epoch, long now)
     {
@@ -1058,17 +1058,17 @@ public sealed class AssetWalker
         if (value == null) return;
         if (value is EngineObject engineObject)
         {
-            if (engineObject.WalkStamp == _walkStamp) return;
-            engineObject.WalkStamp = _walkStamp;
+            if (engineObject._walkStamp == _walkStamp) return;
+            engineObject._walkStamp = _walkStamp;
         }
         else if (!_visited.Add(value)) return;
-        if (RecordPaths && _current != null) _parents.TryAdd(value, _current);
+        if (_recordPaths && _current != null) _parents.TryAdd(value, _current);
 
         if (value is Asset asset)
         {
-            asset.MarkEpoch = _epoch;
-            asset.LastReached = _now;
-            asset.UnreachedWalks = 0;
+            asset._markEpoch = _epoch;
+            asset._lastReached = _now;
+            asset._unreachedWalks = 0;
             if (asset.State == AssetState.Unloaded) AssetLoader.Request(asset);
             if (!asset.IsLoaded) return;
         }
@@ -1222,7 +1222,7 @@ public sealed class AssetWalker
     /// <summary>The chain of objects the last walk followed to reach <paramref name="target"/>, when paths were recorded.</summary>
     internal string? PathTo(object target)
     {
-        if (!RecordPaths) return null;
+        if (!_recordPaths) return null;
         var chain = new List<string>();
         for (object? current = target; current != null && chain.Count < 32; current = _parents.GetValueOrDefault(current))
             chain.Add(current switch
@@ -1257,7 +1257,7 @@ public sealed class AssetWalker
                 }
                 if (value == null) continue;
 
-                _current = RecordPaths ? new StaticRoot($"static {field.DeclaringType?.Name}.{field.Name}") : null;
+                _current = _recordPaths ? new StaticRoot($"static {field.DeclaringType?.Name}.{field.Name}") : null;
                 VisitMember(value);
             }
         _current = null;

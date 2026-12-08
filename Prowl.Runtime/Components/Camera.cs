@@ -135,13 +135,13 @@ public class Camera : Component
     private bool UsesTaa => AntiAliasing == AntiAliasingMode.TAA;
     private bool UsesBackgroundColor => Background == CameraBackground.Color;
 
-    [SerializeField] private CameraBackground background = CameraBackground.Skybox;
+    [SerializeField] [FormerlySerializedAs("background")] private CameraBackground _background = CameraBackground.Skybox;
 
     /// <summary>What the camera clears to before drawing. None draws over what is there and is never the main camera.</summary>
     public CameraBackground Background
     {
-        get => background;
-        set { background = value; MainCameraChanged(); }
+        get => _background;
+        set { _background = value; MainCameraChanged(); }
     }
 
     [ShowIf(nameof(UsesBackgroundColor))] public Color BackgroundColor = new(0f, 0f, 0f, 1f);
@@ -173,13 +173,13 @@ public class Camera : Component
     /// <summary>The axis the custom axis mode sorts along, renderers further along it drawn first.</summary>
     [ShowIf(nameof(OverrideTransparencySort))] public Float3 TransparencySortAxis = new(0, 1, 0);
 
-    [SerializeField] private int depth = -1;
+    [SerializeField] [FormerlySerializedAs("depth")] private int _depth = -1;
 
     /// <summary>Cameras draw lowest depth first, each over the ones before.</summary>
     public int Depth
     {
-        get => depth;
-        set { depth = value; MainCameraChanged(); }
+        get => _depth;
+        set { _depth = value; MainCameraChanged(); }
     }
 
     /// <summary>
@@ -201,11 +201,11 @@ public class Camera : Component
     /// </summary>
     public RenderTexture? Target
     {
-        get => target;
-        set { target = value; MainCameraChanged(); }
+        get => _target;
+        set { _target = value; MainCameraChanged(); }
     }
 
-    [SerializeField] private RenderTexture? target;
+    [SerializeField] [FormerlySerializedAs("target")] private RenderTexture? _target;
 
     /// <summary>Where its last render drew, its own target or the host's fallback, null for the window. Previews leave it be.</summary>
     public RenderTexture? LastTarget => _lastTarget;
@@ -250,7 +250,7 @@ public class Camera : Component
     private bool _customProjectionMatrix;
 
     /// <summary>Draws what occlusion culling would skip, for an editor view comparing with and without it.</summary>
-    [SerializeIgnore, NonSerialized, NotHeld] internal bool SkipsOcclusionCulling;
+    [SerializeIgnore, NonSerialized, NotHeld] internal bool _skipsOcclusionCulling;
 
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _views = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _drawnViews = [];
@@ -286,13 +286,13 @@ public class Camera : Component
 
     internal override void JoinWorld(Scene world)
     {
-        if (!world.Cameras.Contains(this)) world.Cameras.Add(this);
+        if (!world._cameras.Contains(this)) world._cameras.Add(this);
         MainCameraChanged();
     }
 
     internal override void LeaveWorld(Scene world)
     {
-        world.Cameras.Remove(this);
+        world._cameras.Remove(this);
         MainCameraChanged();
     }
 
@@ -520,7 +520,7 @@ public class Camera : Component
         view.Ldr = !(OverrideRendering ? HDR : Graphics.HDR);
         view.Path = ActiveRenderingPath;
         view.EarlyDepth = OverrideRendering ? EarlyDepth : Graphics.EarlyDepth;
-        view.OcclusionCulling = !SkipsOcclusionCulling;
+        view.OcclusionCulling = !_skipsOcclusionCulling;
         view.TransparencySort = OverrideTransparencySort ? new TransparencySort(TransparencySortMode, TransparencySortAxis) : Graphics.TransparencySort;
         DisplacementSettings displacement = Displacement ?? new();
         view.DisplacementCell = displacement.Cell;
@@ -575,10 +575,10 @@ public class Camera : Component
 
     internal static Float4 ClampViewport(Float4 rect)
     {
-        const float min = 0.001f, max = 0.999f;
-        float x = Maths.Clamp(rect.X, 0, max), y = Maths.Clamp(rect.Y, 0, max);
-        float mX = Maths.Max(1 - x, min), mY = Maths.Max(1 - y, min);
-        return new Float4(x, y, Maths.Clamp(rect.Z, min, mX), Maths.Clamp(rect.W, min, mY));
+        const float Min = 0.001f, Max = 0.999f;
+        float x = Maths.Clamp(rect.X, 0, Max), y = Maths.Clamp(rect.Y, 0, Max);
+        float mX = Maths.Max(1 - x, Min), mY = Maths.Max(1 - y, Min);
+        return new Float4(x, y, Maths.Clamp(rect.Z, Min, mX), Maths.Clamp(rect.W, Min, mY));
     }
 
     /// <summary>

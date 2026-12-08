@@ -51,13 +51,13 @@ public sealed class CSGMeshCache
     /// <summary>The edge length of the cubes the faces are grouped by, from the middle of each face.</summary>
     public const float ChunkSize = 16f;
 
-    internal readonly Dictionary<Int3, Piece> Pieces = [];
-    internal readonly Dictionary<GeometryData.Face, Entry> Faces = [with(ReferenceEqualityComparer.Instance)];
-    internal GeometryData? Source;
-    internal int Stamp;
+    internal readonly Dictionary<Int3, Piece> _pieces = [];
+    internal readonly Dictionary<GeometryData.Face, Entry> _faces = [with(ReferenceEqualityComparer.Instance)];
+    internal GeometryData? _source;
+    internal int _stamp;
 
     /// <summary>Something else wrote the face flags of the mesh, so the next build writes them all again.</summary>
-    internal bool FlagsStale;
+    internal bool _flagsStale;
 
     /// <summary>How many cubes the last build redid, for tests.</summary>
     public int LastRebuilt { get; internal set; }
@@ -65,9 +65,9 @@ public sealed class CSGMeshCache
     /// <summary>Forgets every face, so the next build resolves and draws the whole model again.</summary>
     public void Clear()
     {
-        Pieces.Clear();
-        Faces.Clear();
-        Source = null;
+        _pieces.Clear();
+        _faces.Clear();
+        _source = null;
     }
 
     internal sealed class Entry
@@ -157,17 +157,17 @@ public static class CSGMeshBuilder
     private static CSGMeshes BuildCached(GeometryData geometry, SurfaceResolver resolve, string? name, CSGMeshCache cache, bool collision)
     {
         var result = new CSGMeshes();
-        if (!ReferenceEquals(cache.Source, geometry))
+        if (!ReferenceEquals(cache._source, geometry))
         {
             cache.Clear();
-            cache.Source = geometry;
+            cache._source = geometry;
         }
 
         geometry.AddFaceAttribute(GeometryData.MaterialAttribute, GeometryData.AttributeBaseType.Int, 1);
 
-        bool rewrite = cache.FlagsStale;
-        cache.FlagsStale = false;
-        int stamp = ++cache.Stamp;
+        bool rewrite = cache._flagsStale;
+        cache._flagsStale = false;
+        int stamp = ++cache._stamp;
         int count = geometry.Faces.Count;
         var infos = new CSGSurfaceInfo[count];
         var entries = new CSGMeshCache.Entry[count];
@@ -178,12 +178,12 @@ public static class CSGMeshBuilder
         for (int f = 0; f < count; f++)
         {
             GeometryData.Face face = geometry.Faces[f];
-            if (!cache.Faces.TryGetValue(face, out CSGMeshCache.Entry? entry))
+            if (!cache._faces.TryGetValue(face, out CSGMeshCache.Entry? entry))
             {
                 CSGSurfaceInfo resolved = resolve(CSGScene.GetBrushId(face), CSGScene.GetSourceFaceIndex(face));
                 entry = new CSGMeshCache.Entry { Info = resolved, Drawn = resolved.Render && face.VertCount >= 3 };
                 if (entry.Drawn) dirty.Add(entry.Cell = CellOf(face));
-                cache.Faces[face] = entry;
+                cache._faces[face] = entry;
                 WriteFlags(face, resolved);
                 added.Add(face);
             }
@@ -212,22 +212,22 @@ public static class CSGMeshBuilder
         }
 
         // Every face kept was seen, so anything more in the cache left the mesh
-        if (cache.Faces.Count > count)
+        if (cache._faces.Count > count)
         {
             var gone = new List<GeometryData.Face>();
-            foreach ((GeometryData.Face face, CSGMeshCache.Entry entry) in cache.Faces)
+            foreach ((GeometryData.Face face, CSGMeshCache.Entry entry) in cache._faces)
             {
                 if (entry.Seen == stamp) continue;
                 gone.Add(face);
                 if (entry.Drawn) dirty.Add(entry.Cell);
             }
-            foreach (GeometryData.Face face in gone) cache.Faces.Remove(face);
+            foreach (GeometryData.Face face in gone) cache._faces.Remove(face);
         }
 
         MarkSmoothingBreaks(added, infos, entries, dirty);
 
         if (anyRender) result.Visible = BuildVisible(geometry, entries, result.Materials, name, cache, dirty);
-        else cache.Pieces.Clear();
+        else cache._pieces.Clear();
         if (anyCollide && collision) result.Collision = BuildCollision(geometry, infos, name);
         return result;
     }
@@ -268,15 +268,15 @@ public static class CSGMeshBuilder
             {
                 if (list.Count == 0)
                 {
-                    cache.Pieces.Remove(cell);
+                    cache._pieces.Remove(cell);
                     continue;
                 }
-                cache.Pieces[cell] = BuildPiece(geometry, list, materials);
+                cache._pieces[cell] = BuildPiece(geometry, list, materials);
                 cache.LastRebuilt++;
             }
         }
 
-        var cells = new List<Int3>(cache.Pieces.Keys);
+        var cells = new List<Int3>(cache._pieces.Keys);
         cells.Sort((a, b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.Z.CompareTo(b.Z));
         return Join(cells, cache, materials, name);
     }
@@ -304,7 +304,7 @@ public static class CSGMeshBuilder
         var byMaterial = new List<List<(uint[] Indices, uint Offset)>>();
         foreach (Int3 cell in cells)
         {
-            CSGMeshCache.Piece piece = cache.Pieces[cell];
+            CSGMeshCache.Piece piece = cache._pieces[cell];
             foreach ((Material? material, uint[] indices) in piece.Parts)
             {
                 int slot = used.IndexOf(material);
@@ -330,7 +330,7 @@ public static class CSGMeshBuilder
         int at = 0;
         foreach (Int3 cell in cells)
         {
-            CSGMeshCache.Piece piece = cache.Pieces[cell];
+            CSGMeshCache.Piece piece = cache._pieces[cell];
             piece.Positions.CopyTo(positions, at);
             piece.Normals.CopyTo(normals, at);
             piece.UVs.CopyTo(uvs, at);

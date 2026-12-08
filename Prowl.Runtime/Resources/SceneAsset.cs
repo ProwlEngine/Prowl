@@ -362,7 +362,7 @@ public sealed class SceneLoad
         if (IsFinished) return;
         _group?.Wait();
         Advance();
-        if (!Resources.Scene.FrameRunning) Resources.Scene.ApplyQueue();
+        if (!Resources.Scene.s_frameRunning) Resources.Scene.ApplyQueue();
     }
 
     /// <summary>Awaits the load, giving up with an <see cref="OperationCanceledException"/> when <paramref name="cancellation"/> fires.</summary>

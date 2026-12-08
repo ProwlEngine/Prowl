@@ -95,7 +95,7 @@ public class TerrainComponent : Component, IRenderSync
             return false;
         }
 
-        if (data.Owner is TerrainComponent other && !ReferenceEquals(other, this) && other.IsValid() && other.EnabledInHierarchy)
+        if (data._owner is TerrainComponent other && !ReferenceEquals(other, this) && other.IsValid() && other.EnabledInHierarchy)
         {
             if (!_warnedShared)
                 Debug.LogWarning($"'{GameObject.Name}' shares its TerrainData with '{other.GameObject.Name}', which already draws it. A TerrainData is drawn by one terrain at a time.");
@@ -103,7 +103,7 @@ public class TerrainComponent : Component, IRenderSync
             Release(world);
             return false;
         }
-        data.Owner = this;
+        data._owner = this;
         _owned = data;
         _warnedShared = false;
 
@@ -171,8 +171,8 @@ public class TerrainComponent : Component, IRenderSync
         _treeInstances?.Dispose();
         Graphics.DeferDispose(_layers);
         Graphics.DeferDispose(_cards);
-        if (_owned.IsValid() && ReferenceEquals(_owned.Owner, this))
-            _owned.Owner = null;
+        if (_owned.IsValid() && ReferenceEquals(_owned._owner, this))
+            _owned._owner = null;
         (_surface, _built, _world, _layers, _cards, _owned) = (null, null, null, null, null, null);
         (_details, _detailInstances, _trees, _treeInstances) = (null, null, null, null);
         (_layerSignature, _detailSignature, _treeSignature) = (0, 0, 0);

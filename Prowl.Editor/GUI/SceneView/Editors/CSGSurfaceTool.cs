@@ -31,10 +31,10 @@ public sealed class CSGSurfaceTool : SceneTool
     private const string SurfaceControl = "csg_surface";
     private const string EmptyControl = "csg_surface_empty";
 
-    private static readonly Color32 HoverColor = new(255, 240, 160, 50);
-    private static readonly Color32 HoverEdge = new(255, 245, 190, 255);
-    private static readonly Color32 SelectedFill = new(255, 200, 90, 70);
-    private static readonly Color32 SelectedEdge = new(255, 220, 120, 255);
+    private static readonly Color32 s_hoverColor = new(255, 240, 160, 50);
+    private static readonly Color32 s_hoverEdge = new(255, 245, 190, 255);
+    private static readonly Color32 s_selectedFill = new(255, 200, 90, 70);
+    private static readonly Color32 s_selectedEdge = new(255, 220, 120, 255);
 
     /// <summary>Whether surface picking is the CSG mode in force.</summary>
     public bool Active => CSGEditMode.Is(CSGMode.Surface);
@@ -133,7 +133,7 @@ public sealed class CSGSurfaceTool : SceneTool
         handles.AddControl(id, HandleContext.BodyDistance, Float3.Distance(handles.MouseRay.Origin, point));
         handles.RequestCursor(id, PaperCursor.Pointer);
 
-        DrawSurface(hit, HoverColor, HoverEdge, 1.5f);
+        DrawSurface(hit, s_hoverColor, s_hoverEdge, 1.5f);
 
         // Holding the smear key paints the last picked surface's look onto whatever is under the cursor.
         if (handles.IsHeld("CSG/Smear"))
@@ -205,7 +205,7 @@ public sealed class CSGSurfaceTool : SceneTool
         // Shift slows the drag for fine changes
         if (!_moved || !OnPressPlane(handles.RayThrough(_pointer.Follow(handles)), out Float3 at)) return;
 
-        Color32 colour = SelectedEdge;
+        Color32 colour = s_selectedEdge;
         ctx.Draw.Dot(_pressPoint, colour, 7f, HandleCap.Circle);
 
         switch (Drag)
@@ -331,7 +331,7 @@ public sealed class CSGSurfaceTool : SceneTool
     private void DrawSelection()
     {
         foreach (CSGSurfaceRef surface in CSGSurfaceSelection.Selected)
-            DrawSurface(surface, SelectedFill, SelectedEdge, 2f);
+            DrawSurface(surface, s_selectedFill, s_selectedEdge, 2f);
     }
 
     /// <summary>Draws the pieces of a surface the model shows, which a carving brush may have cut down.</summary>

@@ -650,6 +650,6 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     // A runtime material nothing references still frees its Graphite material. Database materials are never collected.
     ~Material()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 }

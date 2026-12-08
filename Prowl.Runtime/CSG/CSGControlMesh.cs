@@ -37,20 +37,20 @@ public enum CSGMeshProblem
 /// </summary>
 public sealed class CSGControlMesh
 {
-    [SerializeField] private List<Float3> points = [];
+    [SerializeField] [FormerlySerializedAs("points")] private List<Float3> _points = [];
 
     /// <summary>Each polygon as indices into <see cref="Points"/>, wound so its normal points out.</summary>
-    [SerializeField] private List<int[]> polygons = [];
+    [SerializeField] [FormerlySerializedAs("polygons")] private List<int[]> _polygons = [];
 
-    public IReadOnlyList<Float3> Points => points;
-    public IReadOnlyList<int[]> Polygons => polygons;
+    public IReadOnlyList<Float3> Points => _points;
+    public IReadOnlyList<int[]> Polygons => _polygons;
 
     public CSGControlMesh() { }
 
     private CSGControlMesh(List<Float3> pts, List<int[]> polys)
     {
-        points = pts;
-        polygons = polys;
+        _points = pts;
+        _polygons = polys;
     }
 
     /// <summary>The convex solid a plane set encloses, as points and polygons, or null when it encloses nothing.</summary>
@@ -67,7 +67,7 @@ public sealed class CSGControlMesh
         CSGControlMesh? mesh = FromMesh(result.Solid!);
         if (mesh == null) return null;
 
-        planeOfPolygon = new int[mesh.polygons.Count];
+        planeOfPolygon = new int[mesh._polygons.Count];
         for (int i = 0; i < planeOfPolygon.Length; i++)
         {
             Float3 normal = mesh.PolygonNormal(i), centre = mesh.PolygonCentre(i);
@@ -156,7 +156,7 @@ public sealed class CSGControlMesh
         distance = float.MaxValue;
         polygon = -1;
 
-        for (int p = 0; p < polygons.Count; p++)
+        for (int p = 0; p < _polygons.Count; p++)
         {
             if (skip != null && skip(p)) continue;
             Plane plane;
@@ -170,7 +170,7 @@ public sealed class CSGControlMesh
             if (bothSides ? MathF.Abs(denom) < 1e-9f : denom > -1e-9f) continue;
 
             float t = (plane.D - Float3.Dot(plane.Normal, origin)) / denom;
-            if (t < 0f || t >= distance || !Inside(polygons[p], plane.Normal, origin + direction * t)) continue;
+            if (t < 0f || t >= distance || !Inside(_polygons[p], plane.Normal, origin + direction * t)) continue;
 
             distance = t;
             polygon = p;
@@ -188,7 +188,7 @@ public sealed class CSGControlMesh
         bool inside = false;
         for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
         {
-            Float3 a = points[ring[i]], b = points[ring[j]];
+            Float3 a = _points[ring[i]], b = _points[ring[j]];
             float ax = Float3.Dot(a, u), ay = Float3.Dot(a, v), bx = Float3.Dot(b, u), by = Float3.Dot(b, v);
             if ((ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax) inside = !inside;
         }
@@ -200,13 +200,13 @@ public sealed class CSGControlMesh
     {
         if (!IsPlanar(tolerance)) return false;
         foreach (Plane plane in ToPlanes())
-            foreach (Float3 p in points)
+            foreach (Float3 p in _points)
                 if (plane.GetSignedDistanceToPoint(p) > tolerance) return false;
         return true;
     }
 
     public CSGControlMesh Clone()
-        => new([with(points)], polygons.ConvertAll(p => (int[])p.Clone()));
+        => new([with(_points)], _polygons.ConvertAll(p => (int[])p.Clone()));
 
     /// <summary>
     /// The solid as a mesh, one face per polygon. <paramref name="faceToPolygon"/> says which polygon each face came
@@ -215,13 +215,13 @@ public sealed class CSGControlMesh
     public GeometryData ToMesh(out int[] faceToPolygon)
     {
         var mesh = new GeometryData();
-        var vertices = new GeometryData.Vertex[points.Count];
-        for (int i = 0; i < points.Count; i++) vertices[i] = mesh.AddVertex(points[i]);
+        var vertices = new GeometryData.Vertex[_points.Count];
+        for (int i = 0; i < _points.Count; i++) vertices[i] = mesh.AddVertex(_points[i]);
 
-        var map = new List<int>(polygons.Count);
-        for (int p = 0; p < polygons.Count; p++)
+        var map = new List<int>(_polygons.Count);
+        for (int p = 0; p < _polygons.Count; p++)
         {
-            int[] ring = polygons[p];
+            int[] ring = _polygons[p];
             if (ring.Length < 3) continue;
 
             var corners = new GeometryData.Vertex[ring.Length];
@@ -236,7 +236,7 @@ public sealed class CSGControlMesh
     /// <summary>Each polygon's plane as the points now stand, null where the polygon collapses, for <see cref="Raycast"/>.</summary>
     public Plane?[] FitPlanes()
     {
-        var result = new Plane?[polygons.Count];
+        var result = new Plane?[_polygons.Count];
         for (int i = 0; i < result.Length; i++)
             if (FitPolygon(i, out Plane plane)) result[i] = plane;
         return result;
@@ -245,9 +245,9 @@ public sealed class CSGControlMesh
     /// <summary>One outward plane per polygon, fitted through its corners, in polygon order.</summary>
     public Plane[] ToPlanes()
     {
-        var result = new Plane[polygons.Count];
+        var result = new Plane[_polygons.Count];
 
-        for (int i = 0; i < polygons.Count; i++)
+        for (int i = 0; i < _polygons.Count; i++)
         {
             if (!FitPolygon(i, out Plane plane))
             {
@@ -263,13 +263,13 @@ public sealed class CSGControlMesh
     /// <summary>Whether every polygon is flat.</summary>
     public bool IsPlanar(float tolerance = 1e-3f)
     {
-        for (int i = 0; i < polygons.Count; i++)
+        for (int i = 0; i < _polygons.Count; i++)
         {
             if (!FitPolygon(i, out Plane plane)) return false;
 
-            foreach (int index in polygons[i])
+            foreach (int index in _polygons[i])
             {
-                if (MathF.Abs(plane.GetSignedDistanceToPoint(points[index])) > tolerance) return false;
+                if (MathF.Abs(plane.GetSignedDistanceToPoint(_points[index])) > tolerance) return false;
             }
         }
 
@@ -279,7 +279,7 @@ public sealed class CSGControlMesh
     /// <summary>Fits a polygon's plane by Newell's method, facing the way the polygon winds.</summary>
     private bool FitPolygon(int polygon, out Plane plane)
     {
-        int[] ring = polygons[polygon];
+        int[] ring = _polygons[polygon];
         plane = default;
         if (ring.Length < 3) return false;
 
@@ -288,7 +288,7 @@ public sealed class CSGControlMesh
 
         for (int i = 0; i < ring.Length; i++)
         {
-            Float3 a = points[ring[i]], b = points[ring[(i + 1) % ring.Length]];
+            Float3 a = _points[ring[i]], b = _points[ring[(i + 1) % ring.Length]];
             normal.X += (a.Y - b.Y) * (a.Z + b.Z);
             normal.Y += (a.Z - b.Z) * (a.X + b.X);
             normal.Z += (a.X - b.X) * (a.Y + b.Y);
@@ -308,9 +308,9 @@ public sealed class CSGControlMesh
     public float Volume()
     {
         float total = 0f;
-        foreach (int[] ring in polygons)
+        foreach (int[] ring in _polygons)
             for (int i = 1; i + 1 < ring.Length; i++)
-                total += Float3.Dot(points[ring[0]], Float3.Cross(points[ring[i]], points[ring[i + 1]]));
+                total += Float3.Dot(_points[ring[0]], Float3.Cross(_points[ring[i]], _points[ring[i + 1]]));
         return total / 6f;
     }
 
@@ -318,7 +318,7 @@ public sealed class CSGControlMesh
     public bool IsClosed()
     {
         var directed = new Dictionary<(int, int), int>();
-        foreach (int[] ring in polygons)
+        foreach (int[] ring in _polygons)
         {
             for (int i = 0; i < ring.Length; i++)
             {
@@ -339,7 +339,7 @@ public sealed class CSGControlMesh
     private bool HasRoom(float volume)
     {
         Float3 min = new(float.MaxValue), max = new(float.MinValue);
-        foreach (Float3 point in points)
+        foreach (Float3 point in _points)
         {
             min = Maths.Min(min, point);
             max = Maths.Max(max, point);
@@ -359,8 +359,8 @@ public sealed class CSGControlMesh
         if (!IsClosed()) return CSGMeshProblem.Open;
         if (HasPinchedPoint()) return CSGMeshProblem.PinchedPoint;
 
-        var triangles = new List<(Float3 A, Float3 B, Float3 C)>[polygons.Count];
-        for (int p = 0; p < polygons.Count; p++) triangles[p] = Triangles(p);
+        var triangles = new List<(Float3 A, Float3 B, Float3 C)>[_polygons.Count];
+        for (int p = 0; p < _polygons.Count; p++) triangles[p] = Triangles(p);
 
         float volume = 0f;
         foreach (List<(Float3 A, Float3 B, Float3 C)> list in triangles)
@@ -374,7 +374,7 @@ public sealed class CSGControlMesh
     private bool HasRepeatedPoint()
     {
         var used = new HashSet<int>();
-        foreach (int[] ring in polygons)
+        foreach (int[] ring in _polygons)
         {
             var seen = new HashSet<int>();
             foreach (int index in ring)
@@ -392,14 +392,14 @@ public sealed class CSGControlMesh
         var cells = new Dictionary<(long, long, long), List<int>>();
         foreach (int index in used)
         {
-            Float3 point = points[index];
+            Float3 point = _points[index];
             for (long x = At(point.X - Same); x <= At(point.X + Same); x++)
                 for (long y = At(point.Y - Same); y <= At(point.Y + Same); y++)
                     for (long z = At(point.Z - Same); z <= At(point.Z + Same); z++)
                     {
                         if (!cells.TryGetValue((x, y, z), out List<int>? near)) continue;
                         foreach (int other in near)
-                            if (Float3.DistanceSquared(point, points[other]) < Same * Same) return true;
+                            if (Float3.DistanceSquared(point, _points[other]) < Same * Same) return true;
                     }
 
             (long, long, long) key = (At(point.X), At(point.Y), At(point.Z));
@@ -414,7 +414,7 @@ public sealed class CSGControlMesh
     {
         // For each point, each polygon round it as the corner after it (where it leaves) and before it (where it arrives)
         var around = new Dictionary<int, List<(int Next, int Previous)>>();
-        foreach (int[] ring in polygons)
+        foreach (int[] ring in _polygons)
         {
             for (int i = 0; i < ring.Length; i++)
             {
@@ -444,17 +444,17 @@ public sealed class CSGControlMesh
     /// <summary>Whether two polygons sharing no point cross, tested on their triangles where their bounds meet.</summary>
     private bool CrossesItself(List<(Float3 A, Float3 B, Float3 C)>[] triangles)
     {
-        int count = polygons.Count;
+        int count = _polygons.Count;
         var bounds = new AABB[count];
         Float3 low = new(float.MaxValue), high = new(float.MinValue);
         float sizes = 0f;
         for (int p = 0; p < count; p++)
         {
             Float3 min = new(float.MaxValue), max = new(float.MinValue);
-            foreach (int i in polygons[p])
+            foreach (int i in _polygons[p])
             {
-                min = Maths.Min(min, points[i]);
-                max = Maths.Max(max, points[i]);
+                min = Maths.Min(min, _points[i]);
+                max = Maths.Max(max, _points[i]);
             }
             bounds[p] = new AABB(min, max);
             low = Maths.Min(low, min);
@@ -508,8 +508,8 @@ public sealed class CSGControlMesh
     /// <summary>Whether two polygons share a point, through a set of the larger one's points kept for many sided ones.</summary>
     private bool ShareCorner(int p, int q, HashSet<int>?[] sets)
     {
-        if (polygons[p].Length < polygons[q].Length) (p, q) = (q, p);
-        int[] large = polygons[p], small = polygons[q];
+        if (_polygons[p].Length < _polygons[q].Length) (p, q) = (q, p);
+        int[] large = _polygons[p], small = _polygons[q];
         if (large.Length <= 8)
         {
             foreach (int i in large)
@@ -547,12 +547,12 @@ public sealed class CSGControlMesh
     {
         sourceOfPolygon = [];
 
-        var triangles = new List<(Float3 A, Float3 B, Float3 C)>[polygons.Count];
-        for (int p = 0; p < polygons.Count; p++) triangles[p] = Triangles(p);
+        var triangles = new List<(Float3 A, Float3 B, Float3 C)>[_polygons.Count];
+        for (int p = 0; p < _polygons.Count; p++) triangles[p] = Triangles(p);
 
         var tree = new WindingTree(triangles);
         var kept = new List<int>();
-        for (int p = 0; p < polygons.Count; p++)
+        for (int p = 0; p < _polygons.Count; p++)
         {
             if (triangles[p].Count == 0) continue;
             (Float3 a, Float3 b, Float3 c) = triangles[p][0];
@@ -562,7 +562,7 @@ public sealed class CSGControlMesh
         if (kept.Count == 0) return null;
 
         var rings = new List<int[]>(kept.Count);
-        foreach (int p in kept) rings.Add(polygons[p]);
+        foreach (int p in kept) rings.Add(_polygons[p]);
         var sources = new List<int>(kept);
 
         foreach (int[] hole in Holes(rings))
@@ -584,7 +584,7 @@ public sealed class CSGControlMesh
                 {
                     index = used.Count;
                     renumber[ring[i]] = index;
-                    used.Add(points[ring[i]]);
+                    used.Add(_points[ring[i]]);
                 }
                 mapped[i] = index;
             }
@@ -602,13 +602,13 @@ public sealed class CSGControlMesh
     private List<(Float3 A, Float3 B, Float3 C)> Triangles(int polygon)
     {
         var result = new List<(Float3, Float3, Float3)>();
-        int[] ring = polygons[polygon];
+        int[] ring = _polygons[polygon];
         if (ring.Length < 3 || !FitPolygon(polygon, out Plane plane)) return result;
 
         Float3 helper = MathF.Abs(plane.Normal.Y) < 0.9f ? Float3.UnitY : Float3.UnitX;
         Float3 u = Float3.Normalize(Float3.Cross(helper, plane.Normal)), v = Float3.Cross(plane.Normal, u);
         var flat = new Float2[ring.Length];
-        for (int i = 0; i < ring.Length; i++) flat[i] = new Float2(Float3.Dot(points[ring[i]], u), Float3.Dot(points[ring[i]], v));
+        for (int i = 0; i < ring.Length; i++) flat[i] = new Float2(Float3.Dot(_points[ring[i]], u), Float3.Dot(_points[ring[i]], v));
 
         // A flat, strictly convex polygon is cut by halving chords, in one pass however many sides it has, into
         // triangles that stay compact rather than fanning out from one corner. A bent one keeps the triangles ear
@@ -622,7 +622,7 @@ public sealed class CSGControlMesh
                 (int from, int to) = chords.Pop();
                 if (to - from < 2) continue;
                 int middle = (from + to) / 2;
-                result.Add((points[ring[from]], points[ring[middle]], points[ring[to]]));
+                result.Add((_points[ring[from]], _points[ring[middle]], _points[ring[to]]));
                 chords.Push((from, middle));
                 chords.Push((middle, to));
             }
@@ -631,7 +631,7 @@ public sealed class CSGControlMesh
 
         List<int> corners = Polygon2D.Triangulate(flat);
         for (int t = 0; t + 2 < corners.Count; t += 3)
-            result.Add((points[ring[corners[t]]], points[ring[corners[t + 1]]], points[ring[corners[t + 2]]]));
+            result.Add((_points[ring[corners[t]]], _points[ring[corners[t + 1]]], _points[ring[corners[t + 2]]]));
         return result;
     }
 
@@ -640,12 +640,12 @@ public sealed class CSGControlMesh
         Float3 min = new(float.MaxValue), max = new(float.MinValue);
         foreach (int i in ring)
         {
-            min = Maths.Min(min, points[i]);
-            max = Maths.Max(max, points[i]);
+            min = Maths.Min(min, _points[i]);
+            max = Maths.Max(max, _points[i]);
         }
         float tolerance = MathF.Max(1e-6f, Float3.Length(max - min) * 1e-5f);
         foreach (int i in ring)
-            if (MathF.Abs(plane.GetSignedDistanceToPoint(points[i])) > tolerance) return false;
+            if (MathF.Abs(plane.GetSignedDistanceToPoint(_points[i])) > tolerance) return false;
         return true;
     }
 
@@ -858,7 +858,7 @@ public sealed class CSGControlMesh
         Float3 n = Float3.Zero;
         for (int i = 0; i < ring.Length; i++)
         {
-            Float3 a = points[ring[i]], b = points[ring[(i + 1) % ring.Length]];
+            Float3 a = _points[ring[i]], b = _points[ring[(i + 1) % ring.Length]];
             n.X += (a.Y - b.Y) * (a.Z + b.Z);
             n.Y += (a.Z - b.Z) * (a.X + b.X);
             n.Z += (a.X - b.X) * (a.Y + b.Y);
@@ -883,26 +883,26 @@ public sealed class CSGControlMesh
     /// <summary>Turns every polygon round, as a mirroring transform needs to keep them facing out.</summary>
     public void ReverseWinding()
     {
-        foreach (int[] ring in polygons) Array.Reverse(ring);
+        foreach (int[] ring in _polygons) Array.Reverse(ring);
     }
 
     /// <summary>Moves the listed points and nothing else.</summary>
     public void MovePoints(IReadOnlyCollection<int> indices, Float3 delta)
     {
         foreach (int i in indices)
-            if (i >= 0 && i < points.Count) points[i] += delta;
+            if (i >= 0 && i < _points.Count) _points[i] += delta;
     }
 
     /// <summary>Puts every point through a transform, turning the polygons round when it mirrors so they still face out.</summary>
     public void TransformPoints(Float4x4 transform)
     {
-        for (int i = 0; i < points.Count; i++) points[i] = Float4x4.TransformPoint(points[i], transform);
+        for (int i = 0; i < _points.Count; i++) _points[i] = Float4x4.TransformPoint(_points[i], transform);
         if (Float4x4.Determinant(transform) < 0f) ReverseWinding();
     }
 
     public void SetPoint(int index, Float3 position)
     {
-        if (index >= 0 && index < points.Count) points[index] = position;
+        if (index >= 0 && index < _points.Count) _points[index] = position;
     }
 
     /// <summary>The undirected edges of the mesh, each once, as index pairs.</summary>
@@ -911,7 +911,7 @@ public sealed class CSGControlMesh
         var seen = new HashSet<(int, int)>();
         var result = new List<(int, int)>();
 
-        foreach (int[] ring in polygons)
+        foreach (int[] ring in _polygons)
         {
             for (int i = 0; i < ring.Length; i++)
             {
@@ -927,14 +927,14 @@ public sealed class CSGControlMesh
 
     /// <summary>The points of one polygon, for drawing or for selecting a whole face.</summary>
     public IReadOnlyList<int> PolygonPoints(int polygon)
-        => polygon >= 0 && polygon < polygons.Count ? polygons[polygon] : Array.Empty<int>();
+        => polygon >= 0 && polygon < _polygons.Count ? _polygons[polygon] : Array.Empty<int>();
 
     /// <summary>Polygons meeting at a point.</summary>
     public List<int> PolygonsAtPoint(int point)
     {
         var result = new List<int>();
-        for (int i = 0; i < polygons.Count; i++)
-            if (Array.IndexOf(polygons[i], point) >= 0) result.Add(i);
+        for (int i = 0; i < _polygons.Count; i++)
+            if (Array.IndexOf(_polygons[i], point) >= 0) result.Add(i);
         return result;
     }
 
@@ -942,8 +942,8 @@ public sealed class CSGControlMesh
     public List<int> PolygonsAtEdge(int a, int b)
     {
         var result = new List<int>();
-        for (int i = 0; i < polygons.Count; i++)
-            if (Array.IndexOf(polygons[i], a) >= 0 && Array.IndexOf(polygons[i], b) >= 0) result.Add(i);
+        for (int i = 0; i < _polygons.Count; i++)
+            if (Array.IndexOf(_polygons[i], a) >= 0 && Array.IndexOf(_polygons[i], b) >= 0) result.Add(i);
         return result;
     }
 
@@ -958,7 +958,7 @@ public sealed class CSGControlMesh
         if (ring.Count == 0) return Float3.Zero;
 
         Float3 sum = Float3.Zero;
-        foreach (int i in ring) sum += points[i];
+        foreach (int i in ring) sum += _points[i];
         return sum / ring.Count;
     }
 
@@ -967,7 +967,7 @@ public sealed class CSGControlMesh
     {
         Float3 centre = PolygonCentre(polygon);
         foreach (int i in PolygonPoints(polygon))
-            points[i] = centre + (points[i] - centre) * factor;
+            _points[i] = centre + (_points[i] - centre) * factor;
     }
 
     /// <summary>Turns a set of points about an axis.</summary>
@@ -976,6 +976,6 @@ public sealed class CSGControlMesh
         Quaternion rotation = Quaternion.AxisAngle(Float3.NormalizeSafe(axis, Float3.UnitY), degrees * (MathF.PI / 180f));
 
         foreach (int i in indices)
-            if (i >= 0 && i < points.Count) points[i] = origin + rotation * (points[i] - origin);
+            if (i >= 0 && i < _points.Count) _points[i] = origin + rotation * (_points[i] - origin);
     }
 }

@@ -43,11 +43,11 @@ public struct Particle
     public Float4 CustomData;
 
     /// <summary>One based trail slot, 0 when the particle has no trail.</summary>
-    internal int TrailSlot;
+    internal int _trailSlot;
 
     /// <summary>For particles from a sub emitter, the parent particle's velocity at birth in simulation space.</summary>
-    internal Float3 InheritedVelocity;
-    internal bool HasInheritedVelocity;
+    internal Float3 _inheritedVelocity;
+    internal bool _hasInheritedVelocity;
 
     public readonly float Age => StartLifetime - Lifetime;
 

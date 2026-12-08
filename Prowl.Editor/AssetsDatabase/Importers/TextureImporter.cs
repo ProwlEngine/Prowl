@@ -658,12 +658,12 @@ public sealed class SpriteEditTarget
 /// </summary>
 public static class SpriteEditRegistry
 {
-    private static readonly Dictionary<Guid, SpriteEditTarget> _targets = [];
+    private static readonly Dictionary<Guid, SpriteEditTarget> s_targets = [];
 
     /// <summary>Gets the shared target for a texture, loading its settings from the <c>.meta</c> on first use.</summary>
     public static SpriteEditTarget Get(Guid textureGuid)
     {
-        if (!_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
+        if (!s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
         {
             t = new SpriteEditTarget
             {
@@ -671,7 +671,7 @@ public static class SpriteEditRegistry
                 Settings = TextureSpriteMeta.Load(textureGuid, out bool failed),
                 LoadFailed = failed,
             };
-            _targets[textureGuid] = t;
+            s_targets[textureGuid] = t;
         }
         return t;
     }
@@ -687,18 +687,18 @@ public static class SpriteEditRegistry
     }
 
     /// <summary> Returns true if the texture's sprite settings have been modified and not yet re-serialized. </summary>
-    public static bool IsDirty(Guid textureGuid) => _targets.TryGetValue(textureGuid, out SpriteEditTarget? t) && t.Dirty;
+    public static bool IsDirty(Guid textureGuid) => s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t) && t.Dirty;
 
     /// <summary> Clears the dirty flag for the given texture, acknowledging that the settings have been re-serialized. </summary>
     public static void ClearDirty(Guid textureGuid)
     {
-        if (_targets.TryGetValue(textureGuid, out SpriteEditTarget? t)) t.Dirty = false;
+        if (s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t)) t.Dirty = false;
     }
 
     /// <summary>Reloads the target's settings from disk, discarding unsaved edits.</summary>
     public static void Reload(Guid textureGuid)
     {
-        if (_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
+        if (s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
         {
             t.Settings = TextureSpriteMeta.Load(textureGuid, out bool failed);
             t.LoadFailed = failed;

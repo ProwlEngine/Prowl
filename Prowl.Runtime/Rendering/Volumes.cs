@@ -329,10 +329,10 @@ public sealed class Volume : Component
 
     internal override void JoinWorld(Scene world)
     {
-        if (!world.VolumeList.Contains(this)) world.VolumeList.Add(this);
+        if (!world._volumeList.Contains(this)) world._volumeList.Add(this);
     }
 
-    internal override void LeaveWorld(Scene world) => world.VolumeList.Remove(this);
+    internal override void LeaveWorld(Scene world) => world._volumeList.Remove(this);
 
     protected override void OnDispose()
     {
@@ -457,7 +457,7 @@ public sealed class VolumeStack : IDisposable
             MarkPresent(baseProfile);
 
         _contributing.Clear();
-        List<Volume> volumes = scene.IsValid() ? scene.VolumeList : [];
+        List<Volume> volumes = scene.IsValid() ? scene._volumeList : [];
         for (int i = 0; i < volumes.Count; i++)
         {
             Volume volume = volumes[i];

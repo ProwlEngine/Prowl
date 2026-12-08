@@ -582,7 +582,7 @@ public class ScriptEditorWindow : DockPanel
         CheckDisk(paper);
         TickAutoSave();
         OrigamiMetrics m = Origami.Current.Metrics;
-        const float tabsH = 32, toolbarH = 30;
+        const float TabsH = 32, ToolbarH = 30;
 
         using (paper.Column("se_root").Width(width).Height(height).Enter())
         {
@@ -595,18 +595,18 @@ public class ScriptEditorWindow : DockPanel
             ScriptTab active = _tabs[_active];
 
             TabsBuilder tabs = Origami.Tabs(paper, "se_tabs", _active, i => { _active = i; _tabs[i].Editor.Focus(); })
-                .Width(UnitValue.Stretch()).Height(tabsH)
+                .Width(UnitValue.Stretch()).Height(TabsH)
                 .Closeable(i => CloseTab(i));
             foreach (ScriptTab tab in _tabs) tabs.Tab(tab.ReadOnly ? tab.Name + " (read only)" : tab.Editor.IsDirty ? tab.Name + " *" : tab.Name);
             tabs.Show();
 
-            using (paper.Row("se_bar").Width(UnitValue.Stretch()).Height(toolbarH)
+            using (paper.Row("se_bar").Width(UnitValue.Stretch()).Height(ToolbarH)
                 .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.SpacingMedium)
                 .BackgroundColor(EditorTheme.Neutral200)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {
                 string shown = !active.ReadOnly && Project.Current is { } project ? Path.GetRelativePath(project.AssetsPath, active.Path) : active.Path;
-                paper.Box("se_path").Width(UnitValue.Stretch()).Height(toolbarH).IsNotInteractable()
+                paper.Box("se_path").Width(UnitValue.Stretch()).Height(ToolbarH).IsNotInteractable()
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
@@ -622,7 +622,7 @@ public class ScriptEditorWindow : DockPanel
             ScriptEditorPreferences prefs = Preferences.Get<ScriptEditorPreferences>();
             if (prefs.Font.Length == 0) prefs.ApplyFonts(active.Editor.Options);
             Origami.CodeEditor(paper, "se_code_" + active.Id, active.Editor)
-                .Size(width, Math.Max(0, height - tabsH - toolbarH)).Show();
+                .Size(width, Math.Max(0, height - TabsH - ToolbarH)).Show();
             RememberEditorState(active.Editor);
         }
     }

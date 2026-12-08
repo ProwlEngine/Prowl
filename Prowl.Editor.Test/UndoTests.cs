@@ -419,7 +419,7 @@ public class UndoTests : EditorTestHarness
         var scene = new Scene(SceneMode.Edit);
         BindEditWorld(scene);
         Undo.ClearAll();
-        EditorSceneManager.ActiveScene.Dirty = false;
+        EditorSceneManager.ActiveScene._dirty = false;
         return scene;
     }
 
@@ -911,7 +911,7 @@ public class UndoTests : EditorTestHarness
         Undo.FlushUndoRecordObjects();
         Assert.True(EditorSceneManager.ActiveScene.IsDirty);
 
-        EditorSceneManager.ActiveScene.Dirty = false;
+        EditorSceneManager.ActiveScene._dirty = false;
         Undo.PerformUndo();
         Assert.True(EditorSceneManager.ActiveScene.IsDirty);
     }
@@ -1262,7 +1262,7 @@ public class UndoTests : EditorTestHarness
         var profile = new Runtime.Rendering.VolumeProfile { Name = "Embedded" };
         volume.SharedProfile = profile;
         Type type = Inspector.VolumeProfileGUI.ComponentTypes[0];
-        EditorSceneManager.ActiveScene.Dirty = false;
+        EditorSceneManager.ActiveScene._dirty = false;
 
         Undo.RecordObject(profile, UndoOwner.Of(volume), "Add Override");
         profile.Add(type);

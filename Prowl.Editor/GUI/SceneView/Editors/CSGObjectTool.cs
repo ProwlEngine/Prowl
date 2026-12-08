@@ -32,11 +32,11 @@ public sealed class CSGObjectTool : SceneTool
     private const string MarqueeControl = "csg_brush_marquee";
     private const string TransformControl = "sceneview_transform";
 
-    private static readonly Color32 AdditiveColor = new(120, 200, 255, 255);
-    private static readonly Color32 SubtractiveColor = new(255, 140, 120, 255);
-    private static readonly Color32 IntersectColor = new(220, 200, 120, 255);
-    private static readonly Color32 SelectedColor = new(255, 220, 90, 255);
-    private static readonly Color32 InvalidColor = new(255, 80, 70, 255);
+    private static readonly Color32 s_additiveColor = new(120, 200, 255, 255);
+    private static readonly Color32 s_subtractiveColor = new(255, 140, 120, 255);
+    private static readonly Color32 s_intersectColor = new(220, 200, 120, 255);
+    private static readonly Color32 s_selectedColor = new(255, 220, 90, 255);
+    private static readonly Color32 s_invalidColor = new(255, 80, 70, 255);
 
     private readonly List<CSGBrush> _brushes = [];
 
@@ -241,8 +241,8 @@ public sealed class CSGObjectTool : SceneTool
             if (CSGVisibility.IsHidden(brush)) continue;
             if (!brush.IsShapeValid)
             {
-                CSGGizmos.Circle(brush.Transform.Position, ctx.Camera.GameObject.Transform.Forward, 0.25f, InvalidColor, 2f);
-                ctx.Draw.Label(brush.Transform.Position, brush.GameObject.Name, InvalidColor);
+                CSGGizmos.Circle(brush.Transform.Position, ctx.Camera.GameObject.Transform.Forward, 0.25f, s_invalidColor, 2f);
+                ctx.Draw.Label(brush.Transform.Position, brush.GameObject.Name, s_invalidColor);
                 continue;
             }
 
@@ -253,7 +253,7 @@ public sealed class CSGObjectTool : SceneTool
                 Float4x4 toWorld = brush.Transform.LocalToWorldMatrix;
                 CSGControlMesh edited = brush.ControlMesh;
                 foreach ((int a, int b) in edited.Edges())
-                    CSGGizmos.Line(Float4x4.TransformPoint(edited.Points[a], toWorld), Float4x4.TransformPoint(edited.Points[b], toWorld), InvalidColor, selected ? 2f : 1f);
+                    CSGGizmos.Line(Float4x4.TransformPoint(edited.Points[a], toWorld), Float4x4.TransformPoint(edited.Points[b], toWorld), s_invalidColor, selected ? 2f : 1f);
                 continue;
             }
 
@@ -261,7 +261,7 @@ public sealed class CSGObjectTool : SceneTool
             if (!selected && brush.Operation == Operation.Additive) continue;
             if (!selected && brush.Operation == Operation.Subtractive && !CSGHelperSurfaces.SubtractiveOutlines) continue;
             if (!selected && brush.Operation == Operation.Intersect && !CSGHelperSurfaces.IntersectOutlines) continue;
-            Color32 color = selected ? SelectedColor : ColorFor(brush.Operation);
+            Color32 color = selected ? s_selectedColor : ColorFor(brush.Operation);
 
             DrawBrushEdges(ctx, brush, color, selected ? 2f : 1f);
         }
@@ -283,8 +283,8 @@ public sealed class CSGObjectTool : SceneTool
 
     internal static Color32 ColorFor(Operation operation) => operation switch
     {
-        Operation.Subtractive => SubtractiveColor,
-        Operation.Intersect => IntersectColor,
-        _ => AdditiveColor,
+        Operation.Subtractive => s_subtractiveColor,
+        Operation.Intersect => s_intersectColor,
+        _ => s_additiveColor,
     };
 }

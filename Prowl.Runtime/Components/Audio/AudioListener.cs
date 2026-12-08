@@ -21,23 +21,23 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf025")] // Headphones
 public sealed class AudioListener : Component
 {
-    private IntPtr handle;
-    private Float3 previousPosition;
+    private IntPtr _handle;
+    private Float3 _previousPosition;
     private int _deviceGeneration = -1;
 
     /// <summary> A handle to the native ma_audio_listener instance. </summary>
-    public IntPtr Handle => handle;
+    public IntPtr Handle => _handle;
 
     // Spatial audio is only defined for one listener, so a second enabled in the same world is an authoring mistake.
     internal override void JoinWorld(Scene world)
     {
-        if (!world.AudioListeners.Contains(this)) world.AudioListeners.Add(this);
-        if (world.AudioListeners.Count > 1)
-            Debug.LogWarning($"[{GameObject.Name}] There are now {world.AudioListeners.Count} enabled AudioListeners in '{world.Name}'. " +
+        if (!world._audioListeners.Contains(this)) world._audioListeners.Add(this);
+        if (world._audioListeners.Count > 1)
+            Debug.LogWarning($"[{GameObject.Name}] There are now {world._audioListeners.Count} enabled AudioListeners in '{world.Name}'. " +
                              "Spatial audio is only defined for one, so which of them sources are heard from is arbitrary.");
     }
 
-    internal override void LeaveWorld(Scene world) => world.AudioListeners.Remove(this);
+    internal override void LeaveWorld(Scene world) => world._audioListeners.Remove(this);
 
     /// <inheritdoc/>
     public override void OnEnable()
@@ -55,7 +55,7 @@ public sealed class AudioListener : Component
     private void Refresh()
     {
         if (!IsHeard) DestroyNative();
-        else if (handle == IntPtr.Zero) CreateNative();
+        else if (_handle == IntPtr.Zero) CreateNative();
     }
 
     /// <summary>
@@ -76,17 +76,17 @@ public sealed class AudioListener : Component
         }
 
         _deviceGeneration = AudioContext.DeviceGeneration;
-        handle = MiniAudioExNative.ma_ex_audio_listener_init(AudioContext.NativeContext);
+        _handle = MiniAudioExNative.ma_ex_audio_listener_init(AudioContext.NativeContext);
 
-        if (handle != IntPtr.Zero)
+        if (_handle != IntPtr.Zero)
         {
-            previousPosition = Transform.Position;
+            _previousPosition = Transform.Position;
 
             // Set Initial Values
-            MiniAudioExNative.ma_ex_audio_listener_set_spatialization(handle, 1);
+            MiniAudioExNative.ma_ex_audio_listener_set_spatialization(_handle, 1);
 
-            Apply(Transform.Up, Transform.Forward, previousPosition);
-            MiniAudioExNative.ma_ex_audio_listener_set_velocity(handle, 0f, 0f, 0f);
+            Apply(Transform.Up, Transform.Forward, _previousPosition);
+            MiniAudioExNative.ma_ex_audio_listener_set_velocity(_handle, 0f, 0f, 0f);
         }
     }
 
@@ -102,7 +102,7 @@ public sealed class AudioListener : Component
             _deviceGeneration = AudioContext.DeviceGeneration;
         }
 
-        if (handle == IntPtr.Zero) return;
+        if (_handle == IntPtr.Zero) return;
 
         Float3 position = Transform.Position;
 
@@ -113,11 +113,11 @@ public sealed class AudioListener : Component
         float deltaTime = AudioContext.DeltaTime;
         if (deltaTime > 0f)
         {
-            Float3 velocity = AudioContext.ToAudioSpace((position - previousPosition) / deltaTime);
-            MiniAudioExNative.ma_ex_audio_listener_set_velocity(handle, velocity.X, velocity.Y, velocity.Z);
+            Float3 velocity = AudioContext.ToAudioSpace((position - _previousPosition) / deltaTime);
+            MiniAudioExNative.ma_ex_audio_listener_set_velocity(_handle, velocity.X, velocity.Y, velocity.Z);
         }
 
-        previousPosition = position;
+        _previousPosition = position;
     }
 
     /// <summary>Pushes the listener's orientation and position across, converted to audio space.</summary>
@@ -127,9 +127,9 @@ public sealed class AudioListener : Component
         forward = AudioContext.ToAudioSpace(forward);
         position = AudioContext.ToAudioSpace(position);
 
-        MiniAudioExNative.ma_ex_audio_listener_set_world_up(handle, up.X, up.Y, up.Z);
-        MiniAudioExNative.ma_ex_audio_listener_set_direction(handle, forward.X, forward.Y, forward.Z);
-        MiniAudioExNative.ma_ex_audio_listener_set_position(handle, position.X, position.Y, position.Z);
+        MiniAudioExNative.ma_ex_audio_listener_set_world_up(_handle, up.X, up.Y, up.Z);
+        MiniAudioExNative.ma_ex_audio_listener_set_direction(_handle, forward.X, forward.Y, forward.Z);
+        MiniAudioExNative.ma_ex_audio_listener_set_position(_handle, position.X, position.Y, position.Z);
     }
 
     /// <inheritdoc/>
@@ -142,14 +142,14 @@ public sealed class AudioListener : Component
 
     private void DestroyNative()
     {
-        if (handle == IntPtr.Zero)
+        if (_handle == IntPtr.Zero)
             return;
 
         // A listener from a device that has already closed went with it, so this only releases one
         // the current device still owns.
         if (NativeIsLive)
-            MiniAudioExNative.ma_ex_audio_listener_uninit(handle);
+            MiniAudioExNative.ma_ex_audio_listener_uninit(_handle);
 
-        handle = IntPtr.Zero;
+        _handle = IntPtr.Zero;
     }
 }

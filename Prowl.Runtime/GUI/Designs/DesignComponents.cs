@@ -237,7 +237,7 @@ public static class ComponentSync
             present++;
         }
         if (target.Values.Count == present) return;
-        var stale = t_stale ??= new();
+        var stale = s_stale ??= new();
         stale.Clear();
         foreach (var p in target.Values.Keys)
         {
@@ -248,7 +248,7 @@ public static class ComponentSync
         foreach (var p in stale) target.Values.Remove(p);
     }
 
-    [ThreadStatic] private static List<P> t_stale;
+    [ThreadStatic] private static List<P> s_stale;
 
     /// <summary>The component a node sits in, if any. Edits outside every component never need a sync.</summary>
     public static bool InsideComponent(DesignNode node) => ComponentOf(node) != null;

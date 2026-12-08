@@ -15,27 +15,27 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf1b2")] // Cube subclasses override with their specific shape
 public abstract class Collider : Component
 {
-    [SerializeField] private Float3 center;
-    [SerializeField] private Float3 rotation;
+    [SerializeField] [FormerlySerializedAs("center")] private Float3 _center;
+    [SerializeField] [FormerlySerializedAs("rotation")] private Float3 _rotation;
 
     /// <summary>Offset of the shape from the GameObject's origin, in local space.</summary>
     public Float3 Center
     {
-        get => center;
-        set { center = value; Rebuild(); }
+        get => _center;
+        set { _center = value; Rebuild(); }
     }
 
     /// <summary>Euler rotation of the shape relative to the GameObject, in degrees.</summary>
     public Float3 Rotation
     {
-        get => rotation;
-        set { rotation = value; Rebuild(); }
+        get => _rotation;
+        set { _rotation = value; Rebuild(); }
     }
 
     protected Float4x4 GizmoMatrix =>
         Float4x4.CreateTRS(
-            Float4x4.TransformPoint(center, Float4x4.CreateTRS(Transform.Position, Transform.Rotation, Transform.LossyScale)),
-            Transform.Rotation * Quaternion.FromEuler(rotation),
+            Float4x4.TransformPoint(_center, Float4x4.CreateTRS(Transform.Position, Transform.Rotation, Transform.LossyScale)),
+            Transform.Rotation * Quaternion.FromEuler(_rotation),
             Transform.LossyScale);
 
     /// <summary>
@@ -64,7 +64,7 @@ public abstract class Collider : Component
     // The world that checks this collider when a transform or layer edit reaches it, and the world a check is queued in.
     // They differ after a scene change, as the old world may never step again to clear its check.
     private PhysicsWorld _watchingWorld;
-    internal PhysicsWorld? CheckQueuedIn;
+    internal PhysicsWorld? _checkQueuedIn;
 
     /// <summary>
     /// Transform version tracking for static colliders.
@@ -263,9 +263,9 @@ public abstract class Collider : Component
     // flipping to a tiny positive one.
     private static float ClampScale(float value)
     {
-        const float minScale = 1e-4f;
-        if (value <= -minScale || value >= minScale) return value;
-        return value < 0.0f ? -minScale : minScale;
+        const float MinScale = 1e-4f;
+        if (value <= -MinScale || value >= MinScale) return value;
+        return value < 0.0f ? -MinScale : MinScale;
     }
 
     /// <summary>
@@ -285,8 +285,8 @@ public abstract class Collider : Component
     private RigidBodyShape[] PlaceShapes(Rigidbody3D rb)
     {
         Float3 cumulativeScale = CumulativeScale();
-        Float3 worldCenter = Transform.TransformPoint(center);
-        Quaternion worldRotation = Transform.Rotation * Quaternion.FromEuler(rotation);
+        Float3 worldCenter = Transform.TransformPoint(_center);
+        Quaternion worldRotation = Transform.Rotation * Quaternion.FromEuler(_rotation);
         if (rb.IsNotValid()) return BuildShapes(worldCenter, worldRotation, cumulativeScale);
 
         // A Jitter body carries no scale, so its shape offsets are plain world-space distances rotated

@@ -204,8 +204,8 @@ public static partial class CliEditorCommands
     public static async Task<object> Compile([CliArg("wait", "Wait for the compile to finish")] bool wait = true)
     {
         var finished = new TaskCompletionSource<ScriptAssemblyManager.CompileReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void onFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
-        ScriptAssemblyManager.CompileFinished += onFinished;
+        void OnFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
+        ScriptAssemblyManager.CompileFinished += OnFinished;
         try
         {
             ScriptAssemblyManager.RequestRecompile();
@@ -222,7 +222,7 @@ public static partial class CliEditorCommands
         }
         finally
         {
-            ScriptAssemblyManager.CompileFinished -= onFinished;
+            ScriptAssemblyManager.CompileFinished -= OnFinished;
         }
     }
 

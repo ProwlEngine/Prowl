@@ -227,12 +227,12 @@ public class CharacterController : Component
 
         // Registered so trigger volumes can find the controller, which has no body for their overlap query.
         _registeredWorld = ScenePhysics;
-        _registeredWorld?.Characters.Add(this);
+        _registeredWorld?._characters.Add(this);
     }
 
     public override void OnDisable()
     {
-        _registeredWorld?.Characters.Remove(this);
+        _registeredWorld?._characters.Remove(this);
         _registeredWorld = null;
     }
 

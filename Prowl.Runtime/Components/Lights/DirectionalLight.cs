@@ -18,12 +18,12 @@ namespace Prowl.Runtime;
 public sealed class DirectionalLight : Light
 {
     /// <summary>The angular radius of the light's disk in degrees, the sun's about 0.27, which softens contact hardening shadows.</summary>
-    public float AngularRadius { get => angularRadius; set { angularRadius = value; Wake(); } }
-    [SerializeField] private float angularRadius = 0.27f;
+    public float AngularRadius { get => _angularRadius; set { _angularRadius = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("angularRadius")] private float _angularRadius = 0.27f;
 
     /// <summary>The fraction of each cascade blended into the next, 0 for a hard switch. The cascades and how far they reach are the quality level's.</summary>
-    public float CascadeBlend { get => cascadeBlend; set { cascadeBlend = value; Wake(); } }
-    [SerializeField, Range(0f, 1f)] private float cascadeBlend = 0.1f;
+    public float CascadeBlend { get => _cascadeBlend; set { _cascadeBlend = value; Wake(); } }
+    [SerializeField, Range(0f, 1f)] [FormerlySerializedAs("cascadeBlend")] private float _cascadeBlend = 0.1f;
 
     [System.NonSerialized, NotHeld] private Scene? _sunScene;
 

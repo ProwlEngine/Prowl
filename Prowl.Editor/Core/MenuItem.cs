@@ -13,39 +13,39 @@ namespace Prowl.Editor;
 /// <summary> Provides a pinned GameObject context for menu operations, either set explicitly or following the active selection. </summary>
 public static class MenuContext
 {
-    private static GameObject? _pinned;
-    private static bool _isPinned;
-    private static IReadOnlyList<GameObject> _targets = [];
+    private static GameObject? s_pinned;
+    private static bool s_isPinned;
+    private static IReadOnlyList<GameObject> s_targets = [];
 
     /// <summary> Every GameObject a row menu was opened over, when more than one is selected; empty otherwise. </summary>
-    public static IReadOnlyList<GameObject> Targets => _targets;
+    public static IReadOnlyList<GameObject> Targets => s_targets;
 
     /// <summary> Returns the explicitly pinned GameObject for context menus, or the first selected GameObject when no pin is active. </summary>
-    public static GameObject? ActiveGameObject => _isPinned
-        ? (_pinned.IsValid() ? _pinned : null)
+    public static GameObject? ActiveGameObject => s_isPinned
+        ? (s_pinned.IsValid() ? s_pinned : null)
         : Selection.GetSelected<GameObject>().FirstOrDefault();
 
     /// <summary> Pins the context to the specified GameObject. When go is null, the pin is set to null and ActiveGameObject will return null. </summary>
     public static void Set(GameObject? go)
     {
-        _pinned = go;
-        _isPinned = true;
-        _targets = [];
+        s_pinned = go;
+        s_isPinned = true;
+        s_targets = [];
     }
 
     /// <summary> Pins the context to the first of several GameObjects, remembering all of them for per-target items. </summary>
     public static void SetMany(IReadOnlyList<GameObject> gos)
     {
         Set(gos.Count > 0 ? gos[0] : null);
-        if (gos.Count > 1) _targets = gos;
+        if (gos.Count > 1) s_targets = gos;
     }
 
     /// <summary> Drops the pin so the context follows the active selection again. </summary>
     public static void Clear()
     {
-        _pinned = null;
-        _isPinned = false;
-        _targets = [];
+        s_pinned = null;
+        s_isPinned = false;
+        s_targets = [];
         Section = null;
     }
 
@@ -90,10 +90,10 @@ public sealed class MenuItemAttribute : Attribute
 
     private sealed record Entry(string Path, Action Action, int Priority, string Icon, Type DeclaringType, bool Separator = false, bool SelectionWide = false);
 
-    private static readonly List<Entry> _entries = [];
-    private static readonly Dictionary<string, Func<bool>> _validators = [with(StringComparer.Ordinal)];
-    private static bool _dirty;
-    private static List<Entry>? _sorted;
+    private static readonly List<Entry> s_entries = [];
+    private static readonly Dictionary<string, Func<bool>> s_validators = [with(StringComparer.Ordinal)];
+    private static bool s_dirty;
+    private static List<Entry>? s_sorted;
 
     internal static void Scan(MethodInfo method)
     {
@@ -102,7 +102,7 @@ public sealed class MenuItemAttribute : Attribute
             if (attr.IsValidate)
             {
                 if (method.ReturnType != typeof(bool) || method.GetParameters().Length != 0) continue;
-                try { _validators[attr.Path] = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), method); }
+                try { s_validators[attr.Path] = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), method); }
                 catch { }
             }
             else
@@ -111,8 +111,8 @@ public sealed class MenuItemAttribute : Attribute
                 try
                 {
                     var del = (Action)Delegate.CreateDelegate(typeof(Action), method);
-                    _entries.Add(new Entry(attr.Path, del, attr.Priority, attr.Icon, method.DeclaringType!, attr.Separator, attr.SelectionWide));
-                    _dirty = true;
+                    s_entries.Add(new Entry(attr.Path, del, attr.Priority, attr.Icon, method.DeclaringType!, attr.Separator, attr.SelectionWide));
+                    s_dirty = true;
                 }
                 catch { }
             }
@@ -122,33 +122,33 @@ public sealed class MenuItemAttribute : Attribute
     /// <summary> Registers a menu entry at the given path with the specified action, priority, and icon. </summary>
     public static void Register(string path, Action action, int priority = 1000, string icon = "")
     {
-        _entries.Add(new Entry(path, action, priority, icon, typeof(MenuItemAttribute)));
-        _dirty = true;
+        s_entries.Add(new Entry(path, action, priority, icon, typeof(MenuItemAttribute)));
+        s_dirty = true;
     }
 
     /// <summary> Removes all registered menu entries whose path starts with the given prefix. </summary>
     public static void UnregisterByPrefix(string prefix)
     {
-        if (_entries.RemoveAll(e => e.Path.StartsWith(prefix, StringComparison.Ordinal)) > 0)
-            _dirty = true;
+        if (s_entries.RemoveAll(e => e.Path.StartsWith(prefix, StringComparison.Ordinal)) > 0)
+            s_dirty = true;
     }
 
     internal static void Clear()
     {
-        _entries.Clear();
-        _validators.Clear();
-        _sorted = null;
-        _dirty = false;
+        s_entries.Clear();
+        s_validators.Clear();
+        s_sorted = null;
+        s_dirty = false;
     }
 
     private static List<Entry> GetSorted()
     {
-        if (_dirty || _sorted == null)
+        if (s_dirty || s_sorted == null)
         {
-            _sorted = [.. _entries.OrderBy(e => e.Priority)];
-            _dirty = false;
+            s_sorted = [.. s_entries.OrderBy(e => e.Priority)];
+            s_dirty = false;
         }
-        return _sorted;
+        return s_sorted;
     }
 
     /// <summary> Populates the global MenuRegistry with all registered menu items, building the hierarchy from their paths. </summary>
@@ -198,7 +198,7 @@ public sealed class MenuItemAttribute : Attribute
 
             if (leaf != null)
             {
-                Func<bool>? validator = _validators.TryGetValue(leaf.Path, out Func<bool>? v) ? v : null;
+                Func<bool>? validator = s_validators.TryGetValue(leaf.Path, out Func<bool>? v) ? v : null;
                 Func<bool>? isChecked = null;
                 if (typeof(DockPanel).IsAssignableFrom(leaf.DeclaringType))
                 {
@@ -285,7 +285,7 @@ public sealed class MenuItemAttribute : Attribute
 
             if (leaf != null)
             {
-                Func<bool>? validator = _validators.TryGetValue(leaf.Path, out Func<bool>? v) ? v : null;
+                Func<bool>? validator = s_validators.TryGetValue(leaf.Path, out Func<bool>? v) ? v : null;
                 Action action = PerTarget(leaf);
                 builder.Item(leaf.Path.Substring(prefix.Length), wrap != null ? wrap(action) : action, enabled: validator?.Invoke() ?? true, icon: leaf.Icon);
             }

@@ -581,18 +581,18 @@ public static class EditorGUI
                 .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                 {
                     float cx = (float)(r.Min.X + r.Size.X / 2), cy = (float)(r.Min.Y + r.Size.Y / 2);
-                    const float sw = 20f;
-                    canvas.RoundedRectFilled(cx - sw / 2, cy - sw / 2, sw, sw, round,
+                    const float Sw = 20f;
+                    canvas.RoundedRectFilled(cx - Sw / 2, cy - Sw / 2, Sw, Sw, round,
                         Prowl.Vector.Color32.FromArgb(255, col.R, col.G, col.B));
-                    canvas.RoundedRect(cx - sw / 2, cy - sw / 2, sw, sw, round);
+                    canvas.RoundedRect(cx - Sw / 2, cy - Sw / 2, Sw, Sw, round);
                     canvas.SetStrokeColor(Prowl.Vector.Color32.FromArgb(30, 255, 255, 255));
                     canvas.SetStrokeWidth(1f);
                     canvas.Stroke();
                     if (on)
                     {
                         Color acc = EditorTheme.Accent;
-                        const float ring = 27f;
-                        canvas.RoundedRect(cx - ring / 2, cy - ring / 2, ring, ring, ringRound);
+                        const float Ring = 27f;
+                        canvas.RoundedRect(cx - Ring / 2, cy - Ring / 2, Ring, Ring, ringRound);
                         canvas.SetStrokeColor(Prowl.Vector.Color32.FromArgb(255, acc.R, acc.G, acc.B));
                         canvas.SetStrokeWidth(2f);
                         canvas.Stroke();

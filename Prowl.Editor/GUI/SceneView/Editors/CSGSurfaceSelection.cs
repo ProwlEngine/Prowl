@@ -69,56 +69,56 @@ public readonly struct CSGSurfaceRef : IEquatable<CSGSurfaceRef>
 /// <summary>The selected surfaces and the edits on them, shared by the surface tool and the CSG panel.</summary>
 public static class CSGSurfaceSelection
 {
-    private static readonly List<CSGSurfaceRef> _selected = [];
+    private static readonly List<CSGSurfaceRef> s_selected = [];
 
-    public static IReadOnlyList<CSGSurfaceRef> Selected => _selected;
+    public static IReadOnlyList<CSGSurfaceRef> Selected => s_selected;
 
-    public static int Count => _selected.Count;
+    public static int Count => s_selected.Count;
 
     /// <summary>The surface whose values the panel shows, or null when nothing is selected.</summary>
-    public static CSGSurfaceRef? Active => _selected.Count > 0 ? _selected[^1] : null;
+    public static CSGSurfaceRef? Active => s_selected.Count > 0 ? s_selected[^1] : null;
 
-    public static bool IsSelected(CSGSurfaceRef surface) => _selected.Contains(surface);
+    public static bool IsSelected(CSGSurfaceRef surface) => s_selected.Contains(surface);
 
-    public static void Clear() => _selected.Clear();
+    public static void Clear() => s_selected.Clear();
 
     public static void Select(CSGSurfaceRef surface)
     {
-        _selected.Clear();
-        if (surface.IsValid) _selected.Add(surface);
+        s_selected.Clear();
+        if (surface.IsValid) s_selected.Add(surface);
     }
 
     public static void Add(CSGSurfaceRef surface)
     {
-        if (surface.IsValid && !_selected.Contains(surface)) _selected.Add(surface);
+        if (surface.IsValid && !s_selected.Contains(surface)) s_selected.Add(surface);
     }
 
-    public static void Remove(CSGSurfaceRef surface) => _selected.Remove(surface);
+    public static void Remove(CSGSurfaceRef surface) => s_selected.Remove(surface);
 
     public static void Toggle(CSGSurfaceRef surface)
     {
-        if (!_selected.Remove(surface)) Add(surface);
+        if (!s_selected.Remove(surface)) Add(surface);
     }
 
     /// <summary>Every surface of the brushes already selected.</summary>
     public static void SelectAllOfBrush()
     {
         var brushes = new List<CSGBrush>();
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected)
             if (surface.Brush.IsValid() && !brushes.Contains(surface.Brush)) brushes.Add(surface.Brush);
 
-        _selected.Clear();
+        s_selected.Clear();
         foreach (CSGBrush brush in brushes)
-            for (int i = 0; i < brush.Planes.Length; i++) _selected.Add(new CSGSurfaceRef(brush, i));
+            for (int i = 0; i < brush.Planes.Length; i++) s_selected.Add(new CSGSurfaceRef(brush, i));
     }
 
     /// <summary>Follows surfaces whose brush reordered its planes, and drops those whose brush or plane has gone.</summary>
     public static void Prune()
     {
-        for (int i = _selected.Count - 1; i >= 0; i--)
+        for (int i = s_selected.Count - 1; i >= 0; i--)
         {
-            if (_selected[i].Relocated() is CSGSurfaceRef moved) _selected[i] = moved;
-            else _selected.RemoveAt(i);
+            if (s_selected[i].Relocated() is CSGSurfaceRef moved) s_selected[i] = moved;
+            else s_selected.RemoveAt(i);
         }
     }
 
@@ -130,12 +130,12 @@ public static class CSGSurfaceSelection
         if (model.IsNotValid()) return;
 
         Material? material = source.Data.Material;
-        _selected.Clear();
+        s_selected.Clear();
         foreach (CSGBrush brush in CSGSelection.BrushesIn(model!))
         {
             SurfaceData[] surfaces = brush.Surfaces;
             for (int i = 0; i < surfaces.Length; i++)
-                if (ReferenceEquals(surfaces[i].Material, material) && brush.FaceCorners(i).Count > 0) _selected.Add(new CSGSurfaceRef(brush, i));
+                if (ReferenceEquals(surfaces[i].Material, material) && brush.FaceCorners(i).Count > 0) s_selected.Add(new CSGSurfaceRef(brush, i));
         }
     }
 
@@ -171,10 +171,10 @@ public static class CSGSurfaceSelection
             }
         }
 
-        _selected.Clear();
+        s_selected.Clear();
         foreach (ModelSurface surface in found)
-            if (!surface.Surface.Equals(active.Surface) && !_selected.Contains(surface.Surface)) _selected.Add(surface.Surface);
-        _selected.Add(active.Surface);
+            if (!surface.Surface.Equals(active.Surface) && !s_selected.Contains(surface.Surface)) s_selected.Add(surface.Surface);
+        s_selected.Add(active.Surface);
     }
 
     private readonly record struct ModelSurface(CSGSurfaceRef Surface, Float3 Normal, IReadOnlyList<Float3> Corners);
@@ -223,10 +223,10 @@ public static class CSGSurfaceSelection
 
     private static void SelectWhere(Func<ModelSurface, bool> keep, CSGSurfaceRef? last = null)
     {
-        _selected.Clear();
+        s_selected.Clear();
         foreach (ModelSurface surface in ModelSurfaces())
-            if (keep(surface) && !surface.Surface.Equals(last) && !_selected.Contains(surface.Surface)) _selected.Add(surface.Surface);
-        if (last is CSGSurfaceRef active) _selected.Add(active);
+            if (keep(surface) && !surface.Surface.Equals(last) && !s_selected.Contains(surface.Surface)) s_selected.Add(surface.Surface);
+        if (last is CSGSurfaceRef active) s_selected.Add(active);
     }
 
     private static bool SharesEdge(ModelSurface a, ModelSurface b)
@@ -258,13 +258,13 @@ public static class CSGSurfaceSelection
         model.SetDirty();
     }
 
-    private static readonly List<Material> _recent = [];
+    private static readonly List<Material> s_recent = [];
 
     /// <summary>Materials to paint with: the ones last assigned, then every other one the model already uses.</summary>
     public static List<Material> Palette()
     {
-        _recent.RemoveAll(m => m.IsNotValid());
-        var palette = new List<Material>(_recent);
+        s_recent.RemoveAll(m => m.IsNotValid());
+        var palette = new List<Material>(s_recent);
 
         CSGModel? model = CSGSelection.ActiveModel();
         if (model.IsNotValid()) return palette;
@@ -279,9 +279,9 @@ public static class CSGSurfaceSelection
     private static void Remember(Material? material)
     {
         if (material.IsNotValid()) return;
-        _recent.Remove(material!);
-        _recent.Insert(0, material!);
-        if (_recent.Count > 8) _recent.RemoveAt(_recent.Count - 1);
+        s_recent.Remove(material!);
+        s_recent.Insert(0, material!);
+        if (s_recent.Count > 8) s_recent.RemoveAt(s_recent.Count - 1);
     }
 
     public static void SetMaterial(Material? material)
@@ -355,8 +355,8 @@ public static class CSGSurfaceSelection
 
         // Switching between brush and world space keeps the texture where it is on the face
         Prune();
-        foreach (CSGSurfaceRef surface in _selected) Undo.RecordObject(surface.Brush, "Set CSG Texture Lock");
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected) Undo.RecordObject(surface.Brush, "Set CSG Texture Lock");
+        foreach (CSGSurfaceRef surface in s_selected)
         {
             int polygon = surface.PlaneIndex;
             KeepTextures(surface.Brush, (p, _) => p == polygon, () => { }, data =>
@@ -424,10 +424,10 @@ public static class CSGSurfaceSelection
         CSGModel? model = CSGSelection.ActiveModel();
         SurfaceData template = InWorldSpace(source.Brush, source.PlaneIndex, model);
 
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected)
             if (!surface.Equals(source)) Undo.RecordObject(surface.Brush, "Align CSG Textures");
 
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected)
         {
             if (surface.Equals(source)) continue;
             SurfaceData data = surface.Data;
@@ -543,14 +543,14 @@ public static class CSGSurfaceSelection
     private static void Edit(string description, EditOp op)
     {
         Prune();
-        if (_selected.Count == 0) return;
+        if (s_selected.Count == 0) return;
 
-        foreach (CSGSurfaceRef surface in _selected) Undo.RecordObject(surface.Brush, description);
+        foreach (CSGSurfaceRef surface in s_selected) Undo.RecordObject(surface.Brush, description);
 
         CSGModel? model = CSGSelection.ActiveModel();
         float texel = model.IsValid() ? model!.DefaultTexelScale : 1f;
 
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected)
         {
             Extent extent = ExtentOf(surface, model);
             surface.Brush.SetSurface(surface.PlaneIndex, op(surface.Data, extent, texel));
@@ -619,22 +619,22 @@ public static class CSGSurfaceSelection
     /// <summary>A selected surface as a texture drag began: its data, and the space and normal its UVs project in.</summary>
     private readonly record struct DragStart(CSGSurfaceRef Surface, SurfaceData Data, Float4x4 ToProjection, Float3 Normal);
 
-    private static readonly List<DragStart> _drag = [];
-    private static float _dragTexel = 1f;
+    private static readonly List<DragStart> s_drag = [];
+    private static float s_dragTexel = 1f;
 
     // The model shows its faces from inside, which mirrors U, so a turn on screen is the other way in texture space
-    private static bool _dragInverted;
+    private static bool s_dragInverted;
 
     /// <summary>Remembers every selected surface as it is, so a drag is always applied to where it started.</summary>
     public static void BeginTextureDrag()
     {
         Prune();
-        _drag.Clear();
+        s_drag.Clear();
         CSGModel? model = CSGSelection.ActiveModel();
-        _dragTexel = model.IsValid() && model!.DefaultTexelScale > 0f ? model.DefaultTexelScale : 1f;
-        _dragInverted = model.IsValid() && model!.SubtractiveWorkflow;
+        s_dragTexel = model.IsValid() && model!.DefaultTexelScale > 0f ? model.DefaultTexelScale : 1f;
+        s_dragInverted = model.IsValid() && model!.SubtractiveWorkflow;
 
-        foreach (CSGSurfaceRef surface in _selected)
+        foreach (CSGSurfaceRef surface in s_selected)
         {
             SurfaceData data = surface.Data;
             if (data.Flags.HasFlag(CSGSurfaceFlags.WorldSpaceTexture))
@@ -643,11 +643,11 @@ public static class CSGSurfaceSelection
                 List<Float3> corners = surface.Brush.FaceCorners(surface.PlaneIndex);
                 Float4x4 brushToModel = toModel * surface.Brush.Transform.LocalToWorldMatrix;
                 for (int i = 0; i < corners.Count; i++) corners[i] = Float4x4.TransformPoint(corners[i], brushToModel);
-                _drag.Add(new DragStart(surface, data, toModel, NormalOf(corners)));
+                s_drag.Add(new DragStart(surface, data, toModel, NormalOf(corners)));
             }
             else
             {
-                _drag.Add(new DragStart(surface, data, surface.Brush.Transform.WorldToLocalMatrix, surface.Brush.Planes[surface.PlaneIndex].Normal));
+                s_drag.Add(new DragStart(surface, data, surface.Brush.Transform.WorldToLocalMatrix, surface.Brush.Planes[surface.PlaneIndex].Normal));
             }
         }
     }
@@ -659,7 +659,7 @@ public static class CSGSurfaceSelection
         {
             Float3 d = Float4x4.TransformNormal(worldDelta, start.ToProjection);
             CSGSurfaceGeometry.Basis(start.Normal, start.Data.Rotation, out Float3 u, out Float3 v);
-            Float2 scale = CSGSurfaceGeometry.Effective(start.Data, _dragTexel);
+            Float2 scale = CSGSurfaceGeometry.Effective(start.Data, s_dragTexel);
 
             SurfaceData data = start.Data;
             data.Offset = start.Data.Offset - new Float2(Float3.Dot(d, u) / scale.X, Float3.Dot(d, v) / scale.Y);
@@ -684,7 +684,7 @@ public static class CSGSurfaceSelection
             }
 
             float degrees = Angle(worldTo) - Angle(worldFrom);
-            if (_dragInverted) degrees = -degrees;
+            if (s_dragInverted) degrees = -degrees;
             if (snapDegrees > 0f) degrees = MathF.Round(degrees / snapDegrees) * snapDegrees;
 
             SurfaceData data = start.Data;
@@ -724,13 +724,13 @@ public static class CSGSurfaceSelection
     private static Float2 UVAt(SurfaceData data, Float3 normal, Float3 point)
     {
         CSGSurfaceGeometry.Basis(normal, data.Rotation, out Float3 u, out Float3 v);
-        Float2 scale = CSGSurfaceGeometry.Effective(data, _dragTexel);
+        Float2 scale = CSGSurfaceGeometry.Effective(data, s_dragTexel);
         return new Float2(Float3.Dot(point, u) / scale.X, Float3.Dot(point, v) / scale.Y) + data.Offset;
     }
 
     private static void ApplyDrag(string description, Func<DragStart, SurfaceData> change)
     {
-        foreach (DragStart start in _drag)
+        foreach (DragStart start in s_drag)
         {
             if (!start.Surface.IsValid) continue;
             Undo.RecordObject(start.Surface.Brush, description);

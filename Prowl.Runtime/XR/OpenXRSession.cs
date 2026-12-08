@@ -547,8 +547,8 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
         _recenterRequested = false;
         var location = new SpaceLocation { Type = StructureType.SpaceLocation };
         if (_xr.LocateSpace(_viewSpace, _appSpace, time, &location) != Result.Success) return;
-        const SpaceLocationFlags valid = SpaceLocationFlags.PositionValidBit | SpaceLocationFlags.OrientationValidBit;
-        if ((location.LocationFlags & valid) != valid) return;
+        const SpaceLocationFlags Valid = SpaceLocationFlags.PositionValidBit | SpaceLocationFlags.OrientationValidBit;
+        if ((location.LocationFlags & Valid) != Valid) return;
 
         _appSpaceOffset = RecenteredOffset(_appSpaceOffset, location.Pose, keepFloor: TrackingOrigin == XRTrackingOrigin.Floor);
         _retiredSpaces.Add(_appSpace);

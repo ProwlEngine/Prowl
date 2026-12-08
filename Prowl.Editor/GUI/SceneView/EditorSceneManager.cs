@@ -201,7 +201,7 @@ public static class EditorSceneManager
     /// point it is the scene being opened.
     /// </summary>
     public static OpenScene ActiveScene
-        => s_open.FirstOrDefault(o => o.IsActive) ?? s_open.FirstOrDefault(o => o.ActivatesOnLoad) ?? s_open.FirstOrDefault(o => o.IsLoaded)
+        => s_open.FirstOrDefault(o => o.IsActive) ?? s_open.FirstOrDefault(o => o._activatesOnLoad) ?? s_open.FirstOrDefault(o => o.IsLoaded)
            ?? throw new InvalidOperationException("No scene is open.");
 
     /// <summary>Fires when a scene is listed, loaded or not.</summary>
@@ -400,17 +400,17 @@ public static class EditorSceneManager
         Selection.Clear();
 
         s_open.Add(open);
-        open.ActivatesOnLoad = true;
-        open.LoadPending = true;
+        open._activatesOnLoad = true;
+        open._loadPending = true;
         SceneOpened?.Invoke(open);
         s_pending.Add(() =>
         {
-            open.LoadPending = false;
+            open._loadPending = false;
             if (!s_open.Contains(open)) return;
             open.Section = EditWorld.ReplaceContent(content, open.Name, open.Scene);
             open.Section.HiddenInSceneView = open.IsHiddenInSceneView;
-            open.ActivatesOnLoad = false;
-            open.Dirty = false;
+            open._activatesOnLoad = false;
+            open._dirty = false;
             SceneLoaded?.Invoke(open);
         });
         return open;
@@ -420,17 +420,17 @@ public static class EditorSceneManager
     public static void Load(OpenScene scene)
     {
         RequireEditing("load a scene");
-        if (!s_open.Contains(scene) || (scene.IsLoaded && !scene.UnloadPending) || scene.LoadPending) return;
+        if (!s_open.Contains(scene) || (scene.IsLoaded && !scene._unloadPending) || scene._loadPending) return;
         Queue(scene, scene.Scene.IsValid() ? ReadContent(scene.Scene) : new SceneContent());
     }
 
     private static void Queue(OpenScene open, SceneContent content)
     {
-        open.LoadPending = true;
+        open._loadPending = true;
         s_pending.Add(() =>
         {
-            if (!open.LoadPending) return;
-            open.LoadPending = false;
+            if (!open._loadPending) return;
+            open._loadPending = false;
             if (!s_open.Contains(open) || open.IsLoaded) return;
             Scene edit = EditWorld;
             open.Section = edit.AddContent(content, open.Name, open.Scene);
@@ -455,12 +455,12 @@ public static class EditorSceneManager
     // Scenes loaded once the queued changes apply.
     private static int LoadedCount => s_open.Count(WillBeLoaded);
 
-    private static bool WillBeLoaded(OpenScene scene) => (scene.IsLoaded && !scene.UnloadPending) || scene.LoadPending;
+    private static bool WillBeLoaded(OpenScene scene) => (scene.IsLoaded && !scene._unloadPending) || scene._loadPending;
 
     private static void RefuseClosing(OpenScene scene)
     {
         if (LoadedCount <= 1) throw new InvalidOperationException($"'{scene.Name}' is the last loaded scene. Open another scene to replace it.");
-        if (scene.ActivatesOnLoad && scene.LoadPending) throw new InvalidOperationException($"'{scene.Name}' is still opening.");
+        if (scene._activatesOnLoad && scene._loadPending) throw new InvalidOperationException($"'{scene.Name}' is still opening.");
     }
 
     /// <summary>
@@ -495,11 +495,11 @@ public static class EditorSceneManager
     private static void Close(OpenScene scene)
     {
         SceneClosing?.Invoke(scene);
-        scene.Dirty = false;
-        scene.ActivatesOnLoad = false;
-        if (scene.LoadPending)
+        scene._dirty = false;
+        scene._activatesOnLoad = false;
+        if (scene._loadPending)
         {
-            scene.LoadPending = false;
+            scene._loadPending = false;
             return;
         }
 
@@ -509,10 +509,10 @@ public static class EditorSceneManager
             if (selected is GameObject go && (!go.IsValid() || ReferenceEquals(go.Section, section)))
                 Selection.RemoveFromSelection(selected);
         Undo.DropScene(scene);
-        scene.UnloadPending = true;
+        scene._unloadPending = true;
         s_pending.Add(() =>
         {
-            scene.UnloadPending = false;
+            scene._unloadPending = false;
             if (section.IsLoaded) EditWorld.UnloadNow(section);
             if (ReferenceEquals(scene.Section, section)) scene.Section = null;
         });
@@ -538,16 +538,16 @@ public static class EditorSceneManager
     }
 
     /// <summary>Whether a scene has changes its file does not.</summary>
-    public static bool IsDirty(OpenScene scene) => scene.Dirty;
+    public static bool IsDirty(OpenScene scene) => scene._dirty;
 
     /// <summary>Whether any open scene has unsaved changes.</summary>
-    public static bool HasDirtyScenes => s_open.Any(o => o.Dirty);
+    public static bool HasDirtyScenes => s_open.Any(o => o._dirty);
 
     /// <summary>Marks a scene as changed. Nothing marks during play, since play scenes are never saved.</summary>
     public static void MarkDirty(OpenScene? scene)
     {
         if (scene == null || Application.IsPlaying || !scene.IsLoaded) return;
-        scene.Dirty = true;
+        scene._dirty = true;
     }
 
     /// <summary>Writes a loaded scene to its file. False for an untitled scene, which needs <see cref="SaveAs"/>.</summary>
@@ -579,7 +579,7 @@ public static class EditorSceneManager
     {
         bool all = true;
         foreach (OpenScene scene in s_open.ToArray())
-            if (scene.Dirty && scene.IsLoaded && !Save(scene)) all = false;
+            if (scene._dirty && scene.IsLoaded && !Save(scene)) all = false;
         return all;
     }
 
@@ -612,7 +612,7 @@ public static class EditorSceneManager
             }
             section.Name = scene.Name;
             if (ReferenceEquals(section, EditWorld.ActiveSection)) EditWorld.Name = scene.Name;
-            scene.Dirty = false;
+            scene._dirty = false;
 
             SceneSaved?.Invoke(scene);
             SetupChanged();
@@ -723,7 +723,7 @@ public static class EditorSceneManager
     /// </summary>
     public static void ConfirmClosing(Action proceed, IEnumerable<OpenScene>? closing = null)
     {
-        List<OpenScene> dirty = [.. (closing ?? s_open).Where(o => o.Dirty)];
+        List<OpenScene> dirty = [.. (closing ?? s_open).Where(o => o._dirty)];
         if (dirty.Count == 0 || !CanEditScenes)
         {
             proceed();
@@ -739,7 +739,7 @@ public static class EditorSceneManager
     {
         foreach (OpenScene scene in scenes)
         {
-            if (!scene.Dirty) continue;
+            if (!scene._dirty) continue;
             if (Save(scene)) continue;
             if (scene.Path == null) EditorApplication.PromptSaveAs(scene, () => SaveThen(scenes, proceed));
             return;
@@ -927,7 +927,7 @@ public sealed class OpenScene
 
     public bool IsActive => Section is { IsLoaded: true } section && ReferenceEquals(section, section.Instance.ActiveSection);
 
-    public bool IsDirty => Dirty;
+    public bool IsDirty => _dirty;
 
     private bool _hidden;
 
@@ -943,10 +943,10 @@ public sealed class OpenScene
         }
     }
 
-    internal bool Dirty;
-    internal bool LoadPending;
-    internal bool UnloadPending;
-    internal bool ActivatesOnLoad;
+    internal bool _dirty;
+    internal bool _loadPending;
+    internal bool _unloadPending;
+    internal bool _activatesOnLoad;
 
     public override string ToString() => Name;
 }

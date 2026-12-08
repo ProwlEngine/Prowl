@@ -432,7 +432,7 @@ public class SceneLoadTests : RuntimeTestBase
         Scene main = Scene.Main;
         await main.ProbeRebuild!;
         Scene.ProbeSet merged = main.Probes!;
-        int version = main.BakedLightingVersion;
+        int version = main._bakedLightingVersion;
 
         main.ActiveSection = empty.Section!;
         empty.Section!.Unload();
@@ -440,7 +440,7 @@ public class SceneLoadTests : RuntimeTestBase
 
         Assert.Null(main.ProbeRebuild);
         Assert.Same(merged, main.Probes);
-        Assert.Equal(version, main.BakedLightingVersion);
+        Assert.Equal(version, main._bakedLightingVersion);
     }
 
     [Fact]

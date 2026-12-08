@@ -281,11 +281,11 @@ public sealed class HandleContext
         Float2? sa = WorldToScreen(a), sb = WorldToScreen(b);
         if (sa is null || sb is null)
         {
-            const float near = 1e-3f;
+            const float Near = 1e-3f;
             float da = DepthOf(a), db = DepthOf(b);
-            if (da < near && db < near) return;
-            if (da < near) a += (b - a) * ((near - da) / (db - da));
-            else b += (a - b) * ((near - db) / (da - db));
+            if (da < Near && db < Near) return;
+            if (da < Near) a += (b - a) * ((Near - da) / (db - da));
+            else b += (a - b) * ((Near - db) / (da - db));
             sa = WorldToScreen(a);
             sb = WorldToScreen(b);
             if (sa is null || sb is null) return;

@@ -266,26 +266,26 @@ public class EditorThemeData
 
     // Default ramp stops (RGB) = Origami's ramps. Customization is applied on top of Origami's
     // live theme, preserving each stop's alpha, so translucent glass surfaces stay glass.
-    private static readonly Color[] DefaultNeutral = [H("#06060E"), H("#96A0FF"), H("#161628"), H("#0E0E1C"), H("#181830"), H("#22223E"), H("#30304E")];
-    private static readonly Color[] DefaultPurple  = [H("#14153A"), H("#1E1F4D"), H("#2E3072"), H("#464B9E"), H("#6366F1"), H("#818CF8"), H("#A5B4FC")];
-    private static readonly Color[] DefaultBlue    = [H("#1A0F33"), H("#241547"), H("#372066"), H("#4E2E8C"), H("#8B5CF6"), H("#A78BFA"), H("#C4B5FD")];
-    private static readonly Color[] DefaultRed     = [H("#1F0E10"), H("#3A181E"), H("#5A242C"), H("#8C3442"), H("#FB7185"), H("#FC8C9C"), H("#FAAFBA")];
-    private static readonly Color[] DefaultGreen   = [H("#0F1F15"), H("#162C20"), H("#1F4530"), H("#2D6446"), H("#4ADE80"), H("#78E6A0"), H("#AAF0C3")];
-    private static readonly Color[] DefaultAmber   = [H("#1F1808"), H("#3A2A10"), H("#5C4017"), H("#825C28"), H("#FBBF24"), H("#FCD060"), H("#FAE0A0")];
-    private static readonly Color[] DefaultInk     = [H("#494960"), H("#6A6A86"), H("#9090AB"), H("#BBBBD4"), H("#EAEAF7"), H("#FFFFFF"), H("#FFFFFF")];
+    private static readonly Color[] s_defaultNeutral = [H("#06060E"), H("#96A0FF"), H("#161628"), H("#0E0E1C"), H("#181830"), H("#22223E"), H("#30304E")];
+    private static readonly Color[] s_defaultPurple  = [H("#14153A"), H("#1E1F4D"), H("#2E3072"), H("#464B9E"), H("#6366F1"), H("#818CF8"), H("#A5B4FC")];
+    private static readonly Color[] s_defaultBlue    = [H("#1A0F33"), H("#241547"), H("#372066"), H("#4E2E8C"), H("#8B5CF6"), H("#A78BFA"), H("#C4B5FD")];
+    private static readonly Color[] s_defaultRed     = [H("#1F0E10"), H("#3A181E"), H("#5A242C"), H("#8C3442"), H("#FB7185"), H("#FC8C9C"), H("#FAAFBA")];
+    private static readonly Color[] s_defaultGreen   = [H("#0F1F15"), H("#162C20"), H("#1F4530"), H("#2D6446"), H("#4ADE80"), H("#78E6A0"), H("#AAF0C3")];
+    private static readonly Color[] s_defaultAmber   = [H("#1F1808"), H("#3A2A10"), H("#5C4017"), H("#825C28"), H("#FBBF24"), H("#FCD060"), H("#FAE0A0")];
+    private static readonly Color[] s_defaultInk     = [H("#494960"), H("#6A6A86"), H("#9090AB"), H("#BBBBD4"), H("#EAEAF7"), H("#FFFFFF"), H("#FFFFFF")];
 
     private static Color H(string hex) => ColorTranslator.FromHtml(hex);
 
     /// <summary>Initialize ramp offsets from the Origami defaults. Must be called after deserialization.</summary>
     public void InitRamps()
     {
-        Neutral.Init(7, 4, DefaultNeutral);   // ★ = C500 (index 4)
-        Purple.Init(7, 4, DefaultPurple);
-        Blue.Init(7, 4, DefaultBlue);
-        Red.Init(7, 4, DefaultRed);
-        Green.Init(7, 4, DefaultGreen);
-        Amber.Init(7, 4, DefaultAmber);
-        Ink.Init(7, 4, DefaultInk);
+        Neutral.Init(7, 4, s_defaultNeutral);   // ★ = C500 (index 4)
+        Purple.Init(7, 4, s_defaultPurple);
+        Blue.Init(7, 4, s_defaultBlue);
+        Red.Init(7, 4, s_defaultRed);
+        Green.Init(7, 4, s_defaultGreen);
+        Amber.Init(7, 4, s_defaultAmber);
+        Ink.Init(7, 4, s_defaultInk);
     }
 
     /// <summary>Overlay this customization onto Origami's live theme: overwrite each ramp's RGB from the

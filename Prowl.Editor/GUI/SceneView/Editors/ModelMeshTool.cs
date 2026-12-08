@@ -42,10 +42,10 @@ public sealed class ModelMeshTool : SceneTool
     private const float PickRadius = 9f;
     private const float DragThreshold = 4f;
 
-    private static readonly Color32 IdleColor = new(150, 190, 230, 200);
-    private static readonly Color32 PickedColor = new(255, 210, 80, 255);
-    private static readonly Color32 SeamColor = new(235, 70, 55, 255);
-    private static readonly Color32 FaceFill = new(255, 200, 90, 60);
+    private static readonly Color32 s_idleColor = new(150, 190, 230, 200);
+    private static readonly Color32 s_pickedColor = new(255, 210, 80, 255);
+    private static readonly Color32 s_seamColor = new(235, 70, 55, 255);
+    private static readonly Color32 s_faceFill = new(255, 200, 90, 60);
 
     /// <summary>The objects being edited, empty outside edit mode.</summary>
     private readonly List<ModelObject> _edited = [];
@@ -1115,7 +1115,7 @@ public sealed class ModelMeshTool : SceneTool
     private void TickObjectModal(SceneToolContext ctx)
     {
         ModalState state = _objectModal!.Tick(ctx);
-        ctx.Draw.Label(_objectSession!.Pivot, _objectModal.Status, PickedColor);
+        ctx.Draw.Label(_objectSession!.Pivot, _objectModal.Status, s_pickedColor);
         if (state == ModalState.Running) _objectModal.Replay();
         else EndObjectModal(cancel: state == ModalState.Cancelled);
     }
@@ -1162,20 +1162,20 @@ public sealed class ModelMeshTool : SceneTool
     //  Mode strip
     // ================================================================
 
-    private static readonly EditorGlyphIcon ObjectIcon = new(EditorIcons.ArrowPointer), PointIcon = new(EditorIcons.CircleDot),
-        EdgeIcon = new(EditorIcons.Slash), FaceIcon = new(EditorIcons.Square);
+    private static readonly EditorGlyphIcon s_objectIcon = new(EditorIcons.ArrowPointer), s_pointIcon = new(EditorIcons.CircleDot),
+        s_edgeIcon = new(EditorIcons.Slash), s_faceIcon = new(EditorIcons.Square);
 
     /// <summary>Object mode and the three select modes, beside the scene view's tool buttons.</summary>
     public override void OnToolStripGUI(SceneToolContext ctx, Paper paper, string id)
     {
         EditorGUI.ToolStripGroup(paper, $"{id}_modes", () =>
         {
-            EditorGUI.ToolStripButton(paper, $"{id}_object", ObjectIcon, ShortcutManager.GetTooltip(Loc.Get("model.menu.object_mode"), "ModelEdit/Toggle"), !Editing, Leave);
-            EditorGUI.ToolStripButton(paper, $"{id}_vertex", PointIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_vertex"), "MeshEdit/VertexMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_object", s_objectIcon, ShortcutManager.GetTooltip(Loc.Get("model.menu.object_mode"), "ModelEdit/Toggle"), !Editing, Leave);
+            EditorGUI.ToolStripButton(paper, $"{id}_vertex", s_pointIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_vertex"), "MeshEdit/VertexMode"),
                 Editing && Mode == SelectMode.Vertex, () => EditIn(SelectMode.Vertex));
-            EditorGUI.ToolStripButton(paper, $"{id}_edge", EdgeIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_edge"), "MeshEdit/EdgeMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_edge", s_edgeIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_edge"), "MeshEdit/EdgeMode"),
                 Editing && Mode == SelectMode.Edge, () => EditIn(SelectMode.Edge));
-            EditorGUI.ToolStripButton(paper, $"{id}_face", FaceIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_face"), "MeshEdit/FaceMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_face", s_faceIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_face"), "MeshEdit/FaceMode"),
                 Editing && Mode == SelectMode.Face, () => EditIn(SelectMode.Face));
         }, null);
     }
@@ -1715,7 +1715,7 @@ public sealed class ModelMeshTool : SceneTool
         }
         string count = op.MaxCount > 1 ? $"  {_operatorGood.Count}" : "";
         string entry = _operatorTyped.Length > 0 ? $"  [{_operatorTyped}]" : "";
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format) + count + entry, PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format) + count + entry, s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -1969,7 +1969,7 @@ public sealed class ModelMeshTool : SceneTool
             ctx.Draw.Circle(_session.Pivot, ctx.Camera.GameObject.Transform.Forward, ProportionalRadius, new Color32(255, 255, 255, 150), 1f);
         }
         ModalState state = modal.Tick(ctx);
-        ctx.Draw.Label(_session!.Pivot, modal.Status, PickedColor);
+        ctx.Draw.Label(_session!.Pivot, modal.Status, s_pickedColor);
         if (state == ModalState.Running)
         {
             PreviewSession(modal.Replay);
@@ -2070,7 +2070,7 @@ public sealed class ModelMeshTool : SceneTool
         if (wheel != 0f) _loopCuts = Math.Clamp(_loopCuts + (wheel > 0f ? 1 : -1), 1, 64);
         _loopEdge = NearestEdge(ctx, throughSurface: true);
         if (_loopEdge is { } hovered && EdgeOf(hovered) is { } edge) DrawRing(hovered.Model, edge);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _loopCuts }), PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _loopCuts }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2233,7 +2233,7 @@ public sealed class ModelMeshTool : SceneTool
         if (_knife.Count > 0) ctx.Draw.Line(Near(_knife[^1].Pixel), Near(pixel), new Color32(255, 220, 90, 140), 1.5f);
         foreach ((Float2 placed, _) in _knife) ctx.Draw.Dot(Near(placed), colour, 7f);
         ctx.Draw.Dot(Near(pixel), landed.Vertex != null ? new Color32(120, 255, 140, 255) : landed.Edge != null ? new Color32(90, 200, 255, 255) : colour, 9f);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Backspace) && _knife.Count > 0) _knife.RemoveAt(_knife.Count - 1);
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
@@ -2307,7 +2307,7 @@ public sealed class ModelMeshTool : SceneTool
     // ================================================================
 
     private const float LineVertexRadius = 14f, LineMiddleRadius = 12f, LineEdgeRadius = 9f, LineHandleRadius = 12f, LineMinDrag = 5f;
-    private static readonly Color32 LineColor = new(255, 220, 90, 255), SnapColor = new(120, 255, 140, 255), HandleColor = new(90, 200, 255, 255);
+    private static readonly Color32 s_lineColor = new(255, 220, 90, 255), s_snapColor = new(120, 255, 140, 255), s_handleColor = new(90, 200, 255, 255);
 
     // An end of a drawn line in the world, on a point or an edge of the drawn object when it snapped to one
     private readonly record struct DrawEnd(Float3 World, GeometryData.Vertex? Vertex = null, GeometryData.Edge? Edge = null)
@@ -2479,22 +2479,22 @@ public sealed class ModelMeshTool : SceneTool
         if (_lineDragging || _linePending)
         {
             Float3[] points = LinePoints();
-            for (int i = 1; i < points.Length; i++) batch.Line(points[i - 1], points[i], LineColor, 2f);
-            batch.Point(_lineStart.World, _lineStart.Snapped ? SnapColor : LineColor, 8f);
-            batch.Point(_lineEnd.World, _lineEnd.Snapped ? SnapColor : LineColor, 8f);
+            for (int i = 1; i < points.Length; i++) batch.Line(points[i - 1], points[i], s_lineColor, 2f);
+            batch.Point(_lineStart.World, _lineStart.Snapped ? s_snapColor : s_lineColor, 8f);
+            batch.Point(_lineEnd.World, _lineEnd.Snapped ? s_snapColor : s_lineColor, 8f);
             if (_lineCurved)
-                foreach (Float3 point in points[1..^1]) batch.Point(point, LineColor, 4f);
+                foreach (Float3 point in points[1..^1]) batch.Point(point, s_lineColor, 4f);
         }
         if (_linePending)
         {
-            batch.Line(_lineStart.World, _lineHandles[0], HandleColor, 1f);
-            batch.Line(_lineEnd.World, _lineHandles[1], HandleColor, 1f);
-            batch.Point(_lineHandles[0], HandleColor, 10f);
-            batch.Point(_lineHandles[1], HandleColor, 10f);
+            batch.Line(_lineStart.World, _lineHandles[0], s_handleColor, 1f);
+            batch.Line(_lineEnd.World, _lineHandles[1], s_handleColor, 1f);
+            batch.Point(_lineHandles[0], s_handleColor, 10f);
+            batch.Point(_lineHandles[1], s_handleColor, 10f);
             string length = _lineTyped.Length > 0 ? _lineTyped : Float3.Distance(_lineStart.World, _lineEnd.World).ToString("0.###");
-            ctx.Draw.Label(_lineEnd.World, length, LineColor);
+            ctx.Draw.Label(_lineEnd.World, length, s_lineColor);
         }
-        if (!_lineDragging && _lineGrabbed < 0) batch.Point(under.World, under.Snapped ? SnapColor : LineColor, under.Snapped ? 9f : 5f);
+        if (!_lineDragging && _lineGrabbed < 0) batch.Point(under.World, under.Snapped ? s_snapColor : s_lineColor, under.Snapped ? 9f : 5f);
     }
 
     private int HandleUnder(SceneToolContext ctx)
@@ -2628,14 +2628,14 @@ public sealed class ModelMeshTool : SceneTool
         else if (onSurface) point -= handles.MouseRay.Direction * QuadLift;
 
         Prowl.Graphite.Rendering.GizmoBatch batch = Runtime.Resources.Scene.Active.Gizmos.Batch;
-        for (int i = 1; i < _quadCorners.Count; i++) batch.Line(_quadCorners[i - 1].World, _quadCorners[i].World, LineColor, 2f);
+        for (int i = 1; i < _quadCorners.Count; i++) batch.Line(_quadCorners[i - 1].World, _quadCorners[i].World, s_lineColor, 2f);
         if (onSurface)
         {
-            if (_quadCorners.Count > 0) batch.Line(_quadCorners[^1].World, point, LineColor, 1.5f);
-            if (_quadCorners.Count == 3) batch.Line(point, _quadCorners[0].World, LineColor, 1.5f);
-            batch.Point(point, near != null ? SnapColor : LineColor, 8f);
+            if (_quadCorners.Count > 0) batch.Line(_quadCorners[^1].World, point, s_lineColor, 1.5f);
+            if (_quadCorners.Count == 3) batch.Line(point, _quadCorners[0].World, s_lineColor, 1.5f);
+            batch.Point(point, near != null ? s_snapColor : s_lineColor, 8f);
         }
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.quads_status", new { count = _quadCorners.Count }), PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.quads_status", new { count = _quadCorners.Count }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Backspace) && _quadCorners.Count > 0) _quadCorners.RemoveAt(_quadCorners.Count - 1);
 
@@ -3168,7 +3168,7 @@ public sealed class ModelMeshTool : SceneTool
                 if (hidden.Faces.Contains(face)) continue;
                 foreach ((GeometryData.Loop a, GeometryData.Loop b, GeometryData.Loop c) in GeometryUVs.Triangles(face))
                     batch.Triangle(Float4x4.TransformPoint(a.Vert.Point, toWorld), Float4x4.TransformPoint(b.Vert.Point, toWorld),
-                        Float4x4.TransformPoint(c.Vert.Point, toWorld), FaceFill);
+                        Float4x4.TransformPoint(c.Vert.Point, toWorld), s_faceFill);
             }
 
             foreach (GeometryData.Edge edge in model.Mesh.Edges)
@@ -3176,7 +3176,7 @@ public sealed class ModelMeshTool : SceneTool
                 if (hidden.Edges.Contains(edge) || edge.IsHidden) continue;
                 bool picked = selection.Edges.Contains(edge), seam = GeometryUVs.IsSeam(edge);
                 batch.Line(Float4x4.TransformPoint(edge.Vert1.Point, toWorld), Float4x4.TransformPoint(edge.Vert2.Point, toWorld),
-                    picked ? PickedColor : seam ? SeamColor : IdleColor, picked || seam ? 2.5f : 1f);
+                    picked ? s_pickedColor : seam ? s_seamColor : s_idleColor, picked || seam ? 2.5f : 1f);
             }
 
             if (Mode == SelectMode.Vertex)
@@ -3185,7 +3185,7 @@ public sealed class ModelMeshTool : SceneTool
                 {
                     if (hidden.Vertices.Contains(vertex)) continue;
                     bool picked = selection.Vertices.Contains(vertex);
-                    batch.Point(Float4x4.TransformPoint(vertex.Point, toWorld), picked ? PickedColor : IdleColor, picked ? 8f : 6f);
+                    batch.Point(Float4x4.TransformPoint(vertex.Point, toWorld), picked ? s_pickedColor : s_idleColor, picked ? 8f : 6f);
                 }
             }
             else if (Mode == SelectMode.Face)
@@ -3194,7 +3194,7 @@ public sealed class ModelMeshTool : SceneTool
                 {
                     if (hidden.Faces.Contains(face) || !IsFirstOfItsFace(face)) continue;
                     bool picked = selection.Faces.Contains(face);
-                    batch.Point(Float4x4.TransformPoint(Centre(face.LogicalFace()), toWorld), picked ? PickedColor : IdleColor, picked ? 7f : 5f);
+                    batch.Point(Float4x4.TransformPoint(Centre(face.LogicalFace()), toWorld), picked ? s_pickedColor : s_idleColor, picked ? 7f : 5f);
                 }
             }
         }

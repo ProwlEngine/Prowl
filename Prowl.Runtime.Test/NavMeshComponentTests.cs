@@ -797,11 +797,11 @@ public class NavMeshComponentTests : RuntimeTestBase
         Tick(scene, 2);
         Assert.True(agent.IsOnNavMesh);
 
-        SetFieldAsTheInspectorWould(agent, "agentTypeId", new NavMeshAgentTypeId(NavMeshAgentTypes.Humanoid + 7));
+        SetFieldAsTheInspectorWould(agent, "_agentTypeId", new NavMeshAgentTypeId(NavMeshAgentTypes.Humanoid + 7));
         agent.OnValidate();
         Assert.False(agent.IsOnNavMesh, "no surface bakes that type, so the agent must come off the mesh");
 
-        SetFieldAsTheInspectorWould(agent, "agentTypeId", surface.AgentTypeId);
+        SetFieldAsTheInspectorWould(agent, "_agentTypeId", surface.AgentTypeId);
         agent.OnValidate();
         Assert.True(agent.IsOnNavMesh);
     }

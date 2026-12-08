@@ -80,8 +80,8 @@ public abstract class UIAsset : Asset
     [SerializeIgnore] private readonly string _memoryId = Guid.NewGuid().ToString();
     [SerializeIgnore] private readonly List<string> _linkTargets = [];
 
-    [ThreadStatic] private static Stack<UIComponent>? t_pending;
-    [ThreadStatic] private static HashSet<UIComponent>? t_seen;
+    [ThreadStatic] private static Stack<UIComponent>? s_pending;
+    [ThreadStatic] private static HashSet<UIComponent>? s_seen;
 
     protected UIAsset(string name) : base(name) { }
 
@@ -111,17 +111,17 @@ public abstract class UIAsset : Asset
     public int ComponentsFingerprint()
     {
         int hash = 0;
-        t_pending ??= new Stack<UIComponent>();
-        t_seen ??= [];
-        t_pending.Clear();
-        t_seen.Clear();
-        foreach (UIComponent component in Components) t_pending.Push(component);
-        while (t_pending.Count > 0)
+        s_pending ??= new Stack<UIComponent>();
+        s_seen ??= [];
+        s_pending.Clear();
+        s_seen.Clear();
+        foreach (UIComponent component in Components) s_pending.Push(component);
+        while (s_pending.Count > 0)
         {
-            UIComponent component = t_pending.Pop();
-            if (ReferenceEquals(component, this) || !t_seen.Add(component) || !Ready(component)) continue;
+            UIComponent component = s_pending.Pop();
+            if (ReferenceEquals(component, this) || !s_seen.Add(component) || !Ready(component)) continue;
             hash = HashCode.Combine(hash, component.Revision, component.ContentVersion);
-            foreach (UIComponent inner in component.Components) t_pending.Push(inner);
+            foreach (UIComponent inner in component.Components) s_pending.Push(inner);
         }
         return hash;
     }

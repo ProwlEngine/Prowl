@@ -873,7 +873,7 @@ public class EditorAssetBackend : AssetBackend
 
             // Only the caches needed the GUIDs. Left on, what the import built would be a second object claiming each one.
             foreach (Asset built in ctx.SubAssets.Append(ctx.MainAsset))
-                if (built is { Registered: false }) built.SetIdentity(Guid.Empty, "");
+                if (built is { _registered: false }) built.SetIdentity(Guid.Empty, "");
 
             return true;
         }

@@ -53,11 +53,11 @@ public sealed class CSGModel : Component
     public bool LightmapUVsStale { get; private set; }
 
     /// <summary>Geometry hash the current mesh's UV2 was unwrapped from, or 0 when it never was.</summary>
-    [SerializeField, HideInInspector] private long lightmapUVHash;
+    [SerializeField, HideInInspector] [FormerlySerializedAs("lightmapUVHash")] private long _lightmapUVHash;
 
     // Hashes of the saved meshes as built, before any unwrap, so the first rebuild after a load can keep them
-    [SerializeField, HideInInspector] private long visibleHash;
-    [SerializeField, HideInInspector] private long collisionHash;
+    [SerializeField, HideInInspector] [FormerlySerializedAs("visibleHash")] private long _visibleHash;
+    [SerializeField, HideInInspector] [FormerlySerializedAs("collisionHash")] private long _collisionHash;
 
     // The hashes of the meshes held now. Not serialized, so an undo of the fields above cannot fool the comparison
     [SerializeIgnore] private long _visibleKey;
@@ -66,7 +66,7 @@ public sealed class CSGModel : Component
     [SerializeIgnore] private bool _hidesAll;
 
     /// <summary>Editor only: brushes left out of what the viewport draws. They still shape the model and its saved mesh.</summary>
-    internal static Func<CSGBrush, bool>? EditorHidden;
+    internal static Func<CSGBrush, bool>? s_editorHidden;
 
 
     [SerializeIgnore] private double _geometryChangedAt = double.NegativeInfinity;
@@ -336,21 +336,21 @@ public sealed class CSGModel : Component
     private Mesh? BuildPreview(GeometryData geometry, out bool hidesAll)
     {
         hidesAll = false;
-        if (EditorHidden == null) return null;
+        if (s_editorHidden == null) return null;
 
         bool any = false;
         foreach (CSGBrush brush in _brushes.Keys)
-            if (brush.IsValid() && EditorHidden(brush)) { any = true; break; }
+            if (brush.IsValid() && s_editorHidden(brush)) { any = true; break; }
         if (!any) return null;
 
         CSGMeshes preview = CSGMeshBuilder.Build(geometry, (brushId, face) =>
         {
             CSGSurfaceInfo info = ResolveSurface(brushId, face);
-            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && EditorHidden(link.Brush)) info.Render = false;
+            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && s_editorHidden(link.Brush)) info.Render = false;
             info.Collide = false;
             return info;
         }, GameObject.Name);
-        _meshCache.FlagsStale = true;
+        _meshCache._flagsStale = true;
         _previewMaterials.Clear();
         _previewMaterials.AddRange(preview.Materials);
         hidesAll = preview.Visible.IsNotValid();
@@ -359,7 +359,7 @@ public sealed class CSGModel : Component
 
     [SerializeIgnore] private readonly List<Material?> _previewMaterials = [];
 
-    /// <summary>Editor only: builds what the viewport draws again after <see cref="EditorHidden"/> changed. The model itself is not rebuilt.</summary>
+    /// <summary>Editor only: builds what the viewport draws again after <see cref="s_editorHidden"/> changed. The model itself is not rebuilt.</summary>
     internal void RefreshHidden()
     {
         if (_geometry == null) return;
@@ -380,7 +380,7 @@ public sealed class CSGModel : Component
             return;
         }
 
-        LightmapUVsStale = lightmapUVHash == 0 || lightmapUVHash != _visibleKey;
+        LightmapUVsStale = _lightmapUVHash == 0 || _lightmapUVHash != _visibleKey;
 
         if (!LightmapUVsStale) return;
 
@@ -393,7 +393,7 @@ public sealed class CSGModel : Component
         if (_visible.IsNotValid()) return;
 
         CSGLightmapUVs.Generate(_visible);
-        lightmapUVHash = _visibleKey;
+        _lightmapUVHash = _visibleKey;
         LightmapUVsStale = false;
     }
 
@@ -733,10 +733,10 @@ public sealed class CSGModel : Component
         _visible = KeepOrReplace(_visible, meshes.Visible, ref _visibleKey);
 
         // A new mesh carries no unwrap, even when its geometry matches the one that was unwrapped
-        if (!ReferenceEquals(previous, _visible)) lightmapUVHash = 0;
+        if (!ReferenceEquals(previous, _visible)) _lightmapUVHash = 0;
         if (!DefersCollider) _collision = KeepOrReplace(_collision, meshes.Collision, ref _collisionKey);
-        visibleHash = _visibleKey;
-        collisionHash = _collisionKey;
+        _visibleHash = _visibleKey;
+        _collisionHash = _collisionKey;
         _preview = BuildPreview(_geometry!, out _hidesAll);
 
         GeneratedMaterials.Clear();
@@ -769,7 +769,7 @@ public sealed class CSGModel : Component
         _colliderStale = false;
         if (_geometry != null)
             _collision = KeepOrReplace(_collision, CSGMeshBuilder.BuildCollision(_geometry, ResolveSurface, GameObject.Name), ref _collisionKey);
-        collisionHash = _collisionKey;
+        _collisionHash = _collisionKey;
         ApplyCollider();
     }
 
@@ -798,7 +798,7 @@ public sealed class CSGModel : Component
             if (renderer.IsValid() && IsGenerated(renderer.Mesh))
             {
                 _visible = renderer.Mesh;
-                _visibleKey = visibleHash;
+                _visibleKey = _visibleHash;
             }
         }
 
@@ -808,7 +808,7 @@ public sealed class CSGModel : Component
             if (collider.IsValid() && IsGenerated(collider.Mesh))
             {
                 _collision = collider.Mesh;
-                _collisionKey = collisionHash;
+                _collisionKey = _collisionHash;
             }
         }
     }

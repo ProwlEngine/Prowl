@@ -82,7 +82,7 @@ internal sealed class Clip
 /// <summary>A Figma style WYSIWYG editor for Paper game UI.</summary>
 internal sealed partial class Designer
 {
-    private Paper Ui;
+    private Paper _ui;
     private readonly UIAsset _design;
     private int _componentsSeen;
     private readonly DesignAssets _assets = new();
@@ -185,10 +185,10 @@ internal sealed partial class Designer
 
     public void Render(Paper paper, float width, float height, bool shortcuts)
     {
-        Ui = paper;
+        _ui = paper;
         _width = width;
         _height = height;
-        _statusTime -= Ui.DeltaTime;
+        _statusTime -= _ui.DeltaTime;
         int components = _design.ComponentsFingerprint();
         if (components != _componentsSeen)
         {
@@ -200,7 +200,7 @@ internal sealed partial class Designer
         Doc.Devices = Prefs.Devices;
         if (!ReferenceEquals(ScreenBreakpoints.All, Settings.Breakpoints)) Settings.Apply();
         // A drag records once and keeps changing values every frame it is held
-        if (_dragging && !Ui.IsPointerDown(PaperMouseBtn.Left)) _dragging = false;
+        if (_dragging && !_ui.IsPointerDown(PaperMouseBtn.Left)) _dragging = false;
         bool edited = _docDirty;
         if (_docDirty || _dragging)
         {
@@ -219,10 +219,10 @@ internal sealed partial class Designer
 
         if (shortcuts) HandleShortcuts();
 
-        using (Ui.Column("app").Width(width).Height(height).Enter())
+        using (_ui.Column("app").Width(width).Height(height).Enter())
         {
             TopBar();
-            using (Ui.Row("body").Height(UnitValue.Stretch()).Enter())
+            using (_ui.Row("body").Height(UnitValue.Stretch()).Enter())
             {
                 if (!_preview) LeftPanel();
                 CanvasArea();
@@ -235,7 +235,7 @@ internal sealed partial class Designer
 
     private ElementBuilder Label(string id, string text, float size = 12, Color? color = null, FontFile font = null, int intId = 0)
     {
-        return Ui.Box(id, intId)
+        return _ui.Box(id, intId)
             .Width(UnitValue.Auto).Height(UnitValue.Auto)
             .Text(text, font ?? UiFont).FontSize(Fs(size)).TextColor(color ?? T.Ink.C500)
             .Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
@@ -243,14 +243,14 @@ internal sealed partial class Designer
 
     private void Divider(string id, bool vertical, int intId = 0)
     {
-        var b = Ui.Box(id, intId).BackgroundColor(Th(EditorTheme.BorderSoft)).IsNotInteractable();
+        var b = _ui.Box(id, intId).BackgroundColor(Th(EditorTheme.BorderSoft)).IsNotInteractable();
         if (vertical) b.Width(1).Height(UnitValue.Stretch());
         else b.Height(1).Width(UnitValue.Stretch());
     }
 
     private void OptionButtons()
     {
-        Origami.IconButton(Ui, "viewOptions", OrigamiGlyphs.Sliders, () => Origami.ContextMenu(Ui.PointerPos.X, Ui.PointerPos.Y, ViewMenu))
+        Origami.IconButton(_ui, "viewOptions", OrigamiGlyphs.Sliders, () => Origami.ContextMenu(_ui.PointerPos.X, _ui.PointerPos.Y, ViewMenu))
             .Tooltip("View options").Ghost().Height(30).Show();
     }
 
@@ -276,12 +276,12 @@ internal sealed partial class Designer
 
     private void TopBar()
     {
-        using (Ui.Row("topbar").Height(TopBarHeight).Padding(10, 10, 0, 0).Gap(8)
+        using (_ui.Row("topbar").Height(TopBarHeight).Padding(10, 10, 0, 0).Gap(8)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
             if (!_preview)
             {
-                Origami.IconToolbar(Ui, "tools", (int)_tool, i => SetTool((Tool)i))
+                Origami.IconToolbar(_ui, "tools", (int)_tool, i => SetTool((Tool)i))
                     .Item(Icons.Move, ShortcutManager.GetTooltip("Move", "PaperDesigner/ToolSelect"))
                     .Item(Icons.Frame, ShortcutManager.GetTooltip("Frame", "PaperDesigner/ToolFrame"))
                     .Item(Icons.Rect, ShortcutManager.GetTooltip("Rectangle", "PaperDesigner/ToolRectangle"))
@@ -292,26 +292,26 @@ internal sealed partial class Designer
                     .ButtonSize(30)
                     .Show();
 
-                Ui.Box("sp1").Width(UnitValue.Stretch()).IsNotInteractable();
+                _ui.Box("sp1").Width(UnitValue.Stretch()).IsNotInteractable();
                 ContextBar();
-                Ui.Box("sp2").Width(UnitValue.Stretch()).IsNotInteractable();
+                _ui.Box("sp2").Width(UnitValue.Stretch()).IsNotInteractable();
 
-                Origami.Dropdown(Ui, "zoom", -1, i => SetZoom(new[] { 0.1f, 0.25f, 0.5f, 1f, 2f }[i]),
+                Origami.Dropdown(_ui, "zoom", -1, i => SetZoom(new[] { 0.1f, 0.25f, 0.5f, 1f, 2f }[i]),
                         new[] { "10%", "25%", "50%", "100%", "200%" })
                     .Placeholder($"{_zoom * 100:0}%").Width(80).Height(30).Show();
                 OptionButtons();
-                Origami.Button(Ui, "preview", "Preview", StartPreview).LeadingIcon(Icons.Play).Primary().Height(30).Show();
+                Origami.Button(_ui, "preview", "Preview", StartPreview).LeadingIcon(Icons.Play).Primary().Height(30).Show();
             }
             else
             {
                 Label("previewTitle", "Prototype preview", 13, T.Ink.C600, UiSemi);
-                Ui.Box("sp1").Width(UnitValue.Stretch()).IsNotInteractable();
+                _ui.Box("sp1").Width(UnitValue.Stretch()).IsNotInteractable();
                 var devices = CanvasDevices;
-                Origami.Dropdown(Ui, "pdev", _previewDevice, i => _previewDevice = i, devices.Select(d => $"{d.Name}  {d.Width:0}x{d.Height:0}").ToArray())
+                Origami.Dropdown(_ui, "pdev", _previewDevice, i => _previewDevice = i, devices.Select(d => $"{d.Name}  {d.Width:0}x{d.Height:0}").ToArray())
                     .Width(240).Height(30).Show();
-                Origami.Button(Ui, "restart", "Restart", () => _runtime.Reset(Screen.Id)).LeadingIcon(Icons.Restart).Height(30).Show();
+                Origami.Button(_ui, "restart", "Restart", () => _runtime.Reset(Screen.Id)).LeadingIcon(Icons.Restart).Height(30).Show();
                 OptionButtons();
-                Origami.Button(Ui, "exitPreview", "Exit preview", () => _preview = false).LeadingIcon(Icons.Stop).Height(30).Show();
+                Origami.Button(_ui, "exitPreview", "Exit preview", () => _preview = false).LeadingIcon(Icons.Stop).Height(30).Show();
             }
         }
         Divider("topLine", false);
@@ -319,7 +319,7 @@ internal sealed partial class Designer
 
     private void ContextBar()
     {
-        using (Ui.Row("context").Width(UnitValue.Auto).Height(32).Gap(6).AlignItems(LayoutAlignment.Center).Enter())
+        using (_ui.Row("context").Width(UnitValue.Auto).Height(32).Gap(6).AlignItems(LayoutAlignment.Center).Enter())
         {
             Label("ctxLabel", "Editing", 13, T.Ink.C300);
 
@@ -328,10 +328,10 @@ internal sealed partial class Designer
             var ids = new List<string> { null };
             ids.AddRange(Doc.Breakpoints.Select(b => b.Id));
             int index = ids.IndexOf(_editBreakpoint);
-            Origami.Dropdown(Ui, "ctxBp", Math.Max(0, index), i => _editBreakpoint = ids[i], names)
+            Origami.Dropdown(_ui, "ctxBp", Math.Max(0, index), i => _editBreakpoint = ids[i], names)
                 .Width(130).Height(30).Show();
 
-            Origami.ButtonGroup(Ui, "ctxState", (int)_editState, i => _editState = (UiState)i)
+            Origami.ButtonGroup(_ui, "ctxState", (int)_editState, i => _editState = (UiState)i)
                 .Item("Normal").Item("Hover").Item("Pressed").Item("Focus")
                 .Height(30).Show();
 
@@ -347,13 +347,13 @@ internal sealed partial class Designer
     private void StatusBar()
     {
         Divider("statusLine", false);
-        using (Ui.Row("status").Height(StatusHeight).Padding(12, 12, 0, 0).Gap(16).AlignItems(LayoutAlignment.Center).Enter())
+        using (_ui.Row("status").Height(StatusHeight).Padding(12, 12, 0, 0).Gap(16).AlignItems(LayoutAlignment.Center).Enter())
         {
             string left = _statusTime > 0 ? _status : _preview
                 ? "Interact with the screen like a player would. Esc exits the preview."
                 : ToolHint();
             Label("statusText", left, 12, T.Ink.C300);
-            Ui.Box("statusSp").Width(UnitValue.Stretch()).IsNotInteractable();
+            _ui.Box("statusSp").Width(UnitValue.Stretch()).IsNotInteractable();
             var screen = Screen;
             Label("statusScreen", $"{screen.Name}  |  reference {screen.ReferenceWidth:0}x{screen.ReferenceHeight:0}  |  {(screen.ScaleMode == ScaleMode.ScaleWithScreen ? $"scale with screen, match {screen.Match:0.00}" : "constant pixel size")}", 12, T.Ink.C300);
             Label("statusSel", _selection.Count == 0 ? "Nothing selected" : $"{_selection.Count} selected", 12, T.Ink.C300);
@@ -378,9 +378,9 @@ internal sealed partial class Designer
     public void Record(string key = null)
     {
         _docDirty = true;
-        _dragging = Ui != null && Ui.IsPointerDown(PaperMouseBtn.Left);
+        _dragging = _ui != null && _ui.IsPointerDown(PaperMouseBtn.Left);
         _design.MarkChanged();
-        double now = Ui?.Time ?? 0;
+        double now = _ui?.Time ?? 0;
         if (key != null && key == _historyKey && now - _historyTime < 0.8 && _edit is { Open: true })
         {
             _historyTime = now;
@@ -935,12 +935,12 @@ internal sealed partial class Designer
     /// <summary>Arrow keys move focus like a d-pad, Enter or Space confirms, Backspace goes back a screen.</summary>
     private void PreviewNavigation()
     {
-        Float2? dir = Ui.IsKeyPressedOrRepeating(PaperKey.Up) ? new Float2(0, -1)
-            : Ui.IsKeyPressedOrRepeating(PaperKey.Down) ? new Float2(0, 1)
-            : Ui.IsKeyPressedOrRepeating(PaperKey.Left) ? new Float2(-1, 0)
-            : Ui.IsKeyPressedOrRepeating(PaperKey.Right) ? new Float2(1, 0)
+        Float2? dir = _ui.IsKeyPressedOrRepeating(PaperKey.Up) ? new Float2(0, -1)
+            : _ui.IsKeyPressedOrRepeating(PaperKey.Down) ? new Float2(0, 1)
+            : _ui.IsKeyPressedOrRepeating(PaperKey.Left) ? new Float2(-1, 0)
+            : _ui.IsKeyPressedOrRepeating(PaperKey.Right) ? new Float2(1, 0)
             : null;
-        if (Ui.IsPointerPressed(PaperMouseBtn.Left)) _runtime.KeyboardFocus = false;
+        if (_ui.IsPointerPressed(PaperMouseBtn.Left)) _runtime.KeyboardFocus = false;
         if (dir != null)
         {
             _runtime.KeyboardFocus = true;
@@ -948,8 +948,8 @@ internal sealed partial class Designer
             if (next != null) _runtime.PendingFocus = next;
         }
         var target = PreviewTarget().Doc;
-        if (Ui.IsKeyPressed(PaperKey.Enter) || Ui.IsKeyPressed(PaperKey.Space)) _runtime.Submit(target);
-        if (Ui.IsKeyPressed(PaperKey.Backspace)) _runtime.Run(target, new Interaction { Action = InteractionAction.Back }, null);
+        if (_ui.IsKeyPressed(PaperKey.Enter) || _ui.IsKeyPressed(PaperKey.Space)) _runtime.Submit(target);
+        if (_ui.IsKeyPressed(PaperKey.Backspace)) _runtime.Run(target, new Interaction { Action = InteractionAction.Back }, null);
     }
 
     private const string ShortcutPrefix = "PaperDesigner/";
@@ -1018,12 +1018,12 @@ internal sealed partial class Designer
 
     private void HandleShortcuts()
     {
-        if (Ui.WantsCaptureKeyboard || ShortcutManager.IsRebinding) return;
-        bool shift = Ui.IsKeyDown(PaperKey.LeftShift) || Ui.IsKeyDown(PaperKey.RightShift);
+        if (_ui.WantsCaptureKeyboard || ShortcutManager.IsRebinding) return;
+        bool shift = _ui.IsKeyDown(PaperKey.LeftShift) || _ui.IsKeyDown(PaperKey.RightShift);
 
         if (_preview)
         {
-            if (Ui.IsKeyPressed(PaperKey.Escape)) _preview = false;
+            if (_ui.IsKeyPressed(PaperKey.Escape)) _preview = false;
             PreviewNavigation();
             return;
         }
@@ -1058,32 +1058,32 @@ internal sealed partial class Designer
         else if (Pressed("ToolHand")) SetTool(Tool.Hand);
         else if (Pressed("Delete")) DeleteSelection();
         else if (Pressed("Preview")) StartPreview();
-        else if (Ui.IsKeyPressed(PaperKey.Escape))
+        else if (_ui.IsKeyPressed(PaperKey.Escape))
         {
             if (_drag != DragMode.None) CancelDrag();
             else if (_tool != Tool.Select) SetTool(Tool.Select);
             else if (Primary?.Parent?.Parent != null) Select(Primary.Parent);
             else _selection.Clear();
         }
-        else if (Ui.IsKeyPressed(PaperKey.Enter))
+        else if (_ui.IsKeyPressed(PaperKey.Enter))
         {
             if (shift) { if (Primary?.Parent?.Parent != null) Select(Primary.Parent); }
             else if (Primary?.Kind == NodeKind.Text) StartTextEdit(Primary);
             else if (Primary?.Children.Count > 0) { var p = Primary; _selection.Clear(); foreach (var c in p.Children) _selection.Add(c.Id); }
         }
-        else if (Ui.IsKeyPressed(PaperKey.Tab) && Primary?.Parent != null)
+        else if (_ui.IsKeyPressed(PaperKey.Tab) && Primary?.Parent != null)
         {
             var list = Primary.Parent.Children;
             int i = list.IndexOf(Primary);
             Select(list[(i + (shift ? list.Count - 1 : 1)) % list.Count]);
         }
 
-        if (Ui.FocusedElementId != 0 && Ui.FocusedElementId != _viewportId) return;
+        if (_ui.FocusedElementId != 0 && _ui.FocusedElementId != _viewportId) return;
         float step = shift ? 10 : 1;
-        if (Ui.IsKeyPressedOrRepeating(PaperKey.Left)) Nudge(-step, 0);
-        if (Ui.IsKeyPressedOrRepeating(PaperKey.Right)) Nudge(step, 0);
-        if (Ui.IsKeyPressedOrRepeating(PaperKey.Up)) Nudge(0, -step);
-        if (Ui.IsKeyPressedOrRepeating(PaperKey.Down)) Nudge(0, step);
+        if (_ui.IsKeyPressedOrRepeating(PaperKey.Left)) Nudge(-step, 0);
+        if (_ui.IsKeyPressedOrRepeating(PaperKey.Right)) Nudge(step, 0);
+        if (_ui.IsKeyPressedOrRepeating(PaperKey.Up)) Nudge(0, -step);
+        if (_ui.IsKeyPressedOrRepeating(PaperKey.Down)) Nudge(0, step);
     }
 
     #endregion

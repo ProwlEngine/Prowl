@@ -17,12 +17,12 @@ public class EditorIcons
     public const string FontIconFileNameFAR = "fa-regular-400.ttf";
     public const string FontIconFileNameFAS = "fa-solid-900.ttf";
 
-    private static readonly Dictionary<int, string> _iconCache = [];
+    private static readonly Dictionary<int, string> s_iconCache = [];
 
     internal static string GetRandomIcon(int seed)
     {
         // Check if result for this seed is already in cache
-        if (_iconCache.TryGetValue(seed, out string cachedIcon))
+        if (s_iconCache.TryGetValue(seed, out string cachedIcon))
             return cachedIcon;
 
         var random = new Random(seed);
@@ -43,7 +43,7 @@ public class EditorIcons
 
         FieldInfo randomField = fields[random.Next(fields.Length)];
         string randomIcon = randomField.GetValue(null)?.ToString() ?? string.Empty;
-        _iconCache[seed] = randomIcon;
+        s_iconCache[seed] = randomIcon;
         return randomIcon;
     }
 

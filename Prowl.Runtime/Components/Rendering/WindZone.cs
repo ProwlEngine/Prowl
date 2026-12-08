@@ -46,10 +46,10 @@ public sealed class WindZone : Component
 
     internal override void JoinWorld(Scene world)
     {
-        if (!world.WindZoneList.Contains(this)) world.WindZoneList.Add(this);
+        if (!world._windZoneList.Contains(this)) world._windZoneList.Add(this);
     }
 
-    internal override void LeaveWorld(Scene world) => world.WindZoneList.Remove(this);
+    internal override void LeaveWorld(Scene world) => world._windZoneList.Remove(this);
 
     /// <summary>Wind velocity this zone applies at a world position, using the current time.</summary>
     public Float3 SampleWind(Float3 worldPosition) => SampleWind(worldPosition, Time.TimeSinceStartup);
@@ -109,7 +109,7 @@ public sealed class WindZone : Component
         float nearestKey = float.MaxValue;
         if (world.IsNotValid()) return null;
 
-        List<WindZone> zones = world.WindZoneList;
+        List<WindZone> zones = world._windZoneList;
         for (int i = 0; i < zones.Count; i++)
         {
             WindZone zone = zones[i];
@@ -136,7 +136,7 @@ public sealed class WindZone : Component
         Span<float> keys = stackalloc float[destination.Length];
         int count = 0;
 
-        List<WindZone> zones = world.WindZoneList;
+        List<WindZone> zones = world._windZoneList;
         for (int i = 0; i < zones.Count; i++)
         {
             WindZone zone = zones[i];

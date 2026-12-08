@@ -34,51 +34,51 @@ namespace Prowl.Runtime;
 public class NavMeshObstacle : Component
 {
     [Tooltip("Obstacle shape. Both stand upright: a cylinder has no tilt, and a box is oriented by yaw only.")]
-    [SerializeField] private NavMeshObstacleShape shape = NavMeshObstacleShape.Box;
+    [SerializeField] [FormerlySerializedAs("shape")] private NavMeshObstacleShape _shape = NavMeshObstacleShape.Box;
 
     [Tooltip("Obstacle center, local to this GameObject.")]
-    [SerializeField] private Float3 center;
+    [SerializeField] [FormerlySerializedAs("center")] private Float3 _center;
 
     [Tooltip("Box size, local (scaled by the Transform).")]
     [ShowIf(nameof(IsBox))]
-    [SerializeField] private Float3 size = new(1, 1, 1);
+    [SerializeField] [FormerlySerializedAs("size")] private Float3 _size = new(1, 1, 1);
 
     [Tooltip("Cylinder radius (scaled by the largest horizontal Transform scale).")]
     [ShowIf(nameof(IsCylinder))]
-    [SerializeField] private float radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
 
     [Tooltip("Cylinder height (scaled by the vertical Transform scale).")]
     [ShowIf(nameof(IsCylinder))]
-    [SerializeField] private float height = 2f;
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 2f;
 
     [Tooltip("On: cut a hole in the navmesh so paths route around this. Off: leave the mesh alone and make agents steer around it locally instead — cheaper, and the right choice for something that moves, but paths still lead through it.")]
-    [SerializeField] private bool carve = true;
+    [SerializeField] [FormerlySerializedAs("carve")] private bool _carve = true;
 
     [Tooltip("Only carve while stationary: the carve lifts while the obstacle moves and re-applies once it has settled. Off re-carves on every move beyond the threshold — much more expensive for frequently-moving obstacles.")]
-    [SerializeField] private bool carveOnlyStationary = true;
+    [SerializeField] [FormerlySerializedAs("carveOnlyStationary")] private bool _carveOnlyStationary = true;
 
     [Tooltip("Movement beyond this distance (world units) counts as moving.")]
-    [SerializeField] private float carvingMoveThreshold = 0.1f;
+    [SerializeField] [FormerlySerializedAs("carvingMoveThreshold")] private float _carvingMoveThreshold = 0.1f;
 
     [Tooltip("Seconds the obstacle must be still before it carves again (with Carve Only Stationary).")]
-    [SerializeField] private float carvingTimeToStationary = 0.5f;
+    [SerializeField] [FormerlySerializedAs("carvingTimeToStationary")] private float _carvingTimeToStationary = 0.5f;
 
     // Writing any of the five geometry members re-carves at once, so a spawn-then-configure write
     // lands without waiting for a frame. Each one no-ops on an unchanged value: a re-carve is a
     // tile rebuild, not a field assignment.
-    public NavMeshObstacleShape Shape { get => shape; set => SetGeometry(ref shape, value); }
-    public Float3 Center { get => center; set => SetGeometry(ref center, value); }
-    public Float3 Size { get => size; set => SetGeometry(ref size, value); }
-    public float Radius { get => radius; set => SetGeometry(ref radius, value); }
-    public float Height { get => height; set => SetGeometry(ref height, value); }
+    public NavMeshObstacleShape Shape { get => _shape; set => SetGeometry(ref _shape, value); }
+    public Float3 Center { get => _center; set => SetGeometry(ref _center, value); }
+    public Float3 Size { get => _size; set => SetGeometry(ref _size, value); }
+    public float Radius { get => _radius; set => SetGeometry(ref _radius, value); }
+    public float Height { get => _height; set => SetGeometry(ref _height, value); }
 
     private void SetGeometry<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) ReapplyCarve(); }
 
     // LateUpdate reads these every frame, so there is nothing for a setter to apply.
-    public bool Carve { get => carve; set => carve = value; }
-    public bool CarveOnlyStationary { get => carveOnlyStationary; set => carveOnlyStationary = value; }
-    public float CarvingMoveThreshold { get => carvingMoveThreshold; set => carvingMoveThreshold = value; }
-    public float CarvingTimeToStationary { get => carvingTimeToStationary; set => carvingTimeToStationary = value; }
+    public bool Carve { get => _carve; set => _carve = value; }
+    public bool CarveOnlyStationary { get => _carveOnlyStationary; set => _carveOnlyStationary = value; }
+    public float CarvingMoveThreshold { get => _carvingMoveThreshold; set => _carvingMoveThreshold = value; }
+    public float CarvingTimeToStationary { get => _carvingTimeToStationary; set => _carvingTimeToStationary = value; }
 
     private bool IsBox => Shape == NavMeshObstacleShape.Box;
     private bool IsCylinder => Shape == NavMeshObstacleShape.Cylinder;

@@ -83,7 +83,7 @@ public sealed class NavMeshWorld
     private readonly List<NavMeshInstance> _instances = [];
     private readonly Lock _instancesLock = new();
 
-    [ThreadStatic] private static NavMeshDetourFilter? t_scratchFilter;
+    [ThreadStatic] private static NavMeshDetourFilter? s_scratchFilter;
     private static readonly RcRand s_random = new(Random.Shared);
 
     // Boxed because queries read the extents from worker threads and a Float3 is three separate
@@ -384,7 +384,7 @@ public sealed class NavMeshWorld
         }
         // A mutation can leave tiles queued (added tiles rebuild lazily, obstacle edits queue
         // requests), so hand the instance to the pump regardless of what the caller did.
-        instance.CachePending = true;
+        instance._cachePending = true;
         instance.InvalidateLinkIds();
         NavMeshChanged?.Invoke();
         return true;
@@ -536,7 +536,7 @@ public sealed class NavMeshWorld
             return false;
         }
 
-        if (!instance.QueryPool.TryTake(out DtNavMeshQuery? query))
+        if (!instance._queryPool.TryTake(out DtNavMeshQuery? query))
             query = new DtNavMeshQuery(instance.NativeNavMesh);
         lease = new NavMeshQueryLease(instance, query);
         return true;
@@ -549,7 +549,7 @@ public sealed class NavMeshWorld
     // The query's Detour filter, one per thread: a query runs synchronously on the caller's thread.
     internal static NavMeshDetourFilter DetourFilter(in NavMeshQueryFilter filter)
     {
-        NavMeshDetourFilter detour = t_scratchFilter ??= new NavMeshDetourFilter();
+        NavMeshDetourFilter detour = s_scratchFilter ??= new NavMeshDetourFilter();
         detour.Set(filter);
         return detour;
     }
@@ -880,7 +880,7 @@ public sealed class NavMeshWorld
         lock (_instancesLock)
         {
             foreach (NavMeshInstance instance in _instances)
-                if (instance.CachePending)
+                if (instance._cachePending)
                     _cachePumpScratch.Add(instance);
         }
 
@@ -908,7 +908,7 @@ public sealed class NavMeshWorld
             NavMeshChanged?.Invoke();
             if (upToDate)
             {
-                instance.CachePending = false;
+                instance._cachePending = false;
                 NavMeshSettled?.Invoke();
             }
         }
@@ -970,7 +970,7 @@ public sealed class NavMeshWorld
             (NavMeshInstance instance, Action apply, int waits) = _deferredTileSwaps.Dequeue();
             if (instance.Retired) continue; // its navmesh is gone; the batch has nothing to land on
 
-            if (instance.CachePending && waits < MaxTileSwapWaits)
+            if (instance._cachePending && waits < MaxTileSwapWaits)
                 _deferredTileSwaps.Enqueue((instance, apply, waits + 1));
             else
                 RunTileSwap(apply);
