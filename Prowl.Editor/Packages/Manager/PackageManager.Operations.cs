@@ -95,11 +95,38 @@ public sealed partial class PackageManager
             bool bumped = MergeWithInstalled(ref plan, manifest, lockFile);
             op.Report($"Installing {name}...");
             CommitPlan(op, plan, manifest, lockFile, writeManifest || bumped, cancel);
+            DropUnneeded(op, plan);
         }
         finally
         {
             foreach (PlannedPackage p in staging) _installer.Discard(p.Staged);
         }
+    }
+
+    // A package moved to a version that no longer needs a dependency stops holding it, and one nothing else needs goes.
+    private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
+    {
+        Reload();
+        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+        var unneeded = new List<string>();
+        bool changed = false;
+        foreach (PlannedPackage p in plan)
+            foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
+            {
+                if (entry.AddedFor == null || p.Staged.Metadata.Dependencies.ContainsKey(other)) continue;
+                if (entry.AddedFor.RemoveAll(a => a.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) == 0) continue;
+                changed = true;
+                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || unneeded.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
+                List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name)];
+                if (stillNeeding.Count > 0) entry.AddedFor.AddRange(stillNeeding);
+                else
+                {
+                    unneeded.Add(other);
+                    op.Note($"Also removed {other}, which {p.Name} {p.Staged.Metadata.Version} no longer needs.");
+                }
+            }
+        if (unneeded.Count > 0) RemoveNow(op, unneeded, manifest, lockFile);
+        else if (changed) _installer.SaveState(lockFile, manifest, writeManifest: false);
     }
 
     private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, CancellationToken cancel)
@@ -399,56 +426,61 @@ public sealed partial class PackageManager
             // An operation queued before this one may have installed something that needs it.
             if (DependentsOf(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            var remove = new List<string> { package.Name };
-            for (int i = 0; i < remove.Count; i++)
-            {
-                foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
-                {
-                    if (entry.AddedFor == null) continue;
-                    int at = entry.AddedFor.FindIndex(a => a.Equals(remove[i], StringComparison.OrdinalIgnoreCase));
-                    if (at < 0) continue;
-                    entry.AddedFor.RemoveAt(at);
-                    if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || remove.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
-                    // Another package that lists it, a local one say, still needs it and becomes what it was added for.
-                    List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name).Where(d => !remove.Contains(d, StringComparer.OrdinalIgnoreCase))];
-                    if (stillNeeding.Count > 0)
-                    {
-                        entry.AddedFor.AddRange(stillNeeding);
-                        continue;
-                    }
-                    remove.Add(other);
-                    op.Note($"Also removed {other}, which only {remove[i]} needed.");
-                }
-            }
-
-            op.BeginCommit();
-            try
-            {
-                List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(n => PackageDescriptor.IsValidName(n)), lockFile);
-                try
-                {
-                    foreach (string n in remove)
-                    {
-                        manifest.Dependencies.Remove(n);
-                        manifest.Editable.Remove(n);
-                        manifest.EditorOnly.Remove(n);
-                        lockFile.Packages.Remove(n);
-                    }
-                    _installer.SaveState(lockFile, manifest, writeManifest: true);
-                }
-                catch
-                {
-                    PackageInstaller.PutBack(aside);
-                    throw;
-                }
-                var notes = new List<string>();
-                _installer.Retire(aside, notes);
-                foreach (string note in notes) op.Note(note);
-            }
-            finally { op.EndCommit(); }
-            Reconcile(remove);
+            RemoveNow(op, [package.Name], manifest, lockFile);
             return Task.CompletedTask;
         });
+    }
+
+    // Removes the packages in remove and whatever only they needed, each folder set aside until the lock is saved.
+    private void RemoveNow(PackageOperation op, List<string> remove, ProjectManifest manifest, PackageLock lockFile)
+    {
+        for (int i = 0; i < remove.Count; i++)
+        {
+            foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
+            {
+                if (entry.AddedFor == null) continue;
+                int at = entry.AddedFor.FindIndex(a => a.Equals(remove[i], StringComparison.OrdinalIgnoreCase));
+                if (at < 0) continue;
+                entry.AddedFor.RemoveAt(at);
+                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || remove.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
+                // Another package that lists it, a local one say, still needs it and becomes what it was added for.
+                List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name).Where(d => !remove.Contains(d, StringComparer.OrdinalIgnoreCase))];
+                if (stillNeeding.Count > 0)
+                {
+                    entry.AddedFor.AddRange(stillNeeding);
+                    continue;
+                }
+                remove.Add(other);
+                op.Note($"Also removed {other}, which only {remove[i]} needed.");
+            }
+        }
+
+        op.BeginCommit();
+        try
+        {
+            List<PackageInstaller.SetAside> aside = _installer.MoveAside(remove.Where(n => PackageDescriptor.IsValidName(n)), lockFile);
+            try
+            {
+                foreach (string n in remove)
+                {
+                    manifest.Dependencies.Remove(n);
+                    manifest.Editable.Remove(n);
+                    manifest.EditorOnly.Remove(n);
+                    lockFile.Packages.Remove(n);
+                }
+                _installer.SaveState(lockFile, manifest, writeManifest: true);
+            }
+            catch
+            {
+                PackageInstaller.PutBack(aside);
+                throw;
+            }
+            var notes = new List<string>();
+            _installer.Retire(aside, notes);
+            foreach (string note in notes) op.Note(note);
+        }
+        finally { op.EndCommit(); }
+        Reconcile(remove);
     }
 
     private static string NeededMessage(string title, IReadOnlyList<InstalledPackage> dependents)
