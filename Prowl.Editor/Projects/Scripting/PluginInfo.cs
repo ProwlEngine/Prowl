@@ -139,11 +139,7 @@ public static class PluginScanner
     public static List<PluginInfo> ScanAll(Project project, Packages.EditorOnlyPackages editorOnly)
     {
         var result = new List<PluginInfo>();
-        var roots = new List<string> { project.AssetsPath };
-        foreach (string package in project.PackageFolders())
-            roots.Add(package);
-
-        foreach (string root in roots)
+        foreach (string root in project.ContentFolders())
         {
             string relativeBase = root == project.AssetsPath ? root : project.PackagesPath;
             foreach (string file in Project.EnumerateVisible(root))
