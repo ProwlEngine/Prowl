@@ -240,21 +240,23 @@ public class PackageManagerFacadeTests : IDisposable
     });
 
     [Fact]
-    public async Task ALockThatCannotBeSavedPutsTheOldPackageBack()
+    public async Task AManifestThatCannotBeSavedPutsTheOldPackageAndLockBack()
     {
         PublishLib3();
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        string lockText = File.ReadAllText(_layout.LockPath);
         // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
-        Directory.CreateDirectory(_layout.LockPath + ".tmp");
+        Directory.CreateDirectory(_layout.ManifestPath + ".tmp");
         PackageOperation op;
         try
         {
             op = _manager.ChangeVersion("com.a.lib", "3.0.0");
             await op.Completion;
         }
-        finally { Directory.Delete(_layout.LockPath + ".tmp"); }
+        finally { Directory.Delete(_layout.ManifestPath + ".tmp"); }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(lockText, File.ReadAllText(_layout.LockPath));
         Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
         Assert.False(Directory.Exists(Path.Combine(_layout.PackagesFolder, ".com.a.lib.old")));
     }
@@ -305,25 +307,6 @@ public class PackageManagerFacadeTests : IDisposable
         PackageLockEntry lib = PackageLock.Load(_layout.LockPath).Packages["com.a.lib"];
         Assert.Equal("3.0.0", lib.Version);
         Assert.Equal(["com.a.app"], lib.AddedFor);
-    }
-
-    [Fact]
-    public async Task AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
-    {
-        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
-        Directory.CreateDirectory(_layout.ManifestPath + ".tmp");
-        PackageOperation op;
-        try
-        {
-            op = _manager.Remove("com.a.lib");
-            await op.Completion;
-        }
-        finally { Directory.Delete(_layout.ManifestPath + ".tmp"); }
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.True(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.lib"));
-        Assert.True(File.Exists(CodeFile("com.a.lib")));
     }
 
     [Fact]
