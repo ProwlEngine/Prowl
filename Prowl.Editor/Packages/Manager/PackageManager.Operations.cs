@@ -20,6 +20,7 @@ public sealed partial class PackageManager
     public PackageOperation Add(string source, string? version = null, bool overwriteChanges = false)
     {
         source = source.Trim();
+        version = Blank(version);
         string title = $"Add {source}";
         return Enqueue(title, null, async (op, cancel) =>
         {
@@ -65,6 +66,9 @@ public sealed partial class PackageManager
             throw new PackageException("This repo is not a Prowl package: it has no package.json.");
     }
 
+    // A version box left empty, or only spaces, means the default rather than a version named "".
+    private static string? Blank(string? version) => string.IsNullOrWhiteSpace(version) ? null : version.Trim();
+
     private static string? SafeIdentity(string spec)
     {
         try { return PackageSources.For(spec).Identity(spec); }
@@ -80,6 +84,7 @@ public sealed partial class PackageManager
     /// <summary>Moves a package to another version, tag, branch or revision.</summary>
     public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
     {
+        reference = Blank(reference);
         if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0)
             return Failed($"Change {name}", name, $"'{name}' is not a package installed from a source.");
         if (package.State == FolderState.Modified && !overwriteChanges)
