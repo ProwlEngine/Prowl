@@ -13,14 +13,12 @@ using System.Threading.Tasks;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Reads package.json from a staged folder, for the sources that ship a plain package.</summary>
 internal static class StagedDescriptor
 {
     public static PackageDescriptor Read(string folder, string what)
         => PackageDescriptor.TryRead(folder, out string? error) ?? throw new PackageException($"{what} is not a Prowl package: {error}");
 }
 
-/// <summary>A package in a folder on this computer. It is pinned by a hash of the folder, so a change in it is an update.</summary>
 public sealed class FolderSource : IPackageSource
 {
     public string Scheme => "folder";
@@ -57,16 +55,12 @@ public sealed class FolderSource : IPackageSource
         return Task.CompletedTask;
     }
 
-    // What a folder package ships, .meta files included, and so what its version hash covers.
     private static IEnumerable<string> Shipped(string folder) => PackageFiles.ContentFiles(folder, includeHidden: false, includeMeta: true);
 
     public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 }
 
-/// <summary>
-/// A package in a zip file, on this computer or at an http(s) address. It is pinned by the zip's SHA-256; a single
-/// wrapper folder around everything is looked through, and recorded in the resolved id after a bar.
-/// </summary>
+// Pinned by the zip's SHA-256; a single wrapper folder is recorded in the resolved id after a bar.
 public sealed class ZipSource : IPackageSource
 {
     private readonly HttpClient _http;
@@ -78,7 +72,6 @@ public sealed class ZipSource : IPackageSource
         AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteDownloads();
     }
 
-    /// <summary>How long one download may take before it is given up.</summary>
     internal TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(15);
 
     public string Scheme => "zip";
@@ -96,7 +89,6 @@ public sealed class ZipSource : IPackageSource
         "password", "secret", "client_secret", "credential", "auth", "jwt", "code"];
     private static readonly string[] s_secretPrefixes = ["X-Amz-", "X-Goog-"];
 
-    // A sign-in in the address, or a query or fragment parameter that carries one, as a signed download link does.
     private static bool HoldsSecret(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri)) return false;
@@ -139,11 +131,10 @@ public sealed class ZipSource : IPackageSource
 
     private static bool IsFinderMetadata(string entryPath) => entryPath.StartsWith("__MACOSX/", StringComparison.Ordinal);
 
-    // An address is downloaded again on each resolve, and a fetch reuses that download while its hash still matches.
-    // Opened while the download list is held, and shared for deleting, so a newer download can replace the file under a reader.
+    // A fetch reuses the resolve's download while its hash matches. FileShare.Delete lets a newer download replace it under a reader.
     private static FileStream OpenShared(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
-    // Another editor clearing old downloads may remove one between looking and opening, which is then downloaded again.
+    // Another editor clearing old downloads may remove one between looking and opening.
     private static FileStream? TryOpenShared(string path)
     {
         try { return OpenShared(path); }
@@ -204,7 +195,7 @@ public sealed class ZipSource : IPackageSource
 
         lock (_downloads)
         {
-            // The download this one replaces is whichever is listed now: another resolve may have finished meanwhile.
+            // Another resolve may have finished meanwhile, so the one replaced is whichever is listed now.
             string? replaced = _downloads.GetValueOrDefault(address);
             _downloads[address] = temp;
             if (replaced != null) PackageFiles.TryDelete(replaced);
@@ -212,7 +203,6 @@ public sealed class ZipSource : IPackageSource
         }
     }
 
-    // Downloads are kept for the session, for the fetch that follows a resolve, and removed when the editor closes.
     private void DeleteDownloads()
     {
         lock (_downloads)
@@ -231,7 +221,6 @@ public sealed class ZipSource : IPackageSource
 
     private static int s_swept;
 
-    // Downloads live in a folder of the user's own, and those an earlier run of the editor left there are cleared on the first one.
     private static string DownloadFolder()
     {
         string folder = PackageCache.PrivateFolder("zip-downloads");
