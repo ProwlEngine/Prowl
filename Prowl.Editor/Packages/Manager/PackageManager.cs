@@ -370,6 +370,11 @@ public sealed partial class PackageManager : IDisposable
         if (marker == null && descriptor == null && !File.Exists(Path.Combine(folder, PackageDescriptor.FileName))) return null;
 
         lockFile.Packages.TryGetValue(name, out PackageLockEntry? entry);
+        // Other packages find it by its folder name, so one its package.json names differently is never found by them.
+        string? mismatch = descriptor == null ? null
+            : !PackageDescriptor.IsValidName(name, out string nameError) ? nameError
+            : descriptor.Name != name ? $"Its package.json names it '{descriptor.Name}', but its folder is '{name}'. Rename one so they match."
+            : null;
         return new InstalledPackage
         {
             Name = name,
@@ -384,7 +389,8 @@ public sealed partial class PackageManager : IDisposable
             Folder = folder,
             AssetFolder = "Packages:/" + name,
             Editable = marker == null || !marker.Locked,
-            Problem = descriptor == null ? error : null,
+            Problem = descriptor == null ? error : mismatch,
+            ProblemLevel = descriptor == null ? ProblemLevel.Error : ProblemLevel.Warning,
             InstalledHash = entry?.ContentHash,
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? "",
