@@ -303,7 +303,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private void HandleShortcuts(Paper paper, PackageManager manager)
     {
-        if (!_keyboard) return;
+        if (!_keyboard || _popupOpen) return;
 
         if (ShortcutManager.IsPressed("PackageManager/Find")) _focusSearch = true;
         if (ShortcutManager.IsPressed("PackageManager/CheckForUpdates") && !manager.IsCheckingForUpdates) CheckForUpdatesNow(manager);
