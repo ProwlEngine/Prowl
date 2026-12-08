@@ -163,6 +163,10 @@ public sealed class GitSourceTests : IDisposable
     [InlineData("git:https://user@bitbucket.org/team/repo.git", "git:https://user@bitbucket.org/team/repo.git", null)]
     [InlineData("git:https://user:pw@bitbucket.org/team/repo.git", null, null)]
     [InlineData("git:https://gitlab.com/G/r?path=Packages/Tool", "git:https://gitlab.com/G/r?path=Packages/Tool", null, "gitlab.com/g/r/Packages/Tool")]
+    [InlineData("git:https://gitlab.com/g/r#HEAD", "git:https://gitlab.com/g/r", null)]
+    [InlineData("git:https://gitlab.com/g/r#@", null, null)]
+    [InlineData("git:https://gitlab.com/g/r#.hidden", null, null)]
+    [InlineData("git:https://gitlab.com/g/r?path=.tools/pkg", null, null)]
     public void AddressesAreReadAsWritten(string spec, string? normalized, string? reference, string? identity = null)
     {
         var source = new GitSource();

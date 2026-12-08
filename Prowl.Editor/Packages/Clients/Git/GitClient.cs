@@ -61,6 +61,7 @@ public sealed partial class GitClient
     {
         if (RepositoryLocator.IsCommitHash(reference)) return reference!.ToLowerInvariant();
         string what = Display(url);
+        if (reference == "HEAD") reference = null;
 
         if (reference == null)
         {
