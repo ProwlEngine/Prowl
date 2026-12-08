@@ -16,20 +16,20 @@ internal static class SquarifyOp
     /// </summary>
     private static Float4x4 ComputeLocalAxis(Float3 r0, Float3 r1, Float3 r2, Float3 r3)
     {
-        Float3 Z = Float3.Normalize(
+        Float3 z = Float3.Normalize(
             Float3.Normalize(Float3.Cross(r0, r1)) +
             Float3.Normalize(Float3.Cross(r1, r2)) +
             Float3.Normalize(Float3.Cross(r2, r3)) +
             Float3.Normalize(Float3.Cross(r3, r0))
         );
-        Float3 X = Float3.Normalize(r0);
-        Float3 Y = Float3.Cross(Z, X);
+        Float3 x = Float3.Normalize(r0);
+        Float3 y = Float3.Cross(z, x);
 
         // Build transformation matrix
         return new Float4x4(
-            new Float4(X.X, X.Y, X.Z, 0),
-            new Float4(Y.X, Y.Y, Y.Z, 0),
-            new Float4(Z.X, Z.Y, Z.Z, 0),
+            new Float4(x.X, x.Y, x.Z, 0),
+            new Float4(y.X, y.Y, y.Z, 0),
+            new Float4(z.X, z.Y, z.Z, 0),
             new Float4(0, 0, 0, 1)
         );
     }

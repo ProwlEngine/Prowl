@@ -528,7 +528,7 @@ public sealed class MarkdownBuilder
         return end == text.Length ? text : text.Substring(0, end);
     }
 
-    private static readonly string[] Ordinals = BuildOrdinals();
+    private static readonly string[] s_ordinals = BuildOrdinals();
 
     private static string[] BuildOrdinals()
     {
@@ -538,5 +538,5 @@ public sealed class MarkdownBuilder
     }
 
     private static string OrdinalText(int ordinal) =>
-        ordinal >= 0 && ordinal < Ordinals.Length ? Ordinals[ordinal] : ordinal + ".";
+        ordinal >= 0 && ordinal < s_ordinals.Length ? s_ordinals[ordinal] : ordinal + ".";
 }

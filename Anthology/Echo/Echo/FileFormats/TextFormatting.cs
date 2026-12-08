@@ -6,13 +6,13 @@ namespace Prowl.Echo;
 // Allocation free helpers shared by the text based file formats.
 internal static class TextFormatting
 {
-    private static readonly string?[] SpaceCache = new string?[128];
+    private static readonly string?[] s_spaceCache = new string?[128];
 
     public static string Spaces(int count)
     {
-        if (count >= SpaceCache.Length)
+        if (count >= s_spaceCache.Length)
             return new string(' ', count);
-        return SpaceCache[count] ??= new string(' ', count);
+        return s_spaceCache[count] ??= new string(' ', count);
     }
 
     // Same text as TextWriter.Write(long) or long.ToString(provider).

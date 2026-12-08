@@ -385,9 +385,9 @@ public sealed class ToggleBuilder
     /// <summary>Overshooting ease so the knob springs slightly past its target (prototype cubic-bezier feel).</summary>
     private static float EaseOutBack(float t)
     {
-        const float c1 = 1.4f, c3 = c1 + 1f;
+        const float C1 = 1.4f, C3 = C1 + 1f;
         float p = t - 1f;
-        return 1f + c3 * p * p * p + c1 * p * p;
+        return 1f + C3 * p * p * p + C1 * p * p;
     }
 
     // ── Switch (single Box + Canvas Draw) ──────────────────────────────

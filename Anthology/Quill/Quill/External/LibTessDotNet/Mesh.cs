@@ -69,20 +69,20 @@ namespace Prowl.Quill.External
                 f._inside = false;
 
                 e._next = e;
-                e._Sym = eSym;
-                e._Onext = null;
-                e._Lnext = null;
-                e._Org = null;
-                e._Lface = null;
+                e._sym = eSym;
+                e._onext = null;
+                e._lnext = null;
+                e._org = null;
+                e._lface = null;
                 e._winding = 0;
                 e._activeRegion = null;
 
                 eSym._next = eSym;
-                eSym._Sym = e;
-                eSym._Onext = null;
-                eSym._Lnext = null;
-                eSym._Org = null;
-                eSym._Lface = null;
+                eSym._sym = e;
+                eSym._onext = null;
+                eSym._lnext = null;
+                eSym._org = null;
+                eSym._lface = null;
                 eSym._winding = 0;
                 eSym._activeRegion = null;
             }
@@ -122,7 +122,7 @@ namespace Prowl.Quill.External
                 MeshUtils.Edge e = MeshUtils.MakeEdge(_eHead);
 
                 MeshUtils.MakeVertex(e, _vHead);
-                MeshUtils.MakeVertex(e._Sym, _vHead);
+                MeshUtils.MakeVertex(e._sym, _vHead);
                 MeshUtils.MakeFace(e, _fHead);
 
                 return e;
@@ -160,18 +160,18 @@ namespace Prowl.Quill.External
                 }
 
                 bool joiningVertices = false;
-                if (eDst._Org != eOrg._Org)
+                if (eDst._org != eOrg._org)
                 {
                     // We are merging two disjoint vertices -- destroy eDst->Org
                     joiningVertices = true;
-                    MeshUtils.KillVertex(eDst._Org, eOrg._Org);
+                    MeshUtils.KillVertex(eDst._org, eOrg._org);
                 }
                 bool joiningLoops = false;
-                if (eDst._Lface != eOrg._Lface)
+                if (eDst._lface != eOrg._lface)
                 {
                     // We are connecting two disjoint loops -- destroy eDst->Lface
                     joiningLoops = true;
-                    MeshUtils.KillFace(eDst._Lface, eOrg._Lface);
+                    MeshUtils.KillFace(eDst._lface, eOrg._lface);
                 }
 
                 // Change the edge structure
@@ -181,15 +181,15 @@ namespace Prowl.Quill.External
                 {
                     // We split one vertex into two -- the new vertex is eDst->Org.
                     // Make sure the old vertex points to a valid half-edge.
-                    MeshUtils.MakeVertex(eDst, eOrg._Org);
-                    eOrg._Org._anEdge = eOrg;
+                    MeshUtils.MakeVertex(eDst, eOrg._org);
+                    eOrg._org._anEdge = eOrg;
                 }
                 if (!joiningLoops)
                 {
                     // We split one loop into two -- the new loop is eDst->Lface.
                     // Make sure the old face points to a valid half-edge.
-                    MeshUtils.MakeFace(eDst, eOrg._Lface);
-                    eOrg._Lface._anEdge = eOrg;
+                    MeshUtils.MakeFace(eDst, eOrg._lface);
+                    eOrg._lface._anEdge = eOrg;
                 }
             }
 
@@ -202,51 +202,51 @@ namespace Prowl.Quill.External
             /// </summary>
             public static void Delete(MeshUtils.Edge eDel)
             {
-                MeshUtils.Edge eDelSym = eDel._Sym;
+                MeshUtils.Edge eDelSym = eDel._sym;
 
                 // First step: disconnect the origin vertex eDel->Org.  We make all
                 // changes to get a consistent mesh in this "intermediate" state.
 
                 bool joiningLoops = false;
-                if (eDel._Lface != eDel._Rface)
+                if (eDel._lface != eDel._Rface)
                 {
                     // We are joining two loops into one -- remove the left face
                     joiningLoops = true;
-                    MeshUtils.KillFace(eDel._Lface, eDel._Rface);
+                    MeshUtils.KillFace(eDel._lface, eDel._Rface);
                 }
 
-                if (eDel._Onext == eDel)
+                if (eDel._onext == eDel)
                 {
-                    MeshUtils.KillVertex(eDel._Org, null);
+                    MeshUtils.KillVertex(eDel._org, null);
                 }
                 else
                 {
                     // Make sure that eDel->Org and eDel->Rface point to valid half-edges
                     eDel._Rface._anEdge = eDel._Oprev;
-                    eDel._Org._anEdge = eDel._Onext;
+                    eDel._org._anEdge = eDel._onext;
 
                     MeshUtils.Splice(eDel, eDel._Oprev);
 
                     if (!joiningLoops)
                     {
                         // We are splitting one loop into two -- create a new loop for eDel.
-                        MeshUtils.MakeFace(eDel, eDel._Lface);
+                        MeshUtils.MakeFace(eDel, eDel._lface);
                     }
                 }
 
                 // Claim: the mesh is now in a consistent state, except that eDel->Org
                 // may have been deleted.  Now we disconnect eDel->Dst.
 
-                if (eDelSym._Onext == eDelSym)
+                if (eDelSym._onext == eDelSym)
                 {
-                    MeshUtils.KillVertex(eDelSym._Org, null);
-                    MeshUtils.KillFace(eDelSym._Lface, null);
+                    MeshUtils.KillVertex(eDelSym._org, null);
+                    MeshUtils.KillFace(eDelSym._lface, null);
                 }
                 else
                 {
                     // Make sure that eDel->Dst and eDel->Lface point to valid half-edges
-                    eDel._Lface._anEdge = eDelSym._Oprev;
-                    eDelSym._Org._anEdge = eDelSym._Onext;
+                    eDel._lface._anEdge = eDelSym._Oprev;
+                    eDelSym._org._anEdge = eDelSym._onext;
                     MeshUtils.Splice(eDelSym, eDelSym._Oprev);
                 }
 
@@ -261,15 +261,15 @@ namespace Prowl.Quill.External
             public static MeshUtils.Edge AddEdgeVertex(MeshUtils.Edge eOrg)
             {
                 MeshUtils.Edge eNew = MeshUtils.MakeEdge(eOrg);
-                MeshUtils.Edge eNewSym = eNew._Sym;
+                MeshUtils.Edge eNewSym = eNew._sym;
 
                 // Connect the new edge appropriately
-                MeshUtils.Splice(eNew, eOrg._Lnext);
+                MeshUtils.Splice(eNew, eOrg._lnext);
 
                 // Set vertex and face information
-                eNew._Org = eOrg._Dst;
-                MeshUtils.MakeVertex(eNewSym, eNew._Org);
-                eNew._Lface = eNewSym._Lface = eOrg._Lface;
+                eNew._org = eOrg._Dst;
+                MeshUtils.MakeVertex(eNewSym, eNew._org);
+                eNew._lface = eNewSym._lface = eOrg._lface;
 
                 return eNew;
             }
@@ -282,18 +282,18 @@ namespace Prowl.Quill.External
             public static MeshUtils.Edge SplitEdge(MeshUtils.Edge eOrg)
             {
                 MeshUtils.Edge eTmp = AddEdgeVertex(eOrg);
-                MeshUtils.Edge eNew = eTmp._Sym;
+                MeshUtils.Edge eNew = eTmp._sym;
 
                 // Disconnect eOrg from eOrg->Dst and connect it to eNew->Org
-                MeshUtils.Splice(eOrg._Sym, eOrg._Sym._Oprev);
-                MeshUtils.Splice(eOrg._Sym, eNew);
+                MeshUtils.Splice(eOrg._sym, eOrg._sym._Oprev);
+                MeshUtils.Splice(eOrg._sym, eNew);
 
                 // Set the vertex and face information
-                eOrg._Dst = eNew._Org;
-                eNew._Dst._anEdge = eNew._Sym; // may have pointed to eOrg->Sym
+                eOrg._Dst = eNew._org;
+                eNew._Dst._anEdge = eNew._sym; // may have pointed to eOrg->Sym
                 eNew._Rface = eOrg._Rface;
                 eNew._winding = eOrg._winding; // copy old winding information
-                eNew._Sym._winding = eOrg._Sym._winding;
+                eNew._sym._winding = eOrg._sym._winding;
 
                 return eNew;
             }
@@ -311,31 +311,31 @@ namespace Prowl.Quill.External
             public static MeshUtils.Edge Connect(MeshUtils.Edge eOrg, MeshUtils.Edge eDst)
             {
                 MeshUtils.Edge eNew = MeshUtils.MakeEdge(eOrg);
-                MeshUtils.Edge eNewSym = eNew._Sym;
+                MeshUtils.Edge eNewSym = eNew._sym;
 
                 bool joiningLoops = false;
-                if (eDst._Lface != eOrg._Lface)
+                if (eDst._lface != eOrg._lface)
                 {
                     // We are connecting two disjoint loops -- destroy eDst->Lface
                     joiningLoops = true;
-                    MeshUtils.KillFace(eDst._Lface, eOrg._Lface);
+                    MeshUtils.KillFace(eDst._lface, eOrg._lface);
                 }
 
                 // Connect the new edge appropriately
-                MeshUtils.Splice(eNew, eOrg._Lnext);
+                MeshUtils.Splice(eNew, eOrg._lnext);
                 MeshUtils.Splice(eNewSym, eDst);
 
                 // Set the vertex and face information
-                eNew._Org = eOrg._Dst;
-                eNewSym._Org = eDst._Org;
-                eNew._Lface = eNewSym._Lface = eOrg._Lface;
+                eNew._org = eOrg._Dst;
+                eNewSym._org = eDst._org;
+                eNew._lface = eNewSym._lface = eOrg._lface;
 
                 // Make sure the old face points to a valid half-edge
-                eOrg._Lface._anEdge = eNewSym;
+                eOrg._lface._anEdge = eNewSym;
 
                 if (!joiningLoops)
                 {
-                    MeshUtils.MakeFace(eNew, eOrg._Lface);
+                    MeshUtils.MakeFace(eNew, eOrg._lface);
                 }
 
                 return eNew;
@@ -354,37 +354,37 @@ namespace Prowl.Quill.External
                 MeshUtils.Edge eStart = fZap._anEdge;
 
                 // walk around face, deleting edges whose right face is also NULL
-                MeshUtils.Edge eNext = eStart._Lnext;
+                MeshUtils.Edge eNext = eStart._lnext;
                 MeshUtils.Edge e, eSym;
                 do
                 {
                     e = eNext;
-                    eNext = e._Lnext;
+                    eNext = e._lnext;
 
-                    e._Lface = null;
+                    e._lface = null;
                     if (e._Rface == null)
                     {
                         // delete the edge -- see TESSmeshDelete above
 
-                        if (e._Onext == e)
+                        if (e._onext == e)
                         {
-                            MeshUtils.KillVertex(e._Org, null);
+                            MeshUtils.KillVertex(e._org, null);
                         }
                         else
                         {
                             // Make sure that e._Org points to a valid half-edge
-                            e._Org._anEdge = e._Onext;
+                            e._org._anEdge = e._onext;
                             MeshUtils.Splice(e, e._Oprev);
                         }
-                        eSym = e._Sym;
-                        if (eSym._Onext == eSym)
+                        eSym = e._sym;
+                        if (eSym._onext == eSym)
                         {
-                            MeshUtils.KillVertex(eSym._Org, null);
+                            MeshUtils.KillVertex(eSym._org, null);
                         }
                         else
                         {
                             // Make sure that eSym._Org points to a valid half-edge
-                            eSym._Org._anEdge = eSym._Onext;
+                            eSym._org._anEdge = eSym._onext;
                             MeshUtils.Splice(eSym, eSym._Oprev);
                         }
                         MeshUtils.KillEdge(e);
@@ -411,33 +411,33 @@ namespace Prowl.Quill.External
                     }
 
                     MeshUtils.Edge eCur = f._anEdge;
-                    MeshUtils.Vertex vStart = eCur._Org;
+                    MeshUtils.Vertex vStart = eCur._org;
 
                     while (true)
                     {
-                        MeshUtils.Edge eNext = eCur._Lnext;
-                        MeshUtils.Edge eSym = eCur._Sym;
+                        MeshUtils.Edge eNext = eCur._lnext;
+                        MeshUtils.Edge eSym = eCur._sym;
 
-                        if (eSym != null && eSym._Lface != null && eSym._Lface._inside)
+                        if (eSym != null && eSym._lface != null && eSym._lface._inside)
                         {
                             // Try to merge the neighbour faces if the resulting polygons
                             // does not exceed maximum number of vertices.
                             int curNv = f.VertsCount;
-                            int symNv = eSym._Lface.VertsCount;
+                            int symNv = eSym._lface.VertsCount;
                             if ((curNv + symNv - 2) <= maxVertsPerFace)
                             {
                                 // Merge if the resulting poly is convex.
-                                if (Geom.VertCCW(eCur._Lprev._Org, eCur._Org, eSym._Lnext._Lnext._Org) &&
-                                    Geom.VertCCW(eSym._Lprev._Org, eSym._Org, eCur._Lnext._Lnext._Org))
+                                if (Geom.VertCCW(eCur._Lprev._org, eCur._org, eSym._lnext._lnext._org) &&
+                                    Geom.VertCCW(eSym._Lprev._org, eSym._org, eCur._lnext._lnext._org))
                                 {
-                                    eNext = eSym._Lnext;
+                                    eNext = eSym._lnext;
                                     Delete(eSym);
                                     eCur = null;
                                 }
                             }
                         }
 
-                        if (eCur != null && eCur._Lnext._Org == vStart)
+                        if (eCur != null && eCur._lnext._org == vStart)
                             break;
 
                         // Continue to next edge.
@@ -457,12 +457,12 @@ namespace Prowl.Quill.External
                     e = f._anEdge;
                     do
                     {
-                        Debug.Assert(e._Sym != e);
-                        Debug.Assert(e._Sym._Sym == e);
-                        Debug.Assert(e._Lnext._Onext._Sym == e);
-                        Debug.Assert(e._Onext._Sym._Lnext == e);
-                        Debug.Assert(e._Lface == f);
-                        e = e._Lnext;
+                        Debug.Assert(e._sym != e);
+                        Debug.Assert(e._sym._sym == e);
+                        Debug.Assert(e._lnext._onext._sym == e);
+                        Debug.Assert(e._onext._sym._lnext == e);
+                        Debug.Assert(e._lface == f);
+                        e = e._lnext;
                     } while (e != f._anEdge);
                 }
                 Debug.Assert(f._prev == fPrev && f._anEdge == null);
@@ -474,12 +474,12 @@ namespace Prowl.Quill.External
                     e = v._anEdge;
                     do
                     {
-                        Debug.Assert(e._Sym != e);
-                        Debug.Assert(e._Sym._Sym == e);
-                        Debug.Assert(e._Lnext._Onext._Sym == e);
-                        Debug.Assert(e._Onext._Sym._Lnext == e);
-                        Debug.Assert(e._Org == v);
-                        e = e._Onext;
+                        Debug.Assert(e._sym != e);
+                        Debug.Assert(e._sym._sym == e);
+                        Debug.Assert(e._lnext._onext._sym == e);
+                        Debug.Assert(e._onext._sym._lnext == e);
+                        Debug.Assert(e._org == v);
+                        e = e._onext;
                     } while (e != v._anEdge);
                 }
                 Debug.Assert(v._prev == vPrev && v._anEdge == null);
@@ -487,19 +487,19 @@ namespace Prowl.Quill.External
                 MeshUtils.Edge ePrev = _eHead;
                 for (ePrev = _eHead; (e = ePrev._next) != _eHead; ePrev = e)
                 {
-                    Debug.Assert(e._Sym._next == ePrev._Sym);
-                    Debug.Assert(e._Sym != e);
-                    Debug.Assert(e._Sym._Sym == e);
-                    Debug.Assert(e._Org != null);
+                    Debug.Assert(e._sym._next == ePrev._sym);
+                    Debug.Assert(e._sym != e);
+                    Debug.Assert(e._sym._sym == e);
+                    Debug.Assert(e._org != null);
                     Debug.Assert(e._Dst != null);
-                    Debug.Assert(e._Lnext._Onext._Sym == e);
-                    Debug.Assert(e._Onext._Sym._Lnext == e);
+                    Debug.Assert(e._lnext._onext._sym == e);
+                    Debug.Assert(e._onext._sym._lnext == e);
                 }
-                Debug.Assert(e._Sym._next == ePrev._Sym
-                    && e._Sym == _eHeadSym
-                    && e._Sym._Sym == e
-                    && e._Org == null && e._Dst == null
-                    && e._Lface == null && e._Rface == null);
+                Debug.Assert(e._sym._next == ePrev._sym
+                    && e._sym == _eHeadSym
+                    && e._sym._sym == e
+                    && e._org == null && e._Dst == null
+                    && e._lface == null && e._Rface == null);
             }
         }
     }

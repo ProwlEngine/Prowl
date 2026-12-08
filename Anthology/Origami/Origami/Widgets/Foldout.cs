@@ -135,8 +135,8 @@ public sealed class FoldoutBuilder
             ?? (_variant == OrigamiVariant.Subtle ? Color.Transparent : glassIn);
 
         float headH = metrics.FontSize + 18f;   // ~9px vertical padding around the label
-        const float padX = 11f;                  // header horizontal padding
-        const float gap = 8f;                   // flex gap between header children
+        const float PadX = 11f;                  // header horizontal padding
+        const float Gap = 8f;                   // flex gap between header children
 
         // Outer card: 1px bd-soft border, overflow hidden.
         ElementBuilder container = _paper.Column($"{_id}")
@@ -177,13 +177,13 @@ public sealed class FoldoutBuilder
 
             using (header.Enter())
             {
-                float leftPad = padX;
+                float leftPad = PadX;
 
                 // Disclosure caret — vector (the glyph font is empty). Points right when collapsed
                 // and rotates to point down as the foldout opens, driven by `anim`.
                 using (_paper.Box("arrow")
                     .Width(14f).Height(headH)
-                    .Margin(leftPad, gap, 0, 0)
+                    .Margin(leftPad, Gap, 0, 0)
                     .IsNotInteractable()
                     .Enter())
                 {
@@ -203,16 +203,16 @@ public sealed class FoldoutBuilder
                     IOrigamiIcon icon = _icon;
                     using (_paper.Box("icon")
                         .Width(14f).Height(headH)
-                        .Margin(0, gap, 0, 0)
+                        .Margin(0, Gap, 0, 0)
                         .IsNotInteractable()
                         .Enter())
                     {
                         _paper.Draw((canvas, rr) =>
                         {
-                            const float isz = 14f;
-                            float ix = (float)(rr.Min.X + (rr.Size.X - isz) * 0.5f);
-                            float iy = (float)(rr.Min.Y + (rr.Size.Y - isz) * 0.5f);
-                            var cell = new Prowl.Vector.Rect(ix, iy, ix + isz, iy + isz);
+                            const float Isz = 14f;
+                            float ix = (float)(rr.Min.X + (rr.Size.X - Isz) * 0.5f);
+                            float iy = (float)(rr.Min.Y + (rr.Size.Y - Isz) * 0.5f);
+                            var cell = new Prowl.Vector.Rect(ix, iy, ix + Isz, iy + Isz);
                             icon.Draw(canvas, cell, accIcon);
                         });
                     }
@@ -229,7 +229,7 @@ public sealed class FoldoutBuilder
                         Action<bool> setter = _toggleSetter!;
                         using (_paper.Column("chk")
                             .Width(UnitValue.Auto).Height(headH)
-                            .Margin(0, gap, 0, 0)
+                            .Margin(0, Gap, 0, 0)
                             .OnClick(0, (_, e) => { e.StopPropagation(); setter(!isEnabled); })
                             .Enter())
                         {
@@ -242,7 +242,7 @@ public sealed class FoldoutBuilder
                     // Label — fills the remaining width; carries the right edge padding when no badge follows.
                     _paper.Box("lbl")
                         .Width(UnitValue.Stretch())
-                        .Margin(leftPad, drawBadge ? 0 : padX, 0, 0)
+                        .Margin(leftPad, drawBadge ? 0 : PadX, 0, 0)
                         .Text(_label, _theme.SemiBold ?? _theme.Font)
                         .TextColor(hasToggle && !isEnabled ? ink.C300 : labelCol)
                         .Alignment(TextAlignment.MiddleLeft)
@@ -253,7 +253,7 @@ public sealed class FoldoutBuilder
                     {
                         _paper.Box("badge")
                             .Width(UnitValue.Auto).Height(headH)
-                            .Margin(metrics.BadgePadLeft, padX, 0, 0)
+                            .Margin(metrics.BadgePadLeft, PadX, 0, 0)
                             .Text(_badge!, _theme.Font)
                             .TextColor(badgeCol)
                             .FontSize(metrics.FontSize - 1f)

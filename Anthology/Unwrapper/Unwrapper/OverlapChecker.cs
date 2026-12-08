@@ -211,29 +211,29 @@ internal sealed class OverlapChecker
         if (dx[0] == 0.0 && apex[0].X != apex[1].X)
             dx[0] = apex[0].X < apex[1].X ? dx[1] + 1.0 : dx[1] - 0.00001;
 
-        const double offset = 0.5 + NumericHelpers.FloatTiny;
+        const double Offset = 0.5 + NumericHelpers.FloatTiny;
 
         Double2 start = apex[0];
         Double2 end = apex[0];
 
-        startY = (int)(apex[0].Y + offset);
+        startY = (int)(apex[0].Y + Offset);
         int midY = (int)apex[1].Y;
-        endY = (int)(apex[2].Y - offset);
+        endY = (int)(apex[2].Y - Offset);
 
         if (dx[0] > dx[1])
         {
             for (int y = startY; y < midY; ++y)
             {
-                _scanLeft[y] = (int)(start.X + offset);
-                _scanRight[y] = (int)(end.X - offset) - 1;
+                _scanLeft[y] = (int)(start.X + Offset);
+                _scanRight[y] = (int)(end.X - Offset) - 1;
                 start.X += dx[1];
                 end.X += dx[0];
             }
             end = apex[1];
             for (int y = midY; y < endY; ++y)
             {
-                _scanLeft[y] = (int)(start.X + offset);
-                _scanRight[y] = (int)(end.X - offset) - 1;
+                _scanLeft[y] = (int)(start.X + Offset);
+                _scanRight[y] = (int)(end.X - Offset) - 1;
                 start.X += dx[1];
                 end.X += dx[2];
             }
@@ -242,16 +242,16 @@ internal sealed class OverlapChecker
         {
             for (int y = startY; y < midY; ++y)
             {
-                _scanLeft[y] = (int)(start.X + offset);
-                _scanRight[y] = (int)(end.X - offset) - 1;
+                _scanLeft[y] = (int)(start.X + Offset);
+                _scanRight[y] = (int)(end.X - Offset) - 1;
                 start.X += dx[0];
                 end.X += dx[1];
             }
             start = apex[1];
             for (int y = midY; y < endY; ++y)
             {
-                _scanLeft[y] = (int)(start.X + offset);
-                _scanRight[y] = (int)(end.X - offset) - 1;
+                _scanLeft[y] = (int)(start.X + Offset);
+                _scanRight[y] = (int)(end.X - Offset) - 1;
                 start.X += dx[2];
                 end.X += dx[1];
             }

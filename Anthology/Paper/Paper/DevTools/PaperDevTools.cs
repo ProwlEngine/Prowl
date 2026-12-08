@@ -28,7 +28,7 @@ public sealed partial class PaperDevTools
     private bool _open;
     private float _panelH = 440f;
     private int _tab;
-    private static readonly string[] Tabs = { "Console", "Elements", "Profiler", "Render", "Input", "Atlas" };
+    private static readonly string[] s_tabs = { "Console", "Elements", "Profiler", "Render", "Input", "Atlas" };
 
     // True while the panel is up and we should time EndFrame phases.
     internal bool Timing => Enabled && _open;
@@ -172,13 +172,13 @@ public sealed partial class PaperDevTools
 
         // The docked panel.
         using (_p.Column("__dt_panel").PositionType(PositionType.SelfDirected).Position(0, appTop)
-            .Size(w, _panelH).Layer(PanelLayer).BackgroundColor(BG).Clip().StopEventPropagation().Enter())
+            .Size(w, _panelH).Layer(PanelLayer).BackgroundColor(s_bg).Clip().StopEventPropagation().Enter())
         {
             _panelId = _p.CurrentParent.Data.ID;
 
             // Drag strip to resize.
-            _p.Box("__dt_resize").Height(5).Width(_p.Percent(100)).BackgroundColor(Line)
-                .Hovered.BackgroundColor(Accent).End()
+            _p.Box("__dt_resize").Height(5).Width(_p.Percent(100)).BackgroundColor(s_line)
+                .Hovered.BackgroundColor(s_accent).End()
                 .OnDragging(e => _panelH = Math.Clamp(_panelH - (float)e.Delta.Y, 140f, _p.Height - 80f));
 
             BuildHeader(w);
@@ -204,18 +204,18 @@ public sealed partial class PaperDevTools
 
     private void BuildHeader(float w)
     {
-        using (_p.Row("__dt_header").Width(_p.Percent(100)).Height(HeaderH).BackgroundColor(BG2)
+        using (_p.Row("__dt_header").Width(_p.Percent(100)).Height(HeaderH).BackgroundColor(s_bg2)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
-            for (int i = 0; i < Tabs.Length; i++)
+            for (int i = 0; i < s_tabs.Length; i++)
             {
                 bool sel = _tab == i;
                 int idx = i;
                 _p.Box("tab", i).Width(_p.Auto).Height(_p.Percent(100)).Padding(14, 14, 0, 0)
-                    .Text(Tabs[i], _font).FontSize(16)
-                    .TextColor(sel ? Text : TextDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
-                    .BackgroundColor(sel ? Panel : Transparent)
-                    .Hovered.BackgroundColor(Hover).End()
+                    .Text(s_tabs[i], _font).FontSize(16)
+                    .TextColor(sel ? s_text : s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+                    .BackgroundColor(sel ? s_panel : s_transparent)
+                    .Hovered.BackgroundColor(s_hover).End()
                     .OnClick(idx, (t, _) => _tab = t);
             }
 
@@ -226,8 +226,8 @@ public sealed partial class PaperDevTools
             ToggleBtn("Pick", _pickMode, () => _pickMode = !_pickMode);
             ToggleBtn("Overlay", _layoutOverlay, () => _layoutOverlay = !_layoutOverlay);
             _p.Box("__dt_close").Width(40).Height(_p.Percent(100))
-                .Text("X", _font).FontSize(16).TextColor(TextDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
-                .Hovered.TextColor(Danger).End()
+                .Text("X", _font).FontSize(16).TextColor(s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+                .Hovered.TextColor(s_danger).End()
                 .OnClick(e => _open = false);
         }
     }
@@ -236,9 +236,9 @@ public sealed partial class PaperDevTools
     {
         _p.Box("tgl_" + label).Width(_p.Auto).Height(_p.Percent(100)).Padding(12, 12, 0, 0)
             .Text(label, _font).FontSize(15)
-            .TextColor(on ? Accent : TextDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
-            .BackgroundColor(on ? Hover : Transparent)
-            .Hovered.BackgroundColor(Hover).End()
+            .TextColor(on ? s_accent : s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+            .BackgroundColor(on ? s_hover : s_transparent)
+            .Hovered.BackgroundColor(s_hover).End()
             .OnClick(e => toggle());
     }
 
@@ -246,19 +246,19 @@ public sealed partial class PaperDevTools
 
     // Colours (dark inspector theme).
     static Color Col(int r, int g, int b, int a = 255) => System.Drawing.Color.FromArgb(a, r, g, b);
-    static readonly Color BG = Col(22, 22, 26, 250);
-    static readonly Color BG2 = Col(30, 30, 36);
-    static readonly Color Panel = Col(38, 38, 46);
-    static readonly Color Line = Col(58, 58, 68);
-    static readonly Color Text = Col(222, 222, 230);
-    static readonly Color TextDim = Col(140, 142, 154);
-    static readonly Color Accent = Col(88, 154, 250);
-    static readonly Color Accent2 = Col(120, 200, 140);
-    static readonly Color Warn = Col(240, 190, 90);
-    static readonly Color Danger = Col(240, 110, 110);
-    static readonly Color Hover = Col(60, 62, 74);
-    static readonly Color SelBg = Col(48, 82, 150, 200);
-    static readonly Color Transparent = Col(0, 0, 0, 0);
+    static readonly Color s_bg = Col(22, 22, 26, 250);
+    static readonly Color s_bg2 = Col(30, 30, 36);
+    static readonly Color s_panel = Col(38, 38, 46);
+    static readonly Color s_line = Col(58, 58, 68);
+    static readonly Color s_text = Col(222, 222, 230);
+    static readonly Color s_textDim = Col(140, 142, 154);
+    static readonly Color s_accent = Col(88, 154, 250);
+    static readonly Color s_accent2 = Col(120, 200, 140);
+    static readonly Color s_warn = Col(240, 190, 90);
+    static readonly Color s_danger = Col(240, 110, 110);
+    static readonly Color s_hover = Col(60, 62, 74);
+    static readonly Color s_selBg = Col(48, 82, 150, 200);
+    static readonly Color s_transparent = Col(0, 0, 0, 0);
 
     // A single-line label element.
     private void Label(string id, string text, Color color, float size = 15f, float height = 22f,
@@ -274,7 +274,7 @@ public sealed partial class PaperDevTools
         using (_p.Row(id).Width(_p.Percent(100)).Height(22).IsNotInteractable().Enter())
         {
             _p.Box("k").Width(155).Height(22).Text(key, _font).FontSize(14)
-                .TextColor(TextDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
+                .TextColor(s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
             _p.Box("v").Width(_p.Stretch()).Height(22).Text(val ?? "", _font).FontSize(14)
                 .TextColor(valColor).Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
         }
@@ -282,8 +282,8 @@ public sealed partial class PaperDevTools
 
     private void SectionHeader(string id, string text)
     {
-        _p.Box(id).Width(_p.Percent(100)).Height(26).Padding(8, 0, 6, 0).BackgroundColor(BG2)
-            .Text(text, _font).FontSize(14).TextColor(Accent).Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
+        _p.Box(id).Width(_p.Percent(100)).Height(26).Padding(8, 0, 6, 0).BackgroundColor(s_bg2)
+            .Text(text, _font).FontSize(14).TextColor(s_accent).Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
     }
 
     // ---------------------------------------------------------------- Scroll region

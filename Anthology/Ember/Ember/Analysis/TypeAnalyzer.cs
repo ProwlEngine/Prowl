@@ -26,7 +26,7 @@ internal sealed class TypeAnalyzer
     private const BindingFlags DeclaredInstance =
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-    private static readonly HashSet<Type> KnownLeaves =
+    private static readonly HashSet<Type> s_knownLeaves =
     [
         typeof(string), typeof(decimal), typeof(Guid),
         typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(TimeOnly), typeof(DateOnly),
@@ -95,7 +95,7 @@ internal sealed class TypeAnalyzer
         // instance of a type that no longer exists would be left in the graph.
         if (!_types.Resolve(type).IsUnchanged) return false;
 
-        if (KnownLeaves.Contains(type)) return true;
+        if (s_knownLeaves.Contains(type)) return true;
         if (IgnoreRules.Applies(type)) return true;
         if (_scope.IsExcluded(type.Assembly)) return true;
 

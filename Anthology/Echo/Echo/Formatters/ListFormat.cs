@@ -8,17 +8,17 @@ namespace Prowl.Echo.Formatters;
 
 internal sealed class ListFormat : ISerializationFormat
 {
-    private static readonly ConcurrentDictionary<Type, Type> _elementTypeCache = new();
+    private static readonly ConcurrentDictionary<Type, Type> s_elementTypeCache = new();
 
     public bool CanHandle(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
 
     private static Type GetElementType(Type listType)
     {
-        if (_elementTypeCache.TryGetValue(listType, out Type? cached))
+        if (s_elementTypeCache.TryGetValue(listType, out Type? cached))
             return cached;
         Type elementType = listType.GetGenericArguments()[0];
-        _elementTypeCache.TryAdd(listType, elementType);
+        s_elementTypeCache.TryAdd(listType, elementType);
         return elementType;
     }
 

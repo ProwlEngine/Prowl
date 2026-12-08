@@ -16,66 +16,66 @@ namespace Prowl.OrigamiUI;
 /// <summary>A single cell in a <see cref="TableRow"/>.</summary>
 public sealed class TableCell
 {
-    internal string Text = "";
-    internal Color Color;
-    internal IOrigamiIcon? Icon;
-    internal TextAlignment Align = TextAlignment.MiddleLeft;
+    internal string _text = "";
+    internal Color _color;
+    internal IOrigamiIcon? _icon;
+    internal TextAlignment _align = TextAlignment.MiddleLeft;
 
     // Cells and rows only live until the table is shown, so they are reused from frame to frame.
-    [ThreadStatic] private static Stack<TableCell>? _pool;
+    [ThreadStatic] private static Stack<TableCell>? s_pool;
 
     internal static TableCell Take(string text, Color color, IOrigamiIcon? icon, TextAlignment align)
     {
-        TableCell cell = _pool != null && _pool.Count > 0 ? _pool.Pop() : new TableCell();
-        cell.Text = text;
-        cell.Color = color;
-        cell.Icon = icon;
-        cell.Align = align;
+        TableCell cell = s_pool != null && s_pool.Count > 0 ? s_pool.Pop() : new TableCell();
+        cell._text = text;
+        cell._color = color;
+        cell._icon = icon;
+        cell._align = align;
         return cell;
     }
 
     internal void Return()
     {
-        Text = "";
-        Icon = null;
-        (_pool ??= new Stack<TableCell>()).Push(this);
+        _text = "";
+        _icon = null;
+        (s_pool ??= new Stack<TableCell>()).Push(this);
     }
 }
 
 /// <summary>A row of cells in a <see cref="TableBuilder"/>. Chain <see cref="Cell(string, Color)"/> calls.</summary>
 public sealed class TableRow
 {
-    internal readonly List<TableCell> Cells = [];
+    internal readonly List<TableCell> _cells = [];
 
-    [ThreadStatic] private static Stack<TableRow>? _pool;
+    [ThreadStatic] private static Stack<TableRow>? s_pool;
 
-    internal static TableRow Take() => _pool != null && _pool.Count > 0 ? _pool.Pop() : new TableRow();
+    internal static TableRow Take() => s_pool != null && s_pool.Count > 0 ? s_pool.Pop() : new TableRow();
 
     internal void Return()
     {
-        for (int i = 0; i < Cells.Count; i++) Cells[i].Return();
-        Cells.Clear();
-        (_pool ??= new Stack<TableRow>()).Push(this);
+        for (int i = 0; i < _cells.Count; i++) _cells[i].Return();
+        _cells.Clear();
+        (s_pool ??= new Stack<TableRow>()).Push(this);
     }
 
     /// <summary>Append a text cell.</summary>
     public TableRow Cell(string text, Color color)
     {
-        Cells.Add(TableCell.Take(text, color, null, TextAlignment.MiddleLeft));
+        _cells.Add(TableCell.Take(text, color, null, TextAlignment.MiddleLeft));
         return this;
     }
 
     /// <summary>Append a right-aligned text cell (e.g. numbers).</summary>
     public TableRow CellRight(string text, Color color)
     {
-        Cells.Add(TableCell.Take(text, color, null, TextAlignment.MiddleRight));
+        _cells.Add(TableCell.Take(text, color, null, TextAlignment.MiddleRight));
         return this;
     }
 
     /// <summary>Append a text cell with a leading vector icon (host paints into the slot rect).</summary>
     public TableRow Cell(string text, Color color, IOrigamiIcon icon)
     {
-        Cells.Add(TableCell.Take(text, color, icon, TextAlignment.MiddleLeft));
+        _cells.Add(TableCell.Take(text, color, icon, TextAlignment.MiddleLeft));
         return this;
     }
 }
@@ -304,7 +304,7 @@ public sealed class TableBuilder
 
         float headerFont = m.FontSizeSmall;
         float bodyFont = m.FontSize - 1f;
-        const float hHead = 26f;
+        const float HHead = 26f;
         float hRow = _rowHeight;
 
         ElementBuilder container = _paper.Column(_id)
@@ -321,7 +321,7 @@ public sealed class TableBuilder
 
             // ── Header row ──
             ElementBuilder headRow = _paper.Row("head")
-                .Width(UnitValue.Stretch()).Height(hHead)
+                .Width(UnitValue.Stretch()).Height(HHead)
                 .BackgroundColor(glassIn);
             if (_bordered) headRow.RoundedTop(m.ContainerRounding);
             using (headRow.Enter())
@@ -333,7 +333,7 @@ public sealed class TableBuilder
                     bool active = _sortColumn == c;
                     bool right = col.Align == TextAlignment.MiddleRight;
                     ElementBuilder hcell = _paper.Row("h", c)
-                        .Width(UnitValue.Stretch(col.Flex)).Height(hHead)
+                        .Width(UnitValue.Stretch(col.Flex)).Height(HHead)
                         .Padding(10, 10, 0, 0);
                     if (_bordered)
                         hcell.Rounded(c == 0 ? m.ContainerRounding : 0f, c == _columns.Count - 1 ? m.ContainerRounding : 0f, 0f, 0f);
@@ -346,10 +346,10 @@ public sealed class TableBuilder
                     using (hcell.Enter())
                     {
                         if (right)
-                            _paper.Box("hs", c).Width(UnitValue.Stretch()).Height(hHead).IsNotInteractable();
+                            _paper.Box("hs", c).Width(UnitValue.Stretch()).Height(HHead).IsNotInteractable();
 
                         _paper.Box("ht", c)
-                            .Width(UnitValue.Auto).Height(hHead)
+                            .Width(UnitValue.Auto).Height(HHead)
                             .IsNotInteractable()
                             .Text(col.Header.ToUpperInvariant(), headerFace)
                             .TextColor(active ? _theme.Primary.C700 : ink.C200)
@@ -362,7 +362,7 @@ public sealed class TableBuilder
                             bool up = active && _sortAscending;
                             bool dim = !active;
                             _paper.Box("hc", c)
-                                .Width(12).Height(hHead)
+                                .Width(12).Height(HHead)
                                 .IsNotInteractable()
                                 .OnPostLayout((h2, r2) => _paper.Draw(ref h2, (canvas, rr) =>
                                 {
@@ -390,7 +390,7 @@ public sealed class TableBuilder
             if (_scroll)
             {
                 float innerW = _bordered ? _scrollW - 2f : _scrollW;
-                float bodyH = _scrollH - hHead - 1f;
+                float bodyH = _scrollH - HHead - 1f;
                 if (_virtualize)
                     // Snap-scroll: the visible window is computed from the target offset, so easing the
                     // content toward it would leave rows mismatched (blank gaps) mid-animation.
@@ -515,13 +515,13 @@ public sealed class TableBuilder
                         {
                             if (_cellContent != null) { _cellContent(i, c); continue; }
 
-                            TableCell? cell = row != null && c < row.Cells.Count ? row.Cells[c] : null;
+                            TableCell? cell = row != null && c < row._cells.Count ? row._cells[c] : null;
                             if (cell == null) continue;
 
-                            if (cell.Icon != null)
+                            if (cell._icon != null)
                             {
-                                IOrigamiIcon icon = cell.Icon;
-                                Color iconCol = cell.Color;
+                                IOrigamiIcon icon = cell._icon;
+                                Color iconCol = cell._color;
                                 float isz = bodyFont;
                                 _paper.Box("i")
                                     .Width(19).Height(hRow)
@@ -539,10 +539,10 @@ public sealed class TableBuilder
                             _paper.Box("t")
                                 .Width(UnitValue.Stretch()).Height(hRow)
                                 .IsNotInteractable()
-                                .Text(cell.Text, font)
-                                .TextColor(cell.Color)
+                                .Text(cell._text, font)
+                                .TextColor(cell._color)
                                 .FontSize(bodyFont)
-                                .Alignment(cell.Align);
+                                .Alignment(cell._align);
                         }
                     }
                 }

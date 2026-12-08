@@ -1530,6 +1530,12 @@ public static class OrigamiGlyphs
     public static readonly IOrigamiIcon LessThan_I = new OrigamiGlyphIcon(LessThan);
     public const string LessThanEqual = "\uf537";
     public static readonly IOrigamiIcon LessThanEqual_I = new OrigamiGlyphIcon(LessThanEqual);
+    public const string LetterM = "\u004d";
+    public static readonly IOrigamiIcon LetterM_I = new OrigamiGlyphIcon(LetterM);
+    public const string LetterS = "\u0053";
+    public static readonly IOrigamiIcon LetterS_I = new OrigamiGlyphIcon(LetterS);
+    public const string LetterT = "\u0054";
+    public static readonly IOrigamiIcon LetterT_I = new OrigamiGlyphIcon(LetterT);
     public const string LifeRing = "\uf1cd";
     public static readonly IOrigamiIcon LifeRing_I = new OrigamiGlyphIcon(LifeRing);
     public const string Lightbulb = "\uf0eb";
@@ -1572,8 +1578,6 @@ public static class OrigamiGlyphs
     public static readonly IOrigamiIcon Lungs_I = new OrigamiGlyphIcon(Lungs);
     public const string LungsVirus = "\ue067";
     public static readonly IOrigamiIcon LungsVirus_I = new OrigamiGlyphIcon(LungsVirus);
-    public const string M = "\u004d";
-    public static readonly IOrigamiIcon M_I = new OrigamiGlyphIcon(M);
     public const string Magnet = "\uf076";
     public static readonly IOrigamiIcon Magnet_I = new OrigamiGlyphIcon(Magnet);
     public const string MagnifyingGlass = "\uf002";
@@ -2106,8 +2110,6 @@ public static class OrigamiGlyphs
     public static readonly IOrigamiIcon RupeeSign_I = new OrigamiGlyphIcon(RupeeSign);
     public const string RupiahSign = "\ue23d";
     public static readonly IOrigamiIcon RupiahSign_I = new OrigamiGlyphIcon(RupiahSign);
-    public const string S = "\u0053";
-    public static readonly IOrigamiIcon S_I = new OrigamiGlyphIcon(S);
     public const string SackDollar = "\uf81d";
     public static readonly IOrigamiIcon SackDollar_I = new OrigamiGlyphIcon(SackDollar);
     public const string SackXmark = "\ue56a";
@@ -2374,8 +2376,6 @@ public static class OrigamiGlyphs
     public static readonly IOrigamiIcon Synagogue_I = new OrigamiGlyphIcon(Synagogue);
     public const string Syringe = "\uf48e";
     public static readonly IOrigamiIcon Syringe_I = new OrigamiGlyphIcon(Syringe);
-    public const string T = "\u0054";
-    public static readonly IOrigamiIcon T_I = new OrigamiGlyphIcon(T);
     public const string Table = "\uf0ce";
     public static readonly IOrigamiIcon Table_I = new OrigamiGlyphIcon(Table);
     public const string TableCells = "\uf00a";

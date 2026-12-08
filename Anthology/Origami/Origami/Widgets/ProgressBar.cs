@@ -167,17 +167,17 @@ public sealed class ProgressBarBuilder
 
         if (_ring)
         {
-            const float ringRadius = 19f;
-            const float ringStroke = 4f;
-            const float ringBox = 46f;
-            float ringRowH = MathF.Max(ringBox, _theme.Metrics.HeaderHeight);
+            const float RingRadius = 19f;
+            const float RingStroke = 4f;
+            const float RingBox = 46f;
+            float ringRowH = MathF.Max(RingBox, _theme.Metrics.HeaderHeight);
 
             var ringSnap = new ProgressSnapshot
             {
                 Value = _value,
                 Ring = true,
-                RingRadius = ringRadius,
-                RingStroke = ringStroke,
+                RingRadius = RingRadius,
+                RingStroke = RingStroke,
                 // Track ring rgba(255,255,255,0.1).
                 TrackColor = _trackColorOverride ?? Color.FromArgb(26, 255, 255, 255),
                 Accent = accent,
@@ -196,7 +196,7 @@ public sealed class ProgressBarBuilder
                         .Text(_label!, font!).TextColor(ink.C500).FontSize(labelFontSize);
                 }
 
-                using (_paper.Box("ring").Width(ringBox).Height(ringBox).IsNotInteractable().Enter())
+                using (_paper.Box("ring").Width(RingBox).Height(RingBox).IsNotInteractable().Enter())
                 {
                     _paper.Draw((canvas, rect) => Paint(canvas, rect, in ringSnap));
                 }
@@ -362,24 +362,24 @@ public sealed class ProgressBarBuilder
     /// </summary>
     private static void PaintStripes(Canvas canvas, float rx, float trackY, float fillW, float trackH, float time)
     {
-        const float period = 14f;   // band size
-        const float bandW = 7f;     // white portion of each 14px band
-        float phase = ((time / 0.7f) % 1f) * period;    // scrolls 0..14 over 0.7s
+        const float Period = 14f;   // band size
+        const float BandW = 7f;     // white portion of each 14px band
+        float phase = ((time / 0.7f) % 1f) * Period;    // scrolls 0..14 over 0.7s
         Vector.Color white = Color32.FromArgb(51, 255, 255, 255); // rgba(255,255,255,0.2)
 
         canvas.SaveState();
         canvas.IntersectScissor(rx, trackY, fillW, trackH);
 
-        float startX = rx - trackH - period;
-        int count = (int)MathF.Ceiling(fillW / period) + 3;
+        float startX = rx - trackH - Period;
+        int count = (int)MathF.Ceiling(fillW / Period) + 3;
         for (int i = 0; i <= count; i++)
         {
-            float bx = startX + i * period + phase;
+            float bx = startX + i * Period + phase;
             // 45deg slant: as y descends by trackH, x shifts left by trackH.
             canvas.BeginPath();
             canvas.MoveTo(bx, trackY);
-            canvas.LineTo(bx + bandW, trackY);
-            canvas.LineTo(bx + bandW - trackH, trackY + trackH);
+            canvas.LineTo(bx + BandW, trackY);
+            canvas.LineTo(bx + BandW - trackH, trackY + trackH);
             canvas.LineTo(bx - trackH, trackY + trackH);
             canvas.ClosePath();
             canvas.SetFillColor(white);

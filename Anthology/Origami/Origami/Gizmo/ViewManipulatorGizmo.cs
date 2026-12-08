@@ -30,20 +30,20 @@ public class ViewManipulatorGizmo
     private const float FadeEnd = 0.10f;
     private const float FadeStart = 0.34f;
 
-    private static readonly Float3[] Axes =
+    private static readonly Float3[] s_axes =
     [
         Float3.UnitX, Float3.UnitY, Float3.UnitZ,
         -Float3.UnitX, -Float3.UnitY, -Float3.UnitZ,
     ];
 
-    private static readonly Color32[] AxisColors =
+    private static readonly Color32[] s_axisColors =
     [
         Color32.FromArgb(255, 226, 55, 56),
         Color32.FromArgb(255, 94, 234, 141),
         Color32.FromArgb(255, 39, 117, 255),
     ];
 
-    private static readonly string[] AxisLabels = ["X", "Y", "Z"];
+    private static readonly string[] s_axisLabels = ["X", "Y", "Z"];
 
     private struct Handle
     {
@@ -57,7 +57,7 @@ public class ViewManipulatorGizmo
         public bool Positive;
     }
 
-    private readonly Handle[] _handles = new Handle[Axes.Length];
+    private readonly Handle[] _handles = new Handle[s_axes.Length];
 
     private Rect _rect;
     private Float3 _camForward = Float3.UnitZ;
@@ -140,9 +140,9 @@ public class ViewManipulatorGizmo
         right = SafeNormalize(right, Float3.UnitX);
         Float3 up = Float3.Cross(forward, right);
 
-        for (int i = 0; i < Axes.Length; i++)
+        for (int i = 0; i < s_axes.Length; i++)
         {
-            Float3 axis = Axes[i];
+            Float3 axis = s_axes[i];
             float depth = Float3.Dot(axis, forward);
 
             // Screen Y grows downward, so the up component is negated.
@@ -227,7 +227,7 @@ public class ViewManipulatorGizmo
             if (handle.Alpha <= 0.01f) continue;
 
             bool isHovered = i == hovered;
-            Color32 color = Tint(AxisColors[handle.AxisIndex], handle.Alpha, isHovered);
+            Color32 color = Tint(s_axisColors[handle.AxisIndex], handle.Alpha, isHovered);
 
             if (handle.Positive)
                 DrawPositive(canvas, center, radius, ref handle, color, isHovered);
@@ -263,7 +263,7 @@ public class ViewManipulatorGizmo
 
         if (_font == null) return;
 
-        canvas.DrawText(AxisLabels[handle.AxisIndex], (float)handle.Tip.X, (float)handle.Tip.Y,
+        canvas.DrawText(s_axisLabels[handle.AxisIndex], (float)handle.Tip.X, (float)handle.Tip.Y,
             LabelColor(handle.Alpha), radius * LabelSize, _font, 0f, new Float2(0.5f, 0.5f));
     }
 

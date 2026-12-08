@@ -9,14 +9,14 @@ public static partial class Noise
     public static float SNoise(Float2 v)
     {
         // Constants
-        Float4 C = new Float4(0.211324865405187f,  // (3.0-sqrt(3.0))/6.0
+        Float4 c = new Float4(0.211324865405187f,  // (3.0-sqrt(3.0))/6.0
                               0.366025403784439f,  // 0.5*(sqrt(3.0)-1.0)
                              -0.577350269189626f,  // -1.0 + 2.0 * C.x
                               0.024390243902439f); // 1.0 / 41.0
 
         // First corner
-        Float2 i = Maths.Floor(v + Float2.Dot(v, C.YY));
-        Float2 x0 = v - i + Float2.Dot(i, C.XX);
+        Float2 i = Maths.Floor(v + Float2.Dot(v, c.YY));
+        Float2 x0 = v - i + Float2.Dot(i, c.XX);
 
         // Other corners
         Float2 i1;
@@ -25,7 +25,7 @@ public static partial class Noise
         // x0 = x0 - 0.0 + 0.0 * C.xx ;
         // x1 = x0 - i1 + 1.0 * C.xx ;
         // x2 = x0 - 1.0 + 2.0 * C.xx ;
-        Float4 x12 = x0.XYXY + C.XXZZ;
+        Float4 x12 = x0.XYXY + c.XXZZ;
         x12.XY -= i1;
 
         // Permutations
@@ -42,7 +42,7 @@ public static partial class Noise
 
         // Gradients: 41 points uniformly over a line, mapped onto a diamond.
         // The ring size 17*17 = 289 is close to a multiple of 41 (41*7 = 287)
-        Float3 x = 2.0f * Maths.Frac(p * C.WWW) - 1.0f;
+        Float3 x = 2.0f * Maths.Frac(p * c.WWW) - 1.0f;
         Float3 h = Maths.Abs(x) - 0.5f;
         Float3 ox = Maths.Floor(x + 0.5f);
         Float3 a0 = x - ox;

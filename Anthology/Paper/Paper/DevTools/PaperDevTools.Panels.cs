@@ -139,7 +139,7 @@ public sealed partial class PaperDevTools
     }
 
     // Curated set of style props shown in the inspector (the full GuiProp set is much larger).
-    private static readonly GuiProp[] ShownProps =
+    private static readonly GuiProp[] s_shownProps =
     {
         GuiProp.Width, GuiProp.Height, GuiProp.MinWidth, GuiProp.MaxWidth, GuiProp.MinHeight, GuiProp.MaxHeight,
         GuiProp.PaddingLeft, GuiProp.PaddingRight, GuiProp.PaddingTop, GuiProp.PaddingBottom,
@@ -161,7 +161,7 @@ public sealed partial class PaperDevTools
         if (!h.IsValid) return;
         ElementStyle style = h.Data._elementStyle;
         if (style == null) return;
-        foreach (GuiProp p in ShownProps)
+        foreach (GuiProp p in s_shownProps)
             _selStyles.Add((p.ToString(), FormatStyle(style.GetValue(p)), style.IsAnimating(p)));
     }
 
@@ -239,11 +239,11 @@ public sealed partial class PaperDevTools
             foreach (Node n in _snap)
             {
                 if (!n.Visible || n.W <= 0 || n.H <= 0) continue;
-                StrokeRect(cv, n.X, n.Y, n.W, n.H, WithA(Accent, 40), 1f);
+                StrokeRect(cv, n.X, n.Y, n.W, n.H, WithA(s_accent, 40), 1f);
             }
 
-        DrawHighlight(cv, _hoverId, Warn);
-        DrawHighlight(cv, _selectedId, Accent);
+        DrawHighlight(cv, _hoverId, s_warn);
+        DrawHighlight(cv, _selectedId, s_accent);
     }
 
     private void DrawHighlight(Canvas cv, int id, Color color)
@@ -253,7 +253,7 @@ public sealed partial class PaperDevTools
         if (n.W <= 0 || n.H <= 0) return;
         cv.RectFilled(n.X, n.Y, n.W, n.H, WithA(color, 36));
         StrokeRect(cv, n.X, n.Y, n.W, n.H, color, 1.5f);
-        cv.DrawText($"{n.W:0}x{n.H:0}", n.X + 2, MathF.Max(0, n.Y - 14), Text, 12, _font);
+        cv.DrawText($"{n.W:0}x{n.H:0}", n.X + 2, MathF.Max(0, n.Y - 14), s_text, 12, _font);
     }
 
     private static void StrokeRect(Canvas cv, float x, float y, float w, float h, Color c, float width)
@@ -268,8 +268,8 @@ public sealed partial class PaperDevTools
     private void Btn(string id, string label, Action onClick)
     {
         _p.Box(id).Width(_p.Auto).Height(24).Padding(12, 12, 0, 0).Margin(5, 5, 3, 3).Rounded(4)
-            .BackgroundColor(Panel).Hovered.BackgroundColor(Hover).End()
-            .Text(label, _font).FontSize(14).TextColor(Text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+            .BackgroundColor(s_panel).Hovered.BackgroundColor(s_hover).End()
+            .Text(label, _font).FontSize(14).TextColor(s_text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
             .OnClick(e => onClick());
     }
 
@@ -279,26 +279,26 @@ public sealed partial class PaperDevTools
     {
         using (_p.Column("con").Width(w).Height(h).Enter())
         {
-            using (_p.Row("con_bar").Width(_p.Percent(100)).Height(24).BackgroundColor(BG2).Enter())
+            using (_p.Row("con_bar").Width(_p.Percent(100)).Height(24).BackgroundColor(s_bg2).Enter())
             {
                 Btn("con_clear", "Clear", () => _log.Clear());
-                Label("con_count", $"{_log.Count} messages", TextDim, 12, 24);
+                Label("con_count", $"{_log.Count} messages", s_textDim, 12, 24);
             }
 
             using (BeginScroll("console", w, h - 24))
             {
                 if (_log.Count == 0)
-                    Label("con_empty", "No messages. Log via paper.Log(...) or paper.DevTools.Log(...).", TextDim, 12, 20);
+                    Label("con_empty", "No messages. Log via paper.Log(...) or paper.DevTools.Log(...).", s_textDim, 12, 20);
 
                 for (int i = 0; i < _log.Count; i++)
                 {
                     LogEntry e = _log[i];
-                    Color c = e.Level == LogLevel.Error ? Danger : e.Level == LogLevel.Warning ? Warn : Text;
+                    Color c = e.Level == LogLevel.Error ? s_danger : e.Level == LogLevel.Warning ? s_warn : s_text;
                     string prefix = e.Level == LogLevel.Error ? "[error] " : e.Level == LogLevel.Warning ? "[warn] " : "";
                     string msg = e.Count > 1 ? $"{prefix}{e.Msg}  (x{e.Count})" : prefix + e.Msg;
                     _p.Box("log", i).Width(_p.Percent(100)).Height(_p.Auto).Padding(8, 8, 3, 3)
                         .Text(msg, _font).FontSize(14).TextColor(c).Wrap(TextWrapMode.Wrap)
-                        .Hovered.BackgroundColor(Hover).End();
+                        .Hovered.BackgroundColor(s_hover).End();
                 }
             }
         }
@@ -317,11 +317,11 @@ public sealed partial class PaperDevTools
         {
             using (BeginScroll("tree", treeW, h))
             {
-                if (_snap.Count == 0) Label("tree_empty", "(building tree...)", TextDim, 12, 20);
+                if (_snap.Count == 0) Label("tree_empty", "(building tree...)", s_textDim, 12, 20);
                 else BuildTreeNode(0);
             }
 
-            _p.Box("insp_sep").Width(1).Height(h).BackgroundColor(Line);
+            _p.Box("insp_sep").Width(1).Height(h).BackgroundColor(s_line);
 
             using (BeginScroll("details", detW, h))
                 BuildDetails();
@@ -342,8 +342,8 @@ public sealed partial class PaperDevTools
         string label = $"{kind} #{n.Id}{extra}";
 
         using (_p.Row("tn", idx).Width(_p.Percent(100)).Height(22)
-            .BackgroundColor(sel ? SelBg : Transparent)
-            .Hovered.BackgroundColor(sel ? SelBg : Hover).End()
+            .BackgroundColor(sel ? s_selBg : s_transparent)
+            .Hovered.BackgroundColor(sel ? s_selBg : s_hover).End()
             .OnClick(n.Id, (id, _) => _selectedId = id)
             .OnHover(n.Id, (id, _) => _hoverId = id)
             .Enter())
@@ -352,13 +352,13 @@ public sealed partial class PaperDevTools
 
             if (hasKids)
                 _p.Box("arw", idx).Width(16).Height(22).Text(collapsed ? "+" : "-", _font).FontSize(16)
-                    .TextColor(TextDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+                    .TextColor(s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
                     .OnClick(n.Id, (id, _) => { if (!_collapsed.Add(id)) _collapsed.Remove(id); });
             else
                 _p.Box("arw", idx).Width(16).Height(1).IsNotInteractable();
 
             _p.Box("lbl", idx).Width(_p.Stretch()).Height(22).IsNotInteractable()
-                .Text(label, _font).FontSize(14).TextColor(n.Visible ? (sel ? Text : TextDim) : Danger)
+                .Text(label, _font).FontSize(14).TextColor(n.Visible ? (sel ? s_text : s_textDim) : s_danger)
                 .Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft);
         }
 
@@ -370,45 +370,45 @@ public sealed partial class PaperDevTools
     {
         if (_selectedId == 0 || !_idToSnap.TryGetValue(_selectedId, out int si))
         {
-            Label("d_none", "Select an element in the tree, or use Pick.", TextDim, 12, 20);
+            Label("d_none", "Select an element in the tree, or use Pick.", s_textDim, 12, 20);
             return;
         }
 
         Node n = _snap[si];
 
         SectionHeader("d_h1", "ELEMENT");
-        KeyVal("d_id", "id", n.Id.ToString(), Text);
-        KeyVal("d_kind", "layout", $"{n.Lay} / {n.Pos}", Text);
-        KeyVal("d_layer", "layer", n.Layer.ToString(), Text);
-        KeyVal("d_vis", "visible", n.Visible.ToString(), n.Visible ? Accent2 : Danger);
-        KeyVal("d_clip", "clip", n.Scissor.ToString(), n.Scissor ? Accent2 : TextDim);
-        KeyVal("d_tab", "tabIndex", n.TabIndex.ToString(), Text);
-        if (!string.IsNullOrEmpty(n.Handlers)) KeyVal("d_hnd", "handlers", n.Handlers, Accent2);
-        if (!string.IsNullOrEmpty(n.Text)) KeyVal("d_txt", "text", n.Text, Text);
+        KeyVal("d_id", "id", n.Id.ToString(), s_text);
+        KeyVal("d_kind", "layout", $"{n.Lay} / {n.Pos}", s_text);
+        KeyVal("d_layer", "layer", n.Layer.ToString(), s_text);
+        KeyVal("d_vis", "visible", n.Visible.ToString(), n.Visible ? s_accent2 : s_danger);
+        KeyVal("d_clip", "clip", n.Scissor.ToString(), n.Scissor ? s_accent2 : s_textDim);
+        KeyVal("d_tab", "tabIndex", n.TabIndex.ToString(), s_text);
+        if (!string.IsNullOrEmpty(n.Handlers)) KeyVal("d_hnd", "handlers", n.Handlers, s_accent2);
+        if (!string.IsNullOrEmpty(n.Text)) KeyVal("d_txt", "text", n.Text, s_text);
 
         SectionHeader("d_h2", "LAYOUT (px)");
-        KeyVal("d_x", "x", n.X.ToString("0.#"), Text);
-        KeyVal("d_y", "y", n.Y.ToString("0.#"), Text);
-        KeyVal("d_w", "width", n.W.ToString("0.#"), Text);
-        KeyVal("d_hh", "height", n.H.ToString("0.#"), Text);
+        KeyVal("d_x", "x", n.X.ToString("0.#"), s_text);
+        KeyVal("d_y", "y", n.Y.ToString("0.#"), s_text);
+        KeyVal("d_w", "width", n.W.ToString("0.#"), s_text);
+        KeyVal("d_hh", "height", n.H.ToString("0.#"), s_text);
 
         SectionHeader("d_h3", "COMPUTED STYLES");
         for (int i = 0; i < _selStyles.Count; i++)
         {
             (string name, string val, bool anim) s = _selStyles[i];
-            KeyVal("st_" + i, s.name, s.anim ? s.val + "  (anim)" : s.val, s.anim ? Warn : Text);
+            KeyVal("st_" + i, s.name, s.anim ? s.val + "  (anim)" : s.val, s.anim ? s_warn : s_text);
         }
 
         SectionHeader("d_h4", "STORAGE");
         Hashtable? store = _p.DebugGetStorage(_selectedId);
-        if (store == null || store.Count == 0) Label("d_nostore", "(none)", TextDim, 12, 18);
+        if (store == null || store.Count == 0) Label("d_nostore", "(none)", s_textDim, 12, 18);
         else
         {
             int i = 0;
             foreach (DictionaryEntry kv in store)
             {
                 string val = kv.Value?.GetType().Name ?? "null";
-                KeyVal("sto_" + i, kv.Key?.ToString() ?? "?", val, TextDim);
+                KeyVal("sto_" + i, kv.Key?.ToString() ?? "?", val, s_textDim);
                 i++;
             }
         }
@@ -488,30 +488,30 @@ public sealed partial class PaperDevTools
 
         using (_p.Column("prof").Width(w).Height(h).Enter())
         {
-            using (_p.Row("prof_stats").Width(_p.Percent(100)).Height(26).BackgroundColor(BG2).Enter())
+            using (_p.Row("prof_stats").Width(_p.Percent(100)).Height(26).BackgroundColor(s_bg2).Enter())
             {
-                Label("ps1", $"frame {last:0.00}ms   avg {avg:0.00}   max {max:0.00}", Text, 14, 26);
+                Label("ps1", $"frame {last:0.00}ms   avg {avg:0.00}   max {max:0.00}", s_text, 14, 26);
                 _p.Box("ps_sp").Width(_p.Stretch()).Height(1).IsNotInteractable();
-                Label("ps2", $"elems {_p.CountOfAllElements}   draws {_statDrawCalls}   tris {_statTris}   verts {_statVerts}", TextDim, 14, 26);
+                Label("ps2", $"elems {_p.CountOfAllElements}   draws {_statDrawCalls}   tris {_statTris}   verts {_statVerts}", s_textDim, 14, 26);
             }
 
-            using (_p.Box("prof_graph").Width(_p.Percent(100)).Height(66).BackgroundColor(BG2).Enter())
+            using (_p.Box("prof_graph").Width(_p.Percent(100)).Height(66).BackgroundColor(s_bg2).Enter())
                 _p.Draw((cv, rect) => DrawFrameGraph(cv, rect));
 
             using (_p.Box("prof_phase").Width(_p.Percent(100)).Height(28).Enter())
                 _p.Draw((cv, rect) => DrawPhaseBar(cv, rect));
 
-            Label("prof_legend", PhaseLegend(), TextDim, 13, 24);
-            Label("prof_layout", $"Layout: {_p.LayoutStatistics.MeasuredNodes} measures, {_p.LayoutStatistics.ArrangedNodes} arrangements, {_p.LayoutStatistics.ArrangeCacheHits} reused subtrees", TextDim, 13, 22);
+            Label("prof_legend", PhaseLegend(), s_textDim, 13, 24);
+            Label("prof_layout", $"Layout: {_p.LayoutStatistics.MeasuredNodes} measures, {_p.LayoutStatistics.ArrangedNodes} arrangements, {_p.LayoutStatistics.ArrangeCacheHits} reused subtrees", s_textDim, 13, 22);
 
-            using (_p.Row("prof_fbar").Width(_p.Percent(100)).Height(30).BackgroundColor(BG2).AlignItems(LayoutAlignment.Center).Enter())
+            using (_p.Row("prof_fbar").Width(_p.Percent(100)).Height(30).BackgroundColor(s_bg2).AlignItems(LayoutAlignment.Center).Enter())
             {
                 // Record button: red while capturing. Pause it to freeze a frame, then pan/zoom/inspect.
                 _p.Box("prof_rec").Width(_p.Auto).Height(24).Padding(12, 12, 0, 0).Margin(4, 4, 0, 0).Rounded(4)
-                    .BackgroundColor(_deepProfile ? Col(140, 44, 44) : Panel)
-                    .Hovered.BackgroundColor(_deepProfile ? Col(170, 54, 54) : Hover).End()
+                    .BackgroundColor(_deepProfile ? Col(140, 44, 44) : s_panel)
+                    .Hovered.BackgroundColor(_deepProfile ? Col(170, 54, 54) : s_hover).End()
                     .Text(_deepProfile ? "REC  recording..." : "Record", _font).FontSize(14)
-                    .TextColor(_deepProfile ? Col(255, 190, 190) : Text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+                    .TextColor(_deepProfile ? Col(255, 190, 190) : s_text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
                     .OnClick(e => _deepProfile = !_deepProfile);
                 ModeBtn("Render", 0);
                 ModeBtn("Layout", 1);
@@ -519,7 +519,7 @@ public sealed partial class PaperDevTools
                 Label("prof_fmode", _flameMode == 1
                     ? "LAYOUT (CPU) time per subtree - includes text measurement/shaping.   wheel=zoom, drag=pan, click=select"
                     : "RENDER (CPU) time per subtree - geometry build, not layout or GPU.   wheel=zoom, drag=pan, click=select",
-                    TextDim, 13, 24);
+                    s_textDim, 13, 24);
             }
 
             using (_p.Row("prof_frow").Width(_p.Percent(100)).Height(flameH).Enter())
@@ -530,11 +530,11 @@ public sealed partial class PaperDevTools
                     .OnClick(e => FlameSelect(e.PointerPosition.X, e.PointerPosition.Y)).Enter())
                     _p.Draw((cv, rect) => DrawFlame(cv, rect, timing));
 
-                _p.Box("prof_fsep").Width(1).Height(flameH).BackgroundColor(Line);
+                _p.Box("prof_fsep").Width(1).Height(flameH).BackgroundColor(s_line);
 
-                const float infoW = 300f;
-                using (_p.Box("prof_finfo").Width(infoW).Height(flameH).BackgroundColor(BG).Enter())
-                    using (BeginScroll("flameinfo", infoW, flameH))
+                const float InfoW = 300f;
+                using (_p.Box("prof_finfo").Width(InfoW).Height(flameH).BackgroundColor(s_bg).Enter())
+                    using (BeginScroll("flameinfo", InfoW, flameH))
                         BuildFlameInfo();
             }
         }
@@ -546,9 +546,9 @@ public sealed partial class PaperDevTools
     {
         bool on = _flameMode == mode;
         _p.Box("mode_" + label).Width(_p.Auto).Height(24).Padding(11, 11, 0, 0).Margin(2, 2, 0, 0).Rounded(4)
-            .BackgroundColor(on ? Accent : Panel)
-            .Hovered.BackgroundColor(on ? Accent : Hover).End()
-            .Text(label, _font).FontSize(14).TextColor(on ? Col(15, 15, 20) : Text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+            .BackgroundColor(on ? s_accent : s_panel)
+            .Hovered.BackgroundColor(on ? s_accent : s_hover).End()
+            .Text(label, _font).FontSize(14).TextColor(on ? Col(15, 15, 20) : s_text).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
             .OnClick(mode, (m, _) => _flameMode = m);
     }
 
@@ -603,8 +603,8 @@ public sealed partial class PaperDevTools
         scale *= 1.1f;
 
         // 60fps (16.6ms) and 30fps (33.3ms) guide lines.
-        GuideLine(cv, x0, y0, w, h, scale, 16.6f, Accent2);
-        GuideLine(cv, x0, y0, w, h, scale, 33.3f, Warn);
+        GuideLine(cv, x0, y0, w, h, scale, 16.6f, s_accent2);
+        GuideLine(cv, x0, y0, w, h, scale, 33.3f, s_warn);
 
         int count = _frameHist.Length;
         float bw = w / count;
@@ -614,7 +614,7 @@ public sealed partial class PaperDevTools
             float v = _frameHist[idx];
             if (v <= 0) continue;
             float bh = MathF.Min(h, v / scale * h);
-            Color c = v > 33.3f ? Danger : v > 16.6f ? Warn : Accent;
+            Color c = v > 33.3f ? s_danger : v > 16.6f ? s_warn : s_accent;
             cv.RectFilled(x0 + i * bw, y0 + h - bh, MathF.Max(1, bw - 0.5f), bh, c);
         }
     }
@@ -630,7 +630,7 @@ public sealed partial class PaperDevTools
     {
         double total = 0;
         foreach ((string _, double ms) in _phaseDisplay) total += ms;
-        if (total <= 0) { cv.DrawText("(no phase data - phases time only while open)", r.Min.X + 2, r.Min.Y + 7, TextDim, 13, _font); return; }
+        if (total <= 0) { cv.DrawText("(no phase data - phases time only while open)", r.Min.X + 2, r.Min.Y + 7, s_textDim, 13, _font); return; }
 
         float x = r.Min.X, y = r.Min.Y + 2, h = r.Size.Y - 6, w = r.Size.X;
         for (int i = 0; i < _phaseDisplay.Count; i++)
@@ -651,12 +651,12 @@ public sealed partial class PaperDevTools
         return string.Join("   |   ", parts);
     }
 
-    private static readonly Color[] PhasePalette =
+    private static readonly Color[] s_phasePalette =
     {
         Col(88,154,250), Col(120,200,140), Col(240,190,90), Col(230,130,200),
         Col(120,210,220), Col(240,150,110), Col(170,160,240), Col(200,200,120), Col(150,220,170),
     };
-    private static Color PhaseColor(int i) => PhasePalette[i % PhasePalette.Length];
+    private static Color PhaseColor(int i) => s_phasePalette[i % s_phasePalette.Length];
 
     // Colour a flame bar by the DOMINANT thing it renders, so expensive paints (blur/shadow) pop.
     private static Color DrawKindColor(string kind) => kind switch
@@ -727,7 +727,7 @@ public sealed partial class PaperDevTools
         if (_flameNodes.Count == 0)
         {
             cv.DrawText(_deepProfile ? "Recording... draw a frame." : "Press Record to capture timings.",
-                r.Min.X + 6, r.Min.Y + 8, TextDim, 14, _font);
+                r.Min.X + 6, r.Min.Y + 8, s_textDim, 14, _font);
             return;
         }
 
@@ -768,8 +768,8 @@ public sealed partial class PaperDevTools
             cv.RectFilled(bx, y, MathF.Max(1, bw - 1), FlameRowH - 1, DrawKindColor(kind));
             _flameRects.Add((id, bx, y, MathF.Max(1, bw), FlameRowH));
 
-            if (id == _selectedId) StrokeRect(cv, bx, y, MathF.Max(1, bw - 1), FlameRowH - 1, Text, 2f);
-            else if (id == _hoverId) StrokeRect(cv, bx, y, MathF.Max(1, bw - 1), FlameRowH - 1, Warn, 1.5f);
+            if (id == _selectedId) StrokeRect(cv, bx, y, MathF.Max(1, bw - 1), FlameRowH - 1, s_text, 2f);
+            else if (id == _hoverId) StrokeRect(cv, bx, y, MathF.Max(1, bw - 1), FlameRowH - 1, s_warn, 1.5f);
 
             if (bw > 48)
             {
@@ -821,27 +821,27 @@ public sealed partial class PaperDevTools
         if (timing) { lines.Add($"inclusive {fn.Value:0.000} ms"); lines.Add($"self {MathF.Max(0f, (float)(fn.Value - kids)):0.000} ms"); }
         else lines.Add($"subtree {(int)fn.Value} elems");
 
-        const float fs = 13f, pad = 6f, lh = 17f;
+        const float Fs = 13f, Pad = 6f, Lh = 17f;
         float bw = 0;
-        foreach (string l in lines) bw = MathF.Max(bw, l.Length * fs * 0.56f);
-        bw += pad * 2;
-        float bh = lines.Count * lh + pad * 2;
+        foreach (string l in lines) bw = MathF.Max(bw, l.Length * Fs * 0.56f);
+        bw += Pad * 2;
+        float bh = lines.Count * Lh + Pad * 2;
         Float2 pos = _p.PointerPos;
         float tx = pos.X + 16, ty = pos.Y + 16;
         if (tx + bw > _flameArea.Min.X + _flameArea.Size.X) tx = pos.X - bw - 16;
         if (ty + bh > _flameArea.Min.Y + _flameArea.Size.Y) ty = pos.Y - bh - 16;
 
         cv.RectFilled(tx, ty, bw, bh, Col(14, 14, 18, 245));
-        StrokeRect(cv, tx, ty, bw, bh, Accent, 1f);
+        StrokeRect(cv, tx, ty, bw, bh, s_accent, 1f);
         for (int i = 0; i < lines.Count; i++)
-            cv.DrawText(lines[i], tx + pad, ty + pad + i * lh, i == 0 ? Text : TextDim, fs, _font);
+            cv.DrawText(lines[i], tx + Pad, ty + Pad + i * Lh, i == 0 ? s_text : s_textDim, Fs, _font);
     }
 
     private void BuildFlameInfo()
     {
         if (_selInfo.Count == 0)
         {
-            Label("fi_none", "Click a flame bar to inspect the element.", TextDim, 14, 24);
+            Label("fi_none", "Click a flame bar to inspect the element.", s_textDim, 14, 24);
             return;
         }
         for (int i = 0; i < _selInfo.Count; i++)
@@ -860,23 +860,23 @@ public sealed partial class PaperDevTools
         if (_selectedId == 0) return;
 
         void Row(string k, string v, Color c) => _selInfo.Add((k, v, c));
-        void Head(string t) => _selInfo.Add(("", t, Accent));
+        void Head(string t) => _selInfo.Add(("", t, s_accent));
 
         bool inTree = _idToSnap.TryGetValue(_selectedId, out int si);
         Node? n = inTree ? _snap[si] : null;
 
         Head("ELEMENT");
-        Row("id", _selectedId.ToString(), Text);
+        Row("id", _selectedId.ToString(), s_text);
         if (n != null)
         {
-            Row("layout", $"{n.Lay} / {n.Pos}", Text);
-            Row("size", $"{n.W:0} x {n.H:0} px", Text);
-            Row("position", $"{n.X:0}, {n.Y:0}", Text);
-            Row("layer", n.Layer.ToString(), Text);
-            Row("visible", n.Visible.ToString(), n.Visible ? Accent2 : Danger);
-            if (!string.IsNullOrEmpty(n.Handlers)) Row("handlers", n.Handlers, Accent2);
+            Row("layout", $"{n.Lay} / {n.Pos}", s_text);
+            Row("size", $"{n.W:0} x {n.H:0} px", s_text);
+            Row("position", $"{n.X:0}, {n.Y:0}", s_text);
+            Row("layer", n.Layer.ToString(), s_text);
+            Row("visible", n.Visible.ToString(), n.Visible ? s_accent2 : s_danger);
+            if (!string.IsNullOrEmpty(n.Handlers)) Row("handlers", n.Handlers, s_accent2);
         }
-        else Row("note", "not in the current tree", TextDim);
+        else Row("note", "not in the current tree", s_textDim);
 
         // Timing from the active capture (render or layout), even if the element just left the tree.
         List<RTime> disp = ActiveDisplay;
@@ -889,36 +889,36 @@ public sealed partial class PaperDevTools
         if (incl >= 0)
         {
             Head(ActivePhaseName + " TIME");
-            Row("inclusive", $"{incl:0.000} ms", Warn);
-            Row("self", $"{MathF.Max(0f, (float)(incl - childSum)):0.000} ms", Warn);
-            if (_p.MillisecondsSpent > 0) Row("% of frame", $"{incl / _p.MillisecondsSpent * 100:0.0}%", Warn);
+            Row("inclusive", $"{incl:0.000} ms", s_warn);
+            Row("self", $"{MathF.Max(0f, (float)(incl - childSum)):0.000} ms", s_warn);
+            if (_p.MillisecondsSpent > 0) Row("% of frame", $"{incl / _p.MillisecondsSpent * 100:0.0}%", s_warn);
         }
         if (n != null)
         {
-            Row("subtree elems", n.Subtree.ToString(), TextDim);
-            Row("children", n.Kids.Count.ToString(), TextDim);
+            Row("subtree elems", n.Subtree.ToString(), s_textDim);
+            Row("children", n.Kids.Count.ToString(), s_textDim);
         }
 
         // What it renders - an element can paint several of these at once.
         Head("RENDERS");
         ElementHandle h = _p.FindElementByID(_selectedId);
         ElementStyle? st = h.IsValid ? h.Data._elementStyle : null;
-        if (st == null) { Row("(element not live)", "", TextDim); return; }
+        if (st == null) { Row("(element not live)", "", s_textDim); return; }
 
         if (!string.IsNullOrEmpty(h.Data.Paragraph)) Row("text", "\"" + (n?.Text ?? h.Data.Paragraph) + "\"", Col(70, 130, 235));
         if (h.Data.IsRichText) Row("rich text", "yes", Col(70, 130, 235));
-        if (st.GetValue(GuiProp.BackgroundColor) is Color bg && bg.A > 0f) Row("background", FormatStyle(bg), Text);
+        if (st.GetValue(GuiProp.BackgroundColor) is Color bg && bg.A > 0f) Row("background", FormatStyle(bg), s_text);
         if (st.GetValue(GuiProp.BackgroundGradient) is Gradient g && g.Type != GradientType.None) Row("gradient", g.Type.ToString(), Col(90, 190, 200));
         if (st.GetValue(GuiProp.BackgroundImage) != null) Row("image", "yes", Col(110, 200, 130));
         float bwid = Convert.ToSingle(st.GetValue(GuiProp.BorderWidth));
-        if (bwid > 0f) Row("border", $"{bwid:0.#}px {FormatStyle(st.GetValue(GuiProp.BorderColor))}", Text);
-        if (st.GetValue(GuiProp.Rounded) is Float4 rr && (rr.X > 0 || rr.Y > 0 || rr.Z > 0 || rr.W > 0)) Row("rounded", rr.ToString(), TextDim);
-        if (st.GetValue(GuiProp.BoxShadow) is BoxShadow shdw && shdw.IsVisible) Row("box shadow", "yes", Warn);
+        if (bwid > 0f) Row("border", $"{bwid:0.#}px {FormatStyle(st.GetValue(GuiProp.BorderColor))}", s_text);
+        if (st.GetValue(GuiProp.Rounded) is Float4 rr && (rr.X > 0 || rr.Y > 0 || rr.Z > 0 || rr.W > 0)) Row("rounded", rr.ToString(), s_textDim);
+        if (st.GetValue(GuiProp.BoxShadow) is BoxShadow shdw && shdw.IsVisible) Row("box shadow", "yes", s_warn);
         float blur = Convert.ToSingle(st.GetValue(GuiProp.BackdropBlur));
-        if (blur > 0f) Row("backdrop blur", $"{blur:0.#}px", Danger);
-        if (h.Data._renderCommands != null) Row("custom draw", h.Data._renderCommands.Count + " cmd", Accent2);
-        if (h.Data._foregroundRenderCommands != null) Row("custom draw (fg)", h.Data._foregroundRenderCommands.Count + " cmd", Accent2);
-        if (h.Data._scissorEnabled) Row("clip", "yes", TextDim);
+        if (blur > 0f) Row("backdrop blur", $"{blur:0.#}px", s_danger);
+        if (h.Data._renderCommands != null) Row("custom draw", h.Data._renderCommands.Count + " cmd", s_accent2);
+        if (h.Data._foregroundRenderCommands != null) Row("custom draw (fg)", h.Data._foregroundRenderCommands.Count + " cmd", s_accent2);
+        if (h.Data._scissorEnabled) Row("clip", "yes", s_textDim);
     }
 
     // ================================================================= Panel: Render
@@ -927,17 +927,17 @@ public sealed partial class PaperDevTools
     {
         using (_p.Column("rnd").Width(w).Height(h).Enter())
         {
-            using (_p.Row("rnd_bar").Width(_p.Percent(100)).Height(26).BackgroundColor(BG2).Enter())
-                Label("rnd_stat", $"draw calls {_statDrawCalls}    triangles {_statTris}    vertices {_statVerts}", Text, 14, 26);
+            using (_p.Row("rnd_bar").Width(_p.Percent(100)).Height(26).BackgroundColor(s_bg2).Enter())
+                Label("rnd_stat", $"draw calls {_statDrawCalls}    triangles {_statTris}    vertices {_statVerts}", s_text, 14, 26);
 
             using (BeginScroll("render", w, h - 22))
             {
-                if (_drawCallList.Count == 0) Label("rnd_empty", "(no draw calls captured yet)", TextDim, 12, 20);
+                if (_drawCallList.Count == 0) Label("rnd_empty", "(no draw calls captured yet)", s_textDim, 12, 20);
                 for (int i = 0; i < _drawCallList.Count; i++)
                 {
                     DcInfo dc = _drawCallList[i];
                     string tag = dc.Text ? "  [text]" : dc.Brush != "None" ? "  [" + dc.Brush.ToLowerInvariant() + "]" : "";
-                    KeyVal("dc_" + i, $"#{i}", $"{dc.Tris} tris{tag}", dc.Text ? Accent2 : Text);
+                    KeyVal("dc_" + i, $"#{i}", $"{dc.Tris} tris{tag}", dc.Text ? s_accent2 : s_text);
                 }
             }
         }
@@ -952,16 +952,16 @@ public sealed partial class PaperDevTools
             Float2 pos = _p.PointerPos;
 
             SectionHeader("in_h1", "POINTER");
-            KeyVal("in_pos", "position", $"{pos.X:0}, {pos.Y:0}", Text);
-            KeyVal("in_wheel", "wheel", _p.PointerWheel.ToString("0.##"), Text);
-            KeyVal("in_move", "moving", _p.IsPointerMoving.ToString(), Text);
-            KeyVal("in_lmb", "left", _p.IsPointerDown(PaperMouseBtn.Left).ToString(), _p.IsPointerDown(PaperMouseBtn.Left) ? Accent2 : TextDim);
-            KeyVal("in_rmb", "right", _p.IsPointerDown(PaperMouseBtn.Right).ToString(), _p.IsPointerDown(PaperMouseBtn.Right) ? Accent2 : TextDim);
+            KeyVal("in_pos", "position", $"{pos.X:0}, {pos.Y:0}", s_text);
+            KeyVal("in_wheel", "wheel", _p.PointerWheel.ToString("0.##"), s_text);
+            KeyVal("in_move", "moving", _p.IsPointerMoving.ToString(), s_text);
+            KeyVal("in_lmb", "left", _p.IsPointerDown(PaperMouseBtn.Left).ToString(), _p.IsPointerDown(PaperMouseBtn.Left) ? s_accent2 : s_textDim);
+            KeyVal("in_rmb", "right", _p.IsPointerDown(PaperMouseBtn.Right).ToString(), _p.IsPointerDown(PaperMouseBtn.Right) ? s_accent2 : s_textDim);
 
             SectionHeader("in_h2", "FOCUS / HOVER");
-            KeyVal("in_hov", "hovered", IdLabel(_p.HoveredElementId), Text);
-            KeyVal("in_act", "active", IdLabel(_p.ActiveElementId), Text);
-            KeyVal("in_foc", "focused", IdLabel(_p.FocusedElementId), Text);
+            KeyVal("in_hov", "hovered", IdLabel(_p.HoveredElementId), s_text);
+            KeyVal("in_act", "active", IdLabel(_p.ActiveElementId), s_text);
+            KeyVal("in_foc", "focused", IdLabel(_p.FocusedElementId), s_text);
 
             SectionHeader("in_h3", "HIT STACK (under cursor)");
             var hits = new List<int>();
@@ -972,16 +972,16 @@ public sealed partial class PaperDevTools
                 if (pos.X < n.X || pos.Y < n.Y || pos.X > n.X + n.W || pos.Y > n.Y + n.H) continue;
                 hits.Add(i);
             }
-            if (hits.Count == 0) Label("in_nohit", "(nothing)", TextDim, 12, 18);
+            if (hits.Count == 0) Label("in_nohit", "(nothing)", s_textDim, 12, 18);
             hits.Sort((a, b) => _snap[a].Layer != _snap[b].Layer ? _snap[b].Layer.CompareTo(_snap[a].Layer) : b.CompareTo(a));
             for (int i = 0; i < hits.Count && i < 24; i++)
             {
                 Node n = _snap[hits[i]];
                 string kind = n.Lay.ToString();
                 _p.Box("hit_" + i, i).Width(_p.Percent(100)).Height(22)
-                    .Text($"{kind} #{n.Id}  ({n.W:0}x{n.H:0})", _font).FontSize(14).TextColor(TextDim)
+                    .Text($"{kind} #{n.Id}  ({n.W:0}x{n.H:0})", _font).FontSize(14).TextColor(s_textDim)
                     .Alignment(Prowl.PaperUI.TextAlignment.MiddleLeft)
-                    .Hovered.BackgroundColor(Hover).End()
+                    .Hovered.BackgroundColor(s_hover).End()
                     .OnClick(n.Id, (id, _) => { _selectedId = id; _tab = 1; });
             }
         }
@@ -1007,10 +1007,10 @@ public sealed partial class PaperDevTools
 
         using (_p.Column("atl").Width(w).Height(h).Enter())
         {
-            using (_p.Row("atl_bar").Width(_p.Percent(100)).Height(22).BackgroundColor(BG2).Enter())
+            using (_p.Row("atl_bar").Width(_p.Percent(100)).Height(22).BackgroundColor(s_bg2).Enter())
             {
-                if (fe == null) Label("atl_none", "(no font engine)", TextDim, 12, 22);
-                else Label("atl_stat", $"atlas {fe.Width}x{fe.Height}   version {fe.AtlasVersion}", Text, 12, 22);
+                if (fe == null) Label("atl_none", "(no font engine)", s_textDim, 12, 22);
+                else Label("atl_stat", $"atlas {fe.Width}x{fe.Height}   version {fe.AtlasVersion}", s_text, 12, 22);
             }
 
             float availW = w - 20, availH = h - 42;
@@ -1030,7 +1030,7 @@ public sealed partial class PaperDevTools
                     if (tex != null)
                     {
                         float ix = rect.Min.X + 10, iy = rect.Min.Y + 10;
-                        StrokeRect(cv, ix - 1, iy - 1, dw + 2, dh + 2, Line, 1f);
+                        StrokeRect(cv, ix - 1, iy - 1, dw + 2, dh + 2, s_line, 1f);
                         cv.DrawImage(tex, ix, iy, dw, dh);
                     }
                 });

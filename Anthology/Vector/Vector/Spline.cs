@@ -409,9 +409,9 @@ public struct Spline : IEquatable<Spline>, IFormattable
     private Float3 EvaluateSecondDerivative(float t)
     {
         // Numerical approximation of second derivative
-        const float h = float.Epsilon * 1000; // Small step
-        float t1 = Maths.Max(t - h, 0.0f);
-        float t2 = Maths.Min(t + h, 1.0f);
+        const float H = float.Epsilon * 1000; // Small step
+        float t1 = Maths.Max(t - H, 0.0f);
+        float t2 = Maths.Min(t + H, 1.0f);
         
         Float3 d1 = EvaluateDerivative(t1);
         Float3 d2 = EvaluateDerivative(t2);
@@ -422,9 +422,9 @@ public struct Spline : IEquatable<Spline>, IFormattable
     private Float3 EvaluateThirdDerivative(float t)
     {
         // Numerical approximation of third derivative
-        const float h = float.Epsilon * 1000;
-        float t1 = Maths.Max(t - h, 0.0f);
-        float t2 = Maths.Min(t + h, 1.0f);
+        const float H = float.Epsilon * 1000;
+        float t1 = Maths.Max(t - H, 0.0f);
+        float t2 = Maths.Min(t + H, 1.0f);
         
         Float3 d1 = EvaluateSecondDerivative(t1);
         Float3 d2 = EvaluateSecondDerivative(t2);

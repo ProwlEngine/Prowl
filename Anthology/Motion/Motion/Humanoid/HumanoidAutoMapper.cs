@@ -193,7 +193,7 @@ public static class HumanoidAutoMapper
         if (Float3.Length(up) < 1e-4f)
             up = new Float3(0f, 1f, 0f);
 
-        const float maxElevation = 0.5f; // ~30 degrees off horizontal
+        const float MaxElevation = 0.5f; // ~30 degrees off horizontal
 
         bool ArmHorizontal(HumanBodyBone upperArm, HumanBodyBone hand, HumanBodyBone lowerArm)
         {
@@ -202,7 +202,7 @@ public static class HumanoidAutoMapper
                 return true;
             Float3 dir = TransformOps.SafeNormalize(Sub(BindPos(far), BindPos(upperArm)));
             float elevation = MathF.Abs(dir.X * up.X + dir.Y * up.Y + dir.Z * up.Z);
-            return elevation <= maxElevation;
+            return elevation <= MaxElevation;
         }
 
         return ArmHorizontal(HumanBodyBone.LeftUpperArm, HumanBodyBone.LeftHand, HumanBodyBone.LeftLowerArm)

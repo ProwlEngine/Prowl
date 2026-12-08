@@ -116,10 +116,10 @@ internal static class AtlasPacker
     /// </summary>
     private static int CompareByOrigin3D(AtlasSlot a, AtlasSlot b)
     {
-        const double eps = 1e-6;
-        if (System.Math.Abs(a.Origin3D.X - b.Origin3D.X) > eps) return a.Origin3D.X > b.Origin3D.X ? -1 : 1;
-        if (System.Math.Abs(a.Origin3D.Y - b.Origin3D.Y) > eps) return a.Origin3D.Y > b.Origin3D.Y ? -1 : 1;
-        if (System.Math.Abs(a.Origin3D.Z - b.Origin3D.Z) > eps) return a.Origin3D.Z > b.Origin3D.Z ? -1 : 1;
+        const double Eps = 1e-6;
+        if (System.Math.Abs(a.Origin3D.X - b.Origin3D.X) > Eps) return a.Origin3D.X > b.Origin3D.X ? -1 : 1;
+        if (System.Math.Abs(a.Origin3D.Y - b.Origin3D.Y) > Eps) return a.Origin3D.Y > b.Origin3D.Y ? -1 : 1;
+        if (System.Math.Abs(a.Origin3D.Z - b.Origin3D.Z) > Eps) return a.Origin3D.Z > b.Origin3D.Z ? -1 : 1;
         return 0;
     }
 
@@ -131,11 +131,11 @@ internal static class AtlasPacker
 
         System.Array.Sort(pairs, (a, b) =>
         {
-            const double eps = 1e-6;
+            const double Eps = 1e-6;
             Double2 ea = slots[a.Index].Extent;
             Double2 eb = slots[b.Index].Extent;
-            if (System.Math.Abs(ea.X - eb.X) > eps) return ea.X > eb.X ? -1 : 1;
-            if (System.Math.Abs(ea.Y - eb.Y) > eps) return ea.Y > eb.Y ? -1 : 1;
+            if (System.Math.Abs(ea.X - eb.X) > Eps) return ea.X > eb.X ? -1 : 1;
+            if (System.Math.Abs(ea.Y - eb.Y) > Eps) return ea.Y > eb.Y ? -1 : 1;
             return a.Original.CompareTo(b.Original);
         });
 

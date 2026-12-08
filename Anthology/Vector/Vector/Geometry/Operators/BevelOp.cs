@@ -168,16 +168,16 @@ internal static class BevelOp
 
         public void Verify()
         {
-            const string message = "The bevel could not build clean faces here, try a smaller width";
+            const string Message = "The bevel could not build clean faces here, try a smaller width";
             IEnumerable<Face> faces = _mesh.Vertices.Where(v => !_old.Contains(v)).SelectMany(v => v.NeighborFaces()).Distinct();
             foreach (Face face in faces)
             {
                 List<Vertex> verts = face.NeighborVertices();
-                if (verts.Count < 3 || verts.Distinct().Count() != verts.Count) throw new InvalidOperationException(message);
-                if (face.Area() < 1e-8f || !face.IsPlanar(2e-4f)) throw new InvalidOperationException(message);
+                if (verts.Count < 3 || verts.Distinct().Count() != verts.Count) throw new InvalidOperationException(Message);
+                if (face.Area() < 1e-8f || !face.IsPlanar(2e-4f)) throw new InvalidOperationException(Message);
                 foreach (Edge e in face.NeighborEdges())
                     if (e.FaceCount > 2 || Float3.Length(e.Vert1.Point - e.Vert2.Point) < GeometryData.Epsilon * 0.5f)
-                        throw new InvalidOperationException(message);
+                        throw new InvalidOperationException(Message);
             }
         }
     }
@@ -430,16 +430,16 @@ internal static class BevelOp
     // A face pulled back by a bevel must stay a simple shape and must not run into anything else on its plane
     private static void ValidateLoop(GeometryData mesh, Face face, List<Vertex> raw)
     {
-        const string message = "The bevel width is too large, it reaches other geometry";
+        const string Message = "The bevel width is too large, it reaches other geometry";
         var loop = new List<Vertex>();
         foreach (Vertex v in raw)
             if (loop.Count == 0 || loop[^1] != v) loop.Add(v);
         while (loop.Count > 1 && loop[0] == loop[^1]) loop.RemoveAt(loop.Count - 1);
-        if (loop.Count < 3) throw new InvalidOperationException(message);
+        if (loop.Count < 3) throw new InvalidOperationException(Message);
 
         var frame = new PlaneFrame(face.Normal(), face.Loop!.Vert.Point);
         List<Float2> flat = loop.Select(v => frame.To2D(v.Point)).ToList();
-        if (Polygon2D.SignedArea(flat) <= 1e-8f) throw new InvalidOperationException(message);
+        if (Polygon2D.SignedArea(flat) <= 1e-8f) throw new InvalidOperationException(Message);
 
         int n = loop.Count;
         for (int i = 0; i < n; i++)
@@ -447,7 +447,7 @@ internal static class BevelOp
             {
                 if (i == 0 && j == n - 1) continue;
                 if (Polygon2D.ProperIntersection(flat[i], flat[(i + 1) % n], flat[j], flat[(j + 1) % n], GeometryData.Epsilon, out _, out _))
-                    throw new InvalidOperationException(message);
+                    throw new InvalidOperationException(Message);
             }
 
         var own = face.NeighborEdges().ToHashSet();
@@ -460,7 +460,7 @@ internal static class BevelOp
                 if (own.Contains(other) || other.ContainsVertex(a) || other.ContainsVertex(b)) continue;
                 if (MathF.Abs(frame.Distance(other.Vert1.Point)) > GeometryData.Epsilon * 2f || MathF.Abs(frame.Distance(other.Vert2.Point)) > GeometryData.Epsilon * 2f) continue;
                 if (Polygon2D.ProperIntersection(flat[i], flat[(i + 1) % n], frame.To2D(other.Vert1.Point), frame.To2D(other.Vert2.Point), GeometryData.Epsilon, out _, out _))
-                    throw new InvalidOperationException(message);
+                    throw new InvalidOperationException(Message);
             }
         }
     }
@@ -666,24 +666,24 @@ internal static class BevelOp
             }
 
             // Spread the points evenly along the curve rather than evenly in its parameter
-            const int samples = 48;
-            float[] ts = new float[samples + 1];
-            float[] lengths = new float[samples + 1];
+            const int Samples = 48;
+            float[] ts = new float[Samples + 1];
+            float[] lengths = new float[Samples + 1];
             Float3 previous = p0;
-            for (int i = 1; i <= samples; i++)
+            for (int i = 1; i <= Samples; i++)
             {
-                Float3 p = Curve(i / (float)samples);
+                Float3 p = Curve(i / (float)Samples);
                 lengths[i] = lengths[i - 1] + Float3.Length(p - previous);
-                ts[i] = i / (float)samples;
+                ts[i] = i / (float)Samples;
                 previous = p;
             }
             for (int j = 1; j < n; j++)
             {
-                float target = lengths[samples] * j / n;
+                float target = lengths[Samples] * j / n;
                 int k = 1;
-                while (k < samples && lengths[k] < target) k++;
+                while (k < Samples && lengths[k] < target) k++;
                 float span = lengths[k] - lengths[k - 1];
-                float t = ts[k - 1] + (span > 1e-9f ? (target - lengths[k - 1]) / span : 0f) / samples;
+                float t = ts[k - 1] + (span > 1e-9f ? (target - lengths[k - 1]) / span : 0f) / Samples;
                 result.Add(mesh.AddVertex(Curve(t)));
             }
         }

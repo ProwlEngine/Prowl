@@ -48,23 +48,23 @@ internal abstract class EdgeSegment
 
 internal sealed class LinearSegment : EdgeSegment
 {
-    public Double2[] p = new Double2[2];
+    public Double2[] P = new Double2[2];
 
     public LinearSegment(Double2 p0, Double2 p1)
     {
-        p[0] = p0; p[1] = p1;
+        P[0] = p0; P[1] = p1;
     }
 
-    public override EdgeSegment Transposed() => new LinearSegment(new Double2(p[0].Y, p[0].X), new Double2(p[1].Y, p[1].X));
-    public override Double2 Point(double param) => Mix(p[0], p[1], param);
+    public override EdgeSegment Transposed() => new LinearSegment(new Double2(P[0].Y, P[0].X), new Double2(P[1].Y, P[1].X));
+    public override Double2 Point(double param) => Mix(P[0], P[1], param);
 
     public override int ScanlineIntersections(double[] x, int[] dy, double y)
     {
-        if ((y >= p[0].Y && y < p[1].Y) || (y >= p[1].Y && y < p[0].Y))
+        if ((y >= P[0].Y && y < P[1].Y) || (y >= P[1].Y && y < P[0].Y))
         {
-            double param = (y - p[0].Y) / (p[1].Y - p[0].Y);
-            x[0] = Mix(p[0].X, p[1].X, param);
-            dy[0] = Sign(p[1].Y - p[0].Y);
+            double param = (y - P[0].Y) / (P[1].Y - P[0].Y);
+            x[0] = Mix(P[0].X, P[1].X, param);
+            dy[0] = Sign(P[1].Y - P[0].Y);
             return 1;
         }
         return 0;
@@ -72,50 +72,50 @@ internal sealed class LinearSegment : EdgeSegment
 
     public override void Bound(ref double xMin, ref double yMin, ref double xMax, ref double yMax)
     {
-        PointBounds(p[0], ref xMin, ref yMin, ref xMax, ref yMax);
-        PointBounds(p[1], ref xMin, ref yMin, ref xMax, ref yMax);
+        PointBounds(P[0], ref xMin, ref yMin, ref xMax, ref yMax);
+        PointBounds(P[1], ref xMin, ref yMin, ref xMax, ref yMax);
     }
 }
 
 internal sealed class QuadraticSegment : EdgeSegment
 {
-    public Double2[] p = new Double2[3];
+    public Double2[] P = new Double2[3];
 
     public QuadraticSegment(Double2 p0, Double2 p1, Double2 p2)
     {
         if (p1 == p0 || p1 == p2)
             p1 = 0.5 * (p0 + p2);
-        p[0] = p0; p[1] = p1; p[2] = p2;
+        P[0] = p0; P[1] = p1; P[2] = p2;
     }
 
-    public override EdgeSegment Transposed() => new QuadraticSegment(new Double2(p[0].Y, p[0].X), new Double2(p[1].Y, p[1].X), new Double2(p[2].Y, p[2].X));
+    public override EdgeSegment Transposed() => new QuadraticSegment(new Double2(P[0].Y, P[0].X), new Double2(P[1].Y, P[1].X), new Double2(P[2].Y, P[2].X));
 
     public override Double2 Point(double param)
-        => Mix(Mix(p[0], p[1], param), Mix(p[1], p[2], param), param);
+        => Mix(Mix(P[0], P[1], param), Mix(P[1], P[2], param), param);
 
     public override int ScanlineIntersections(double[] x, int[] dy, double y)
     {
         int total = 0;
-        int nextDY = y > p[0].Y ? 1 : -1;
-        x[total] = p[0].X;
-        if (p[0].Y == y)
+        int nextDY = y > P[0].Y ? 1 : -1;
+        x[total] = P[0].X;
+        if (P[0].Y == y)
         {
-            if (p[0].Y < p[1].Y || (p[0].Y == p[1].Y && p[0].Y < p[2].Y))
+            if (P[0].Y < P[1].Y || (P[0].Y == P[1].Y && P[0].Y < P[2].Y))
                 dy[total++] = 1;
             else
                 nextDY = 1;
         }
         {
-            Double2 ab = p[1] - p[0];
-            Double2 br = p[2] - p[1] - ab;
+            Double2 ab = P[1] - P[0];
+            Double2 br = P[2] - P[1] - ab;
             double[] t = new double[2];
-            int solutions = SolveQuadratic(t, br.Y, 2 * ab.Y, p[0].Y - y);
+            int solutions = SolveQuadratic(t, br.Y, 2 * ab.Y, P[0].Y - y);
             if (solutions >= 2 && t[0] > t[1]) { double tmp = t[0]; t[0] = t[1]; t[1] = tmp; }
             for (int i = 0; i < solutions && total < 2; ++i)
             {
                 if (t[i] >= 0 && t[i] <= 1)
                 {
-                    x[total] = p[0].X + 2 * t[i] * ab.X + t[i] * t[i] * br.X;
+                    x[total] = P[0].X + 2 * t[i] * ab.X + t[i] * t[i] * br.X;
                     if (nextDY * (ab.Y + t[i] * br.Y) >= 0)
                     {
                         dy[total++] = nextDY;
@@ -124,23 +124,23 @@ internal sealed class QuadraticSegment : EdgeSegment
                 }
             }
         }
-        if (p[2].Y == y)
+        if (P[2].Y == y)
         {
             if (nextDY > 0 && total > 0) { --total; nextDY = -1; }
-            if ((p[2].Y < p[1].Y || (p[2].Y == p[1].Y && p[2].Y < p[0].Y)) && total < 2)
+            if ((P[2].Y < P[1].Y || (P[2].Y == P[1].Y && P[2].Y < P[0].Y)) && total < 2)
             {
-                x[total] = p[2].X;
+                x[total] = P[2].X;
                 if (nextDY < 0) { dy[total++] = -1; nextDY = 1; }
             }
         }
-        if (nextDY != (y >= p[2].Y ? 1 : -1))
+        if (nextDY != (y >= P[2].Y ? 1 : -1))
         {
             if (total > 0)
                 --total;
             else
             {
-                if (System.Math.Abs(p[2].Y - y) < System.Math.Abs(p[0].Y - y))
-                    x[total] = p[2].X;
+                if (System.Math.Abs(P[2].Y - y) < System.Math.Abs(P[0].Y - y))
+                    x[total] = P[2].X;
                 dy[total++] = nextDY;
             }
         }
@@ -149,18 +149,18 @@ internal sealed class QuadraticSegment : EdgeSegment
 
     public override void Bound(ref double xMin, ref double yMin, ref double xMax, ref double yMax)
     {
-        PointBounds(p[0], ref xMin, ref yMin, ref xMax, ref yMax);
-        PointBounds(p[2], ref xMin, ref yMin, ref xMax, ref yMax);
-        Double2 bot = (p[1] - p[0]) - (p[2] - p[1]);
+        PointBounds(P[0], ref xMin, ref yMin, ref xMax, ref yMax);
+        PointBounds(P[2], ref xMin, ref yMin, ref xMax, ref yMax);
+        Double2 bot = (P[1] - P[0]) - (P[2] - P[1]);
         if (bot.X != 0)
         {
-            double param = (p[1].X - p[0].X) / bot.X;
+            double param = (P[1].X - P[0].X) / bot.X;
             if (param > 0 && param < 1)
                 PointBounds(Point(param), ref xMin, ref yMin, ref xMax, ref yMax);
         }
         if (bot.Y != 0)
         {
-            double param = (p[1].Y - p[0].Y) / bot.Y;
+            double param = (P[1].Y - P[0].Y) / bot.Y;
             if (param > 0 && param < 1)
                 PointBounds(Point(param), ref xMin, ref yMin, ref xMax, ref yMax);
         }
@@ -169,7 +169,7 @@ internal sealed class QuadraticSegment : EdgeSegment
 
 internal sealed class CubicSegment : EdgeSegment
 {
-    public Double2[] p = new Double2[4];
+    public Double2[] P = new Double2[4];
 
     public CubicSegment(Double2 p0, Double2 p1, Double2 p2, Double2 p3)
     {
@@ -178,35 +178,35 @@ internal sealed class CubicSegment : EdgeSegment
             p1 = Mix(p0, p3, 1 / 3.0);
             p2 = Mix(p0, p3, 2 / 3.0);
         }
-        p[0] = p0; p[1] = p1; p[2] = p2; p[3] = p3;
+        P[0] = p0; P[1] = p1; P[2] = p2; P[3] = p3;
     }
 
-    public override EdgeSegment Transposed() => new CubicSegment(new Double2(p[0].Y, p[0].X), new Double2(p[1].Y, p[1].X), new Double2(p[2].Y, p[2].X), new Double2(p[3].Y, p[3].X));
+    public override EdgeSegment Transposed() => new CubicSegment(new Double2(P[0].Y, P[0].X), new Double2(P[1].Y, P[1].X), new Double2(P[2].Y, P[2].X), new Double2(P[3].Y, P[3].X));
 
     public override Double2 Point(double param)
     {
-        Double2 p12 = Mix(p[1], p[2], param);
-        return Mix(Mix(Mix(p[0], p[1], param), p12, param), Mix(p12, Mix(p[2], p[3], param), param), param);
+        Double2 p12 = Mix(P[1], P[2], param);
+        return Mix(Mix(Mix(P[0], P[1], param), p12, param), Mix(p12, Mix(P[2], P[3], param), param), param);
     }
 
     public override int ScanlineIntersections(double[] x, int[] dy, double y)
     {
         int total = 0;
-        int nextDY = y > p[0].Y ? 1 : -1;
-        x[total] = p[0].X;
-        if (p[0].Y == y)
+        int nextDY = y > P[0].Y ? 1 : -1;
+        x[total] = P[0].X;
+        if (P[0].Y == y)
         {
-            if (p[0].Y < p[1].Y || (p[0].Y == p[1].Y && (p[0].Y < p[2].Y || (p[0].Y == p[2].Y && p[0].Y < p[3].Y))))
+            if (P[0].Y < P[1].Y || (P[0].Y == P[1].Y && (P[0].Y < P[2].Y || (P[0].Y == P[2].Y && P[0].Y < P[3].Y))))
                 dy[total++] = 1;
             else
                 nextDY = 1;
         }
         {
-            Double2 ab = p[1] - p[0];
-            Double2 br = p[2] - p[1] - ab;
-            Double2 @as = (p[3] - p[2]) - (p[2] - p[1]) - br;
+            Double2 ab = P[1] - P[0];
+            Double2 br = P[2] - P[1] - ab;
+            Double2 @as = (P[3] - P[2]) - (P[2] - P[1]) - br;
             double[] t = new double[3];
-            int solutions = SolveCubic(t, @as.Y, 3 * br.Y, 3 * ab.Y, p[0].Y - y);
+            int solutions = SolveCubic(t, @as.Y, 3 * br.Y, 3 * ab.Y, P[0].Y - y);
             if (solutions >= 2)
             {
                 if (t[0] > t[1]) { double tmp = t[0]; t[0] = t[1]; t[1] = tmp; }
@@ -220,7 +220,7 @@ internal sealed class CubicSegment : EdgeSegment
             {
                 if (t[i] >= 0 && t[i] <= 1)
                 {
-                    x[total] = p[0].X + 3 * t[i] * ab.X + 3 * t[i] * t[i] * br.X + t[i] * t[i] * t[i] * @as.X;
+                    x[total] = P[0].X + 3 * t[i] * ab.X + 3 * t[i] * t[i] * br.X + t[i] * t[i] * t[i] * @as.X;
                     if (nextDY * (ab.Y + 2 * t[i] * br.Y + t[i] * t[i] * @as.Y) >= 0)
                     {
                         dy[total++] = nextDY;
@@ -229,23 +229,23 @@ internal sealed class CubicSegment : EdgeSegment
                 }
             }
         }
-        if (p[3].Y == y)
+        if (P[3].Y == y)
         {
             if (nextDY > 0 && total > 0) { --total; nextDY = -1; }
-            if ((p[3].Y < p[2].Y || (p[3].Y == p[2].Y && (p[3].Y < p[1].Y || (p[3].Y == p[1].Y && p[3].Y < p[0].Y)))) && total < 3)
+            if ((P[3].Y < P[2].Y || (P[3].Y == P[2].Y && (P[3].Y < P[1].Y || (P[3].Y == P[1].Y && P[3].Y < P[0].Y)))) && total < 3)
             {
-                x[total] = p[3].X;
+                x[total] = P[3].X;
                 if (nextDY < 0) { dy[total++] = -1; nextDY = 1; }
             }
         }
-        if (nextDY != (y >= p[3].Y ? 1 : -1))
+        if (nextDY != (y >= P[3].Y ? 1 : -1))
         {
             if (total > 0)
                 --total;
             else
             {
-                if (System.Math.Abs(p[3].Y - y) < System.Math.Abs(p[0].Y - y))
-                    x[total] = p[3].X;
+                if (System.Math.Abs(P[3].Y - y) < System.Math.Abs(P[0].Y - y))
+                    x[total] = P[3].X;
                 dy[total++] = nextDY;
             }
         }
@@ -254,11 +254,11 @@ internal sealed class CubicSegment : EdgeSegment
 
     public override void Bound(ref double xMin, ref double yMin, ref double xMax, ref double yMax)
     {
-        PointBounds(p[0], ref xMin, ref yMin, ref xMax, ref yMax);
-        PointBounds(p[3], ref xMin, ref yMin, ref xMax, ref yMax);
-        Double2 a0 = p[1] - p[0];
-        Double2 a1 = 2 * (p[2] - p[1] - a0);
-        Double2 a2 = p[3] - 3 * p[2] + 3 * p[1] - p[0];
+        PointBounds(P[0], ref xMin, ref yMin, ref xMax, ref yMax);
+        PointBounds(P[3], ref xMin, ref yMin, ref xMax, ref yMax);
+        Double2 a0 = P[1] - P[0];
+        Double2 a1 = 2 * (P[2] - P[1] - a0);
+        Double2 a2 = P[3] - 3 * P[2] + 3 * P[1] - P[0];
         double[] prm = new double[2];
         int solutions = SolveQuadratic(prm, a2.X, a1.X, a0.X);
         for (int i = 0; i < solutions; ++i)

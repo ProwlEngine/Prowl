@@ -675,8 +675,8 @@ public partial class GeometryData
 
     private static bool StrictlyInside(Float2 p, Float2 a, Float2 b, Float2 c)
     {
-        const float e = 1e-5f;
-        return Polygon2D.Cross(a, b, p) > e && Polygon2D.Cross(b, c, p) > e && Polygon2D.Cross(c, a, p) > e;
+        const float E = 1e-5f;
+        return Polygon2D.Cross(a, b, p) > E && Polygon2D.Cross(b, c, p) > E && Polygon2D.Cross(c, a, p) > E;
     }
 
     #endregion
@@ -700,8 +700,8 @@ public partial class GeometryData
         DetachAll(keepAttributes: false);
         (List<AttributeDefinition> List, AttributeDefinition[] Saved)[] definitions =
         [
-            (VertexAttributes, snapshot.Definitions[VertexKind]), (EdgeAttributes, snapshot.Definitions[EdgeKind]),
-            (LoopAttributes, snapshot.Definitions[LoopKind]), (FaceAttributes, snapshot.Definitions[FaceKind]),
+            (VertexAttributes, snapshot._definitions[VertexKind]), (EdgeAttributes, snapshot._definitions[EdgeKind]),
+            (LoopAttributes, snapshot._definitions[LoopKind]), (FaceAttributes, snapshot._definitions[FaceKind]),
         ];
         for (int kind = 0; kind < 4; kind++)
         {
@@ -712,43 +712,43 @@ public partial class GeometryData
                 _stores[kind].Column(definition.Name).Definition = definition;
         }
 
-        var verts = new Vertex[snapshot.Points.Length];
+        var verts = new Vertex[snapshot._points.Length];
         for (int i = 0; i < verts.Length; i++)
         {
-            verts[i] = new Vertex(snapshot.Points[i]);
+            verts[i] = new Vertex(snapshot._points[i]);
             Attach(Vertices, verts[i]);
         }
         // The saved edges are all different and the faces name theirs, so nothing has to be searched for
-        var edges = new Edge[snapshot.EdgeVerts.Length / 2];
+        var edges = new Edge[snapshot._edgeVerts.Length / 2];
         for (int i = 0; i < edges.Length; i++)
-            edges[i] = NewEdge(verts[snapshot.EdgeVerts[i * 2]], verts[snapshot.EdgeVerts[i * 2 + 1]]);
+            edges[i] = NewEdge(verts[snapshot._edgeVerts[i * 2]], verts[snapshot._edgeVerts[i * 2 + 1]]);
 
         // Elements are made in the order they were saved in, so a saved value's place is its element's place in the list.
         // A face that cannot be made again would break that, so where each face and corner ended up is kept.
-        int[] faceSlots = new int[snapshot.FaceSizes.Length];
-        int[] cornerSlots = new int[snapshot.FaceVerts.Length];
+        int[] faceSlots = new int[snapshot._faceSizes.Length];
+        int[] cornerSlots = new int[snapshot._faceVerts.Length];
         int at = 0;
         for (int f = 0; f < faceSlots.Length; f++)
         {
-            int size = snapshot.FaceSizes[f];
+            int size = snapshot._faceSizes[f];
             var corners = new Vertex[size];
             var sides = new Edge[size];
             for (int k = 0; k < size; k++)
             {
-                corners[k] = verts[snapshot.FaceVerts[at + k]];
-                sides[k] = edges[snapshot.FaceEdges[at + k]];
+                corners[k] = verts[snapshot._faceVerts[at + k]];
+                sides[k] = edges[snapshot._faceEdges[at + k]];
             }
             int firstLoop = Loops.Count;
             Face? face = size < 3 ? null : BuildFace(corners, sides);
-            faceSlots[f] = face?.Slot ?? -1;
+            faceSlots[f] = face?._slot ?? -1;
             for (int k = 0; k < size; k++) cornerSlots[at + k] = face == null ? -1 : firstLoop + k;
             at += size;
         }
 
-        PutColumns(VertexKind, snapshot.Columns[VertexKind], null);
-        PutColumns(EdgeKind, snapshot.Columns[EdgeKind], null);
-        PutColumns(LoopKind, snapshot.Columns[LoopKind], cornerSlots);
-        PutColumns(FaceKind, snapshot.Columns[FaceKind], faceSlots);
+        PutColumns(VertexKind, snapshot._columns[VertexKind], null);
+        PutColumns(EdgeKind, snapshot._columns[EdgeKind], null);
+        PutColumns(LoopKind, snapshot._columns[LoopKind], cornerSlots);
+        PutColumns(FaceKind, snapshot._columns[FaceKind], faceSlots);
         Version++;
     }
 
@@ -777,40 +777,40 @@ public partial class GeometryData
 /// </summary>
 public sealed class GeometrySnapshot
 {
-    internal GeometryData.AttributeDefinition[][] Definitions = [[], [], [], []];
-    internal Float3[] Points = [];
-    internal int[] EdgeVerts = [];
-    internal int[] FaceSizes = [];
-    internal int[] FaceVerts = [];
+    internal GeometryData.AttributeDefinition[][] _definitions = [[], [], [], []];
+    internal Float3[] _points = [];
+    internal int[] _edgeVerts = [];
+    internal int[] _faceSizes = [];
+    internal int[] _faceVerts = [];
 
-    /// <summary>The edge leaving each face corner, beside <see cref="FaceVerts"/>.</summary>
-    internal int[] FaceEdges = [];
+    /// <summary>The edge leaving each face corner, beside <see cref="_faceVerts"/>.</summary>
+    internal int[] _faceEdges = [];
 
     /// <summary>The attribute values by element kind. Loop values are in the order the faces list their corners.</summary>
-    internal (string Name, GeometryData.AttributeValue?[] Values)[][] Columns = [[], [], [], []];
+    internal (string Name, GeometryData.AttributeValue?[] Values)[][] _columns = [[], [], [], []];
 
     /// <summary>How many vertices the mesh had.</summary>
-    public int VertexCount => Points.Length;
+    public int VertexCount => _points.Length;
 
     /// <summary>How many faces the mesh had.</summary>
-    public int FaceCount => FaceSizes.Length;
+    public int FaceCount => _faceSizes.Length;
 
     internal static GeometrySnapshot From(GeometryData data)
     {
         var snapshot = new GeometrySnapshot
         {
-            Definitions = [data.VertexAttributes.ToArray(), data.EdgeAttributes.ToArray(), data.LoopAttributes.ToArray(), data.FaceAttributes.ToArray()],
-            Points = new Float3[data.Vertices.Count],
-            EdgeVerts = new int[data.Edges.Count * 2],
-            FaceSizes = new int[data.Faces.Count],
-            FaceVerts = new int[data.Loops.Count],
-            FaceEdges = new int[data.Loops.Count],
+            _definitions = [data.VertexAttributes.ToArray(), data.EdgeAttributes.ToArray(), data.LoopAttributes.ToArray(), data.FaceAttributes.ToArray()],
+            _points = new Float3[data.Vertices.Count],
+            _edgeVerts = new int[data.Edges.Count * 2],
+            _faceSizes = new int[data.Faces.Count],
+            _faceVerts = new int[data.Loops.Count],
+            _faceEdges = new int[data.Loops.Count],
         };
-        for (int i = 0; i < data.Vertices.Count; i++) snapshot.Points[i] = data.Vertices[i].Point;
+        for (int i = 0; i < data.Vertices.Count; i++) snapshot._points[i] = data.Vertices[i].Point;
         for (int i = 0; i < data.Edges.Count; i++)
         {
-            snapshot.EdgeVerts[i * 2] = data.Edges[i].Vert1.Slot;
-            snapshot.EdgeVerts[i * 2 + 1] = data.Edges[i].Vert2.Slot;
+            snapshot._edgeVerts[i * 2] = data.Edges[i].Vert1._slot;
+            snapshot._edgeVerts[i * 2 + 1] = data.Edges[i].Vert2._slot;
         }
 
         int[] cornerSlots = new int[data.Loops.Count];
@@ -822,16 +822,16 @@ public sealed class GeometrySnapshot
             int size = 0;
             do
             {
-                snapshot.FaceVerts[at] = loop.Vert.Slot;
-                snapshot.FaceEdges[at] = loop.Edge.Slot;
-                cornerSlots[at++] = loop.Slot;
+                snapshot._faceVerts[at] = loop.Vert._slot;
+                snapshot._faceEdges[at] = loop.Edge._slot;
+                cornerSlots[at++] = loop._slot;
                 size++;
                 loop = loop.Next!;
             } while (loop != face.Loop);
-            snapshot.FaceSizes[f] = size;
+            snapshot._faceSizes[f] = size;
         }
 
-        snapshot.Columns =
+        snapshot._columns =
         [
             data.CopyColumns(GeometryData.VertexKind, data.Vertices.Count, null), data.CopyColumns(GeometryData.EdgeKind, data.Edges.Count, null),
             data.CopyColumns(GeometryData.LoopKind, at, cornerSlots), data.CopyColumns(GeometryData.FaceKind, data.Faces.Count, null),

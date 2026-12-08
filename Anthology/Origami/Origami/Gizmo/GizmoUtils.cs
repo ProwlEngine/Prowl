@@ -75,7 +75,7 @@ public static class GizmoUtils
     }
 
     public static float PlaneSize(TransformGizmo gizmo)
-        => gizmo.ScaleFactor * (gizmo.GizmoSize * 0.1f + gizmo.StrokeWidth * 2.0f);
+        => gizmo._scaleFactor * (gizmo.GizmoSize * 0.1f + gizmo.StrokeWidth * 2.0f);
 
     public static Float3 PlaneBitangent(GizmoDirection direction) => direction switch
     {
@@ -133,31 +133,31 @@ public static class GizmoUtils
 
     public static Float3 PlaneLocalOrigin(TransformGizmo gizmo, GizmoDirection direction)
     {
-        float offset = gizmo.ScaleFactor * gizmo.GizmoSize * 0.5f;
+        float offset = gizmo._scaleFactor * gizmo.GizmoSize * 0.5f;
         return (PlaneBitangent(direction) + PlaneTangent(direction)) * offset;
     }
 
     public static float InnerCircleRadius(TransformGizmo gizmo)
-        => gizmo.ScaleFactor * gizmo.GizmoSize * 0.2f;
+        => gizmo._scaleFactor * gizmo.GizmoSize * 0.2f;
 
     public static float OuterCircleRadius(TransformGizmo gizmo)
-        => gizmo.ScaleFactor * (gizmo.GizmoSize + gizmo.StrokeWidth + 5.0f);
+        => gizmo._scaleFactor * (gizmo.GizmoSize + gizmo.StrokeWidth + 5.0f);
 
     public static PickResult PickArrow(TransformGizmo gizmo, Ray ray, GizmoDirection direction, TransformGizmoMode mode)
     {
-        const float rayLength = 1e+14f;
+        const float RayLength = 1e+14f;
         Float3 normal = GizmoNormal(gizmo, direction);
         (Float3 start, Float3 end, float length) = ArrowParams(gizmo, normal, mode);
 
         start += gizmo.Translation;
         end += gizmo.Translation;
 
-        (float rayT, float subGizmoT) = SegmentToSegment(ray.Origin, ray.Origin + ray.Direction * rayLength, start, end);
-        Float3 rayPoint = ray.Origin + ray.Direction * rayLength * rayT;
+        (float rayT, float subGizmoT) = SegmentToSegment(ray.Origin, ray.Origin + ray.Direction * RayLength, start, end);
+        Float3 rayPoint = ray.Origin + ray.Direction * RayLength * rayT;
         Float3 subGizmoPoint = start + normal * length * subGizmoT;
         float dist = Float3.Length(rayPoint - subGizmoPoint);
 
-        return new PickResult { SubGizmoPoint = subGizmoPoint, T = rayT, Picked = dist <= gizmo.FocusDistance };
+        return new PickResult { SubGizmoPoint = subGizmoPoint, T = rayT, Picked = dist <= gizmo._focusDistance };
     }
 
     public static PickResult PickPlane(TransformGizmo gizmo, Ray ray, GizmoDirection direction)
@@ -172,8 +172,8 @@ public static class GizmoUtils
     {
         (float t, float dist) = RayToPlaneOrigin(-gizmo.ViewForward, gizmo.Translation, ray.Origin, ray.Direction);
         Float3 hitPos = ray.Origin + ray.Direction * t;
-        bool picked = filled ? dist <= radius + gizmo.FocusDistance
-            : MathF.Abs(dist - radius) <= gizmo.FocusDistance;
+        bool picked = filled ? dist <= radius + gizmo._focusDistance
+            : MathF.Abs(dist - radius) <= gizmo._focusDistance;
         return new PickResult { SubGizmoPoint = hitPos, T = t, Picked = picked };
     }
 
@@ -191,10 +191,10 @@ public static class GizmoUtils
     {
         bool isTranslate = mode == TransformGizmoMode.TranslateX || mode == TransformGizmoMode.TranslateY || mode == TransformGizmoMode.TranslateZ;
         bool isScale = mode == TransformGizmoMode.ScaleX || mode == TransformGizmoMode.ScaleY || mode == TransformGizmoMode.ScaleZ;
-        bool overlapping = ArrowModesOverlapping(mode, gizmo.Mode);
+        bool overlapping = ArrowModesOverlapping(mode, gizmo._mode);
 
-        float width = gizmo.ScaleFactor * gizmo.StrokeWidth;
-        float gizmoSize = gizmo.ScaleFactor * gizmo.GizmoSize;
+        float width = gizmo._scaleFactor * gizmo.StrokeWidth;
+        float gizmoSize = gizmo._scaleFactor * gizmo.GizmoSize;
         Float3 start;
         float length;
 
@@ -320,7 +320,7 @@ public static class GizmoUtils
         if (gizmo.Orientation == TransformGizmo.GizmoOrientation.Local)
             transform = transform * Float4x4.CreateFromQuaternion(gizmo.Rotation);
 
-        using (gizmo.Draw3D.Matrix(gizmo.ViewProjection * transform))
+        using (gizmo._draw3D.Matrix(gizmo._viewProjection * transform))
         {
             Color32 color = GizmoColor(gizmo, focused, direction);
             float scale = PlaneSize(gizmo) * 0.5f;
@@ -329,7 +329,7 @@ public static class GizmoUtils
             Float3 origin = PlaneLocalOrigin(gizmo, direction);
 
             Float3[] verts = [origin - bitangent - tangent, origin + bitangent - tangent, origin + bitangent + tangent, origin - bitangent + tangent];
-            gizmo.Draw3D.Polygon(verts, new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
+            gizmo._draw3D.Polygon(verts, new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
             return transform;
         }
     }
@@ -349,10 +349,10 @@ public static class GizmoUtils
 
         transform = transform * rotation;
 
-        using (gizmo.Draw3D.Matrix(gizmo.ViewProjection * transform))
+        using (gizmo._draw3D.Matrix(gizmo._viewProjection * transform))
         {
             Color32 color = GizmoColor(gizmo, focused, GizmoDirection.View);
-            gizmo.Draw3D.Circle(InnerCircleRadius(gizmo), new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
+            gizmo._draw3D.Circle(InnerCircleRadius(gizmo), new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
             return transform;
         }
     }
@@ -372,10 +372,10 @@ public static class GizmoUtils
 
         transform = transform * rotation;
 
-        using (gizmo.Draw3D.Matrix(gizmo.ViewProjection * transform))
+        using (gizmo._draw3D.Matrix(gizmo._viewProjection * transform))
         {
             Color32 color = GizmoColor(gizmo, focused, GizmoDirection.View);
-            gizmo.Draw3D.Quad(InnerCircleRadius(gizmo), new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
+            gizmo._draw3D.Quad(InnerCircleRadius(gizmo), new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
             return transform;
         }
     }
@@ -385,7 +385,7 @@ public static class GizmoUtils
         if (gizmo.Orientation == TransformGizmo.GizmoOrientation.Local)
             transform = transform * Float4x4.CreateFromQuaternion(gizmo.Rotation);
 
-        using (gizmo.Draw3D.Matrix(gizmo.ViewProjection * transform))
+        using (gizmo._draw3D.Matrix(gizmo._viewProjection * transform))
         {
             Color32 color = GizmoColor(gizmo, focused, direction);
             Float3 normal = GizmoLocalNormal(gizmo, direction);
@@ -394,15 +394,15 @@ public static class GizmoUtils
             end *= scale;
 
             float tipStrokeWidth = 2.4f * gizmo.StrokeWidth;
-            float tipLength = tipStrokeWidth * gizmo.ScaleFactor;
+            float tipLength = tipStrokeWidth * gizmo._scaleFactor;
             Float3 tipStart = end - normal * tipLength;
 
-            gizmo.Draw3D.LineSegment(start, tipStart, new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
+            gizmo._draw3D.LineSegment(start, tipStart, new Stroke3D { Color = color, Thickness = gizmo.StrokeWidth });
             bool isTranslate = mode == TransformGizmoMode.TranslateX || mode == TransformGizmoMode.TranslateY || mode == TransformGizmoMode.TranslateZ;
             if (isTranslate)
-                gizmo.Draw3D.Arrow(tipStart, end, new Stroke3D { Color = color, Thickness = tipStrokeWidth });
+                gizmo._draw3D.Arrow(tipStart, end, new Stroke3D { Color = color, Thickness = tipStrokeWidth });
             else
-                gizmo.Draw3D.LineSegment(tipStart, end, new Stroke3D { Color = color, Thickness = tipStrokeWidth });
+                gizmo._draw3D.LineSegment(tipStart, end, new Stroke3D { Color = color, Thickness = tipStrokeWidth });
         }
     }
 

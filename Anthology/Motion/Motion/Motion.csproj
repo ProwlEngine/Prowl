@@ -4,6 +4,8 @@
     <TargetFrameworks>$(ProwlTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Prowl.Motion</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <PropertyGroup>
