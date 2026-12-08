@@ -210,17 +210,6 @@ public class PluginTests : EditorTestHarness
         finally { TryDeleteDir(outDir); }
     }
 
-    // Two managed plugins with the same file name must not crash the compile (previously threw from ToDictionary).
-    [Fact]
-    public void DuplicateManagedPluginFilenames_DoNotCrashCompile()
-    {
-        CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Plugins", "A", "Common.dll"));
-        CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "B", "Common.dll"));
-
-        Exception? ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
-        Assert.Null(ex);
-    }
-
     // The editor and a player could each pick a different one of them.
     [Fact]
     public void ManagedPluginsOfTheSameNameAreAnError()
