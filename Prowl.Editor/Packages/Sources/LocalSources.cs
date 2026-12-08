@@ -91,7 +91,21 @@ public sealed class ZipSource : IPackageSource
     {
         string address = PackageSources.AddressOf(spec).Trim();
         if (address.Length == 0) throw new PackageException("Name a zip file or address, such as zip:https://example.test/tool.zip.");
+        if (IsUrl(address) && HoldsSecret(address))
+            throw new PackageException("Leave passwords and tokens out of the zip address: it is written into Packages/manifest.json, which is shared.");
         return "zip:" + (IsUrl(address) ? address : PackageSources.PortablePath(address));
+    }
+
+    private static readonly string[] s_secretParameters = ["token", "access_token", "key", "api_key", "sig", "signature", "password", "secret"];
+
+    // A sign-in in the address, or a query parameter that carries one, as a signed download link does.
+    private static bool HoldsSecret(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri)) return false;
+        if (uri.UserInfo.Length > 0) return true;
+        return uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => Uri.UnescapeDataString(p.Split('=')[0]))
+            .Any(name => s_secretParameters.Contains(name, StringComparer.OrdinalIgnoreCase) || name.StartsWith("X-Amz-", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsUrl(string address) => address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
