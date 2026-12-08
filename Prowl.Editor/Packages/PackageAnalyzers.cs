@@ -10,13 +10,8 @@ using Prowl.Editor.Projects.Scripting;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>The analyzer and source generator assemblies that installed packages bring to a compile.</summary>
 public static class PackageAnalyzers
 {
-    /// <summary>
-    /// Every analyzer file in the project's packages, one per assembly name. Editor-only packages count only for an editor
-    /// assembly.
-    /// </summary>
     public static IReadOnlyList<string> For(Project project, EditorOnlyPackages editorOnly, bool editorUnit, Action<string>? warn = null)
     {
         IEnumerable<string> files = Folders(project, editorOnly, editorUnit)
@@ -26,7 +21,6 @@ public static class PackageAnalyzers
         return SameAssembly.FirstOfEach(files, SameAssembly.NameOf, f => f, (kept, dropped) => warn?.Invoke(SameAssembly.Warning(kept, dropped)));
     }
 
-    /// <summary>The build_property.* values generators and analyzers of an assembly see.</summary>
     public static Dictionary<string, string> BuildProperties(Project project, EditorOnlyPackages editorOnly, string assemblyName, bool editorUnit)
     {
         var seed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

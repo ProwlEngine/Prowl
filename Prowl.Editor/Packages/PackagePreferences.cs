@@ -14,17 +14,12 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// Per user package settings: whether packages restore when a project opens, and which sources are set up, each with
-/// its own options. A source that is in the list is on; one that is not is never contacted.
-/// </summary>
 [EditorPreferences("Packages", EditorIcons.Box, order: 30)]
 public sealed class PackagePreferences : EditorPreferences
 {
     [HideInInspector]
     public RestoreOnOpenMode RestoreOnOpen = RestoreOnOpenMode.Automatic;
 
-    /// <summary>The sources set up, in the order they are listed. Git, GitHub and NuGet to begin with.</summary>
     [HideInInspector]
     public List<PackageSourceSettings> Sources = [new GitSourceSettings(), new GitHubSourceSettings(), new NuGetSourceSettings()];
 
@@ -46,7 +41,6 @@ public sealed class PackagePreferences : EditorPreferences
     private static PackageSources.SourceDescriptor? DescriptorOf(PackageSourceSettings settings)
         => PackageSources.Descriptors.FirstOrDefault(d => d.SettingsType == settings.GetType());
 
-    /// <summary>Applies the saved settings again, once every source the scan found is registered.</summary>
     public static void ApplyCurrent()
     {
         try { Preferences.Get<PackagePreferences>().Apply(); }
@@ -69,10 +63,9 @@ public sealed class PackagePreferences : EditorPreferences
         if (Sources.Count == 0)
             EditorGUI.Note(paper, "pref_pkg_empty", Loc.Get("pref.packages_no_sources_set"));
 
-        // One card per source, as the volume profile shows its overrides: its options inside, a remove button in the header.
         for (int i = 0; i < Sources.Count; i++)
         {
-            // A saved source whose type did not load this time comes back as null: it is kept, but has nothing to show.
+            // A saved source whose type did not load comes back as null: it is kept, but has nothing to show.
             if (Sources[i] is not { } settings) continue;
             PackageSources.SourceDescriptor? descriptor = DescriptorOf(settings);
             string id = $"pref_pkg_src_{i}_{settings.GetType().Name}";
@@ -90,7 +83,6 @@ public sealed class PackagePreferences : EditorPreferences
             });
         }
 
-        // A source can be added once; the ones already there are greyed out, as the volume profile does for its overrides.
         using (paper.Row("pref_pkg_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0)
             .Margin(0, 0, Origami.Current.Metrics.Spacing, Origami.Current.Metrics.SpacingLarge).Enter())
         {

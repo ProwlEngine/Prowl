@@ -18,24 +18,20 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Connects the package manager to the running editor: the asset database, toasts and the console.</summary>
 public sealed class EditorPackageHost : IPackageHost
 {
     public static readonly EditorPackageHost Instance = new();
 
     private EditorPackageHost() { }
 
-    /// <summary>
-    /// Starts the package manager for the project just opened. Missing packages are restored in the background from
-    /// the first frame, once the asset database has read the project, so its first scan never meets a folder mid-move.
-    /// </summary>
+    // The restore waits for the first frame, so the asset database's first scan never meets a folder mid-move.
     public static PackageManager AttachTo(Project project)
     {
         PackageManager manager = PackageManager.Attach(project, Instance);
         s_restorePending = true;
         s_openRestore = null;
         s_openRestoreSettled = false;
-        // Counted from nothing, so packages left out of line on opening (ones the automatic restore leaves) are told.
+        // Counted from nothing, so packages left out of line on opening are told.
         s_outOfLine = 0;
         s_outOfLineUntold = 0;
         s_lastBlock = PackageBlock.None;
@@ -56,37 +52,25 @@ public sealed class EditorPackageHost : IPackageHost
     private static PackageOperation? s_openRestore;
     private static bool s_openRestoreSettled = true;
 
-    /// <summary>
-    /// True from opening a project until its restore on open has finished, or turned out not to be needed. The compile
-    /// that follows a restore is asked for as a startup compile, so it can be waited on too.
-    /// </summary>
+    /// <summary>Until the restore on open has finished or turned out not to be needed.</summary>
     public static bool AwaitingOpenRestore => !s_openRestoreSettled;
 
     private static readonly HashSet<string> s_askedAbout = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>How many packages no longer match the project's package files with nothing dealing with them, for the status bar.</summary>
     public static int NeedingAttention => PackageManager.Instance == null ? 0 : s_outOfLine;
 
-    /// <summary>Why package changes are stopped, for the status bar, so it shows with the Package Manager closed.</summary>
     public static PackageBlock Blocked => PackageManager.Instance?.Block ?? PackageBlock.None;
 
-    // The last one told, so a paused or unreadable package list is told once as it begins.
     private static PackageBlock s_lastBlock;
 
-    /// <summary>The status bar's words for <paramref name="block"/>.</summary>
     public static string BlockLabel(PackageBlock block) => Loc.Get("pkg.status_unreadable");
 
-    /// <summary>The first of those packages, to show when the status bar's count is clicked.</summary>
     public static string? FirstNeedingAttention
         => PackageManager.Instance is { } manager
             ? manager.Packages.FirstOrDefault(p => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null)?.Name
             : null;
 
-    /// <summary>
-    /// Called every frame: once a second, picks up package files changed outside the editor (a pull, a checkout), so
-    /// the write guard and the Package Manager follow them even while its window is closed, and says when that leaves
-    /// packages to restore or remove.
-    /// </summary>
+    /// <summary>Called every frame; once a second picks up package files changed outside the editor, as by a pull.</summary>
     public static void Tick()
     {
         if (s_openRestore is { Completion.IsCompleted: true } && PackageManager.Instance is { } attached)
@@ -94,13 +78,12 @@ public sealed class EditorPackageHost : IPackageHost
             s_openRestore = null;
             s_openRestoreSettled = true;
             attached.SettleCompileInputs();
-            // A startup compile only while opening still waits on it; later, one that follows the Play Mode preference.
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
-        // Looked at off the main thread, as it hashes the packages whose files changed; its answer is taken up a second on.
+        // Hashing runs off the main thread; its answer is taken up a second later.
         Task<PackageChanges>? done = s_check is { IsCompleted: true } ? s_check : null;
         if (done != null || s_check == null) s_check = manager.CheckAsync();
         if (done is { IsFaulted: true })
@@ -119,23 +102,19 @@ public sealed class EditorPackageHost : IPackageHost
             Toasts.Show(BlockLabel(block), manager.LoadError ?? "", ToastType.Warning, 8f);
         }
 
-        // Restored once, from the first frame: the setting decides whether that downloads anything.
         if (block != PackageBlock.Unreadable && s_restorePending)
         {
             s_restorePending = false;
             s_openRestore = manager.RestoreOnOpen();
         }
-        // An unreadable package list is restored once it is fixed, which nothing opening should wait for.
         if (s_openRestore == null)
             s_openRestoreSettled = true;
         s_lastBlock = block;
 
-        // Each package edited outside the editor is asked about once a session.
         if (!manager.IsBusy)
             foreach (InstalledPackage p in manager.Packages)
                 if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name, OperationOrigin.ChangeReview);
 
-        // A broken dependency chain is put back without asking, once each time it breaks.
         s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
         if (PackageManager.RestoreMode == RestoreOnOpenMode.Automatic && block == PackageBlock.None && !manager.IsBusy)
         {
@@ -144,7 +123,6 @@ public sealed class EditorPackageHost : IPackageHost
             if (broken.Length > 0) manager.RestoreMissing(origin: OperationOrigin.ChainRestore, names: broken);
         }
 
-        // A package left out of line by a change that failed was told with that failure.
         lock (s_failuresTold)
             s_failuresTold.RemoveWhere(n => manager.Find(n) is not { } p || !OutOfLine(manager, p));
         int outOfLine = manager.Packages.Count(p => OutOfLine(manager, p));
@@ -156,12 +134,9 @@ public sealed class EditorPackageHost : IPackageHost
         s_outOfLineUntold = untold;
     }
 
-    // A package whose files no longer match what the project lists, as after pulling someone else's change, and that no
-    // change is already dealing with.
     private static bool OutOfLine(PackageManager manager, InstalledPackage p)
         => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null;
 
-    // Packages whose failure was shown in a toast, kept while they stay out of line.
     private static readonly HashSet<string> s_failuresTold = new(StringComparer.OrdinalIgnoreCase);
 
     private static bool FailureTold(InstalledPackage p)
@@ -169,17 +144,13 @@ public sealed class EditorPackageHost : IPackageHost
         lock (s_failuresTold) return s_failuresTold.Contains(p.Name);
     }
 
-    // Operations handed to OperationFinished. One done but not yet handed over may still tell its own failure.
+    // One done but not yet handed to OperationFinished may still tell its own failure.
     private static readonly ConditionalWeakTable<PackageOperation, object> s_reported = [];
 
     internal static bool AwaitingReport(IEnumerable<PackageOperation> operations, string name)
         => operations.Any(o => o.IsDone && o.IsFor(name) && !s_reported.TryGetValue(o, out _));
 
-    /// <summary>
-    /// For a command line build: restores missing packages and waits for them, so a fresh clone builds with the
-    /// packages its lock file names. Returns false when the package files cannot be read or a package could not be
-    /// restored, so a build never goes ahead without its packages.
-    /// </summary>
+    /// <summary>For a command line build. False when the package files can't be read or a package can't be restored.</summary>
     public static bool RestoreForBuild(Project project)
     {
         PackageManager manager = PackageManager.Attach(project, Instance);
@@ -189,7 +160,6 @@ public sealed class EditorPackageHost : IPackageHost
             return false;
         }
 
-        // A manifest entry that cannot be used, or names a source that is switched off, cannot be restored.
         if (manager.Packages.FirstOrDefault(p => p.State == FolderState.Invalid && !p.LockOnly) is { } invalid)
         {
             Runtime.Debug.LogError($"[Packages] {invalid.Title}: {invalid.Problem}");
@@ -198,7 +168,6 @@ public sealed class EditorPackageHost : IPackageHost
 
         if (manager.Packages.Any(p => p.State is FolderState.Missing or FolderState.NeedsRestore))
         {
-            // Not automatic, so a dependency the lock no longer has is removed rather than left to ship.
             PackageOperation restore = manager.RestoreMissing();
             restore.Completion.GetAwaiter().GetResult();
             if (restore.State != PackageOperationState.Succeeded)
@@ -208,14 +177,12 @@ public sealed class EditorPackageHost : IPackageHost
             }
         }
 
-        // One left out of line would build with files other than the lock file pins, as would a locked one edited here.
         manager.Reload();
         manager.Check();
         List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore
             || p.State == FolderState.Modified && !p.Editable)];
         foreach (InstalledPackage package in stale)
             Runtime.Debug.LogError($"[Packages] {package.Title} doesn't match the project's lock file and may hold edits made on this computer, so the build stopped. Restore it in the Package Manager, or discard its changes, then build again.");
-        // One the project no longer lists would still ship with the build, while its folder is there.
         List<InstalledPackage> unlisted = [.. manager.Packages.Where(p => p.State == FolderState.Unlisted && Directory.Exists(p.Folder))];
         foreach (InstalledPackage package in unlisted)
             Runtime.Debug.LogError($"[Packages] {package.Title} is no longer in the project's packages, so the build stopped. Remove it in the Package Manager, then build again.");
@@ -228,7 +195,7 @@ public sealed class EditorPackageHost : IPackageHost
     public bool HasUnsavedEdits(string folder)
         => EditorApplication.Instance != null && GUI.ScriptEditor.ScriptEditorWindow.UnsavedFilesIn(folder).Count > 0;
 
-    // Read on the main thread and handed to the worker as a plain table, since the registries are not thread safe.
+    // A plain table for the worker thread, since the registries are not thread safe.
     public Func<string, (string Importer, int Version)> ImporterLookup()
     {
         var versions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -250,7 +217,6 @@ public sealed class EditorPackageHost : IPackageHost
 
     public void OperationFinished(PackageOperation operation)
     {
-        // The console keeps the record; the toast is the at-a-glance answer.
         foreach (string warning in operation.Warnings)
             Runtime.Debug.LogWarning($"[Packages] {operation.Title}: {warning}");
         foreach (string note in operation.Notes)
@@ -261,7 +227,6 @@ public sealed class EditorPackageHost : IPackageHost
         {
             case PackageOperationState.Succeeded:
                 Runtime.Debug.Log($"[Packages] {operation.Title}: done.");
-                // A warning is worth the amber; what it did on the side is told plainly.
                 if (operation.Warnings.Count > 0)
                     show = () => Toasts.Show(operation.Title, operation.Warnings[0], ToastType.Warning, 6f);
                 else if (operation.Notes.Count > 0)
@@ -279,7 +244,7 @@ public sealed class EditorPackageHost : IPackageHost
                 break;
         }
 
-        // Counted as told straight away, so the out of line count never sees the failure untold before its toast.
+        // Counted as told now, so the out of line count never sees the failure untold before its toast.
         if (operation.State == PackageOperationState.Failed && show != null)
             lock (s_failuresTold)
             {
@@ -290,7 +255,7 @@ public sealed class EditorPackageHost : IPackageHost
         if (show != null) Toast(show);
     }
 
-    // Queued without waiting: a toast is never worth holding a worker on the main thread, which may be waiting for it.
+    // Not waited on: the main thread may be waiting for this worker.
     private static void Toast(Action show)
     {
         if (Program.BuildMode || EditorApplication.Instance == null) return;
@@ -336,13 +301,7 @@ public sealed class EditorPackageHost : IPackageHost
         return answer.Task;
     }
 
-    /// <summary>
-    /// Runs <paramref name="action"/> on the main thread, which the asset database belongs to, and waits for it, so the
-    /// next operation starts on a refreshed database. Only while the editor runs, though: once it is closing, the main
-    /// thread waits for this worker and runs nothing posted, so the wait ends rather than holding both up.
-    /// </summary>
-    // Waiting stops when the editor closes, or the manager that asked does (cancel), so closing a project never waits
-    // on a frame that the close itself is holding up.
+    // Waits for the main thread, except while closing: the main thread then waits for this worker and runs nothing posted.
     private static void Dispatch(Action action, CancellationToken cancel = default)
     {
         if (Program.BuildMode || EditorApplication.Instance == null || GameTask.IsMainThread)

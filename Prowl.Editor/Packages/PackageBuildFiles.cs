@@ -13,16 +13,12 @@ using NuGet.Frameworks;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>The props and targets NuGet would import for installed packages, and what can be read from them without MSBuild.</summary>
 public static class PackageBuildFiles
 {
-    /// <summary>Where a NuGet package keeps the folders only MSBuild reads (build/, tools/, task folders), as the package has them.</summary>
+    /// <summary>Where a NuGet package keeps the folders only MSBuild reads (build/, tools/, task folders).</summary>
     public const string Folder = ".nuget";
 
-    /// <summary>
-    /// A package's build/&lt;id&gt;.props and .targets, or those of buildTransitive/, at the root of the folder or in the framework
-    /// folder nearest <paramref name="framework"/>. The id is the package folder's name.
-    /// </summary>
+    // buildTransitive/ or build/ props and targets named after the folder, from the root or the nearest framework folder.
     public static IReadOnlyList<string> Of(string packageFolder, string framework)
     {
         string id = Path.GetFileName(Path.TrimEndingDirectorySeparator(packageFolder));
@@ -38,7 +34,6 @@ public static class PackageBuildFiles
         return [];
     }
 
-    /// <summary>Every package's build files, props before targets, as MSBuild imports them around a project.</summary>
     public static IReadOnlyList<string> All(IEnumerable<string> packageFolders, string framework)
         => [.. packageFolders.SelectMany(f => Of(f, framework)).OrderBy(f => f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))];
 
@@ -51,11 +46,7 @@ public static class PackageBuildFiles
         return nearest == null ? null : folders.First(f => f.Framework.Equals(nearest)).Path;
     }
 
-    /// <summary>
-    /// The properties the files mark with CompilerVisibleProperty, with their values, as source generators read them through
-    /// build_property.*. Only unconditional values and defaults guarded by '$(Name)' == '' count; <paramref name="seed"/> is
-    /// what the project already defines, and all of it stays visible.
-    /// </summary>
+    // Only unconditional values and defaults guarded by '$(Name)' == '' count; all of seed stays visible.
     public static Dictionary<string, string> CompilerVisibleProperties(IEnumerable<string> files, IReadOnlyDictionary<string, string> seed)
     {
         var values = new Dictionary<string, string>(seed, StringComparer.OrdinalIgnoreCase);
