@@ -1729,8 +1729,8 @@ public partial class EditorApplication : Game
         scene ??= EditorSceneManager.ActiveScene;
         OpenFileDialog(FileDialogMode.Save, path =>
         {
-            if (path == null || Project.Current == null) return;
-            string rel = Project.Current.GetAssetPath(path) ?? EditorAssetBackend.NormalizePath(System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
+            if (path == null || EditorAssetBackend.Instance is not { } db) return;
+            string rel = db.ToRelativePath(path);
             if (!rel.EndsWith(".scene")) rel += ".scene";
 
             if (EditorSceneManager.SaveAs(scene, rel))
@@ -1757,9 +1757,7 @@ public partial class EditorApplication : Game
         {
             EditorApplication.OpenFileDialog(FileDialogMode.Open, path =>
             {
-                if (path == null || Project.Current == null) return;
-                string rel = Project.Current.GetAssetPath(path) ?? EditorAssetBackend.NormalizePath(System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
-                EditorSceneManager.OpenWithPrompt(rel);
+                if (path != null && EditorAssetBackend.Instance is { } db) EditorSceneManager.OpenWithPrompt(db.ToRelativePath(path));
             }, Project.Current?.AssetsPath,
                ["*.scene"], [Loc.Get("editor.filter_scene")]);
         });
