@@ -1197,7 +1197,7 @@ public partial class EditorApplication : Game
             }
         }
 
-        // A running package change (a restore on open, say) with its progress and a Cancel, and packages a pull left out of line.
+        // A running package change with its progress and a Cancel, and packages a pull left out of line.
         void DrawPackagesCell()
         {
             if (Packages.PackageManager.Instance is not { } packages) return;

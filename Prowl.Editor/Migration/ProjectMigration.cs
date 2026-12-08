@@ -50,11 +50,7 @@ public static class ProjectMigration
     /// Backs the project up, runs every pending step, then drops the import caches so everything reimports.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
-    /// <remarks>
-    /// The content files of a package installed from a source are left as they are: they are its source's to change, and an
-    /// update would put them back anyway. Their .meta files are migrated all the same, being this project's. The packages
-    /// that had files to change are returned, to be told about. A package of the project's own is migrated.
-    /// </remarks>
+    /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
     public static void Migrate(Project project)
     {
         if (project.IsFromNewerEngine)
@@ -283,10 +279,7 @@ public sealed class MigrationContext
     private IEnumerable<string> MetaFiles()
         => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Writes a file a step changed. A content file of a package installed from a source (its folder has a package
-    /// marker) is left as it is and noted against the package; its .meta files and everything else are written.
-    /// </summary>
+    /// <summary> Writes a file a step changed, except a source-installed package's content file, which is noted against it. </summary>
     public void Write(string path, Action write)
     {
         if (SourcePackageOf(path) is { } package && !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
