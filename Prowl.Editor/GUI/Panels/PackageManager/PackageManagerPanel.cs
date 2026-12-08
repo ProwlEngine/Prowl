@@ -56,7 +56,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     internal static Color GitHubColor => EditorTheme.Ink400;
     internal static Color NuGetColor => EditorTheme.Blue500;
     internal static Color LocalColor => Mix(EditorTheme.Green400, EditorTheme.Blue400);
-    internal static Color LocalCopyColor => LocalColor;
     internal static Color UpdateColor => EditorTheme.AccentText;
     // A failed update check is worth a look, not an error in the package itself, and has a glyph of its own: the
     // server could not be asked, which is not the package's fault.
@@ -1006,7 +1005,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         { Source: PackageSource.Remote, SourceScheme: "nuget" } => (EditorIcons.Cube, NuGetColor),
         { Source: PackageSource.Remote } => (EditorIcons.CodeBranch, GitHubColor),
-        { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalCopyColor),
+        { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalColor),
         _ => (EditorIcons.HardDrive, LocalColor),
     };
 
