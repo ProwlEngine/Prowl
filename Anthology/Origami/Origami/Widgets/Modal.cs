@@ -304,6 +304,14 @@ public static class Modal
     /// <summary>Whether <paramref name="modal"/> is the one on top, the only one keys should reach.</summary>
     public static bool IsTop(IModal modal) => s_stack.Count > 0 && ReferenceEquals(s_stack[^1], modal);
 
+    // Modals that drew a popup, such as an open dropdown list, this frame and the last.
+    private static HashSet<IModal> s_popupModals = new(ReferenceEqualityComparer.Instance);
+    private static HashSet<IModal> s_lastPopupModals = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Whether a popup such as a dropdown list was open inside <paramref name="modal"/> this frame or the last.
+    /// Keys like Enter and Escape belong to that popup rather than the modal.</summary>
+    public static bool HasOpenPopup(IModal modal) => s_popupModals.Contains(modal) || s_lastPopupModals.Contains(modal);
+
     /// <summary>Push any modal onto the stack.</summary>
     public static void Push(IModal modal)
     {
@@ -432,6 +440,8 @@ public static class Modal
 
     public static void Draw(Paper paper)
     {
+        (s_lastPopupModals, s_popupModals) = (s_popupModals, s_lastPopupModals);
+        s_popupModals.Clear();
         if (s_stack.Count == 0) return;
 
         // Counts backdrops drawn, which differs from the stack index once a modal closes during its own draw.
@@ -482,9 +492,16 @@ public static class Modal
 
                 // Let the modal draw itself on layer + 1, with its popups above it
                 int outerPopupLayer = Origami.PopupLayer;
+                bool outerPopupDrawn = Origami.PopupDrawn;
                 Origami.PopupLayer = layer + 3;
+                Origami.PopupDrawn = false;
                 try { modal.Draw(paper, layer + 1, i); }
-                finally { Origami.PopupLayer = outerPopupLayer; }
+                finally
+                {
+                    Origami.PopupLayer = outerPopupLayer;
+                    if (Origami.PopupDrawn) s_popupModals.Add(modal);
+                    Origami.PopupDrawn |= outerPopupDrawn;
+                }
             }
 
             // A modal closed during its own draw shifts the ones above it down, so the next one is at this index now.
@@ -495,8 +512,8 @@ public static class Modal
                 continue;
             }
 
-            // Escape handling for the topmost modal only
-            if (i == s_stack.Count - 1 && modal.CloseOnEscape && paper.IsKeyPressed(PaperKey.Escape))
+            // Escape handling for the topmost modal only, and only once its popups have closed
+            if (i == s_stack.Count - 1 && modal.CloseOnEscape && !HasOpenPopup(modal) && paper.IsKeyPressed(PaperKey.Escape))
             {
                 s_stack.RemoveAt(i);
                 modal.OnDismissed?.Invoke(ModalDismissReason.Escape);

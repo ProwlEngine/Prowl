@@ -62,6 +62,8 @@ public static partial class Origami
 
     internal static void MarkPopupOpen() => s_popupDrawn = true;
 
+    internal static bool PopupDrawn { get => s_popupDrawn; set => s_popupDrawn = value; }
+
     /// <summary>Scales every icon inside the box it is drawn in. Above 1 an icon can spill past its box.</summary>
     public static float IconScale { get; set; } = 1f;
 
