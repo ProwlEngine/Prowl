@@ -143,6 +143,7 @@ public sealed class PackageLock
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        AllowDuplicateProperties = false,
     };
 
     private sealed class FileModel
@@ -163,6 +164,7 @@ public sealed class PackageLock
             foreach ((string name, PackageLockEntry entry) in model.Packages)
             {
                 if (entry == null) continue;
+                if (result.Packages.ContainsKey(name)) throw new JsonException($"'{path}' lists '{name}' twice, in different case.");
                 // Hand edits and merges can null out fields the rest of the code takes as always set.
                 entry.Spec ??= "";
                 entry.Resolved ??= "";
