@@ -11,32 +11,25 @@ using System.Text.Json.Serialization;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// <c>Packages/manifest.json</c>: what the project asks for. Each dependency names its source ("git:...", "nuget:...")
-/// and a version, which is the pin. Meant to be committed and edited by hand; properties it does not know are kept.
-/// </summary>
+/// <summary>Packages/manifest.json. Hand edited, so unknown properties are kept.</summary>
 public sealed class ProjectManifest
 {
     public SortedDictionary<string, PackageDependency> Dependencies { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Packages whose files may be edited.</summary>
     public SortedSet<string> Editable { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Packages only editor assemblies reference.</summary>
     public SortedSet<string> EditorOnly { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     private JsonObject _extra = [];
 
-    /// <summary>How the manifest is parsed: hand edited, so comments and trailing commas are fine.</summary>
     internal static readonly JsonDocumentOptions s_readOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     public static ProjectManifest Load(string path) => Parse(File.Exists(path) ? File.ReadAllText(path) : null, path);
 
-    /// <summary>The manifest in <paramref name="text"/>, read from <paramref name="path"/>, or an empty one for null.</summary>
     public static ProjectManifest Parse(string? text, string path)
     {
         if (text == null) return new ProjectManifest();
-        // A key written twice, as a merge can leave, throws ArgumentException when the object is first read.
+        // A key written twice, as a merge can leave, throws ArgumentException.
         try { return Read(text, path); }
         catch (ArgumentException ex) { throw new JsonException($"'{path}' has a key written twice: {ex.Message}", ex); }
     }
@@ -44,7 +37,6 @@ public sealed class ProjectManifest
     private static ProjectManifest Read(string text, string path)
     {
         var manifest = new ProjectManifest();
-        // An empty file, as a tool that truncated it or a fresh checkout leaves, asks for nothing.
         if (string.IsNullOrWhiteSpace(text)) return manifest;
         JsonObject root = JsonNode.Parse(text, documentOptions: s_readOptions) as JsonObject
             ?? throw new JsonException($"'{path}' must contain a JSON object.");
@@ -78,7 +70,7 @@ public sealed class ProjectManifest
         return new PackageDependency(source.Trim(), Text(obj["version"]), Text(obj["range"]));
     }
 
-    // A version written as a number (1.2) is kept as its text rather than dropped, and so rewritten as a string.
+    // A version written as a number (1.2) is kept as its text.
     private static string? Text(JsonNode? node) => node is JsonValue value
         ? value.GetValueKind() switch
         {
@@ -88,8 +80,7 @@ public sealed class ProjectManifest
         }
         : null;
 
-    // A list of names, or one name written alone. Anything else throws rather than reading as none, which for editorOnly
-    // would ship editor tools in a player.
+    // Anything else throws rather than reading as none, which for editorOnly would ship editor tools in a player.
     private static void ReadNames(JsonNode? node, ISet<string> into, string key)
     {
         if (node == null) return;
@@ -132,10 +123,6 @@ public sealed class ProjectManifest
     }
 }
 
-/// <summary>
-/// <c>Packages/packages-lock.json</c>: what was installed for each package, exactly, so every machine restores the
-/// same thing. Written by the editor only.
-/// </summary>
 public sealed class PackageLock
 {
     public SortedDictionary<string, PackageLockEntry> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -157,11 +144,9 @@ public sealed class PackageLock
 
     public static PackageLock Load(string path) => Parse(File.Exists(path) ? File.ReadAllText(path) : null, path);
 
-    /// <summary>The lock in <paramref name="text"/>, read from <paramref name="path"/>, or an empty one for null.</summary>
     public static PackageLock Parse(string? text, string path)
     {
         var result = new PackageLock();
-        // Empty, as a tool that truncated it leaves it, it records nothing, as an empty manifest asks for nothing.
         if (string.IsNullOrWhiteSpace(text)) return result;
         FileModel? model;
         try { model = JsonSerializer.Deserialize<FileModel>(text, s_options); }
@@ -192,37 +177,27 @@ public sealed class PackageLock
     }
 }
 
-/// <summary>One package's record in the lock file.</summary>
 public sealed class PackageLockEntry
 {
-    /// <summary>The normalized source, without the version.</summary>
     public string Spec { get; set; } = "";
 
-    /// <summary>The version the manifest asked for when this was installed.</summary>
     public string? Pin { get; set; }
 
-    /// <summary>What the pin resolved to (a commit, revision or exact version). Only its source reads it.</summary>
     public string Resolved { get; set; } = "";
 
-    /// <summary>The version from the package's package.json.</summary>
     public string? Version { get; set; }
 
-    /// <summary>The version of the extraction rules that made the folder.</summary>
     public int Converter { get; set; } = 1;
 
     public string? ArchiveHash { get; set; }
 
-    /// <summary>Hash of the package's files as installed (see <see cref="PackageFiles.ContentHash"/>).</summary>
     public string? ContentHash { get; set; }
 
-    /// <summary>For a package installed only because others need it, those packages; it goes with the last one.</summary>
     public List<string>? AddedFor { get; set; }
 
-    /// <summary>For a local copy of a remote package, where it came from.</summary>
     public string? Origin { get; set; }
 
     public string? OriginResolved { get; set; }
 
-    /// <summary>The pin the origin was installed with.</summary>
     public string? OriginPin { get; set; }
 }

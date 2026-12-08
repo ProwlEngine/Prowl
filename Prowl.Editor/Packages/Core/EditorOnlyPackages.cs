@@ -11,18 +11,12 @@ using Prowl.Editor.Projects;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// Which packages the manifest makes editor only, read once for a compile or a build. A compile or player build fails while
-/// the manifest can't be read; loading built assemblies and writing project files take any package as either.
-/// </summary>
 public sealed class EditorOnlyPackages
 {
-    /// <summary>For the editor, which loads every package whatever the manifest says.</summary>
     public static readonly EditorOnlyPackages None = new([], null, false);
 
     private readonly HashSet<string> _names;
 
-    /// <summary>Why the manifest can't be read, or null when it was read.</summary>
     public string? Unreadable { get; }
 
     internal bool InUse { get; }
@@ -46,15 +40,12 @@ public sealed class EditorOnlyPackages
         }
     }
 
-    /// <summary>Whether the package of this folder name is editor only. None are while the manifest can't be read.</summary>
     public bool Contains(string package) => _names.Contains(package);
 
-    /// <summary>Throws InvalidOperationException when the manifest can't be read.</summary>
     public void ThrowIfUnreadable()
     {
         if (Unreadable != null) throw new InvalidOperationException(Unreadable);
     }
 
-    /// <summary>What a compile reads from the manifest: the names, or that they are unknown.</summary>
     public override string ToString() => Unreadable != null ? "unreadable" : string.Join(',', _names.Order(StringComparer.OrdinalIgnoreCase));
 }

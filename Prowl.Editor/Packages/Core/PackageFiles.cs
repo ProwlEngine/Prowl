@@ -13,23 +13,14 @@ using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// File work for packages: unpacking an archive safely, fingerprinting a package's contents, its write protection
-/// on disk, and the .meta files that give its assets the same GUIDs on every machine.
-/// </summary>
 public static class PackageFiles
 {
-    /// <summary>Caps on what one archive may unpack to, so a hostile or broken archive cannot fill the disk.</summary>
     public sealed record Limits(int MaxFiles = 50_000, long MaxTotalBytes = 2L * 1024 * 1024 * 1024, long MaxFileBytes = 1L * 1024 * 1024 * 1024)
     {
         public static readonly Limits Default = new();
     }
 
-    /// <summary>
-    /// Unpacks <paramref name="archive"/> into <paramref name="destination"/> (empty or absent), putting each entry where
-    /// <paramref name="map"/> says or dropping it on null. Archive entries with a hidden segment are skipped before
-    /// mapping; a mapped name may be hidden. Returns how many files were written.
-    /// </summary>
+    // Hidden entries are skipped before mapping, so a mapped name may be hidden. Returns how many files were written.
     public static int ExtractMapped(ZipArchive archive, string destination, Func<string, string?> map, Limits? limits = null, CancellationToken cancel = default)
     {
         limits ??= Limits.Default;
@@ -96,7 +87,7 @@ public static class PackageFiles
             => throw new InvalidDataException($"The package has two files or folders whose names differ only in case or accents ('{relative}'), which some systems can't store, so it was refused.");
     }
 
-    // Counts what is written rather than trusting the archive's declared sizes, which a crafted archive can lie about.
+    // Counts what is written: a crafted archive can lie about its declared sizes.
     private static long CopyLimited(Stream input, Stream output, long maxFile, long remainingTotal, string name, CancellationToken cancel)
     {
         byte[] buffer = new byte[81920];
@@ -120,14 +111,13 @@ public static class PackageFiles
         return path;
     }
 
-    /// <summary>The one folder everything sits in (with its trailing slash), or empty when there is none.</summary>
     internal static string CommonWrapperFolder(IEnumerable<string> paths)
     {
         string? first = null;
         foreach (string path in paths)
         {
             int slash = path.IndexOf('/');
-            if (slash < 0) return ""; // a file at the top level
+            if (slash < 0) return "";
             string head = path[..(slash + 1)];
             if (first == null) first = head;
             else if (first != head) return "";
@@ -135,12 +125,7 @@ public static class PackageFiles
         return first ?? "";
     }
 
-    /// <summary>
-    /// The files of a package relative to its folder, with forward slashes. What the editor, the package manager or the
-    /// system writes there is left out (.meta files, the install marker and .gitignore, .DS_Store and the like), and so
-    /// is a clone's .git, which is git's, not walked at all; a hidden file the user added is kept unless
-    /// <paramref name="includeHidden"/> is false, so a change to it counts as an edit.
-    /// </summary>
+    // Leaves out bookkeeping (.meta, the marker, .DS_Store...) and .git; a user's hidden file stays so editing it counts as a change.
     public static IEnumerable<string> ContentFiles(string folder, bool includeHidden = true, bool includeMeta = false)
     {
         if (!Directory.Exists(folder)) yield break;
@@ -153,8 +138,7 @@ public static class PackageFiles
         }
     }
 
-    // Every file under folder but those of a .git (a clone's folder, or a worktree's or submodule's file), as
-    // Directory.EnumerateFiles lists them otherwise.
+    // A .git may be a folder (a clone) or a file (a worktree or submodule).
     private static FileSystemEnumerable<string> FilesOutsideGit(string folder)
         => new(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
@@ -172,8 +156,7 @@ public static class PackageFiles
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    // A name every system can store: no characters Windows refuses (':' would name an alternate stream there), no
-    // device name, no trailing dot or space.
+    // ':' would name an alternate stream on Windows.
     private static bool IsPortableName(string segment)
     {
         if (segment.IndexOfAny([':', '*', '?', '"', '<', '>', '|', '\\']) >= 0 || segment.Any(char.IsControl)) return false;
@@ -182,8 +165,7 @@ public static class PackageFiles
         return !s_reservedNames.Contains(dot < 0 ? segment : segment[..dot]);
     }
 
-    // Files no package ships: written beside its own by the asset database, the package manager or the system, as
-    // well as the temporary file of a save in progress ("x.prefab.tmp" beside "x.prefab") and macOS's "._x" companions.
+    // Files no package ships, including a save in progress ("x.prefab.tmp" beside "x.prefab") and macOS's "._x" files.
     private static bool IsBookkeeping(string folder, string relative)
     {
         string name = relative[(relative.LastIndexOf('/') + 1)..];
@@ -199,15 +181,10 @@ public static class PackageFiles
 
     private static bool IsSaveInProgress(string folder, string relative) => File.Exists(Path.Combine(folder, relative[..^4]));
 
-    /// <summary>
-    /// A hash of the package's content files, their paths and bytes. .meta files are left out, since importing rewrites
-    /// them. Text files are hashed with CRLF read as LF, so a checkout that converts line endings (git's autocrlf) does
-    /// not count as a change. Two folders with the same hash hold the same package content.
-    /// </summary>
+    // .meta files are left out (importing rewrites them) and text is hashed with CRLF as LF, so git's autocrlf is not a change.
     public static string ContentHash(string folder, CancellationToken cancel = default)
         => ContentHash(folder, ContentFiles(folder), cancel);
 
-    /// <summary>The content hash of <paramref name="files"/>, paths relative to <paramref name="folder"/>.</summary>
     public static string ContentHash(string folder, IEnumerable<string> files, CancellationToken cancel = default)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -224,7 +201,7 @@ public static class PackageFiles
         return "sha256:" + Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    // How far into a file to look for a NUL byte, which marks it as binary, as git does.
+    // A NUL byte this early marks a file as binary, as git does.
     private const int TextSniffBytes = 8000;
 
     private static void AppendContent(IncrementalHash hash, Stream stream, byte[] buffer, CancellationToken cancel)
@@ -269,10 +246,7 @@ public static class PackageFiles
         if (pendingCr) hash.AppendData([(byte)'\r']);
     }
 
-    /// <summary>
-    /// A cheap stand-in for <see cref="ContentHash"/>: it changes whenever a file is added, removed, renamed, resized or
-    /// rewritten. Only comparable within one run of the editor.
-    /// </summary>
+    // A cheap stand-in for ContentHash, only comparable within one run of the editor.
     public static string QuickFingerprint(string folder)
     {
         long count = 0, size = 0, newest = 0, files = 0;
@@ -288,18 +262,16 @@ public static class PackageFiles
         return $"{count}:{size}:{newest}:{files}";
     }
 
-    /// <summary>Deletes a folder, read only files and folders included (git writes its objects read only).</summary>
     public static void DeleteDirectory(string folder)
     {
         if (!Directory.Exists(folder)) return;
-        // A read only folder keeps what is in it from being deleted on Unix, so folders are cleared first, from the top.
+        // Git writes objects read only, and on Unix a read only folder keeps its contents, so attributes are cleared top down.
         ClearReadOnly(folder);
         foreach (string entry in Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
             ClearReadOnly(entry);
         Directory.Delete(folder, recursive: true);
     }
 
-    /// <summary>Deletes a file or folder, leaving it be when it can't be.</summary>
     internal static void TryDelete(string path)
     {
         try { if (Directory.Exists(path)) DeleteDirectory(path); else File.Delete(path); }
@@ -316,11 +288,7 @@ public static class PackageFiles
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
     }
 
-    /// <summary>Moves a folder, in one step on the same drive (so a file in use fails it cleanly), else by copying and deleting.</summary>
-    /// <param name="sourceMayStay">
-    /// Whether the source is scratch, tidied later anyway: a copy across volumes that is in place then counts as the
-    /// move done, even if the source can't be deleted (a virus scanner holding a fresh file, say).
-    /// </param>
+    // sourceMayStay: the source is scratch, so a cross-volume copy counts as done even if the source can't be deleted.
     public static void MoveDirectory(string from, string to, bool sourceMayStay = false)
     {
         if (!string.Equals(Path.GetPathRoot(Path.GetFullPath(from)), Path.GetPathRoot(Path.GetFullPath(to)), StringComparison.OrdinalIgnoreCase))
@@ -335,10 +303,8 @@ public static class PackageFiles
                 Directory.Move(from, to);
                 return;
             }
-            // A junction or a mounted folder can put two paths with the same drive letter on different volumes. Windows
-            // says so by its code; elsewhere a failed rename (EXDEV across mounts) is tried as a copy, which fails cleanly
-            // in turn if the trouble was something else.
-            // A destination whose parent is missing fails here as it does on Windows, rather than becoming a copy that makes it.
+            // One drive letter can span volumes (junctions, mounts): a cross-volume rename (EXDEV elsewhere) falls back to a copy,
+            // but a missing destination parent still fails as it does on Windows.
             catch (IOException ex) when ((ex.HResult == unchecked((int)0x80070011) || !OperatingSystem.IsWindows())
                 && ex is not DirectoryNotFoundException && Directory.Exists(from) && !Directory.Exists(to)
                 && Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(to))))
@@ -346,8 +312,7 @@ public static class PackageFiles
                 CopyThenRename(from, to, sourceMayStay);
                 return;
             }
-            // Windows refuses to move a folder while anything inside it is open. A virus scanner or the search indexer
-            // lets go in a moment, so it's tried again shortly.
+            // A virus scanner or indexer holding a file blocks the move on Windows only briefly.
             catch (Exception ex) when (OperatingSystem.IsWindows() && IsHeld(ex) && attempt < MoveAttempts && Directory.Exists(from) && !Directory.Exists(to))
             {
                 Thread.Sleep(150 * attempt);
@@ -357,12 +322,10 @@ public static class PackageFiles
 
     private const int MoveAttempts = 3;
 
-    // Access denied, a sharing or a lock violation: what a rename meets when something has a file or folder inside open.
     private static bool IsHeld(Exception ex)
         => ex is UnauthorizedAccessException || ex is IOException && (ex.HResult & 0xFFFF) is 5 or 32 or 33;
 
-    // Across volumes a move is a copy: made beside the destination and renamed into place, so a copy that fails part
-    // way never stands as the folder (a roll back would take it for whole), and the source goes only once the copy is.
+    // Copied beside the destination and renamed in, so a partial copy never stands as the folder a roll back would trust.
     private static void CopyThenRename(string from, string to, bool sourceMayStay)
     {
         string partial = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(to))!, $".{Path.GetFileName(to)}.partial");
@@ -370,7 +333,6 @@ public static class PackageFiles
         try { CopyDirectory(from, partial); }
         catch
         {
-            // Not left beside the destination, where nothing else would tidy it.
             TryDelete(partial);
             throw;
         }
@@ -384,22 +346,14 @@ public static class PackageFiles
         catch (Exception ex) when (sourceMayStay && ex is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>How paths compare on this system: without case on Windows and macOS, whose file systems ignore it.</summary>
     public static StringComparison PathComparison => OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-    /// <summary>Copies a folder's files and subfolders (hidden ones included, but for <paramref name="leaveOut"/>) into <paramref name="destination"/>, writable.</summary>
-    /// <param name="leaveOut">
-    /// Names of files and folders not copied, a folder's content included, which isn't even walked: <see cref="IsGit"/>
-    /// for a clone's history, say. Everything is copied without.
-    /// </param>
-    /// <param name="skipFolder">A folder under <paramref name="source"/> not copied, such as a project kept inside a package repository.</param>
     public static void CopyDirectory(string source, string destination, bool includeMeta = true, CancellationToken cancel = default, Func<string, bool>? leaveOut = null,
         string? skipFolder = null)
     {
         Directory.CreateDirectory(destination);
         string? skip = skipFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(skipFolder));
-        // Breadth first, so each folder is listed, and made, before what is in it.
-        // A linked file is copied as the file it points at; a linked folder is left out, as it may loop back.
+        // A linked file is copied as its target; a linked folder is left out, as it may loop back.
         var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
         {
@@ -420,22 +374,15 @@ public static class PackageFiles
                 continue;
             }
             if (!includeMeta && path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!File.Exists(path)) continue; // a link to nothing
+            if (!File.Exists(path)) continue;
             File.Copy(path, target, overwrite: true);
             ClearReadOnly(target);
         }
     }
 
-    /// <summary>Whether a file or folder name is a .git: a clone's history, or a worktree's or submodule's pointer to it.</summary>
     public static bool IsGit(string name) => name.Equals(GitName, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Gives every file and folder of a freshly unpacked package a .meta, unless the package shipped one. The GUID comes
-    /// from <paramref name="previous"/> (the version being replaced) when it had the same path, so references survive an
-    /// update; otherwise it is derived from the package name and path, so every machine that installs the package gives
-    /// its assets the same GUIDs and references to them hold across a team.
-    /// </summary>
-    /// <param name="importerFor">The importer type name and version the asset database uses for an extension.</param>
+    // GUIDs come from the replaced version's .meta at the same path, else from name and path, so every machine agrees.
     public static int SeedMetaFiles(string folder, string packageName, string? previous, Func<string, (string Importer, int Version)> importerFor)
     {
         int written = 0;
@@ -480,7 +427,6 @@ public static class PackageFiles
         }
     }
 
-    /// <summary>A name based (version 5 style) GUID for a path inside a package: the same inputs give the same GUID on every machine.</summary>
     public static Guid StableGuid(string packageName, string relativePath)
     {
         byte[] input = Encoding.UTF8.GetBytes($"prowl-package:{packageName}:{relativePath.Replace('\\', '/')}");

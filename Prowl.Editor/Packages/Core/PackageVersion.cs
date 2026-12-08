@@ -8,10 +8,7 @@ using System.Linq;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// A version as packages write it: SemVer 2.0 (<c>1.2.3-beta.1+build</c>), also accepting NuGet's fourth number and the
-/// leading <c>v</c> of a git tag. Ordering follows SemVer, where a pre-release sorts below its release.
-/// </summary>
+/// <summary>SemVer 2.0, also accepting NuGet's fourth number and a git tag's leading 'v'.</summary>
 public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<PackageVersion>
 {
     public int Major { get; }
@@ -20,7 +17,6 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
     public int Revision { get; }
     private readonly string? _preRelease;
 
-    /// <summary>The part after the '-', or empty for a release. Never null, <c>default</c> included.</summary>
     public string PreRelease => _preRelease ?? "";
 
     public bool IsPreRelease => PreRelease.Length > 0;
@@ -77,7 +73,6 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
         if (c == 0) c = Revision.CompareTo(other.Revision);
         if (c != 0) return c;
 
-        // A release sorts above any of its pre-releases.
         if (PreRelease.Length == 0 && other.PreRelease.Length == 0) return 0;
         if (PreRelease.Length == 0) return 1;
         if (other.PreRelease.Length == 0) return -1;
@@ -100,7 +95,6 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
         return a.Length.CompareTo(b.Length);
     }
 
-    // Numbers of any length, compared by value: fewer digits is smaller once leading zeros are gone.
     private static int CompareDigits(string a, string b)
     {
         a = a.TrimStart('0');
@@ -108,10 +102,7 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
         return a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);
     }
 
-    /// <summary>
-    /// Orders names newest first: those that parse as versions by version, then the rest by name. For tag lists, where
-    /// a repository may mix release tags with others.
-    /// </summary>
+    /// <summary>Names that parse as versions, newest first, then the rest by name.</summary>
     public static IEnumerable<string> NewestFirst(IEnumerable<string> names)
         => names
             .Select(n => (Name: n, Version: ParseOrNull(n)))
@@ -120,7 +111,6 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
             .ThenBy(n => n.Name, StringComparer.Ordinal)
             .Select(n => n.Name);
 
-    /// <summary>The newest of <paramref name="candidates"/> that parse, leaving pre-releases out unless asked for.</summary>
     public static string? Latest(IEnumerable<string> candidates, bool includePreRelease = false)
         => candidates
             .Select(c => (Text: c, Version: ParseOrNull(c)))
