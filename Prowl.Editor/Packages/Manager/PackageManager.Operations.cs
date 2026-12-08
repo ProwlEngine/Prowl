@@ -633,7 +633,7 @@ public sealed partial class PackageManager
                 status.UpdateCheckError = ex.Message;
                 status.RetryAfter = ex.ResetsAt;
             }
-            catch (Exception ex) when (IsExpected(ex))
+            catch (Exception ex) when (!cancel.IsCancellationRequested)
             {
                 status.UpdateCheckError = Describe(ex);
             }
