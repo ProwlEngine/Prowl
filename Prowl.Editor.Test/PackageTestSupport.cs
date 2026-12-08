@@ -1,6 +1,9 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.IO.Compression;
+using System.Text;
+
 using Prowl.Editor.Packages;
 
 using Xunit;
@@ -55,4 +58,66 @@ internal sealed class PackageTestBed : IDisposable
         Manager.Dispose();
         if (Directory.Exists(Root)) PackageFiles.DeleteDirectory(Root);
     }
+}
+
+/// <summary>A new temporary folder, deleted on dispose.</summary>
+internal sealed class TempFolder : IDisposable
+{
+    public string Path { get; }
+
+    public TempFolder(string? path = null)
+    {
+        Path = path ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "prowl-test-" + Guid.NewGuid().ToString("N")[..12]);
+        Directory.CreateDirectory(Path);
+    }
+
+    public string this[string relative] => System.IO.Path.Combine(Path, relative);
+
+    public static implicit operator string(TempFolder folder) => folder.Path;
+
+    public void Dispose()
+    {
+        try { if (Directory.Exists(Path)) PackageFiles.DeleteDirectory(Path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}
+
+/// <summary>Sets environment variables, putting back what they were on dispose.</summary>
+internal sealed class EnvScope : IDisposable
+{
+    private readonly List<(string Name, string? Value)> _before = [];
+
+    public EnvScope(params (string Name, string? Value)[] variables)
+    {
+        foreach ((string name, string? value) in variables)
+        {
+            _before.Add((name, Environment.GetEnvironmentVariable(name)));
+            Environment.SetEnvironmentVariable(name, value);
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach ((string name, string? value) in _before) Environment.SetEnvironmentVariable(name, value);
+    }
+}
+
+internal static class TestZip
+{
+    public static byte[] Of(Dictionary<string, byte[]> files)
+    {
+        var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            foreach ((string name, byte[] data) in files)
+            {
+                using Stream entry = zip.CreateEntry(name).Open();
+                entry.Write(data);
+            }
+        return stream.ToArray();
+    }
+
+    public static byte[] Of(params (string Path, string Text)[] files)
+        => Of(files.ToDictionary(f => f.Path, f => Encoding.UTF8.GetBytes(f.Text)));
+
+    public static ZipArchive Read(params (string Path, string Text)[] files) => new(new MemoryStream(Of(files)), ZipArchiveMode.Read);
 }

@@ -1,7 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 
@@ -68,20 +67,8 @@ internal sealed class NuGetTestFeed : HttpMessageHandler
 
         string[] parts = path.Split('/');
         if (!_packages.TryGetValue($"{parts[0]}/{parts[1]}", out var package)) return NotFound();
-        byte[] body = Garbage ? "<html>sign in</html>"u8.ToArray() : Zip(package.Files);
+        byte[] body = Garbage ? "<html>sign in</html>"u8.ToArray() : TestZip.Of(package.Files);
         return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(body) });
-    }
-
-    public static byte[] Zip(Dictionary<string, byte[]> files)
-    {
-        var stream = new MemoryStream();
-        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-            foreach ((string name, byte[] data) in files)
-            {
-                using Stream entry = zip.CreateEntry(name).Open();
-                entry.Write(data);
-            }
-        return stream.ToArray();
     }
 
     private static Task<HttpResponseMessage> NotFound() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
