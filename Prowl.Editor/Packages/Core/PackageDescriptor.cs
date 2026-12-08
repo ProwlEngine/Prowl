@@ -46,16 +46,6 @@ public sealed partial class PackageDescriptor
     [GeneratedRegex("^[a-z0-9]+(?:[._-][a-z0-9]+)*\\z", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
 
-    // Windows refuses these as a file or folder name, with or without an extension, so a package named after one
-    // could never be installed there.
-    private static readonly HashSet<string> s_reservedDeviceNames =
-    [
-        with(StringComparer.OrdinalIgnoreCase),
-        "con", "prn", "aux", "nul",
-        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
-        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-    ];
-
     /// <summary>
     /// Whether <paramref name="name"/> can name a package: lowercase letters and digits in parts joined by
     /// <c>.</c>, <c>-</c> or <c>_</c>, such as <c>com.studio.tool</c>. It is also the package's folder name.
@@ -70,7 +60,7 @@ public sealed partial class PackageDescriptor
             error = "Use lowercase letters and digits, in parts joined by '.', '-' or '_' (for example com.studio.tool).";
             return false;
         }
-        if (s_reservedDeviceNames.Contains(name.Split('.')[0]))
+        if (PackageFiles.s_reservedNames.Contains(name.Split('.')[0]))
         {
             error = $"'{name.Split('.')[0]}' is a reserved device name on Windows and cannot start a package name.";
             return false;
