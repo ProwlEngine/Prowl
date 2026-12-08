@@ -426,6 +426,30 @@ public sealed class GitSourceTests : IDisposable
         Assert.Equal(["Packages/One", "Packages/Two"], await source.FindPackageFoldersAsync("github:acme/tool", null, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task GitFallbackLeavesOutATokenTheApiSaidCannotReadTheRepository()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        string seen = script + ".txt";
+        File.WriteAllText(script, $"@echo off\r\necho [%GIT_CONFIG_KEY_0%]>>\"{seen}\"\r\nexit /b 0\r\n");
+        try
+        {
+            var api = new GitHubClient(new FakeGitHub(HttpStatusCode.NotFound), "tok", "http://api.test", "http://codeload.test");
+            var source = new GitHubSource(api, new GitClient(script) { GitHubBase = "https://github.test/", GitHubToken = "tok" });
+
+            await source.ListVersionsAsync("github:acme/tool", CancellationToken.None);
+
+            Assert.True(File.Exists(seen));
+            Assert.DoesNotContain(File.ReadAllLines(seen), line => line.Contains("extraheader", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            File.Delete(script);
+            if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
+
     // GitHub as far as one repository goes: a commit id, and a zip with a wrapper folder.
     private sealed class FakeGitHub(HttpStatusCode status) : HttpMessageHandler
     {

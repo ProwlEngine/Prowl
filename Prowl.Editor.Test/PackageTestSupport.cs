@@ -12,8 +12,10 @@ internal sealed class TestPackageHost : IPackageHost
     public ChangedFilesChoice Choice = ChangedFilesChoice.Later;
     public string? UnsavedFolder;
     public bool HasUnsavedEdits(string folder) => UnsavedFolder != null && Path.GetFullPath(folder) == Path.GetFullPath(UnsavedFolder);
-    public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel) { }
-    public void OperationFinished(PackageOperation operation) { }
+    public Action<string>? Reconciling;
+    public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel) => Reconciling?.Invoke(assetPathPrefix);
+    public readonly List<PackageOperation> Finished = [];
+    public void OperationFinished(PackageOperation operation) { lock (Finished) Finished.Add(operation); }
     public Func<string, (string Importer, int Version)> ImporterLookup() => _ => ("DefaultImporter", 1);
     public Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel) => Task.FromResult(Choice);
 }

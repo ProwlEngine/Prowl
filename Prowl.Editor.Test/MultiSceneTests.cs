@@ -682,9 +682,54 @@ public class MultiSceneTests : EditorTestHarness
     [Theory]
     [InlineData("Packages:/Loose.scene")]
     [InlineData("Packages:/NotAPackage/Loose.scene")]
+    [InlineData("Sub/../../Escaped.scene")]
+    [InlineData("Packages:/NotAPackage/../../Escaped.scene")]
     public void SaveAs_RefusesAPlaceTheAssetDatabaseDoesNotKeep(string path)
     {
         Directory.CreateDirectory(Path.Combine(Project.PackagesPath, "NotAPackage"));
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, path));
+    }
+
+    [Theory]
+    [InlineData("Packages:/../Assets/Locked/x.scene")]
+    [InlineData("Other/../Locked/x.scene")]
+    public void SaveAs_RefusesALockedFolderReachedThroughDotDot(string path)
+    {
+        Directory.CreateDirectory(AssetAbsolutePath("Locked"));
+        Directory.CreateDirectory(AssetAbsolutePath("Other"));
+        FolderLock.Write(AssetAbsolutePath("Locked"), true, "Locked.");
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, path));
+        Assert.False(File.Exists(AssetAbsolutePath("Locked/x.scene")));
+    }
+
+    [Fact]
+    public void SaveAs_RefusesAnotherOpenScenesFileReachedThroughDotDot()
+    {
+        OpenScene a = Open(Author("A.scene", "a"));
+        OpenScene b = Open(Author("B.scene", "b"));
+
+        Assert.False(EditorSceneManager.SaveAs(a, "Packages:/../Assets/B.scene"));
+    }
+
+    [Fact]
+    public void SaveAs_StoresTheCanonicalPath()
+    {
+        Directory.CreateDirectory(AssetAbsolutePath("Sub"));
+        OpenScene a = Open(Author("A.scene", "a"));
+
+        Assert.True(EditorSceneManager.SaveAs(a, "Sub/../C.scene"));
+        Assert.Equal("C.scene", a.Path);
+    }
+
+    [Theory]
+    [InlineData(".hidden/x.scene")]
+    [InlineData("a:b.scene")]
+    public void SaveAs_RefusesAPathThatIsNeverAnAsset(string path)
+    {
         OpenScene a = Open(Author("A.scene", "a"));
 
         Assert.False(EditorSceneManager.SaveAs(a, path));

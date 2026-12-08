@@ -19,7 +19,7 @@ public sealed class NuGetFeedTests : IDisposable
     public void Dispose() => _bed.Dispose();
 
     // A feed on its own host that answers 401 unless the request carries the expected basic sign-in.
-    private sealed class Feed(string host, string? login) : HttpMessageHandler
+    private sealed class Feed(string host, string? login, string flat = "flat/") : HttpMessageHandler
     {
         public readonly string Index = $"https://{host}/{Guid.NewGuid():N}/index.json";
         public readonly List<string> Seen = [];
@@ -36,7 +36,12 @@ public sealed class NuGetFeedTests : IDisposable
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
             if (url == Index)
-                return Json($$"""{"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"https://{{host}}/flat/"}]}""");
+                return Json($$"""{"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"https://{{host}}/{{flat}}"},{"@type":"SearchQueryService/Versioned","@id":"https://{{host}}/search"}]}""");
+
+            if (url.StartsWith($"https://{host}/search"))
+                return Json($$"""{"totalHits":{{_packages.Count}},"data":[{{string.Join(',', _packages.Keys.Select(k => $$$"""{"id":"{{{k.Split('/')[0]}}}","version":"{{{k.Split('/')[1]}}}","versions":[{"version":"{{{k.Split('/')[1]}}}","downloads":1}]}"""))}}]}""");
+            if (!url.StartsWith($"https://{host}/flat/"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
 
             string path = url[$"https://{host}/flat/".Length..];
             if (path.EndsWith("/index.json"))
@@ -85,6 +90,22 @@ public sealed class NuGetFeedTests : IDisposable
         Assert.Equal("private", File.ReadAllText(_bed.FileOf("acme.lib", "Plugins/Lib.dll")));
         Assert.Equal("public", File.ReadAllText(_bed.FileOf("acme.pub", "Plugins/Lib.dll")));
         Assert.DoesNotContain(pub.Seen, auth => auth.Length > 0);
+    }
+
+    [Fact]
+    public async Task AnUpdateCheckAsksEarlierFeedsForTheOwnerOnlyOnce()
+    {
+        var priv = new Feed("pkgs.corp.test", null);
+        var pub = new Feed("api.public.test", null);
+        pub.Add("acme.lib", "1.0.0", "public");
+        var source = new NuGetSource();
+        source.UseFeeds([Client(priv), Client(pub)]);
+
+        IReadOnlyList<string> versions = await source.ListVersionsAsync("nuget:acme.lib", CancellationToken.None);
+        int asked = priv.Seen.Count;
+        await source.UpdateCandidatesAsync("nuget:acme.lib", versions, CancellationToken.None);
+
+        Assert.Equal(asked, priv.Seen.Count);
     }
 
     [Fact]
@@ -139,5 +160,36 @@ public sealed class NuGetFeedTests : IDisposable
         settings.Apply(source);
 
         Assert.Equal(["early.test", "main.test", "late.test"], source.FeedHosts);
+    }
+
+    private sealed class Unreachable : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+            => throw new HttpRequestException("No such host is known.");
+    }
+
+    [Fact]
+    public async Task AFeedThatCannotBeReached_LeavesTheOtherFeedsSearchResults()
+    {
+        var pub = new Feed("api.public.test", null);
+        pub.Add("acme.lib", "1.0.0", "public");
+        var source = new NuGetSource();
+        source.UseFeeds([new NuGetClient("https://down.corp.test/index.json", new Unreachable()), Client(pub)]);
+
+        IReadOnlyList<CatalogEntry> found = await source.SearchAsync("acme", false, 0, 10, CancellationToken.None);
+
+        Assert.Contains(found, e => e.Spec == "nuget:acme.lib");
+    }
+
+    [Fact]
+    public async Task APackageBaseAddressWithoutATrailingSlash_StillDownloadsFromUnderIt()
+    {
+        var feed = new Feed("api.public.test", null, "flat");
+        feed.Add("acme.lib", "1.0.0", "public");
+        using var stream = new MemoryStream();
+
+        await Client(feed).DownloadPackageAsync("acme.lib", "1.0.0", stream, CancellationToken.None);
+
+        Assert.True(stream.Length > 0);
     }
 }

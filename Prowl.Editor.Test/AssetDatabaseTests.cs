@@ -457,6 +457,18 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
+    public void FixingAnUnreadableManifestChangesTheCompileKey()
+    {
+        string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
+        File.WriteAllText(manifest, """{ "dependencies": { "com.acme.x": { "version": "1.0.0" } } }""");
+        string broken = Packages.EditorPackageHost.CompileKey(manifest);
+
+        File.WriteAllText(manifest, """{ "dependencies": {} }""");
+
+        Assert.NotEqual(broken, Packages.EditorPackageHost.CompileKey(manifest));
+    }
+
+    [Fact]
     public void DeleteAsset_RemovesFileMetaAndIndex_AndLeavesTheObjectMissing()
     {
         Guid g = CreateScene("S.scene");

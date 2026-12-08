@@ -88,6 +88,35 @@ public class FodyWeaverTests : WeaverTestBase
     }
 
     [Fact]
+    public void ACopyOfTheTaskFolderMissingAFileIsCopiedAgain()
+    {
+        string folder = Path.Combine(Root, "task");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        File.WriteAllText(Path.Combine(folder, "Fody.dll"), "task");
+        File.WriteAllText(Path.Combine(folder, "sub", "Helper.dll"), "helper");
+        string root = Path.Combine(Root, "shadow");
+
+        string first = FodyWeaver.ShadowCopy(folder, "key", root);
+        File.Delete(Path.Combine(first, "sub", "Helper.dll"));
+        File.WriteAllText(Path.Combine(first, "Fody.dll"), "cut");
+        string second = FodyWeaver.ShadowCopy(folder, "key", root);
+
+        Assert.Equal("helper", File.ReadAllText(Path.Combine(second, "sub", "Helper.dll")));
+        Assert.Equal("task", File.ReadAllText(Path.Combine(second, "Fody.dll")));
+    }
+
+    [Fact]
+    public void TheTaskFolderIsCopiedUnderTheUsersOwnFolder()
+    {
+        string local = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+
+        string root = Path.GetFullPath(FodyWeaver.ShadowRoot());
+
+        Assert.StartsWith(Path.GetFullPath(local), root);
+        Assert.DoesNotContain(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar), root);
+    }
+
+    [Fact]
     public void AFodyWeaverWithoutTheFodyPackageIsAnError()
     {
         InstallWeaver("com.acme.weave", "Acme.Fody.dll", [0]);

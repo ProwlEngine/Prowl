@@ -269,4 +269,48 @@ public sealed class GitClientTests
         Assert.Contains("git-scm.com", ex.Message);
         Assert.False(await client.IsAvailableAsync());
     }
+
+    [Fact]
+    public async Task AnInheritedLfsSkipIsCleared()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        string seen = script + ".txt";
+        File.WriteAllText(script, $"@echo off\r\necho [%GIT_LFS_SKIP_SMUDGE%]>\"{seen}\"\r\nexit /b 0\r\n");
+        Environment.SetEnvironmentVariable("GIT_LFS_SKIP_SMUDGE", "1");
+        try
+        {
+            await new GitClient(script).ListTagsAsync("https://example.test/acme/tool.git", CancellationToken.None);
+
+            Assert.Equal("[]", File.ReadAllText(seen).Trim());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_LFS_SKIP_SMUDGE", null);
+            File.Delete(script);
+            if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
+
+    [Fact]
+    public async Task TheSshCheckAndGitRunInTheSameFolder()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GIT_SSH_COMMAND") != null || Environment.GetEnvironmentVariable("GIT_SSH") != null) return;
+        string script = Path.Combine(Path.GetTempPath(), "prowl-fakegit-" + Guid.NewGuid().ToString("N") + ".cmd");
+        string seen = script + ".txt";
+        File.WriteAllText(script, $"@echo off\r\necho %CD%>>\"{seen}\"\r\nexit /b 0\r\n");
+        try
+        {
+            await new GitClient(script).ListTagsAsync("https://example.test/acme/tool.git", CancellationToken.None);
+
+            string[] folders = File.ReadAllLines(seen);
+            Assert.Equal(2, folders.Length);
+            Assert.Equal(folders[0], folders[1]);
+        }
+        finally
+        {
+            File.Delete(script);
+            if (File.Exists(seen)) File.Delete(seen);
+        }
+    }
 }

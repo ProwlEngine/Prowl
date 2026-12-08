@@ -168,6 +168,54 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
+    public void UnreadableManifestStillLoadsTheAssembliesTheLastCompileBuilt()
+    {
+        string tool = Package("com.acme.tool");
+        File.WriteAllText(Path.Combine(tool, "ToolThing.cs"), "public static class ToolThing { }");
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
+        string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
+        File.WriteAllText(manifest, """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, compile.Errors);
+        List<string> built = ScriptCompiler.GetEditorAssemblyPaths(Project);
+
+        File.WriteAllText(manifest, "<<<<<<< HEAD\n{ \"dependencies\": {} }\n=======\n{ }\n>>>>>>> other\n");
+
+        Assert.Equal(built, ScriptCompiler.GetEditorAssemblyPaths(Project).Where(File.Exists));
+    }
+
+    [Fact]
+    public void OpeningWaitsForTheRestoreAndTheCompileAfterIt()
+    {
+        var source = new FakePackageSource();
+        PackageSources.Register(source);
+        source.Publish("com.acme.openwait", "1.0.0", new() { ["package.json"] = """{ "name": "com.acme.openwait", "version": "1.0.0" }""" });
+        PackageTestBed.Run(PackageManager.Attach(Project, new TestPackageHost(), Path.Combine(Project.TempPath, "cache")).Add("fake:com.acme.openwait", "1.0.0"));
+        PackageManager.Detach();
+        PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.openwait"));
+        source.Offline = true;
+        source.ResolveGate = new TaskCompletionSource();
+        try
+        {
+            PackageManager manager = EditorPackageHost.AttachTo(Project);
+            Assert.True(EditorPackageHost.AwaitingOpenRestore);
+            EditorPackageHost.Tick();
+            PackageOperation restore = manager.ActiveOperation!;
+            Assert.NotNull(restore);
+            EditorPackageHost.Tick();
+            Assert.True(EditorPackageHost.AwaitingOpenRestore);
+
+            source.ResolveGate.SetResult();
+            Assert.True(restore.Completion.Wait(TimeSpan.FromSeconds(60)));
+            EditorPackageHost.Tick();
+
+            Assert.False(EditorPackageHost.AwaitingOpenRestore);
+            Assert.True(ScriptAssemblyManager.AwaitingStartupCompile);
+        }
+        finally { PackageManager.Detach(); }
+    }
+
+    [Fact]
     public void RuntimeAssemblyReferencingAnEditorOnlyPackageFails()
     {
         string tool = Package("com.acme.tool");
@@ -214,4 +262,13 @@ public class PackageCompileTests : EditorTestHarness
 
         Assert.True(compile.Success, compile.Errors);
     }
+    [Fact]
+    public void AnUnreadableManifestStillLoadsTheLastGoodAssemblies()
+    {
+        File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ broken");
+
+        Assert.NotEmpty(ScriptCompiler.GetEditorAssemblyPaths(Project));
+    }
+
 }

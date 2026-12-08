@@ -118,6 +118,42 @@ public class PackageGuardTests : EditorTestHarness
         Assert.True(FolderLock.IsLocked("packages:/com.acme.tool/a.txt", out _));
     }
 
+    [Fact]
+    public void DotDotInsideAPackageStillCountsAsOutsideOne()
+    {
+        MakePackage("com.acme.tool", locked: false);
+
+        Assert.True(Project.IsOutsidePackage("Packages:/com.acme.tool/../manifest.json"));
+    }
+
+    [Theory]
+    [InlineData("Sub/../../Packages/com.acme.tool/a.txt")]
+    [InlineData("Packages:/other/../com.acme.tool/a.txt")]
+    public void DotDotIntoALockedPackageIsLocked(string path)
+    {
+        MakePackage("com.acme.tool", locked: true);
+
+        Assert.True(FolderLock.IsLocked(path, out _));
+    }
+
+    [Fact]
+    public void APackageNameInTheWrongCaseIsKeptOnlyWhereNamesIgnoreCase()
+    {
+        MakePackage("com.acme.tool", locked: false);
+
+        Assert.Equal(!OperatingSystem.IsLinux(), Project.KeepsAssetPath("Packages:/COM.ACME.TOOL/a.txt"));
+    }
+
+    [Theory]
+    [InlineData("Sub/../a.txt", "a.txt")]
+    [InlineData("Packages:/../Assets/a.txt", "a.txt")]
+    [InlineData("Packages:/com.x/./b/../a.txt", "Packages:/com.x/a.txt")]
+    [InlineData("a.txt", "a.txt")]
+    public void TheAssetIndexKeysPathsWithoutDotDot(string path, string expected)
+    {
+        Assert.Equal(expected, EditorAssetBackend.NormalizePath(path));
+    }
+
     [Theory]
     [InlineData("Packages:", true)]
     [InlineData("Packages:/com.x/a.txt", true)]

@@ -35,7 +35,17 @@ internal sealed class FakePackageSource : IPackageSource
     public void Publish(string name, string version, Dictionary<string, string> files)
         => _versions[$"{name}@{version}"] = files;
 
-    public string Normalize(string spec) => "fake:" + PackageSources.AddressOf(spec).Trim().ToLowerInvariant();
+    /// <summary>Addresses containing this are refused by <see cref="Normalize"/>.</summary>
+    public string? RefusedAddress { get; set; }
+
+    public string Normalize(string spec)
+    {
+        if (RefusedAddress != null && spec.Contains(RefusedAddress, StringComparison.Ordinal)) throw new PackageException("This address is refused.");
+        return "fake:" + PackageSources.AddressOf(spec).Trim().ToLowerInvariant();
+    }
+
+    /// <summary>An exception thrown when listing the versions of a spec, or null.</summary>
+    public Func<string, Exception?>? ListFailure { get; set; }
 
     /// <summary>A range is versions joined by '|'.</summary>
     public bool Satisfies(string resolved, string range) => range.Split('|').Any(v => resolved.EndsWith("@" + v, StringComparison.Ordinal));
@@ -45,6 +55,7 @@ internal sealed class FakePackageSource : IPackageSource
     public async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
         if (ListGate != null) await ListGate.Task;
+        if (ListFailure?.Invoke(spec) is { } failure) throw failure;
         string name = PackageSources.AddressOf(Normalize(spec));
         return [.. _versions.Keys.Where(k => k.StartsWith(name + "@")).Select(k => k[(name.Length + 1)..])];
     }

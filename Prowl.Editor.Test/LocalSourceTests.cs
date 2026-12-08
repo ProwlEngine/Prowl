@@ -76,6 +76,13 @@ public sealed class LocalSourceTests : IDisposable
         Assert.Equal("// v1", File.ReadAllText(_bed.FileOf("com.acme.local", "Runtime/T.cs")));
     }
 
+    [Theory]
+    [InlineData("zip:https://user:pass@zip.test/tool.zip")]
+    [InlineData("zip:https://zip.test/tool.zip?token=abc")]
+    [InlineData("zip:https://bucket.test/tool.zip?X-Amz-Signature=abc")]
+    public void AZipAddressWithASecretIsRefused(string spec)
+        => Assert.Throws<PackageException>(() => new ZipSource().Normalize(spec));
+
     [Fact]
     public void ZipSourceLooksThroughOneWrapperFolder()
     {
@@ -175,5 +182,17 @@ public sealed class LocalSourceTests : IDisposable
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(Body) });
+    }
+
+    [Theory]
+    [InlineData("https://storage.test/tool.zip?X-Goog-Signature=abc")]
+    [InlineData("https://storage.test/tool.zip?x-goog-credential=abc")]
+    [InlineData("https://storage.test/tool.zip?apikey=abc")]
+    [InlineData("https://storage.test/tool.zip?AUTH=abc")]
+    [InlineData("https://storage.test/tool.zip?jwt=abc")]
+    public void ZipAddressCarryingASecretIsRefused(string address)
+    {
+        PackageException error = Assert.Throws<PackageException>(() => new ZipSource().Normalize("zip:" + address));
+        Assert.Contains("Leave passwords and tokens out", error.Message);
     }
 }
