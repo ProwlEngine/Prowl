@@ -158,7 +158,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     // Whether a dropdown or other popup is open: its backdrop or popover, on the popup layers, has the pointer.
-    private static bool IsPopupOpen(Paper paper)
+    internal static bool IsPopupOpen(Paper paper)
     {
         for (ElementHandle e = paper.FindElementHandleByID(paper.HoveredElementId); e.IsValid; e = e.GetParentHandle())
             if (e.Data.Layer >= Origami.PopupLayer - 1) return true;

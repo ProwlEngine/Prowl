@@ -173,7 +173,9 @@ internal sealed class DialogEnter
             _pending = false;
             return true;
         }
-        if (Environment.TickCount64 - _opened >= 250 && (paper.IsKeyPressed(PaperKey.Enter) || paper.IsKeyPressed(PaperKey.KeypadEnter)))
+        // An open dropdown takes Enter to pick its item.
+        if (Environment.TickCount64 - _opened >= 250 && (paper.IsKeyPressed(PaperKey.Enter) || paper.IsKeyPressed(PaperKey.KeypadEnter))
+            && !PackageManagerPanel.IsPopupOpen(paper))
             _pending = true;
         return false;
     }
