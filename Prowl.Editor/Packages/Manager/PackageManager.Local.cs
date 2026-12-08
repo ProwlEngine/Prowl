@@ -55,7 +55,7 @@ public sealed partial class PackageManager
             return Failed($"Make {name} local", name, $"'{name}' is not a package installed from a source.");
         return Enqueue($"Make {package.Title} a local copy", package.Name, (op, _) =>
         {
-            MakeLocalNow(package.Name);
+            MakeLocalNow(op, package.Name);
             return Task.CompletedTask;
         });
     }
@@ -63,9 +63,10 @@ public sealed partial class PackageManager
     /// <summary>Keeps an unlisted package's folder as a local package.</summary>
     public PackageOperation KeepAsLocal(string name) => MakeLocalCopy(name);
 
-    private void MakeLocalNow(string name)
+    private void MakeLocalNow(PackageOperation op, string name)
     {
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
+        var tx = new PackageTransaction(this, _installer);
+        (ProjectManifest manifest, PackageLock lockFile) = (tx.Manifest, tx.Lock);
         string folder = Layout.FolderOf(name);
         if (!Layout.IsChildFolder(name)) throw new PackageException($"'{name}' is not a package folder in this project.");
         if (!Directory.Exists(folder))
@@ -82,8 +83,8 @@ public sealed partial class PackageManager
         };
         manifest.Dependencies.Remove(name);
         manifest.Editable.Remove(name);
-        lockFile.Save(Layout.LockPath);
-        manifest.Save(Layout.ManifestPath);
+        tx.WritesManifest = true;
+        Commit(op, tx);
 
         FolderLock.Clear(folder);
         string ignore = Path.Combine(folder, ".gitignore");
@@ -100,13 +101,10 @@ public sealed partial class PackageManager
 
         return Enqueue($"Revert {package.Title} to its source", package.Name, async (op, cancel) =>
         {
-            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            PackageLockEntry copy = lockFile.Packages[package.Name];
+            var tx = new PackageTransaction(this, _installer);
+            PackageLockEntry copy = tx.Lock.Packages[package.Name];
             var origin = new PackageLockEntry { Spec = copy.Origin!, Pin = copy.OriginPin, Resolved = copy.OriginResolved! };
-            StagedPackage staged = await _installer.StageUncheckedAsync(package.Name, origin, cancel);
-            var plan = new[] { new PlannedPackage(package.Name, origin.Spec, origin.Pin, staged, []) };
-            try { CommitPlan(op, plan, manifest, lockFile, writeManifest: true, cancel); }
-            finally { _installer.Discard(staged); }
+            await InstallLockedAsync(op, tx, package.Name, origin, listed: true, cancel, check: false);
         });
     }
 
@@ -123,7 +121,7 @@ public sealed partial class PackageManager
             switch (await _host.AskAboutChangedFilesAsync(package.Name, files, cancel))
             {
                 case ChangedFilesChoice.Keep: SetEditableNow(package.Name, true); break;
-                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(package.Name); break;
+                case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, package.Name); break;
                 case ChangedFilesChoice.Discard:
                     op.Note("Discarding changes.");
                     await DiscardNow(op, package.Name, cancel);
@@ -132,13 +130,22 @@ public sealed partial class PackageManager
         });
     }
 
-    private async Task DiscardNow(PackageOperation op, string name, CancellationToken cancel)
+    private Task DiscardNow(PackageOperation op, string name, CancellationToken cancel)
     {
-        (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        PackageLockEntry entry = lockFile.Packages[name];
-        StagedPackage staged = await _installer.StageLockedAsync(name, entry, cancel);
-        var plan = new[] { new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? []) };
-        try { CommitPlan(op, plan, manifest, lockFile, writeManifest: false, cancel); }
+        var tx = new PackageTransaction(this, _installer);
+        return InstallLockedAsync(op, tx, name, tx.Lock.Packages[name], listed: false, cancel);
+    }
+
+    // Installs what entry records, as the one change of tx; checked against its hashes unless check is false.
+    private async Task InstallLockedAsync(PackageOperation op, PackageTransaction tx, string name, PackageLockEntry entry, bool listed, CancellationToken cancel,
+        bool check = true)
+    {
+        StagedPackage staged = await (check ? _installer.StageLockedAsync(name, entry, cancel) : _installer.StageUncheckedAsync(name, entry, cancel));
+        try
+        {
+            tx.Install([new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? [])], listed, cancel);
+            Commit(op, tx);
+        }
         finally { _installer.Discard(staged); }
     }
 
@@ -160,13 +167,13 @@ public sealed partial class PackageManager
         return Enqueue($"Add {descriptor.Title}", descriptor.Name, (op, cancel) =>
         {
             string name = descriptor.Name;
-            string target = EnsureNameFree(name);
+            EnsureNameFree(name);
             string staged = NewStaging();
             try
             {
                 PackageFiles.CopyDirectory(source, staged, includeMeta: true, cancel, leaveOut: PackageFiles.IsGit, skipFolder: ProjectInside(source));
                 StripInstallMarker(staged);
-                PlaceLocal(op, name, staged, target);
+                PlaceLocal(op, name, staged);
             }
             finally { TryDelete(staged); }
             op.InstalledName = name;
@@ -183,7 +190,7 @@ public sealed partial class PackageManager
         string name = options.Name;
         return Enqueue($"Create {(string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName)}", name, (op, _) =>
         {
-            string target = EnsureNameFree(name);
+            EnsureNameFree(name);
             string staged = NewStaging();
             try
             {
@@ -202,7 +209,7 @@ public sealed partial class PackageManager
                     Directory.CreateDirectory(Path.Combine(staged, "Runtime"));
                     Directory.CreateDirectory(Path.Combine(staged, "Editor"));
                 }
-                PlaceLocal(op, name, staged, target);
+                PlaceLocal(op, name, staged);
             }
             finally { TryDelete(staged); }
             op.InstalledName = name;
@@ -210,30 +217,22 @@ public sealed partial class PackageManager
         });
     }
 
-    private void PlaceLocal(PackageOperation op, string name, string staged, string target)
+    private void PlaceLocal(PackageOperation op, string name, string staged)
     {
         PackageFiles.SeedMetaFiles(staged, name, null, _installer.ImporterFor);
         _installer.CheckGuids([(name, staged)]);
 
-        op.BeginCommit();
-        try
-        {
-            Directory.CreateDirectory(Layout.PackagesFolder);
-            PackageFiles.MoveDirectory(staged, target, sourceMayStay: true);
-            (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            if (lockFile.Packages.Remove(name)) lockFile.Save(Layout.LockPath);
-            if (manifest.Editable.Remove(name)) manifest.Save(Layout.ManifestPath);
-        }
-        finally { op.EndCommit(); }
-        Reconcile([name]);
+        var tx = new PackageTransaction(this, _installer);
+        tx.Place(name, staged);
+        tx.Lock.Packages.Remove(name);
+        tx.WritesManifest = tx.Manifest.Editable.Remove(name);
+        Commit(op, tx);
     }
 
-    private string EnsureNameFree(string name)
+    private void EnsureNameFree(string name)
     {
-        string target = Layout.FolderOf(name);
-        if (Directory.Exists(target) || Find(name) != null)
+        if (Directory.Exists(Layout.FolderOf(name)) || Find(name) != null)
             throw new PackageException($"A package named '{name}' is already in this project.");
-        return target;
     }
 
     // This project when it sits inside folder, as a sample project in a package repository does.
