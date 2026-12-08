@@ -216,8 +216,22 @@ public sealed partial class PackageManager : IDisposable
             list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
         }
 
-        // A dependency that is gone from the lock and the disk (removed by hand, or lost in a merge) is missing, so it is restored.
-        foreach (IGrouping<string, (string Name, PackageDependency Dep, string For)> need in list.ToList()
+        if (Directory.Exists(Layout.PackagesFolder))
+        {
+            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                string name = Path.GetFileName(folder);
+                if (listed.Contains(name) || name.StartsWith('.')) continue;
+                InstalledPackage? other = ReadUnlisted(name, folder, lockFile);
+                if (other == null) continue;
+                listed.Add(name);
+                list.Add(other);
+            }
+        }
+
+        // A dependency that is gone from the lock and the disk (removed by hand, or lost in a merge) is missing, so it is
+        // restored. The project's own packages count; one the manifest dropped does not.
+        foreach (IGrouping<string, (string Name, PackageDependency Dep, string For)> need in list.Where(p => p.State != FolderState.Unlisted).ToList()
             .SelectMany(p => p.Dependencies.Select(d => (Name: d.Key, Dep: d.Value, For: p.Name)))
             .Where(d => !listed.Contains(d.Name) && !Directory.Exists(Layout.FolderOf(d.Name)))
             .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
@@ -233,17 +247,6 @@ public sealed partial class PackageManager : IDisposable
             }
             listed.Add(need.Key);
             list.Add(ReadListed(need.Key, dep.Source, version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
-        }
-
-        if (Directory.Exists(Layout.PackagesFolder))
-        {
-            foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.OrdinalIgnoreCase))
-            {
-                string name = Path.GetFileName(folder);
-                if (listed.Contains(name) || name.StartsWith('.')) continue;
-                InstalledPackage? other = ReadUnlisted(name, folder, lockFile);
-                if (other != null) list.Add(other);
-            }
         }
 
         Publish(list);

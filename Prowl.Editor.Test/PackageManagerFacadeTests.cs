@@ -864,4 +864,20 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
     }
+
+    [Fact]
+    public void ALocalPackagesDependencyIsRestoredAndGoesWithIt()
+    {
+        string local = _layout.FolderOf("com.a.mine");
+        Directory.CreateDirectory(local);
+        File.WriteAllText(Path.Combine(local, "package.json"), "{\"name\":\"com.a.mine\",\"dependencies\":{\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\"}}}");
+        _manager.Reload();
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.RestoreMissing());
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.Remove("com.a.mine"));
+        Assert.Null(_manager.Find("com.a.lib"));
+    }
 }
