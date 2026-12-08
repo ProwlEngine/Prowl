@@ -56,8 +56,8 @@ public sealed class ProjectManifest
                 manifest.Dependencies[name] = ReadDependency(name, node);
             }
 
-        ReadNames(root["editable"], manifest.Editable);
-        ReadNames(root["editorOnly"], manifest.EditorOnly);
+        ReadNames(root["editable"], manifest.Editable, "editable");
+        ReadNames(root["editorOnly"], manifest.EditorOnly, "editorOnly");
 
         root.Remove("dependencies");
         root.Remove("editable");
@@ -96,9 +96,17 @@ public sealed class ProjectManifest
         }
         : null;
 
-    private static void ReadNames(JsonNode? node, ISet<string> into)
+    // A list of names, or one name written alone. Anything else throws rather than reading as none, which for editorOnly
+    // would ship editor tools in a player.
+    private static void ReadNames(JsonNode? node, ISet<string> into, string key)
     {
-        if (node is not JsonArray array) return;
+        if (node == null) return;
+        if (node is JsonValue single && single.TryGetValue(out string? one))
+        {
+            if (!string.IsNullOrWhiteSpace(one)) into.Add(one.Trim());
+            return;
+        }
+        if (node is not JsonArray array) throw new JsonException($"\"{key}\" must be a list of package names.");
         foreach (JsonNode? value in array)
             if (value is JsonValue v && v.TryGetValue(out string? name) && !string.IsNullOrWhiteSpace(name))
                 into.Add(name.Trim());
