@@ -447,6 +447,9 @@ public static class PackageFiles
         catch (Exception ex) when (sourceMayStay && ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>How paths compare on this system: without case on Windows and macOS, whose file systems ignore it.</summary>
+    public static StringComparison PathComparison => OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
     /// <summary>Copies a folder's files and subfolders (hidden ones included, but for <paramref name="leaveOut"/>) into <paramref name="destination"/>, writable.</summary>
     /// <param name="leaveOut">
     /// Names of files and folders not copied, a folder's content included, which isn't even walked: <see cref="IsGit"/>
@@ -463,9 +466,9 @@ public static class PackageFiles
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
         {
             ShouldRecursePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
-                && (skip == null || !string.Equals(entry.ToFullPath(), skip, StringComparison.Ordinal)),
+                && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
             ShouldIncludePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
-                && (skip == null || !string.Equals(entry.ToFullPath(), skip, StringComparison.Ordinal)),
+                && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
         };
         foreach ((string path, bool isDirectory) in entries)
         {
