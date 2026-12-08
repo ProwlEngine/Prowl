@@ -167,6 +167,14 @@ public static class PluginScanner
         var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string cpu = "x64";
 
+        // A NuGet package lays natives out as runtimes/<rid>/native, which names their platform and CPU.
+        if (isNative && RuntimeFolder(segments) is ({ } platform, { } arch))
+        {
+            anyPlatform = false;
+            platforms.Add(platform);
+            cpu = arch;
+        }
+
         string metaPath = MetaFile.GetMetaPath(file);
         if (File.Exists(metaPath))
         {
@@ -197,6 +205,23 @@ public static class PluginScanner
             Platforms = platforms,
             Cpu = cpu,
         };
+    }
+
+    // The platform and CPU of a runtimes/<os>-<arch>/native folder, or nulls when the file isn't in one.
+    private static (string? Platform, string? Cpu) RuntimeFolder(string[] segments)
+    {
+        int at = Array.FindLastIndex(segments, s => s.Equals("runtimes", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 2 >= segments.Length || !segments[at + 2].Equals("native", StringComparison.OrdinalIgnoreCase)) return (null, null);
+        string[] rid = segments[at + 1].ToLowerInvariant().Split('-');
+        string? platform = rid[0] switch
+        {
+            "win" => BuildPlatforms.Windows,
+            "linux" => BuildPlatforms.Linux,
+            "osx" => BuildPlatforms.MacOS,
+            _ => null,
+        };
+        string? cpu = rid.Length == 2 && rid[1] is "x64" or "arm64" ? rid[1] : null;
+        return platform == null || cpu == null ? (null, null) : (platform, cpu);
     }
 
     /// <summary>True when the file is a managed .NET assembly (false for native libraries).</summary>

@@ -220,4 +220,20 @@ public class PluginTests : EditorTestHarness
         Exception ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
         Assert.Null(ex);
     }
+
+    [Fact]
+    public void NativesUnderRuntimeFoldersTakeTheirPlatformAndCpuFromThem()
+    {
+        foreach (string rid in new[] { "linux-x64", "linux-arm64" })
+        {
+            string dir = Path.Combine(Project.AssetsPath, "Plugins", "runtimes", rid, "native");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "libacme.so"), [0x7f, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0]);
+        }
+
+        List<PluginInfo> plugins = PluginScanner.ScanAll(Project);
+
+        Assert.Equal(["linux-arm64", "linux-x64"], plugins.Select(p => p.RuntimeIdentifierFor(BuildPlatforms.Linux)).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(plugins, p => p.AppliesToBuild(BuildPlatforms.Windows));
+    }
 }
