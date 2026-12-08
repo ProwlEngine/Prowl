@@ -10,6 +10,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
@@ -53,7 +54,61 @@ internal sealed class PackageCache
     /// <summary>The cache <see cref="PrivateFolder"/> makes its folders in; <see cref="DefaultRoot"/> when null.</summary>
     public static string? PrivateRoot { get; set; }
 
-    private static readonly Lazy<string> s_fallbackRoot = new(() => Path.Combine(Path.GetTempPath(), "prowl-" + Guid.NewGuid().ToString("N")));
+    private const string FallbackPrefix = "prowl-";
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    private static readonly Lazy<string> s_fallbackRoot = new(MakeFallbackRoot);
+    private static int s_fallbacksSwept;
+
+    // This run's own folder for when the cache can't have one, deleted when the run ends.
+    private static string MakeFallbackRoot()
+    {
+        string root = Path.Combine(Path.GetTempPath(), FallbackPrefix + Guid.NewGuid().ToString("N"));
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { PackageFiles.DeleteDirectory(root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        };
+        return root;
+    }
+
+    /// <summary>Deletes the user's fallback folders that nothing has written to for over a day, left by earlier runs.</summary>
+    internal static void DeleteOldFallbackFolders()
+    {
+        DateTime old = DateTime.UtcNow.AddDays(-1);
+        string? own = s_fallbackRoot.IsValueCreated ? s_fallbackRoot.Value : null;
+        try
+        {
+            foreach (DirectoryInfo folder in new DirectoryInfo(Path.GetTempPath()).EnumerateDirectories(FallbackPrefix + "*"))
+            {
+                if (!Guid.TryParseExact(folder.Name[FallbackPrefix.Length..], "N", out _) || folder.FullName == own) continue;
+                try
+                {
+                    if (NewestWrite(folder) < old && OwnedByUser(folder)) PackageFiles.DeleteDirectory(folder.FullName);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // A folder still in use has something under it written to lately, such as a checkout.
+    private static DateTime NewestWrite(DirectoryInfo folder)
+        => folder.EnumerateDirectories("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+            .Select(d => d.LastWriteTimeUtc).Append(folder.LastWriteTimeUtc).Max();
+
+    private static bool OwnedByUser(DirectoryInfo folder)
+    {
+        if (OperatingSystem.IsWindows())
+            return WindowsIdentity.GetCurrent().User is { } user && user.Equals(folder.GetAccessControl().GetOwner(typeof(SecurityIdentifier)));
+        // Only a folder's owner may set its mode.
+        try
+        {
+            File.SetUnixFileMode(folder.FullName, OwnerOnly);
+            return true;
+        }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>
     /// A folder under the cache that only the user can open, made if missing. Where the cache can't have one (it can't
@@ -61,6 +116,7 @@ internal sealed class PackageCache
     /// </summary>
     public static string PrivateFolder(params string[] path)
     {
+        if (Interlocked.Exchange(ref s_fallbacksSwept, 1) == 0) DeleteOldFallbackFolders();
         string root = PrivateRoot ?? DefaultRoot();
         try { return MakePrivate(Path.Combine([root, .. path])); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
@@ -80,7 +136,6 @@ internal sealed class PackageCache
             OpenOnlyToTheUser(Directory.CreateDirectory(folder));
             return folder;
         }
-        const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         Directory.CreateDirectory(folder, OwnerOnly);
         // Only a folder's owner may set its mode, so setting it every time also refuses a folder another user made.
         File.SetUnixFileMode(folder, OwnerOnly);
