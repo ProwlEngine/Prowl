@@ -175,7 +175,7 @@ public sealed partial class PackageManager
         PackageLock lockFile = ReadState().Lock;
         foreach (string name in names)
         {
-            if (PackageDescriptor.TryRead(Layout.FolderOf(name), out _) is not { } descriptor) continue;
+            if (!PackageDescriptor.IsValidName(name) || PackageDescriptor.TryRead(Layout.FolderOf(name), out _) is not { } descriptor) continue;
             foreach ((string dep, PackageDependency wanted) in descriptor.Dependencies)
             {
                 if (wanted.Range == null || lockFile.Packages.GetValueOrDefault(dep) is not { Spec.Length: > 0, Resolved: { } resolved } installed) continue;
