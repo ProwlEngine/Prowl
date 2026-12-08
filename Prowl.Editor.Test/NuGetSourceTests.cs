@@ -69,6 +69,20 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("1.0.0", _bed.Manager.Find("acme.lib")!.Version);
     }
 
+    // Reading a nupkg's manifest writes its package.json, which the lock's content hash includes.
+    [Fact]
+    public void ANuGetPackageRestoresFromTheLock()
+    {
+        _feed.Add("acme.lib", "1.0.0", Nupkg("Acme.Lib"));
+        PackageTestBed.Run(_bed.Manager.Add("nuget:Acme.Lib", "1.0.0"));
+        PackageFiles.DeleteDirectory(_bed.Layout.FolderOf("acme.lib"));
+        _bed.Manager.Reload();
+
+        PackageTestBed.Run(_bed.Manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _bed.Manager.Find("acme.lib")!.State);
+    }
+
     [Fact]
     public void NuspecNamedIconReadmeAndLicenseAreKept()
     {
