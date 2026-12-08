@@ -162,7 +162,7 @@ public sealed class GitSourceTests : IDisposable
     [InlineData("git:https://gitlab.com/g/r/-/tree/main/Pkg", "git:https://gitlab.com/g/r?path=Pkg", "main")]
     [InlineData("git:https://user@bitbucket.org/team/repo.git", "git:https://user@bitbucket.org/team/repo.git", null)]
     [InlineData("git:https://user:pw@bitbucket.org/team/repo.git", null, null)]
-    [InlineData("git:https://gitlab.com/G/r?path=Packages/Tool", "git:https://gitlab.com/G/r?path=Packages/Tool", null, "gitlab.com/g/r/Packages/Tool")]
+    [InlineData("git:https://gitlab.com/G/r?path=Packages/Tool", "git:https://gitlab.com/G/r?path=Packages/Tool", null, "gitlab.com/g/r?path=Packages/Tool")]
     [InlineData("git:https://gitlab.com/g/r#HEAD", "git:https://gitlab.com/g/r", null)]
     [InlineData("git:https://gitlab.com/g/r#@", null, null)]
     [InlineData("git:https://gitlab.com/g/r#.hidden", null, null)]
