@@ -220,8 +220,15 @@ public sealed partial class PackageManager : IDisposable
             .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {
             PackageDependency dep = need.First().Dep;
+            // The version that suits every package needing it, where the source can combine them, else the first.
+            string? version = dep.Version;
+            foreach ((_, PackageDependency other, _) in need.Skip(1))
+            {
+                try { version = PackageSources.For(dep.Source).Reconcile(version, other.Version) ?? version; }
+                catch (PackageException) { break; }
+            }
             listed.Add(need.Key);
-            list.Add(ReadListed(need.Key, dep.Source, dep.Version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
+            list.Add(ReadListed(need.Key, dep.Source, version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
         }
 
         if (Directory.Exists(Layout.PackagesFolder))
