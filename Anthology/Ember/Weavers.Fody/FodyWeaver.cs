@@ -105,14 +105,32 @@ public sealed class FodyWeaver : IWeaver
     private static readonly Dictionary<string, Type> s_tasks = new(StringComparer.Ordinal);
 
     // Each Fody version loads once and stays, as in MSBuild's reused nodes: Fody unloads the weavers itself, and its own
-    // context can't hang off one that unloads.
+    // context can't hang off one that unloads. It runs from a copy of its folder, keyed by the task file's time and size,
+    // so an update in place loads anew and the package's files can still be replaced or removed.
     private static Type TaskType(string path)
     {
         lock (s_tasks)
         {
-            if (!s_tasks.TryGetValue(path, out Type? type))
-                s_tasks[path] = type = new TaskContext(Path.GetDirectoryName(path)!).LoadFromAssemblyPath(path).GetType("Fody.WeavingTask", throwOnError: true)!;
+            var info = new FileInfo(path);
+            string key = $"{Path.GetFullPath(path)}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+            if (!s_tasks.TryGetValue(key, out Type? type))
+            {
+                string copy = Path.Combine(Path.GetTempPath(), "prowl-fody", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16]);
+                CopyFolder(Path.GetDirectoryName(path)!, copy);
+                string task = Path.Combine(copy, Path.GetFileName(path));
+                s_tasks[key] = type = new TaskContext(copy).LoadFromAssemblyPath(task).GetType("Fody.WeavingTask", throwOnError: true)!;
+            }
             return type;
+        }
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string dest = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            if (!File.Exists(dest)) File.Copy(file, dest);
         }
     }
 
