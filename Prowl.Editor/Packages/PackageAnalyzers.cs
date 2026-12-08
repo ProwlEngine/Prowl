@@ -5,9 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-
 using Prowl.Editor.Projects;
+using Prowl.Ember.Weavers;
 
 namespace Prowl.Editor.Packages;
 
@@ -18,27 +17,13 @@ public static class PackageAnalyzers
     /// Every analyzer file in the project's packages, one per assembly name. Editor-only packages count only for an editor
     /// assembly.
     /// </summary>
-    public static IReadOnlyList<string> For(Project project, EditorOnlyPackages editorOnly, bool editorUnit)
+    public static IReadOnlyList<string> For(Project project, EditorOnlyPackages editorOnly, bool editorUnit, Action<string>? warn = null)
     {
-        var result = new List<string>();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string folder in project.PackageFolders())
-        {
-            if (!editorUnit && editorOnly.Contains(Path.GetFileName(folder))) continue;
-            string analyzers = Path.Combine(folder, "Analyzers");
-            if (!Directory.Exists(analyzers)) continue;
-            foreach (string file in Directory.EnumerateFiles(analyzers, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
-                if (names.Add(AssemblyNameOf(file))) result.Add(file);
-        }
-        return result;
-    }
-
-    private static string AssemblyNameOf(string file)
-    {
-        try { return AssemblyName.GetAssemblyName(file).Name ?? Path.GetFileNameWithoutExtension(file); }
-        catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException)
-        {
-            return Path.GetFileNameWithoutExtension(file);
-        }
+        IEnumerable<string> files = project.PackageFolders()
+            .Where(f => editorUnit || !editorOnly.Contains(Path.GetFileName(f)))
+            .Select(f => Path.Combine(f, "Analyzers"))
+            .Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal));
+        return SameAssembly.FirstOfEach(files, SameAssembly.NameOf, f => f, (kept, dropped) => warn?.Invoke(SameAssembly.Warning(kept, dropped)));
     }
 }

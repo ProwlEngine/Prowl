@@ -185,6 +185,13 @@ public static partial class ScriptCompiler
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
+        var warned = new HashSet<string>();
+        void Warn(string message)
+        {
+            if (!warned.Add(message)) return;
+            Runtime.Debug.LogWarning($"[ScriptCompiler] {message}");
+            output.AppendLine(message);
+        }
         var unitsByName = compileUnits.ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (CompilationUnit? unit in compileUnits)
@@ -192,8 +199,8 @@ public static partial class ScriptCompiler
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
             Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
-                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal));
-            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly);
+                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
+            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn);
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)
