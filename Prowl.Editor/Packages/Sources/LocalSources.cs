@@ -97,15 +97,15 @@ public sealed class ZipSource : IPackageSource
     }
 
     private static readonly string[] s_secretParameters = ["token", "access_token", "private_token", "key", "api_key", "api-key", "apikey", "x-api-key", "access_key", "sig", "signature",
-        "password", "secret", "client_secret", "credential", "auth", "jwt"];
+        "password", "secret", "client_secret", "credential", "auth", "jwt", "code"];
     private static readonly string[] s_secretPrefixes = ["X-Amz-", "X-Goog-"];
 
-    // A sign-in in the address, or a query parameter that carries one, as a signed download link does.
+    // A sign-in in the address, or a query or fragment parameter that carries one, as a signed download link does.
     private static bool HoldsSecret(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri)) return false;
         if (uri.UserInfo.Length > 0) return true;
-        return uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+        return (uri.Query.TrimStart('?') + '&' + uri.Fragment.TrimStart('#')).Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(p => Uri.UnescapeDataString(p.Split('=')[0]))
             .Any(name => s_secretParameters.Contains(name, StringComparer.OrdinalIgnoreCase) || s_secretPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
     }
