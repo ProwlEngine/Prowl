@@ -289,6 +289,7 @@ public static partial class ScriptCompiler
     public static List<string> GetEditorAssemblyPaths(Project project)
     {
         // The assemblies already built are loaded even while the manifest can't be read; only a compile needs it.
+        // Ones the last compile did not build are left out by the loader, as their files don't exist.
         (List<CompilationUnit>? units, string _) = BuildPlan(project, manifestMayFail: true);
         return [.. units.Where(u => u.Scripts.Count > 0).Select(u => u.OutputDllPath)];
     }
@@ -321,11 +322,13 @@ public static partial class ScriptCompiler
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
         HashSet<string> editorOnlyPackages;
+        bool editorOnlyUnknown = false;
         try { editorOnlyPackages = PluginScanner.EditorOnlyPackages(project); }
         catch (InvalidOperationException ex)
         {
             if (!manifestMayFail) return ([], ex.Message);
             editorOnlyPackages = [];
+            editorOnlyUnknown = true;
         }
 
         var units = new List<CompilationUnit>();
@@ -371,9 +374,16 @@ public static partial class ScriptCompiler
                     if (byName.TryGetValue(owner.Name, out CompilationUnit? ownerUnit))
                         ownerUnit.Scripts.Add(script);
                 }
+                else if (IsEditorPath(project, script) || InEditorOnlyPackage(project, script, editorOnlyPackages))
+                {
+                    defaultEditor.Scripts.Add(script);
+                }
                 else
                 {
-                    (IsEditorPath(project, script) || InEditorOnlyPackage(project, script, editorOnlyPackages) ? defaultEditor : defaultGame).Scripts.Add(script);
+                    defaultGame.Scripts.Add(script);
+                    // Without the manifest a package script may belong to either default assembly, so both are listed
+                    if (editorOnlyUnknown && InPackages(project, script))
+                        defaultEditor.Scripts.Add(script);
                 }
             }
         }
@@ -673,10 +683,12 @@ public static partial class ScriptCompiler
         return first != ".." && !Path.IsPathRooted(relative) && editorOnlyPackages.Contains(first);
     }
 
+    private static bool InPackages(Project project, string absolutePath)
+        => Path.GetFullPath(absolutePath).StartsWith(Path.GetFullPath(project.PackagesPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     private static bool IsEditorPath(Project project, string absolutePath)
     {
-        string root = Path.GetFullPath(absolutePath).StartsWith(Path.GetFullPath(project.PackagesPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            ? project.PackagesPath : project.AssetsPath;
+        string root = InPackages(project, absolutePath) ? project.PackagesPath : project.AssetsPath;
         string relative = Path.GetRelativePath(root, absolutePath);
         return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
