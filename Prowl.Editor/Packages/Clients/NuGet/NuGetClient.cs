@@ -129,16 +129,31 @@ public sealed class NuGetClient
     /// <summary>
     /// The newest version of <paramref name="id"/> that the feed lists, or null when it has none. Unlike
     /// <see cref="GetVersionsAsync"/>, this leaves out versions the author unlisted, so it is the one to install by default.
+    /// A feed that keeps no release details can't say which are unlisted, so its newest version is taken.
     /// </summary>
     public async Task<string?> GetLatestListedAsync(string id, bool includePreRelease, CancellationToken cancel)
     {
         CheckId(id);
         return await CallAsync(s_apiTimeout, id, cancel, async token =>
         {
-            PackageMetadataResource resource = await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
-            IEnumerable<IPackageSearchMetadata> all = await resource.GetMetadataAsync(id, includePreRelease, includeUnlisted: false, _cache, _log, token).ConfigureAwait(false);
-            return all.Select(m => m.Identity.Version).Order().LastOrDefault()?.ToNormalizedString();
+            IEnumerable<NuGetVersion> versions;
+            if (await MetadataAsync(token).ConfigureAwait(false) is { } resource)
+                versions = (await resource.GetMetadataAsync(id, includePreRelease, includeUnlisted: false, _cache, _log, token).ConfigureAwait(false)).Select(m => m.Identity.Version);
+            else
+            {
+                FindPackageByIdResource flat = await _repository.GetResourceAsync<FindPackageByIdResource>(token).ConfigureAwait(false);
+                versions = (await flat.GetAllVersionsAsync(id, _cache, _log, token).ConfigureAwait(false) ?? []).Where(v => includePreRelease || !v.IsPrerelease);
+            }
+            return versions.Order().LastOrDefault()?.ToNormalizedString();
         }).ConfigureAwait(false);
+    }
+
+    // The registration data of the feed, or null for a feed that only lists versions.
+    private async Task<PackageMetadataResource?> MetadataAsync(CancellationToken token)
+    {
+        ServiceIndexResourceV3? index = await _repository.GetResourceAsync<ServiceIndexResourceV3>(token).ConfigureAwait(false);
+        if (index == null || index.GetServiceEntryUris(ServiceTypes.RegistrationsBaseUrl).Count == 0) return null;
+        return await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
     }
 
     /// <summary>Every published version of the package, oldest first, unlisted ones included. Empty when the feed has no such package.</summary>
@@ -263,15 +278,18 @@ public sealed class NuGetClient
     /// <summary>One version in the feed's registration data.</summary>
     public sealed record NuGetRelease(string Version, bool Listed, DateTimeOffset? Published, IReadOnlyList<PackageVulnerability>? Vulnerabilities = null);
 
-    /// <summary>Every version with its publish date, whether it is listed and its known vulnerabilities, oldest first. Empty when the feed has no such package.</summary>
-    public async Task<IReadOnlyList<NuGetRelease>> GetReleasesAsync(string id, CancellationToken cancel)
+    /// <summary>
+    /// Every version with its publish date, whether it is listed and its known vulnerabilities, oldest first. Empty when
+    /// the feed has no such package, and null when the feed keeps no release details, only a list of versions.
+    /// </summary>
+    public async Task<IReadOnlyList<NuGetRelease>?> GetReleasesAsync(string id, CancellationToken cancel)
     {
         CheckId(id);
         return await CallAsync(s_apiTimeout, id, cancel, async token =>
         {
-            PackageMetadataResource resource = await _repository.GetResourceAsync<PackageMetadataResource>(token).ConfigureAwait(false);
+            if (await MetadataAsync(token).ConfigureAwait(false) is not { } resource) return null;
             IEnumerable<IPackageSearchMetadata> all = await resource.GetMetadataAsync(id, includePrerelease: true, includeUnlisted: true, _cache, _log, token).ConfigureAwait(false);
-            return (IReadOnlyList<NuGetRelease>)[.. all.OrderBy(m => m.Identity.Version).Select(m => new NuGetRelease(
+            return (IReadOnlyList<NuGetRelease>?)[.. all.OrderBy(m => m.Identity.Version).Select(m => new NuGetRelease(
                 m.Identity.Version.ToNormalizedString(), m.IsListed, m.Published,
                 [.. (m.Vulnerabilities ?? []).Select(v => new PackageVulnerability(v.AdvisoryUrl?.ToString() ?? "", SeverityName(v.Severity)))]))];
         }).ConfigureAwait(false);

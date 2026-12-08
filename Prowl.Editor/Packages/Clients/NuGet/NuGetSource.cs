@@ -120,10 +120,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         // The versions came from the owner a moment ago, so it is not looked for again.
         NuGetClient? feed = _owners.TryGetValue(id, out NuGetClient? known) ? known : (await OwnerAsync(id, cancel))?.Feed;
         if (feed == null) return versions;
-        IReadOnlyList<NuGetClient.NuGetRelease> releases;
         // A feed that only lists versions can't say which are unlisted, so every version stays a candidate.
-        try { releases = await feed.GetReleasesAsync(id, cancel); }
-        catch (InvalidOperationException) { return versions; }
+        if (await feed.GetReleasesAsync(id, cancel) is not { } releases) return versions;
         var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. PackageVersion.NewestFirst(versions.Where(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v))))];
     }
@@ -161,7 +159,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             .Order()];
         if (fits.Count == 0) return null;
 
-        IReadOnlyList<NuGetClient.NuGetRelease> releases = await feed.GetReleasesAsync(id, cancel);
+        IReadOnlyList<NuGetClient.NuGetRelease> releases = await feed.GetReleasesAsync(id, cancel) ?? [];
         var unlisted = releases.Where(r => !r.Listed).Select(r => NuGetClient.NormalizeVersion(r.Version)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<NuGetVersion> listed = [.. fits.Where(v => !unlisted.Contains(NuGetClient.NormalizeVersion(v.ToNormalizedString())))];
         List<NuGetVersion> pool = listed.Count > 0 ? listed : fits;
@@ -173,7 +171,12 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string id = IdOf(Normalize(spec));
         IReadOnlyList<NuGetClient.NuGetRelease> releases = [];
         foreach (NuGetClient feed in Clients)
-            if ((releases = await feed.GetReleasesAsync(id, cancel)).Count > 0) break;
+        {
+            // A feed that only lists versions gives each as listed, with no date.
+            releases = await feed.GetReleasesAsync(id, cancel)
+                ?? [.. (await feed.GetVersionsAsync(id, cancel)).Select(v => new NuGetClient.NuGetRelease(v, true, null))];
+            if (releases.Count > 0) break;
+        }
         return [.. releases
             .OrderByDescending(r => PackageVersion.ParseOrNull(r.Version))
             .Select(r => new ReleaseInfo(r.Version, r.Version, "", r.Published, PackageVersion.ParseOrNull(r.Version)?.IsPreRelease ?? r.Version.Contains('-'), IsTag: false, r.Listed, r.Vulnerabilities))];
