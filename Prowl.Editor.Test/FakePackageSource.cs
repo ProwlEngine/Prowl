@@ -90,11 +90,8 @@ internal sealed class FakePackageSource : IPackageSource
         return Task.CompletedTask;
     }
 
-    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package)
-    {
-        PackageDescriptor d = PackageDescriptor.TryRead(stagedFolder, out string? error) ?? throw new PackageException(error!);
-        return new PackageMetadata(d.Name, d.Version, d.DisplayName, d.Description, d.Author, d.License, d.DocumentationUrl, d.Keywords, d.Dependencies);
-    }
+    public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package)
+        => PackageDescriptor.TryRead(stagedFolder, out string? error) ?? throw new PackageException(error!);
 
     public static string HashOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

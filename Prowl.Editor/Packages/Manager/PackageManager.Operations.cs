@@ -124,7 +124,7 @@ public sealed partial class PackageManager
     private void DropUnneededNow(PackageOperation op, PackageTransaction tx, bool remove)
     {
         PackageGraph before = tx.Before;
-        var planned = tx.Installed.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase);
+        var planned = tx.Installed.ToDictionary(p => p.Name, p => (IReadOnlyDictionary<string, PackageDependency>)p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase);
         PackageGraph after = KeptGraph(tx.Manifest, tx.Lock, before, planned: planned);
         List<string> unneeded = [.. tx.Lock.Packages.Where(e => e.Value.Spec.Length > 0 && !tx.Manifest.Dependencies.ContainsKey(e.Key)
             && before.IsWanted(e.Key) && !after.IsWanted(e.Key)).Select(e => e.Key)];
@@ -265,7 +265,7 @@ public sealed partial class PackageManager
 
         // Every package wanted once the plan is in, planned or staying installed, must accept each version it puts in.
         PackageGraph after = Graph(manifest, lockFile,
-            planned: result.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
+            planned: result.ToDictionary(p => p.Name, p => (IReadOnlyDictionary<string, PackageDependency>)p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
             extraRoots: listsPlan ? result.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
         foreach ((PlannedPackage p, string resolved, PackageDependency? listed) in versions)
         {

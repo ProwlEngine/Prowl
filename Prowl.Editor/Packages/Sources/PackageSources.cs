@@ -33,7 +33,7 @@ public interface IPackageSource
     Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel);
 
     /// <summary>Reads the metadata of a package already extracted into a staging folder.</summary>
-    PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package);
+    PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package);
 
     /// <summary>
     /// Where this source's archives come from when the spec alone does not say, such as the feeds it asks. Part of the
@@ -69,12 +69,6 @@ public interface IPackageSource
 
 /// <summary>A package pinned to exact content. <c>Resolved</c> means whatever the source says it does.</summary>
 public sealed record ResolvedPackage(string Scheme, string Spec, string Resolved, string? Version);
-
-/// <summary>What a source reports about a package once extracted.</summary>
-public sealed record PackageMetadata(
-    string Name, string Version, string DisplayName, string Description,
-    string Author, string License, string DocumentationUrl,
-    IReadOnlyList<string> Keywords, IReadOnlyDictionary<string, PackageDependency> Dependencies);
 
 /// <summary>A dependency as written in a manifest: a source such as "git:owner/repo", and the version that pins it.</summary>
 /// <summary>A dependency: where it comes from, the version to install, and optionally the range of versions the dependent works with.</summary>

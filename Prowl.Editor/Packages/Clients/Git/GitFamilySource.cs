@@ -24,7 +24,7 @@ public abstract class GitFamilySource : IPackageSource
     public abstract Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel);
     public abstract Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel);
 
-    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package)
+    public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package)
         => File.Exists(Path.Combine(stagedFolder, PackageDescriptor.FileName))
             ? StagedDescriptor.Read(stagedFolder, "This repo")
             : throw new PackageException($"This repo is not a Prowl package: it has no {PackageDescriptor.FileName}.");

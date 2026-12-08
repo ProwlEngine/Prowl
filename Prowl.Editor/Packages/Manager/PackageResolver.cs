@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace Prowl.Editor.Packages;
 
 /// <summary>A package fetched and extracted into a staging folder, ready to be read and installed.</summary>
-internal sealed record StagedPackage(string Name, ResolvedPackage Resolved, string ArchiveHash, long ArchiveBytes, string Folder, PackageMetadata Metadata);
+internal sealed record StagedPackage(string Name, ResolvedPackage Resolved, string ArchiveHash, long ArchiveBytes, string Folder, PackageDescriptor Metadata);
 
 /// <summary>Turns a request into a staged package. The resolver asks; the installer knows how (cache, fetch, extract).</summary>
 internal interface IPackageStager

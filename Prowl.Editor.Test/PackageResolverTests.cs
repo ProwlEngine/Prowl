@@ -16,7 +16,7 @@ public class PackageResolverTests
         {
             var d = (deps.TryGetValue($"{name}@{pin}", out string[]? list) ? list : [])
                 .ToDictionary(x => x.Split('@')[0], x => new PackageDependency("fake:" + x.Split('@')[0], x.Split('@')[1]));
-            var meta = new PackageMetadata(name, pin ?? "", "", "", "", "", "", [], d);
+            var meta = new PackageDescriptor { Name = name, Version = pin ?? "", Dependencies = new(d, StringComparer.OrdinalIgnoreCase) };
             return Task.FromResult(new StagedPackage(name, new ResolvedPackage("fake", spec, $"{name}@{pin}", pin), "h", 1, "", meta));
         }
 

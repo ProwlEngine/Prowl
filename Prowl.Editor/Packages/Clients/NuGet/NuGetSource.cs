@@ -467,7 +467,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return $"contentfiles/{lang.ToLowerInvariant()}/{tfm.ToLowerInvariant()}/";
     }
 
-    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package)
+    public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package)
     {
         string nuspecPath = Path.Combine(stagedFolder, ".nuspec");
         if (!File.Exists(nuspecPath)) throw new PackageException($"{package.Spec} has no .nuspec, so it is not a NuGet package.");
@@ -501,8 +501,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string packageJson = Path.Combine(stagedFolder, PackageDescriptor.FileName);
         if (!File.Exists(packageJson)) File.WriteAllText(packageJson, descriptor.ToJson());
 
-        return new PackageMetadata(descriptor.Name, descriptor.Version, descriptor.DisplayName, descriptor.Description, descriptor.Author,
-            descriptor.License, descriptor.DocumentationUrl, descriptor.Keywords, dependencies);
+        return descriptor;
     }
 
     // An assembly the editor already has at the same or a newer version must not load a second time.

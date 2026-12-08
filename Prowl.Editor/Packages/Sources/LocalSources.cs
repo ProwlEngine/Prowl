@@ -16,12 +16,8 @@ namespace Prowl.Editor.Packages;
 /// <summary>Reads package.json from a staged folder, for the sources that ship a plain package.</summary>
 internal static class StagedDescriptor
 {
-    public static PackageMetadata Read(string folder, string what)
-    {
-        PackageDescriptor d = PackageDescriptor.TryRead(folder, out string? error)
-            ?? throw new PackageException($"{what} is not a Prowl package: {error}");
-        return new PackageMetadata(d.Name, d.Version, d.DisplayName, d.Description, d.Author, d.License, d.DocumentationUrl, d.Keywords, d.Dependencies);
-    }
+    public static PackageDescriptor Read(string folder, string what)
+        => PackageDescriptor.TryRead(folder, out string? error) ?? throw new PackageException($"{what} is not a Prowl package: {error}");
 }
 
 /// <summary>A package in a folder on this computer. It is pinned by a hash of the folder, so a change in it is an update.</summary>
@@ -64,7 +60,7 @@ public sealed class FolderSource : IPackageSource
     // What a folder package ships, .meta files included, and so what its version hash covers.
     private static IEnumerable<string> Shipped(string folder) => PackageFiles.ContentFiles(folder, includeHidden: false, includeMeta: true);
 
-    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
+    public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 }
 
 /// <summary>
@@ -141,7 +137,7 @@ public sealed class ZipSource : IPackageSource
         return entryPath.StartsWith(wrapper, StringComparison.Ordinal) ? entryPath[wrapper.Length..] : null;
     }
 
-    public PackageMetadata ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
+    public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 
     private static bool IsFinderMetadata(string entryPath) => entryPath.StartsWith("__MACOSX/", StringComparison.Ordinal);
 

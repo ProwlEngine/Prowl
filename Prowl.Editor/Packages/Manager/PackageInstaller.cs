@@ -109,7 +109,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             }
 
             // Reading the manifest may change the folder (NuGet writes its package.json), and the lock hashed it after.
-            PackageMetadata meta = source.ReadManifest(folder, resolved);
+            PackageDescriptor meta = source.ReadManifest(folder, resolved);
             if (contentHash != null && PackageFiles.ContentHash(folder, cancel) != contentHash)
             {
                 PackageFiles.DeleteDirectory(folder);
