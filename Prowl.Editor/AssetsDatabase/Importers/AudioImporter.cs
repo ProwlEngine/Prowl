@@ -5,13 +5,14 @@ using Prowl.Runtime.Resources;
 namespace Prowl.Editor.Importers;
 
 /// <summary>How an imported clip's audio is stored.</summary>
-public enum AudioLoadType
+public enum AudioAssetEncoding
 {
-    /// <summary>Store the file as it was encoded and decode it during playback. Smallest asset.</summary>
-    CompressedInMemory = 0,
+    /// <summary>Store the file as it was originally encoded and decode it during playback. Smallest asset.</summary>
+    KeepOriginal = 0,
 
-    /// <summary>Decode at import and store uncompressed. Larger asset, no decoding while playing.</summary>
-    DecompressOnLoad = 1,
+    /// <summary>Store the audio as uncompressed 16-bit PCM. Prevents the need for decompression while playing.</summary>
+    [InspectorName("16-bit PCM")]
+    Pcm16 = 1,
 }
 
 /// <summary>
@@ -19,10 +20,15 @@ public enum AudioLoadType
 /// </summary>
 public static class AudioImportKeys
 {
-    /// <summary> Key for the AudioLoadType import setting. </summary>
-    public const string LoadType = "loadType";
+    /// <summary>
+    /// Key for the <see cref="AudioAssetEncoding"/> import setting. Still stored as "loadType" so meta
+    /// files written before the setting was renamed keep their value.
+    /// </summary>
+    public const string Encoding = "loadType";
+
     /// <summary> Key for the force-mono import setting. </summary>
     public const string ForceMono = "forceMono";
+
     /// <summary> Key for the sample-rate override import setting. </summary>
     public const string SampleRateOverride = "sampleRateOverride";
 }
@@ -37,7 +43,7 @@ public class AudioImporter : AssetImporter
     public override EchoObject? DefaultSettings()
     {
         var settings = EchoObject.NewCompound();
-        settings[AudioImportKeys.LoadType] = new EchoObject((int)AudioLoadType.CompressedInMemory);
+        settings[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.KeepOriginal);
         settings[AudioImportKeys.ForceMono] = new EchoObject(false);
         settings[AudioImportKeys.SampleRateOverride] = new EchoObject(0);
         return settings;
@@ -59,7 +65,7 @@ public class AudioImporter : AssetImporter
                 return false;
             }
 
-            var loadType = (AudioLoadType)ReadInt(ctx, AudioImportKeys.LoadType, (int)AudioLoadType.CompressedInMemory);
+            var loadType = (AudioAssetEncoding)ReadInt(ctx, AudioImportKeys.Encoding, (int)AudioAssetEncoding.KeepOriginal);
             bool forceMono = ReadBool(ctx, AudioImportKeys.ForceMono, false);
             int sampleRateOverride = ReadInt(ctx, AudioImportKeys.SampleRateOverride, 0);
 
@@ -69,7 +75,7 @@ public class AudioImporter : AssetImporter
             // encoder to put it back into its original format, so any conversion stores WAVE.
             bool convert = forceMono || sampleRateOverride > 0;
 
-            if (convert || loadType == AudioLoadType.DecompressOnLoad)
+            if (convert || loadType == AudioAssetEncoding.Pcm16)
             {
                 byte[] decoded = clip.DecodeToWave(forceMono ? 1u : 0u, (uint)System.Math.Max(0, sampleRateOverride));
 

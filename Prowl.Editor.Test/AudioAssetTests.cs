@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Echo;
+using Prowl.Editor.GUI;
 using Prowl.Editor.Importers;
 using Prowl.Runtime;
 using Prowl.Runtime.Audio;
@@ -158,6 +159,61 @@ public class AudioAssetTests : EditorTestHarness
             Assert.Equal((Left + Right) / 2f, sample, 3);
     }
 
+    /// <summary>
+    /// The inspector keeps the clip object while its settings are applied, and caches what it worked
+    /// out from it against the clip's content version. The reimport has to change that same object and
+    /// move its version, or the inspector keeps showing the clip as it was.
+    /// </summary>
+    [Fact]
+    public void ForceMono_RefillsAClipThatIsAlreadyLoaded()
+    {
+        Guid guid = ImportBytes("LoadedMono.wav", StereoWav());
+        var loaded = (AudioClip)AssetDatabase.Load<Asset>(guid)!;
+        Assert.Equal(2, loaded.Channels);
+        int seen = loaded.ContentVersion;
+
+        AudioClip clip = Reimport(guid, "LoadedMono.wav", s => s[AudioImportKeys.ForceMono] = new EchoObject(true));
+
+        Assert.Same(loaded, clip);
+        Assert.Equal(1, loaded.Channels);
+        Assert.NotEqual(seen, loaded.ContentVersion);
+    }
+
+    /// <summary>
+    /// Nothing holds a clip while the inspector shows it, so it can be unloaded to save memory first.
+    /// The reimport then reaches it on its next load instead of at once.
+    /// </summary>
+    [Fact]
+    public void ForceMono_ReachesAClipThatWasUnloaded()
+    {
+        Guid guid = ImportBytes("EvictedMono.wav", StereoWav());
+        var loaded = (AudioClip)AssetDatabase.Load<Asset>(guid)!;
+        Assert.Equal(2, loaded.Channels);
+        int seen = loaded.ContentVersion;
+
+        Assert.True(AssetDatabase.Unload(loaded));
+        Reimport(guid, "EvictedMono.wav", s => s[AudioImportKeys.ForceMono] = new EchoObject(true));
+
+        loaded.Load();
+        Assert.Equal(1, loaded.Channels);
+        Assert.NotEqual(seen, loaded.ContentVersion);
+    }
+
+    /// <summary>
+    /// What the inspector shows as the clip's encoding: the source's own when it is stored as it is,
+    /// and 16-bit PCM once the import decodes it.
+    /// </summary>
+    [Fact]
+    public void Encoding_FollowsTheLoadType()
+    {
+        Guid guid = ImportBytes("Encoded.wav", StereoWav());
+        var clip = (AudioClip)AssetDatabase.Load<Asset>(guid)!;
+        Assert.Equal("32-bit Float", AudioPreview.DescribeEncoding(clip));
+
+        Reimport(guid, "Encoded.wav", s => s[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.Pcm16));
+        Assert.Equal("16-bit PCM", AudioPreview.DescribeEncoding(clip));
+    }
+
     [Fact]
     public void SampleRateOverride_ResamplesTheClip()
     {
@@ -180,7 +236,7 @@ public class AudioAssetTests : EditorTestHarness
         Guid guid = ImportBytes("Decompressed.wav", StereoWav());
 
         AudioClip clip = Reimport(guid, "Decompressed.wav",
-            s => s[AudioImportKeys.LoadType] = new EchoObject((int)AudioLoadType.DecompressOnLoad));
+            s => s[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.Pcm16));
 
         Assert.Equal(2, clip.Channels);
         Assert.Equal(SourceRate, clip.SampleRate);
@@ -206,7 +262,7 @@ public class AudioAssetTests : EditorTestHarness
         Guid guid = ImportBytes("Sized.wav", source);
 
         AudioClip clip = Reimport(guid, "Sized.wav",
-            s => s[AudioImportKeys.LoadType] = new EchoObject((int)AudioLoadType.DecompressOnLoad));
+            s => s[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.Pcm16));
 
         // 512 stereo frames at two bytes a sample, plus a 44 byte header.
         Assert.Equal(512ul * 2 * 2 + 44, clip.DataSize);
