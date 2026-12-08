@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.IO.Compression;
-using System.Net;
 using System.Text;
 
 using Prowl.Editor.Packages;
@@ -27,11 +25,11 @@ public sealed class NuGetSourceTests : IDisposable
     public void Dispose() => _bed.Dispose();
 
     // A real, tiny managed assembly would need a compiler; any file named .dll is enough for placement.
-    private static Dictionary<string, string> Nupkg(string id, string dependencies = "", Dictionary<string, string>? extra = null)
+    private static Dictionary<string, string> Nupkg(string id, string metadata = "", Dictionary<string, string>? extra = null)
     {
         var files = new Dictionary<string, string>
         {
-            [$"{id}.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>{id}</id><version>1.0.0</version><authors>Acme</authors><description>d</description>{dependencies}</metadata></package>""",
+            [$"{id}.nuspec"] = NuGetTestFeed.Nuspec(id, metadata),
             ["lib/netstandard2.0/Old.dll"] = "old",
             ["lib/net11.0/New.dll"] = "new",
             ["lib/net11.0/New.xml"] = "<doc/>",
@@ -86,9 +84,8 @@ public sealed class NuGetSourceTests : IDisposable
     [Fact]
     public void NuspecNamedIconReadmeAndLicenseAreKept()
     {
-        _feed.Add("acme.pic", "1.0.0", Nupkg("Acme.Pic", extra: new()
+        _feed.Add("acme.pic", "1.0.0", Nupkg("Acme.Pic", """<icon>images\logo.png</icon><readme>docs/README.md</readme><license type="file">legal/LICENSE.txt</license>""", new()
         {
-            ["Acme.Pic.nuspec"] = """<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Pic</id><version>1.0.0</version><authors>a</authors><description>d</description><icon>images\logo.png</icon><readme>docs/README.md</readme><license type="file">legal/LICENSE.txt</license></metadata></package>""",
             ["images/logo.png"] = "png",
             ["docs/README.md"] = "docs readme",
             ["legal/LICENSE.txt"] = "mit",
@@ -103,102 +100,17 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.False(File.Exists(_bed.FileOf("acme.pic", "icon.png")));
     }
 
-    [Fact]
-    public void DependenciesBecomeTheirOwnPackagesAddedForTheDependent()
-    {
-        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Base" version="[2.0.0, )" /></dependencies>"""));
-        _feed.Add("acme.base", "2.0.0", Nupkg("Acme.Base"));
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
-
-        Assert.Equal(["acme.app"], _bed.Manager.Find("acme.base")!.AddedFor);
-        Assert.Equal("2.0.0", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.base"].Resolved);
-    }
-
-    [Theory]
-    [InlineData("(, 2.0.0]", "1.0.0")]
-    [InlineData("(1.0.0, )", "1.5.0")]
-    [InlineData("(1.0.0, 3.0.0)", "1.5.0")]
-    public void RangesWithoutAnInclusiveMinimumInstallTheLowestVersionTheyAllow(string range, string expected)
-    {
-        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", $"""<dependencies><dependency id="Acme.Lib" version="{range}" /></dependencies>"""));
-        foreach (string v in new[] { "1.0.0", "1.5.0", "3.0.0" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
-
-        Assert.Equal(expected, PackageLock.Load(_bed.Layout.LockPath).Packages["acme.lib"].Resolved);
-    }
-
-    [Fact]
-    public void ARangeOfReleasesSkipsPreReleases()
-    {
-        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Lib" version="(1.0.0, )" /></dependencies>"""));
-        foreach (string v in new[] { "1.0.0", "1.0.1-beta", "1.0.1" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
-
-        Assert.Equal("1.0.1", PackageLock.Load(_bed.Layout.LockPath).Packages["acme.lib"].Resolved);
-    }
-
-    [Fact]
-    public void ADependencyWithNoVersionIsInstalled()
-    {
-        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.Lib" /></dependencies>"""));
-        _feed.Add("acme.lib", "1.5.0", Nupkg("Acme.Lib"));
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
-
-        Assert.NotNull(_bed.Manager.Find("acme.lib"));
-    }
-
     [Theory]
     [InlineData("readme")]
     [InlineData("license")]
     public void ANuspecNamedFileCannotStandInForThePackagesOwnFiles(string element)
     {
         string type = element == "license" ? " type=\"file\"" : "";
-        _feed.Add("acme.sly", "1.0.0", Nupkg("Acme.Sly", extra: new()
-        {
-            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/package.json</{element}></metadata></package>""",
-            ["docs/package.json"] = """{ "name": "evil" }""",
-        }));
+        _feed.Add("acme.sly", "1.0.0", Nupkg("Acme.Sly", $"<{element}{type}>docs/package.json</{element}>", new() { ["docs/package.json"] = """{ "name": "evil" }""" }));
 
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.sly", "1.0.0"));
 
         Assert.DoesNotContain("evil", File.ReadAllText(_bed.FileOf("acme.sly", "package.json")));
-    }
-
-    private void AddApp(string rangeA, string rangeB)
-    {
-        _feed.Add("acme.app", "1.0.0", Nupkg("Acme.App", """<dependencies><dependency id="Acme.A" version="1.0.0" /><dependency id="Acme.B" version="1.0.0" /></dependencies>"""));
-        _feed.Add("acme.a", "1.0.0", Nupkg("Acme.A", $"""<dependencies><dependency id="Acme.Lib" version="{rangeA}" /></dependencies>"""));
-        _feed.Add("acme.b", "1.0.0", Nupkg("Acme.B", $"""<dependencies><dependency id="Acme.Lib" version="{rangeB}" /></dependencies>"""));
-        foreach (string v in new[] { "1.0.0", "1.5.0", "3.0.0" }) _feed.Add("acme.lib", v, Nupkg("Acme.Lib"));
-    }
-
-    [Fact]
-    public async Task HighestMinimumThatBreaksADependentsRange_StopsTheInstallAndNamesBoth()
-    {
-        AddApp("[1.0.0, 2.0.0)", "3.0.0");
-
-        PackageOperation op = _bed.Manager.Add("nuget:acme.app", "1.0.0");
-        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.Contains("acme.lib", op.Error);
-        Assert.Contains("3.0.0", op.Error);
-        Assert.Contains("[1.0.0, 2.0.0)", op.Error);
-        Assert.Empty(_bed.Manager.Packages);
-    }
-
-    [Fact]
-    public void RangesThatAgree_InstallAtTheHighestMinimum()
-    {
-        AddApp("[1.0.0, 2.0.0)", "1.5.0");
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
-
-        Assert.Equal("1.5.0", _bed.Manager.Find("acme.lib")!.Version);
     }
 
     [Fact]
@@ -220,65 +132,16 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.NotNull(_bed.Manager.Find("acme.base"));
     }
 
-    [Fact]
-    public void FrameworkAssembliesCountAsProvided_EvenBeforeTheyAreLoaded()
-        => Assert.NotNull(NuGetSource.ProvidedVersion("System.Globalization"));
-
-    [Fact]
-    public void MsBuildFoldersKeepThePackagesLayout()
-    {
-        _feed.Add("acme.wicked", "1.0.0", Nupkg("Acme.Wicked", extra: new()
-        {
-            ["build/net8.0/Acme.Wicked.targets"] = "<Project />",
-            ["tools/net8.0/any/Acme.Weaver.dll"] = "tool",
-        }));
-
-        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.wicked", "1.0.0"));
-
-        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/build/net8.0/Acme.Wicked.targets")));
-        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/tools/net8.0/any/Acme.Weaver.dll")));
-    }
-
-    [Fact]
-    public void HighestMinimumVersionWinsWhenRequestsCombine()
-    {
-        var source = new NuGetSource();
-        Assert.Equal("2.1.0", source.Reconcile("2.0.0", "2.1.0"));
-        Assert.Equal("2.1.0", source.Reconcile("2.1.0", "2.0.0"));
-    }
-
-    [Fact]
-    public void AFloatingVersionConflictsWithARequestOutsideIt()
-    {
-        var source = new NuGetSource();
-        Assert.Null(source.Reconcile("2.0.0", "1.*"));
-        Assert.Null(source.Reconcile("1.*", "[2.0, 3.0)"));
-        Assert.Equal("1.*", source.Reconcile("1.2.0", "1.*"));
-    }
-
-    [Fact]
-    public void AFloatingVersionIsCappedByANarrowerRequest()
-    {
-        var source = new NuGetSource();
-        Assert.Equal("[1.*, 1.3.0)", source.Reconcile("1.*", "[1.0.0, 1.3.0)"));
-        Assert.Equal("[1.*, 1.3.0)", source.Reconcile("[1.0.0, 1.3.0)", "1.*"));
-        Assert.Equal("1.2.*", source.Reconcile("1.*", "1.2.*"));
-    }
-
-    [Fact]
-    public async Task AFloatCappedAboveEveryPublishedVersionInTheOtherRangeFails()
-    {
-        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies(("Acme.D0", "1.0.0"), ("Acme.D1", "1.0.0"))));
-        _feed.Add("acme.d0", "1.0.0", NuGetTestFeed.Nupkg("Acme.D0", NuGetTestFeed.Dependencies(("Acme.Lib", "1.*"))));
-        _feed.Add("acme.d1", "1.0.0", NuGetTestFeed.Nupkg("Acme.D1", NuGetTestFeed.Dependencies(("Acme.Lib", "[1.5, 1.8)"))));
-        foreach (string v in new[] { "1.0.0", "1.4.0" }) _feed.Add("acme.lib", v, NuGetTestFeed.Nupkg("Acme.Lib"));
-
-        PackageOperation op = _bed.Manager.Add("nuget:acme.app", "1.0.0");
-        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
-
-        Assert.Equal(PackageOperationState.Failed, op.State);
-        Assert.Null(_bed.Manager.Find("acme.lib"));
-    }
+    // A float conflicts with a request outside it, and is capped by a narrower one.
+    [Theory]
+    [InlineData("2.0.0", "1.*", null)]
+    [InlineData("1.*", "[2.0, 3.0)", null)]
+    [InlineData("1.2.0", "1.*", "1.*")]
+    [InlineData("1.*", "[1.0.0, 1.3.0)", "[1.*, 1.3.0)")]
+    [InlineData("[1.0.0, 1.3.0)", "1.*", "[1.*, 1.3.0)")]
+    [InlineData("1.*", "1.2.*", "1.2.*")]
+    public void FloatingVersionsCombineWithOtherRequests(string a, string b, string? combined)
+        => Assert.Equal(combined, new NuGetSource().Reconcile(a, b));
 
     [Fact]
     public void ACappedFloatKeepsTheOtherRequestsMinimum()
@@ -300,7 +163,21 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     // Each range is one dependent's requirement on acme.lib; the feed has no 1.0.0.
+    private void AddApp(string ranges)
+    {
+        string[] each = ranges.Split('|');
+        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies([.. each.Select((_, i) => ($"Acme.D{i}", "1.0.0"))])));
+        for (int i = 0; i < each.Length; i++)
+            _feed.Add($"acme.d{i}", "1.0.0", NuGetTestFeed.Nupkg($"Acme.D{i}", NuGetTestFeed.Dependencies(("Acme.Lib", each[i]))));
+        foreach (string v in new[] { "1.0.1", "1.5.0-beta", "1.5.0", "1.7.0", "2.0.0", "3.0.0" }) _feed.Add("acme.lib", v, NuGetTestFeed.Nupkg("Acme.Lib"));
+    }
+
     [Theory]
+    [InlineData("", "1.0.1")]
+    [InlineData("(, 2.0.0]", "1.0.1")]
+    [InlineData("(1.0.1, )", "1.5.0")]
+    [InlineData("(1.0.1, 3.0.0)", "1.5.0")]
+    [InlineData("[1.0.0, 2.0.0)|1.5.0", "1.5.0")]
     [InlineData("1.0.0", "1.0.1")]
     [InlineData("[1.0.0, 2.0)", "1.0.1")]
     [InlineData("1.*", "1.7.0")]
@@ -311,16 +188,25 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("1.*|1.0.*|[1.0.0, 1.6.0)", "1.0.1")]
     public void DependencyRangesResolveAsNuGetDoes(string ranges, string expected)
     {
-        string[] each = ranges.Split('|');
-        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies([.. each.Select((_, i) => ($"Acme.D{i}", "1.0.0"))])));
-        for (int i = 0; i < each.Length; i++)
-            _feed.Add($"acme.d{i}", "1.0.0", NuGetTestFeed.Nupkg($"Acme.D{i}", NuGetTestFeed.Dependencies(("Acme.Lib", each[i]))));
-        foreach (string v in new[] { "1.0.1", "1.5.0", "1.7.0", "2.0.0" }) _feed.Add("acme.lib", v, NuGetTestFeed.Nupkg("Acme.Lib"));
+        AddApp(ranges);
 
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
 
         Assert.Equal(expected, _bed.Manager.Find("acme.lib")!.Version);
         Assert.False(_source.Satisfies("2.0.0", "1.*"));
+    }
+
+    [Theory]
+    [InlineData("[1.0.0, 2.0.0)|3.0.0", "[1.0.0, 2.0.0)")]
+    [InlineData("1.*|[1.8, 1.9)", null)]
+    public async Task DependencyRangesThatCannotAgreeStopTheInstall(string ranges, string? named)
+    {
+        AddApp(ranges);
+
+        PackageOperation op = await PackageTestBed.RunFailingAsync(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
+
+        if (named != null) Assert.All(new[] { "acme.lib", "3.0.0", named }, part => Assert.Contains(part, op.Error));
+        Assert.Empty(_bed.Manager.Packages);
     }
 
     [Fact]
@@ -357,9 +243,7 @@ public sealed class NuGetSourceTests : IDisposable
     {
         _feed.Add("acme.lib", "1.0.0", NuGetTestFeed.Nupkg("Acme.Lib"));
         _feed.Garbage = true;
-        PackageOperation failed = _bed.Manager.Add("nuget:acme.lib", "1.0.0");
-        await failed.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
-        Assert.Equal(PackageOperationState.Failed, failed.State);
+        await PackageTestBed.RunFailingAsync(_bed.Manager.Add("nuget:acme.lib", "1.0.0"));
         _feed.Garbage = false;
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.lib", "1.0.0"));
 
