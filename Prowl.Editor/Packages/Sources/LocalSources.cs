@@ -149,6 +149,13 @@ public sealed class ZipSource : IPackageSource
     // Opened while the download list is held, and shared for deleting, so a newer download can replace the file under a reader.
     private static FileStream OpenShared(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
+    // Another editor clearing old downloads may remove one between looking and opening, which is then downloaded again.
+    private static FileStream? TryOpenShared(string path)
+    {
+        try { return OpenShared(path); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
     private async Task<FileStream> OpenAsync(string address, string? hash, CancellationToken cancel)
     {
         if (!IsUrl(address))
@@ -168,9 +175,8 @@ public sealed class ZipSource : IPackageSource
         lock (_downloads)
         {
             _downloads.TryGetValue(address, out previous);
-            if (hash != null && previous != null && File.Exists(previous))
+            if (hash != null && previous != null && TryOpenShared(previous) is { } kept)
             {
-                FileStream kept = OpenShared(previous);
                 if (HashOf(kept) == hash) return kept;
                 kept.Dispose();
             }
