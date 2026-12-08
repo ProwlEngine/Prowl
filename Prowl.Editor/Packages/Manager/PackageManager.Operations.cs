@@ -192,16 +192,16 @@ public sealed partial class PackageManager
                     p = p with { AddedFor = have.AddedFor ?? [] };
                 }
 
-                if (have.AddedFor == null || manifest.Dependencies.ContainsKey(p.Name))
+                // Direct only when the manifest lists it: a lock entry the manifest lost becomes the new dependent's.
+                if (manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? listed))
                 {
                     p = p with { AddedFor = [] };
-                    PackageDependency listed = manifest.Dependencies.GetValueOrDefault(p.Name) ?? new PackageDependency(p.Spec, null);
                     manifest.Dependencies[p.Name] = listed with { Version = p.Pin };
                     manifestChanged = true;
                 }
                 else
                 {
-                    p = p with { AddedFor = [.. have.AddedFor.Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
+                    p = p with { AddedFor = [.. (have.AddedFor ?? []).Union(p.AddedFor, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] };
                 }
             }
             result.Add(p);
