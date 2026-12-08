@@ -1036,7 +1036,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     /// <summary>An exact id as shown: a commit in seven characters, a version or anything else as it is.</summary>
     internal static string ShortResolved(string? resolved)
-        => resolved != null && RepositoryLocator.IsCommitHash(resolved) ? resolved[..7] : resolved ?? "";
+        => RepositoryLocator.IsCommitHash(resolved) ? resolved![..7] : resolved ?? "";
 
     private static void Flag(Paper paper, string id, string icon, Color color, string tooltip)
         => paper.Box(id).Width(13).Height(14).Tooltip(tooltip)

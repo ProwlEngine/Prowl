@@ -625,7 +625,7 @@ public sealed partial class PackageManagerPanel
     private static string FollowsText(InstalledPackage package) => package.Pin switch
     {
         null => Loc.Get("pkg.follows_default"),
-        { } r when RepositoryLocator.IsCommitHash(r) => Loc.Get("pkg.follows_commit", new { commit = r[..Math.Min(7, r.Length)] }),
+        { } r when RepositoryLocator.IsCommitHash(r) => Loc.Get("pkg.follows_commit", new { commit = ShortResolved(r) }),
         { } r when PackageVersion.TryParse(r, out _) => Loc.Get("pkg.follows_tag", new { tag = r }),
         { } r => Loc.Get("pkg.follows_branch", new { branch = r }),
     };
@@ -771,9 +771,7 @@ public sealed partial class PackageManagerPanel
             DefaultBranchChoice => Loc.Get("pkg.default_branch"),
             OtherRefChoice => Loc.Get("pkg.other_ref"),
             NoChoice => Loc.Get("pkg.no_version"),
-            // Seven characters tell a commit apart, as everywhere else in the window.
-            _ when RepositoryLocator.IsCommitHash(choice) => choice[..7],
-            _ => choice,
+            _ => ShortResolved(choice),
         };
         if (release != null)
             label += release.IsTag ? Loc.Get("pkg.release_tag") : !release.Listed ? Loc.Get("pkg.release_unlisted") : release.PreRelease ? Loc.Get("pkg.release_prerelease") : "";

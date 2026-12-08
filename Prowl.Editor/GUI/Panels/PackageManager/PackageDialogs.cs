@@ -228,7 +228,7 @@ internal static class AddFromAddressDialog
         // the branch it follows, a switch to anything else.
         static bool Pinned(string? version) => version != null && (RepositoryLocator.IsCommitHash(version) || PackageVersion.TryParse(version, out _));
         static string VersionLabel(string? version) => version == null ? Loc.Get("pkg.default_branch_plain")
-            : RepositoryLocator.IsCommitHash(version) && version.Length > 7 ? version[..7] : version;
+            : PackageManagerPanel.ShortResolved(version);
 
         bool Valid() => Read(text) is { Identity: not null };
 
