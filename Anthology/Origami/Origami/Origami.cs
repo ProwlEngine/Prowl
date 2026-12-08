@@ -54,10 +54,7 @@ public static partial class Origami
 
     private static bool s_popupWasDrawn;
 
-    /// <summary>
-    /// Whether a dropdown list was open this frame or the last one. Host keys like Enter and the arrows should give
-    /// way to it, wherever the pointer is.
-    /// </summary>
+    /// <summary>Whether a dropdown list was open this frame or the last; host keys like Enter should give way to it.</summary>
     public static bool IsPopupOpen => PopupDrawn || s_popupWasDrawn;
 
     internal static bool PopupDrawn { get; set; }
