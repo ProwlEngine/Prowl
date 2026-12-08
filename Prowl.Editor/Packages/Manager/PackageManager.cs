@@ -158,7 +158,7 @@ public sealed partial class PackageManager : IDisposable
         {
             if (!seen.Add(p.Name)) continue;
             IReadOnlyList<InstalledPackage> above = DependentsOf(p.Name);
-            if (above.All(a => seen.Contains(a.Name))) top.Add(p);
+            if (above.Count == 0) top.Add(p);
             foreach (InstalledPackage a in above) queue.Enqueue(a);
         }
         return top;
