@@ -338,7 +338,7 @@ public sealed partial class PackageManager
             ChangedFilesChoice choice = await _host.AskAboutChangedFilesAsync(name, changed, cancel);
             switch (choice)
             {
-                case ChangedFilesChoice.Keep: SetEditableNow(name, true); return false;
+                case ChangedFilesChoice.Keep: SetEditableNow(op, name, true); return false;
                 case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, name); return false;
                 case ChangedFilesChoice.Later: return false;
             }

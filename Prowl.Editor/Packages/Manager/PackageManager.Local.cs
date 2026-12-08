@@ -26,18 +26,18 @@ public sealed partial class PackageManager
             return Failed($"Change {name}", name, $"'{name}' is not a package installed from a source.");
         return Enqueue(editable ? $"Unlock {package.Title}" : $"Lock {package.Title}", package.Name, (op, _) =>
         {
-            SetEditableNow(package.Name, editable);
+            SetEditableNow(op, package.Name, editable);
             op.Quiet = true;
             return Task.CompletedTask;
         });
     }
 
-    private void SetEditableNow(string name, bool editable)
+    private void SetEditableNow(PackageOperation op, string name, bool editable)
     {
-        ProjectManifest manifest = ProjectManifest.Load(Layout.ManifestPath);
-        if (editable) manifest.Editable.Add(name);
-        else manifest.Editable.Remove(name);
-        manifest.Save(Layout.ManifestPath);
+        var tx = new PackageTransaction(this, _installer) { WritesManifest = true };
+        if (editable) tx.Manifest.Editable.Add(name);
+        else tx.Manifest.Editable.Remove(name);
+        Commit(op, tx);
 
         string folder = Layout.FolderOf(name);
         if (PackageDescriptor.IsValidName(name) && Directory.Exists(folder) && PackageMarker.Read(folder) != null)
@@ -117,7 +117,7 @@ public sealed partial class PackageManager
             if (files.Count == 0) return;
             switch (await _host.AskAboutChangedFilesAsync(package.Name, files, cancel))
             {
-                case ChangedFilesChoice.Keep: SetEditableNow(package.Name, true); break;
+                case ChangedFilesChoice.Keep: SetEditableNow(op, package.Name, true); break;
                 case ChangedFilesChoice.MakeLocalCopy: MakeLocalNow(op, package.Name); break;
                 case ChangedFilesChoice.Discard:
                     op.Note("Discarding changes.");
