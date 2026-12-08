@@ -82,12 +82,9 @@ internal sealed class PackageCache
         }
         const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         Directory.CreateDirectory(folder, OwnerOnly);
-        // An existing folder keeps its mode, so it is set again when it differs.
-        if (File.GetUnixFileMode(folder) != OwnerOnly)
-        {
-            File.SetUnixFileMode(folder, OwnerOnly);
-            if (File.GetUnixFileMode(folder) != OwnerOnly) throw new IOException($"{folder} can't be limited to its owner.");
-        }
+        // Only a folder's owner may set its mode, so setting it every time also refuses a folder another user made.
+        File.SetUnixFileMode(folder, OwnerOnly);
+        if (File.GetUnixFileMode(folder) != OwnerOnly) throw new IOException($"{folder} can't be limited to its owner.");
         return folder;
     }
 
@@ -95,6 +92,7 @@ internal sealed class PackageCache
     private static void OpenOnlyToTheUser(DirectoryInfo folder)
     {
         SecurityIdentifier user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("The current user has no security identifier.");
+        if (!user.Equals(folder.GetAccessControl().GetOwner(typeof(SecurityIdentifier)))) throw new IOException($"{folder.FullName} belongs to another user.");
         if (OpenOnlyTo(folder, user)) return;
 
         var security = new DirectorySecurity();
