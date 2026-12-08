@@ -120,17 +120,17 @@ public sealed partial class PackageManager
         }
     }
 
-    // A package moved to a version that no longer needs a dependency stops holding it, and one nothing else needs goes.
-    private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
+    // A package moved to a version that no longer needs a dependency stops holding it, and with remove one nothing needs goes.
+    private void DropUnneeded(PackageOperation op, IReadOnlyList<PlannedPackage> plan, bool remove = true)
     {
-        try { DropUnneededNow(op, plan); }
+        try { DropUnneededNow(op, plan, remove); }
         catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
         {
             op.Warn($"Packages no longer needed could not be removed: {Describe(ex)}");
         }
     }
 
-    private void DropUnneededNow(PackageOperation op, IReadOnlyList<PlannedPackage> plan)
+    private void DropUnneededNow(PackageOperation op, IReadOnlyList<PlannedPackage> plan, bool remove)
     {
         Reload();
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
@@ -152,15 +152,19 @@ public sealed partial class PackageManager
         _installer.SaveState(lockFile, manifest, writeManifest: false);
         if (unneeded.Count == 0) return;
 
-        try
+        if (!remove) op.Note($"No longer needed, and left installed until removed: {string.Join(", ", unneeded.Keys)}.");
+        else
         {
-            RemoveNow(op, [.. unneeded.Keys], manifest, lockFile);
-            foreach (string note in unneeded.Values) op.Note(note);
-            return;
-        }
-        catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
-        {
-            op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded.Keys)}): {Describe(ex)}");
+            try
+            {
+                RemoveNow(op, [.. unneeded.Keys], manifest, lockFile);
+                foreach (string note in unneeded.Values) op.Note(note);
+                return;
+            }
+            catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
+            {
+                op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded.Keys)}): {Describe(ex)}");
+            }
         }
         WarnOutOfRange(op, unneeded.Keys);
     }
@@ -367,7 +371,7 @@ public sealed partial class PackageManager
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
                 try
                 {
-                    if (await RestoreOneAsync(op, target, cancel)) restored.Add(target.Name);
+                    if (await RestoreOneAsync(op, target, automatic, cancel)) restored.Add(target.Name);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (IsExpected(ex) || ex is NotNowException)
@@ -380,7 +384,7 @@ public sealed partial class PackageManager
         }, covered, stepwise: true);
     }
 
-    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, CancellationToken cancel)
+    private async Task<bool> RestoreOneAsync(PackageOperation op, InstalledPackage target, bool automatic, CancellationToken cancel)
     {
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
         string name = target.Name;
@@ -426,7 +430,7 @@ public sealed partial class PackageManager
             try
             {
                 CommitPlan(op, plan, manifest, lockFile, writeManifest: bumped, cancel);
-                if (!fromLock) DropUnneeded(op, plan);
+                if (!fromLock) DropUnneeded(op, plan, remove: !automatic);
             }
             finally { op.EndCommit(); }
         }
