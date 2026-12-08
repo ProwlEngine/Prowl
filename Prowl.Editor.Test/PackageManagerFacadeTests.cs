@@ -927,6 +927,7 @@ public class PackageManagerFacadeTests : IDisposable
     [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
     [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
     [InlineData("""{"dependencies":{"com.a.lib":{"source":"fake:com.a.lib"},"com.a.lib":{"source":"fake:com.a.lib"}}}""")]
+    [InlineData("""{"dependencies":[{"source":"fake:com.a.lib"}]}""")]
     public async Task AnUnreadableManifestRefusesChanges(string manifest)
     {
         Directory.CreateDirectory(_layout.PackagesFolder);
@@ -1593,5 +1594,63 @@ public class PackageManagerFacadeTests : IDisposable
         finally { File.SetAttributes(index, FileAttributes.Normal); }
 
         Assert.Equal("3.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].Version);
+    }
+
+    [Fact]
+    public void ADependencyPulledIntoALocalPackageIsSeen()
+    {
+        Run(_manager.CreateLocal(new NewPackageOptions("com.me.local", "Local")));
+        _manager.ReloadIfChanged();
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.me.local"), "package.json"),
+            """{"name":"com.me.local","version":"0.1.0","dependencies":{"com.a.lib":{"source":"fake:com.a.lib","version":"2.0.0"}}}""");
+
+        _manager.ReloadIfChanged();
+
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")?.State);
+    }
+
+    [Fact]
+    public void AnEmptyLockReadsAsNone()
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.LockPath, "");
+        _manager.Reload();
+
+        Assert.Null(_manager.LoadError);
+    }
+
+    [Fact]
+    public void AnEmptiedPackageFolderIsRestored()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        foreach (string file in Directory.GetFiles(_layout.FolderOf("com.a.lib"), "*", SearchOption.AllDirectories)) File.Delete(file);
+        _manager.Reload();
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+    }
+
+    [Fact]
+    public async Task ARestoreWithoutAnArchiveHashStillChecksTheFiles()
+    {
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages["com.a.lib"].ArchiveHash = null;
+        lockFile.Save(_layout.LockPath);
+        Directory.Delete(_layout.FolderOf("com.a.lib"), true);
+        Directory.Delete(Path.Combine(_root, "cache"), true);
+        _source.Publish("com.a.lib", "2.0.0", new()
+        {
+            ["package.json"] = "{\"name\":\"com.a.lib\",\"version\":\"2.0.0\"}",
+            ["Runtime/Code.cs"] = "class Code { int changed; }",
+        });
+        _manager.Reload();
+
+        PackageOperation op = _manager.RestoreMissing();
+        await op.Completion;
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.False(File.Exists(CodeFile("com.a.lib")));
     }
 }
