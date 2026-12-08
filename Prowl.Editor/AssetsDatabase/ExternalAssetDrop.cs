@@ -87,13 +87,10 @@ public static class ExternalAssetDrop
     private static void HandleDrop(string[] paths, string? targetFolder, SceneDropContext? sceneTarget)
     {
         EditorAssetBackend db = EditorAssetBackend.Instance!;
-        string assetsPath = Project.Current!.AssetsPath;
+        Project project = Project.Current!;
 
-        string destRel = targetFolder ?? ProjectPanel.Instance?.CurrentFolder ?? "";
-        if (!string.IsNullOrEmpty(destRel) && !Directory.Exists(Path.Combine(assetsPath, destRel)))
-            destRel = "";
-
-        CopyPlan plan = PlanCopy(paths, assetsPath, destRel);
+        if (DropFolder(project, targetFolder ?? ProjectPanel.Instance?.CurrentFolder) is not { } destRel) return;
+        CopyPlan plan = PlanCopy(paths, project.AssetsPath, destRel, project.GetAbsolutePath(destRel));
 
         // Before the no-files return, so dropping an empty folder still creates it.
         foreach (string dir in plan.Directories)
@@ -197,10 +194,10 @@ public static class ExternalAssetDrop
     }
 
     /// <summary>Resolve dropped paths to copy operations. Reads the filesystem, never writes it.</summary>
-    internal static CopyPlan PlanCopy(IEnumerable<string> sources, string assetsPath, string destRel)
+    internal static CopyPlan PlanCopy(IEnumerable<string> sources, string assetsPath, string destRel, string? destinationFolder = null)
     {
         var plan = new CopyPlan();
-        string destAbs = Path.Combine(assetsPath, destRel);
+        string destAbs = destinationFolder ?? Path.Combine(assetsPath, destRel);
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (string raw in sources)
@@ -241,6 +238,18 @@ public static class ExternalAssetDrop
         }
 
         return plan;
+    }
+
+    /// <summary>
+    /// The asset folder a drop onto <paramref name="folder"/> copies into: the Assets root when the folder is gone, or null,
+    /// after logging why, when nothing may be written there (a locked folder, the Packages root).
+    /// </summary>
+    internal static string? DropFolder(Project project, string? folder)
+    {
+        string destRel = EditorAssetBackend.NormalizePath(folder ?? "");
+        if (destRel.Length > 0 && !Directory.Exists(project.GetAbsolutePath(destRel))) destRel = "";
+        // Checked as a file inside the folder, which is what a drop writes.
+        return EditorAssetBackend.RefusesWrite(CombineRel(destRel, "dropped")) ? null : destRel;
     }
 
     private static void AddTree(CopyPlan plan, string srcDir, string destDir, string destRel)
