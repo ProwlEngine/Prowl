@@ -197,6 +197,7 @@ public sealed partial class PackageManager
         try
         {
             foreach (string note in _installer.Commit(plan, lockFile, manifest, writeManifest, cancel)) op.Note(note);
+            RecordNeeds(manifest, lockFile);
         }
         finally { op.EndCommit(); }
         // The files were just written from the source, so they are not modified until a scan says otherwise.
@@ -211,6 +212,28 @@ public sealed partial class PackageManager
 
         try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(lockFile)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // The lock's record of what needs each dependency, from what the packages installed now depend on. Only read back
+    // for a package whose files aren't on disk as the lock has them.
+    private void RecordNeeds(ProjectManifest manifest, PackageLock lockFile)
+    {
+        PackageGraph graph = Graph(manifest, lockFile);
+        if (SetNeeds(manifest, lockFile, graph)) _installer.SaveState(lockFile, manifest, writeManifest: false);
+    }
+
+    private static bool SetNeeds(ProjectManifest manifest, PackageLock lockFile, PackageGraph graph)
+    {
+        bool changed = false;
+        foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
+        {
+            if (entry.Spec.Length == 0) continue;
+            List<string>? needs = manifest.Dependencies.ContainsKey(name) || graph.NeededBy(name) is not { Count: > 0 } by ? null : [.. by];
+            if ((entry.AddedFor ?? []).SequenceEqual(needs ?? [], StringComparer.OrdinalIgnoreCase)) continue;
+            entry.AddedFor = needs;
+            changed = true;
+        }
+        return changed;
     }
 
     // The lock's archive hashes, and the archive actually cached for each entry: one whose bytes differ from the lock but
