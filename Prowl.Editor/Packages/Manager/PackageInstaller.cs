@@ -115,7 +115,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         IPackageSource source = PackageSources.For(entry.Spec);
         var resolved = new ResolvedPackage(source.Scheme, entry.Spec, entry.Resolved, entry.Version);
-        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.ContentHash);
+        // Files made by another converter legitimately hash differently, so only the archive can be checked then.
+        return StageResolvedAsync(name, source, resolved, entry.ArchiveHash, cancel, entry.Converter == source.ConverterVersion ? entry.ContentHash : null);
     }
 
     // With expectedContent, an archive whose bytes differ from expectedHash (another transport, another zip writer) is

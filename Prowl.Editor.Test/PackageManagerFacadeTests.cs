@@ -959,6 +959,28 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public async Task ChangedFilesAfterAPullStillListWhenTheSourceMovedOn()
+    {
+        PackageSources.Register(new FolderSource());
+        string folder = _root + "-moving";
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), """{"name":"com.a.moving","version":"1.0.0"}""");
+        Run(_manager.Add("folder:" + folder));
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages["com.a.moving"].Resolved = "pulled";
+        lockFile.Save(_layout.LockPath);
+        File.WriteAllText(Path.Combine(folder, "New.cs"), "class New {}");
+        Directory.Delete(Path.Combine(_root, "cache"), true);
+        File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.moving"), "Mine.cs"), "class Mine {}");
+
+        IReadOnlyList<string> changed;
+        using (_manager.ForProject()) changed = await _manager.ChangedFilesAsync("com.a.moving", TestContext.Current.CancellationToken);
+
+        Directory.Delete(folder, true);
+        Assert.Contains("Mine.cs", changed);
+    }
+
+    [Fact]
     public void AddFromDiskLeavesOutAProjectKeptInsideThePackage()
     {
         string repo = _root + "-repo";
