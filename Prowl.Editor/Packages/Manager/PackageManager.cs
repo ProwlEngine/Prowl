@@ -1319,9 +1319,6 @@ public sealed class PackageManager : IDisposable
         });
     }
 
-    /// <summary>Keeps an unlisted package's folder as a local package.</summary>
-    public PackageOperation KeepAsLocal(string name) => MakeLocalCopy(name);
-
     private void MakeLocalNow(PackageOperation op, string name)
     {
         var tx = new PackageTransaction(this, _installer);

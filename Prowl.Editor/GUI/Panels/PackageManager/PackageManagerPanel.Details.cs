@@ -302,7 +302,7 @@ public sealed partial class PackageManagerPanel
             Callout(paper, "pm_d_orphan", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package), () =>
             {
                 // Most often a teammate removed it on purpose, so neither way is pushed.
-                Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
+                Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.MakeLocalCopy(package.Name))
                     .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
                     .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
                 Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
@@ -907,7 +907,7 @@ public sealed partial class PackageManagerPanel
 
         (string, Action)? alternative = package switch
         {
-            { State: FolderState.Unlisted } => (Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name)),
+            { State: FolderState.Unlisted } => (Loc.Get("pkg.keep_as_local"), () => manager.MakeLocalCopy(package.Name)),
             { IsLocalCopy: true } when package.State != FolderState.Missing && PackageManager.CanRevert(package) =>
                 (Loc.Get("pkg.revert_instead"), () => ConfirmRevert(manager, package)),
             { Source: PackageSource.Local, IsLocalCopy: false } =>
