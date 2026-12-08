@@ -28,13 +28,13 @@ public abstract class WeaverTestBase : IDisposable
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    protected static string[] Trusted => ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+    internal static string[] Trusted => ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
 
     /// <summary>What a weaver is built against: the contract and Mono.Cecil.</summary>
-    protected static string[] WeaverReferences => [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location];
+    internal static string[] WeaverReferences => [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location];
 
     /// <summary>Compiles one source file (named <paramref name="name"/>.cs, for debug info) with an embedded PDB.</summary>
-    protected static byte[] Emit(string name, string source, IEnumerable<string>? extra = null)
+    internal static byte[] Emit(string name, string source, IEnumerable<string>? extra = null)
     {
         string[] given = [.. extra ?? []];
         var refs = Trusted.Where(t => !given.Any(g => Path.GetFileName(g) == Path.GetFileName(t))).Concat(given).Select(p => MetadataReference.CreateFromFile(p));
@@ -71,6 +71,6 @@ public abstract class WeaverTestBase : IDisposable
     }
 
     /// <summary>Where a NuGet package the test project restored is, as files.</summary>
-    protected static string Restored(string key)
+    internal static string Restored(string key)
         => typeof(WeaverTestBase).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == key).Value!;
 }
