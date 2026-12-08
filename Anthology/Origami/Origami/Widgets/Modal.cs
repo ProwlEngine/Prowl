@@ -444,6 +444,9 @@ public static class Modal
         s_popupModals.Clear();
         if (s_stack.Count == 0) return;
 
+        // Only the modal on top when the pass starts takes Escape, so one pushed during the pass never sees the same press.
+        IModal escapeTarget = s_stack[^1];
+
         // Counts backdrops drawn, which differs from the stack index once a modal closes during its own draw.
         int slot = -1;
         for (int i = 0; i < s_stack.Count; i++)
@@ -513,7 +516,7 @@ public static class Modal
             }
 
             // Escape handling for the topmost modal only, and only once its popups have closed
-            if (i == s_stack.Count - 1 && modal.CloseOnEscape && !HasOpenPopup(modal) && paper.IsKeyPressed(PaperKey.Escape))
+            if (i == s_stack.Count - 1 && ReferenceEquals(modal, escapeTarget) && modal.CloseOnEscape && !HasOpenPopup(modal) && paper.IsKeyPressed(PaperKey.Escape))
             {
                 s_stack.RemoveAt(i);
                 modal.OnDismissed?.Invoke(ModalDismissReason.Escape);
