@@ -31,6 +31,13 @@ internal sealed class PackageGraph
     public IReadOnlyList<(string Parent, PackageDependency? Declared)> Requests(string name)
         => _requests.TryGetValue(name, out var requests) ? requests : [];
 
+    /// <summary>
+    /// What the wanted packages asking for <paramref name="name"/> from the source of <paramref name="spec"/> agree on,
+    /// with <paramref name="also"/> asked first. Requests from another source are left out.
+    /// </summary>
+    public VersionChoice? Choose(string name, string spec, params (string By, PackageDependency Dep)[] also)
+        => VersionChoice.Combine(name, spec, [.. also, .. Requests(name).Where(r => r.Declared != null).Select(r => (r.Parent, r.Declared!))]);
+
     /// <param name="edges">What a package depends on, with the dependency as declared when it is known.</param>
     public static PackageGraph Build(IEnumerable<string> roots, Func<string, IEnumerable<(string Name, PackageDependency? Declared)>> edges)
     {
@@ -50,5 +57,43 @@ internal sealed class PackageGraph
             }
         }
         return graph;
+    }
+}
+
+/// <summary>One package's version as every request for it from one source combines: one pin, and each requester's range.</summary>
+internal sealed record VersionChoice(string Name, string Spec, string? Pin, IReadOnlyList<(string Range, string By)> Ranges, string? Conflict)
+{
+    /// <summary>Combines the requests from the same source as <paramref name="spec"/>. Its scheme must be readable.</summary>
+    public static VersionChoice? Combine(string name, string spec, IEnumerable<(string By, PackageDependency Dep)> requests)
+    {
+        IPackageSource source = PackageSources.For(spec);
+        string identity = source.Identity(spec);
+        string? pin = null, pinBy = null, conflict = null;
+        var ranges = new List<(string, string)>();
+        foreach ((string by, PackageDependency dep) in requests)
+        {
+            if (PackageSources.IdentityOf(dep.Source) != identity) continue;
+            if (dep.Range != null) ranges.Add((dep.Range, by));
+            if (pinBy == null) { (pin, pinBy) = (dep.Version, by); continue; }
+            string? both = source.Reconcile(pin, dep.Version);
+            if (both == null && (pin != null || dep.Version != null))
+                conflict ??= $"'{name}' is asked for at two versions: {pin ?? "the default"} ({pinBy}) and {dep.Version ?? "the default"} ({by}).";
+            else if (both != pin) (pin, pinBy) = (both, by);
+        }
+        return pinBy == null ? null : new VersionChoice(name, spec, pin, ranges, conflict);
+    }
+
+    /// <summary>Throws the conflict, or the first range <paramref name="resolved"/> is outside of.</summary>
+    public void Check(string resolved)
+    {
+        if (Conflict != null) throw new PackageException(Conflict);
+        foreach ((string range, string by) in Unmet(resolved).Take(1))
+            throw new PackageException($"'{Name}' would be at {resolved}, but {by} only works with {range}. Pick versions that agree, or drop one of the packages.");
+    }
+
+    public IEnumerable<(string Range, string By)> Unmet(string resolved)
+    {
+        IPackageSource source = PackageSources.For(Spec);
+        return Ranges.Where(r => !source.Satisfies(resolved, r.Range));
     }
 }

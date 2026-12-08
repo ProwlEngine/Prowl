@@ -185,6 +185,13 @@ public static class PackageSources
         return colon > 0 && spec[..colon].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '+') ? spec[..colon] : null;
     }
 
+    /// <summary>Which package a spec is, or null when its source can't read it.</summary>
+    internal static string? IdentityOf(string spec)
+    {
+        try { return For(spec).Identity(spec); }
+        catch (PackageException) { return null; }
+    }
+
     // "C:\x" is a Windows drive, not a source named C.
     private static bool IsDrivePath(string spec) => spec.Length > 2 && char.IsAsciiLetter(spec[0]) && spec[1] == ':' && spec[2] is '\\' or '/';
 
