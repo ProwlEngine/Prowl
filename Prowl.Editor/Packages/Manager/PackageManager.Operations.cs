@@ -210,7 +210,7 @@ public sealed partial class PackageManager
         Reconcile(plan.Select(p => p.Name));
 
         try { _installer.Cache.Evict(PackageCache.DefaultMaxBytes, ArchivesInUse(lockFile)); }
-        catch (IOException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     // The lock's archive hashes, and the archive actually cached for each entry: one whose bytes differ from the lock but

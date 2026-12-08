@@ -105,7 +105,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
             Discard(staged);
             if (!cached) throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
-            cache.TryGet(resolved, expectedHash, source.CacheScope);
+            TryCached(source, resolved, expectedHash);
         }
     }
 
@@ -148,9 +148,13 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, string? expectedHash,
         CancellationToken cancel, bool freshOnly = false)
     {
-        string? cached = freshOnly ? null : cache.TryGet(resolved, expectedHash, source.CacheScope);
+        string? cached = freshOnly ? null : TryCached(source, resolved, expectedHash);
         if (cached != null && IsZip(cached)) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
-        if (cached != null) cache.Remove(resolved, source.CacheScope);
+        if (cached != null)
+        {
+            try { cache.Remove(resolved, source.CacheScope); }
+            catch (UnauthorizedAccessException) { }
+        }
 
         Directory.CreateDirectory(cache.Root);
         string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");
@@ -164,7 +168,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             (string hash, string path) = cache.Add(resolved, temp, source.CacheScope);
             if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
-                cache.TryGet(resolved, expectedHash, source.CacheScope);
+                TryCached(source, resolved, expectedHash);
                 throw new PackageException($"{resolved.Spec} changed upstream: its content no longer matches the lock file.");
             }
             return (hash, path, false);
@@ -173,6 +177,13 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    // The cached archive, or null when the cache can't be read or tidied: it is then fetched again.
+    private string? TryCached(IPackageSource source, ResolvedPackage resolved, string? expectedHash)
+    {
+        try { return cache.TryGet(resolved, expectedHash, source.CacheScope); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static bool IsZip(string path)
