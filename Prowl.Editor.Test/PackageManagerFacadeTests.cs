@@ -194,7 +194,7 @@ public class PackageManagerFacadeTests : IDisposable
         _manager.Reload();
         _host.UnsavedFolder = _layout.FolderOf("com.a.lib");
 
-        Run(_manager.RestoreMissing(automatic: true));
+        Run(_manager.RestoreMissing(origin: OperationOrigin.OnOpen));
 
         Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
     }
@@ -226,7 +226,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         string theirs = Path.Combine(_layout.StagingFolder, "theirs");
         Directory.CreateDirectory(theirs);
-        using (PackageOperationLock.Acquire(_layout.OperationLockPath))
+        using (PackageOperationLock.TryAcquire(_layout.OperationLockPath))
         using (var other = new PackageManager(_layout, new TestPackageHost(), new PackageCache(Path.Combine(_root, "cache"))))
             other.Start();
 
@@ -778,16 +778,42 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ABuildHoldRefusesChangesUntilReleased()
+    public async Task AChangeWaitsForEveryBuildToLetGoThenGoesAhead()
     {
-        IDisposable hold = _manager.HoldForBuild(out _)!;
-        PackageOperation refused = _manager.Add("fake:com.a.lib", "2.0.0");
-        Assert.True(refused.Refused);
+        CancellationToken cancel = TestContext.Current.CancellationToken;
+        PackageOperation add;
+        using (PackageOperationLock.Share(_layout.HoldLockPath, cancel))
+        {
+            PackageOperationLock second = PackageOperationLock.Share(_layout.HoldLockPath, cancel);
+            add = _manager.Add("fake:com.a.lib", "2.0.0");
+            Assert.True(SpinWait.SpinUntil(() => add.Status.StartsWith("Waiting", StringComparison.Ordinal), TimeSpan.FromSeconds(30)));
+            second.Dispose();
+            await Task.Delay(300, cancel);
+            Assert.False(add.IsDone);
+            Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+        }
+        await add.Completion;
+        Assert.Equal(PackageOperationState.Succeeded, add.State);
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+    }
 
-        hold.Dispose();
-        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        using IDisposable? again = _manager.HoldForBuild(out _);
-        Assert.NotNull(again);
+    [Fact]
+    public async Task AChangeThatWaitsTooLongSaysWhyAndChangesNothing()
+    {
+        TimeSpan patience = PackageOperationLock.s_patience;
+        PackageOperationLock.s_patience = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            using (PackageOperationLock.Share(_layout.HoldLockPath, TestContext.Current.CancellationToken))
+            {
+                PackageOperation add = _manager.Add("fake:com.a.lib", "2.0.0");
+                await add.Completion;
+                Assert.Equal(PackageOperationState.Failed, add.State);
+                Assert.Contains("build or script compile", add.Error);
+            }
+            Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+        }
+        finally { PackageOperationLock.s_patience = patience; }
     }
 
     [Fact]
@@ -1368,7 +1394,7 @@ public class PackageManagerFacadeTests : IDisposable
         manifest.Save(_layout.ManifestPath);
         _manager.Reload();
 
-        Run(_manager.RestoreMissing(automatic: true));
+        Run(_manager.RestoreMissing(origin: OperationOrigin.OnOpen));
 
         Assert.Equal("2.0.0", _manager.Find("com.a.x")!.Version);
         Assert.True(File.Exists(CodeFile("com.a.y")));
@@ -1616,7 +1642,7 @@ public class PackageManagerFacadeTests : IDisposable
         manifest.Save(_layout.ManifestPath);
         _manager.Reload();
 
-        PackageOperation op = _manager.RestoreMissing("com.a.app", automatic: true);
+        PackageOperation op = _manager.RestoreMissing("com.a.app", OperationOrigin.OnOpen);
         await op.Completion;
         Assert.True(op.State == PackageOperationState.Succeeded, op.Error);
         Assert.Equal("2.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.app"].Version);
@@ -1697,16 +1723,6 @@ public class PackageManagerFacadeTests : IDisposable
         Assert.Equal(1, _source.FetchCount);
     }
 
-    [Fact]
-    public void BuildsShareThePackageLockAndChangesWaitForThem()
-    {
-        using PackageOperationLock first = PackageOperationLock.AcquireForBuild(_layout.OperationLockPath);
-        using PackageOperationLock second = PackageOperationLock.AcquireForBuild(_layout.OperationLockPath);
-
-        Assert.True(PackageOperationLock.IsHeld(_layout.OperationLockPath));
-        Assert.Throws<NotNowException>(() => PackageOperationLock.Acquire(_layout.OperationLockPath));
-    }
-
     // A pulled lock moved app on to a version needing lib 3; the folders on disk are still the old app and lib 2. What
     // the lock says app needs counts until app is restored, not what its stale package.json says.
     [Fact]
@@ -1780,7 +1796,7 @@ public class PackageManagerFacadeTests : IDisposable
         Run(_manager.Add("fake:com.a.top", "1.0.0"));
         File.WriteAllText(_layout.ManifestPath, File.ReadAllText(_layout.ManifestPath).Replace("\"1.0.0\"", "\"2.0.0\""));
         _manager.Reload();
-        Run(_manager.RestoreMissing(automatic: true));
+        Run(_manager.RestoreMissing(origin: OperationOrigin.OnOpen));
         Assert.Equal(FolderState.Unlisted, _manager.Find("com.a.mid")!.State);
 
         Run(_manager.Remove("com.a.top"));
