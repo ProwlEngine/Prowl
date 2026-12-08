@@ -2300,7 +2300,8 @@ public class EditorAssetBackend : AssetBackend
             return;
         }
 
-        string relativePath = ToRelativePath(evt.Path);
+        if (_project.GetAssetPath(evt.Path) is not { } assetPath) return;
+        string relativePath = NormalizePath(assetPath);
         if (Project.IsHidden(relativePath) || !IsInsideAssetFolder(evt.Path, relativePath)) return;
 
         // Skip .meta files we manage them
@@ -2565,7 +2566,7 @@ public class EditorAssetBackend : AssetBackend
 
     /// <summary>Normalize a path to use forward slashes, relative to Assets/, with no trailing slash.</summary>
     public static string NormalizePath(string path)
-        => path.Replace('\\', '/').TrimEnd('/');
+        => Project.NormalizePrefix(path.Replace('\\', '/').TrimEnd('/'));
 
     /// <summary>Resolve a relative path to its absolute form, rejecting any that escape the Assets
     /// folder via ".." segments or a rooted path.</summary>
@@ -2574,7 +2575,8 @@ public class EditorAssetBackend : AssetBackend
         string rootFolder = Project.IsPackagePath(relativePath) ? _project.PackagesPath : _project.AssetsPath;
         absolutePath = Path.GetFullPath(_project.GetAbsolutePath(relativePath));
         string root = Path.GetFullPath(rootFolder) + Path.DirectorySeparatorChar;
-        if (!absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        string inRoot = Project.IsPackagePath(relativePath) ? relativePath[Project.PackagesPrefix.Length..] : relativePath;
+        if (!absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || inRoot.Contains(':'))
         {
             Runtime.Debug.LogWarning($"Rejected path '{relativePath}': it resolves outside the asset folders.");
             return false;
