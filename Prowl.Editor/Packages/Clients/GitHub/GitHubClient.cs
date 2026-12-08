@@ -257,16 +257,13 @@ public sealed class GitHubClient
         string what = reference == null ? repo : $"'{reference}' in {repo}";
         switch (status)
         {
-            case HttpStatusCode.NotFound:
+            // 422: GitHub read the repository but found no commit for the ref.
+            case HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity:
+                bool notFound = status == HttpStatusCode.NotFound;
                 return new GitHubAccessException(_token == null
                     ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
-                    : $"Could not find {what} on GitHub, or the GitHub token the editor was started with cannot read it.", tokenLacksAccess: tokenSent);
-
-            // GitHub read the repository but found no commit for the ref.
-            case HttpStatusCode.UnprocessableEntity:
-                return new GitHubAccessException(_token == null
-                    ? $"Could not find {what} on GitHub. Check the spelling. If the repository is private, {TokenHint}."
-                    : $"Could not find {what} on GitHub.", tokenLacksAccess: false);
+                    : $"Could not find {what} on GitHub{(notFound ? ", or the GitHub token the editor was started with cannot read it" : "")}.",
+                    tokenLacksAccess: notFound && tokenSent);
 
             case HttpStatusCode.Unauthorized:
                 return new GitHubTokenRefusedException($"GitHub refused the token the editor was started with; it may have expired. To use a new one, {TokenHint}.");
