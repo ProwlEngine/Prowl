@@ -236,9 +236,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                     ContentHash = hashes[p.Name],
                     AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
                 };
-                // The entry the manifest already has keeps its spelling and range, with only its version moved.
+                // The entry the manifest already has keeps its spelling and range, with only its version moved, while the range admits it.
                 if (writeManifest && p.AddedFor.Count == 0)
                     manifest.Dependencies[p.Name] = manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? listed) && SameSource(listed.Source, p.Spec)
+                        && (listed.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, listed.Range))
                         ? listed with { Version = p.Pin }
                         : new PackageDependency(p.Spec, p.Pin);
             }
