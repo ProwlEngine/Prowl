@@ -291,7 +291,7 @@ public sealed class GitHubClient
                     lock (_limitLock) _limits[limit] = (reset ?? DateTimeOffset.Now.AddMinutes(1), message);
                     return new PackageRateLimitException(message, reset);
                 }
-                return new GitHubAccessException($"GitHub denied access to {what}. The token may be missing a scope or SSO authorization.");
+                return new GitHubAccessException($"GitHub denied access to {what}. The token may be missing a scope or SSO authorization.", tokenLacksAccess: tokenSent);
 
             default:
                 return new PackageException($"GitHub answered {(int)status} {detail} for {what}.");
