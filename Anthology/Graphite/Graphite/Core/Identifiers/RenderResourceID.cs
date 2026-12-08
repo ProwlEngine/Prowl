@@ -9,14 +9,14 @@ namespace Prowl.Graphite;
 [DebuggerDisplay("{ToString(),nq}")]
 public readonly struct RenderResourceID : IEquatable<RenderResourceID>, IFormattable
 {
-    internal readonly int Value;
+    internal readonly int _value;
 
-    internal RenderResourceID(int value) { Value = value; }
+    internal RenderResourceID(int value) { _value = value; }
 
     /// <summary>
     /// True if interned, false if default.
     /// </summary>
-    public bool IsValid => Value != 0;
+    public bool IsValid => _value != 0;
 
     private static readonly Interner s_interner = new();
 
@@ -30,7 +30,7 @@ public readonly struct RenderResourceID : IEquatable<RenderResourceID>, IFormatt
     /// Slow reverse lookup. Null if never interned.
     /// </summary>
     public static string? ToString(RenderResourceID id)
-        => s_interner.TryGetKey(id.Value, out string? key) ? key : null;
+        => s_interner.TryGetKey(id._value, out string? key) ? key : null;
 
     /// <summary>
     /// String-to-ID conversion via Intern.
@@ -40,7 +40,7 @@ public readonly struct RenderResourceID : IEquatable<RenderResourceID>, IFormatt
 
     /// <inheritdoc/>
     public bool Equals(RenderResourceID other)
-        => Value == other.Value;
+        => _value == other._value;
 
     /// <inheritdoc/>
     public override bool Equals(object? obj)
@@ -48,21 +48,21 @@ public readonly struct RenderResourceID : IEquatable<RenderResourceID>, IFormatt
 
     /// <inheritdoc/>
     public override int GetHashCode()
-        => Value;
+        => _value;
 
     /// <inheritdoc/>
     public static bool operator ==(RenderResourceID a, RenderResourceID b)
-        => a.Value == b.Value;
+        => a._value == b._value;
 
     /// <inheritdoc/>
     public static bool operator !=(RenderResourceID a, RenderResourceID b)
-        => a.Value != b.Value;
+        => a._value != b._value;
 
     /// <summary>
     /// Hot-path safe; use static ToString for the name.
     /// </summary>
     public override string ToString()
-        => $"RenderResourceID({Value})";
+        => $"RenderResourceID({_value})";
 
     /// <summary>
     /// Implements IFormattable; ignores format/provider.

@@ -112,7 +112,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void RestoreRefusesAnArchiveWhoseFilesChanged()
+    public async Task RestoreRefusesAnArchiveWhoseFilesChanged()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         Directory.Delete(_layout.FolderOf("com.a.lib"), true);
@@ -125,7 +125,7 @@ public class PackageManagerFacadeTests : IDisposable
         _manager.Reload();
 
         PackageOperation op = _manager.RestoreMissing();
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("changed upstream", op.Error);
@@ -134,7 +134,7 @@ public class PackageManagerFacadeTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ADependencyNamedLikeALocalPackageIsRefused(bool localCopy)
+    public async Task ADependencyNamedLikeALocalPackageIsRefused(bool localCopy)
     {
         if (localCopy)
         {
@@ -145,7 +145,7 @@ public class PackageManagerFacadeTests : IDisposable
         File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.lib"), "Mine.cs"), "// mine");
 
         PackageOperation op = _manager.Add("fake:com.a.app", "1.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("com.a.lib", op.Error);
@@ -170,7 +170,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void RemovingAPackageWithAFileInUseLeavesItWhole()
+    public async Task RemovingAPackageWithAFileInUseLeavesItWhole()
     {
         if (!OperatingSystem.IsWindows()) return;
         Run(_manager.Add("fake:com.a.app", "1.0.0"));
@@ -180,7 +180,7 @@ public class PackageManagerFacadeTests : IDisposable
         using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             op = _manager.Remove("com.a.app");
-            op.Completion.GetAwaiter().GetResult();
+            await op.Completion;
         }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
@@ -212,11 +212,11 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void DiscardingChangesClearsTheModifiedStateAtOnce()
+    public async Task DiscardingChangesClearsTheModifiedStateAtOnce()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         File.WriteAllText(CodeFile("com.a.lib"), "class Code { int mine; }");
-        _manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
 
         Run(_manager.DiscardChanges("com.a.lib"));
@@ -252,7 +252,7 @@ public class PackageManagerFacadeTests : IDisposable
     });
 
     [Fact]
-    public void ALockThatCannotBeSavedPutsTheOldPackageBack()
+    public async Task ALockThatCannotBeSavedPutsTheOldPackageBack()
     {
         PublishLib3();
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -262,7 +262,7 @@ public class PackageManagerFacadeTests : IDisposable
         try
         {
             op = _manager.ChangeVersion("com.a.lib", "3.0.0");
-            op.Completion.GetAwaiter().GetResult();
+            await op.Completion;
         }
         finally { Directory.Delete(_layout.LockPath + ".tmp"); }
 
@@ -320,7 +320,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
+    public async Task AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
@@ -329,7 +329,7 @@ public class PackageManagerFacadeTests : IDisposable
         try
         {
             op = _manager.Remove("com.a.lib");
-            op.Completion.GetAwaiter().GetResult();
+            await op.Completion;
         }
         finally { Directory.Delete(_layout.ManifestPath + ".tmp"); }
 
@@ -339,13 +339,13 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ChangingAVersionAnInstalledPackagePinsIsRefused()
+    public async Task ChangingAVersionAnInstalledPackagePinsIsRefused()
     {
         PublishLib3();
         Run(_manager.Add("fake:com.a.app", "1.0.0"));
 
         PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("com.a.app", op.Error);
@@ -532,11 +532,11 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void EditedFileShowsAsModifiedAndDiscardPutsItBackWithABackup()
+    public async Task EditedFileShowsAsModifiedAndDiscardPutsItBackWithABackup()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         File.WriteAllText(CodeFile("com.a.lib"), "edited");
-        _manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
 
         PackageOperation op = Run(_manager.DiscardChanges("com.a.lib"));
@@ -666,14 +666,14 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void AddFromDiskRefusesANameThatIsNotAPackageName()
+    public async Task AddFromDiskRefusesANameThatIsNotAPackageName()
     {
         string source = Path.Combine(_root, "incoming");
         Directory.CreateDirectory(source);
         File.WriteAllText(Path.Combine(source, "package.json"), "{\"name\":\"../Escaped\",\"version\":\"1.0.0\"}");
 
         PackageOperation op = _manager.AddFromDisk(source);
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.NotEqual(PackageOperationState.Succeeded, op.State);
         Assert.False(Directory.Exists(Path.Combine(_root, "Escaped")));
@@ -684,7 +684,7 @@ public class PackageManagerFacadeTests : IDisposable
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         string source = Path.Combine(_root, "incoming");
-        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), source);
+        PackageFiles.CopyDirectory(_layout.FolderOf("com.a.lib"), source, cancel: TestContext.Current.CancellationToken);
         Run(_manager.Remove("com.a.lib"));
 
         Run(_manager.AddFromDisk(source));
@@ -710,21 +710,21 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void UpdateCheckIsReportedWhileItRuns()
+    public async Task UpdateCheckIsReportedWhileItRuns()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         _source.ListGate = new TaskCompletionSource();
 
-        Task check = _manager.CheckForUpdatesAsync();
+        Task check = _manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
         Assert.True(_manager.IsCheckingForUpdates);
 
         _source.ListGate.SetResult();
-        check.GetAwaiter().GetResult();
+        await check;
         Assert.False(_manager.IsCheckingForUpdates);
     }
 
     [Fact]
-    public void UpdateBlockedByAFileInUseLeavesTheOldVersionWhole()
+    public async Task UpdateBlockedByAFileInUseLeavesTheOldVersionWhole()
     {
         if (!OperatingSystem.IsWindows()) return;
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
@@ -734,7 +734,7 @@ public class PackageManagerFacadeTests : IDisposable
         using (new FileStream(CodeFile("com.a.lib"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             PackageOperation op = _manager.ChangeVersion("com.a.lib", "2.1.0");
-            op.Completion.GetAwaiter().GetResult();
+            await op.Completion;
             Assert.Equal(PackageOperationState.Failed, op.State);
         }
 
@@ -748,7 +748,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void DependencyFromAnotherSourceDoesNotReplaceTheInstalledOne()
+    public async Task DependencyFromAnotherSourceDoesNotReplaceTheInstalledOne()
     {
         Run(_manager.Add("fake:com.a.app", "1.0.0"));
         _source.Publish("com.b.fork", "2.0.0", new()
@@ -759,7 +759,7 @@ public class PackageManagerFacadeTests : IDisposable
         Publish("com.a.other", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.b.fork\",\"version\":\"2.0.0\"}");
 
         PackageOperation op = _manager.Add("fake:com.a.other", "1.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal("fake:com.a.lib", _manager.Find("com.a.lib")!.Spec);
@@ -767,7 +767,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void KeptInstalledVersionMustBeInsideTheNewDependentsRange()
+    public async Task KeptInstalledVersionMustBeInsideTheNewDependentsRange()
     {
         _source.CombinesToHighest = true;
         Publish("com.a.lib", "1.0.0");
@@ -775,21 +775,21 @@ public class PackageManagerFacadeTests : IDisposable
         Publish("com.a.old", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"1.0.0\",\"range\":\"1.0.0\"}");
 
         PackageOperation op = _manager.Add("fake:com.a.old", "1.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Null(_manager.Find("com.a.old"));
     }
 
     [Fact]
-    public void ChangingAVersionOutsideAnInstalledDependentsRangeIsRefused()
+    public async Task ChangingAVersionOutsideAnInstalledDependentsRangeIsRefused()
     {
         Publish("com.a.ranged", "1.0.0", "\"com.a.lib\":{\"source\":\"fake:com.a.lib\",\"version\":\"2.0.0\",\"range\":\"2.0.0\"}");
         Run(_manager.Add("fake:com.a.ranged", "1.0.0"));
         Publish("com.a.lib", "3.0.0");
 
         PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal("2.0.0", _manager.Find("com.a.lib")!.Version);
@@ -866,14 +866,14 @@ public class PackageManagerFacadeTests : IDisposable
     [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
     [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
     [InlineData("""{"dependencies":{"com.a.lib":{"source":"fake:com.a.lib"},"com.a.lib":{"source":"fake:com.a.lib"}}}""")]
-    public void AnUnreadableManifestRefusesChanges(string manifest)
+    public async Task AnUnreadableManifestRefusesChanges(string manifest)
     {
         Directory.CreateDirectory(_layout.PackagesFolder);
         File.WriteAllText(_layout.ManifestPath, manifest);
         _manager.Reload();
 
         PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
@@ -973,14 +973,14 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void AMissingPackageCannotBeMadeALocalCopy()
+    public async Task AMissingPackageCannotBeMadeALocalCopy()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
         _manager.Reload();
 
         PackageOperation op = _manager.MakeLocalCopy("com.a.lib");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
@@ -1044,13 +1044,13 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ARenamedFileCountsAsAChange()
+    public async Task ARenamedFileCountsAsAChange()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        _manager.RefreshModifiedAsync().Wait();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
 
         File.Move(CodeFile("com.a.lib"), Path.Combine(_layout.FolderOf("com.a.lib"), "Runtime", "Renamed.cs"));
-        _manager.RefreshModifiedAsync().Wait();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
 
         Assert.True(_manager.StatusOf("com.a.lib").Modified);
     }
@@ -1076,7 +1076,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ACancelDuringTheImportStillDropsWhatTheNewVersionNoLongerNeeds()
+    public async Task ACancelDuringTheImportStillDropsWhatTheNewVersionNoLongerNeeds()
     {
         PublishXWithDroppedY();
         Run(_manager.Add("fake:com.a.x", "1.0.0"));
@@ -1086,7 +1086,7 @@ public class PackageManagerFacadeTests : IDisposable
 
         op = _manager.ChangeVersion("com.a.x", "2.0.0");
         _source.ResolveGate.SetResult();
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Succeeded, op.State);
         Assert.False(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.y"));
@@ -1132,7 +1132,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void AFailedDropAfterAGoodInstallIsAWarning()
+    public async Task AFailedDropAfterAGoodInstallIsAWarning()
     {
         if (!OperatingSystem.IsWindows()) return;
         PublishXWithDroppedY();
@@ -1142,7 +1142,7 @@ public class PackageManagerFacadeTests : IDisposable
         using (File.Open(CodeFile("com.a.y"), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             op = _manager.ChangeVersion("com.a.x", "2.0.0");
-            op.Completion.GetAwaiter().GetResult();
+            await op.Completion;
         }
 
         Assert.Equal(PackageOperationState.Succeeded, op.State);
@@ -1190,7 +1190,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void AnEditIsFoundWhenTheLockHashDiffersFromTheMarker()
+    public async Task AnEditIsFoundWhenTheLockHashDiffersFromTheMarker()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         PackageLock lockFile = PackageLock.Load(_layout.LockPath);
@@ -1199,7 +1199,7 @@ public class PackageManagerFacadeTests : IDisposable
         _manager.Reload();
         File.WriteAllText(CodeFile("com.a.lib"), "edited");
 
-        _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(FolderState.Modified, _manager.Find("com.a.lib")!.State);
     }
@@ -1289,7 +1289,7 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
-    public void ClosingWhileARemovedPackageImportsCancelsTheOperation()
+    public async Task ClosingWhileARemovedPackageImportsCancelsTheOperation()
     {
         PublishDroppingChain();
         Run(_manager.Add("fake:com.a.x", "1.0.0"));
@@ -1302,13 +1302,13 @@ public class PackageManagerFacadeTests : IDisposable
         };
 
         PackageOperation op = _manager.ChangeVersion("com.a.x", "2.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Cancelled, op.State);
     }
 
     [Fact]
-    public void AScanOverlappingADiscardDoesNotMarkThePackageModified()
+    public async Task AScanOverlappingADiscardDoesNotMarkThePackageModified()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         File.WriteAllText(CodeFile("com.a.lib"), "class Code { int mine; }");
@@ -1324,13 +1324,13 @@ public class PackageManagerFacadeTests : IDisposable
             return hash;
         };
 
-        _manager.RefreshModifiedAsync().GetAwaiter().GetResult();
+        await _manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
     }
 
     [Fact]
-    public void ChangingAVersionOutsideALocalPackagesRangeIsRefused()
+    public async Task ChangingAVersionOutsideALocalPackagesRangeIsRefused()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         string mine = Path.Combine(_layout.PackagesFolder, "com.a.mine");
@@ -1341,14 +1341,14 @@ public class PackageManagerFacadeTests : IDisposable
         Publish("com.a.lib", "3.0.0");
 
         PackageOperation op = _manager.ChangeVersion("com.a.lib", "3.0.0");
-        op.Completion.GetAwaiter().GetResult();
+        await op.Completion;
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal("2.0.0", _manager.Find("com.a.lib")!.Version);
     }
 
     [Fact]
-    public void AnUnexpectedUpdateCheckErrorIsLogged()
+    public async Task AnUnexpectedUpdateCheckErrorIsLogged()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         _source.ListGate = new TaskCompletionSource();
@@ -1356,7 +1356,7 @@ public class PackageManagerFacadeTests : IDisposable
         var logged = new List<string>();
         void Capture(Prowl.Runtime.LogEvent e) { if (e.Severity == Prowl.Runtime.LogSeverity.Exception) lock (logged) logged.Add(e.Message); }
         Prowl.Runtime.Debug.OnLog += Capture;
-        try { _manager.CheckForUpdatesAsync().GetAwaiter().GetResult(); }
+        try { await _manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken); }
         finally { Prowl.Runtime.Debug.OnLog -= Capture; }
 
         Assert.NotNull(_manager.StatusOf("com.a.lib").UpdateCheckError);

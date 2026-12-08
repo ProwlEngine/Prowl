@@ -26,49 +26,49 @@ namespace Prowl.Runtime;
 public class NavMeshLink : Component
 {
     [Tooltip("Link start position, local to this GameObject.")]
-    [SerializeField] private Float3 startPoint = new(0, 0, -2.5f);
+    [SerializeField] [FormerlySerializedAs("startPoint")] private Float3 _startPoint = new(0, 0, -2.5f);
 
     [Tooltip("Link end position, local to this GameObject.")]
-    [SerializeField] private Float3 endPoint = new(0, 0, 2.5f);
+    [SerializeField] [FormerlySerializedAs("endPoint")] private Float3 _endPoint = new(0, 0, 2.5f);
 
     [Tooltip("World-space width of the link: how wide a span of the edge it covers, which is also how far its endpoints may snap to reach walkable surface. 0 uses the agent's own radius.")]
-    [SerializeField] private float width;
+    [SerializeField] [FormerlySerializedAs("width")] private float _width;
 
     [Tooltip("Whether the link can be traversed in both directions.")]
-    [SerializeField] private bool bidirectional = true;
+    [SerializeField] [FormerlySerializedAs("bidirectional")] private bool _bidirectional = true;
 
     [Tooltip("The link's area. Traversal cost comes from this area's cost, and agents whose mask excludes it won't use the link.")]
-    [SerializeField] private NavMeshArea area = NavMeshAreas.Jump;
+    [SerializeField] [FormerlySerializedAs("area")] private NavMeshArea _area = NavMeshAreas.Jump;
 
     [Tooltip("Whether the link is traversable. Toggling at runtime rebuilds the affected tiles (with Auto Rebuild on).")]
-    [SerializeField] private bool activated = true;
+    [SerializeField] [FormerlySerializedAs("activated")] private bool _activated = true;
 
     [Tooltip("Follow Transform movement at runtime by rebuilding the affected tiles when the endpoints move. Meant for occasional repositioning, not per-frame motion — every move pays a partial rebuild.")]
-    [SerializeField] private bool autoUpdatePosition;
+    [SerializeField] [FormerlySerializedAs("autoUpdatePosition")] private bool _autoUpdatePosition;
 
     [Tooltip("Automatically rebuild the affected tiles of matching surfaces when this link changes (enable/disable, Activated, moves with Auto Update Position). Turn off in games that manage rebuilds themselves with explicit sources.")]
-    [SerializeField] private bool autoRebuild = true;
+    [SerializeField] [FormerlySerializedAs("autoRebuild")] private bool _autoRebuild = true;
 
     [Tooltip("Agent types whose bakes include this link.")]
-    [SerializeField] private NavMeshAgentTypeSet agentTypes = new();
+    [SerializeField] [FormerlySerializedAs("agentTypes")] private NavMeshAgentTypeSet _agentTypes = new();
 
     // Writing any part of the definition re-offers the link and rebuilds around both its old and
     // new endpoints, so a spawn-then-configure write lands without waiting for a frame. Each one
     // no-ops on an unchanged value: an edit costs partial rebuilds, not a field assignment.
-    public Float3 StartPoint { get => startPoint; set => SetDefinition(ref startPoint, value); }
-    public Float3 EndPoint { get => endPoint; set => SetDefinition(ref endPoint, value); }
-    public float Width { get => width; set => SetDefinition(ref width, value); }
-    public bool Bidirectional { get => bidirectional; set => SetDefinition(ref bidirectional, value); }
-    public NavMeshArea Area { get => area; set => SetDefinition(ref area, value); }
+    public Float3 StartPoint { get => _startPoint; set => SetDefinition(ref _startPoint, value); }
+    public Float3 EndPoint { get => _endPoint; set => SetDefinition(ref _endPoint, value); }
+    public float Width { get => _width; set => SetDefinition(ref _width, value); }
+    public bool Bidirectional { get => _bidirectional; set => SetDefinition(ref _bidirectional, value); }
+    public NavMeshArea Area { get => _area; set => SetDefinition(ref _area, value); }
 
     /// <summary>Toggling this rebuilds the affected tiles in place.</summary>
     public bool Activated
     {
-        get => activated;
+        get => _activated;
         set
         {
-            if (activated == value) return;
-            activated = value;
+            if (_activated == value) return;
+            _activated = value;
             ApplyChange(edited: false);
         }
     }
@@ -80,18 +80,18 @@ public class NavMeshLink : Component
     /// Edits made to the set in place are picked up on the next frame.</summary>
     public NavMeshAgentTypeSet AgentTypes
     {
-        get => agentTypes;
+        get => _agentTypes;
         set
         {
-            if (ReferenceEquals(agentTypes, value)) return;
-            agentTypes = value ?? new();
+            if (ReferenceEquals(_agentTypes, value)) return;
+            _agentTypes = value ?? new();
             ApplyChange(edited: true);
         }
     }
 
     // LateUpdate and RequestRebuild read these when they run, so there is nothing to apply.
-    public bool AutoUpdatePosition { get => autoUpdatePosition; set => autoUpdatePosition = value; }
-    public bool AutoRebuild { get => autoRebuild; set => autoRebuild = value; }
+    public bool AutoUpdatePosition { get => _autoUpdatePosition; set => _autoUpdatePosition = value; }
+    public bool AutoRebuild { get => _autoRebuild; set => _autoRebuild = value; }
 
     /// <summary>Persistent id stamped on the baked connections, resolving a traversing agent back
     /// to this component (<see cref="NavMeshAgent.CurrentOffMeshLinkData"/>). Derived from the
@@ -138,7 +138,7 @@ public class NavMeshLink : Component
     /// <summary>Committed separately from the rest, and only after a rebuild has run: narrowing
     /// the scope has to rebuild the surfaces the link is being taken OFF, and those are only
     /// identifiable from the previous snapshot.</summary>
-    private void CaptureAppliedScope() => _appliedAgentTypes = agentTypes.Clone();
+    private void CaptureAppliedScope() => _appliedAgentTypes = _agentTypes.Clone();
 
     /// The setters, an inspector edit and AutoUpdatePosition all land here: rebuild around the OLD
     /// endpoints so those tiles drop the stale connection, then around the new ones so they gain it.
@@ -174,7 +174,7 @@ public class NavMeshLink : Component
 
     /// <summary>Does this link apply to bakes for the given agent type?</summary>
     public bool AffectsAgentType(NavMeshAgentTypeId agentTypeId)
-        => agentTypes.Contains(agentTypeId);
+        => _agentTypes.Contains(agentTypeId);
 
     /// <summary>World-space start position.</summary>
     public Float3 WorldStart => Transform.TransformPoint(StartPoint);
@@ -263,7 +263,7 @@ public class NavMeshLink : Component
             if (Activated) CatchUp();
         }
 
-        bool edited = !agentTypes.SameAs(_appliedAgentTypes);
+        bool edited = !_agentTypes.SameAs(_appliedAgentTypes);
         bool moved = AutoUpdatePosition
             && (Float3.Distance(WorldStart, _appliedStart) > 0.01 || Float3.Distance(WorldEnd, _appliedEnd) > 0.01);
         if (edited || moved) ApplyChange(edited);

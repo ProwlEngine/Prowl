@@ -52,7 +52,7 @@ public abstract class IsolatedSession
 /// </summary>
 public static class IsolatedWorld
 {
-    private static object? _savedSceneUndo;
+    private static object? s_savedSceneUndo;
 
     internal static event Action<IsolatedSession>? SessionSaved;
 
@@ -122,7 +122,7 @@ public static class IsolatedWorld
         session.World = world;
         session.IsDirty = false;
         Current = session;
-        _savedSceneUndo = Undo.PushContext();
+        s_savedSceneUndo = Undo.PushContext();
         OriginalSceneName = editWorld.Name;
     }
 
@@ -143,8 +143,8 @@ public static class IsolatedWorld
         Current = null;
         OriginalSceneName = null;
         session.IsDirty = false;
-        Undo.PopContext(_savedSceneUndo);
-        _savedSceneUndo = null;
+        Undo.PopContext(s_savedSceneUndo);
+        s_savedSceneUndo = null;
     }
 
     /// <summary>

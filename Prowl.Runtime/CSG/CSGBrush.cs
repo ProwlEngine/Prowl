@@ -52,13 +52,13 @@ public struct SurfaceData
 [AddComponentMenu("CSG/CSG Brush")]
 public sealed class CSGBrush : Component
 {
-    [SerializeField] private CSGOperation operation = CSGOperation.Additive;
+    [SerializeField] [FormerlySerializedAs("operation")] private CSGOperation _operation = CSGOperation.Additive;
 #pragma warning disable PROWLCO003 // Pure geometry, reaches nothing in the scene
-    [SerializeField, HideInInspector] private CSGControlMesh controlMesh = CSGControlMesh.FromPlanes(GeometryGenerator.BoxPlanes(Float3.One))!;
+    [SerializeField, HideInInspector] [FormerlySerializedAs("controlMesh")] private CSGControlMesh _controlMesh = CSGControlMesh.FromPlanes(GeometryGenerator.BoxPlanes(Float3.One))!;
 #pragma warning restore PROWLCO003
 
-    /// <summary>Texture and flag data, one per face of <see cref="controlMesh"/>.</summary>
-    [SerializeField, HideInInspector] private SurfaceData[] surfaces = [];
+    /// <summary>Texture and flag data, one per face of <see cref="_controlMesh"/>.</summary>
+    [SerializeField, HideInInspector] [FormerlySerializedAs("surfaces")] private SurfaceData[] _surfaces = [];
 
     public CSGBrushFlags Flags;
 
@@ -73,7 +73,7 @@ public sealed class CSGBrush : Component
     [SerializeIgnore] private int[] _faceToPlane = [];
 
     /// <summary>The last shape that built, kept with the brush while its points and faces do not build.</summary>
-    [SerializeField, HideInInspector] private CSGControlMesh? lastGood;
+    [SerializeField, HideInInspector] [FormerlySerializedAs("lastGood")] private CSGControlMesh? _lastGood;
 
     // The points the CSG builds from: the control mesh, a repaired copy of it, or the last good shape
     [SerializeIgnore] private CSGControlMesh? _buildMesh;
@@ -84,28 +84,28 @@ public sealed class CSGBrush : Component
 
     public CSGOperation Operation
     {
-        get => operation;
+        get => _operation;
         set
         {
-            if (operation == value) return;
-            operation = value;
+            if (_operation == value) return;
+            _operation = value;
             Version++;
         }
     }
 
     /// <summary>The points and faces that are the brush. Change them, then call <see cref="ApplyControlMesh"/>.</summary>
-    public CSGControlMesh ControlMesh => controlMesh;
+    public CSGControlMesh ControlMesh => _controlMesh;
 
     /// <summary>One outward plane per face, fitted through its corners. Derived from the points, for texturing and face directions.</summary>
-    public Plane[] Planes => _planes ??= controlMesh.ToPlanes();
+    public Plane[] Planes => _planes ??= _controlMesh.ToPlanes();
 
     /// <summary>Texture and flag data, one per face.</summary>
     public SurfaceData[] Surfaces
     {
         get
         {
-            if (surfaces.Length != controlMesh.Polygons.Count) ResizeSurfaces();
-            return surfaces;
+            if (_surfaces.Length != _controlMesh.Polygons.Count) ResizeSurfaces();
+            return _surfaces;
         }
     }
 
@@ -121,7 +121,7 @@ public sealed class CSGBrush : Component
     /// <summary>Whether the faces had stray faces clipped or holes filled to enclose a solid. The control mesh keeps them as made.</summary>
     public bool IsRepaired
     {
-        get { EnsureShape(); return _valid && !_usesLastGood && !ReferenceEquals(_buildMesh, controlMesh); }
+        get { EnsureShape(); return _valid && !_usesLastGood && !ReferenceEquals(_buildMesh, _controlMesh); }
     }
 
     /// <summary>Whether the points and faces do not build even repaired, such as folded through themselves, so the CSG uses the last shape that did.</summary>
@@ -146,7 +146,7 @@ public sealed class CSGBrush : Component
     public List<Float3> FaceCorners(int face)
     {
         var result = new List<Float3>();
-        foreach (int i in controlMesh.PolygonPoints(face)) result.Add(controlMesh.Points[i]);
+        foreach (int i in _controlMesh.PolygonPoints(face)) result.Add(_controlMesh.Points[i]);
         return result;
     }
 
@@ -183,8 +183,8 @@ public sealed class CSGBrush : Component
     /// <summary>Puts a whole shape in place, its points and its surfaces, as an edit or a cancelled edit does.</summary>
     public void SetShape(CSGControlMesh points, SurfaceData[] newSurfaces)
     {
-        controlMesh = points;
-        surfaces = newSurfaces;
+        _controlMesh = points;
+        _surfaces = newSurfaces;
         ResizeSurfaces();
         InvalidateShape();
     }
@@ -192,7 +192,7 @@ public sealed class CSGBrush : Component
     public void SetSurface(int index, SurfaceData surface)
     {
         if (index < 0 || index >= Surfaces.Length) throw new ArgumentOutOfRangeException(nameof(index));
-        surfaces[index] = surface;
+        _surfaces[index] = surface;
         Version++;
     }
 
@@ -213,18 +213,18 @@ public sealed class CSGBrush : Component
         if (_shape != null) return;
 
         int[]? sourceOfPolygon = null;
-        CSGControlMesh? built = controlMesh.Check() == CSGMeshProblem.None ? controlMesh : controlMesh.Repaired(out sourceOfPolygon);
+        CSGControlMesh? built = _controlMesh.Check() == CSGMeshProblem.None ? _controlMesh : _controlMesh.Repaired(out sourceOfPolygon);
         if (built != null && built.Check() != CSGMeshProblem.None) built = null;
 
-        _usesLastGood = built == null && (lastGood ?? _built) != null;
+        _usesLastGood = built == null && (_lastGood ?? _built) != null;
         if (built != null)
         {
             _built = built.Clone();
-            lastGood = null;
+            _lastGood = null;
         }
         else if (_usesLastGood)
         {
-            built = lastGood ??= _built;
+            built = _lastGood ??= _built;
             sourceOfPolygon = NearestPolygons(built!);
         }
 
@@ -242,15 +242,15 @@ public sealed class CSGBrush : Component
     private int[] NearestPolygons(CSGControlMesh other)
     {
         int[] result = new int[other.Polygons.Count];
-        int count = controlMesh.Polygons.Count;
+        int count = _controlMesh.Polygons.Count;
         for (int p = 0; p < result.Length; p++)
         {
             Float3 normal = other.PolygonNormal(p), centre = other.PolygonCentre(p);
             float best = float.MaxValue;
             for (int q = 0; q < count; q++)
             {
-                Float3 own = controlMesh.PolygonNormal(q);
-                float score = 1f - Float3.Dot(normal, own) + MathF.Abs(Float3.Dot(own, centre - controlMesh.PolygonCentre(q)));
+                Float3 own = _controlMesh.PolygonNormal(q);
+                float score = 1f - Float3.Dot(normal, own) + MathF.Abs(Float3.Dot(own, centre - _controlMesh.PolygonCentre(q)));
                 if (score >= best) continue;
                 best = score;
                 result[p] = q;
@@ -261,12 +261,12 @@ public sealed class CSGBrush : Component
 
     private void ResizeSurfaces()
     {
-        int count = controlMesh.Polygons.Count;
-        if (surfaces.Length == count) return;
+        int count = _controlMesh.Polygons.Count;
+        if (_surfaces.Length == count) return;
 
         var resized = new SurfaceData[count];
         for (int i = 0; i < resized.Length; i++)
-            resized[i] = i < surfaces.Length ? surfaces[i] : SurfaceData.Default;
-        surfaces = resized;
+            resized[i] = i < _surfaces.Length ? _surfaces[i] : SurfaceData.Default;
+        _surfaces = resized;
     }
 }

@@ -41,14 +41,14 @@ public class NuGetAssetsFileTests
             var units = new List<CompilationUnit> { new() { Name = "Game", CsprojPath = "Game.csproj" } };
 
             int calls = 0;
-            var real = NuGetReferenceResolver.RunDotnet;
-            NuGetReferenceResolver.RunDotnet = (_, _) => { calls++; return (1, "", "boom"); };
+            var real = NuGetReferenceResolver.s_runDotnet;
+            NuGetReferenceResolver.s_runDotnet = (_, _) => { calls++; return (1, "", "boom"); };
             try
             {
                 NuGetReferenceResolver.Resolve(Project, units);
                 NuGetReferenceResolver.Resolve(Project, units);
             }
-            finally { NuGetReferenceResolver.RunDotnet = real; }
+            finally { NuGetReferenceResolver.s_runDotnet = real; }
 
             Assert.Equal(1, calls);
         }

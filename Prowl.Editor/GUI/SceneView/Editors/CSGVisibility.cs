@@ -18,7 +18,7 @@ namespace Prowl.Editor.GUI.SceneView.Editors;
 public static class CSGVisibility
 {
     [InitializeOnLoad]
-    private static void Install() => CSGModel.EditorHidden = brush => brush.HiddenInEditor;
+    private static void Install() => CSGModel.s_editorHidden = brush => brush.HiddenInEditor;
 
     /// <summary>Has the models redraw, without rebuilding them.</summary>
     private static void Changed()

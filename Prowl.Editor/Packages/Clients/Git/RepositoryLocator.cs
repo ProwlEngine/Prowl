@@ -39,7 +39,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
     private static partial Regex LocalPathPattern();
 
     /// <summary>The schemes git is let use: no <c>ext::</c> or other helper that runs a command.</summary>
-    internal static readonly string[] AllowedSchemes = ["https", "http", "ssh", "git", "file"];
+    internal static readonly string[] s_allowedSchemes = ["https", "http", "ssh", "git", "file"];
 
     /// <summary>Whether the repository is on github.com, reached through its API; otherwise git fetches <see cref="Url"/>.</summary>
     public bool IsGitHub => Url == null;
@@ -267,7 +267,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         }
         else
         {
-            if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || !AllowedSchemes.Contains(uri.Scheme, StringComparer.OrdinalIgnoreCase))
+            if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || !s_allowedSchemes.Contains(uri.Scheme, StringComparer.OrdinalIgnoreCase))
             {
                 error = "Use an https://, ssh://, git:// or file:// address, or git@host:path.";
                 return false;

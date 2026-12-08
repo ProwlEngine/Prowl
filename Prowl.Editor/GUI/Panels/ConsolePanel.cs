@@ -57,8 +57,8 @@ public partial class ConsolePanel : DockPanel
     // What the cached layouts were built with, so a font or size change rebuilds them.
     private (float Size, FontFile? Mono, FontFile? Semi, FontFile? Bold) _layoutKey;
 
-    private static readonly List<LogEntry> _messages = [];
-    private static bool _subscribed;
+    private static readonly List<LogEntry> s_messages = [];
+    private static bool s_subscribed;
 
     // Every log waits here until a reader drains it into _messages, so logging from any thread never touches the list.
     private static readonly ConcurrentQueue<(string Message, DebugStackTrace? StackTrace, LogSeverity Severity, DateTime Time)> s_pending = new();
@@ -114,7 +114,7 @@ public partial class ConsolePanel : DockPanel
     /// <summary>Removes every log shown in the Console.</summary>
     public static void Clear()
     {
-        lock (s_messagesLock) _messages.Clear();
+        lock (s_messagesLock) s_messages.Clear();
     }
 
     // Helper class to redirect Console.WriteLine and Console.Error.WriteLine to the console panel.
@@ -133,8 +133,8 @@ public partial class ConsolePanel : DockPanel
     /// ConsolePanel is opened - the status-bar footer relies on this to show logs regardless.</summary>
     public static void EnsureSubscribed()
     {
-        if (_subscribed) return;
-        _subscribed = true;
+        if (s_subscribed) return;
+        s_subscribed = true;
         Debug.OnLog += OnLogMessage;
 
         // Anthology libraries don't have access to Debug.Log, so they use Console.WriteLine or Console.Error.WriteLine.
@@ -162,7 +162,7 @@ public partial class ConsolePanel : DockPanel
         {
             DrainPending();
             int info = 0, warn = 0, err = 0;
-            foreach (LogEntry m in _messages)
+            foreach (LogEntry m in s_messages)
             {
                 if (m.Severity == LogSeverity.Warning) warn += m.Count;
                 else if (m.Severity is LogSeverity.Error or LogSeverity.Exception) err += m.Count;
@@ -178,8 +178,8 @@ public partial class ConsolePanel : DockPanel
         lock (s_messagesLock)
         {
             DrainPending();
-            if (_messages.Count == 0) return null;
-            LogEntry m = _messages[^1];
+            if (s_messages.Count == 0) return null;
+            LogEntry m = s_messages[^1];
             return (m.Severity, m.Message, m.StackTrace?.TypeName, m.Count);
         }
     }
@@ -199,7 +199,7 @@ public partial class ConsolePanel : DockPanel
         {
             DrainPending();
             int count = 0;
-            foreach (LogEntry m in _messages)
+            foreach (LogEntry m in s_messages)
                 if (m.FullMessage == message) count += m.Count;
             return count;
         }
@@ -214,23 +214,23 @@ public partial class ConsolePanel : DockPanel
 
     private static void Append(string message, DebugStackTrace? stackTrace, LogSeverity severity, DateTime time)
     {
-        if (_messages.Count > 0)
+        if (s_messages.Count > 0)
         {
             // Search through the most recent N log entries to find an entry to collapse with.
             const int CollapseSearchWindow = 16;
-            int index = _messages.FindLastIndex(
-                startIndex: _messages.Count - 1,
-                count: int.Min(CollapseSearchWindow, _messages.Count),
+            int index = s_messages.FindLastIndex(
+                startIndex: s_messages.Count - 1,
+                count: int.Min(CollapseSearchWindow, s_messages.Count),
                 match: m => m.FullMessage == message && m.Severity == severity && string.Equals(m.StackTrace.ToString(), stackTrace?.ToString(), StringComparison.Ordinal));
             if (index != -1)
             {
-                LogEntry sameMessage = _messages[index];
+                LogEntry sameMessage = s_messages[index];
                 sameMessage.Count += 1;
                 sameMessage.TimeString = time.ToString("HH:mm:ss");
                 sameMessage.StackTrace = stackTrace ?? sameMessage.StackTrace;
                 sameMessage.TimeLayout = null;
                 sameMessage.CountLayout = null;
-                _messages[index] = sameMessage;
+                s_messages[index] = sameMessage;
                 return;
             }
         }
@@ -239,7 +239,7 @@ public partial class ConsolePanel : DockPanel
         int newLineIndex = message.IndexOfAny('\r', '\n');
         string firstLine = newLineIndex >= 0 ? message.Substring(0, newLineIndex) : message;
 
-        _messages.Add(new LogEntry
+        s_messages.Add(new LogEntry
         {
             Message = firstLine,
             FullMessage = message,
@@ -249,8 +249,8 @@ public partial class ConsolePanel : DockPanel
             StackTrace = stackTrace,
         });
 
-        while (_messages.Count > MaxMessages)
-            _messages.RemoveAt(0);
+        while (s_messages.Count > MaxMessages)
+            s_messages.RemoveAt(0);
     }
 
     // ================================================================
@@ -274,7 +274,7 @@ public partial class ConsolePanel : DockPanel
     private void DrawToolbar(Paper paper, FontFile font, float width)
     {
         int infoCount = 0, warnCount = 0, errCount = 0;
-        foreach (LogEntry m in _messages)
+        foreach (LogEntry m in s_messages)
         {
             if (m.Severity == LogSeverity.Warning) warnCount += m.Count;
             else if (m.Severity is LogSeverity.Error or LogSeverity.Exception) errCount += m.Count;
@@ -359,9 +359,9 @@ public partial class ConsolePanel : DockPanel
     private void DrawMessages(Paper paper, FontFile font, float width, float height)
     {
         int filterHash = HashCode.Combine(_showInfo, _showWarnings, _showErrors, _searchText);
-        if (_lastMessageCount != _messages.Count || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
+        if (_lastMessageCount != s_messages.Count || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
         {
-            _lastMessageCount = _messages.Count;
+            _lastMessageCount = s_messages.Count;
             _lastFilterHash = filterHash;
             _lastCollapseState = _collapse;
             RebuildFilteredList();
@@ -414,7 +414,7 @@ public partial class ConsolePanel : DockPanel
     {
         if (row < 0 || row >= _filteredIndices.Count) return false;
         _selectedFilteredIndex = row;
-        Selection.Select(new ConsoleLogSelection(_messages[_filteredIndices[row]]));
+        Selection.Select(new ConsoleLogSelection(s_messages[_filteredIndices[row]]));
         return true;
     }
 
@@ -422,7 +422,7 @@ public partial class ConsolePanel : DockPanel
     {
         if (_selectedFilteredIndex < 0 || _selectedFilteredIndex >= _filteredIndices.Count) return null;
         int index = _filteredIndices[_selectedFilteredIndex];
-        return index >= 0 && index < _messages.Count ? _messages[index] : null;
+        return index >= 0 && index < s_messages.Count ? s_messages[index] : null;
     }
 
 
@@ -467,17 +467,17 @@ public partial class ConsolePanel : DockPanel
         {
             _layoutKey = key;
             _ellipsis = null;
-            for (int i = 0; i < _messages.Count; i++)
+            for (int i = 0; i < s_messages.Count; i++)
             {
-                LogEntry m = _messages[i];
+                LogEntry m = s_messages[i];
                 m.NameLayout = m.MessageLayout = m.TimeLayout = m.CountLayout = m.SourceLayout = m.StackLayout = null;
                 m.MessageCut = m.StackCut = null;
-                _messages[i] = m;
+                s_messages[i] = m;
             }
         }
 
         float left = (float)r.Min.X, right = (float)r.Max.X, top = (float)r.Min.Y, w = (float)r.Size.X;
-        const float padL = 12f, padR = 12f, gap = 8f, iconSize = 14f;
+        const float PadL = 12f, PadR = 12f, Gap = 8f, IconSize = 14f;
 
         Float2 ptr = paper.PointerPos;
         int hoverRow = (ptr.X >= left && ptr.X <= right && ptr.Y >= top && ptr.Y <= (float)r.Max.Y)
@@ -511,8 +511,8 @@ public partial class ConsolePanel : DockPanel
             // this deferred draw runs, so re-check bounds against the live collections.
             if (vi < 0 || vi >= _filteredIndices.Count) break;
             int msgIdx = _filteredIndices[vi];
-            if (msgIdx < 0 || msgIdx >= _messages.Count) continue;
-            LogEntry msg = _messages[msgIdx];
+            if (msgIdx < 0 || msgIdx >= s_messages.Count) continue;
+            LogEntry msg = s_messages[msgIdx];
             (IOrigamiIcon icon, Color color, string name) = LevelOf(msg.Severity);
             bool selected = vi == _selectedFilteredIndex;
 
@@ -528,23 +528,23 @@ public partial class ConsolePanel : DockPanel
             else if (vi == hoverRow)
                 canvas.RectFilled(left, rowY, w, rowH, EditorTheme.WithAlpha(EditorTheme.Accent, 13));
 
-            float ix = left + padL;
-            icon.Draw(canvas, new Rect(ix, line1 - iconSize * 0.5f, ix + iconSize, line1 + iconSize * 0.5f), color, 1.6f);
-            float cursorX = ix + iconSize + gap;
+            float ix = left + PadL;
+            icon.Draw(canvas, new Rect(ix, line1 - IconSize * 0.5f, ix + IconSize, line1 + IconSize * 0.5f), color, 1.6f);
+            float cursorX = ix + IconSize + Gap;
 
             msg.NameLayout ??= Make($"{name}:", semi, textSize);
             DrawMid(msg.NameLayout, cursorX, line1, color);
             cursorX += LW(msg.NameLayout) + 5f;
 
             // Right cluster, laid out from the right edge inward; message clips before it.
-            float rightCursor = right - padR;
+            float rightCursor = right - PadR;
 
             if (_showTime)
             {
                 msg.TimeLayout ??= Make(msg.TimeString, mono, textSize);
                 float tw = LW(msg.TimeLayout);
                 DrawMid(msg.TimeLayout, rightCursor - tw, line1, EditorTheme.InkFaint);
-                rightCursor -= tw + gap;
+                rightCursor -= tw + Gap;
             }
 
             string? src = msg.StackTrace?.TypeName;
@@ -553,7 +553,7 @@ public partial class ConsolePanel : DockPanel
                 msg.SourceLayout ??= Make($"[{src}]", mono, textSize);
                 float sw = LW(msg.SourceLayout);
                 DrawMid(msg.SourceLayout, rightCursor - sw, line1, EditorTheme.InkDim);
-                rightCursor -= sw + gap;
+                rightCursor -= sw + Gap;
             }
 
             if (_collapse && msg.Count > 1)
@@ -563,7 +563,7 @@ public partial class ConsolePanel : DockPanel
                 float badgeX = rightCursor - badgeW, badgeY = line1 - badgeH * 0.5f;
                 canvas.RoundedRectFilled(badgeX, badgeY, badgeW, badgeH, EditorTheme.Roundness > 0f ? badgeH * 0.5f : 0f, EditorTheme.Neutral400);
                 canvas.DrawLayout(msg.CountLayout, badgeX + (badgeW - cw) * 0.5f, line1 - LH(msg.CountLayout) * 0.5f, EditorTheme.Ink300);
-                rightCursor -= badgeW + gap;
+                rightCursor -= badgeW + Gap;
             }
 
             float msgWidth = rightCursor - cursorX;
@@ -581,7 +581,7 @@ public partial class ConsolePanel : DockPanel
 
             canvas.RectFilled(left, rowY + rowH - 1f, w, 1f, EditorTheme.BorderSoft);
 
-            _messages[msgIdx] = msg;
+            s_messages[msgIdx] = msg;
         }
     }
 
@@ -596,9 +596,9 @@ public partial class ConsolePanel : DockPanel
     private void RebuildFilteredList()
     {
         _filteredIndices.Clear();
-        for (int i = _messages.Count - 1; i >= 0; i--)
+        for (int i = s_messages.Count - 1; i >= 0; i--)
         {
-            LogEntry msg = _messages[i];
+            LogEntry msg = s_messages[i];
             if (!ShouldShow(msg.Severity)) continue;
             if (!EditorUtils.MatchesSearch(msg.Message, _searchText))
                 continue;

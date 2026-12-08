@@ -124,19 +124,19 @@ public struct MapIter<TKey, TValue> where TKey : notnull
 {
     public readonly CppMap<TKey, TValue>? Map;
     public readonly bool Found;
-    public readonly TKey first;
+    public readonly TKey First;
 
     public MapIter(CppMap<TKey, TValue>? map, TKey key, bool found)
     {
         Map = map;
-        first = key;
+        First = key;
         Found = found;
     }
 
-    public TValue second
+    public TValue Second
     {
-        get => Map![first];
-        set => Map![first] = value;
+        get => Map![First];
+        set => Map![First] = value;
     }
 }
 
@@ -154,7 +154,7 @@ public struct SetIter<T>
 
 static class DefaultValue<T>
 {
-    static readonly Func<T>? Factory = BuildFactory();
+    static readonly Func<T>? s_factory = BuildFactory();
 
     static Func<T>? BuildFactory()
     {
@@ -168,7 +168,7 @@ static class DefaultValue<T>
         return Activator.CreateInstance<T>;
     }
 
-    public static T Create() => Factory != null ? Factory() : default!;
+    public static T Create() => s_factory != null ? s_factory() : default!;
 }
 
 static class CopyCache<T>

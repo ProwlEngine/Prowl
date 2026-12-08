@@ -30,73 +30,73 @@ public class NavMeshAgent : Component
     [Header("Agent")]
     [Tooltip("The agent type whose navmesh this agent walks on.")]
     [InspectorName("Agent Type")]
-    [SerializeField] private NavMeshAgentTypeId agentTypeId = NavMeshAgentTypes.Humanoid;
+    [SerializeField] [FormerlySerializedAs("agentTypeId")] private NavMeshAgentTypeId _agentTypeId = NavMeshAgentTypes.Humanoid;
 
     [Tooltip("Agent radius for avoidance and crowd separation.")]
-    [SerializeField] private float radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
 
     [Tooltip("Agent height (used by the crowd for vertical overlap checks).")]
-    [SerializeField] private float height = 2.0f;
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 2.0f;
 
     [Tooltip("Vertical offset between the navmesh surface and the Transform position. The surface itself sits above the ground it was baked from - one voxel height on flat ground, up to two on uneven ground with height detail on - so this is where a visual is pulled back down onto it.")]
-    [SerializeField] private float baseOffset = 0f;
+    [SerializeField] [FormerlySerializedAs("baseOffset")] private float _baseOffset = 0f;
 
     [Header("Steering")]
     [Tooltip("Maximum movement speed in world units/second.")]
-    [SerializeField] private float speed = 3.5f;
+    [SerializeField] [FormerlySerializedAs("speed")] private float _speed = 3.5f;
 
     [Tooltip("Maximum turning speed in degrees/second, applied when UpdateRotation is on.")]
-    [SerializeField] private float angularSpeed = 120f;
+    [SerializeField] [FormerlySerializedAs("angularSpeed")] private float _angularSpeed = 120f;
 
     [Tooltip("Maximum acceleration in world units/second².")]
-    [SerializeField] private float acceleration = 8f;
+    [SerializeField] [FormerlySerializedAs("acceleration")] private float _acceleration = 8f;
 
     [Tooltip("Stop this far short of the destination.")]
-    [SerializeField] private float stoppingDistance = 0f;
+    [SerializeField] [FormerlySerializedAs("stoppingDistance")] private float _stoppingDistance = 0f;
 
     [Tooltip("Decelerate to a stop as the destination is approached instead of overshooting.")]
-    [SerializeField] private bool autoBraking = true;
+    [SerializeField] [FormerlySerializedAs("autoBraking")] private bool _autoBraking = true;
 
     [Header("Obstacle Avoidance")]
     [Tooltip("Avoidance quality: higher avoids more reliably and costs more CPU.")]
     [InspectorName("Quality")]
-    [SerializeField] private ObstacleAvoidanceType obstacleAvoidanceQuality = ObstacleAvoidanceType.MedQualityObstacleAvoidance;
+    [SerializeField] [FormerlySerializedAs("obstacleAvoidanceQuality")] private ObstacleAvoidanceType _obstacleAvoidanceQuality = ObstacleAvoidanceType.MedQualityObstacleAvoidance;
 
     [Tooltip("Agents with lower priority values are avoided by agents with higher values (0 = most important, 99 = least). Mapped to crowd separation weight.")]
     [Range(0, 99)]
-    [SerializeField] private int avoidancePriority = 50;
+    [SerializeField] [FormerlySerializedAs("avoidancePriority")] private int _avoidancePriority = 50;
 
     [Tooltip("Push away from nearby agents (crowd separation). Disable when units should pack tightly or walk single file through corridors.")]
-    [SerializeField] private bool separation = true;
+    [SerializeField] [FormerlySerializedAs("separation")] private bool _separation = true;
 
     [Tooltip("How far steering scans for neighbours and navmesh borders, in world units. 0 derives it from the radius (radius x 12, the open-level default). On tile maps, ranges wider than the corridors keep the borders inside view in every direction and make avoidance oscillate - tune this down toward the corridor width.")]
-    [SerializeField] private float collisionQueryRange = 0f;
+    [SerializeField] [FormerlySerializedAs("collisionQueryRange")] private float _collisionQueryRange = 0f;
 
     [Tooltip("Path visibility optimization range, in world units. 0 derives it from the radius (radius x 30).")]
-    [SerializeField] private float pathOptimizationRange = 0f;
+    [SerializeField] [FormerlySerializedAs("pathOptimizationRange")] private float _pathOptimizationRange = 0f;
 
     [Header("Pathfinding")]
     [Tooltip("Areas this agent may traverse.")]
-    [SerializeField] private NavMeshAreaMask areaMask = NavMeshAreaMask.Everything;
+    [SerializeField] [FormerlySerializedAs("areaMask")] private NavMeshAreaMask _areaMask = NavMeshAreaMask.Everything;
 
     [Tooltip("Automatically re-path when the navmesh changes under the current path.")]
-    [SerializeField] private bool autoRepath = true;
+    [SerializeField] [FormerlySerializedAs("autoRepath")] private bool _autoRepath = true;
 
     [Tooltip("Write the crowd position to the Transform each frame.")]
-    [SerializeField] private bool updatePosition = true;
+    [SerializeField] [FormerlySerializedAs("updatePosition")] private bool _updatePosition = true;
 
     [Tooltip("Rotate the Transform to face the movement direction.")]
-    [SerializeField] private bool updateRotation = true;
+    [SerializeField] [FormerlySerializedAs("updateRotation")] private bool _updateRotation = true;
 
     /// <summary>Writing this re-places the agent on its new type's crowd, keeping its destination.
     /// One agent type per navmesh, so this is a move between crowds rather than a parameter.</summary>
     public NavMeshAgentTypeId AgentTypeId
     {
-        get => agentTypeId;
+        get => _agentTypeId;
         set
         {
-            if (agentTypeId == value) return;
-            agentTypeId = value;
+            if (_agentTypeId == value) return;
+            _agentTypeId = value;
             if (_agent != null) Unregister();
             TryRegister(); // the new type may have a navmesh where the old one had none
         }
@@ -104,35 +104,35 @@ public class NavMeshAgent : Component
 
     // These feed the crowd agent's parameters, so writing one pushes it straight into the live agent.
     // Unchanged values are skipped: a refresh releases and retakes a filter slot.
-    public float Radius { get => radius; set => SetParam(ref radius, value); }
+    public float Radius { get => _radius; set => SetParam(ref _radius, value); }
 
-    public float Height { get => height; set => SetParam(ref height, value); }
+    public float Height { get => _height; set => SetParam(ref _height, value); }
 
-    public float Speed { get => speed; set => SetParam(ref speed, value); }
+    public float Speed { get => _speed; set => SetParam(ref _speed, value); }
 
-    public float Acceleration { get => acceleration; set => SetParam(ref acceleration, value); }
+    public float Acceleration { get => _acceleration; set => SetParam(ref _acceleration, value); }
 
-    public ObstacleAvoidanceType ObstacleAvoidanceQuality { get => obstacleAvoidanceQuality; set => SetParam(ref obstacleAvoidanceQuality, value); }
+    public ObstacleAvoidanceType ObstacleAvoidanceQuality { get => _obstacleAvoidanceQuality; set => SetParam(ref _obstacleAvoidanceQuality, value); }
 
-    public int AvoidancePriority { get => avoidancePriority; set => SetParam(ref avoidancePriority, value); }
+    public int AvoidancePriority { get => _avoidancePriority; set => SetParam(ref _avoidancePriority, value); }
 
-    public bool Separation { get => separation; set => SetParam(ref separation, value); }
+    public bool Separation { get => _separation; set => SetParam(ref _separation, value); }
 
-    public float CollisionQueryRange { get => collisionQueryRange; set => SetParam(ref collisionQueryRange, value); }
+    public float CollisionQueryRange { get => _collisionQueryRange; set => SetParam(ref _collisionQueryRange, value); }
 
-    public float PathOptimizationRange { get => pathOptimizationRange; set => SetParam(ref pathOptimizationRange, value); }
+    public float PathOptimizationRange { get => _pathOptimizationRange; set => SetParam(ref _pathOptimizationRange, value); }
 
-    public NavMeshAreaMask AreaMask { get => areaMask; set => SetParam(ref areaMask, value); }
+    public NavMeshAreaMask AreaMask { get => _areaMask; set => SetParam(ref _areaMask, value); }
 
     // Read where they are used, every frame or on the event that needs them, so there is nothing
     // for a setter to apply.
-    public float BaseOffset { get => baseOffset; set => baseOffset = value; }
-    public float AngularSpeed { get => angularSpeed; set => angularSpeed = value; }
-    public float StoppingDistance { get => stoppingDistance; set => stoppingDistance = value; }
-    public bool AutoBraking { get => autoBraking; set => autoBraking = value; }
-    public bool AutoRepath { get => autoRepath; set => autoRepath = value; }
-    public bool UpdatePosition { get => updatePosition; set => updatePosition = value; }
-    public bool UpdateRotation { get => updateRotation; set => updateRotation = value; }
+    public float BaseOffset { get => _baseOffset; set => _baseOffset = value; }
+    public float AngularSpeed { get => _angularSpeed; set => _angularSpeed = value; }
+    public float StoppingDistance { get => _stoppingDistance; set => _stoppingDistance = value; }
+    public bool AutoBraking { get => _autoBraking; set => _autoBraking = value; }
+    public bool AutoRepath { get => _autoRepath; set => _autoRepath = value; }
+    public bool UpdatePosition { get => _updatePosition; set => _updatePosition = value; }
+    public bool UpdateRotation { get => _updateRotation; set => _updateRotation = value; }
 
     private void SetParam<T>(ref T field, T value) { if (SetIfChanged(ref field, value)) RefreshParams(); }
 
@@ -151,7 +151,7 @@ public class NavMeshAgent : Component
 
     /// <summary>Whether obstacle avoidance is currently switched on for this agent. Starts on, so
     /// a freshly added agent avoids until a crowd step proves there is nothing in range.</summary>
-    internal bool AvoidanceEngaged = true;
+    internal bool _avoidanceEngaged = true;
 
     // Corner-window distance below which a path counts as arrived when StoppingDistance is 0.
     private const float ArrivalEpsilon = 0.05f;
@@ -422,7 +422,7 @@ public class NavMeshAgent : Component
             | DtCrowdAgentUpdateFlags.DT_CROWD_OPTIMIZE_TOPO;
         if (Separation)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_SEPARATION;
-        if (ObstacleAvoidanceQuality != ObstacleAvoidanceType.NoObstacleAvoidance && AvoidanceEngaged)
+        if (ObstacleAvoidanceQuality != ObstacleAvoidanceType.NoObstacleAvoidance && _avoidanceEngaged)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_OBSTACLE_AVOIDANCE;
 
         float radius = Math.Max(0.01f, Radius);
@@ -467,7 +467,7 @@ public class NavMeshAgent : Component
     // change is a move between crowds rather than a parameter, which RefreshParams cannot do.
     public override void OnValidate()
     {
-        if (_crowdEntry != null && agentTypeId != _crowdEntry.Instance.AgentTypeId) Unregister();
+        if (_crowdEntry != null && _agentTypeId != _crowdEntry.Instance.AgentTypeId) Unregister();
         TryRegister();
         RefreshParams();
     }
@@ -797,9 +797,9 @@ public class NavMeshAgent : Component
             bool steering = _agent.targetState == DtMoveRequestState.DT_CROWDAGENT_TARGET_VELOCITY
                 || (_agent.targetState != DtMoveRequestState.DT_CROWDAGENT_TARGET_NONE && _agent.option.maxSpeed > 0);
             bool engage = steering && (_agent.nneis > 0 || _agent.boundary.GetSegmentCount() > 0);
-            if (engage != AvoidanceEngaged)
+            if (engage != _avoidanceEngaged)
             {
-                AvoidanceEngaged = engage;
+                _avoidanceEngaged = engage;
                 _crowdEntry!.Crowd.UpdateAgentParameters(_agent, BuildAgentParams());
             }
         }

@@ -83,7 +83,7 @@ internal static class NavMeshTileBuilder
     /// main thread and want their pages warm between frames. Parallel bakes pass their own: a
     /// thread-static set on a pool thread outlives the bake by the life of that thread.
     /// </summary>
-    [ThreadStatic] private static TileBuildScratch? t_scratch;
+    [ThreadStatic] private static TileBuildScratch? s_scratch;
 
     /// <summary>Chunk lists per area mesh overlapping this tile (parallel to
     /// <see cref="ProwlInputGeomProvider.AreaMeshes"/>, null for areas that miss it), or null when
@@ -158,7 +158,7 @@ internal static class NavMeshTileBuilder
         if (overlappingChunks == null)
             return [];
 
-        TileBuildScratch scratch = reusable ?? (t_scratch ??= new TileBuildScratch());
+        TileBuildScratch scratch = reusable ?? (s_scratch ??= new TileBuildScratch());
         RcHeightfield solid = BuildHeightfieldPooled(geom, builderCfg, overlappingChunks, scratch);
         RcContext ctx = scratch.Context;
 

@@ -64,7 +64,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     }
 
     /// <summary>The runtimes whose runtimes/&lt;rid&gt;/lib assemblies suit the editor, most specific first.</summary>
-    internal static readonly string[] HostRuntimes = HostRuntimeChain();
+    internal static readonly string[] s_hostRuntimes = HostRuntimeChain();
 
     private static string[] HostRuntimeChain()
     {
@@ -402,7 +402,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         string[][] split = [.. entries.Select(e => e.Split('/'))];
         static bool Is(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 
-        foreach (string rid in HostRuntimes)
+        foreach (string rid in s_hostRuntimes)
         {
             // unix and other names with no Prowl form match as written; of several legacy folders only the best counts.
             string? folder = split.Where(p => p.Length == 5 && Is(p[0], "runtimes") && Is(p[2], "lib") && (NativeRuntime(p[1]) ?? p[1].ToLowerInvariant()) == rid)

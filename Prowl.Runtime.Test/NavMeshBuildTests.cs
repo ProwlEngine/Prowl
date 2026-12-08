@@ -235,8 +235,8 @@ public class NavMeshBuildTests : RuntimeTestBase
     [Fact]
     public void Build_AppliesDefaultAreaToPolys()
     {
-        const int area = 4;
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: area, cancellation: TestContext.Current.CancellationToken);
+        const int Area = 4;
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), [FlatQuad()], defaultArea: Area, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         DtNavMesh navMesh = data!.CreateTileCache(1).GetNavMesh();
@@ -245,7 +245,7 @@ public class NavMeshBuildTests : RuntimeTestBase
             DtMeshTile tile = navMesh.GetTile(i);
             if (tile?.data?.header == null) continue;
             for (int p = 0; p < tile.data.header.polyCount; p++)
-                Assert.Equal(area, NavMeshAreas.FromDetourArea(tile.data.polys[p].GetArea()));
+                Assert.Equal(Area, NavMeshAreas.FromDetourArea(tile.data.polys[p].GetArea()));
         }
     }
 

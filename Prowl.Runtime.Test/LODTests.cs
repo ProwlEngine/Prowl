@@ -375,11 +375,11 @@ public class LODTests
     [Fact]
     public void SkinSplitsStayJoined()
     {
-        const int n = 8;
-        using Mesh card = Card(n, skinSplit: true);
+        const int N = 8;
+        using Mesh card = Card(N, skinSplit: true);
 
         // Both copies of the middle column weld into one vertex each, the split lives on the corners
-        Assert.Equal((n + 1) * (n + 1), MeshGeometry.ToGeometryData(card).Vertices.Count);
+        Assert.Equal((N + 1) * (N + 1), MeshGeometry.ToGeometryData(card).Vertices.Count);
 
         using Mesh mesh = MeshLODGenerator.Generate(card, 0.25f).Mesh;
 
@@ -391,8 +391,8 @@ public class LODTests
         for (int i = 0; i < positions.Length; i++)
         {
             bool isLeft = Skin(bones[i], weights[i]).GetValueOrDefault(0) == 1;
-            Assert.True(isLeft ? positions[i].X <= n / 2 : positions[i].X >= n / 2);
-            if (positions[i].X == n / 2) (isLeft ? leftSeam : rightSeam).Add(positions[i]);
+            Assert.True(isLeft ? positions[i].X <= N / 2 : positions[i].X >= N / 2);
+            if (positions[i].X == N / 2) (isLeft ? leftSeam : rightSeam).Add(positions[i]);
         }
 
         // Whatever survives of the seam survives on both sides, so no crack opens between them

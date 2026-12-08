@@ -12,7 +12,7 @@ internal unsafe partial class VkBuffer : DeviceBuffer
     private readonly VkGraphicsDevice _gd;
     private VkBufferHandle _deviceBuffer;
     private VkMemoryBlock _memory;
-    internal readonly ulong DescriptorId = VkDescriptorSetCache.NextResourceId();
+    internal readonly ulong _descriptorId = VkDescriptorSetCache.NextResourceId();
 
     public VkBufferHandle DeviceBuffer => _deviceBuffer;
     public VkMemoryBlock Memory => _memory;
@@ -57,7 +57,7 @@ internal unsafe partial class VkBuffer : DeviceBuffer
             Size = SizeInBytes,
             Usage = vkUsage
         };
-        _gd.Vk.CreateBuffer(_gd.Device, in bufferCI, null, out _deviceBuffer).CheckResult();
+        _gd._vk.CreateBuffer(_gd._device, in bufferCI, null, out _deviceBuffer).CheckResult();
 
         BufferMemoryRequirementsInfo2 memReqInfo2 = new()
         {
@@ -66,7 +66,7 @@ internal unsafe partial class VkBuffer : DeviceBuffer
         };
         MemoryDedicatedRequirements dedicatedReqs = new() { SType = StructureType.MemoryDedicatedRequirements };
         MemoryRequirements2 memReqs2 = new() { SType = StructureType.MemoryRequirements2, PNext = &dedicatedReqs };
-        _gd.Vk.GetBufferMemoryRequirements2(_gd.Device, &memReqInfo2, &memReqs2);
+        _gd._vk.GetBufferMemoryRequirements2(_gd._device, &memReqInfo2, &memReqs2);
         MemoryRequirements bufferMemReqs = memReqs2.MemoryRequirements;
         bool prefersDedicatedAllocation = dedicatedReqs.PrefersDedicatedAllocation || dedicatedReqs.RequiresDedicatedAllocation;
 
@@ -80,8 +80,8 @@ internal unsafe partial class VkBuffer : DeviceBuffer
         if (isStaging)
         {
             // Use "host cached" memory for staging when available, for better performance of GPU -> CPU transfers
-            bool hostCachedAvailable = _gd.Vk.TryFindMemoryType(
-                _gd.PhysicalDeviceMemProperties,
+            bool hostCachedAvailable = _gd._vk.TryFindMemoryType(
+                _gd._physicalDeviceMemProperties,
                 bufferMemReqs.MemoryTypeBits,
                 memoryPropertyFlags | MemoryPropertyFlags.HostCachedBit,
                 out _);
@@ -91,8 +91,8 @@ internal unsafe partial class VkBuffer : DeviceBuffer
             }
         }
 
-        _memory = _gd.MemoryManager.Allocate(
-            _gd.PhysicalDeviceMemProperties,
+        _memory = _gd._memoryManager.Allocate(
+            _gd._physicalDeviceMemProperties,
             bufferMemReqs.MemoryTypeBits,
             memoryPropertyFlags,
             hostVisible,
@@ -101,7 +101,7 @@ internal unsafe partial class VkBuffer : DeviceBuffer
             prefersDedicatedAllocation,
             default,
             _deviceBuffer);
-        _gd.Vk.BindBufferMemory(_gd.Device, _deviceBuffer, _memory.DeviceMemory, _memory.Offset).CheckResult();
+        _gd._vk.BindBufferMemory(_gd._device, _deviceBuffer, _memory.DeviceMemory, _memory.Offset).CheckResult();
 
         _gd.Counters.AllocateBuffer(Usage, SizeInBytes);
     }
@@ -115,8 +115,8 @@ internal unsafe partial class VkBuffer : DeviceBuffer
 
     private void DestroyNative()
     {
-        _gd.Vk.DestroyBuffer(_gd.Device, _deviceBuffer, null);
-        _gd.MemoryManager.Free(Memory);
+        _gd._vk.DestroyBuffer(_gd._device, _deviceBuffer, null);
+        _gd._memoryManager.Free(Memory);
         _gd.Counters.FreeBuffer(Usage, SizeInBytes);
     }
 }

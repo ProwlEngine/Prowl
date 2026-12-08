@@ -358,7 +358,7 @@ public partial class Parser : ICopyable
             case (int)Op.EntryPoint:
                 {
                     var itr = Insert(Ir.EntryPoints, (ops[1], new SPIREntryPoint(ops[1], ((ExecutionModel)ops[0]), ExtractString(Ir.Spirv, instruction.Offset + 2))));
-                    SPIREntryPoint e = RefAt(itr.first.Map, itr.first.first);
+                    SPIREntryPoint e = RefAt(itr.first.Map, itr.first.First);
                     uint strlenWords = ((uint)(((e.Name.Length + 1) + 3) >> 2));
                     for (uint i = strlenWords + 2; i < instruction.Length; i++)
                     {

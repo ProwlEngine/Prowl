@@ -89,9 +89,9 @@ public class PackageCompileTests : EditorTestHarness
         File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
 
         string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
-        CSharpCompilation lib = CSharpCompilation.Create("ToolLib", [CSharpSyntaxTree.ParseText("public static class ToolLib { public const int Value = 3; }")],
+        CSharpCompilation lib = CSharpCompilation.Create("ToolLib", [CSharpSyntaxTree.ParseText("public static class ToolLib { public const int Value = 3; }", cancellationToken: TestContext.Current.CancellationToken)],
             trusted.Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.True(lib.Emit(Path.Combine(package, "Plugins", "ToolLib.dll")).Success);
+        Assert.True(lib.Emit(Path.Combine(package, "Plugins", "ToolLib.dll"), cancellationToken: TestContext.Current.CancellationToken).Success);
 
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
 
@@ -110,11 +110,11 @@ public class PackageCompileTests : EditorTestHarness
     [Fact]
     public void AnAssemblyLoadedForScriptsIsNotProvidedByTheEditor()
     {
-        var lib = CSharpCompilation.Create("Acme.ScriptLoaded", [CSharpSyntaxTree.ParseText("[assembly: System.Reflection.AssemblyVersion(\"9.0.0.0\")] public class X { }")],
+        var lib = CSharpCompilation.Create("Acme.ScriptLoaded", [CSharpSyntaxTree.ParseText("[assembly: System.Reflection.AssemblyVersion(\"9.0.0.0\")] public class X { }", cancellationToken: TestContext.Current.CancellationToken)],
             ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var image = new MemoryStream();
-        Assert.True(lib.Emit(image).Success);
+        Assert.True(lib.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
         image.Position = 0;
         var context = new System.Runtime.Loader.AssemblyLoadContext("scripts", isCollectible: true);
         try
@@ -185,7 +185,7 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
-    public void OpeningWaitsForTheRestore()
+    public async Task OpeningWaitsForTheRestore()
     {
         var source = new FakePackageSource();
         PackageSources.Register(source);
@@ -206,7 +206,7 @@ public class PackageCompileTests : EditorTestHarness
             Assert.True(EditorPackageHost.AwaitingOpenRestore);
 
             source.ResolveGate.SetResult();
-            Assert.True(restore.Completion.Wait(TimeSpan.FromSeconds(60)));
+            await restore.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
             EditorPackageHost.Tick();
 
             Assert.False(EditorPackageHost.AwaitingOpenRestore);

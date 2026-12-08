@@ -69,7 +69,7 @@ internal sealed partial class FramePipeline : IDisposable
     internal IEnumerable<FrameFeature> ActiveFrameFeatures => _frameFeatures.Select(entry => entry.Feature);
 
     /// <summary>The frame features of the renderer's own set, as of this frame. Render thread.</summary>
-    internal FrameFeature[] RendererFeatures = [];
+    internal FrameFeature[] _rendererFeatures = [];
 
     /// <summary>The graph every frame is built into.</summary>
     internal FrameGraph Graph => _graph;
@@ -276,7 +276,7 @@ internal sealed partial class FramePipeline : IDisposable
         _prepared.Clear();
         PrepareFeatures(BuiltIns);
         foreach (WorldFrame world in allWorlds)
-            PrepareFeatures(world.World.FeatureSnapshot);
+            PrepareFeatures(world.World._featureSnapshot);
         foreach (RenderFeature[] features in viewFeatures)
             PrepareFeatures(features);
 
@@ -406,8 +406,8 @@ internal sealed partial class FramePipeline : IDisposable
         uint height = Math.Max(1u, (uint)MathF.Round(view.Target.Height * view.Viewport.W * view.RenderScale));
         camera.ResolveKeywords();
         camera.Info = new FeatureView(view, width, height) { Keywords = camera.Keywords };
-        camera.SelectFeatures(world.World.FeatureSnapshot, features);
-        camera.PruneStates(world.World.FeatureSnapshot, features);
+        camera.SelectFeatures(world.World._featureSnapshot, features);
+        camera.PruneStates(world.World._featureSnapshot, features);
         camera.WasAutoExposed = camera.AutoExposed;
         camera.AutoExposed = camera.Selected.Exists(static feature => feature.MeasuresExposure);
         if (camera.AutoExposed)
@@ -671,9 +671,9 @@ internal sealed partial class FramePipeline : IDisposable
     private void PrepareFrameFeatures(IEnumerable<WorldFrame> worlds)
     {
         _frameFeatures.Clear();
-        AddCandidates(RendererFeatures, null);
+        AddCandidates(_rendererFeatures, null);
         foreach (WorldFrame world in worlds)
-            AddCandidates(world.World.FrameFeatureSnapshot, world);
+            AddCandidates(world.World._frameFeatureSnapshot, world);
 
         // A built in feature gives way to any other of its group in its own world, or from the renderer's set
         for (int i = _frameFeatures.Count - 1; i >= 0; i--)
@@ -698,7 +698,7 @@ internal sealed partial class FramePipeline : IDisposable
 
         // Enum.CompareTo boxes its argument
         _frameFeatures.Sort(static (a, b) => a.Feature.Slot != b.Feature.Slot ? ((int)a.Feature.Slot).CompareTo((int)b.Feature.Slot)
-            : a.Feature.OrderSnapshot != b.Feature.OrderSnapshot ? a.Feature.OrderSnapshot.CompareTo(b.Feature.OrderSnapshot) : a.Feature.Id.CompareTo(b.Feature.Id));
+            : a.Feature._orderSnapshot != b.Feature._orderSnapshot ? a.Feature._orderSnapshot.CompareTo(b.Feature._orderSnapshot) : a.Feature.Id.CompareTo(b.Feature.Id));
 
         int user = 0;
         foreach (FrameEntry entry in _frameFeatures)
@@ -725,7 +725,7 @@ internal sealed partial class FramePipeline : IDisposable
     {
         foreach (FrameFeature feature in features)
         {
-            if (feature.EnabledSnapshot && IsActive(feature))
+            if (feature._enabledSnapshot && IsActive(feature))
                 _frameFeatures.Add(new FrameEntry(feature, world));
         }
     }
@@ -775,7 +775,7 @@ internal sealed partial class FramePipeline : IDisposable
     {
         foreach (RenderFeature feature in features)
         {
-            if (!feature.EnabledSnapshot || !_prepared.Add(feature))
+            if (!feature._enabledSnapshot || !_prepared.Add(feature))
                 continue;
             try
             {
@@ -795,9 +795,9 @@ internal sealed partial class FramePipeline : IDisposable
         ViewKinds kind = (ViewKinds)(1 << (int)view.Kind);
         ProviderView providerView = new(camera.Info, frustum);
         world.World.Transients.Cull(providerView, camera.Sink);
-        foreach (RenderProvider provider in world.World.ProviderSnapshot)
+        foreach (RenderProvider provider in world.World._providerSnapshot)
         {
-            if (!provider.EnabledSnapshot || (provider.RunsOn & kind) == 0)
+            if (!provider._enabledSnapshot || (provider.RunsOn & kind) == 0)
                 continue;
             try
             {
@@ -996,7 +996,7 @@ internal sealed partial class FramePipeline : IDisposable
         bool shadow = camera.IsShadowView;
         CullFrustum frustum = shadow ? camera.ShadowCull : new(view.Layers, layers, view.TransparencySort);
         bool drawsPrepass = camera.Selected.Exists(static feature => feature is DrawPassFeature { Type: var type } && type == PassType.Prepass);
-        LodView lod = shadow ? camera.OwnLod : LodView.Of(view, world.World.LodSnapshot, camera.LodState, time.Time, drawsPrepass);
+        LodView lod = shadow ? camera.OwnLod : LodView.Of(view, world.World._lodSnapshot, camera.LodState, time.Time, drawsPrepass);
         Array.Fill(camera.Roots, SpatialRoots.None);
         camera.Occludes = false;
         camera.CullFrozen = false;
@@ -1074,8 +1074,8 @@ internal sealed partial class FramePipeline : IDisposable
         float mipBias = 0;
         foreach (RenderFeature feature in camera.Selected)
         {
-            if (feature.JitterPhasesSnapshot > phases)
-                (phases, mipBias) = (feature.JitterPhasesSnapshot, feature.JitterMipBiasSnapshot);
+            if (feature._jitterPhasesSnapshot > phases)
+                (phases, mipBias) = (feature._jitterPhasesSnapshot, feature._jitterMipBiasSnapshot);
         }
         camera.HadPrevious = camera.HasPrevious;
         camera.PreviousJitter = camera.Jitter;

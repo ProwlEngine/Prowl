@@ -26,22 +26,22 @@ public enum CSGMode
 /// <summary>The one CSG tool in force, exclusive since every tool wants the primary button.</summary>
 public static class CSGEditMode
 {
-    private static CSGMode _mode = CSGMode.Select;
+    private static CSGMode s_mode = CSGMode.Select;
 
     public static event Action? Changed;
 
     public static CSGMode Current
     {
-        get => _mode;
+        get => s_mode;
         set
         {
-            if (_mode == value) return;
-            _mode = value;
+            if (s_mode == value) return;
+            s_mode = value;
             Changed?.Invoke();
         }
     }
 
-    public static bool Is(CSGMode mode) => _mode == mode;
+    public static bool Is(CSGMode mode) => s_mode == mode;
 }
 
 /// <summary>Grid snapping for the CSG tools, following the scene view's grid toggle and size. Holding Ctrl inverts it.</summary>
@@ -74,16 +74,16 @@ public static class CSGSnap
 /// <summary>A short message the CSG status line shows for a moment, such as why an edit was refused.</summary>
 public static class CSGStatus
 {
-    private static string? _message;
-    private static long _until;
+    private static string? s_message;
+    private static long s_until;
 
     public static void Flash(string message)
     {
-        _message = message;
-        _until = Environment.TickCount64 + 1500;
+        s_message = message;
+        s_until = Environment.TickCount64 + 1500;
     }
 
-    public static string? Current => Environment.TickCount64 < _until ? _message : null;
+    public static string? Current => Environment.TickCount64 < s_until ? s_message : null;
 }
 
 /// <summary>

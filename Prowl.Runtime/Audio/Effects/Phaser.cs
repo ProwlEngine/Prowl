@@ -27,17 +27,17 @@ namespace Prowl.Runtime.Audio.Effects;
 /// <summary>A phaser: a bank of allpass filters whose centre frequency is swept by a low frequency oscillator. Processes one channel; use one instance per channel.</summary>
 public sealed class Phaser
 {
-    private float zm1;
-    private float depth;
-    private float lfoInc;
-    private float lfoPhase;
-    private float feedback;
-    private float rate;
-    private float minimum;
-    private float maximum;
-    private float min;
-    private float max;
-    private float sampleRate;
+    private float _zm1;
+    private float _depth;
+    private float _lfoInc;
+    private float _lfoPhase;
+    private float _feedback;
+    private float _rate;
+    private float _minimum;
+    private float _maximum;
+    private float _min;
+    private float _max;
+    private float _sampleRate;
     private readonly AllPass[] _allpassDelay = new AllPass[6];
 
     private const float KDenorm = 1E-25f;
@@ -45,9 +45,9 @@ public sealed class Phaser
     /// <summary>Creates a phaser with default settings at 44100 Hz.</summary>
     public Phaser()
     {
-        sampleRate = 44100f;
-        feedback = 0.7f;
-        depth = 1;
+        _sampleRate = 44100f;
+        _feedback = 0.7f;
+        _depth = 1;
         Minimum = 440f;
         Maximum = 1600f;
         Rate = 5f;
@@ -61,10 +61,10 @@ public sealed class Phaser
     public float Process(float x)
     {
         // Calculate and update phaser sweep LFO
-        float d = min + (max - min) * ((Maths.Sin(lfoPhase) + 1) / 2);
-        lfoPhase += lfoInc;
-        if (lfoPhase >= Maths.PI * 2)
-            lfoPhase -= Maths.PI * 2;
+        float d = _min + (_max - _min) * ((Maths.Sin(_lfoPhase) + 1) / 2);
+        _lfoPhase += _lfoInc;
+        if (_lfoPhase >= Maths.PI * 2)
+            _lfoPhase -= Maths.PI * 2;
 
         // Update filter coeffs
         for (int i = 0; i < _allpassDelay.Length; i++)
@@ -76,11 +76,11 @@ public sealed class Phaser
                        _allpassDelay[2].Process(
                        _allpassDelay[3].Process(
                        _allpassDelay[4].Process(
-                       _allpassDelay[5].Process(KDenorm + x + zm1 * feedback))))));
+                       _allpassDelay[5].Process(KDenorm + x + _zm1 * _feedback))))));
 
-        zm1 = (float)Math.Tanh(result);
+        _zm1 = (float)Math.Tanh(result);
 
-        return (float)Math.Tanh(1.4f * (x + result * depth));
+        return (float)Math.Tanh(1.4f * (x + result * _depth));
     }
 
     // The lowest normalised sweep position allowed, a couple of hertz at common rates.
@@ -89,8 +89,8 @@ public sealed class Phaser
     /// <summary>Converts the sweep range to the normalised positions the allpass stages use.</summary>
     private void Calculate()
     {
-        min = Math.Max(minimum / (sampleRate / 2), MinSweep);
-        max = Math.Max(maximum / (sampleRate / 2), MinSweep);
+        _min = Math.Max(_minimum / (_sampleRate / 2), MinSweep);
+        _max = Math.Max(_maximum / (_sampleRate / 2), MinSweep);
     }
 
     /// <summary>Converts the sweep speed to a phase step per sample.</summary>
@@ -98,21 +98,21 @@ public sealed class Phaser
     {
         // A negative speed would only run the sweep backwards, and anything past Nyquist is no longer
         // a sweep, so both are clamped rather than let the phase run away from the wrap below.
-        float clamped = Math.Clamp(rate, 0f, sampleRate / 2);
-        lfoInc = 2 * (float)Maths.PI * (clamped / sampleRate);
+        float clamped = Math.Clamp(_rate, 0f, _sampleRate / 2);
+        _lfoInc = 2 * (float)Maths.PI * (clamped / _sampleRate);
     }
 
     /// <summary>The sample rate in hertz. Changing it rescales the sweep.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is NaN, infinite, zero or negative.</exception>
     public float SampleRate
     {
-        get => sampleRate;
+        get => _sampleRate;
         set
         {
             if (!float.IsFinite(value) || value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(value), value, "The sample rate must be a positive, finite number.");
 
-            sampleRate = value;
+            _sampleRate = value;
             CalculateRate();
             Calculate();
         }
@@ -121,15 +121,15 @@ public sealed class Phaser
     /// <summary>How much of the shifted signal is mixed back in.</summary>
     public float Depth
     {
-        get => depth;
-        set => depth = RequireFinite(value, nameof(value));
+        get => _depth;
+        set => _depth = RequireFinite(value, nameof(value));
     }
 
     /// <summary>How much output is fed back into the input.</summary>
     public float Feedback
     {
-        get => feedback;
-        set => feedback = RequireFinite(value, nameof(value));
+        get => _feedback;
+        set => _feedback = RequireFinite(value, nameof(value));
     }
 
     /// <summary>
@@ -137,10 +137,10 @@ public sealed class Phaser
     /// </summary>
     public float Minimum
     {
-        get => minimum;
+        get => _minimum;
         set
         {
-            minimum = RequireFinite(value, nameof(value));
+            _minimum = RequireFinite(value, nameof(value));
             Calculate();
         }
     }
@@ -150,10 +150,10 @@ public sealed class Phaser
     /// </summary>
     public float Maximum
     {
-        get => maximum;
+        get => _maximum;
         set
         {
-            maximum = RequireFinite(value, nameof(value));
+            _maximum = RequireFinite(value, nameof(value));
             Calculate();
         }
     }
@@ -161,10 +161,10 @@ public sealed class Phaser
     /// <summary>Sweep speed in hertz. The speed used is held between 0 and half the sample rate.</summary>
     public float Rate
     {
-        get => rate;
+        get => _rate;
         set
         {
-            rate = RequireFinite(value, nameof(value));
+            _rate = RequireFinite(value, nameof(value));
             CalculateRate();
         }
     }

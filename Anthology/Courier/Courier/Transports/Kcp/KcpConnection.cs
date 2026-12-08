@@ -239,7 +239,7 @@ public sealed class KcpConnection : Connection
             !reliability.CongestionControl);
         kcp.SetWindowSize(reliability.SendWindow, reliability.ReceiveWindow);
         kcp.SetMtu((uint)(Mtu - HeaderSize(channel)));
-        kcp.dead_link = reliability.MaxRetransmits;
+        kcp._dead_link = reliability.MaxRetransmits;
         kcp.SetMaxRetransmitTimeout((int)reliability.MaxRetransmitTimeout);
         return kcp;
     }
@@ -258,7 +258,7 @@ public sealed class KcpConnection : Connection
         long total = 0;
         foreach (Protocol.Kcp? kcp in _reliable)
         {
-            total += kcp?.retransmits ?? 0;
+            total += kcp?._retransmits ?? 0;
         }
 
         return total;
@@ -565,7 +565,7 @@ public sealed class KcpConnection : Connection
         // kcp2k flags the link as dead once a segment has been resent dead_link times without an ack.
         foreach (Protocol.Kcp? kcp in _reliable!)
         {
-            if (kcp?.state == -1)
+            if (kcp?._state == -1)
             {
                 _transport.Close(this, DisconnectReason.Timeout, false);
                 return;
@@ -603,7 +603,7 @@ public sealed class KcpConnection : Connection
                 continue;
             }
 
-            kcp.send_budget = _sendTokens > 0 ? (int)Math.Ceiling(_sendTokens / SegmentBytes) : 0;
+            kcp._send_budget = _sendTokens > 0 ? (int)Math.Ceiling(_sendTokens / SegmentBytes) : 0;
             kcp.Update((uint)now);
             kcp.Flush();
             RefillSendTokens(now);

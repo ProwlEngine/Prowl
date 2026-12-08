@@ -29,7 +29,7 @@ public class MeshTests
     [Fact]
     public void Serialize_EmptyMesh_DoesNotThrow()
     {
-        Exception ex = Record.Exception(() => Serializer.Serialize(new Mesh()));
+        Exception? ex = Record.Exception(() => Serializer.Serialize(new Mesh()));
         Assert.Null(ex);
     }
 
@@ -37,11 +37,11 @@ public class MeshTests
     [Fact]
     public void CreateSphere_SeamVerticesShareNormals()
     {
-        const int rings = 12, slices = 16;
-        Mesh sphere = Mesh.CreateSphere(2f, rings, slices);
-        for (int ring = 1; ring < rings; ring++)
+        const int Rings = 12, Slices = 16;
+        Mesh sphere = Mesh.CreateSphere(2f, Rings, Slices);
+        for (int ring = 1; ring < Rings; ring++)
         {
-            int first = ring * (slices + 1), last = first + slices;
+            int first = ring * (Slices + 1), last = first + Slices;
             Assert.True(Float3.Distance(sphere.Normals[first], sphere.Normals[last]) < 1e-5f, $"ring {ring}");
             Assert.True(Float4.Distance(sphere.Tangents[first], sphere.Tangents[last]) < 1e-5f, $"ring {ring}");
         }
@@ -51,11 +51,11 @@ public class MeshTests
     [Fact]
     public void CreateSphere_TangentsMatchUVs()
     {
-        const int rings = 12, slices = 16;
-        Mesh sphere = Mesh.CreateSphere(1f, rings, slices);
+        const int Rings = 12, Slices = 16;
+        Mesh sphere = Mesh.CreateSphere(1f, Rings, Slices);
         Float4[] written = sphere.Tangents;
         sphere.RecalculateTangents();
-        int vertex = 6 * (slices + 1) + 5;
+        int vertex = 6 * (Slices + 1) + 5;
         Assert.True(Float3.Dot(written[vertex].XYZ, sphere.Tangents[vertex].XYZ) > 0.99f);
         Assert.Equal(sphere.Tangents[vertex].W, written[vertex].W);
     }

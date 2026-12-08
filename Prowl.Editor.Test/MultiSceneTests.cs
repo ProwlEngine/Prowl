@@ -227,7 +227,7 @@ public class MultiSceneTests : EditorTestHarness
         Assert.False(a.IsDirty);
         Assert.True(b.IsDirty);
 
-        b.Dirty = false;
+        b._dirty = false;
         using (EnterPlayMode())
             EditorSceneManager.MarkDirty(b);
         Assert.False(b.IsDirty);
@@ -383,7 +383,7 @@ public class MultiSceneTests : EditorTestHarness
         Undo.RecordObject(() => section.IsLoaded ? section.Environment : null, UndoOwner.OfScene(a), "Fog");
         section.Environment.Fog.Density = 0.5f;
         Undo.FlushUndoRecordObjects(); Undo.IncrementCurrentGroup();
-        a.Dirty = false;
+        a._dirty = false;
 
         EditorSceneManager.SetActive(b);
         Undo.PerformUndo();

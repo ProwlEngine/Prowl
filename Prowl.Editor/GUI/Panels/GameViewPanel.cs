@@ -92,7 +92,7 @@ public class GameViewPanel : DockPanel
     private bool _lockContextPushed;
 
     // Negative sizes are an aspect ratio, zero is the panel's own size.
-    private static readonly (string name, int w, int h)[] BuiltInResolutions =
+    private static readonly (string name, int w, int h)[] s_builtInResolutions =
     [
         ("Free", 0, 0),
         ("16:9", -16, -9),
@@ -111,7 +111,7 @@ public class GameViewPanel : DockPanel
     // The built in sizes, then the project's own.
     private static (string name, int w, int h)[] Resolutions =>
     [
-        .. BuiltInResolutions,
+        .. s_builtInResolutions,
         .. EditorRegistries.GetSettings<ProjectsEditorSettings>().CustomResolutions
             .Select(r => (r.Name, r.Aspect ? -r.Width : r.Width, r.Aspect ? -r.Height : r.Height)),
     ];
@@ -211,17 +211,17 @@ public class GameViewPanel : DockPanel
                     for (int i = 0; i < resolutions.Length; i++)
                     {
                         int idx = i;
-                        if (i == BuiltInResolutions.Length) sub.Separator();
+                        if (i == s_builtInResolutions.Length) sub.Separator();
                         sub.Item(resolutions[i].name, () => SetResolution(idx), on: idx == ResolutionIndex);
                     }
                     sub.Separator();
                     sub.Item(Loc.Get("game.add_resolution"), AddCustomResolution, icon: EditorIcons.Plus);
-                    if (resolutions.Length > BuiltInResolutions.Length)
+                    if (resolutions.Length > s_builtInResolutions.Length)
                         sub.Submenu(Loc.Get("game.remove_resolution"), remove =>
                         {
-                            for (int i = BuiltInResolutions.Length; i < resolutions.Length; i++)
+                            for (int i = s_builtInResolutions.Length; i < resolutions.Length; i++)
                             {
-                                int custom = i - BuiltInResolutions.Length;
+                                int custom = i - s_builtInResolutions.Length;
                                 remove.Item(resolutions[i].name, () => RemoveCustomResolution(custom));
                             }
                         });
@@ -543,11 +543,11 @@ public class GameViewPanel : DockPanel
 
     private void DrawStats(Paper paper, Scribe.FontFile font, float rightEdge, float top, float displayW)
     {
-        const float panelW = 220f;
-        const float graphH = 50f;
-        const float rowH = 13f;
+        const float PanelW = 220f;
+        const float GraphH = 50f;
+        const float RowH = 13f;
         float pad = 7f;
-        float x = rightEdge - panelW - 6;
+        float x = rightEdge - PanelW - 6;
         float y = top + 6;
         float fs = EditorTheme.FontSizeSmall;
 
@@ -557,7 +557,7 @@ public class GameViewPanel : DockPanel
         using (paper.Column("gv_stats")
             .PositionType(PositionType.SelfDirected)
             .Position(x, y)
-            .Width(panelW).Height(UnitValue.Auto)
+            .Width(PanelW).Height(UnitValue.Auto)
             .BackgroundColor(EditorTheme.Neutral200)
             .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(pad, pad, pad, pad).Gap(1)
             .Enter())
@@ -575,29 +575,29 @@ public class GameViewPanel : DockPanel
 
             // Graph
             paper.Box("gv_st_graph")
-                .Width(UnitValue.Stretch()).Height(graphH)
+                .Width(UnitValue.Stretch()).Height(GraphH)
                 .IsNotInteractable()
                 .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                     DrawFrameTimeGraph(canvas, r, font)));
 
             // General info
             if (_rt.IsValid())
-                Row(paper, font, "gv_r", $"{_rt.Width}x{_rt.Height}", $"{s.Views} views", fs, rowH);
+                Row(paper, font, "gv_r", $"{_rt.Width}x{_rt.Height}", $"{s.Views} views", fs, RowH);
 
             Section(paper, font, "gv_ht", Loc.Get("gameview.sec_target"), "", fs);
-            Row(paper, font, "gv_tdc", Loc.Get("gameview.draws"), $"{s.DrawCalls} ({s.DrawCommands} meshes)", fs, rowH,
+            Row(paper, font, "gv_tdc", Loc.Get("gameview.draws"), $"{s.DrawCalls} ({s.DrawCommands} meshes)", fs, RowH,
                 "Indirect draw calls issued for the views this frame, and the mesh pieces drawn by them. Renderables sharing a shader and mesh page draw in one call.");
-            Row(paper, font, "gv_twa", Loc.Get("gameview.waited"), FormatMs((float)Graphics.LastFrameWaitMs), fs, rowH,
+            Row(paper, font, "gv_twa", Loc.Get("gameview.waited"), FormatMs((float)Graphics.LastFrameWaitMs), fs, RowH,
                 "Time the main thread spent blocked at end of frame waiting for the render thread. " +
                 "High values mean rendering is the bottleneck; near zero means the main thread takes longer than rendering.");
             if (s.ShaderCompiles > 0)
-                Row(paper, font, "gv_tsc", "Compiling", $"{s.ShaderCompiles} shaders", fs, rowH,
+                Row(paper, font, "gv_tsc", "Compiling", $"{s.ShaderCompiles} shaders", fs, RowH,
                     "Shader variants compiling in the background. What needs them draws once they are ready.");
 
             if (s.ShadowDrawCalls > 0)
             {
                 Section(paper, font, "gv_hs", Loc.Get("gameview.sec_shadows"), "", fs);
-                Row(paper, font, "gv_sdc", Loc.Get("gameview.draws"), $"{s.ShadowDrawCalls} ({s.ShadowDrawCommands} meshes)", fs, rowH,
+                Row(paper, font, "gv_sdc", Loc.Get("gameview.draws"), $"{s.ShadowDrawCalls} ({s.ShadowDrawCommands} meshes)", fs, RowH,
                     "Draw calls rendering shadow maps. Each shadowed light draws the casters it sees into its part of the shadow atlas.");
             }
         }

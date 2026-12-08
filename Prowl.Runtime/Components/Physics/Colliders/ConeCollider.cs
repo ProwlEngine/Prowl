@@ -12,19 +12,19 @@ namespace Prowl.Runtime;
 [ComponentIcon("\ue4dc")] // Burst
 public sealed class ConeCollider : Collider
 {
-    [SerializeField] private float radius = 0.5f;
-    [SerializeField] private float height = 2;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 2;
 
-    public float Radius { get => radius; set { radius = value; Rebuild(); } }
+    public float Radius { get => _radius; set { _radius = value; Rebuild(); } }
 
-    public float Height { get => height; set { height = value; Rebuild(); } }
+    public float Height { get => _height; set { _height = value; Rebuild(); } }
 
-    public override RigidBodyShape[] CreateShapes() => [new ConeShape(Maths.Max(radius, 0.01f), Maths.Max(height, 0.01f))];
+    public override RigidBodyShape[] CreateShapes() => [new ConeShape(Maths.Max(_radius, 0.01f), Maths.Max(_height, 0.01f))];
 
     public override void DrawGizmosSelected()
     {
         Debug.PushMatrix(GizmoMatrix);
-        Debug.DrawWireCone(new Float3(0, -height * 0.25f, 0), new Float3(0, height, 0), radius, Color.Green);
+        Debug.DrawWireCone(new Float3(0, -_height * 0.25f, 0), new Float3(0, _height, 0), _radius, Color.Green);
         Debug.PopMatrix();
     }
 }

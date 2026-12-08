@@ -38,7 +38,7 @@ public sealed class PackageJunctionTests : IDisposable
 
         Assert.DoesNotContain(PackageFiles.ContentFiles(_package), f => f.Contains("secret", StringComparison.Ordinal));
         string copy = Path.Combine(_root, "copy");
-        PackageFiles.CopyDirectory(_package, copy);
+        PackageFiles.CopyDirectory(_package, copy, cancel: TestContext.Current.CancellationToken);
         Assert.False(File.Exists(Path.Combine(copy, "link", "secret.txt")));
 
         PackageFiles.DeleteDirectory(_package);

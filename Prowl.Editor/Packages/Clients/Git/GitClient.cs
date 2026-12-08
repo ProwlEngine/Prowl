@@ -266,7 +266,7 @@ public sealed partial class GitClient
     //  The files, as a zip
     // ================================================================
 
-    private static readonly DateTimeOffset ArchiveTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_archiveTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     // Stored, not compressed: it is unpacked again at once, on the same disk.
     internal static void WriteZip(string repo, string commit, Stream destination, string what,
@@ -292,7 +292,7 @@ public sealed partial class GitClient
             string name = "package/" + Path.GetRelativePath(repo, file).Replace('\\', '/');
             // A fixed time and order keep the archive hash the same on every fetch of the commit.
             ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
-            entry.LastWriteTime = ArchiveTime;
+            entry.LastWriteTime = s_archiveTime;
             using (Stream output = entry.Open())
             using (FileStream input = File.OpenRead(file))
                 input.CopyTo(output);
@@ -394,7 +394,7 @@ public sealed partial class GitClient
         // Files kept in Git LFS are always downloaded whole.
         start.Environment.Remove("GIT_LFS_SKIP_SMUDGE");
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
+        start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.s_allowedSchemes);
         start.Environment["LC_ALL"] = "C";
         // ssh asks for a host key or a passphrase on a terminal nobody sees, and would wait until the timeout.
         if (!_userSsh.Value) start.Environment["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
@@ -432,13 +432,13 @@ public sealed partial class GitClient
             }
 
             // A helper git started (an ssh master connection, a credential cache) can keep the pipes open after git exits.
-            try { await Task.WhenAll(outputDone, errorDone).WaitAsync(PipeGrace, cancel).ConfigureAwait(false); }
+            try { await Task.WhenAll(outputDone, errorDone).WaitAsync(s_pipeGrace, cancel).ConfigureAwait(false); }
             catch (TimeoutException) { }
             lock (output) lock (error) return (process.ExitCode, output.ToString(), error.ToString());
         }
     }
 
-    private static readonly TimeSpan PipeGrace = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_pipeGrace = TimeSpan.FromSeconds(5);
 
     private static readonly string[] s_repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];

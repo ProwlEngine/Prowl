@@ -545,7 +545,7 @@
   "pref.row_height": "Zeilenhoehe",
   "pref.menu_bar_height": "Menueleistenhoehe",
   "pref.status_bar_height": "Statusleistenhoehe",
-  "pref.label_width": "Beschriftungsbreite",
+  "pref.label_width": "Beschriftungsbreite (%)",
   "pref.dock_spacing": "Dock-Abstand",
   "pref.tab_bar_height": "Tab-Leistenhoehe",
   "pref.tab_padding": "Tab-Innenabstand",

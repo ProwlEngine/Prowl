@@ -595,17 +595,17 @@ public class TerrainEditor : CustomEditor
         Action onAdd, Func<int, Guid> getThumbGuid)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        const int cols = 4;
+        const int Cols = 4;
         int total = count + 1; // include the add tile
-        int rows = (total + cols - 1) / cols;
+        int rows = (total + Cols - 1) / Cols;
         for (int r = 0; r < rows; r++)
         {
             using (paper.Row($"{id}_r{r}").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(6).Enter())
             {
-                for (int c = 0; c < cols; c++)
+                for (int c = 0; c < Cols; c++)
                 {
-                    int idx = r * cols + c;
+                    int idx = r * Cols + c;
                     if (idx < count)
                     {
                         int capture = idx;

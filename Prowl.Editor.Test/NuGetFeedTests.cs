@@ -235,7 +235,7 @@ public sealed class NuGetFeedTests : IDisposable
         var source = new NuGetSource(new NuGetClient(old.Index, gate));
 
         Task<IReadOnlyList<string>> listing = source.ListVersionsAsync("nuget:acme.lib", CancellationToken.None);
-        await gate.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await gate.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         source.UseFeeds([new NuGetClient(current.Index, current)]);
         gate.Release.SetResult();
         await listing;

@@ -23,8 +23,8 @@ public static partial class SpirVOptimizer
         uint TypeOf(SpvInstr i) { i.Classify(out int ri, out _); return ri >= 1 ? i.Operands[ri - 1] : 0; }
         static bool IsAnnotation(int op) => op is 5 or 6 or 71 or 72 or 332 or 5632 or 5633;
         bool OnlyNamesAndDecorates(uint id) => UsersOf(id).All(u => u.Opcode is 5 or OpDecorate or 332);
-        bool Combinator(SpvInstr i) => AdceCombinators.Contains(i.Opcode)
-            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && AdceGlslCombinators.Contains(i.Operands[3]);
+        bool Combinator(SpvInstr i) => s_adceCombinators.Contains(i.Opcode)
+            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && s_adceGlslCombinators.Contains(i.Operands[3]);
 
         uint NumComponents(SpvInstr type)
         {

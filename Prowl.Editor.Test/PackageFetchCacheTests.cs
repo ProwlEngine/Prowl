@@ -10,16 +10,16 @@ namespace Prowl.Editor.Test;
 public class PackageFetchCacheTests
 {
     [Fact]
-    public void CanceledFetchIsStartedAgain()
+    public async Task CanceledFetchIsStartedAgain()
     {
         var cache = new PackageManagerPanel.FetchCache<int>();
         int starts = 0;
 
-        cache.Get("a", () => { starts++; return Task.FromCanceled<int>(new CancellationToken(true)); });
+        _ = cache.Get("a", () => { starts++; return Task.FromCanceled<int>(new CancellationToken(true)); });
         Task<int> second = cache.Get("a", () => { starts++; return Task.FromResult(7); });
 
         Assert.Equal(2, starts);
-        Assert.Equal(7, second.Result);
+        Assert.Equal(7, await second);
     }
 
     [Fact]

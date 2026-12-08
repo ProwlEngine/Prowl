@@ -46,9 +46,9 @@ public enum AxisSpace
 public sealed class TransformModal
 {
     private const string OwnerControl = "mesh_transform_modal";
-    private static readonly Color32[] AxisColors = [new(230, 80, 90, 255), new(120, 200, 80, 255), new(80, 130, 230, 255)];
-    private static readonly string[] AxisNames = ["X", "Y", "Z"];
-    private static readonly (KeyCode Key, char Char)[] NumberKeys =
+    private static readonly Color32[] s_axisColors = [new(230, 80, 90, 255), new(120, 200, 80, 255), new(80, 130, 230, 255)];
+    private static readonly string[] s_axisNames = ["X", "Y", "Z"];
+    private static readonly (KeyCode Key, char Char)[] s_numberKeys =
     [
         (KeyCode.Number0, '0'), (KeyCode.Number1, '1'), (KeyCode.Number2, '2'), (KeyCode.Number3, '3'), (KeyCode.Number4, '4'),
         (KeyCode.Number5, '5'), (KeyCode.Number6, '6'), (KeyCode.Number7, '7'), (KeyCode.Number8, '8'), (KeyCode.Number9, '9'),
@@ -176,7 +176,7 @@ public sealed class TransformModal
             if (handles.GetKeyDown(key)) LockAxis(i, handles.Shift);
         }
 
-        foreach ((KeyCode key, char c) in NumberKeys)
+        foreach ((KeyCode key, char c) in s_numberKeys)
             if (handles.GetKeyDown(key) && (c != '.' || !_typed.Contains('.'))) _typed += c;
         if (handles.GetKeyDown(KeyCode.Minus) || handles.GetKeyDown(KeyCode.KeypadSubtract))
             _typed = _typed.StartsWith('-') ? _typed[1..] : "-" + _typed;
@@ -316,7 +316,7 @@ public sealed class TransformModal
             Float2 along = (handles.WorldToScreen(target) ?? fromScreen) - fromScreen;
             float length = Float2.Dot(along, along);
             t = Math.Clamp(Typed ?? (length > 1e-6f ? Float2.Dot(moved, along) / length : 0f), 0f, 1f);
-            ctx.Draw.Line(from, target, AxisColors[1], 1.5f);
+            ctx.Draw.Line(from, target, s_axisColors[1], 1.5f);
         }
 
         Float3 delta = (target - from) * t;
@@ -350,7 +350,7 @@ public sealed class TransformModal
         {
             if ((i == _axis) == _plane) continue;
             Float3 axis = Axis(i);
-            ctx.Draw.Line(_session.Pivot - axis * 500f, _session.Pivot + axis * 500f, AxisColors[i], 1.5f);
+            ctx.Draw.Line(_session.Pivot - axis * 500f, _session.Pivot + axis * 500f, s_axisColors[i], 1.5f);
         }
     }
 
@@ -358,7 +358,7 @@ public sealed class TransformModal
     {
         if (_axis < 0) return "";
         string space = _space == AxisSpace.Global ? "" : _space == AxisSpace.Local ? " local" : " normal";
-        if (!_plane) return $" along{space} {AxisNames[_axis]}";
+        if (!_plane) return $" along{space} {s_axisNames[_axis]}";
         return $" on{space} {(_axis == 0 ? "YZ" : _axis == 1 ? "XZ" : "XY")}";
     }
 

@@ -577,7 +577,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         // original's identifier. Which source component this came from is recorded on the owning
         // GameObject's prefab link instead.
         _loadedIdentifier = _identifier;
-        if (!GameObject.PreservingIdentifiers)
+        if (!GameObject.s_preservingIdentifiers)
             _identifier = Guid.NewGuid();
         if (_go.IsNotValid())
             _enabledInHierarchy = _enabled;

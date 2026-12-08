@@ -484,12 +484,12 @@ public class ShapeModule : ParticleSystemModule
 
     private static void DrawRing(in Float4x4 m, Float3 center, float radius, Axis axis, float arcDegrees, Color color)
     {
-        const int segments = 32;
+        const int Segments = 32;
         float arc = Maths.Clamp(arcDegrees, 0f, 360f) * Maths.Deg2Rad;
         Float3 prev = default;
-        for (int i = 0; i <= segments; i++)
+        for (int i = 0; i <= Segments; i++)
         {
-            float a = arc * i / segments;
+            float a = arc * i / Segments;
             float c = MathF.Cos(a) * radius, s = MathF.Sin(a) * radius;
             Float3 local = axis switch
             {

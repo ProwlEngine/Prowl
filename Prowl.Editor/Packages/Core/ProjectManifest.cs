@@ -28,7 +28,7 @@ public sealed class ProjectManifest
     private JsonObject _extra = [];
 
     /// <summary>How the manifest is parsed: hand edited, so comments and trailing commas are fine.</summary>
-    internal static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    internal static readonly JsonDocumentOptions s_readOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     public static ProjectManifest Load(string path)
     {
@@ -44,7 +44,7 @@ public sealed class ProjectManifest
         string text = File.ReadAllText(path);
         // An empty file, as a tool that truncated it or a fresh checkout leaves, asks for nothing.
         if (string.IsNullOrWhiteSpace(text)) return manifest;
-        JsonObject root = JsonNode.Parse(text, documentOptions: ReadOptions) as JsonObject
+        JsonObject root = JsonNode.Parse(text, documentOptions: s_readOptions) as JsonObject
             ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
         if (root["dependencies"] is JsonObject deps)

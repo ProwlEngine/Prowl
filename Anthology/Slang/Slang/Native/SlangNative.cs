@@ -8,6 +8,7 @@ using SlangInt = nint;
 namespace Prowl.Slang.Native;
 
 
+#pragma warning disable IDE1006 // P/Invoke methods keep the native slang function names
 internal static unsafe partial class SlangNative
 {
     const string LibName = "slang-compiler";

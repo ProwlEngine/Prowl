@@ -26,9 +26,9 @@ namespace Prowl.Editor.GUI.SceneView;
 /// </summary>
 public static class TransformHandles
 {
-    private static readonly Dictionary<string, Gizmo.TransformGizmo> _gizmos = [];
-    private static readonly Dictionary<string, Gizmo.TransformGizmoMode> _modes = [];
-    private static readonly List<Gizmo.TransformGizmo> _pending = [];
+    private static readonly Dictionary<string, Gizmo.TransformGizmo> s_gizmos = [];
+    private static readonly Dictionary<string, Gizmo.TransformGizmoMode> s_modes = [];
+    private static readonly List<Gizmo.TransformGizmo> s_pending = [];
 
     /// <summary>A 3-axis translation handle at <paramref name="position"/>. Returns true if it moved the
     /// point this frame; <paramref name="hot"/> is true while the handle is hovered or being dragged
@@ -58,15 +58,15 @@ public static class TransformHandles
     /// <summary>Draw every handle driven this frame, then clear the pending set. Call from <c>DrawOverlay</c>.</summary>
     public static void Draw(Canvas canvas)
     {
-        foreach (TransformGizmo g in _pending) g.Draw(canvas);
-        _pending.Clear();
+        foreach (TransformGizmo g in s_pending) g.Draw(canvas);
+        s_pending.Clear();
     }
 
     /// <summary>Forget a handle's cached gizmo + drag state (e.g. when its target is deleted).</summary>
     public static void Forget(string id)
     {
-        _gizmos.Remove(id);
-        _modes.Remove(id);
+        s_gizmos.Remove(id);
+        s_modes.Remove(id);
     }
 
     private static bool DoTransform(HandleContext ctx, string id, Gizmo.TransformGizmoMode mode,
@@ -77,17 +77,17 @@ public static class TransformHandles
         GameObject? camGo = camera.IsValid() ? camera.GameObject : null;
         if (camGo.IsNotValid()) return false;
 
-        if (!_gizmos.TryGetValue(id, out TransformGizmo? g))
+        if (!s_gizmos.TryGetValue(id, out TransformGizmo? g))
         {
             g = new Gizmo.TransformGizmo(mode);
-            _gizmos[id] = g;
-            _modes[id] = mode;
+            s_gizmos[id] = g;
+            s_modes[id] = mode;
         }
-        else if (_modes[id] != mode)
+        else if (s_modes[id] != mode)
         {
             // SetMode rebuilds the sub-gizmos (dropping drag state), so only call it on a real change.
             g.SetMode(mode);
-            _modes[id] = mode;
+            s_modes[id] = mode;
         }
 
         g.UpdateCamera(ctx.Viewport, camera.ViewMatrix, camera.ProjectionMatrix,
@@ -103,7 +103,7 @@ public static class TransformHandles
         g.IsMouseUp = ctx.PrimaryUp;
 
         GizmoResult? result = g.Update(ctx.MouseRay, ctx.MousePosition, ctx.Blocked);
-        _pending.Add(g);
+        s_pending.Add(g);
 
         // IsOver is fresh from the Update above. Guarded on Blocked because TransformGizmo only clears
         // its hover inside the un-blocked branch, so a blocked frame leaves IsOver latched.

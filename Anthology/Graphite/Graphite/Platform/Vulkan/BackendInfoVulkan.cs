@@ -22,25 +22,25 @@ public class BackendInfoVulkan
     internal unsafe BackendInfoVulkan(VkGraphicsDevice gd)
     {
         _gd = gd;
-        _instanceLayers = new Lazy<ReadOnlyCollection<string>>(() => new ReadOnlyCollection<string>(_gd.Vk.EnumerateInstanceLayers((LayerProperties*)0)));
-        _instanceExtensions = new ReadOnlyCollection<string>(_gd.Vk.EnumerateInstanceExtensionProperties((byte*)0));
+        _instanceLayers = new Lazy<ReadOnlyCollection<string>>(() => new ReadOnlyCollection<string>(_gd._vk.EnumerateInstanceLayers((LayerProperties*)0)));
+        _instanceExtensions = new ReadOnlyCollection<string>(_gd._vk.EnumerateInstanceExtensionProperties((byte*)0));
         _deviceExtensions = new Lazy<ReadOnlyCollection<ExtensionProperties>>(EnumerateDeviceExtensions);
     }
 
     /// <summary>The VkInstance handle.</summary>
-    public IntPtr Instance => _gd.Instance.Handle;
+    public IntPtr Instance => _gd._instance.Handle;
 
     /// <summary>The VkDevice handle.</summary>
-    public IntPtr Device => _gd.Device.Handle;
+    public IntPtr Device => _gd._device.Handle;
 
     /// <summary>The VkPhysicalDevice handle.</summary>
-    public IntPtr PhysicalDevice => _gd.PhysicalDevice.Handle;
+    public IntPtr PhysicalDevice => _gd._physicalDevice.Handle;
 
     /// <summary>The graphics VkQueue handle.</summary>
-    public IntPtr GraphicsQueue => _gd.GraphicsQueue.Handle;
+    public IntPtr GraphicsQueue => _gd._graphicsQueue.Handle;
 
     /// <summary>Queue family index of the graphics queue.</summary>
-    public uint GraphicsQueueFamilyIndex => _gd.GraphicsQueueIndex;
+    public uint GraphicsQueueFamilyIndex => _gd._graphicsQueueIndex;
 
     /// <summary>Index of the graphics queue within its family.</summary>
     public static uint GraphicsQueueIndex => 0;
@@ -55,10 +55,10 @@ public class BackendInfoVulkan
     public uint DeviceApiVersion => _gd.PhysicalDeviceApiVersion;
 
     /// <summary>Driver name. Can be null.</summary>
-    public string DriverName => _gd.DriverName;
+    public string DriverName => _gd._driverName;
 
     /// <summary>Driver info string. Can be null.</summary>
-    public string DriverInfo => _gd.DriverInfo;
+    public string DriverInfo => _gd._driverInfo;
 
     /// <summary>Available Vulkan instance layers (validation/debug layers etc).</summary>
     public ReadOnlyCollection<string> AvailableInstanceLayers => _instanceLayers.Value;
@@ -81,15 +81,15 @@ public class BackendInfoVulkan
     private unsafe ReadOnlyCollection<ExtensionProperties> EnumerateDeviceExtensions()
     {
         Silk.NET.Vulkan.ExtensionProperties[] vkProps = _gd.GetDeviceExtensionProperties();
-        ExtensionProperties[] GraphiteProps = new ExtensionProperties[vkProps.Length];
+        ExtensionProperties[] graphiteProps = new ExtensionProperties[vkProps.Length];
 
         for (int i = 0; i < vkProps.Length; i++)
         {
             Silk.NET.Vulkan.ExtensionProperties prop = vkProps[i];
-            GraphiteProps[i] = new ExtensionProperties(Util.GetString(prop.ExtensionName), prop.SpecVersion);
+            graphiteProps[i] = new ExtensionProperties(Util.GetString(prop.ExtensionName), prop.SpecVersion);
         }
 
-        return new ReadOnlyCollection<ExtensionProperties>(GraphiteProps);
+        return new ReadOnlyCollection<ExtensionProperties>(graphiteProps);
     }
 
     /// <summary>Describes a device extension, e.g. raytracing or mesh shaders.</summary>

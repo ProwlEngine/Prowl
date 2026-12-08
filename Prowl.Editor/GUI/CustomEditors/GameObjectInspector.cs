@@ -397,7 +397,7 @@ public static partial class GameObjectInspector
     /// <summary>
     /// Renders an auto-width label followed by the caller's control filling the remainder.
     /// Used for the Tag/Layer header where we want compact label gutters, not the inspector's
-    /// fixed-width LabelWidth gutter.
+    /// proportional 40% label column.
     /// </summary>
     private static void DrawInlineLabeled(Paper paper, string id, string label,
         Prowl.Scribe.FontFile font, Action drawControl)
@@ -471,9 +471,9 @@ public static partial class GameObjectInspector
     /// </summary>
     public sealed class ComponentLayout
     {
-        internal Guid GameObject;
-        internal Rect Area;
-        internal Rect[] Rects = [];
+        internal Guid _gameObject;
+        internal Rect _area;
+        internal Rect[] _rects = [];
     }
 
     // Used by callers that do not supply their own layout (the 3-argument Draw).
@@ -501,7 +501,7 @@ public static partial class GameObjectInspector
             visible.Add(i);
         }
 
-        Rect hitBounds = viewportRect is { Size.X: > 0, Size.Y: > 0 } vp ? vp : layout.Area;
+        Rect hitBounds = viewportRect is { Size.X: > 0, Size.Y: > 0 } vp ? vp : layout._area;
         bool hasDrop = TryGetComponentDrop(go, layout, components, visible, hitBounds, paper.PointerPos, out ComponentDrop drop);
         bool showIndicator = hasDrop && DragDrop.IsDragging && !drop.IsNoOp;
         Component? dragged = DragDrop.IsDragging ? (DragDrop.Payload as ComponentDragPayload)?.Component : null;
@@ -512,12 +512,12 @@ public static partial class GameObjectInspector
             .Height(UnitValue.Auto)
             .OnPostLayout((handle, rect) =>
             {
-                layout.GameObject = go.Identifier;
-                layout.Area = rect;
-                if (layout.Rects.Length != visible.Count)
-                    layout.Rects = new Rect[visible.Count];
+                layout._gameObject = go.Identifier;
+                layout._area = rect;
+                if (layout._rects.Length != visible.Count)
+                    layout._rects = new Rect[visible.Count];
                 if (showIndicator)
-                    paper.DrawForeground(ref handle, (canvas, r) => DrawInsertionIndicator(canvas, r, layout.Rects, drop.Slot));
+                    paper.DrawForeground(ref handle, (canvas, r) => DrawInsertionIndicator(canvas, r, layout._rects, drop.Slot));
             });
 
         using (area.Enter())
@@ -530,7 +530,7 @@ public static partial class GameObjectInspector
                 ElementBuilder wrap = paper.Column($"gi_comp_{comp.Identifier}_wrap")
                     .Width(UnitValue.Stretch())
                     .Height(UnitValue.Auto)
-                    .OnPostLayout((_, rect) => { if (slot < layout.Rects.Length) layout.Rects[slot] = rect; });
+                    .OnPostLayout((_, rect) => { if (slot < layout._rects.Length) layout._rects[slot] = rect; });
                 if (ReferenceEquals(comp, dragged))
                     wrap.Opacity(0.55f);
 
@@ -583,7 +583,7 @@ public static partial class GameObjectInspector
                     if (ov.Path.StartsWith(pathPrefix))
                         overridden.Add(ov.Path[pathPrefix.Length..].Split('.')[0]);
                 }
-                PropertyGridUtils.OverriddenFields = overridden.Count > 0 ? overridden : null;
+                PropertyGridUtils.s_overriddenFields = overridden.Count > 0 ? overridden : null;
             }
 
             // Component body use custom editor or default PropertyGrid. A broken custom editor, a
@@ -608,7 +608,7 @@ public static partial class GameObjectInspector
             }
             finally
             {
-                PropertyGridUtils.OverriddenFields = null;
+                PropertyGridUtils.s_overriddenFields = null;
             }
         }
 
@@ -653,12 +653,12 @@ public static partial class GameObjectInspector
     private static int FindSlot(GameObject go, ComponentLayout layout, int visibleCount, float pointerY)
     {
         // Last frame's rects belong to another object, or the list changed since: append.
-        if (layout.GameObject != go.Identifier || layout.Rects.Length != visibleCount)
+        if (layout._gameObject != go.Identifier || layout._rects.Length != visibleCount)
             return visibleCount;
 
         for (int i = 0; i < visibleCount; i++)
         {
-            Rect r = layout.Rects[i];
+            Rect r = layout._rects[i];
             if (pointerY < (r.Min.Y + r.Max.Y) * 0.5) return i;
         }
         return visibleCount;
@@ -1044,25 +1044,25 @@ public static partial class GameObjectInspector
 
     private static void RenderOverridesPopover(Paper paper, Prowl.Scribe.FontFile font, GameObject go, ElementHandle trigger)
     {
-        const float width = 420f, padding = 5f, maxHeight = 420f;
+        const float Width = 420f, Padding = 5f, MaxHeight = 420f;
         float triggerHeight = trigger.Data.LayoutRect.Size.Y > 0 ? (float)trigger.Data.LayoutRect.Size.Y : 24f;
 
         using (paper.Column("gi_prefab_ov_pop")
             .PositionType(PositionType.SelfDirected)
             .Position(0, triggerHeight + 4f)
-            .Width(width).Height(UnitValue.Auto)
+            .Width(Width).Height(UnitValue.Auto)
             .BackgroundColor(EditorTheme.Popover)
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(padding, padding, padding, padding)
+            .Padding(Padding, Padding, Padding, Padding)
             .HookToParent()
             .Layer(Layer.Topmost)
             .ClampToScreen()
             .StopEventPropagation()
             .Enter())
         {
-            Origami.ScrollView(paper, "gi_prefab_ov_scroll", width - padding * 2, maxHeight)
+            Origami.ScrollView(paper, "gi_prefab_ov_scroll", Width - Padding * 2, MaxHeight)
                 .Padding(0)
                 .Body(() => DrawOverridesContent(paper, font, go));
         }

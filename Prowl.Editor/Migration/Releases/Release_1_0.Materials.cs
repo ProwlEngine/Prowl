@@ -14,21 +14,21 @@ internal sealed partial class Release_1_0
     private const string MaterialType = "Prowl.Runtime.Resources.Material";
 
     // BuiltInAssets.GuidFor of the shaders and placeholder textures
-    internal static readonly Guid LitShader = new("63d5be44-f531-7354-a255-717cb71004bb");
-    internal static readonly Guid UnlitShader = new("d782631b-1c8c-dc5c-a4ab-2269e945dac5");
+    internal static readonly Guid s_litShader = new("63d5be44-f531-7354-a255-717cb71004bb");
+    internal static readonly Guid s_unlitShader = new("d782631b-1c8c-dc5c-a4ab-2269e945dac5");
 
-    internal static readonly Guid ProceduralSkyShader = new("73295c5c-0e55-4550-ae74-f13cd62796d2");
+    internal static readonly Guid s_proceduralSkyShader = new("73295c5c-0e55-4550-ae74-f13cd62796d2");
 
     // Cubemap, Panorama and SixSided skies, which draw their texels as nits
-    internal static readonly Guid[] TextureSkyShaders =
+    internal static readonly Guid[] s_textureSkyShaders =
     [
         new("297b078c-ab54-2f59-b3ab-028c50f8653b"), new("e9e47399-dfb7-885c-b3db-0810c196199f"), new("71c042a1-257c-e154-9ca7-ef454643498e"),
     ];
 
-    internal static readonly Guid[] ExposedSkyShaders = [ProceduralSkyShader, .. TextureSkyShaders];
+    internal static readonly Guid[] s_exposedSkyShaders = [s_proceduralSkyShader, .. s_textureSkyShaders];
 
     // White, Gray18, Normal, Surface and Emission
-    internal static readonly Guid[] PlaceholderTextures =
+    internal static readonly Guid[] s_placeholderTextures =
     [
         new("61fe6b22-0991-6a59-8c79-69a3dba090a9"), new("2ee97772-6cc9-e253-b2e6-3cf300ec7d37"), new("0c9986f4-620f-3053-acf5-aaa504c7e31c"),
         new("96be834e-eb6c-fe51-a195-30e5cd7e9bed"), new("4ad67725-8cd3-f45c-a783-5e565ac55462"),
@@ -40,7 +40,7 @@ internal sealed partial class Release_1_0
     internal readonly record struct LegacyShader(bool Lit, long Type, long Cull, bool Anisotropic);
 
     /// <summary>The standard family's shaders from before Graphite, by the GUID of "$Default:Shader/{name}", and what replaces each.</summary>
-    internal static readonly Dictionary<Guid, (string Name, LegacyShader Shader)> LegacyShaders = new()
+    internal static readonly Dictionary<Guid, (string Name, LegacyShader Shader)> s_legacyShaders = new()
     {
         [new("87bedf66-4e8b-0056-bc2e-4f8c7fc22a5a")] = ("Standard", new(true, Opaque, CullBack, false)),
         [new("c6106f68-16a6-b853-91af-d1881110020c")] = ("StandardDoubleSided", new(true, Opaque, CullOff, false)),
@@ -81,8 +81,8 @@ internal sealed partial class Release_1_0
     /// </summary>
     internal static bool AdoptLegacyShader(RawMaterial m)
     {
-        if (m.Shader is not { } shader || !LegacyShaders.TryGetValue(shader, out (string Name, LegacyShader Shader) legacy)) return false;
-        m.Shader = legacy.Shader.Lit ? LitShader : UnlitShader;
+        if (m.Shader is not { } shader || !s_legacyShaders.TryGetValue(shader, out (string Name, LegacyShader Shader) legacy)) return false;
+        m.Shader = legacy.Shader.Lit ? s_litShader : s_unlitShader;
         if (!m.HasSurface) m.SetSurface(legacy.Shader.Type, legacy.Shader.Cull);
 
         bool hadSurfaceMap = m.Texture("_SurfaceTex") is { } surface && !IsPlaceholder(surface);
@@ -102,7 +102,7 @@ internal sealed partial class Release_1_0
 
     private static bool IsPlaceholder(EchoObject texture)
         => texture.TryGet("$asset", out EchoObject? asset) && asset!.TagType == EchoType.String
-            && Guid.TryParse(asset.StringValue, out Guid guid) && PlaceholderTextures.Contains(guid);
+            && Guid.TryParse(asset.StringValue, out Guid guid) && s_placeholderTextures.Contains(guid);
 
     /// <summary>
     /// Lit and Unlit materials move onto Graphite's OpenPBR names, sky exposure becomes intensity, in nits for the
@@ -111,9 +111,9 @@ internal sealed partial class Release_1_0
     internal static bool AdoptOpenPbr(RawMaterial m)
     {
         Guid? shader = m.Shader;
-        if (shader == LitShader || shader == UnlitShader) AdoptOpenPbr(m, shader == LitShader);
-        else if (shader == ProceduralSkyShader) m.Move("_Exposure", "intensity");
-        else if (shader is { } sky && TextureSkyShaders.Contains(sky)) TextureSkyIntensity(m);
+        if (shader == s_litShader || shader == s_unlitShader) AdoptOpenPbr(m, shader == s_litShader);
+        else if (shader == s_proceduralSkyShader) m.Move("_Exposure", "intensity");
+        else if (shader is { } sky && s_textureSkyShaders.Contains(sky)) TextureSkyIntensity(m);
         return m.Changed;
     }
 

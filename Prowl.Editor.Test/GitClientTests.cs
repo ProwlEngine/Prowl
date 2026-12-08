@@ -49,7 +49,7 @@ public sealed class GitClientTests
         var git = new GitClient { GitHubBase = $"http://127.0.0.1:{port}/", GitHubToken = "secret-token" };
         await Assert.ThrowsAnyAsync<PackageException>(() => git.ResolveCommitAsync(git.GitHubUrl("acme", "tool"), null, CancellationToken.None, interactive: false));
 
-        string sent = await request.WaitAsync(TimeSpan.FromSeconds(30));
+        string sent = await request.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         string expected = Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:secret-token"));
         Assert.Contains($"authorization: basic {expected}", sent, StringComparison.OrdinalIgnoreCase);
     }
@@ -255,7 +255,7 @@ public sealed class GitClientTests
         {
             var client = new GitClient(script);
             Task run = client.ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None, interactive: false);
-            try { await run.WaitAsync(TimeSpan.FromSeconds(20)); }
+            try { await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken); }
             catch (PackageException) { }
         }
         finally { File.Delete(script); }
@@ -267,7 +267,7 @@ public sealed class GitClientTests
         var client = new GitClient("prowl-no-such-git-program");
         PackageException ex = await Assert.ThrowsAsync<PackageException>(() => client.ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None));
         Assert.Contains("git-scm.com", ex.Message);
-        Assert.False(await client.IsAvailableAsync());
+        Assert.False(await client.IsAvailableAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

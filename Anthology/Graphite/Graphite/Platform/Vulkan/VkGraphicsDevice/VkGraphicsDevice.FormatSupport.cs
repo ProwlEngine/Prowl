@@ -13,8 +13,8 @@ internal unsafe partial class VkGraphicsDevice
         ImageUsageFlags usageFlags = ImageUsageFlags.SampledBit;
         usageFlags |= depthFormat ? ImageUsageFlags.DepthStencilAttachmentBit : ImageUsageFlags.ColorAttachmentBit;
 
-        Vk.GetPhysicalDeviceImageFormatProperties(
-            PhysicalDevice,
+        _vk.GetPhysicalDeviceImageFormatProperties(
+            _physicalDevice,
             VkFormats.ToVkPixelFormat(format),
             ImageType.Type2D,
             ImageTiling.Optimal,
@@ -57,8 +57,8 @@ internal unsafe partial class VkGraphicsDevice
         ImageType vkType = VkFormats.ToVkTextureType(type);
                 ImageUsageFlags vkUsage = VkFormats.ToVkTextureUsage(usage);
 
-        Result result = Vk.GetPhysicalDeviceImageFormatProperties(
-            PhysicalDevice,
+        Result result = _vk.GetPhysicalDeviceImageFormatProperties(
+            _physicalDevice,
             vkFormat,
             vkType,
             ImageTiling.Optimal,
@@ -86,7 +86,7 @@ internal unsafe partial class VkGraphicsDevice
 
     public override bool SupportsBlit(PixelFormat format, bool depthFormat)
     {
-        Vk.GetPhysicalDeviceFormatProperties(PhysicalDevice, VkFormats.ToVkPixelFormat(format, depthFormat), out FormatProperties properties);
+        _vk.GetPhysicalDeviceFormatProperties(_physicalDevice, VkFormats.ToVkPixelFormat(format, depthFormat), out FormatProperties properties);
         FormatFeatureFlags both = FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit;
         return (properties.OptimalTilingFeatures & both) == both;
     }
@@ -95,7 +95,7 @@ internal unsafe partial class VkGraphicsDevice
     {
         if (!_filters.TryGetValue(format, out Filter filter))
         {
-            Vk.GetPhysicalDeviceFormatProperties(PhysicalDevice, format, out FormatProperties vkFormatProps);
+            _vk.GetPhysicalDeviceFormatProperties(_physicalDevice, format, out FormatProperties vkFormatProps);
             filter = (vkFormatProps.OptimalTilingFeatures & FormatFeatureFlags.SampledImageFilterLinearBit) != 0
                 ? Filter.Linear
                 : Filter.Nearest;

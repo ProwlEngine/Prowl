@@ -98,8 +98,8 @@ public class FrameStatsTests
         Assert.Same(top, FrameStats.GetCategory(root.ToUpperInvariant()));
         Assert.Same(leaf, FrameStats.GetCategory($"{root}/middle/LEAF"));
         // Parents come first, so a viewer walking the list meets a group before what is in it.
-        Assert.True(top.Index < middle.Index);
-        Assert.True(middle.Index < leaf.Index);
+        Assert.True(top._index < middle._index);
+        Assert.True(middle._index < leaf._index);
     }
 
     [Fact]

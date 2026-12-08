@@ -49,7 +49,7 @@ public class PackageInstallerTests : IDisposable
         Publish("com.a.tool", "1.0.0");
         var lockFile = new PackageLock();
         var manifest = new ProjectManifest();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, default);
+        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
 
         string folder = _layout.FolderOf("com.a.tool");
         Assert.True(File.Exists(Path.Combine(folder, "Runtime", "Thing.cs.meta")));
@@ -67,7 +67,7 @@ public class PackageInstallerTests : IDisposable
         MetaFile.Write(assetMeta, new MetaFileData { Guid = shared, ImporterType = "DefaultImporter", ImporterVersion = 1 });
         Publish("com.a.tool", "1.0.0", new() { ["Runtime/Thing.cs.meta"] = File.ReadAllText(assetMeta) });
 
-        var ex = Assert.Throws<PackageException>(() => _installer.Commit(Plan("com.a.tool", "1.0.0").Result, new PackageLock(), new ProjectManifest(), true, default));
+        var ex = Assert.Throws<PackageException>(() => _installer.Commit(Plan("com.a.tool", "1.0.0").Result, new PackageLock(), new ProjectManifest(), true, TestContext.Current.CancellationToken));
         Assert.Contains("same GUID", ex.Message);
         Assert.False(Directory.Exists(_layout.FolderOf("com.a.tool")));
         Assert.False(File.Exists(_layout.LockPath));
@@ -78,11 +78,11 @@ public class PackageInstallerTests : IDisposable
     {
         Publish("com.a.tool", "1.0.0");
         var lockFile = new PackageLock();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, new ProjectManifest(), true, default);
+        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, new ProjectManifest(), true, TestContext.Current.CancellationToken);
         Directory.Delete(_layout.FolderOf("com.a.tool"), true);
 
         _source.Offline = true;
-        StagedPackage staged = await _installer.StageLockedAsync("com.a.tool", lockFile.Packages["com.a.tool"], default);
+        StagedPackage staged = await _installer.StageLockedAsync("com.a.tool", lockFile.Packages["com.a.tool"], TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(staged.Folder, "package.json")));
     }
 
@@ -93,10 +93,10 @@ public class PackageInstallerTests : IDisposable
         Publish("com.a.tool", "1.1.0");
         var lockFile = new PackageLock();
         var manifest = new ProjectManifest();
-        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, default);
+        _installer.Commit(await Plan("com.a.tool", "1.0.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
         File.WriteAllText(Path.Combine(_layout.FolderOf("com.a.tool"), "Runtime", "Thing.cs"), "edited");
 
-        var notes = _installer.Commit(await Plan("com.a.tool", "1.1.0"), lockFile, manifest, true, default);
+        var notes = _installer.Commit(await Plan("com.a.tool", "1.1.0"), lockFile, manifest, true, TestContext.Current.CancellationToken);
         Assert.Contains(notes, n => n.Contains("Kept the old files"));
         Assert.Equal("class Thing {}", File.ReadAllText(Path.Combine(_layout.FolderOf("com.a.tool"), "Runtime", "Thing.cs")));
     }

@@ -89,18 +89,18 @@ public class NavMeshObstacleTests : RuntimeTestBase
 
         // Registration seeds every tile synchronously, so a fresh instance starts settled.
         NavMeshInstance instance = surface.Instance!;
-        Assert.False(instance.CachePending);
+        Assert.False(instance._cachePending);
         Tick(scene, 5);
-        Assert.False(instance.CachePending);
+        Assert.False(instance._cachePending);
 
         GameObject crate = CreateGameObject("Crate");
         scene.Add(crate);
         crate.Transform.Position = new Float3(0, 1, 0);
         crate.AddComponent<NavMeshObstacle>().Size = new Float3(4, 3, 4);
-        Assert.True(instance.CachePending, "Queuing a carve must hand the instance to the pump.");
+        Assert.True(instance._cachePending, "Queuing a carve must hand the instance to the pump.");
 
         Assert.True(TickUntil(scene, () => !Walkable(scene, new Float3(0, 0.2f, 0))) >= 0);
-        Assert.True(TickUntil(scene, () => !instance.CachePending) >= 0,
+        Assert.True(TickUntil(scene, () => !instance._cachePending) >= 0,
             "Once the carve has converged the instance should drop out of the pump again.");
     }
 
@@ -582,7 +582,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
 
         // A carve well off the wall, queued but not yet pumped.
         Carver(scene, out _);
-        Assert.True(surface.Instance!.CachePending);
+        Assert.True(surface.Instance!._cachePending);
 
         Assert.True(surface.ApplyRebuiltTiles(rebuilt));
 
@@ -644,7 +644,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
         // The premise the bound exists for: this cache does not settle, ever.
         for (int i = 0; i < 20; i++)
         {
-            Assert.True(surface.Instance!.CachePending, $"the cache settled on frame {i}, so nothing is being starved");
+            Assert.True(surface.Instance!._cachePending, $"the cache settled on frame {i}, so nothing is being starved");
             Churn(1);
         }
 
@@ -677,7 +677,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
         Assert.NotEmpty(rebuilt);
 
         Carver(scene, out _);
-        Assert.True(surface.Instance!.CachePending);
+        Assert.True(surface.Instance!._cachePending);
         Assert.True(surface.ApplyRebuiltTiles(rebuilt));
 
         surface.Enabled = false;
@@ -709,7 +709,7 @@ public class NavMeshObstacleTests : RuntimeTestBase
         Assert.NotEmpty(walled);
 
         Carver(scene, out _);
-        Assert.True(surface.Instance!.CachePending);
+        Assert.True(surface.Instance!._cachePending);
         Assert.True(surface.ApplyRebuiltTiles(walled));
 
         // The wall is gone again, and a synchronous rebuild says so — issued after the held batch

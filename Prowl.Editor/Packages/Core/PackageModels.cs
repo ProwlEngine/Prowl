@@ -117,7 +117,7 @@ public sealed record InstalledPackage
 public sealed class PackageStatus
 {
     /// <summary>What is known of a package nothing has been found out about yet. Never written to.</summary>
-    internal static readonly PackageStatus None = new();
+    internal static readonly PackageStatus s_none = new();
 
     /// <summary>Whether the files differ from what was installed; null when not known or not applicable.</summary>
     public bool? Modified
@@ -158,11 +158,11 @@ public sealed class PackageStatus
     }
 
     // What Modified was worked out from: the files as QuickFingerprint saw them, and the install hash compared against.
-    internal string? HashedFingerprint;
-    internal string? HashedAgainst;
+    internal string? _hashedFingerprint;
+    internal string? _hashedAgainst;
 
     // Bumped each time an operation writes the package's files.
-    internal int Generation;
+    internal int _generation;
 }
 
 public enum PackageOperationState { Queued, Running, Succeeded, Failed, Cancelled }

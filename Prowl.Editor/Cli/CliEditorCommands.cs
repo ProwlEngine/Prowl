@@ -123,6 +123,39 @@ public static partial class CliEditorCommands
         logSeq = LogHistory.NextSeq,
     };
 
+    /// <summary>
+    /// Closes the editor once the reply has been sent. Refuses while anything is unsaved, unless told to save or discard it.
+    /// </summary>
+    /// <param name="save">Save every unsaved scene, and the prefab or model being edited, before closing.</param>
+    /// <param name="discard">Close without saving, losing any unsaved changes.</param>
+    /// <returns>The editor's process id, and the labels of any unsaved items that were discarded.</returns>
+    /// <exception cref="CliException">Something is unsaved and neither flag was given, both flags were given, or saving failed.</exception>
+    [CliCommand("quit", "Closes the editor. Fails while anything is unsaved, unless --save or --discard says what to do with it")]
+    public static object Quit(
+        [CliArg("save", "Save everything first")] bool save = false,
+        [CliArg("discard", "Close without saving, losing unsaved changes")] bool discard = false)
+    {
+        if (save && discard) throw new CliException("Pass --save or --discard, not both.");
+
+        if (save)
+        {
+            if (Application.IsPlaying)
+                throw new CliException("Play mode is running, and changes made in play mode are not saved. Stop play mode first, or pass --discard.");
+            if (IsolatedWorld.Current is { IsDirty: true } session && !session.Save())
+                throw new CliException($"Saving {session.SaveLabel} failed. See the logs.");
+            if (EditorSceneManager.OpenScenes.FirstOrDefault(o => o.IsDirty && o.Path == null) is { } untitled)
+                throw new CliException($"'{untitled.Name}' has never been saved. Use 'scene --action saveas --scene \"{untitled.Name}\" --path Scenes/Name.scene' first.");
+            if (!EditorSceneManager.SaveAll()) throw new CliException("Saving failed. See the logs.");
+        }
+
+        List<string> unsaved = SaveManager.Unsaved();
+        if (unsaved.Count > 0 && !discard)
+            throw new CliException($"Unsaved changes: {string.Join(", ", unsaved)}. Pass --save to save them first, or --discard to lose them.");
+
+        CliServer.CloseAfterReply();
+        return new { processId = Environment.ProcessId, discarded = unsaved };
+    }
+
     [CliCommand("logs", "Editor logs, oldest first. Without --since it returns the latest. Pass the nextSeq from the last call as --since to get only what is new")]
     public static object Logs(
         [CliArg("since", "Sequence number to start from, 0 for the latest")] long since = 0,
@@ -171,8 +204,8 @@ public static partial class CliEditorCommands
     public static async Task<object> Compile([CliArg("wait", "Wait for the compile to finish")] bool wait = true)
     {
         var finished = new TaskCompletionSource<ScriptAssemblyManager.CompileReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void onFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
-        ScriptAssemblyManager.CompileFinished += onFinished;
+        void OnFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
+        ScriptAssemblyManager.CompileFinished += OnFinished;
         try
         {
             ScriptAssemblyManager.RequestRecompile();
@@ -189,7 +222,7 @@ public static partial class CliEditorCommands
         }
         finally
         {
-            ScriptAssemblyManager.CompileFinished -= onFinished;
+            ScriptAssemblyManager.CompileFinished -= OnFinished;
         }
     }
 

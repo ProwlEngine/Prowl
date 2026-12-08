@@ -37,13 +37,13 @@ public sealed class NebulaBackground
         Col((int)(c.R + (255 - c.R) * t), (int)(c.G + (255 - c.G) * t), (int)(c.B + (255 - c.B) * t), a);
 
     // Each cloud glides at constant speed while its heading eases toward a slowly-changing target.
-    private struct Cloud { public float cx, cy, ang, targetAng, timer, rf, phase; public Color color; }
+    private struct Cloud { public float Cx, Cy, Ang, TargetAng, Timer, Rf, Phase; public Color Color; }
     private readonly Cloud[] _clouds = new Cloud[4];
 
     private const int StarTexSize = 1024;
     private object? _starTex;
 
-    private struct Comet { public bool active; public float x, y, dx, dy, speed, len, life, dur; }
+    private struct Comet { public bool Active; public float X, Y, Dx, Dy, Speed, Len, Life, Dur; }
     private readonly Comet[] _comets = new Comet[3];
     private float _cometTimer = 2.5f;
 
@@ -59,7 +59,7 @@ public sealed class NebulaBackground
         float[] sx = new[] { 0.43f, 0.67f, 0.52f, 0.14f };
         float[] sy = new[] { 0.37f, 0.55f, 0.92f, 0.60f };
         for (int i = 0; i < 4; i++)
-            _clouds[i] = new Cloud { cx = sx[i], cy = sy[i], ang = (float)(_rng.NextDouble() * MathF.Tau), rf = cr[i], phase = (float)(_rng.NextDouble() * 6.28f), timer = 0f };
+            _clouds[i] = new Cloud { Cx = sx[i], Cy = sy[i], Ang = (float)(_rng.NextDouble() * MathF.Tau), Rf = cr[i], Phase = (float)(_rng.NextDouble() * 6.28f), Timer = 0f };
 
         ApplyThemeSettings();
     }
@@ -77,10 +77,10 @@ public sealed class NebulaBackground
     public void Retint(System.Drawing.Color primary, System.Drawing.Color secondary)
     {
         _primary = primary;
-        _clouds[0].color = ColC(primary, 0.40f);
-        _clouds[1].color = ColC(secondary, 0.26f);
-        _clouds[2].color = ColC(secondary, 0.22f);
-        _clouds[3].color = Lighten(primary, 0.25f, 0.16f);
+        _clouds[0].Color = ColC(primary, 0.40f);
+        _clouds[1].Color = ColC(secondary, 0.26f);
+        _clouds[2].Color = ColC(secondary, 0.22f);
+        _clouds[3].Color = Lighten(primary, 0.25f, 0.16f);
     }
 
     /// <summary>Pull the current theme's tint + per-layer visibility + void colour onto this instance.</summary>
@@ -141,18 +141,18 @@ public sealed class NebulaBackground
         {
             ref Cloud c = ref _clouds[i];
 
-            if (c.cx < -0.2f || c.cx > 1.2f || c.cy < -0.2f || c.cy > 1.2f)
-                c.targetAng = MathF.Atan2(0.5f - c.cy, 0.5f - c.cx);
-            else if ((c.timer -= dt) <= 0f)
+            if (c.Cx < -0.2f || c.Cx > 1.2f || c.Cy < -0.2f || c.Cy > 1.2f)
+                c.TargetAng = MathF.Atan2(0.5f - c.Cy, 0.5f - c.Cx);
+            else if ((c.Timer -= dt) <= 0f)
             {
-                c.targetAng = (float)(_rng.NextDouble() * MathF.Tau);
-                c.timer = (float)(3.0 + _rng.NextDouble() * 5.0);
+                c.TargetAng = (float)(_rng.NextDouble() * MathF.Tau);
+                c.Timer = (float)(3.0 + _rng.NextDouble() * 5.0);
             }
 
-            float da = (float)MathF.IEEERemainder(c.targetAng - c.ang, MathF.Tau);
-            c.ang += da * turn;
-            c.cx += MathF.Cos(c.ang) * CloudSpeed * dt;
-            c.cy += MathF.Sin(c.ang) * CloudSpeed * dt;
+            float da = (float)MathF.IEEERemainder(c.TargetAng - c.Ang, MathF.Tau);
+            c.Ang += da * turn;
+            c.Cx += MathF.Cos(c.Ang) * CloudSpeed * dt;
+            c.Cy += MathF.Sin(c.Ang) * CloudSpeed * dt;
         }
     }
 
@@ -163,7 +163,7 @@ public sealed class NebulaBackground
         {
             for (int i = 0; i < _comets.Length; i++)
             {
-                if (_comets[i].active) continue;
+                if (_comets[i].Active) continue;
                 float a = (float)(_rng.NextDouble() * MathF.Tau);
                 float cdx = MathF.Cos(a), cdy = MathF.Sin(a);
                 float cx0 = (float)(0.1 + _rng.NextDouble() * 0.8);
@@ -172,14 +172,14 @@ public sealed class NebulaBackground
                 if ((cy0 < 0.28f && cdy < 0f) || (cy0 > 0.72f && cdy > 0f)) cdy = -cdy;
                 _comets[i] = new Comet
                 {
-                    active = true,
-                    x = cx0,
-                    y = cy0,
-                    dx = cdx,
-                    dy = cdy,
-                    speed = (float)(0.09 + _rng.NextDouble() * 0.07),
-                    len = (float)(0.08 + _rng.NextDouble() * 0.06),
-                    dur = (float)(2.8 + _rng.NextDouble() * 1.8)
+                    Active = true,
+                    X = cx0,
+                    Y = cy0,
+                    Dx = cdx,
+                    Dy = cdy,
+                    Speed = (float)(0.09 + _rng.NextDouble() * 0.07),
+                    Len = (float)(0.08 + _rng.NextDouble() * 0.06),
+                    Dur = (float)(2.8 + _rng.NextDouble() * 1.8)
                 };
                 break;
             }
@@ -188,11 +188,11 @@ public sealed class NebulaBackground
         for (int i = 0; i < _comets.Length; i++)
         {
             ref Comet c = ref _comets[i];
-            if (!c.active) continue;
-            c.life += dt / c.dur;
-            if (c.life >= 1f) { c.active = false; continue; }
-            c.x += c.dx * c.speed * dt;
-            c.y += c.dy * c.speed * dt;
+            if (!c.Active) continue;
+            c.Life += dt / c.Dur;
+            if (c.Life >= 1f) { c.Active = false; continue; }
+            c.X += c.Dx * c.Speed * dt;
+            c.Y += c.Dy * c.Speed * dt;
         }
     }
 
@@ -240,8 +240,8 @@ public sealed class NebulaBackground
 
             foreach (Cloud c in _clouds)
             {
-                float rad = w * c.rf * (1f + 0.10f * MathF.Sin(t * 0.09f + c.phase));
-                RadialFill(vg, x, y, w, h, x + c.cx * w, y + c.cy * h, 0, rad, c.color, Color32.FromArgb(0, c.color));
+                float rad = w * c.Rf * (1f + 0.10f * MathF.Sin(t * 0.09f + c.Phase));
+                RadialFill(vg, x, y, w, h, x + c.Cx * w, y + c.Cy * h, 0, rad, c.Color, Color32.FromArgb(0, c.Color));
             }
 
             RadialFill(vg, x, y, w, h,
@@ -258,15 +258,15 @@ public sealed class NebulaBackground
         if (ShowStarsAndComets)
             foreach (Comet c in _comets)
             {
-                if (!c.active) continue;
-                float env = MathF.Sin(c.life * MathF.PI);
+                if (!c.Active) continue;
+                float env = MathF.Sin(c.Life * MathF.PI);
                 if (env <= 0.01f) continue;
-                float hx = x + c.x * w, hy = y + c.y * h;
-                float vx = c.dx * w, vy = c.dy * h;
+                float hx = x + c.X * w, hy = y + c.Y * h;
+                float vx = c.Dx * w, vy = c.Dy * h;
                 float vlen = MathF.Max(1e-4f, MathF.Sqrt(vx * vx + vy * vy));
                 float ux = vx / vlen, uy = vy / vlen;
-                float L = c.len * w;
-                float tlx = hx - ux * L, tly = hy - uy * L;
+                float l = c.Len * w;
+                float tlx = hx - ux * l, tly = hy - uy * l;
                 float perpx = -uy, perpy = ux, hw = 1.7f;
                 vg.SaveState();
                 vg.SetLinearBrush(hx, hy, tlx, tly, Lighten(_primary, 0.55f, env * 0.85f), Lighten(_primary, 0.55f, 0f));

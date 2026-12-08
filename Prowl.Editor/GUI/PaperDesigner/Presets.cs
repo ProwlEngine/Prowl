@@ -105,10 +105,10 @@ internal static class Build
 /// <summary>Ready made layers the Insert tab places.</summary>
 internal static class Presets
 {
-    private static readonly Color White = Color.White;
-    private static readonly Color Violet = Build.Hex("7C3AED");
-    private static readonly Color Blue = Build.Hex("2563EB");
-    private static readonly Color Muted = Build.Hex("C7D2FE", 0.7f);
+    private static readonly Color s_white = Color.White;
+    private static readonly Color s_violet = Build.Hex("7C3AED");
+    private static readonly Color s_blue = Build.Hex("2563EB");
+    private static readonly Color s_muted = Build.Hex("C7D2FE", 0.7f);
 
     #region Presets
 
@@ -126,21 +126,21 @@ internal static class Presets
             .Transition(0.16f, TransitionEase.EaseOut);
         if (primary)
         {
-            b.Linear(0, 0, 1, 0, Violet, Blue).Stroke(new Color(1, 1, 1, 0.25f))
+            b.Linear(0, 0, 1, 0, s_violet, s_blue).Stroke(new Color(1, 1, 1, 0.25f))
              .Shadow(10, 30, new Color(0.49f, 0.23f, 0.93f, 0.45f))
              .On(UiState.Hovered, P.Shadow, new BoxShadow(0, 14, 44, 2, new Color(0.49f, 0.23f, 0.93f, 0.7f)));
         }
-        b.With(Build.Text("Label", label, 24, White, "Geist SemiBold"));
+        b.With(Build.Text("Label", label, 24, s_white, "Geist SemiBold"));
         return b;
     }
 
     public static DesignNode InputField(string name, string placeholder) =>
         new DesignNode(NodeKind.Input, name)
-            .Set(P.Placeholder, placeholder).Set(P.FontSize, 20f).Set(P.TextColor, White)
+            .Set(P.Placeholder, placeholder).Set(P.FontSize, 20f).Set(P.TextColor, s_white)
             .Size(UnitValue.Stretch(), 52).Pad(16, 14).Radius(10)
             .Fill(new Color(1, 1, 1, 0.06f)).Stroke(new Color(1, 1, 1, 0.14f))
             .On(UiState.Hovered, P.BorderColor, new Color(1, 1, 1, 0.3f))
-            .On(UiState.Focused, P.BorderColor, Violet).On(UiState.Focused, P.BorderWidth, 2f)
+            .On(UiState.Focused, P.BorderColor, s_violet).On(UiState.Focused, P.BorderWidth, 2f)
             .Set(P.Cursor, PaperCursor.Text)
             .Transition(0.12f);
 
@@ -149,8 +149,8 @@ internal static class Presets
             .Fill(Build.Hex("111827", 0.9f)).Stroke(new Color(1, 1, 1, 0.1f))
             .Shadow(20, 50, new Color(0, 0, 0, 0.5f))
             .With(
-                Build.Text("Title", "Card title", 28, White, "Geist SemiBold"),
-                Build.Text("Body", "Cards group related content. Resize me, the text wraps.", 18, Muted)
+                Build.Text("Title", "Card title", 28, s_white, "Geist SemiBold"),
+                Build.Text("Body", "Cards group related content. Resize me, the text wraps.", 18, s_muted)
                     .Set(P.Width, UnitValue.Stretch()).Set(P.TextWrap, TextWrapMode.Wrap));
 
     /// <summary>A bar whose fill follows <paramref name="variable"/> from 0 to 100. Without one it gets its own, so the preset works anywhere.</summary>
@@ -172,12 +172,12 @@ internal static class Presets
     public static DesignNode Toggle(bool on)
     {
         var off = new Color(1, 1, 1, 0.15f);
-        var track = Build.Frame("Toggle").Size(56, 32).Radius(16).Fill(on ? Violet : off)
+        var track = Build.Frame("Toggle").Size(56, 32).Radius(16).Fill(on ? s_violet : off)
             .Var("on", VarType.Bool, on)
             .Do(InteractionAction.ToggleVariable, "on")
-            .Bind(P.BackgroundColor, "on", BindMode.Toggle, Violet, off)
+            .Bind(P.BackgroundColor, "on", BindMode.Toggle, s_violet, off)
             .On(UiState.Hovered, P.Opacity, 0.9f).Transition(0.12f);
-        var knob = Build.Frame("Knob").Size(24, 24).Radius(12).Fill(White).Shadow(2, 6, new Color(0, 0, 0, 0.3f))
+        var knob = Build.Frame("Knob").Size(24, 24).Radius(12).Fill(s_white).Shadow(2, 6, new Color(0, 0, 0, 0.3f))
             .Set(P.Interactable, false)
             .Pin(on ? HConstraint.Right : HConstraint.Left, 4, VConstraint.Center, 0).Set(P.PosLeft, 4f).Set(P.PosRight, 4f)
             .Bind(P.ConstraintH, "on", BindMode.Toggle, HConstraint.Right, HConstraint.Left);
@@ -186,12 +186,12 @@ internal static class Presets
 
     /// <summary>A checkbox: a box that flips its own "checked" variable and shows a tick when set.</summary>
     public static DesignNode Checkbox(bool on) =>
-        Build.Frame("Checkbox").Size(28, 28).Radius(7).Stroke(new Color(1, 1, 1, 0.3f), 2).Fill(on ? Violet : new Color(0f, 0f, 0f, 0f))
+        Build.Frame("Checkbox").Size(28, 28).Radius(7).Stroke(new Color(1, 1, 1, 0.3f), 2).Fill(on ? s_violet : new Color(0f, 0f, 0f, 0f))
             .Var("checked", VarType.Bool, on)
             .Do(InteractionAction.ToggleVariable, "checked")
-            .Bind(P.BackgroundColor, "checked", BindMode.Toggle, Violet, new Color(0f, 0f, 0f, 0f))
-            .Bind(P.BorderColor, "checked", BindMode.Toggle, Violet, new Color(1, 1, 1, 0.3f))
-            .With(Build.Text("Tick", "OK", 12, White, "Geist Bold").Pin(HConstraint.Center, 0, VConstraint.Center, 0)
+            .Bind(P.BackgroundColor, "checked", BindMode.Toggle, s_violet, new Color(0f, 0f, 0f, 0f))
+            .Bind(P.BorderColor, "checked", BindMode.Toggle, s_violet, new Color(1, 1, 1, 0.3f))
+            .With(Build.Text("Tick", "OK", 12, s_white, "Geist Bold").Pin(HConstraint.Center, 0, VConstraint.Center, 0)
                 .Bind(P.Visible, "checked", BindMode.Value));
 
     /// <summary>A working slider: pressing or dragging sets its "value" from the pointer, and the fill and thumb follow.</summary>
@@ -202,13 +202,13 @@ internal static class Presets
             .With(
                 Build.Frame("Track").Size(UnitValue.Stretch(), 6).Radius(3).Fill(new Color(1, 1, 1, 0.15f)).Set(P.Interactable, false)
                     .Pin(HConstraint.LeftRight, 0, VConstraint.Center, 0).Set(P.PosRight, 0f),
-                Build.Frame("Value").Size(UnitValue.Percentage(percent), 6).Radius(3).Linear(0, 0, 1, 0, Violet, Blue).Set(P.Interactable, false)
+                Build.Frame("Value").Size(UnitValue.Percentage(percent), 6).Radius(3).Linear(0, 0, 1, 0, s_violet, s_blue).Set(P.Interactable, false)
                     .Pin(HConstraint.Left, 0, VConstraint.Center, 0)
                     .Bind(P.Width, "value", BindMode.Range, UnitValue.Percentage(0), UnitValue.Percentage(100)),
-                Build.Frame("Thumb").Size(22, 22).Radius(11).Fill(White).Shadow(2, 8, new Color(0, 0, 0, 0.35f)).Set(P.Interactable, false)
+                Build.Frame("Thumb").Size(22, 22).Radius(11).Fill(s_white).Shadow(2, 8, new Color(0, 0, 0, 0.35f)).Set(P.Interactable, false)
                     .Pin(HConstraint.Left, 260 * percent / 100f - 11, VConstraint.Center, 0)
                     .Bind(P.PosLeft, "value", BindMode.Range, -11f, 249f),
-                Build.Text("Readout", "{value:0}", 14, Muted, "JetBrainsMono").Pin(HConstraint.Right, -44, VConstraint.Center, 0));
+                Build.Text("Readout", "{value:0}", 14, s_muted, "JetBrainsMono").Pin(HConstraint.Right, -44, VConstraint.Center, 0));
 
     /// <summary>Tabs that remember which one is picked in their own "tab" variable.</summary>
     public static DesignNode Tabs(params string[] labels)
@@ -217,11 +217,11 @@ internal static class Presets
         for (int i = 0; i < labels.Length; i++)
         {
             string index = i.ToString();
-            tabs.Add(Build.Text(labels[i], labels[i], 18, Muted, "Geist Medium").Pad(18, 10).Radius(20)
+            tabs.Add(Build.Text(labels[i], labels[i], 18, s_muted, "Geist Medium").Pad(18, 10).Radius(20)
                 .Set(P.Interactable, true).Fill(new Color(1, 1, 1, 0f))
                 .Do(InteractionAction.SetVariable, "tab", index)
                 .Bind(P.BackgroundColor, "tab", BindMode.Equals, new Color(1, 1, 1, 0.12f), new Color(1, 1, 1, 0f), index)
-                .Bind(P.TextColor, "tab", BindMode.Equals, White, Muted, index));
+                .Bind(P.TextColor, "tab", BindMode.Equals, s_white, s_muted, index));
         }
         return tabs;
     }

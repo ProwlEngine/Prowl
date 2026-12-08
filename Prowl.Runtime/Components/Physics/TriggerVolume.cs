@@ -34,7 +34,7 @@ public enum TriggerShape
 [ComponentIcon("")] // Square (region)
 public sealed class TriggerVolume : Component
 {
-    [SerializeField] private TriggerShape shape = TriggerShape.Box;
+    [SerializeField] [FormerlySerializedAs("shape")] private TriggerShape _shape = TriggerShape.Box;
 
     /// <summary>Local-space offset of the volume from the GameObject's origin. As <see cref="Collider.Center"/>.</summary>
     public Float3 Center = Float3.Zero;
@@ -57,7 +57,7 @@ public sealed class TriggerVolume : Component
     /// <summary>Which layers the volume detects.</summary>
     public LayerMask LayerMask = LayerMask.Everything;
 
-    public TriggerShape Shape { get => shape; set => shape = value; }
+    public TriggerShape Shape { get => _shape; set => _shape = value; }
 
     private readonly List<ShapeCastHit> _hits = [];
     private HashSet<Rigidbody3D> _current = [];
@@ -161,7 +161,7 @@ public sealed class TriggerVolume : Component
     private void CollectCharacters<TShape>(PhysicsWorld physics, in TShape shape, Quaternion orientation, Float3 position)
         where TShape : ISupportMappable
     {
-        foreach (CharacterController character in physics.Characters)
+        foreach (CharacterController character in physics._characters)
         {
             GameObject other = character.GameObject;
             if (other == GameObject || !LayerMask.HasLayer(other.LayerIndex)) continue;
@@ -178,7 +178,7 @@ public sealed class TriggerVolume : Component
         Quaternion orientation = WorldRotation;
         Float3 scale = Transform.LossyScale;
 
-        switch (shape)
+        switch (_shape)
         {
             case TriggerShape.Sphere:
                 float sphereRadius = Radius * MaxComponent(scale);
@@ -248,7 +248,7 @@ public sealed class TriggerVolume : Component
         Quaternion orientation = WorldRotation;
         Float3 scale = Transform.LossyScale;
 
-        switch (shape)
+        switch (_shape)
         {
             case TriggerShape.Sphere:
                 Debug.DrawWireSphere(worldCenter, Radius * MaxComponent(scale), color, 16);

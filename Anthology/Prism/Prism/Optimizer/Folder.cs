@@ -2455,7 +2455,7 @@ internal sealed class Folder
         return true;
     }
 
-    static readonly int[] MergeBinaryOpSelectOps =
+    static readonly int[] s_mergeBinaryOpSelectOps =
     [
         164, 165, 167, 166, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187,
         188, 189, 190, 191, OpIAdd, OpFAdd, OpISub, OpFSub, OpIMul, OpFMul, OpUDiv, OpSDiv, OpFDiv, 142,
@@ -2565,7 +2565,7 @@ internal sealed class Folder
         foreach (int op in new[] { OpBitwiseOr, OpBitwiseXor, OpBitwiseAnd }) AddF(op, ReassociateCommutiveBitwise);
         foreach (int op in new[] { OpIMul, OpBitwiseOr, OpBitwiseXor, OpBitwiseAnd }) AddF(op, ReassociateNestedGenericInt);
         // MergeBinaryOpSelect sits with the generic rules, ahead of every opcode-specific one.
-        foreach (int op in MergeBinaryOpSelectOps) { int o = op; AddF(o, i => MergeBinaryOpSelect(i, o)); }
+        foreach (int op in s_mergeBinaryOpSelectOps) { int o = op; AddF(o, i => MergeBinaryOpSelect(i, o)); }
         AddF(OpSDiv, RedundantSUDiv); AddF(OpUDiv, RedundantSUDiv);
         AddF(OpSMod, RedundantSUMod); AddF(OpUMod, RedundantSUMod);
         AddF(OpIMul, IntMultipleBy1);

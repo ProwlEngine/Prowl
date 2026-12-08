@@ -6,23 +6,23 @@ namespace Prowl.Graphite.Vk;
 
 internal unsafe partial class VkGraphicsDevice
 {
-    internal readonly VkApi Vk = VkApi.GetApi();
+    internal readonly VkApi _vk = VkApi.GetApi();
 
-    internal Instance Instance;
-    internal PhysicalDevice PhysicalDevice;
-    internal Device Device;
-    internal Queue GraphicsQueue;
-    internal uint GraphicsQueueIndex;
-    internal uint PresentQueueIndex;
-    internal PhysicalDeviceMemoryProperties PhysicalDeviceMemProperties;
-    internal string DriverName = "";
-    internal string DriverInfo = "";
-    internal VkDeviceMemoryManager MemoryManager;
+    internal Instance _instance;
+    internal PhysicalDevice _physicalDevice;
+    internal Device _device;
+    internal Queue _graphicsQueue;
+    internal uint _graphicsQueueIndex;
+    internal uint _presentQueueIndex;
+    internal PhysicalDeviceMemoryProperties _physicalDeviceMemProperties;
+    internal string _driverName = "";
+    internal string _driverInfo = "";
+    internal VkDeviceMemoryManager _memoryManager;
 
     /// <summary>
     /// VkPipelineCache handle passed to every pipeline create call, speeds up compiles.
     /// </summary>
-    internal PipelineCache DriverPipelineCache;
+    internal PipelineCache _driverPipelineCache;
 
     private readonly object _graphicsQueueLock = new();
 
@@ -67,11 +67,11 @@ internal unsafe partial class VkGraphicsDevice
         while (true)
         {
             nuint size = 0;
-            Vk.GetPipelineCacheData(Device, DriverPipelineCache, ref size, null).CheckResult();
+            _vk.GetPipelineCacheData(_device, _driverPipelineCache, ref size, null).CheckResult();
             byte[] data = new byte[size];
             Result result;
             fixed (byte* destination = data)
-                result = Vk.GetPipelineCacheData(Device, DriverPipelineCache, ref size, destination);
+                result = _vk.GetPipelineCacheData(_device, _driverPipelineCache, ref size, destination);
 
             if (result == Result.Incomplete)
                 continue;

@@ -101,14 +101,14 @@ public class PrimitiveMeshTests
     [Fact]
     public void Cone_SidesFollowTheSlantAndTheBaseIsFlat()
     {
-        const float r = 0.5f, h = 2f;
-        float slant = MathF.Sqrt(r * r + h * h);
-        Mesh mesh = Mesh.CreateCone(r, h, 24);
+        const float R = 0.5f, H = 2f;
+        float slant = MathF.Sqrt(R * R + H * H);
+        Mesh mesh = Mesh.CreateCone(R, H, 24);
         for (int i = 0; i < mesh.Vertices.Length; i++)
         {
             Float3 nrm = mesh.Normals[i];
             if (nrm.Y < -0.5f) { AssertNear(new Float3(0, -1, 0), nrm, i); continue; }
-            Assert.Equal(r / slant, nrm.Y, 1e-4f);
+            Assert.Equal(R / slant, nrm.Y, 1e-4f);
         }
     }
 

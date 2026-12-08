@@ -14,7 +14,7 @@ internal sealed class WindowPresent
 {
     private ShaderPass? _copy;
     private readonly PropertySet _properties = new();
-    private static readonly Keyword Present = new("MODE", "PRESENT");
+    private static readonly Keyword s_present = new("MODE", "PRESENT");
 
     public void Add(FrameGraph graph, Framebuffer swapchain, GTexture source)
     {
@@ -38,7 +38,7 @@ internal sealed class WindowPresent
 
         _properties.SetTexture("_MainTex", source, Graphics.GetSampler(SamplerDescription.Point));
         _properties.SetFloat("_Offset", 1f);
-        cmd.SetShader(_copy, [Present]);
+        cmd.SetShader(_copy, [s_present]);
         cmd.SetVertexSource(VertexSource.None);
         cmd.SetProperties(_properties);
         cmd.Draw(3);

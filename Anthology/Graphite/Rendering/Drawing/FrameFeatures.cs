@@ -64,7 +64,7 @@ public abstract class FrameFeature : RenderExtension
     public abstract void Render(FrameContext context);
 
     internal RenderWorld? World => _owner?.World;
-    internal int OrderSnapshot;
+    internal int _orderSnapshot;
 
     internal virtual bool IsBuiltIn => false;
 
@@ -74,7 +74,7 @@ public abstract class FrameFeature : RenderExtension
     internal override void Snapshot()
     {
         base.Snapshot();
-        OrderSnapshot = Order;
+        _orderSnapshot = Order;
     }
 
     protected internal override void Attach(object set)

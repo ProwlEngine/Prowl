@@ -134,7 +134,7 @@ public sealed class LocalSourceTests : IDisposable
     {
         var source = new ZipSource(new HttpClient(new Stalled())) { DownloadTimeout = TimeSpan.FromMilliseconds(300) };
 
-        var ex = await Assert.ThrowsAsync<PackageException>(() => source.ResolveAsync("zip:http://zip.test/tool.zip", null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        var ex = await Assert.ThrowsAsync<PackageException>(() => source.ResolveAsync("zip:http://zip.test/tool.zip", null, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
         Assert.Contains("did not answer in time", ex.Message);
     }
 
@@ -142,7 +142,7 @@ public sealed class LocalSourceTests : IDisposable
     public void LocalSourcesBesideTheProjectAreWrittenRelativeAndReadFromTheProject()
     {
         string beside = Path.Combine(_bed.Root, "Shared");
-        PackageFiles.CopyDirectory(Path.Combine(_src, "tool"), Path.Combine(beside, "tool"));
+        PackageFiles.CopyDirectory(Path.Combine(_src, "tool"), Path.Combine(beside, "tool"), cancel: TestContext.Current.CancellationToken);
         using (var zip = ZipFile.Open(Path.Combine(beside, "tool.zip"), ZipArchiveMode.Create))
         using (var writer = new StreamWriter(zip.CreateEntry("package.json").Open()))
             writer.Write("""{ "name": "com.acme.zipped", "version": "1.0.0" }""");

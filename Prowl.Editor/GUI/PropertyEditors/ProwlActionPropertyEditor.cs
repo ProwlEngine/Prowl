@@ -190,12 +190,12 @@ public class ProwlActionPropertyEditor : PropertyEditor
     private static void AddMembers(List<MemberOption> list, EngineObject target, string group, object host)
     {
         Type t = host.GetType();
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
 
         // Action-style methods only: void return, no property accessors/operators/generics, and either
         // no parameter or a single simple one. A method that returns a value is a query, not an action,
         // so it's hidden.
-        foreach (MethodInfo m in t.GetMethods(flags))
+        foreach (MethodInfo m in t.GetMethods(Flags))
         {
             if (m.IsSpecialName || m.IsGenericMethodDefinition || m.ContainsGenericParameters) continue;
             // Skip engine plumbing - members that come from EngineObject (or above), even when a derived
@@ -211,7 +211,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         }
 
         // Settable properties of a supported type.
-        foreach (PropertyInfo p in t.GetProperties(flags))
+        foreach (PropertyInfo p in t.GetProperties(Flags))
         {
             if (!p.CanWrite || p.GetIndexParameters().Length > 0) continue;
             MethodInfo? accessor = p.GetMethod ?? p.SetMethod;
@@ -221,7 +221,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         }
 
         // Public fields of a supported type.
-        foreach (FieldInfo f in t.GetFields(flags))
+        foreach (FieldInfo f in t.GetFields(Flags))
         {
             if (IsFromEngineObject(f.DeclaringType)) continue;
             if (ProwlActionArg.TryFromType(f.FieldType, out ProwlActionArgType at) && at != ProwlActionArgType.None)

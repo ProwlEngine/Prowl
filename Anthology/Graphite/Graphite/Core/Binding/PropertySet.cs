@@ -99,7 +99,7 @@ public sealed partial class PropertySet
             throw new ArgumentException($"A uniform holds at most {sizeof(PropertyEntry.UniformPayload)} bytes.", nameof(value));
 
         PropertyEntry.UniformPayload payload = default;
-        value.CopyTo(new Span<byte>(payload._e0, value.Length));
+        value.CopyTo(new Span<byte>(payload.Bytes, value.Length));
         GetOrCreate(name).WriteUniform(payload, type);
         unchecked { _version++; }
     }

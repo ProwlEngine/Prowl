@@ -33,16 +33,16 @@ internal unsafe partial class VkGraphicsDevice
         if (_timestampValidBits != 0)
         {
             QueryPool timing = GetPool(_availableTimingPools, QueryType.Timestamp, 2, 0);
-            Vk.CmdResetQueryPool(cb, timing, 0, 2);
-            Vk.CmdWriteTimestamp(cb, PipelineStageFlags.TopOfPipeBit, timing, 0);
+            _vk.CmdResetQueryPool(cb, timing, 0, 2);
+            _vk.CmdWriteTimestamp(cb, PipelineStageFlags.TopOfPipeBit, timing, 0);
             queries.Timing = timing;
         }
 
         if (stats && _physicalDeviceFeatures.PipelineStatisticsQuery)
         {
             QueryPool pool = GetPool(_availableStatsPools, QueryType.PipelineStatistics, 1, PipelineStatsFlags);
-            Vk.CmdResetQueryPool(cb, pool, 0, 1);
-            Vk.CmdBeginQuery(cb, pool, 0, QueryControlFlags.None);
+            _vk.CmdResetQueryPool(cb, pool, 0, 1);
+            _vk.CmdBeginQuery(cb, pool, 0, QueryControlFlags.None);
             queries.Stats = pool;
         }
 
@@ -52,10 +52,10 @@ internal unsafe partial class VkGraphicsDevice
     internal void EndQueries(Silk.NET.Vulkan.CommandBuffer cb, in GpuQueries queries)
     {
         if (queries.Stats is { } stats)
-            Vk.CmdEndQuery(cb, stats, 0);
+            _vk.CmdEndQuery(cb, stats, 0);
 
         if (queries.Timing is { } timing)
-            Vk.CmdWriteTimestamp(cb, PipelineStageFlags.BottomOfPipeBit, timing, 1);
+            _vk.CmdWriteTimestamp(cb, PipelineStageFlags.BottomOfPipeBit, timing, 1);
     }
 
     private void ResolveQueries(in GpuQueries queries, out double? milliseconds, out GpuVertexStats? vertexStats)
@@ -66,8 +66,8 @@ internal unsafe partial class VkGraphicsDevice
         if (queries.Timing is { } timing)
         {
             ulong* timestamps = stackalloc ulong[2];
-            Vk.GetQueryPoolResults(
-                Device, timing, 0, 2,
+            _vk.GetQueryPoolResults(
+                _device, timing, 0, 2,
                 (nuint)(sizeof(ulong) * 2), timestamps, sizeof(ulong),
                 QueryResultFlags.ResultWaitBit | QueryResultFlags.Result64Bit).CheckResult();
             _availableTimingPools.Enqueue(timing);
@@ -78,8 +78,8 @@ internal unsafe partial class VkGraphicsDevice
         if (queries.Stats is { } stats)
         {
             ulong* results = stackalloc ulong[StatsCounterCount];
-            Vk.GetQueryPoolResults(
-                Device, stats, 0, 1,
+            _vk.GetQueryPoolResults(
+                _device, stats, 0, 1,
                 (nuint)(sizeof(ulong) * StatsCounterCount), results, sizeof(ulong) * StatsCounterCount,
                 QueryResultFlags.ResultWaitBit | QueryResultFlags.Result64Bit).CheckResult();
             _availableStatsPools.Enqueue(stats);
@@ -98,9 +98,9 @@ internal unsafe partial class VkGraphicsDevice
     private void DestroyQueryPools()
     {
         while (_availableTimingPools.TryDequeue(out QueryPool pool))
-            Vk.DestroyQueryPool(Device, pool, null);
+            _vk.DestroyQueryPool(_device, pool, null);
         while (_availableStatsPools.TryDequeue(out QueryPool pool))
-            Vk.DestroyQueryPool(Device, pool, null);
+            _vk.DestroyQueryPool(_device, pool, null);
     }
 
     private QueryPool GetPool(ConcurrentQueue<QueryPool> free, QueryType type, uint count, QueryPipelineStatisticFlags statistics)
@@ -114,7 +114,7 @@ internal unsafe partial class VkGraphicsDevice
             QueryCount = count,
             PipelineStatistics = statistics,
         };
-        Vk.CreateQueryPool(Device, in ci, null, out QueryPool newPool).CheckResult();
+        _vk.CreateQueryPool(_device, in ci, null, out QueryPool newPool).CheckResult();
         return newPool;
     }
 }

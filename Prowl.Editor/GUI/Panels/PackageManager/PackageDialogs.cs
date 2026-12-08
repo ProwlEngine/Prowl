@@ -184,7 +184,7 @@ internal sealed class DialogEnter
 /// <summary>Add a package from a pasted address (a repository, a NuGet package, a folder or a zip): the address in, a preview of exactly what will be installed out.</summary>
 internal static class AddFromAddressDialog
 {
-    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan s_typingPause = TimeSpan.FromMilliseconds(400);
 
     /// <summary>
     /// The spec for what was pasted: an explicit scheme stays as it is, a github.com address or owner/repo gets
@@ -262,7 +262,7 @@ internal static class AddFromAddressDialog
             if (normalized.Contains("?path=", StringComparison.Ordinal)) return null;
             string key = normalized + "#" + version;
             if (folderFetches.TryGetValue(key, out Task<IReadOnlyList<string>>? known) && !known.IsCanceled) return known;
-            if (closing.IsCancellationRequested || DateTime.UtcNow - edited < TypingPause) return null;
+            if (closing.IsCancellationRequested || DateTime.UtcNow - edited < s_typingPause) return null;
             try
             {
                 if (PackageSources.For(spec) is not IRepositoryIndex index) return null;

@@ -88,7 +88,7 @@ internal sealed unsafe partial class VkDescriptorBinder
         }
 
         if (writeCount > 0)
-            _gd.Vk.UpdateDescriptorSets(_gd.Device, (uint)writeCount, writes, 0, null);
+            _gd._vk.UpdateDescriptorSets(_gd._device, (uint)writeCount, writes, 0, null);
     }
 
     private static bool DescribeBuffer(

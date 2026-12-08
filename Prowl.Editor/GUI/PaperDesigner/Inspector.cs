@@ -34,12 +34,12 @@ internal sealed partial class Designer
     private void RightPanel()
     {
         Splitter("rightSplit", false);
-        using (Ui.Column("right").Width(_rightWidth).Height(UnitValue.Stretch()).Enter())
+        using (_ui.Column("right").Width(_rightWidth).Height(UnitValue.Stretch()).Enter())
         {
-            using (Ui.Row("rightTabs").Height(38).Padding(8, 8, 4, 0).Enter())
-                Origami.Tabs(Ui, "rt", _rightTab, i => _rightTab = i).Tab("Design").Tab("Prototype").Height(34).Show();
+            using (_ui.Row("rightTabs").Height(38).Padding(8, 8, 4, 0).Enter())
+                Origami.Tabs(_ui, "rt", _rightTab, i => _rightTab = i).Tab("Design").Tab("Prototype").Height(34).Show();
 
-            Origami.ScrollView(Ui, "inspector", _rightWidth, BodyHeight - 38).Padding(0, 0, 0, 24).Body(() =>
+            Origami.ScrollView(_ui, "inspector", _rightWidth, BodyHeight - 38).Padding(0, 0, 0, 24).Body(() =>
             {
                 if (_rightTab == 1) PrototypeTab();
                 else if (Primary == null) ScreenInspector();
@@ -50,12 +50,12 @@ internal sealed partial class Designer
 
     private void Section(string id, string title, Action body, Action header = null)
     {
-        using (Ui.Column(id).Height(UnitValue.Auto).Padding(14, 14, 12, 14).Gap(8).Enter())
+        using (_ui.Column(id).Height(UnitValue.Auto).Padding(14, 14, 12, 14).Gap(8).Enter())
         {
-            using (Ui.Row("head").Height(22).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
+            using (_ui.Row("head").Height(22).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
             {
                 Label("title", title, 13, T.Ink.C600, UiSemi);
-                Ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
+                _ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
                 header?.Invoke();
             }
             body();
@@ -63,7 +63,7 @@ internal sealed partial class Designer
         Divider(id + "Line", false);
     }
 
-    private IDisposable Row(string id, int intId = 0) => Ui.Row(id, intId).Height(UnitValue.Auto).MinHeight(28).Gap(8).AlignItems(LayoutAlignment.Center).Enter();
+    private IDisposable Row(string id, int intId = 0) => _ui.Row(id, intId).Height(UnitValue.Auto).MinHeight(28).Gap(8).AlignItems(LayoutAlignment.Center).Enter();
 
     /// <summary>A property label. It turns the override colour when the value lives in the current breakpoint or state layer, and clicking it then removes the override.</summary>
     private void PropLabel(string id, string text, params P[] props)
@@ -73,7 +73,7 @@ internal sealed partial class Designer
         bool fromComponent = !overridden && node != null && props.Any(p => IsComponentOverride(node, p));
         var bound = node == null ? null : BindingFor(node, props);
         Color color = bound != null ? BindTint : overridden ? (_editState != UiState.Normal ? StateTint : OverrideTint) : fromComponent ? ComponentTint : (Color)T.Ink.C300;
-        var b = Ui.Box(id).Width(LabelWidth).Height(28)
+        var b = _ui.Box(id).Width(LabelWidth).Height(28)
             .Text(text, overridden || bound != null ? UiSemi : UiFont).FontSize(Fs(13.5f)).TextColor(color).Alignment(TextAlignment.MiddleLeft);
         if (bound != null)
         {
@@ -104,7 +104,7 @@ internal sealed partial class Designer
     {
         var node = Primary;
         float value = Value<float>(node, p);
-        var f = Origami.NumericField<float>(Ui, id, value, v => SetPropAll(p, Math.Clamp(v, min, max)))
+        var f = Origami.NumericField<float>(_ui, id, value, v => SetPropAll(p, Math.Clamp(v, min, max)))
             .Format(format).Height(28).Width(width ?? UnitValue.Stretch());
         if (prefix != null) f.DraggableLabel(prefix, T.Ink.C300, 1, true);
         f.Show();
@@ -112,33 +112,33 @@ internal sealed partial class Designer
 
     private void NumValue(string id, string prefix, float value, Action<float> set, string format = "0.##", UnitValue? width = null)
     {
-        var f = Origami.NumericField<float>(Ui, id, value, set).Format(format).Height(28).Width(width ?? UnitValue.Stretch());
+        var f = Origami.NumericField<float>(_ui, id, value, set).Format(format).Height(28).Width(width ?? UnitValue.Stretch());
         if (prefix != null) f.DraggableLabel(prefix, T.Ink.C300, 1, true);
         f.Show();
     }
 
     private void ColorProp(string id, P p)
     {
-        Origami.ColorField(Ui, id, Value<Color>(Primary, p), v => SetPropAll(p, v)).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+        Origami.ColorField(_ui, id, Value<Color>(Primary, p), v => SetPropAll(p, v)).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
     }
 
     private void Toggle(string id, string label, P p)
     {
-        Origami.Checkbox(Ui, id, Value<bool>(Primary, p), v => SetPropAll(p, v)).Label(label).Show();
+        Origami.Checkbox(_ui, id, Value<bool>(Primary, p), v => SetPropAll(p, v)).Label(label).Show();
     }
 
     private void Choice<TE>(string id, P p, string[] labels, UnitValue? width = null) where TE : struct, Enum
     {
         var values = Enum.GetValues<TE>();
         int index = Array.IndexOf(values, Value<TE>(Primary, p));
-        Origami.Dropdown(Ui, id, Math.Max(0, index), i => SetPropAll(p, values[i]), labels).Width(width ?? UnitValue.Stretch()).Height(28).Show();
+        Origami.Dropdown(_ui, id, Math.Max(0, index), i => SetPropAll(p, values[i]), labels).Width(width ?? UnitValue.Stretch()).Height(28).Show();
     }
 
     private void Segments<TE>(string id, P p, string[] labels) where TE : struct, Enum
     {
         var values = Enum.GetValues<TE>();
         int index = Array.IndexOf(values, Value<TE>(Primary, p));
-        var g = Origami.ButtonGroup(Ui, id, index, i => SetPropAll(p, values[i])).Height(28).FullWidth();
+        var g = Origami.ButtonGroup(_ui, id, index, i => SetPropAll(p, values[i])).Height(28).FullWidth();
         foreach (var l in labels) g.Item(l);
         g.Show();
     }
@@ -153,18 +153,18 @@ internal sealed partial class Designer
 
     private void IconSegments(string id, int selected, Action<int> onSelect, params (IOrigamiIcon icon, string tip)[] items)
     {
-        using (Ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(2).Padding(2, 2, 2, 2).Rounded(7)
+        using (_ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(2).Padding(2, 2, 2, 2).Rounded(7)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             for (int i = 0; i < items.Length; i++)
             {
                 int index = i;
                 bool on = i == selected;
-                Ui.Box("seg", i).Height(UnitValue.Stretch()).Rounded(5)
+                _ui.Box("seg", i).Height(UnitValue.Stretch()).Rounded(5)
                     .BackgroundColor(on ? Th(EditorTheme.Neutral400) : Color.Transparent)
                     .Hovered.BackgroundColor(on ? Th(EditorTheme.Neutral500) : Th(EditorTheme.Hover)).End()
                     .Cursor(PaperCursor.Pointer)
-                    .Icon(Ui, items[i].icon, on ? Color.White : (Color)T.Ink.C300, 1.4f, 14)
+                    .Icon(_ui, items[i].icon, on ? Color.White : (Color)T.Ink.C300, 1.4f, 14)
                     .Tooltip(items[i].tip)
                     .OnClick(_ => onSelect(index));
             }
@@ -187,7 +187,7 @@ internal sealed partial class Designer
         }
         bool horizontal = p is P.Width or P.MinWidth or P.MaxWidth or P.PaddingLeft or P.PaddingRight or P.MarginLeft or P.MarginRight;
 
-        using (Ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(4).Enter())
+        using (_ui.Row(id).Height(28).Width(UnitValue.Stretch()).Gap(4).Enter())
         {
             if (mode is SizeMode.Fixed or SizeMode.Percent)
             {
@@ -197,7 +197,7 @@ internal sealed partial class Designer
             }
             else
             {
-                using (Ui.Row("fixed").Height(28).Width(UnitValue.Stretch()).Rounded(6).Padding(8, 8, 0, 0).Gap(8).AlignItems(LayoutAlignment.Center)
+                using (_ui.Row("fixed").Height(28).Width(UnitValue.Stretch()).Rounded(6).Padding(8, 8, 0, 0).Gap(8).AlignItems(LayoutAlignment.Center)
                     .BackgroundColor(Th(EditorTheme.Glass)).Enter())
                 {
                     Label("p", prefix, 13, T.Ink.C300);
@@ -210,7 +210,7 @@ internal sealed partial class Designer
             if (allowHug) modes.Add(SizeMode.Hug);
             modes.Add(SizeMode.Percent);
             string[] names = modes.Select(m => m switch { SizeMode.Fixed => "Fixed", SizeMode.Fill => "Fill", SizeMode.Hug => "Hug", _ => "%" }).ToArray();
-            Origami.Dropdown(Ui, "mode", Math.Max(0, modes.IndexOf(mode)), i => SetMode(p, modes[i], horizontal), names)
+            Origami.Dropdown(_ui, "mode", Math.Max(0, modes.IndexOf(mode)), i => SetMode(p, modes[i], horizontal), names)
                 .Width(64).Height(28).PopoverWidth(110).Show();
         }
     }
@@ -260,10 +260,10 @@ internal sealed partial class Designer
             using (Row("bg"))
             {
                 PropLabel("l", "Background");
-                Origami.ColorField(Ui, "c", screen.Root.Get<Color>(P.BackgroundColor), v => { Record("screenBg"); screen.Root.Base.Values[P.BackgroundColor] = v; })
+                Origami.ColorField(_ui, "c", screen.Root.Get<Color>(P.BackgroundColor), v => { Record("screenBg"); screen.Root.Base.Values[P.BackgroundColor] = v; })
                     .Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
             }
-            Origami.Button(Ui, "editRoot", "Edit screen root layer", () => Select(screen.Root)).Height(28).FullWidth().Show();
+            Origami.Button(_ui, "editRoot", "Edit screen root layer", () => Select(screen.Root)).Height(28).FullWidth().Show();
         });
 
         if (!EditingComponent) Section("scaling", "UI scaling", () =>
@@ -278,7 +278,7 @@ internal sealed partial class Designer
             using (Row("mode"))
             {
                 PropLabel("l", "Scale mode");
-                Origami.Dropdown(Ui, "v", (int)screen.ScaleMode, i => { Record(); screen.ScaleMode = (ScaleMode)i; }, new[] { "Constant pixel size", "Scale with screen" })
+                Origami.Dropdown(_ui, "v", (int)screen.ScaleMode, i => { Record(); screen.ScaleMode = (ScaleMode)i; }, new[] { "Constant pixel size", "Scale with screen" })
                     .Width(UnitValue.Stretch()).Height(28).Show();
             }
             if (screen.ScaleMode == ScaleMode.ScaleWithScreen)
@@ -286,13 +286,13 @@ internal sealed partial class Designer
                 using (Row("match"))
                 {
                     PropLabel("l", "Match");
-                    Origami.Slider(Ui, "v", screen.Match, v => { Record("match"); screen.Match = v; }, 0f, 1f).Step(0.05f).ShowValue(true).Show();
+                    Origami.Slider(_ui, "v", screen.Match, v => { Record("match"); screen.Match = v; }, 0f, 1f).Step(0.05f).ShowValue(true).Show();
                 }
                 using (Row("matchLabels"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     Label("a", "Width", 12, T.Ink.C200);
-                    Ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
+                    _ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
                     Label("b", "Height", 12, T.Ink.C200);
                 }
             }
@@ -316,7 +316,7 @@ internal sealed partial class Designer
             Hint("hint", "Every shown device renders the screen side by side on the canvas.");
             for (int i = 0; i < Doc.Devices.Count; i++)
                 DeviceEditor(Doc.Devices[i], i);
-            Origami.Dropdown(Ui, "addPreset", -1, i =>
+            Origami.Dropdown(_ui, "addPreset", -1, i =>
             {
                 RecordShared();
                 var preset = s_devicePresets[i];
@@ -327,13 +327,13 @@ internal sealed partial class Designer
 
     private void BreakpointEditor(NamedBreakpoint bp, int index)
     {
-        using (Ui.Column("bp", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10)
+        using (_ui.Column("bp", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("name"))
             {
-                Ui.Box("dot").Size(10).Rounded(5).BackgroundColor(bp.Tint).IsNotInteractable();
-                Origami.TextField(Ui, "n", bp.Name, v =>
+                _ui.Box("dot").Size(10).Rounded(5).BackgroundColor(bp.Tint).IsNotInteractable();
+                Origami.TextField(_ui, "n", bp.Name, v =>
                 {
                     RecordShared("bpName" + bp.Id);
                     bp.Name = v;
@@ -373,8 +373,8 @@ internal sealed partial class Designer
     {
         using (Row("dev", index))
         {
-            Origami.Checkbox(Ui, "shown", device.Shown, v => { RecordShared(); device.Shown = v; }).NoLabel().Show();
-            Origami.TextField(Ui, "n", device.Name, v => { RecordShared("devName" + index); device.Name = v; }).Height(28).Width(UnitValue.Stretch()).Show();
+            Origami.Checkbox(_ui, "shown", device.Shown, v => { RecordShared(); device.Shown = v; }).NoLabel().Show();
+            Origami.TextField(_ui, "n", device.Name, v => { RecordShared("devName" + index); device.Name = v; }).Height(28).Width(UnitValue.Stretch()).Show();
             NumValue("w", null, device.Width, v => { RecordShared("dev" + index); device.Width = MathF.Max(64, v); }, "0", 62);
             NumValue("h", null, device.Height, v => { RecordShared("dev" + index); device.Height = MathF.Max(64, v); }, "0", 62);
             IconBox("del", Icons.Trash, T.Ink.C300, () => { if (Doc.Devices.Count > 1) { RecordShared(); Doc.Devices.Remove(device); } }, "Remove device");
@@ -398,12 +398,12 @@ internal sealed partial class Designer
         var node = Primary;
         bool root = node.Parent == null;
 
-        using (Ui.Column("header").Height(UnitValue.Auto).Padding(14, 14, 12, 12).Gap(8).Enter())
+        using (_ui.Column("header").Height(UnitValue.Auto).Padding(14, 14, 12, 12).Gap(8).Enter())
         {
             using (Row("name"))
             {
-                Ui.Box("icon").Size(18).Icon(Ui, root ? Icons.Screen : Icons.For(node.Kind), Accent, 1.4f, 16).IsNotInteractable();
-                Origami.TextField(Ui, "n", node.Name, v => { Record("name" + node.Id); node.Name = v; node.NameOverridden = node.IsInstance; }).Height(28).Width(UnitValue.Stretch()).Show();
+                _ui.Box("icon").Size(18).Icon(_ui, root ? Icons.Screen : Icons.For(node.Kind), Accent, 1.4f, 16).IsNotInteractable();
+                Origami.TextField(_ui, "n", node.Name, v => { Record("name" + node.Id); node.Name = v; node.NameOverridden = node.IsInstance; }).Height(28).Width(UnitValue.Stretch()).Show();
                 if (!root)
                 {
                     IconBox("lock", node.Locked ? Icons.Lock : Icons.Unlock, T.Ink.C300, ToggleLock, node.Locked ? "Unlock" : "Lock");
@@ -419,14 +419,14 @@ internal sealed partial class Designer
                 var tint = _editState != UiState.Normal ? StateTint : OverrideTint;
                 string bpName = _editBreakpoint == null ? null : Doc.BreakpointName(_editBreakpoint);
                 string ctx = string.Join(" | ", new[] { bpName, _editState != UiState.Normal ? _editState.ToString() : null }.Where(s => s != null));
-                using (Ui.Column("ctx").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+                using (_ui.Column("ctx").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
                     .BackgroundColor(new Color(tint.R, tint.G, tint.B, 0.14f)).BorderColor(new Color(tint.R, tint.G, tint.B, 0.5f)).BorderWidth(1).Enter())
                 {
                     Label("t", $"Editing {ctx} overrides", 13, tint, UiSemi);
                     Hint("h", "Changes here only apply " + (_editState != UiState.Normal ? $"while {_editState.ToString().ToLowerInvariant()}" : "") + (_editBreakpoint != null ? $"{(_editState != UiState.Normal ? " and " : "")}on {bpName} sized screens" : "") + ". Coloured labels are overridden, click one to reset it.");
                     var layer = node.FindLayer(_editBreakpoint, _editState);
                     if (layer != null && layer.Values.Count > 0)
-                        Origami.Button(Ui, "clear", $"Clear {layer.Values.Count} override{(layer.Values.Count == 1 ? "" : "s")}", () => ClearLayer(node, layer))
+                        Origami.Button(_ui, "clear", $"Clear {layer.Values.Count} override{(layer.Values.Count == 1 ? "" : "s")}", () => ClearLayer(node, layer))
                             .Small().Danger().Ghost().Show();
                 }
             }
@@ -459,7 +459,7 @@ internal sealed partial class Designer
                 using (Row("abs"))
                 {
                     PropLabel("l", "Placement", P.Absolute);
-                    Origami.ButtonGroup(Ui, "v", absolute ? 1 : 0, i => SetPropAll(P.Absolute, i == 1)).Item("In flow").Item("Absolute").Height(28).FullWidth().Show();
+                    Origami.ButtonGroup(_ui, "v", absolute ? 1 : 0, i => SetPropAll(P.Absolute, i == 1)).Item("In flow").Item("Absolute").Height(28).FullWidth().Show();
                 }
             }
 
@@ -468,7 +468,7 @@ internal sealed partial class Designer
                 using (Row("align"))
                 {
                     PropLabel("l", "Align");
-                    using (Ui.Row("btns").Height(28).Width(UnitValue.Stretch()).Gap(2).Enter())
+                    using (_ui.Row("btns").Height(28).Width(UnitValue.Stretch()).Gap(2).Enter())
                     {
                         IconBox("al", Icons.AlignLeft, T.Ink.C500, () => AlignToParent(0, -1), "Align left", size: 28);
                         IconBox("ac", Icons.AlignHCenter, T.Ink.C500, () => AlignToParent(0, 0), "Align horizontal centres", size: 28);
@@ -491,7 +491,7 @@ internal sealed partial class Designer
                 {
                     PropLabel("l", "Pin X", P.ConstraintH);
                     var hValues = Enum.GetValues<HConstraint>();
-                    Origami.Dropdown(Ui, "v", Array.IndexOf(hValues, Value<HConstraint>(node, P.ConstraintH)),
+                    Origami.Dropdown(_ui, "v", Array.IndexOf(hValues, Value<HConstraint>(node, P.ConstraintH)),
                         i => ChangeConstraint(node, hValues[i], null), new[] { "Left", "Right", "Left and right", "Centre" })
                         .Width(UnitValue.Stretch()).Height(28).Show();
                 }
@@ -499,7 +499,7 @@ internal sealed partial class Designer
                 {
                     PropLabel("l", "Pin Y", P.ConstraintV);
                     var vValues = Enum.GetValues<VConstraint>();
-                    Origami.Dropdown(Ui, "v", Array.IndexOf(vValues, Value<VConstraint>(node, P.ConstraintV)),
+                    Origami.Dropdown(_ui, "v", Array.IndexOf(vValues, Value<VConstraint>(node, P.ConstraintV)),
                         i => ChangeConstraint(node, null, vValues[i]), new[] { "Top", "Bottom", "Top and bottom", "Centre" })
                         .Width(UnitValue.Stretch()).Height(28).Show();
                 }
@@ -520,7 +520,7 @@ internal sealed partial class Designer
                 }
                 using (Row("my"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     UnitField("mt", "T", P.MarginTop, false, true);
                     UnitField("mb", "B", P.MarginBottom, false, true);
                 }
@@ -535,10 +535,10 @@ internal sealed partial class Designer
         var v = Value<VConstraint>(node, P.ConstraintV);
         using (Row("preview"))
         {
-            Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-            var box = Ui.Box("box").Size(UnitValue.Stretch(), 64).Rounded(6).BackgroundColor(Th(EditorTheme.Glass)).IsNotInteractable();
+            _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+            var box = _ui.Box("box").Size(UnitValue.Stretch(), 64).Rounded(6).BackgroundColor(Th(EditorTheme.Glass)).IsNotInteractable();
             var bh = box.Handle;
-            Ui.Draw(ref bh, (canvas, r) =>
+            _ui.Draw(ref bh, (canvas, r) =>
             {
                 var off = Color32.FromArgb(70, 255, 255, 255);
                 var on = (Color32)Accent;
@@ -654,7 +654,7 @@ internal sealed partial class Designer
             if (!auto)
             {
                 Hint("hint", "Children are placed freely with pins. Turn on auto layout to stack them in a row, column, grid or stack, like flexbox.");
-                Origami.Button(Ui, "add", "Add auto layout", () => SetPropAll(P.AutoLayout, true)).LeadingIcon(Icons.Plus).FullWidth().Height(30).Show();
+                Origami.Button(_ui, "add", "Add auto layout", () => SetPropAll(P.AutoLayout, true)).LeadingIcon(Icons.Plus).FullWidth().Height(30).Show();
             }
             else
             {
@@ -673,13 +673,13 @@ internal sealed partial class Designer
                 {
                     PropLabel("l", "Alignment", P.AlignItems, P.Justify);
                     AlignmentPad(node);
-                    using (Ui.Column("right").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(6).Enter())
+                    using (_ui.Column("right").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(6).Enter())
                     {
                         var just = Enum.GetValues<LayoutJustification>();
-                        Origami.Dropdown(Ui, "dist", Math.Max(0, Array.IndexOf(just, Value<LayoutJustification>(node, P.Justify))),
+                        Origami.Dropdown(_ui, "dist", Math.Max(0, Array.IndexOf(just, Value<LayoutJustification>(node, P.Justify))),
                             i => SetPropAll(P.Justify, just[i]), new[] { "Packed start", "Packed centre", "Packed end", "Space between", "Space around", "Space evenly", "Fill lines" })
                             .Width(UnitValue.Stretch()).Height(28).Show();
-                        Origami.Checkbox(Ui, "stretch", Value<LayoutAlignment>(node, P.AlignItems) == LayoutAlignment.Stretch,
+                        Origami.Checkbox(_ui, "stretch", Value<LayoutAlignment>(node, P.AlignItems) == LayoutAlignment.Stretch,
                             v => SetPropAll(P.AlignItems, v ? LayoutAlignment.Stretch : LayoutAlignment.Start)).Label("Stretch").Show();
                     }
                 }
@@ -691,7 +691,7 @@ internal sealed partial class Designer
                 }
                 using (Row("flags"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     Toggle("wrap", "Wrap", P.Wrap);
                     Toggle("rev", "Reverse", P.Reverse);
                 }
@@ -701,14 +701,14 @@ internal sealed partial class Designer
             using (Row("scroll"))
             {
                 PropLabel("l", "Overflow", P.Scroll);
-                Origami.ButtonGroup(Ui, "v", (int)Value<ScrollMode>(node, P.Scroll), i => SetPropAll(P.Scroll, (ScrollMode)i))
+                Origami.ButtonGroup(_ui, "v", (int)Value<ScrollMode>(node, P.Scroll), i => SetPropAll(P.Scroll, (ScrollMode)i))
                     .Item("Clip").Item("Scroll Y").Item("Scroll X").Item("Both").Height(28).FullWidth().Show();
             }
             if (Value<ScrollMode>(node, P.Scroll) == ScrollMode.None)
             {
                 using (Row("clip"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     Toggle("v", "Clip content", P.Clip);
                 }
             }
@@ -723,12 +723,12 @@ internal sealed partial class Designer
                 using (Row("preview"))
                 {
                     PropLabel("l", "Preview");
-                    Origami.Slider(Ui, "v", node.ScrollPreview, v => node.ScrollPreview = v, 0f, 1f).Step(0.01f).Show();
+                    Origami.Slider(_ui, "v", node.ScrollPreview, v => node.ScrollPreview = v, 0f, 1f).Step(0.01f).Show();
                 }
                 Hint("scrollHint", "Content scrolls inside this frame, it needs a fixed or fill size to scroll. The preview slider only moves it while designing. Players scroll with the wheel or by dragging the bar.");
             }
             if (auto)
-                Origami.Button(Ui, "remove", "Remove auto layout", () => SetPropAll(P.AutoLayout, false)).Ghost().Small().Show();
+                Origami.Button(_ui, "remove", "Remove auto layout", () => SetPropAll(P.AutoLayout, false)).Ghost().Small().Show();
         });
     }
 
@@ -737,7 +737,7 @@ internal sealed partial class Designer
         if (_independentPadding)
         {
             using (Row("p1")) { PropLabel("l", "Padding", P.PaddingLeft, P.PaddingRight); UnitField("l2", "L", P.PaddingLeft, false, false); UnitField("r", "R", P.PaddingRight, false, false); }
-            using (Row("p2")) { Ui.Box("pad").Width(LabelWidth).IsNotInteractable(); UnitField("t", "T", P.PaddingTop, false, false); UnitField("b", "B", P.PaddingBottom, false, false); }
+            using (Row("p2")) { _ui.Box("pad").Width(LabelWidth).IsNotInteractable(); UnitField("t", "T", P.PaddingTop, false, false); UnitField("b", "B", P.PaddingBottom, false, false); }
         }
         else
         {
@@ -750,8 +750,8 @@ internal sealed partial class Designer
         }
         using (Row("pmode"))
         {
-            Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-            Origami.Checkbox(Ui, "v", _independentPadding, v => _independentPadding = v).Label("Separate sides").Show();
+            _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+            Origami.Checkbox(_ui, "v", _independentPadding, v => _independentPadding = v).Label("Separate sides").Show();
         }
     }
 
@@ -767,7 +767,7 @@ internal sealed partial class Designer
         bool stretch = align == LayoutAlignment.Stretch;
         bool distributed = just is LayoutJustification.SpaceBetween or LayoutJustification.SpaceAround or LayoutJustification.SpaceEvenly or LayoutJustification.Fill;
 
-        using (Ui.Box("alignPad").Size(76, 76).Rounded(8).Padding(6, 6, 6, 6).LayoutType(LayoutType.Grid).Columns(3)
+        using (_ui.Box("alignPad").Size(76, 76).Rounded(8).Padding(6, 6, 6, 6).LayoutType(LayoutType.Grid).Columns(3)
             .BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             for (int y = 0; y < 3; y++)
@@ -776,7 +776,7 @@ internal sealed partial class Designer
                     int main = row ? x : y, cross = row ? y : x;
                     bool active = (distributed || main == mainIndex) && (stretch || cross == crossIndex);
                     int cm = main, cc = cross;
-                    using (Ui.Box("cell", y * 3 + x).Height(21).Rounded(4).Cursor(PaperCursor.Pointer)
+                    using (_ui.Box("cell", y * 3 + x).Height(21).Rounded(4).Cursor(PaperCursor.Pointer)
                         .Hovered.BackgroundColor(Color32.FromArgb(30, 255, 255, 255)).End()
                         .OnClick(_ =>
                         {
@@ -789,9 +789,9 @@ internal sealed partial class Designer
                         }).Enter())
                     {
                         if (active)
-                            Ui.Box("bar").Size(row ? 6 : 12, row ? 12 : 6).Rounded(2).Margin(UnitValue.Stretch()).BackgroundColor(Accent).IsNotInteractable();
+                            _ui.Box("bar").Size(row ? 6 : 12, row ? 12 : 6).Rounded(2).Margin(UnitValue.Stretch()).BackgroundColor(Accent).IsNotInteractable();
                         else
-                            Ui.Box("dot").Size(3).Rounded(1.5f).Margin(UnitValue.Stretch()).BackgroundColor(Color32.FromArgb(110, 255, 255, 255)).IsNotInteractable();
+                            _ui.Box("dot").Size(3).Rounded(1.5f).Margin(UnitValue.Stretch()).BackgroundColor(Color32.FromArgb(110, 255, 255, 255)).IsNotInteractable();
                     }
                 }
         }
@@ -810,23 +810,23 @@ internal sealed partial class Designer
                 using (Row("ph"))
                 {
                     PropLabel("l", "Placeholder", P.Placeholder);
-                    Origami.TextField(Ui, "v", Value<string>(node, P.Placeholder), v => SetPropAll(P.Placeholder, v, "ph" + node.Id)).Height(28).Width(UnitValue.Stretch()).Show();
+                    Origami.TextField(_ui, "v", Value<string>(node, P.Placeholder), v => SetPropAll(P.Placeholder, v, "ph" + node.Id)).Height(28).Width(UnitValue.Stretch()).Show();
                 }
                 using (Row("val"))
                 {
                     PropLabel("l", "Initial text", P.Text);
-                    Origami.TextField(Ui, "v", Value<string>(node, P.Text), v => SetPropAll(P.Text, v, "txt" + node.Id)).Height(28).Width(UnitValue.Stretch()).Show();
+                    Origami.TextField(_ui, "v", Value<string>(node, P.Text), v => SetPropAll(P.Text, v, "txt" + node.Id)).Height(28).Width(UnitValue.Stretch()).Show();
                 }
                 using (Row("flags"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     Toggle("ml", "Multiline", P.Multiline);
                     Toggle("pw", "Password", P.Password);
                 }
             }
             else
             {
-                var field = Origami.TextArea(Ui, "content", Value<string>(node, P.Text), v => SetPropAll(P.Text, v, "txt" + node.Id), 3).Width(UnitValue.Stretch());
+                var field = Origami.TextArea(_ui, "content", Value<string>(node, P.Text), v => SetPropAll(P.Text, v, "txt" + node.Id), 3).Width(UnitValue.Stretch());
                 if (_focusText) { field.AutoFocus().SelectAllOnFocus(); _focusText = false; }
                 field.Show();
             }
@@ -836,7 +836,7 @@ internal sealed partial class Designer
                 PropLabel("l", "Font", P.Font);
                 var fonts = _assets.Fonts.Keys.ToList();
                 int fi = fonts.FindIndex(f => string.Equals(f, Value<string>(node, P.Font), StringComparison.OrdinalIgnoreCase));
-                Origami.Dropdown(Ui, "v", Math.Max(0, fi), i => SetPropAll(P.Font, fonts[i]), fonts).Searchable().Width(UnitValue.Stretch()).Height(28).Show();
+                Origami.Dropdown(_ui, "v", Math.Max(0, fi), i => SetPropAll(P.Font, fonts[i]), fonts).Searchable().Width(UnitValue.Stretch()).Height(28).Show();
             }
             using (Row("size"))
             {
@@ -848,13 +848,13 @@ internal sealed partial class Designer
             using (Row("ah"))
             {
                 PropLabel("l", "Align", P.TextAlign);
-                Origami.ButtonGroup(Ui, "h", a % 3, i => SetPropAll(P.TextAlign, (TextAlignment)(a / 3 * 3 + i))).Item("Left").Item("Centre").Item("Right").Height(28).FullWidth().Show();
+                Origami.ButtonGroup(_ui, "h", a % 3, i => SetPropAll(P.TextAlign, (TextAlignment)(a / 3 * 3 + i))).Item("Left").Item("Centre").Item("Right").Height(28).FullWidth().Show();
             }
             using (Row("av"))
             {
-                Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                 int v = a / 3 == 0 ? 0 : a / 3 == 1 ? 1 : 2;
-                Origami.ButtonGroup(Ui, "v", v, i => SetPropAll(P.TextAlign, (TextAlignment)(i * 3 + a % 3))).Item("Top").Item("Middle").Item("Bottom").Height(28).FullWidth().Show();
+                Origami.ButtonGroup(_ui, "v", v, i => SetPropAll(P.TextAlign, (TextAlignment)(i * 3 + a % 3))).Item("Top").Item("Middle").Item("Bottom").Height(28).FullWidth().Show();
             }
             if (!input)
             {
@@ -907,7 +907,7 @@ internal sealed partial class Designer
             {
                 using (Row("rich"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     Toggle("v", "Rich text tags", P.RichText);
                 }
                 if (Value<bool>(node, P.RichText))
@@ -934,7 +934,7 @@ internal sealed partial class Designer
             var names = new List<string> { "None" };
             names.AddRange(_assets.Images.Keys);
             int index = Math.Max(0, names.IndexOf(Value<string>(Primary, p)));
-            Origami.Dropdown(Ui, "v", index, i => SetPropAll(p, i == 0 ? "" : names[i]), names).Width(UnitValue.Stretch()).Height(28).Show();
+            Origami.Dropdown(_ui, "v", index, i => SetPropAll(p, i == 0 ? "" : names[i]), names).Width(UnitValue.Stretch()).Height(28).Show();
         }
     }
 
@@ -949,7 +949,7 @@ internal sealed partial class Designer
             using (Row("type"))
             {
                 PropLabel("l", "Type", P.Gradient);
-                Origami.ButtonGroup(Ui, "v", (int)g.Type, i => SetGradientType((GradientType)i, g)).Item("Solid").Item("Linear").Item("Radial").Item("Box").Height(28).FullWidth().Show();
+                Origami.ButtonGroup(_ui, "v", (int)g.Type, i => SetGradientType((GradientType)i, g)).Item("Solid").Item("Linear").Item("Radial").Item("Box").Height(28).FullWidth().Show();
             }
             if (g.Type == GradientType.None)
             {
@@ -960,8 +960,8 @@ internal sealed partial class Designer
                 using (Row("c1"))
                 {
                     PropLabel("l", "Colours", P.Gradient);
-                    Origami.ColorField(Ui, "a", g.Color1, v => MutateAll<Gradient>(P.Gradient, x => { x.Color1 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
-                    Origami.ColorField(Ui, "b", g.Color2, v => MutateAll<Gradient>(P.Gradient, x => { x.Color2 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    Origami.ColorField(_ui, "a", g.Color1, v => MutateAll<Gradient>(P.Gradient, x => { x.Color1 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    Origami.ColorField(_ui, "b", g.Color2, v => MutateAll<Gradient>(P.Gradient, x => { x.Color2 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
                 }
                 if (g.Type == GradientType.Linear)
                 {
@@ -969,7 +969,7 @@ internal sealed partial class Designer
                     using (Row("angle"))
                     {
                         PropLabel("l", "Angle");
-                        Origami.Slider(Ui, "v", angle, v =>
+                        Origami.Slider(_ui, "v", angle, v =>
                         {
                             float rad = v * MathF.PI / 180;
                             float dx = MathF.Cos(rad) * 0.5f, dy = MathF.Sin(rad) * 0.5f;
@@ -1037,7 +1037,7 @@ internal sealed partial class Designer
                 PropLabel("l", "Radius", P.Radius);
                 if (_independentCorners)
                 {
-                    using (Ui.Column("corners").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(4).Enter())
+                    using (_ui.Column("corners").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(4).Enter())
                     {
                         using (Row("a"))
                         {
@@ -1070,37 +1070,37 @@ internal sealed partial class Designer
             using (Row("shadow"))
             {
                 PropLabel("l", "Shadow", P.Shadow);
-                Origami.Checkbox(Ui, "on", on, v => SetPropAll(P.Shadow, v ? new BoxShadow(0, 8, 24, 0, new Color(0, 0, 0, 0.45f)) : BoxShadow.None)).Label(on ? "Drop shadow" : "None").Show();
+                Origami.Checkbox(_ui, "on", on, v => SetPropAll(P.Shadow, v ? new BoxShadow(0, 8, 24, 0, new Color(0, 0, 0, 0.45f)) : BoxShadow.None)).Label(on ? "Drop shadow" : "None").Show();
             }
             if (on)
             {
                 using (Row("o"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     NumValue("x", "X", s.OffsetX, v => MutateAll<BoxShadow>(P.Shadow, x => { x.OffsetX = v; return x; }, "shadow"), "0.#");
                     NumValue("y", "Y", s.OffsetY, v => MutateAll<BoxShadow>(P.Shadow, x => { x.OffsetY = v; return x; }, "shadow"), "0.#");
                 }
                 using (Row("b"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                     NumValue("blur", "Blur", s.Blur, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Blur = MathF.Max(0, v); return x; }, "shadow"), "0.#");
                     NumValue("spread", "Spread", s.Spread, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Spread = v; return x; }, "shadow"), "0.#");
                 }
                 using (Row("c"))
                 {
-                    Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-                    Origami.ColorField(Ui, "v", s.Color, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Color = v; return x; }, "shadow")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                    Origami.ColorField(_ui, "v", s.Color, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Color = v; return x; }, "shadow")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
                 }
             }
             using (Row("opacity"))
             {
                 PropLabel("l", "Opacity", P.Opacity);
-                Origami.Slider(Ui, "v", Value<float>(node, P.Opacity), v => SetPropAll(P.Opacity, v), 0f, 1f).Step(0.01f).ShowValue(true).Show();
+                Origami.Slider(_ui, "v", Value<float>(node, P.Opacity), v => SetPropAll(P.Opacity, v), 0f, 1f).Step(0.01f).ShowValue(true).Show();
             }
             using (Row("blur"))
             {
                 PropLabel("l", "Glass blur", P.BackdropBlur);
-                Origami.Slider(Ui, "v", Value<float>(node, P.BackdropBlur), v => SetPropAll(P.BackdropBlur, v), 0f, 40f).Step(0.5f).ShowValue(true).Show();
+                Origami.Slider(_ui, "v", Value<float>(node, P.BackdropBlur), v => SetPropAll(P.BackdropBlur, v), 0f, 40f).Step(0.5f).ShowValue(true).Show();
             }
         });
     }
@@ -1136,14 +1136,14 @@ internal sealed partial class Designer
             }
             using (Row("hook"))
             {
-                Ui.Box("pad").Width(LabelWidth).IsNotInteractable();
+                _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
                 Toggle("v", "Share parent hover", P.HookToParent);
             }
             using (Row("cursor"))
             {
                 PropLabel("l", "Cursor", P.Cursor);
                 int ci = Math.Max(0, Array.IndexOf(s_cursors, Value<PaperCursor>(node, P.Cursor)));
-                Origami.Dropdown(Ui, "v", ci, i => SetPropAll(P.Cursor, s_cursors[i]), s_cursors.Select(c => c == PaperCursor.Inherit ? "Inherit" : c.ToString()).ToArray())
+                Origami.Dropdown(_ui, "v", ci, i => SetPropAll(P.Cursor, s_cursors[i]), s_cursors.Select(c => c == PaperCursor.Inherit ? "Inherit" : c.ToString()).ToArray())
                     .Width(UnitValue.Stretch()).Height(28).Show();
             }
             using (Row("focus"))
@@ -1185,7 +1185,7 @@ internal sealed partial class Designer
                     string text = state switch { UiState.Hovered => "Hover", UiState.Pressed => "Pressed", _ => "Focus" };
                     if (layer != null && layer.Values.Count > 0) text += $" ({layer.Values.Count})";
                     var s = state;
-                    var b = Origami.Button(Ui, "s" + (int)state, text, () => _editState = _editState == s ? UiState.Normal : s).Small().Height(28).FullWidth();
+                    var b = Origami.Button(_ui, "s" + (int)state, text, () => _editState = _editState == s ? UiState.Normal : s).Small().Height(28).FullWidth();
                     if (_editState == state) b.Primary(); else b.Ghost();
                     b.Show();
                 }
@@ -1193,7 +1193,7 @@ internal sealed partial class Designer
             using (Row("dur"))
             {
                 PropLabel("l", "Duration", P.TransitionDuration);
-                Origami.Slider(Ui, "v", Value<float>(node, P.TransitionDuration), v => SetPropAll(P.TransitionDuration, v), 0f, 1f).Step(0.01f).ShowValue(true).Show();
+                Origami.Slider(_ui, "v", Value<float>(node, P.TransitionDuration), v => SetPropAll(P.TransitionDuration, v), 0f, 1f).Step(0.01f).ShowValue(true).Show();
             }
             using (Row("ease"))
             {
@@ -1205,7 +1205,7 @@ internal sealed partial class Designer
             {
                 PropLabel("l", "Appear", P.Appear);
                 Choice<AppearAnimation>("v", P.Appear, new[] { "None", "Fade", "Slide up", "Slide down", "Slide left", "Slide right", "Pop" });
-                IconBox("replay", Icons.Play, T.Ink.C300, () => _appearStart = Ui.Time, "Replay appear animations on the canvas", size: 28);
+                IconBox("replay", Icons.Play, T.Ink.C300, () => _appearStart = _ui.Time, "Replay appear animations on the canvas", size: 28);
             }
             if (Value<AppearAnimation>(node, P.Appear) != AppearAnimation.None)
             {
@@ -1250,12 +1250,12 @@ internal sealed partial class Designer
                     using (Row("ov", i++))
                     {
                         var tint = l.State != UiState.Normal ? StateTint : OverrideTint;
-                        Ui.Box("dot").Size(8).Rounded(4).BackgroundColor(tint).IsNotInteractable();
+                        _ui.Box("dot").Size(8).Rounded(4).BackgroundColor(tint).IsNotInteractable();
                         Label("n", name, 13, T.Ink.C500, UiMedium).Cursor(PaperCursor.Pointer)
                             .Tooltip(string.Join(", ", l.Values.Keys.Select(k => Props.Info(k).Label)))
                             .OnClick(_ => { _editBreakpoint = l.Breakpoint; _editState = l.State; });
                         Label("c", $"{l.Values.Count} prop{(l.Values.Count == 1 ? "" : "s")}", 12, T.Ink.C200);
-                        Ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
+                        _ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
                         IconBox("x", Icons.Trash, T.Ink.C300, () => ClearLayer(node, l), "Remove these overrides");
                     }
                 }
@@ -1291,35 +1291,35 @@ internal sealed partial class Designer
             {
                 var it = node.Interactions[i];
                 int slot = i;
-                using (Ui.Column("it", i).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+                using (_ui.Column("it", i).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 10, 10).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
                 {
                     using (Row("trigger"))
                     {
-                        Origami.Dropdown(Ui, "t", (int)it.Trigger, v => { Record(); it.Trigger = (InteractionTrigger)v; node.InteractionsOverridden = node.IsInstance; }, s_triggerNames).Width(UnitValue.Stretch()).Height(28).Show();
+                        Origami.Dropdown(_ui, "t", (int)it.Trigger, v => { Record(); it.Trigger = (InteractionTrigger)v; node.InteractionsOverridden = node.IsInstance; }, s_triggerNames).Width(UnitValue.Stretch()).Height(28).Show();
                         IconBox("del", Icons.Trash, T.Ink.C300, () => { Record(); node.Interactions.Remove(it); node.InteractionsOverridden = node.IsInstance; }, "Remove interaction");
                     }
                     using (Row("action"))
-                        Origami.Dropdown(Ui, "a", (int)it.Action, v => { Record(); it.Action = (InteractionAction)v; it.Target = ""; node.InteractionsOverridden = node.IsInstance; }, s_actionNames).Width(UnitValue.Stretch()).Height(28).Show();
+                        Origami.Dropdown(_ui, "a", (int)it.Action, v => { Record(); it.Action = (InteractionAction)v; it.Target = ""; node.InteractionsOverridden = node.IsInstance; }, s_actionNames).Width(UnitValue.Stretch()).Height(28).Show();
 
                     if (it.Action == InteractionAction.NavigateTo)
                     {
                         var screens = ProjectScreens();
                         int index = screens.FindIndex(s => s.Id == it.Target);
                         using (Row("target"))
-                            Origami.Dropdown(Ui, "s", index, v => { Record(); it.Target = screens[v].Id; node.InteractionsOverridden = node.IsInstance; }, screens.Select(s => s.Name).ToArray())
+                            Origami.Dropdown(_ui, "s", index, v => { Record(); it.Target = screens[v].Id; node.InteractionsOverridden = node.IsInstance; }, screens.Select(s => s.Name).ToArray())
                                 .Placeholder(screens.Count == 0 ? "No Screen assets in the project" : "Pick a screen").Width(UnitValue.Stretch()).Height(28).Show();
                     }
                     else if (it.Action is InteractionAction.SetVariable or InteractionAction.ToggleVariable or InteractionAction.StepVariable or InteractionAction.SetFromPointer)
                     {
                         var names = VisibleVariables(node);
                         using (Row("var"))
-                            Origami.Dropdown(Ui, "v", names.IndexOf(it.Variable), v => { Record(); it.Variable = names[v]; node.InteractionsOverridden = node.IsInstance; }, names)
+                            Origami.Dropdown(_ui, "v", names.IndexOf(it.Variable), v => { Record(); it.Variable = names[v]; node.InteractionsOverridden = node.IsInstance; }, names)
                                 .Placeholder(names.Count == 0 ? "Add a variable first" : "Pick a variable").Width(UnitValue.Stretch()).Height(28).Show();
                         if (it.Action == InteractionAction.SetVariable)
                             using (Row("val"))
                             {
                                 Label("l", "To", 12.5f, T.Ink.C300).Width(40);
-                                Origami.TextField(Ui, "v", it.Value, v => { Record("ival" + node.Id + slot); it.Value = v; node.InteractionsOverridden = node.IsInstance; }).Height(28).Width(UnitValue.Stretch()).Show();
+                                Origami.TextField(_ui, "v", it.Value, v => { Record("ival" + node.Id + slot); it.Value = v; node.InteractionsOverridden = node.IsInstance; }).Height(28).Width(UnitValue.Stretch()).Show();
                             }
                         else if (it.Action == InteractionAction.StepVariable)
                             using (Row("val"))
@@ -1330,7 +1330,7 @@ internal sealed partial class Designer
                         else if (it.Action == InteractionAction.SetFromPointer)
                         {
                             using (Row("axis"))
-                                Origami.ButtonGroup(Ui, "a", it.Value == "y" ? 1 : 0, v => { Record(); it.Value = v == 1 ? "y" : "x"; node.InteractionsOverridden = node.IsInstance; })
+                                Origami.ButtonGroup(_ui, "a", it.Value == "y" ? 1 : 0, v => { Record(); it.Value = v == 1 ? "y" : "x"; node.InteractionsOverridden = node.IsInstance; })
                                     .Item("Across").Item("Down").Height(28).FullWidth().Show();
                             Hint("ph", "Pressing or dragging on this layer sets the variable from where the pointer is, between its min and max. Made for sliders.");
                         }
@@ -1338,7 +1338,7 @@ internal sealed partial class Designer
                     else if (it.Action == InteractionAction.Event)
                     {
                         using (Row("evt"))
-                            Origami.TextField(Ui, "e", it.Target, v => { Record("ievt" + node.Id + slot); it.Target = v; node.InteractionsOverridden = node.IsInstance; })
+                            Origami.TextField(_ui, "e", it.Target, v => { Record("ievt" + node.Id + slot); it.Target = v; node.InteractionsOverridden = node.IsInstance; })
                                 .Placeholder("Event name, like StartGame").Mono().Height(28).Width(UnitValue.Stretch()).Show();
                     }
                     else if (it.Action != InteractionAction.Back)
@@ -1346,13 +1346,13 @@ internal sealed partial class Designer
                         var candidates = Screen.Root.Walk().Skip(1).ToList();
                         int index = candidates.FindIndex(n => n.Id == it.Target);
                         using (Row("target"))
-                            Origami.Dropdown(Ui, "n", index, v => { Record(); it.Target = candidates[v].Id; node.InteractionsOverridden = node.IsInstance; }, candidates.Select(n => new string(' ', (n.Depth - 1) * 2) + n.Name).ToArray())
+                            Origami.Dropdown(_ui, "n", index, v => { Record(); it.Target = candidates[v].Id; node.InteractionsOverridden = node.IsInstance; }, candidates.Select(n => new string(' ', (n.Depth - 1) * 2) + n.Name).ToArray())
                                 .Searchable().Placeholder("Pick a layer").Width(UnitValue.Stretch()).Height(28).Show();
                     }
                 }
             }
 
-            Origami.Button(Ui, "add", "Add interaction", () =>
+            Origami.Button(_ui, "add", "Add interaction", () =>
             {
                 Record();
                 node.InteractionsOverridden = node.IsInstance;
@@ -1360,7 +1360,7 @@ internal sealed partial class Designer
                 if (!node.Base.Values.ContainsKey(P.Cursor)) node.Base.Values[P.Cursor] = PaperCursor.Pointer;
             }).LeadingIcon(Icons.Plus).FullWidth().Height(30).Show();
 
-            Origami.Button(Ui, "play", "Preview from this screen", StartPreview).LeadingIcon(Icons.Play).Primary().FullWidth().Height(30).Show();
+            Origami.Button(_ui, "play", "Preview from this screen", StartPreview).LeadingIcon(Icons.Play).Primary().FullWidth().Height(30).Show();
         });
     }
 

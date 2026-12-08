@@ -28,10 +28,10 @@ public enum CSGHelperFlags
 /// <summary>Draws surfaces that would otherwise be invisible as overlay polygons, such as collision only or fully disabled faces.</summary>
 public static class CSGHelperSurfaces
 {
-    private static readonly Color32 CollisionColor = new(120, 220, 255, 70);
-    private static readonly Color32 InertColor = new(255, 90, 90, 70);
-    private static readonly Color32 VisibleColor = new(160, 255, 160, 40);
-    private static readonly Color32 DiscardedColor = new(200, 140, 255, 60);
+    private static readonly Color32 s_collisionColor = new(120, 220, 255, 70);
+    private static readonly Color32 s_inertColor = new(255, 90, 90, 70);
+    private static readonly Color32 s_visibleColor = new(160, 255, 160, 40);
+    private static readonly Color32 s_discardedColor = new(200, 140, 255, 60);
 
     /// <summary>Which kinds are drawn.</summary>
     public static CSGHelperFlags Flags { get; set; } = CSGHelperFlags.None;
@@ -53,8 +53,8 @@ public static class CSGHelperSurfaces
             foreach (CSGModelFace face in model.DiscardedFaces())
             {
                 if (CSGVisibility.IsHidden(face.Brush)) continue;
-                CSGGizmos.Polygon(face.Corners, DiscardedColor);
-                CSGGizmos.Polyline(face.Corners, Opaque(DiscardedColor), 1f, closed: true);
+                CSGGizmos.Polygon(face.Corners, s_discardedColor);
+                CSGGizmos.Polyline(face.Corners, Opaque(s_discardedColor), 1f, closed: true);
             }
         }
 
@@ -108,10 +108,10 @@ public static class CSGHelperSurfaces
 
     private static Color32 ColourFor(CSGHelperFlags kind) => kind switch
     {
-        CSGHelperFlags.CollisionOnly => CollisionColor,
-        CSGHelperFlags.Inert => InertColor,
+        CSGHelperFlags.CollisionOnly => s_collisionColor,
+        CSGHelperFlags.Inert => s_inertColor,
 
-        _ => VisibleColor,
+        _ => s_visibleColor,
     };
 
     private static Color32 Opaque(Color32 c) => new(c.R, c.G, c.B, 220);

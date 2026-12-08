@@ -31,10 +31,10 @@ public static class ThumbnailGenerator
 
     private static readonly TextureEncodeOptions s_encodeOptions = new() { Quality = TextureEncodeQuality.Fast };
 
-    private static readonly Queue<ThumbnailJob> _queue = new();
-    private static readonly HashSet<Guid> _queued = [];
-    private static ThumbnailJob? _active;
-    private static PreviewCapture? _capture;
+    private static readonly Queue<ThumbnailJob> s_queue = new();
+    private static readonly HashSet<Guid> s_queued = [];
+    private static ThumbnailJob? s_active;
+    private static PreviewCapture? s_capture;
 
     private sealed class ThumbnailJob
     {
@@ -67,15 +67,15 @@ public static class ThumbnailGenerator
     public static void Enqueue(Guid guid, Asset asset, string? sourceFilePath = null)
     {
         if (guid == Guid.Empty || asset.IsNotValid()) return;
-        if (_queued.Contains(guid)) return;
+        if (s_queued.Contains(guid)) return;
 
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         if (db == null) return;
 
         if (File.Exists(GetThumbnailPath(guid, db.ThumbnailsPath))) return;
 
-        _queued.Add(guid);
-        _queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath });
+        s_queued.Add(guid);
+        s_queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath });
     }
 
     /// <summary> Advances thumbnail generation by one frame. Finishes the job in flight once its pixels arrive, otherwise starts the next queued job, waiting for its asset dependencies to load (up to a time budget). Call once per frame. </summary>
@@ -84,45 +84,45 @@ public static class ThumbnailGenerator
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         if (db == null) return;
 
-        if (_active != null)
+        if (s_active != null)
         {
-            if (_active.Result == null)
+            if (s_active.Result == null)
             {
                 TryStart(db);
             }
-            else if (_active.Encoded != null)
+            else if (s_active.Encoded != null)
             {
-                if (_active.Encoded.IsCompleted) Save(db);
+                if (s_active.Encoded.IsCompleted) Save(db);
             }
             else
             {
-                _capture?.Step();
-                if (_active.Result.IsCompleted) Finish();
+                s_capture?.Step();
+                if (s_active.Result.IsCompleted) Finish();
             }
             return;
         }
 
-        if (_queue.Count == 0) return;
+        if (s_queue.Count == 0) return;
 
-        ThumbnailJob job = _queue.Dequeue();
-        _queued.Remove(job.Guid);
+        ThumbnailJob job = s_queue.Dequeue();
+        s_queued.Remove(job.Guid);
 
         if (job.Asset.IsDisposed || File.Exists(GetThumbnailPath(job.Guid, db.ThumbnailsPath))) return;
 
         // The job holds what it renders until it is done, since nothing else may. Holding starts the
         // load, so only the active job holds anything and a long queue doesn't load everything at once.
         AssetDatabase.Hold(job.Asset, job);
-        _active = job;
+        s_active = job;
         TryStart(db);
     }
 
     /// <summary>Starts generating the active job's thumbnail once its dependencies have loaded, or the wait for them has timed out.</summary>
     private static void TryStart(EditorAssetBackend db)
     {
-        ThumbnailJob job = _active!;
+        ThumbnailJob job = s_active!;
         if (job.Stale || job.Asset.IsDisposed)
         {
-            _active = null;
+            s_active = null;
             AssetDatabase.ReleaseAll(job);
             return;
         }
@@ -145,7 +145,7 @@ public static class ThumbnailGenerator
         IThumbnailGenerator? gen = EditorRegistries.GetThumbnailGenerator(job.Asset.GetType());
         if (gen == null)
         {
-            _active = null;
+            s_active = null;
             AssetDatabase.ReleaseAll(job);
             return;
         }
@@ -168,13 +168,13 @@ public static class ThumbnailGenerator
     /// </summary>
     private static void Finish()
     {
-        ThumbnailJob job = _active!;
+        ThumbnailJob job = s_active!;
         AssetDatabase.ReleaseAll(job);
 
         Task<Image> result = job.Result!;
         if (!result.IsCompletedSuccessfully)
         {
-            _active = null;
+            s_active = null;
             if (!job.Stale && result.Exception?.InnerException is { } ex)
                 Debug.LogExceptionOnce($"Thumbnail.Generate.{job.Guid}", $"Thumbnail generation failed for {job.Guid}:", ex);
             return;
@@ -185,7 +185,7 @@ public static class ThumbnailGenerator
         job.Height = image.RootFrame.Height;
         if (job.Stale)
         {
-            _active = null;
+            s_active = null;
             image.Dispose();
             return;
         }
@@ -203,8 +203,8 @@ public static class ThumbnailGenerator
     /// </summary>
     private static void Save(EditorAssetBackend db)
     {
-        ThumbnailJob job = _active!;
-        _active = null;
+        ThumbnailJob job = s_active!;
+        s_active = null;
         if (job.Stale) return;
 
         Task<byte[]> encoded = job.Encoded!;
@@ -297,8 +297,8 @@ public static class ThumbnailGenerator
         string path = GetThumbnailPath(guid, thumbnailsPath);
         if (File.Exists(path))
             try { File.Delete(path); } catch { }
-        _queued.Remove(guid);
-        if (_active != null && _active.Guid == guid) _active.Stale = true;
+        s_queued.Remove(guid);
+        if (s_active != null && s_active.Guid == guid) s_active.Stale = true;
     }
 
     /// <summary>Deletes all thumbnail files on disk and clears the queue, abandoning the job in flight.</summary>
@@ -326,15 +326,15 @@ public static class ThumbnailGenerator
             Debug.LogWarning($"Deleting thumbnails failed: {ex.Message}");
         }
 
-        foreach (ThumbnailJob job in _queue) removed.Add(job.Guid);
-        if (_active != null) removed.Add(_active.Guid);
+        foreach (ThumbnailJob job in s_queue) removed.Add(job.Guid);
+        if (s_active != null) removed.Add(s_active.Guid);
 
-        _queue.Clear();
-        _queued.Clear();
-        _capture?.Abandon();
-        _capture = null;
-        if (_active != null) AssetDatabase.ReleaseAll(_active);
-        _active = null;
+        s_queue.Clear();
+        s_queued.Clear();
+        s_capture?.Abandon();
+        s_capture = null;
+        if (s_active != null) AssetDatabase.ReleaseAll(s_active);
+        s_active = null;
         return removed;
     }
 
@@ -343,7 +343,7 @@ public static class ThumbnailGenerator
         => Path.Combine(thumbnailsPath, $"{guid}.thumb");
 
     /// <summary> Gets the number of thumbnail generation jobs currently queued and awaiting processing. </summary>
-    public static int QueuedCount => _queue.Count;
+    public static int QueuedCount => s_queue.Count;
 
     // ================================================================
     //  Generators all produce ThumbnailSize x ThumbnailSize premultiplied RGBA, top-down
@@ -380,7 +380,7 @@ public static class ThumbnailGenerator
         }
 
         var capture = new PreviewCapture(preview, renderer);
-        _capture = capture;
+        s_capture = capture;
         capture.Step();
         return capture.Task;
     }
@@ -470,7 +470,7 @@ public static class ThumbnailGenerator
 
         private void End()
         {
-            if (_capture == this) _capture = null;
+            if (s_capture == this) s_capture = null;
             preview.Dispose();
         }
     }

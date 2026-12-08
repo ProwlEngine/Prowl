@@ -24,32 +24,32 @@ public static class RecentProjects
 
     private const int MaxRecent = 20;
 
-    private static readonly string _filePath = System.IO.Path.Combine(
+    private static readonly string s_filePath = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Prowl", "RecentProjects.json");
 
-    private static List<RecentProjectEntry>? _entries;
+    private static List<RecentProjectEntry>? s_entries;
 
     public static IReadOnlyList<RecentProjectEntry> Entries
     {
         get
         {
-            _entries ??= Load();
-            return _entries;
+            s_entries ??= Load();
+            return s_entries;
         }
     }
 
     /// <summary> Adds or moves a project to the top of the recent list. If the path already exists its favorite flag is preserved. Non-favorite entries beyond the maximum are evicted. </summary>
     public static void AddRecent(string path, string name)
     {
-        _entries ??= Load();
+        s_entries ??= Load();
 
         // Remove existing entry for this path, preserving its favorite flag
-        bool wasFavorite = _entries.Find(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase))?.Favorite ?? false;
-        _entries.RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        bool wasFavorite = s_entries.Find(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase))?.Favorite ?? false;
+        s_entries.RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
 
         // Add at front
-        _entries.Insert(0, new RecentProjectEntry
+        s_entries.Insert(0, new RecentProjectEntry
         {
             Path = path,
             Name = name,
@@ -59,15 +59,15 @@ public static class RecentProjects
 
         // Trim the non-favorite tail to MaxRecent entries. Favorites are never evicted regardless
         // of count or age - starring a project is meant to pin it in this list permanently.
-        int nonFavoriteCount = _entries.Count(e => !e.Favorite);
+        int nonFavoriteCount = s_entries.Count(e => !e.Favorite);
         if (nonFavoriteCount > MaxRecent)
         {
             int toRemove = nonFavoriteCount - MaxRecent;
-            for (int i = _entries.Count - 1; i >= 0 && toRemove > 0; i--)
+            for (int i = s_entries.Count - 1; i >= 0 && toRemove > 0; i--)
             {
-                if (!_entries[i].Favorite)
+                if (!s_entries[i].Favorite)
                 {
-                    _entries.RemoveAt(i);
+                    s_entries.RemoveAt(i);
                     toRemove--;
                 }
             }
@@ -79,16 +79,16 @@ public static class RecentProjects
     /// <summary> Removes a project from the recent list by its path. </summary>
     public static void Remove(string path)
     {
-        _entries ??= Load();
-        _entries.RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        s_entries ??= Load();
+        s_entries.RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
         Save();
     }
 
     /// <summary>Mark a recent project as a favorite (or clear it) and persist.</summary>
     public static void SetFavorite(string path, bool favorite)
     {
-        _entries ??= Load();
-        RecentProjectEntry? entry = _entries.Find(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        s_entries ??= Load();
+        RecentProjectEntry? entry = s_entries.Find(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (entry == null || entry.Favorite == favorite) return;
         entry.Favorite = favorite;
         Save();
@@ -97,10 +97,10 @@ public static class RecentProjects
     /// <summary>Recent entries with favorites floated to the top; each group keeps recency order.</summary>
     public static List<RecentProjectEntry> FavoritesFirst()
     {
-        _entries ??= Load();
-        var ordered = new List<RecentProjectEntry>(_entries.Count);
-        foreach (RecentProjectEntry e in _entries) if (e.Favorite) ordered.Add(e);
-        foreach (RecentProjectEntry e in _entries) if (!e.Favorite) ordered.Add(e);
+        s_entries ??= Load();
+        var ordered = new List<RecentProjectEntry>(s_entries.Count);
+        foreach (RecentProjectEntry e in s_entries) if (e.Favorite) ordered.Add(e);
+        foreach (RecentProjectEntry e in s_entries) if (!e.Favorite) ordered.Add(e);
         return ordered;
     }
 
@@ -108,9 +108,9 @@ public static class RecentProjects
     {
         try
         {
-            if (File.Exists(_filePath))
+            if (File.Exists(s_filePath))
             {
-                string json = File.ReadAllText(_filePath);
+                string json = File.ReadAllText(s_filePath);
                 return JsonSerializer.Deserialize<List<RecentProjectEntry>>(json) ?? [];
             }
         }
@@ -122,10 +122,10 @@ public static class RecentProjects
     {
         try
         {
-            string dir = System.IO.Path.GetDirectoryName(_filePath)!;
+            string dir = System.IO.Path.GetDirectoryName(s_filePath)!;
             Directory.CreateDirectory(dir);
-            string json = JsonSerializer.Serialize(_entries, s_indented);
-            File.WriteAllText(_filePath, json);
+            string json = JsonSerializer.Serialize(s_entries, s_indented);
+            File.WriteAllText(s_filePath, json);
         }
         catch (Exception ex)
         {

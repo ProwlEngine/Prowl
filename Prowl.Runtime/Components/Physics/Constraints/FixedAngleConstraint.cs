@@ -17,18 +17,18 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Fixed Angle")]
 public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
 {
-    [SerializeField] private float softness = 0.001f;
-    [SerializeField] private float biasFactor = 0.2f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// Softness of the constraint. Higher values make the constraint softer.
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -38,10 +38,10 @@ public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -55,8 +55,8 @@ public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
     {
         constraint = world.CreateConstraint<FixedAngle>(body1, body2);
         constraint.Initialize();
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

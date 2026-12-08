@@ -77,9 +77,9 @@ public static unsafe class GlobalSession
     {
         using U8Str str = U8Str.Alloc(name);
 
-        ProfileID ID = s_session.FindProfile(str);
+        ProfileID id = s_session.FindProfile(str);
 
-        return ID;
+        return id;
     }
 
 

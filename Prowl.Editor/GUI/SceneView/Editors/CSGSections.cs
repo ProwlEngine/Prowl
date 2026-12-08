@@ -38,8 +38,8 @@ internal static class CSGSections
     private const float LabelWidth = 60f;
     private const float WideLabelWidth = 100f;
 
-    private static readonly SColor TileColor = SColor.FromArgb(28, 255, 255, 255);
-    private static readonly SColor WarnText = SColor.FromArgb(255, 255, 170, 90);
+    private static readonly SColor s_tileColor = SColor.FromArgb(28, 255, 255, 255);
+    private static readonly SColor s_warnText = SColor.FromArgb(255, 255, 170, 90);
 
     private static float Small => EditorTheme.FontSizeSmall - 1f;
 
@@ -439,7 +439,7 @@ internal static class CSGSections
         using (paper.Row($"{id}_c").Height(UnitValue.Auto).MinHeight(RowHeight).Enter())
             control();
         paper.Box(id).Width(22).Height(RowHeight).Rounded(5).Margin(4, 0, 0, 0)
-            .BackgroundColor(TileColor)
+            .BackgroundColor(s_tileColor)
             .Hovered.BackgroundColor(EditorTheme.Hover).End()
             .Text(EditorIcons.ArrowsRotate, font).TextColor(EditorTheme.Ink400)
             .FontSize(Small - 3f).Alignment(TextAlignment.MiddleCenter)
@@ -460,7 +460,7 @@ internal static class CSGSections
                 Material material = palette[i];
                 bool on = ReferenceEquals(material, current);
                 paper.Box($"csg_palette_{i}").Width(UnitValue.Auto).Height(20).Padding(7, 7, 0, 0).Rounded(10)
-                    .BackgroundColor(on ? EditorTheme.Accent : TileColor)
+                    .BackgroundColor(on ? EditorTheme.Accent : s_tileColor)
                     .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
                     .Text(material.Name, font).TextColor(on ? SColor.White : EditorTheme.Ink400)
                     .FontSize(Small).Alignment(TextAlignment.MiddleCenter)
@@ -587,7 +587,7 @@ internal static class CSGSections
 
     private static ElementBuilder Button(Paper paper, string id, Tile tile)
         => paper.Row(id).Height(RowHeight).Rounded(5)
-            .BackgroundColor(tile.On ? EditorTheme.Accent : TileColor)
+            .BackgroundColor(tile.On ? EditorTheme.Accent : s_tileColor)
             .Hovered.BackgroundColor(tile.On ? EditorTheme.AccentBright : EditorTheme.Hover).End()
             .Tooltip(tile.Label, tile.Tip)
             .OnClick(tile.Run, (run, _) => run());
@@ -601,7 +601,7 @@ internal static class CSGSections
             {
                 int index = i;
                 paper.Box($"{id}_{i}").Height(RowHeight).Rounded(5)
-                    .BackgroundColor(TileColor)
+                    .BackgroundColor(s_tileColor)
                     .Hovered.BackgroundColor(EditorTheme.Hover).End()
                     .Text(labels[i], font).TextColor(EditorTheme.Ink500)
                     .FontSize(Small).Alignment(TextAlignment.MiddleCenter)
@@ -621,7 +621,7 @@ internal static class CSGSections
                 (string label, bool on, string? tip, System.Action toggle) = chips[i];
                 ElementBuilder chip = paper.Box($"{id}_{i}").Width(UnitValue.Auto).Height(20).Padding(8, 8, 0, 0).Rounded(10)
                     .Margin(0, 0, 1, 1)
-                    .BackgroundColor(on ? EditorTheme.Accent : TileColor)
+                    .BackgroundColor(on ? EditorTheme.Accent : s_tileColor)
                     .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
                     .Text(label, font).TextColor(on ? SColor.White : EditorTheme.Ink400)
                     .FontSize(Small).Alignment(TextAlignment.MiddleCenter)
@@ -637,7 +637,7 @@ internal static class CSGSections
     private static void Note(Paper paper, Scribe.FontFile font, string id, string text, bool warn = false, bool centred = false)
     {
         paper.Box(id).Height(UnitValue.Auto).IsNotInteractable()
-            .Text(text, font).TextColor(warn ? WarnText : EditorTheme.Ink300).Wrap(Scribe.TextWrapMode.Wrap)
+            .Text(text, font).TextColor(warn ? s_warnText : EditorTheme.Ink300).Wrap(Scribe.TextWrapMode.Wrap)
             .FontSize(Small).Alignment(centred ? TextAlignment.MiddleCenter : TextAlignment.Left);
     }
 

@@ -31,7 +31,7 @@ public abstract class EngineObject : IDisposable
     public bool IsDisposed => _disposed != 0;
 
     // The asset walk that last visited this object, so the walk needs no visited set for engine objects
-    [SerializeIgnore] internal int WalkStamp;
+    [SerializeIgnore] internal int _walkStamp;
 
     public EngineObject() : this(null) { }
 
@@ -49,7 +49,7 @@ public abstract class EngineObject : IDisposable
 
     public void Dispose()
     {
-        if (this is Asset { Registered: true })
+        if (this is Asset { _registered: true })
             throw new InvalidOperationException($"'{Name}' ({GetType().Name}) belongs to the asset database. Use AssetDatabase.Unload to free its memory.");
 
         if (IsDisposed) return;
@@ -87,7 +87,7 @@ public abstract class EngineObject : IDisposable
     /// </summary>
     public void Destroy()
     {
-        if (this is Asset { Registered: true })
+        if (this is Asset { _registered: true })
             throw new InvalidOperationException($"'{Name}' ({GetType().Name}) belongs to the asset database. Use AssetDatabase.Unload to free its memory.");
 
         if (IsDisposed || _destroyQueued) return;

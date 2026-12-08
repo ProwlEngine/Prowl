@@ -14,15 +14,15 @@ namespace Prowl.Prism.Optimizer;
 /// </summary>
 internal static class SpvGrammar
 {
-    static readonly Dictionary<int, (string Kind, string Quant)[]> Instrs = [];
-    static readonly Dictionary<string, (bool Bit, Dictionary<uint, string[]> Vals)> Enums = [];
-    static readonly HashSet<string> IdKinds = ["IdResultType", "IdResult", "IdRef", "IdScope", "IdMemorySemantics"];
+    static readonly Dictionary<int, (string Kind, string Quant)[]> s_instrs = [];
+    static readonly Dictionary<string, (bool Bit, Dictionary<uint, string[]> Vals)> s_enums = [];
+    static readonly HashSet<string> s_idKinds = ["IdResultType", "IdResult", "IdRef", "IdScope", "IdMemorySemantics"];
 
     // Opcodes whose id-operand layout is a pure function of the operand COUNT (no value-dependent enum masks,
     // wrapped-op or embedded string) can have their classification memoized by (opcode, length). The rest
     // (OpSpecConstantOp, string-bearing debug ops, image/memory ops with id-bearing enum masks) compute fresh.
-    static readonly HashSet<int> Cacheable = [];
-    static readonly ConcurrentDictionary<long, (int Ri, bool[] IsId)> ClassifyCache = new();
+    static readonly HashSet<int> s_cacheable = [];
+    static readonly ConcurrentDictionary<long, (int Ri, bool[] IsId)> s_classifyCache = new();
 
     static SpvGrammar()
     {
@@ -35,35 +35,35 @@ internal static class SpvGrammar
             var ops = new List<(string, string)>();
             foreach (JsonElement op in ins.Value.EnumerateArray())
                 ops.Add((op[0].GetString()!, op[1].GetString()!));
-            Instrs[int.Parse(ins.Name)] = ops.ToArray();
+            s_instrs[int.Parse(ins.Name)] = ops.ToArray();
         }
         foreach (JsonProperty en in root.GetProperty("enums").EnumerateObject())
         {
             var vals = new Dictionary<uint, string[]>();
             foreach (JsonProperty v in en.Value.GetProperty("vals").EnumerateObject())
                 vals[uint.Parse(v.Name)] = v.Value.EnumerateArray().Select(p => p.GetString()!).ToArray();
-            Enums[en.Name] = (en.Value.GetProperty("bit").GetBoolean(), vals);
+            s_enums[en.Name] = (en.Value.GetProperty("bit").GetBoolean(), vals);
         }
 
         // An enum "carries ids" if any of its values pulls in an id operand (directly, via a Pair kind, or via
         // a nested enum). Computed to a fixpoint since a bit-enum value's param can be another enum.
         var enumHasId = new Dictionary<string, bool>();
-        foreach (string name in Enums.Keys) enumHasId[name] = false;
-        bool ParamCarriesId(string p) => p.Contains("Id") || (Enums.ContainsKey(p) && enumHasId[p]);
+        foreach (string name in s_enums.Keys) enumHasId[name] = false;
+        bool ParamCarriesId(string p) => p.Contains("Id") || (s_enums.ContainsKey(p) && enumHasId[p]);
         for (bool changed = true; changed;)
         {
             changed = false;
-            foreach ((string? name, (bool Bit, Dictionary<uint, string[]> Vals) def) in Enums)
+            foreach ((string? name, (bool Bit, Dictionary<uint, string[]> Vals) def) in s_enums)
                 if (!enumHasId[name] && def.Vals.Values.Any(pars => pars.Any(ParamCarriesId)))
                     { enumHasId[name] = true; changed = true; }
         }
 
-        foreach ((int op, (string Kind, string Quant)[]? defs) in Instrs)
+        foreach ((int op, (string Kind, string Quant)[]? defs) in s_instrs)
         {
             bool cacheable = op != 52;   // OpSpecConstantOp reclassifies by its wrapped opcode
             foreach ((string? kind, string _) in defs)
-                if (kind == "LiteralString" || (Enums.ContainsKey(kind) && enumHasId[kind])) { cacheable = false; break; }
-            if (cacheable) Cacheable.Add(op);
+                if (kind == "LiteralString" || (s_enums.ContainsKey(kind) && enumHasId[kind])) { cacheable = false; break; }
+            if (cacheable) s_cacheable.Add(op);
         }
     }
 
@@ -72,13 +72,13 @@ internal static class SpvGrammar
     /// returned; callers must not mutate <paramref name="isId"/>.</summary>
     public static void Classify(int opcode, uint[] operands, out int resultIndex, out bool[] isId)
     {
-        if (Cacheable.Contains(opcode))
+        if (s_cacheable.Contains(opcode))
         {
             long key = ((long)opcode << 20) | (uint)operands.Length;
-            if (!ClassifyCache.TryGetValue(key, out (int Ri, bool[] IsId) hit))   // no capturing lambda on the hot hit path
+            if (!s_classifyCache.TryGetValue(key, out (int Ri, bool[] IsId) hit))   // no capturing lambda on the hot hit path
             {
                 ClassifyCompute(opcode, new uint[operands.Length], out int r, out bool[] b);
-                hit = ClassifyCache.GetOrAdd(key, (r, b));
+                hit = s_classifyCache.GetOrAdd(key, (r, b));
             }
             resultIndex = hit.Ri;
             isId = hit.IsId;
@@ -93,7 +93,7 @@ internal static class SpvGrammar
     {
         isId = new bool[operands.Length];
         resultIndex = -1;
-        if (!Instrs.TryGetValue(opcode, out (string Kind, string Quant)[]? defs)) return;
+        if (!s_instrs.TryGetValue(opcode, out (string Kind, string Quant)[]? defs)) return;
 
         int p = 0;
         int rIndex = -1;
@@ -104,7 +104,7 @@ internal static class SpvGrammar
         {
             if (p >= ops.Length) return;
             if (kind == "IdResult") { rIndex = p; id[p] = true; p++; return; }
-            if (IdKinds.Contains(kind)) { id[p] = true; p++; return; }
+            if (s_idKinds.Contains(kind)) { id[p] = true; p++; return; }
             switch (kind)
             {
                 // Composite operand kinds (OpPhi / OpSwitch / OpGroupMemberDecorate): each is two words.
@@ -122,7 +122,7 @@ internal static class SpvGrammar
                     p = ops.Length;   // consumes the rest of the instruction
                     break;
                 default:
-                    if (Enums.TryGetValue(kind, out (bool Bit, Dictionary<uint, string[]> Vals) en))
+                    if (s_enums.TryGetValue(kind, out (bool Bit, Dictionary<uint, string[]> Vals) en))
                     {
                         uint val = ops[p++];
                         if (en.Bit)
@@ -149,7 +149,7 @@ internal static class SpvGrammar
 
         // OpSpecConstantOp (52): the words after the wrapped-opcode literal are that operation's operands
         // (minus its own result-type/result), so classify them with the wrapped opcode's grammar.
-        if (opcode == 52 && operands.Length >= 3 && Instrs.TryGetValue((int)operands[2], out (string Kind, string Quant)[]? wrapped))
+        if (opcode == 52 && operands.Length >= 3 && s_instrs.TryGetValue((int)operands[2], out (string Kind, string Quant)[]? wrapped))
             foreach ((string? kind, string? quant) in wrapped)
             {
                 if (kind is "IdResultType" or "IdResult") continue;

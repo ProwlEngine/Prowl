@@ -126,7 +126,7 @@ public partial class GameObject
     /// </summary>
     internal static GameObject? DeserializePreservingIdentifiers(EchoObject data, SerializationContext? context = null)
     {
-        PreservingIdentifiers = true;
+        s_preservingIdentifiers = true;
         try
         {
             return context == null
@@ -135,17 +135,17 @@ public partial class GameObject
         }
         finally
         {
-            PreservingIdentifiers = false;
+            s_preservingIdentifiers = false;
         }
     }
 
     /// <summary>Runs a read with stored identifiers kept, for anything restored that must come back as the same object.</summary>
     internal static T PreservingIdentifiersWhile<T>(Func<T> read)
     {
-        bool previous = PreservingIdentifiers;
-        PreservingIdentifiers = true;
+        bool previous = s_preservingIdentifiers;
+        s_preservingIdentifiers = true;
         try { return read(); }
-        finally { PreservingIdentifiers = previous; }
+        finally { s_preservingIdentifiers = previous; }
     }
 
     /// <summary>
@@ -153,7 +153,7 @@ public partial class GameObject
     /// thread cannot change what another thread's load does.
     /// </summary>
     [ThreadStatic]
-    internal static bool PreservingIdentifiers;
+    internal static bool s_preservingIdentifiers;
 
     /// <summary>Spawn a prefab into <see cref="Resources.Scene.Active"/>, the scene whose code is running.</summary>
     public static GameObject? Instantiate(PrefabAsset prefab) => Instantiate(prefab, Resources.Scene.Active);

@@ -13,16 +13,16 @@ namespace Prowl.Runtime;
 public abstract class PunctualLight : LocalLight
 {
     /// <summary>The radius of the light's sphere, which softens highlights and contact hardening shadows.</summary>
-    public float SourceRadius { get => sourceRadius; set { sourceRadius = value; Wake(); } }
-    [SerializeField] private float sourceRadius = 0f;
+    public float SourceRadius { get => _sourceRadius; set { _sourceRadius = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sourceRadius")] private float _sourceRadius = 0f;
 
     /// <summary>A texture the light shines through: a 2D texture across a spot's cone, a cubemap around a point.</summary>
-    public Texture? Cookie { get => cookie; set { cookie = value; Wake(); } }
-    [SerializeField] private Texture? cookie;
+    public Texture? Cookie { get => _cookie; set { _cookie = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("cookie")] private Texture? _cookie;
 
     /// <summary>A photometric profile as a 2D texture: the angle from the axis across U, around it across V, intensity in R.</summary>
-    public Texture2D? IesProfile { get => iesProfile; set { iesProfile = value; Wake(); } }
-    [SerializeField] private Texture2D? iesProfile;
+    public Texture2D? IesProfile { get => _iesProfile; set { _iesProfile = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("iesProfile")] private Texture2D? _iesProfile;
 
     public override IReadOnlyList<LightUnit> Units => s_units;
     private static readonly LightUnit[] s_units = [LightUnit.Lumen, LightUnit.Candela];

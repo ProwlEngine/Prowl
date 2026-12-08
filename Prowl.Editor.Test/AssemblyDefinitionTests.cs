@@ -66,7 +66,7 @@ public class AssemblyDefinitionTests : EditorTestHarness
     [Trait("Category", "Build")]
     public void CompileInDependencyOrder_AndRun()
     {
-        const string marker = "ASMDEF_OK:8";
+        const string Marker = "ASMDEF_OK:8";
 
         WriteAssemblyDefinition("Core", new AssemblyDefinition { Name = "Acme.Core" });
         WriteScript(Path.Combine("Core", "CoreMath.cs"), """
@@ -101,7 +101,7 @@ public class AssemblyDefinitionTests : EditorTestHarness
         {
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Core.dll")), "Core assembly not shipped.");
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Gameplay.dll")), "Gameplay assembly not shipped.");
-            Assert.Contains(marker, RunPlayerHeadless(outDir));
+            Assert.Contains(Marker, RunPlayerHeadless(outDir));
         }
         finally { TryDeleteDir(outDir); }
     }

@@ -43,21 +43,21 @@ public class Reverb
     private static readonly int[] s_combTuning = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
     private static readonly int[] s_allPassTuning = [556, 441, 341, 225];
 
-    private uint channels;
-    private float gain;
-    private float roomsize, roomsize1;
-    private float damp, damp1;
-    private float wet, wet1, wet2;
-    private float dry;
-    private float width;
-    private float input_width;
-    private float mode;
+    private uint _channels;
+    private float _gain;
+    private float _roomsize, _roomsize1;
+    private float _damp, _damp1;
+    private float _wet, _wet1, _wet2;
+    private float _dry;
+    private float _width;
+    private float _input_width;
+    private float _mode;
 
-    private CombFilter[] combL;
-    private CombFilter[] combR;
+    private CombFilter[] _combL;
+    private CombFilter[] _combR;
 
-    private AllPassFilter[] allpassL;
-    private AllPassFilter[] allpassR;
+    private AllPassFilter[] _allpassL;
+    private AllPassFilter[] _allpassR;
 
     /// <summary>
     /// Apparent size of the space, 0 to 1. Clamped, because the comb feedback is derived from it and
@@ -65,10 +65,10 @@ public class Reverb
     /// </summary>
     public float RoomSize
     {
-        get => (roomsize - OFFSET_ROOM) / SCALE_ROOM;
+        get => (_roomsize - OFFSET_ROOM) / SCALE_ROOM;
         set
         {
-            roomsize = (Maths.Clamp(value, 0.0f, 1.0f) * SCALE_ROOM) + OFFSET_ROOM;
+            _roomsize = (Maths.Clamp(value, 0.0f, 1.0f) * SCALE_ROOM) + OFFSET_ROOM;
             Update();
         }
     }
@@ -76,10 +76,10 @@ public class Reverb
     /// <summary>How quickly high frequencies are absorbed, from 0 to 1.</summary>
     public float Damping
     {
-        get => damp / SCALE_DAMP;
+        get => _damp / SCALE_DAMP;
         set
         {
-            damp = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DAMP;
+            _damp = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DAMP;
             Update();
         }
     }
@@ -87,10 +87,10 @@ public class Reverb
     /// <summary>Level of the reverberated signal, from 0 to 1.</summary>
     public float Wet
     {
-        get => wet / SCALE_WET;
+        get => _wet / SCALE_WET;
         set
         {
-            wet = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_WET;
+            _wet = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_WET;
             Update();
         }
     }
@@ -98,17 +98,17 @@ public class Reverb
     /// <summary>Level of the untouched signal, from 0 to 1.</summary>
     public float Dry
     {
-        get => dry / SCALE_DRY;
-        set => dry = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DRY;
+        get => _dry / SCALE_DRY;
+        set => _dry = Maths.Clamp(value, 0.0f, 1.0f) * SCALE_DRY;
     }
 
     /// <summary>Stereo spread of the reverb tail, from 0 to 1.</summary>
     public float Width
     {
-        get => width;
+        get => _width;
         set
         {
-            width = Maths.Clamp(value, 0.0f, 1.0f);
+            _width = Maths.Clamp(value, 0.0f, 1.0f);
             Update();
         }
     }
@@ -116,17 +116,17 @@ public class Reverb
     /// <summary>Widens or narrows the stereo image going in. 0 sums it to mono.</summary>
     public float InputWidth
     {
-        get => input_width;
-        set => input_width = Maths.Max(0.0f, value);
+        get => _input_width;
+        set => _input_width = Maths.Max(0.0f, value);
     }
 
     /// <summary>1 holds the tail forever instead of letting it decay; 0 is normal operation.</summary>
     public float Mode
     {
-        get => mode >= FREEZE_MODE ? 1.0f : 0.0f;
+        get => _mode >= FREEZE_MODE ? 1.0f : 0.0f;
         set
         {
-            mode = value;
+            _mode = value;
             Update();
         }
     }
@@ -139,23 +139,23 @@ public class Reverb
     {
         get
         {
-            if (mode >= FREEZE_MODE)
+            if (_mode >= FREEZE_MODE)
             {
                 return 0; /* Freeze mode creates an infinite decay. */
             }
 
             /* Attenuation per pass through the comb, in decibels. Maths.Log is the natural log, and a
                decibel figure needs log10, so this was reading about 2.3 times short. */
-            float attenuation = Maths.Abs(-20.0f * MathF.Log10(1.0f / roomsize1));
+            float attenuation = Maths.Abs(-20.0f * MathF.Log10(1.0f / _roomsize1));
 
             /* A room size of 1 loses nothing per pass, so the log is zero and the tail is endless. */
-            if (roomsize1 <= 0.0f || attenuation <= 0.0f || !float.IsFinite(attenuation))
+            if (_roomsize1 <= 0.0f || attenuation <= 0.0f || !float.IsFinite(attenuation))
             {
                 return 0;
             }
 
             float decay = SILENCE_THRESHOLD / attenuation;
-            decay *= (float)(combR[7].bufsize * 2);
+            decay *= (float)(_combR[7].Bufsize * 2);
 
             return float.IsFinite(decay) && decay > 0.0f ? (ulong)decay : 0;
         }
@@ -180,33 +180,33 @@ public class Reverb
             throw new ArgumentException("The sample rate is too high");
         }
 
-        this.channels = channels;
+        this._channels = channels;
 
-        combL = new CombFilter[NUM_COMBS];
-        combR = new CombFilter[NUM_COMBS];
+        _combL = new CombFilter[NUM_COMBS];
+        _combR = new CombFilter[NUM_COMBS];
 
         /* Allpass filters */
-        allpassL = new AllPassFilter[NUM_ALLPASSES];
-        allpassR = new AllPassFilter[NUM_ALLPASSES];
+        _allpassL = new AllPassFilter[NUM_ALLPASSES];
+        _allpassR = new AllPassFilter[NUM_ALLPASSES];
 
         for (int i = 0; i < NUM_COMBS; i++)
         {
             int tuning = s_combTuning[i];
-            combL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
-            combR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
+            _combL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
+            _combR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
         }
         for (int i = 0; i < NUM_ALLPASSES; i++)
         {
             int tuning = s_allPassTuning[i];
-            allpassL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
-            allpassR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
+            _allpassL[i].Initialize(tuning * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning));
+            _allpassR[i].Initialize((tuning + STEREO_SPREAD) * MAX_SAMPLERATE_MULTIPLIER, GetScaledBufferSize(sampleRate, tuning + STEREO_SPREAD));
         }
 
         /* Set default values. */
         for (int i = 0; i < NUM_ALLPASSES; i++)
         {
-            allpassL[i].feedback = 0.5f;
-            allpassR[i].feedback = 0.5f;
+            _allpassL[i].Feedback = 0.5f;
+            _allpassR[i].Feedback = 0.5f;
         }
 
         Wet = INITIAL_WET;
@@ -232,42 +232,42 @@ public class Reverb
         int i;
         float outL, outR, input;
 
-        int frameSize = (int)Math.Max(1u, channels);
+        int frameSize = (int)Math.Max(1u, _channels);
         uint available = (uint)(Math.Min(inputBuffer.Length, outputBuffer.Length) / frameSize);
 
         if (frames > available)
             frames = available;
 
-        if (channels == 1)
+        if (_channels == 1)
         {
             while (frames-- > 0)
             {
                 outL = 0.0f;
-                input = (inputBuffer[0] * 2.0f) * gain;
+                input = (inputBuffer[0] * 2.0f) * _gain;
 
                 /* Accumulate comb filters in parallel. */
                 for (i = 0; i < NUM_COMBS; i++)
                 {
-                    outL += combL[i].Process(input);
+                    outL += _combL[i].Process(input);
                 }
 
                 /* Feed through allpasses in series. */
                 for (i = 0; i < NUM_ALLPASSES; i++)
                 {
-                    outL = allpassL[i].Process(outL);
+                    outL = _allpassL[i].Process(outL);
                 }
 
                 /* Calculate output REPLACING anything already there. */
-                outputBuffer[0] = outL * wet1 + inputBuffer[0] * dry;
+                outputBuffer[0] = outL * _wet1 + inputBuffer[0] * _dry;
 
                 /* Increment sample pointers. */
                 inputBuffer = inputBuffer[1..];
                 outputBuffer = outputBuffer[1..];
             }
         }
-        else if (channels == 2)
+        else if (_channels == 2)
         {
-            if (input_width > 0.0f) /* Stereo input is widened or narrowed. */
+            if (_input_width > 0.0f) /* Stereo input is widened or narrowed. */
             {
 
                 /*
@@ -279,36 +279,36 @@ public class Reverb
                 * use in commercial applications.
                 */
 
-                float tmp = 1.0f / (float)Maths.Max(1 + input_width, 2);
+                float tmp = 1.0f / (float)Maths.Max(1 + _input_width, 2);
                 float coef_mid = 1 * tmp;
-                float coef_side = input_width * tmp;
+                float coef_side = _input_width * tmp;
 
                 while (frames-- > 0)
                 {
                     float mid = (inputBuffer[0] + inputBuffer[1]) * coef_mid;
                     float side = (inputBuffer[1] - inputBuffer[0]) * coef_side;
-                    float input_left = (mid - side) * (gain * 2.0f);
-                    float input_right = (mid + side) * (gain * 2.0f);
+                    float input_left = (mid - side) * (_gain * 2.0f);
+                    float input_right = (mid + side) * (_gain * 2.0f);
 
                     outL = outR = 0.0f;
 
                     /* Accumulate comb filters in parallel. */
                     for (i = 0; i < NUM_COMBS; i++)
                     {
-                        outL += combL[i].Process(input_left);
-                        outR += combR[i].Process(input_right);
+                        outL += _combL[i].Process(input_left);
+                        outR += _combR[i].Process(input_right);
                     }
 
                     /* Feed through allpasses in series. */
                     for (i = 0; i < NUM_ALLPASSES; i++)
                     {
-                        outL = allpassL[i].Process(outL);
-                        outR = allpassR[i].Process(outR);
+                        outL = _allpassL[i].Process(outL);
+                        outR = _allpassR[i].Process(outR);
                     }
 
                     /* Calculate output REPLACING anything already there. */
-                    outputBuffer[0] = outL * wet1 + outR * wet2 + inputBuffer[0] * dry;
-                    outputBuffer[1] = outR * wet1 + outL * wet2 + inputBuffer[1] * dry;
+                    outputBuffer[0] = outL * _wet1 + outR * _wet2 + inputBuffer[0] * _dry;
+                    outputBuffer[1] = outR * _wet1 + outL * _wet2 + inputBuffer[1] * _dry;
 
                     /* Increment sample pointers. */
                     inputBuffer = inputBuffer[2..];
@@ -320,25 +320,25 @@ public class Reverb
                 while (frames-- > 0)
                 {
                     outL = outR = 0.0f;
-                    input = (inputBuffer[0] + inputBuffer[1]) * gain;
+                    input = (inputBuffer[0] + inputBuffer[1]) * _gain;
 
                     /* Accumulate comb filters in parallel. */
                     for (i = 0; i < NUM_COMBS; i++)
                     {
-                        outL += combL[i].Process(input);
-                        outR += combR[i].Process(input);
+                        outL += _combL[i].Process(input);
+                        outR += _combR[i].Process(input);
                     }
 
                     /* Feed through allpasses in series. */
                     for (i = 0; i < NUM_ALLPASSES; i++)
                     {
-                        outL = allpassL[i].Process(outL);
-                        outR = allpassR[i].Process(outR);
+                        outL = _allpassL[i].Process(outL);
+                        outR = _allpassR[i].Process(outR);
                     }
 
                     /* Calculate output REPLACING anything already there. */
-                    outputBuffer[0] = outL * wet1 + outR * wet2 + inputBuffer[0] * dry;
-                    outputBuffer[1] = outR * wet1 + outL * wet2 + inputBuffer[1] * dry;
+                    outputBuffer[0] = outL * _wet1 + outR * _wet2 + inputBuffer[0] * _dry;
+                    outputBuffer[1] = outR * _wet1 + outL * _wet2 + inputBuffer[1] * _dry;
 
                     /* Increment sample pointers. */
                     inputBuffer = inputBuffer[2..];
@@ -353,28 +353,28 @@ public class Reverb
         /* Recalculate internal values after parameter change. */
         int i;
 
-        wet1 = wet * (width / 2.0f + 0.5f);
-        wet2 = wet * ((1.0f - width) / 2.0f);
+        _wet1 = _wet * (_width / 2.0f + 0.5f);
+        _wet2 = _wet * ((1.0f - _width) / 2.0f);
 
-        if (mode >= FREEZE_MODE)
+        if (_mode >= FREEZE_MODE)
         {
-            roomsize1 = 1.0f;
-            damp1 = 0.0f;
-            gain = MUTED;
+            _roomsize1 = 1.0f;
+            _damp1 = 0.0f;
+            _gain = MUTED;
         }
         else
         {
-            roomsize1 = roomsize;
-            damp1 = damp;
-            gain = FIXED_GAIN;
+            _roomsize1 = _roomsize;
+            _damp1 = _damp;
+            _gain = FIXED_GAIN;
         }
 
         for (i = 0; i < NUM_COMBS; i++)
         {
-            combL[i].feedback = roomsize1;
-            combR[i].feedback = roomsize1;
-            combL[i].SetDamp(damp1);
-            combR[i].SetDamp(damp1);
+            _combL[i].Feedback = _roomsize1;
+            _combR[i].Feedback = _roomsize1;
+            _combL[i].SetDamp(_damp1);
+            _combR[i].SetDamp(_damp1);
         }
     }
 
@@ -388,13 +388,13 @@ public class Reverb
 
         for (i = 0; i < NUM_COMBS; i++)
         {
-            combL[i].Mute();
-            combR[i].Mute();
+            _combL[i].Mute();
+            _combR[i].Mute();
         }
         for (i = 0; i < NUM_ALLPASSES; i++)
         {
-            allpassL[i].Mute();
-            allpassR[i].Mute();
+            _allpassL[i].Mute();
+            _allpassR[i].Mute();
         }
     }
 
@@ -410,16 +410,16 @@ public class Reverb
 
     private struct AllPassFilter
     {
-        public float[] buffer;
-        public float feedback;
-        public int bufsize;
-        public int bufidx;
+        public float[] Buffer;
+        public float Feedback;
+        public int Bufsize;
+        public int Bufidx;
 
         public void Initialize(int bufferSize, int size)
         {
-            buffer = new float[bufferSize];
-            bufsize = size;
-            bufidx = 0;
+            Buffer = new float[bufferSize];
+            Bufsize = size;
+            Bufidx = 0;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -428,47 +428,47 @@ public class Reverb
             float output;
             float bufout;
 
-            bufout = buffer[bufidx];
+            bufout = Buffer[Bufidx];
             bufout = Undenormalize(bufout);
 
             output = -input + bufout;
-            buffer[bufidx] = input + (bufout * feedback);
+            Buffer[Bufidx] = input + (bufout * Feedback);
 
-            if (++bufidx >= bufsize)
+            if (++Bufidx >= Bufsize)
             {
-                bufidx = 0;
+                Bufidx = 0;
             }
 
             return output;
         }
 
-        public void Mute() => Array.Clear(buffer, 0, bufsize);
+        public void Mute() => Array.Clear(Buffer, 0, Bufsize);
     }
 
     private struct CombFilter
     {
-        public float[] buffer;
-        public float feedback;
-        public float filterstore;
-        public float damp1;
-        public float damp2;
-        public int bufsize;
-        public int bufidx;
+        public float[] Buffer;
+        public float Feedback;
+        public float Filterstore;
+        public float Damp1;
+        public float Damp2;
+        public int Bufsize;
+        public int Bufidx;
 
         public void Initialize(int bufferSize, int size)
         {
-            buffer = new float[bufferSize];
-            bufsize = size;
-            filterstore = 0.0f;
-            bufidx = 0;
+            Buffer = new float[bufferSize];
+            Bufsize = size;
+            Filterstore = 0.0f;
+            Bufidx = 0;
         }
 
-        public void Mute() => Array.Clear(buffer, 0, bufsize);
+        public void Mute() => Array.Clear(Buffer, 0, Bufsize);
 
         public void SetDamp(float val)
         {
-            damp1 = val;
-            damp2 = 1.0f - val;
+            Damp1 = val;
+            Damp2 = 1.0f - val;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -476,17 +476,17 @@ public class Reverb
         {
             float output;
 
-            output = buffer[bufidx];
+            output = Buffer[Bufidx];
             output = Undenormalize(output);
 
-            filterstore = (output * damp2) + (filterstore * damp1);
-            filterstore = Undenormalize(filterstore);
+            Filterstore = (output * Damp2) + (Filterstore * Damp1);
+            Filterstore = Undenormalize(Filterstore);
 
-            buffer[bufidx] = input + (filterstore * feedback);
+            Buffer[Bufidx] = input + (Filterstore * Feedback);
 
-            if (++bufidx >= bufsize)
+            if (++Bufidx >= Bufsize)
             {
-                bufidx = 0;
+                Bufidx = 0;
             }
 
             return output;

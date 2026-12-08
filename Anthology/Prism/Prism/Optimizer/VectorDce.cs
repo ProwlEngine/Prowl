@@ -3,14 +3,14 @@ namespace Prowl.Prism.Optimizer;
 public static partial class SpirVOptimizer
 {
     // spvOpcodeIsScalarizable plus the component-wise GLSL.std.450 instructions (Instruction::IsScalarizable).
-    static readonly HashSet<int> ScalarizableOps =
+    static readonly HashSet<int> s_scalarizableOps =
     [
         245, 83, 109, 110, 111, 112, 113, 114, 115, 116, 78, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136,
         137, 138, 139, 140, 141, 142, 149, 150, 151, 152, 194, 195, 196, 197, 199, 200, 201, 202, 203, 204, 205, 156,
         157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178,
         179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191,
     ];
-    static readonly HashSet<uint> ScalarizableGlsl =
+    static readonly HashSet<uint> s_scalarizableGlsl =
     [
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
         32, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 48, 49, 50, 51, 53, 73, 74, 75, 79, 80, 81,
@@ -35,10 +35,10 @@ public static partial class SpirVOptimizer
         bool IsVector(SpvInstr i) => def.TryGetValue(ResultType(i), out SpvInstr? t) && t.Opcode == 23;
         bool IsScalar(SpvInstr i) => def.TryGetValue(ResultType(i), out SpvInstr? t) && t.Opcode is 20 or 21 or 22;
         uint Count(uint type) => def[type].Operands[2];
-        bool Combinator(SpvInstr i) => AdceCombinators.Contains(i.Opcode)
-            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && AdceGlslCombinators.Contains(i.Operands[3]);
-        bool Scalarizable(SpvInstr i) => ScalarizableOps.Contains(i.Opcode)
-            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && ScalarizableGlsl.Contains(i.Operands[3]);
+        bool Combinator(SpvInstr i) => s_adceCombinators.Contains(i.Opcode)
+            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && s_adceGlslCombinators.Contains(i.Operands[3]);
+        bool Scalarizable(SpvInstr i) => s_scalarizableOps.Contains(i.Opcode)
+            || i.Opcode == OpExtInst && glslSet != 0 && i.Operands.Length >= 4 && i.Operands[2] == glslSet && s_scalarizableGlsl.Contains(i.Operands[3]);
         // MemPass::Type2Undef: a per-pass map, so the first use of a type declares a fresh OpUndef even when the
         // module already has one.
         uint Undef(uint type)

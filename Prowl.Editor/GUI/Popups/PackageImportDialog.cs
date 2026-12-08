@@ -23,81 +23,81 @@ namespace Prowl.Editor.GUI.Popups;
 /// </summary>
 public static class PackageImportDialog
 {
-    private static readonly ModalHandle _handle = new();
-    private static string _packagePath = "";
-    private static PackageManifest? _manifest;
-    private static ZipArchive? _archive;
-    private static FileStream? _archiveStream; // kept alive while dialog is open
+    private static readonly ModalHandle s_handle = new();
+    private static string s_packagePath = "";
+    private static PackageManifest? s_manifest;
+    private static ZipArchive? s_archive;
+    private static FileStream? s_archiveStream; // kept alive while dialog is open
 
-    private static HashSet<string> _enabledPaths = [];
-    private static Dictionary<string, ImportAction> _assetActions = [];
-    private static string? _selectedAssetPath;
+    private static HashSet<string> s_enabledPaths = [];
+    private static Dictionary<string, ImportAction> s_assetActions = [];
+    private static string? s_selectedAssetPath;
 
     // Thumbnail cache for the detail panel
-    private static Dictionary<string, Texture2D?> _thumbCache = [];
+    private static Dictionary<string, Texture2D?> s_thumbCache = [];
 
     // Whether to also import project settings
-    private static bool _importProjectSettings;
-    private static bool _hasProjectSettings;
-    private static ProwlPackage.ImportTargets? _targets;
+    private static bool s_importProjectSettings;
+    private static bool s_hasProjectSettings;
+    private static ProwlPackage.ImportTargets? s_targets;
 
     private const float DialogWidth = 720f;
     private const float DialogHeight = 520f;
     private const float TreeWidth = 340f;
     private const float RowHeight = 22f;
 
-    public static bool IsOpen => _handle.IsOpen;
+    public static bool IsOpen => s_handle.IsOpen;
 
     /// <summary> Opens the import dialog for the given .prowlpackage file, reads its manifest, computes per-asset import actions, and shows the overlay. Shows an error message if the package cannot be opened or lacks a manifest. </summary>
     public static void Open(string packagePath)
     {
         try
         {
-            _packagePath = packagePath;
-            _archiveStream = File.OpenRead(packagePath);
-            _archive = new ZipArchive(_archiveStream, ZipArchiveMode.Read);
-            _manifest = ProwlPackage.ReadManifest(_archive);
+            s_packagePath = packagePath;
+            s_archiveStream = File.OpenRead(packagePath);
+            s_archive = new ZipArchive(s_archiveStream, ZipArchiveMode.Read);
+            s_manifest = ProwlPackage.ReadManifest(s_archive);
 
-            if (_manifest == null)
+            if (s_manifest == null)
             {
                 CloseArchive();
                 Origami.Message(Loc.Get("package.import_error"), Loc.Get("package.err_no_manifest"));
                 return;
             }
 
-            _hasProjectSettings = _manifest.ContainsProjectSettings;
-            _importProjectSettings = false; // off by default - user must opt in
-            _selectedAssetPath = null;
+            s_hasProjectSettings = s_manifest.ContainsProjectSettings;
+            s_importProjectSettings = false; // off by default - user must opt in
+            s_selectedAssetPath = null;
 
             // Compute import actions for each asset
-            _assetActions.Clear();
-            _enabledPaths.Clear();
+            s_assetActions.Clear();
+            s_enabledPaths.Clear();
             Project project = Project.Current ?? throw new InvalidOperationException("No project is open.");
-            _targets = new ProwlPackage.ImportTargets(project, _archive);
+            s_targets = new ProwlPackage.ImportTargets(project, s_archive);
 
             // Packages the assets need that the project doesn't have: those whose files are in it but go nowhere, and
             // those left out when it was made because they are installed from a source.
             var needed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string name in _manifest.Packages.Keys)
-                if (!_targets.Has(name)) needed.Add(name);
+            foreach (string name in s_manifest.Packages.Keys)
+                if (!s_targets.Has(name)) needed.Add(name);
 
-            foreach (PackageAssetEntry asset in _manifest.Assets)
+            foreach (PackageAssetEntry asset in s_manifest.Assets)
             {
-                ImportAction action = ProwlPackage.DetermineAction(_archive, asset, _targets);
-                _assetActions[asset.Path] = action;
+                ImportAction action = ProwlPackage.DetermineAction(s_archive, asset, s_targets);
+                s_assetActions[asset.Path] = action;
 
                 if (action == ImportAction.Unavailable) needed.Add(ProwlPackage.ImportTargets.PackageOf(asset.Path) ?? asset.Path);
-                else _enabledPaths.Add(asset.Path);
+                else s_enabledPaths.Add(asset.Path);
             }
 
             if (needed.Count > 0)
             {
-                string list = string.Join(", ", needed.Select(n => _manifest.Packages.TryGetValue(n, out string? spec) && spec.Length > 0 ? $"{n} ({spec})" : n));
+                string list = string.Join(", ", needed.Select(n => s_manifest.Packages.TryGetValue(n, out string? spec) && spec.Length > 0 ? $"{n} ({spec})" : n));
                 Debug.LogWarning($"[ProwlPackage] '{Path.GetFileName(packagePath)}' uses packages this project doesn't have: {list}. Their files aren't imported; install them first.");
                 Toasts.Warning(Loc.Get("package.needs_packages_title"), Loc.Get("package.needs_packages_body", new { packages = list }));
             }
 
-            _handle.Open(DrawInternal);
+            s_handle.Open(DrawInternal);
         }
         catch (Exception ex)
         {
@@ -109,24 +109,24 @@ public static class PackageImportDialog
     /// <summary> Closes the import dialog and releases all resources: archive, manifest, asset actions, and thumbnail cache. </summary>
     public static void Close()
     {
-        _handle.Close();
+        s_handle.Close();
         CloseArchive();
-        _manifest = null;
-        _targets = null;
-        _assetActions.Clear();
-        _enabledPaths.Clear();
-        _selectedAssetPath = null;
-        foreach (Texture2D? tex in _thumbCache.Values)
+        s_manifest = null;
+        s_targets = null;
+        s_assetActions.Clear();
+        s_enabledPaths.Clear();
+        s_selectedAssetPath = null;
+        foreach (Texture2D? tex in s_thumbCache.Values)
             if (tex.IsValid()) tex.Dispose();
-        _thumbCache.Clear();
+        s_thumbCache.Clear();
     }
 
     private static void CloseArchive()
     {
-        _archive?.Dispose();
-        _archive = null;
-        _archiveStream?.Dispose();
-        _archiveStream = null;
+        s_archive?.Dispose();
+        s_archive = null;
+        s_archiveStream?.Dispose();
+        s_archiveStream = null;
     }
 
     // ================================================================
@@ -152,7 +152,7 @@ public static class PackageImportDialog
     };
 
     // An asset of a package the project doesn't have can't be chosen: it would go nowhere.
-    private static bool CanImport(string path) => _assetActions.GetValueOrDefault(path, ImportAction.Add) != ImportAction.Unavailable;
+    private static bool CanImport(string path) => s_assetActions.GetValueOrDefault(path, ImportAction.Add) != ImportAction.Unavailable;
 
     /// <summary>
     /// Builds a flat depth-first list of TreeNode for the Origami Tree widget.
@@ -160,7 +160,7 @@ public static class PackageImportDialog
     /// </summary>
     private static List<TreeNode> BuildFlatNodes()
     {
-        if (_manifest == null)
+        if (s_manifest == null)
             return [];
 
         // First, build a temporary hierarchy so we can sort folders-first, then flatten.
@@ -183,7 +183,7 @@ public static class PackageImportDialog
                 folderChildren[folderPath] = [];
         }
 
-        foreach (PackageAssetEntry asset in _manifest.Assets)
+        foreach (PackageAssetEntry asset in s_manifest.Assets)
         {
             string dir = Path.GetDirectoryName(asset.Path)?.Replace('\\', '/') ?? "";
             EnsureFolder(dir);
@@ -204,7 +204,7 @@ public static class PackageImportDialog
         }
 
         // Collect all file paths into a set for quick lookup when computing folder check state
-        var filePaths = new HashSet<string>(_manifest.Assets.Select(a => a.Path), StringComparer.OrdinalIgnoreCase);
+        var filePaths = new HashSet<string>(s_manifest.Assets.Select(a => a.Path), StringComparer.OrdinalIgnoreCase);
 
         // Flatten depth-first
         var result = new List<TreeNode>();
@@ -244,8 +244,8 @@ public static class PackageImportDialog
                 }
                 else
                 {
-                    ImportAction action = _assetActions.GetValueOrDefault(fullPath, ImportAction.Add);
-                    bool enabled = _enabledPaths.Contains(fullPath);
+                    ImportAction action = s_assetActions.GetValueOrDefault(fullPath, ImportAction.Add);
+                    bool enabled = s_enabledPaths.Contains(fullPath);
                     Color color = GetActionColor(action);
 
                     result.Add(new TreeNode
@@ -278,7 +278,7 @@ public static class PackageImportDialog
                 else
                 {
                     total++;
-                    if (_enabledPaths.Contains(childPath))
+                    if (s_enabledPaths.Contains(childPath))
                         enabled++;
                 }
             }
@@ -306,8 +306,8 @@ public static class PackageImportDialog
             if (nodes[i].IsLeaf)
             {
                 string path = (string)nodes[i].UserData!;
-                if (enabled && CanImport(path)) _enabledPaths.Add(path);
-                else _enabledPaths.Remove(path);
+                if (enabled && CanImport(path)) s_enabledPaths.Add(path);
+                else s_enabledPaths.Remove(path);
             }
         }
     }
@@ -318,7 +318,7 @@ public static class PackageImportDialog
 
     private static void DrawInternal(Paper paper, int layer)
     {
-        if (!_handle.IsOpen) return;
+        if (!s_handle.IsOpen) return;
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
@@ -333,7 +333,7 @@ public static class PackageImportDialog
         {
             DrawTitle(paper, font);
 
-            if (_hasProjectSettings)
+            if (s_hasProjectSettings)
                 DrawSettingsWarning(paper, font);
 
             DrawBody(paper, font);
@@ -350,7 +350,7 @@ public static class PackageImportDialog
             .PaddingLeft(12)
             .Enter())
         {
-            string fileName = Path.GetFileName(_packagePath);
+            string fileName = Path.GetFileName(s_packagePath);
             paper.Box("pkgimp_title_text")
                 .Height(32)
                 .Text(Loc.Get("package.import_title", new { file = fileName }), font)
@@ -388,14 +388,14 @@ public static class PackageImportDialog
 
             paper.Box("pkgimp_warn_spacer").Width(UnitValue.Stretch());
 
-            Origami.Checkbox(paper, "pkgimp_settings_chk", _importProjectSettings, v => _importProjectSettings = v)
+            Origami.Checkbox(paper, "pkgimp_settings_chk", s_importProjectSettings, v => s_importProjectSettings = v)
                 .LabelRight(Loc.Get("package.import_settings")).Show();
         }
     }
 
     private static void DrawBody(Paper paper, Prowl.Scribe.FontFile font)
     {
-        float warningHeight = _hasProjectSettings ? 36f : 0f;
+        float warningHeight = s_hasProjectSettings ? 36f : 0f;
         float bodyHeight = DialogHeight - 32 - warningHeight - 44;
 
         using (paper.Row("pkgimp_body")
@@ -407,8 +407,8 @@ public static class PackageImportDialog
             Origami.Tree(paper, "pkgimp_tree", TreeWidth, bodyHeight)
                 .Nodes(nodes)
                 .Checkboxes()
-                .IsSelected(n => (string?)n.UserData == _selectedAssetPath)
-                .OnSelect(e => _selectedAssetPath = (string?)e.Node.UserData)
+                .IsSelected(n => (string?)n.UserData == s_selectedAssetPath)
+                .OnSelect(e => s_selectedAssetPath = (string?)e.Node.UserData)
                 .OnCheckedChanged((n, v) =>
                 {
                     string path = (string)n.UserData!;
@@ -420,8 +420,8 @@ public static class PackageImportDialog
                     else
                     {
                         // File: toggle individual path
-                        if (v && CanImport(path)) _enabledPaths.Add(path);
-                        else _enabledPaths.Remove(path);
+                        if (v && CanImport(path)) s_enabledPaths.Add(path);
+                        else s_enabledPaths.Remove(path);
                     }
                 })
                 .EmptyMessage(Loc.Get("package.no_assets"))
@@ -447,7 +447,7 @@ public static class PackageImportDialog
             .Gap(8)
             .Enter())
         {
-            if (_selectedAssetPath == null || _manifest == null)
+            if (s_selectedAssetPath == null || s_manifest == null)
             {
                 paper.Box("pkgimp_detail_hint")
                     .Height(60)
@@ -458,12 +458,12 @@ public static class PackageImportDialog
                 return;
             }
 
-            PackageAssetEntry? asset = _manifest.Assets.FirstOrDefault(a =>
-                a.Path.Equals(_selectedAssetPath, StringComparison.OrdinalIgnoreCase));
+            PackageAssetEntry? asset = s_manifest.Assets.FirstOrDefault(a =>
+                a.Path.Equals(s_selectedAssetPath, StringComparison.OrdinalIgnoreCase));
 
             if (asset == null) return;
 
-            ImportAction action = _assetActions.GetValueOrDefault(asset.Path, ImportAction.Add);
+            ImportAction action = s_assetActions.GetValueOrDefault(asset.Path, ImportAction.Add);
 
             // Thumbnail
             Texture2D? thumbTex = GetPackageThumbnail(asset.Path);
@@ -560,10 +560,10 @@ public static class PackageImportDialog
             .Gap(8)
             .Enter())
         {
-            int enabledCount = _enabledPaths.Count;
-            int totalCount = _manifest?.Assets.Count ?? 0;
-            int addCount = _assetActions.Count(kv => kv.Value == ImportAction.Add && _enabledPaths.Contains(kv.Key));
-            int replaceCount = _assetActions.Count(kv => kv.Value == ImportAction.Replace && _enabledPaths.Contains(kv.Key));
+            int enabledCount = s_enabledPaths.Count;
+            int totalCount = s_manifest?.Assets.Count ?? 0;
+            int addCount = s_assetActions.Count(kv => kv.Value == ImportAction.Add && s_enabledPaths.Contains(kv.Key));
+            int replaceCount = s_assetActions.Count(kv => kv.Value == ImportAction.Replace && s_enabledPaths.Contains(kv.Key));
 
             paper.Box("pkgimp_count")
                 .Height(24).PaddingLeft(12)
@@ -586,7 +586,7 @@ public static class PackageImportDialog
 
     private static void DoImport()
     {
-        if (_archive == null || _manifest == null) return;
+        if (s_archive == null || s_manifest == null) return;
 
         Project? project = Project.Current;
         if (project == null) return;
@@ -594,13 +594,13 @@ public static class PackageImportDialog
         int imported = 0;
         int failed = 0;
 
-        foreach (PackageAssetEntry asset in _manifest.Assets)
+        foreach (PackageAssetEntry asset in s_manifest.Assets)
         {
-            if (!_enabledPaths.Contains(asset.Path)) continue;
+            if (!s_enabledPaths.Contains(asset.Path)) continue;
 
             try
             {
-                if (_targets != null && ProwlPackage.ExtractAsset(_archive, asset, _targets))
+                if (s_targets != null && ProwlPackage.ExtractAsset(s_archive, asset, s_targets))
                     imported++;
                 else
                     failed++;
@@ -613,11 +613,11 @@ public static class PackageImportDialog
         }
 
         // Project settings
-        if (_importProjectSettings && _hasProjectSettings)
+        if (s_importProjectSettings && s_hasProjectSettings)
         {
             try
             {
-                ProwlPackage.ExtractProjectSettings(_archive, project.ProjectSettingsPath);
+                ProwlPackage.ExtractProjectSettings(s_archive, project.ProjectSettingsPath);
                 Debug.Log("[ProwlPackage] Imported project settings.");
             }
             catch (Exception ex)
@@ -649,17 +649,17 @@ public static class PackageImportDialog
 
     private static Texture2D? GetPackageThumbnail(string assetPath)
     {
-        if (_archive == null) return null;
+        if (s_archive == null) return null;
 
-        if (_thumbCache.TryGetValue(assetPath, out Texture2D? cached))
+        if (s_thumbCache.TryGetValue(assetPath, out Texture2D? cached))
             return cached;
 
         try
         {
-            byte[]? data = ProwlPackage.ReadThumbnail(_archive, assetPath);
+            byte[]? data = ProwlPackage.ReadThumbnail(s_archive, assetPath);
             if (data == null || data.Length <= 8)
             {
-                _thumbCache[assetPath] = null;
+                s_thumbCache[assetPath] = null;
                 return null;
             }
 
@@ -669,7 +669,7 @@ public static class PackageImportDialog
 
             if (w <= 0 || h <= 0 || data.Length != 8 + w * h * 4)
             {
-                _thumbCache[assetPath] = null;
+                s_thumbCache[assetPath] = null;
                 return null;
             }
 
@@ -678,12 +678,12 @@ public static class PackageImportDialog
 
             var tex = new Texture2D((uint)w, (uint)h);
             tex.SetData<byte>(pixels);
-            _thumbCache[assetPath] = tex;
+            s_thumbCache[assetPath] = tex;
             return tex;
         }
         catch
         {
-            _thumbCache[assetPath] = null;
+            s_thumbCache[assetPath] = null;
             return null;
         }
     }

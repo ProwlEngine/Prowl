@@ -249,7 +249,7 @@ internal sealed unsafe partial class VkDescriptorBinder
                 dynOffsets[d++] = st.DynOffsets[k];
         }
 
-        _gd.Vk.CmdBindDescriptorSets(cb, bindPoint, pipelineLayout, firstSet, count, sets, (uint)d, dynOffsets);
+        _gd._vk.CmdBindDescriptorSets(cb, bindPoint, pipelineLayout, firstSet, count, sets, (uint)d, dynOffsets);
         _cbOwner.RecordResourceSetBind(count);
 
         for (int i = (int)firstSet; i < (int)setCount; i++)
@@ -321,27 +321,27 @@ internal sealed unsafe partial class VkDescriptorBinder
             switch (r.Kind)
             {
                 case ResourceKind.UniformBuffer:
-                    dst[n++] = r.Buffer.DescriptorId;
+                    dst[n++] = r.Buffer._descriptorId;
                     dst[n++] = r.DescRange;
                     break;
 
                 case ResourceKind.StructuredBufferReadOnly:
                 case ResourceKind.StructuredBufferReadWrite:
-                    dst[n++] = r.Buffer.DescriptorId;
+                    dst[n++] = r.Buffer._descriptorId;
                     dst[n++] = r.DescOffset;
                     dst[n++] = r.DescRange;
                     break;
 
                 case ResourceKind.TextureReadOnly:
                 case ResourceKind.TextureReadWrite:
-                    dst[n++] = r.View.DescriptorId;
+                    dst[n++] = r.View._descriptorId;
                     dst[n++] = (ulong)r.Layout;
                     if (r.Combined)
-                        dst[n++] = r.Sampler.DescriptorId;
+                        dst[n++] = r.Sampler._descriptorId;
                     break;
 
                 case ResourceKind.Sampler:
-                    dst[n++] = r.Sampler.DescriptorId;
+                    dst[n++] = r.Sampler._descriptorId;
                     break;
             }
         }

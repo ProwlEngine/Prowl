@@ -36,10 +36,10 @@ public sealed class CSGClipTool : SceneTool
     private const string ClipControl = "csg_clip";
     private const string PointControl = "csg_clip_point";
 
-    private static readonly Color32 PlaneFill = new(255, 120, 120, 40);
-    private static readonly Color32 PlaneEdge = new(255, 150, 140, 220);
-    private static readonly Color32 DiscardColor = new(255, 90, 90, 160);
-    private static readonly Color32 KeepColor = new(120, 220, 160, 220);
+    private static readonly Color32 s_planeFill = new(255, 120, 120, 40);
+    private static readonly Color32 s_planeEdge = new(255, 150, 140, 220);
+    private static readonly Color32 s_discardColor = new(255, 90, 90, 160);
+    private static readonly Color32 s_keepColor = new(120, 220, 160, 220);
 
     /// <summary>Which half survives the cut.</summary>
     public CSGClipMode Mode { get; set; } = CSGClipMode.RemoveFront;
@@ -140,7 +140,7 @@ public sealed class CSGClipTool : SceneTool
         _pointA = point;
         _pointB = point;
 
-        CSGGizmos.Circle(point, normal, 0.12f, PlaneEdge);
+        CSGGizmos.Circle(point, normal, 0.12f, s_planeEdge);
 
         // Ctrl click picks which brushes the cut applies to, without leaving clip mode
         if (clicked && ctx.Handles.Ctrl)
@@ -188,7 +188,7 @@ public sealed class CSGClipTool : SceneTool
             ControlID id = handles.GetControlID(PointControl, i);
             handles.AddControl(id, point, 10f);
             handles.RequestCursor(id, PaperCursor.Pointer);
-            ctx.Draw.Dot(point, handles.IsNearest(id) || handles.IsHot(id) ? KeepColor : PlaneEdge, 8f);
+            ctx.Draw.Dot(point, handles.IsNearest(id) || handles.IsHot(id) ? s_keepColor : s_planeEdge, 8f);
 
             handles.TryBeginDrag(id);
             if (!handles.IsHot(id)) continue;
@@ -423,7 +423,7 @@ public sealed class CSGClipTool : SceneTool
         if (_stage == Stage.Idle) return;
         if (!TryPlane(out Plane plane)) return;
 
-        CSGGizmos.Line(_pointA, _pointB, PlaneEdge, 2f);
+        CSGGizmos.Line(_pointA, _pointB, s_planeEdge, 2f);
         DrawPlaneQuad(ctx, plane);
         DrawOutcome(ctx, plane);
     }
@@ -451,7 +451,7 @@ public sealed class CSGClipTool : SceneTool
         points.Sort((p, q) => MathF.Atan2(Float3.Dot(p - centre, v), Float3.Dot(p - centre, u))
             .CompareTo(MathF.Atan2(Float3.Dot(q - centre, v), Float3.Dot(q - centre, u))));
 
-        CSGGizmos.Polyline(points.ToArray(), PlaneEdge, 2f, closed: true);
+        CSGGizmos.Polyline(points.ToArray(), s_planeEdge, 2f, closed: true);
     }
 
     /// <summary>The cut plane, sized to span the brushes it crosses.</summary>
@@ -477,8 +477,8 @@ public sealed class CSGClipTool : SceneTool
             centre - u * extent + v * extent,
         ];
 
-        CSGGizmos.Polygon(quad, PlaneFill);
-        CSGGizmos.Polyline(quad, PlaneEdge, 1f, closed: true);
+        CSGGizmos.Polygon(quad, s_planeFill);
+        CSGGizmos.Polyline(quad, s_planeEdge, 1f, closed: true);
     }
 
     /// <summary>Outlines where the cut crosses each brush, and colours its corners by which side of the cut they fall on.</summary>
@@ -498,7 +498,7 @@ public sealed class CSGClipTool : SceneTool
                 bool kept = Mode == CSGClipMode.Split
                     || (Mode == CSGClipMode.RemoveFront ? !front : front);
 
-                ctx.Draw.Dot(world, kept ? KeepColor : DiscardColor, 5f);
+                ctx.Draw.Dot(world, kept ? s_keepColor : s_discardColor, 5f);
             }
         }
     }

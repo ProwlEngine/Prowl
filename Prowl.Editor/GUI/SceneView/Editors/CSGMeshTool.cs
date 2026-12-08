@@ -37,10 +37,10 @@ public sealed class CSGMeshTool : SceneTool
 
     private const float PickRadius = 9f;
 
-    private static readonly Color32 IdleColor = new(150, 190, 230, 200);
-    private static readonly Color32 PickedColor = new(255, 210, 80, 255);
-    private static readonly Color32 FaceFill = new(255, 200, 90, 60);
-    private static readonly Color32 HoverEdgeColor = new(210, 235, 255, 255);
+    private static readonly Color32 s_idleColor = new(150, 190, 230, 200);
+    private static readonly Color32 s_pickedColor = new(255, 210, 80, 255);
+    private static readonly Color32 s_faceFill = new(255, 200, 90, 60);
+    private static readonly Color32 s_hoverEdgeColor = new(210, 235, 255, 255);
 
     /// <summary>Editing a brush's points: Edit is the tool and the selection is one brush.</summary>
     public bool Active => CSGEditMode.Is(CSGMode.Edit) && CSGSelection.SingleBrush().IsValid();
@@ -1368,7 +1368,7 @@ public sealed class CSGMeshTool : SceneTool
     private static void DrawDistance(SceneToolContext ctx, Float3 at, Float3 moved)
     {
         if (Float3.LengthSquared(moved) < 1e-10f) return;
-        ctx.Draw.Label(at, $"{Float3.Length(moved):0.###}  ({moved.X:0.###}, {moved.Y:0.###}, {moved.Z:0.###})", PickedColor);
+        ctx.Draw.Label(at, $"{Float3.Length(moved):0.###}  ({moved.X:0.###}, {moved.Y:0.###}, {moved.Z:0.###})", s_pickedColor);
     }
 
     private void BeginAction(HandleContext handles, Action action, int point = -1, int edge = -1, int face = -1, bool fromMenu = false)
@@ -1624,7 +1624,7 @@ public sealed class CSGMeshTool : SceneTool
         }
 
         ModalState state = modal.Tick(ctx);
-        ctx.Draw.Label(_session!.Pivot, modal.Status, PickedColor);
+        ctx.Draw.Label(_session!.Pivot, modal.Status, s_pickedColor);
 
         if (state == ModalState.Running)
         {
@@ -1731,7 +1731,7 @@ public sealed class CSGMeshTool : SceneTool
                     else Operators.BevelPoints(target.Target.Mesh, PointsOf(target, points), w, selected);
                 }, SelectMode.Face);
                 string text = kind == BevelKind.Edges ? Loc.Get("csg.bevel_amount", new { width = width.ToString("0.###"), count = segments }) : width.ToString("0.###");
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, text, PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, text, s_pickedColor);
                 break;
             }
             case Action.Chamfer:
@@ -1740,7 +1740,7 @@ public sealed class CSGMeshTool : SceneTool
                     amount = CSGSnap.Value(handles, amount);
                     if (_fromMenu) PreviewChamferSelection(amount);
                     else PreviewChamfer(ctx, amount);
-                    ctx.Draw.Label(_fromMenu ? handles.MouseRay.Origin + handles.MouseRay.Direction * 5f : Float4x4.TransformPoint(_actionCorner, _actionBrush!.Transform.LocalToWorldMatrix), amount.ToString("0.###"), PickedColor);
+                    ctx.Draw.Label(_fromMenu ? handles.MouseRay.Origin + handles.MouseRay.Direction * 5f : Float4x4.TransformPoint(_actionCorner, _actionBrush!.Transform.LocalToWorldMatrix), amount.ToString("0.###"), s_pickedColor);
                 }
                 break;
             case Action.ExtrudeRegion:
@@ -1749,7 +1749,7 @@ public sealed class CSGMeshTool : SceneTool
                 List<int> faces = [.. _actionFaces];
                 PreviewOperator("Extrude CSG Faces", distance, 1, 1, MathF.Abs(distance) <= 1e-4f,
                     (d, _) => (target, selected) => Operators.ExtrudeRegion(target.Target.Mesh, target.FacesOf(faces), d, selected), SelectMode.Face);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, distance.ToString("0.###"), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, distance.ToString("0.###"), s_pickedColor);
                 break;
             }
             case Action.Inset:
@@ -1758,7 +1758,7 @@ public sealed class CSGMeshTool : SceneTool
                 List<int> faces = [.. _actionFaces];
                 PreviewOperator("Inset CSG Face", width, 1, 1, width <= 1e-4f,
                     (w, _) => (target, selected) => Operators.Inset(target.Target.Mesh, target.FacesOf(faces), w, selected), SelectMode.Face);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, width.ToString("0.###"), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, width.ToString("0.###"), s_pickedColor);
                 break;
             }
             case Action.Subdivide:
@@ -1772,14 +1772,14 @@ public sealed class CSGMeshTool : SceneTool
                     List<int> faces = [.. _actionFaces];
                     PreviewOperator("Subdivide CSG Faces", float.NaN, faceCuts, MaxFaceCuts, false,
                         (_, n) => (target, selected) => Operators.SubdivideFaces(target.Target.Mesh, target.FacesOf(faces), n, selected), SelectMode.Face);
-                    ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = faceCuts }), PickedColor);
+                    ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = faceCuts }), s_pickedColor);
                     break;
                 }
                 int cuts = _actionCount;
                 List<(int A, int B)> edges = [.. _actionEdges];
                 PreviewOperator("Subdivide CSG Edges", float.NaN, cuts, 64, false,
                     (_, n) => (target, selected) => Operators.SubdivideEdges(target.Target.Mesh, EdgesOf(target, edges), n, selected), SelectMode.Vertex);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = cuts }), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = cuts }), s_pickedColor);
                 break;
             }
             case Action.LimitedDissolve:
@@ -1789,7 +1789,7 @@ public sealed class CSGMeshTool : SceneTool
                 List<(int A, int B)>? scope = _actionEdges.Count > 0 ? [.. _actionEdges] : null;
                 PreviewOperator("Limited Dissolve CSG Brush", degrees, 1, 1, false,
                     (d, _) => (target, selected) => Operators.LimitedDissolve(target.Target.Mesh, scope == null ? null : EdgesOf(target, scope), d, selected), SelectMode.Face);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.degrees", new { degrees = degrees.ToString("0.#") }), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.degrees", new { degrees = degrees.ToString("0.#") }), s_pickedColor);
                 break;
             }
             case Action.Extrude:
@@ -1808,7 +1808,7 @@ public sealed class CSGMeshTool : SceneTool
                 List<int>? faces = _actionFaces.Count == 0 ? null : [.. _actionFaces];
                 PreviewOperator("Join CSG Triangles", degrees, 1, 1, false,
                     (d, _) => (target, selected) => Operators.TrisToQuads(target.Target.Mesh, faces == null ? null : target.FacesOf(faces), d, selected), SelectMode.Face);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.degrees", new { degrees = degrees.ToString("0.#") }), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.degrees", new { degrees = degrees.ToString("0.#") }), s_pickedColor);
                 break;
             }
             case Action.MergeByDistance:
@@ -1817,7 +1817,7 @@ public sealed class CSGMeshTool : SceneTool
                 List<int>? points = _actionPoints.Count == 0 ? null : [.. _actionPoints];
                 PreviewOperator("Merge CSG Points By Distance", distance, 1, 1, distance <= 1e-5f,
                     (d, _) => (target, selected) => Operators.MergeByDistance(target.Target.Mesh, points == null ? null : PointsOf(target, points), d, selected), SelectMode.Vertex);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, distance.ToString("0.###"), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, distance.ToString("0.###"), s_pickedColor);
                 break;
             }
             case Action.Smooth or Action.Relax:
@@ -1830,7 +1830,7 @@ public sealed class CSGMeshTool : SceneTool
                     if (relax) Operators.Relax(target.Target.Mesh, PointsOf(target, points), f, selected);
                     else Operators.Smooth(target.Target.Mesh, PointsOf(target, points), f, selected);
                 }, SelectMode.Vertex);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, strength.ToString("0.##"), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, strength.ToString("0.##"), s_pickedColor);
                 break;
             }
             case Action.Bridge:
@@ -1844,7 +1844,7 @@ public sealed class CSGMeshTool : SceneTool
                     List<GeometryData.Face> ends = target.FacesOf(faces);
                     if (ends.Count == 2) Operators.Bridge(target.Target.Mesh, ends[0], ends[1], n, selected);
                 }, SelectMode.Face);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.segments", new { count = segments }), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.segments", new { count = segments }), s_pickedColor);
                 break;
             }
             case Action.LoopCut:
@@ -1864,7 +1864,7 @@ public sealed class CSGMeshTool : SceneTool
                     Operators.SlideEdges(target.Target.Mesh, edges, f);
                     selected.Edges.UnionWith(edges);
                 }, SelectMode.Edge);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, factor.ToString("0.###"), PickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, factor.ToString("0.###"), s_pickedColor);
                 break;
             }
         }
@@ -2142,7 +2142,7 @@ public sealed class CSGMeshTool : SceneTool
             RestoreStart();
             _previewKey = null;
         }
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _actionCount }), PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _actionCount }), s_pickedColor);
 
         if (handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2202,7 +2202,7 @@ public sealed class CSGMeshTool : SceneTool
         if (_knife.Count > 0) ctx.Draw.Line(Near(_knife[^1].Pixel), Near(pixel), new Color32(255, 220, 90, 140), 1.5f);
         foreach ((Float2 placed, _) in _knife) ctx.Draw.Dot(Near(placed), colour, 7f);
         ctx.Draw.Dot(Near(pixel), landed.Vertex != null ? new Color32(120, 255, 140, 255) : landed.Edge != null ? new Color32(90, 200, 255, 255) : colour, 9f);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), PickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Backspace) && _knife.Count > 0) _knife.RemoveAt(_knife.Count - 1);
         if (handles.GetKeyDown(KeyCode.Enter) || handles.GetKeyDown(KeyCode.KeypadEnter))
@@ -2399,11 +2399,11 @@ public sealed class CSGMeshTool : SceneTool
             Float3 lifted = ring[i] + normal * amount;
             top[i] = Float4x4.TransformPoint(lifted, toWorld);
 
-            CSGGizmos.Line(Float4x4.TransformPoint(ring[i], toWorld), top[i], PickedColor, 2f);
+            CSGGizmos.Line(Float4x4.TransformPoint(ring[i], toWorld), top[i], s_pickedColor, 2f);
         }
 
-        CSGGizmos.Polyline(top, PickedColor, 2f, closed: true);
-        ctx.Draw.Label(top[0], amount.ToString("0.###"), PickedColor);
+        CSGGizmos.Polyline(top, s_pickedColor, 2f, closed: true);
+        ctx.Draw.Label(top[0], amount.ToString("0.###"), s_pickedColor);
     }
 
     private bool TryExtrudeRing(out List<Float3> ring, out Float3 normal)
@@ -2716,7 +2716,7 @@ public sealed class CSGMeshTool : SceneTool
             if (ring.Count < 3) continue;
             Float3 first = Float4x4.TransformPoint(_mesh.Points[ring[0]], toWorld);
             for (int i = 1; i + 1 < ring.Count; i++)
-                batch.Triangle(first, Float4x4.TransformPoint(_mesh.Points[ring[i]], toWorld), Float4x4.TransformPoint(_mesh.Points[ring[i + 1]], toWorld), FaceFill);
+                batch.Triangle(first, Float4x4.TransformPoint(_mesh.Points[ring[i]], toWorld), Float4x4.TransformPoint(_mesh.Points[ring[i + 1]], toWorld), s_faceFill);
         }
 
         for (int i = 0; i < _edges.Count; i++)
@@ -2726,7 +2726,7 @@ public sealed class CSGMeshTool : SceneTool
             bool picked = _selectedEdges.Contains(EdgeKey(a, b));
             bool hovered = Mode == SelectMode.Edge && ctx.Handles.IsNearest(ctx.Handles.GetControlID(EdgeControl, i));
             batch.Line(Float4x4.TransformPoint(_mesh!.Points[a], toWorld), Float4x4.TransformPoint(_mesh.Points[b], toWorld),
-                picked ? PickedColor : hovered ? HoverEdgeColor : IdleColor, picked || hovered ? 2.5f : 1f);
+                picked ? s_pickedColor : hovered ? s_hoverEdgeColor : s_idleColor, picked || hovered ? 2.5f : 1f);
         }
 
         if (Mode == SelectMode.Vertex)
@@ -2735,7 +2735,7 @@ public sealed class CSGMeshTool : SceneTool
             {
                 if (_hiddenPoints.Contains(i)) continue;
                 bool picked = _vertices.Contains(i);
-                batch.Point(Float4x4.TransformPoint(_mesh.Points[i], toWorld), picked ? PickedColor : IdleColor, picked ? 8f : 6f);
+                batch.Point(Float4x4.TransformPoint(_mesh.Points[i], toWorld), picked ? s_pickedColor : s_idleColor, picked ? 8f : 6f);
             }
         }
         else if (Mode == SelectMode.Face)
@@ -2744,7 +2744,7 @@ public sealed class CSGMeshTool : SceneTool
             {
                 if (_hiddenFaces.Contains(polygon) || _mesh.PolygonPoints(polygon).Count < 3) continue;
                 bool picked = _faces.Contains(polygon);
-                batch.Point(Float4x4.TransformPoint(FaceCentre(polygon), toWorld), picked ? PickedColor : IdleColor, picked ? 7f : 5f);
+                batch.Point(Float4x4.TransformPoint(FaceCentre(polygon), toWorld), picked ? s_pickedColor : s_idleColor, picked ? 7f : 5f);
             }
         }
     }

@@ -68,7 +68,7 @@ internal static class RoslynScriptBackend
     private static readonly Dictionary<string, UnitState> s_states = [];
     private static readonly Lock s_lock = new();
 
-    internal static readonly CSharpParseOptions EditorParseOptions = ParseOptions(ScriptCompiler.EditorDefines);
+    internal static readonly CSharpParseOptions s_editorParseOptions = ParseOptions(ScriptCompiler.EditorDefines);
 
     internal static CSharpParseOptions ParseOptions(IEnumerable<string> defines)
         => new CSharpParseOptions(LanguageVersion.Latest).WithPreprocessorSymbols(defines);
@@ -93,7 +93,7 @@ internal static class RoslynScriptBackend
                 if (!scripts.Contains(scriptPath, StringComparer.OrdinalIgnoreCase)) continue;
 
                 context = new ScriptContext(key.Substring(prefix.Length), state.References, scripts,
-                    BuildOptions(state.AllowUnsafe, state.Optimization), EditorParseOptions);
+                    BuildOptions(state.AllowUnsafe, state.Optimization), s_editorParseOptions);
                 return true;
             }
         }
@@ -127,7 +127,7 @@ internal static class RoslynScriptBackend
         var buildProperties = new Dictionary<string, string>(weaving?.Target.Properties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
         string[] analyzerKeys = [.. analyzers.Select(FileKey), .. buildProperties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
         string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
-        parseOptions ??= EditorParseOptions;
+        parseOptions ??= s_editorParseOptions;
         lock (s_lock)
         {
             // 1. Read + hash every source file.
@@ -304,7 +304,7 @@ internal static class RoslynScriptBackend
             d.IsError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, true), at, d.Message);
     }
 
-    internal static readonly ImmutableArray<DiagnosticAnalyzer> ScriptAnalyzers =
+    internal static readonly ImmutableArray<DiagnosticAnalyzer> s_scriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),
             new BlockingWaitAnalyzer(), new SceneAnalyzer());
@@ -317,7 +317,7 @@ internal static class RoslynScriptBackend
     {
         try
         {
-            return compilation.WithAnalyzers(ScriptAnalyzers.AddRange(packageAnalyzers), new AnalyzerOptions([], options))
+            return compilation.WithAnalyzers(s_scriptAnalyzers.AddRange(packageAnalyzers), new AnalyzerOptions([], options))
                 .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
         }
@@ -563,7 +563,7 @@ internal static class NuGetReferenceResolver
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
 
     // Replaced by tests so no real dotnet process runs.
-    internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> RunDotnet = ScriptCompiler.RunDotnetCommand;
+    internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
 
     /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
@@ -591,7 +591,7 @@ internal static class NuGetReferenceResolver
         foreach (CompilationUnit unit in units)
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
-            (int exit, string? stdout, string? stderr) = RunDotnet(["restore", unit.CsprojPath], project.RootPath);
+            (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");

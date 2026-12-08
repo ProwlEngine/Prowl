@@ -23,27 +23,27 @@ public static class EditorTheme
     // (see PushOrigami). Origami.Root is left untouched. SyncOrigami starts a transition into a
     // freshly-built target theme; TickOrigami advances the lerp once per frame.
 
-    private static OrigamiTheme? _origamiTheme;
+    private static OrigamiTheme? s_origamiTheme;
 
     /// <summary>Live theme the editor pushes onto Origami's stack. Frame-fresh when transitioning.</summary>
     public static OrigamiTheme OrigamiTheme
     {
         get
         {
-            if (_origamiTheme == null || _origamiTheme.Font == null)
-                _origamiTheme = BuildOrigamiTheme();
-            return _origamiTheme;
+            if (s_origamiTheme == null || s_origamiTheme.Font == null)
+                s_origamiTheme = BuildOrigamiTheme();
+            return s_origamiTheme;
         }
-        private set => _origamiTheme = value;
+        private set => s_origamiTheme = value;
     }
 
-    private static OrigamiTheme? _origamiStart;
-    private static OrigamiTheme? _origamiTarget;
-    private static float _origamiDuration;
-    private static float _origamiElapsed;
+    private static OrigamiTheme? s_origamiStart;
+    private static OrigamiTheme? s_origamiTarget;
+    private static float s_origamiDuration;
+    private static float s_origamiElapsed;
 
     /// <summary>True while a <see cref="SyncOrigami"/> transition is in progress.</summary>
-    public static bool IsOrigamiTransitioning => _origamiTarget != null;
+    public static bool IsOrigamiTransitioning => s_origamiTarget != null;
 
     /// <summary>Rebuild the pushed Origami theme and transition toward it.</summary>
     public static void SyncOrigami(float transitionSeconds = OrigamiTransitionSeconds)
@@ -53,38 +53,38 @@ public static class EditorTheme
         if (transitionSeconds <= 0f)
         {
             OrigamiTheme = target;
-            _origamiStart = null;
-            _origamiTarget = null;
-            _origamiDuration = 0f;
-            _origamiElapsed = 0f;
+            s_origamiStart = null;
+            s_origamiTarget = null;
+            s_origamiDuration = 0f;
+            s_origamiElapsed = 0f;
             return;
         }
 
-        _origamiStart = OrigamiTheme.Clone();
-        _origamiTarget = target;
-        _origamiDuration = transitionSeconds;
-        _origamiElapsed = 0f;
+        s_origamiStart = OrigamiTheme.Clone();
+        s_origamiTarget = target;
+        s_origamiDuration = transitionSeconds;
+        s_origamiElapsed = 0f;
     }
 
     /// <summary>Advance the editor's Origami theme transition. Called from the editor's frame loop.</summary>
     public static void TickOrigami(float deltaSeconds)
     {
-        if (_origamiTarget == null || _origamiStart == null) return;
+        if (s_origamiTarget == null || s_origamiStart == null) return;
 
-        _origamiElapsed += deltaSeconds;
-        float t = _origamiDuration > 0f ? Math.Clamp(_origamiElapsed / _origamiDuration, 0f, 1f) : 1f;
+        s_origamiElapsed += deltaSeconds;
+        float t = s_origamiDuration > 0f ? Math.Clamp(s_origamiElapsed / s_origamiDuration, 0f, 1f) : 1f;
 
         if (t >= 1f)
         {
-            OrigamiTheme = _origamiTarget;
-            _origamiStart = null;
-            _origamiTarget = null;
-            _origamiDuration = 0f;
-            _origamiElapsed = 0f;
+            OrigamiTheme = s_origamiTarget;
+            s_origamiStart = null;
+            s_origamiTarget = null;
+            s_origamiDuration = 0f;
+            s_origamiElapsed = 0f;
             return;
         }
 
-        OrigamiTheme = Prowl.OrigamiUI.OrigamiTheme.Lerp(_origamiStart, _origamiTarget, t);
+        OrigamiTheme = Prowl.OrigamiUI.OrigamiTheme.Lerp(s_origamiStart, s_origamiTarget, t);
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public static class EditorTheme
             CompactHeight     = RowHeight - 4f,
             FontSize          = FontSize,
             FontSizeSmall     = FontSizeSmall,
-            LabelWidth        = LabelWidth,
+            LabelWidthPercent = LabelWidthPercent,
             // Spacing / padding scale derived from the two editor knobs (Spacing=4, Padding=6 reproduce
             // Origami's stock 2/4/6/8 and 4/6/12).
             SpacingSmall      = Spacing * 0.5f,
@@ -243,8 +243,8 @@ public static class EditorTheme
     public static float FontSizeLarge => FontSize + 2f;
     /// <summary> Font size for the PROWL logo wordmark. </summary>
     public static float FontSizeLogo { get; set; } = 72f;
-    /// <summary> Default width for property labels in the inspector. </summary>
-    public static float LabelWidth { get; set; } = 150f;
+    /// <summary> Share of a property row's width given to its label in the inspector, as a percentage from 0 to 100. </summary>
+    public static float LabelWidthPercent { get; set; } = 40f;
     /// <summary> Corner rounding radius for panels, buttons and containers. </summary>
     public static float Roundness { get; set; } = 6f;
 

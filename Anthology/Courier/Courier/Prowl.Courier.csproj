@@ -10,6 +10,8 @@
     <PackageTags>networking;netcode;udp;kcp;reliable-udp;multiplayer;gamedev;game-engine;prowl</PackageTags>
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 

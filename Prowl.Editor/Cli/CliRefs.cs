@@ -48,7 +48,7 @@ public static partial class CliRefs
     public static Scene Scene => EditorSceneManager.EditedWorld.IsValid() ? EditorSceneManager.EditedWorld : throw new CliException("No scene is open.");
 
     // The section a scene: prefix narrowed the lookup to, while the rest of that ref resolves.
-    [ThreadStatic] private static SceneSection? t_section;
+    [ThreadStatic] private static SceneSection? s_section;
 
     /// <summary>An open scene by path relative to Assets, or by name when only one open scene has it.</summary>
     public static OpenScene OpenSceneNamed(string name)
@@ -89,10 +89,10 @@ public static partial class CliRefs
             if (split < 0) throw new CliException($"'{text}' names a scene but no object. Write scene:Name:#guid or scene:Name:/Path.");
             OpenScene open = OpenSceneNamed(text["scene:".Length..split]);
             SceneSection section = SectionOf(open);
-            SceneSection? previous = t_section;
-            t_section = section;
+            SceneSection? previous = s_section;
+            s_section = section;
             try { return Resolve(text[(split + 1)..]); }
-            finally { t_section = previous; }
+            finally { s_section = previous; }
         }
 
         Match suffix = ComponentSuffix().Match(text);
@@ -125,7 +125,7 @@ public static partial class CliRefs
     private static EngineObject? FindInScene(Guid id)
     {
         if (EditorSceneManager.EditedWorld.IsNotValid()) return null;
-        EngineObject? found = t_section != null ? t_section.Instance.FindObject(t_section, id) : EditorSceneManager.EditedWorld.FindObject<EngineObject>(id);
+        EngineObject? found = s_section != null ? s_section.Instance.FindObject(s_section, id) : EditorSceneManager.EditedWorld.FindObject<EngineObject>(id);
         return found.IsValid() ? found : null;
     }
 
@@ -156,7 +156,7 @@ public static partial class CliRefs
     private static GameObject FindByPath(string path)
     {
         string[] segments = path.Trim('/').Split('/');
-        IEnumerable<GameObject> level = t_section != null ? t_section.Roots : Scene.Roots;
+        IEnumerable<GameObject> level = s_section != null ? s_section.Roots : Scene.Roots;
         GameObject? current = null;
 
         foreach (string segment in segments)
@@ -522,10 +522,10 @@ public static partial class CliRefs
 
     private static FieldInfo? FindField(Type type, string name)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         for (Type? t = type; t != null && t != typeof(object); t = t.BaseType)
         {
-            FieldInfo? field = t.GetField(name, flags) ?? t.GetFields(flags).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            FieldInfo? field = t.GetField(name, Flags) ?? t.GetFields(Flags).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (field != null) return field;
         }
         return null;

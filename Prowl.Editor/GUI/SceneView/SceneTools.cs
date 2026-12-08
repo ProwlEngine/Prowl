@@ -54,25 +54,25 @@ public enum PivotOrientation
 /// </summary>
 public static class SceneTools
 {
-    private static TransformTool _current = TransformTool.Translate;
-    private static PivotMode _pivot = PivotMode.Center;
-    private static PivotOrientation _orientation = PivotOrientation.Local;
-    private static bool _gridSnap;
-    private static bool _rotationSnap;
+    private static TransformTool s_current = TransformTool.Translate;
+    private static PivotMode s_pivot = PivotMode.Center;
+    private static PivotOrientation s_orientation = PivotOrientation.Local;
+    private static bool s_gridSnap;
+    private static bool s_rotationSnap;
 
     /// <summary>Fires whenever any tool state changes, so panels can rebuild cached gizmo state.</summary>
     public static event Action? Changed;
 
     public static TransformTool Transform
     {
-        get => _current;
-        set => Set(ref _current, value);
+        get => s_current;
+        set => Set(ref s_current, value);
     }
 
     public static PivotMode Pivot
     {
-        get => _pivot;
-        set => Set(ref _pivot, value);
+        get => s_pivot;
+        set => Set(ref s_pivot, value);
     }
 
     /// <summary>The 3D cursor: a point in the world that new model objects appear at, that snaps can move things to, and the Cursor pivot turns about.</summary>
@@ -80,22 +80,22 @@ public static class SceneTools
 
     public static PivotOrientation Orientation
     {
-        get => _orientation;
-        set => Set(ref _orientation, value);
+        get => s_orientation;
+        set => Set(ref s_orientation, value);
     }
 
     /// <summary>Sticky snapping of moves to <see cref="MoveSnap"/>, and of scaling to <see cref="ScaleSnap"/>. Holding Ctrl inverts it.</summary>
     public static bool GridSnap
     {
-        get => _gridSnap;
-        set => Set(ref _gridSnap, value);
+        get => s_gridSnap;
+        set => Set(ref s_gridSnap, value);
     }
 
     /// <summary>Sticky snapping of rotation to <see cref="RotateSnap"/>. Holding Ctrl inverts it.</summary>
     public static bool RotationSnap
     {
-        get => _rotationSnap;
-        set => Set(ref _rotationSnap, value);
+        get => s_rotationSnap;
+        set => Set(ref s_rotationSnap, value);
     }
 
     // Drops float noise, so a size that is meant to be 1 is exactly 1 and shows without trailing decimals.
@@ -105,13 +105,13 @@ public static class SceneTools
     /// <summary>Smallest and largest grid size, in world units.</summary>
     public const float MinMoveSnap = 1f / 64f, MaxMoveSnap = 128f;
 
-    private static float _moveSnap = 1f;
+    private static float s_moveSnap = 1f;
 
     /// <summary>Grid increment for translation, in world units, kept within <see cref="MinMoveSnap"/> and <see cref="MaxMoveSnap"/>.</summary>
     public static float MoveSnap
     {
-        get => _moveSnap;
-        set => _moveSnap = float.IsFinite(value) ? Math.Clamp(Clean(value), MinMoveSnap, MaxMoveSnap) : _moveSnap;
+        get => s_moveSnap;
+        set => s_moveSnap = float.IsFinite(value) ? Math.Clamp(Clean(value), MinMoveSnap, MaxMoveSnap) : s_moveSnap;
     }
 
     /// <summary>
@@ -138,10 +138,10 @@ public static class SceneTools
         get
         {
             // NaN never equals a size, so the first read always fills it.
-            if (s_formatSnap != _moveSnap)
+            if (s_formatSnap != s_moveSnap)
             {
-                s_formatSnap = _moveSnap;
-                s_format = MoveSnapFormat(_moveSnap);
+                s_formatSnap = s_moveSnap;
+                s_format = MoveSnapFormat(s_moveSnap);
             }
             return s_format;
         }
@@ -165,7 +165,7 @@ public static class SceneTools
     /// <summary>The rotation increments the stepper moves between, in degrees.</summary>
     public static readonly float[] RotateSnapSteps = [0.25f, 0.5f, 1f, 5f, 15f, 30f, 45f, 90f, 180f];
 
-    private static float _rotateSnap = 15f;
+    private static float s_rotateSnap = 15f;
 
     /// <summary>
     /// Increment for rotation, in degrees, kept within <see cref="MinRotateSnap"/> and <see cref="MaxRotateSnap"/>.
@@ -174,8 +174,8 @@ public static class SceneTools
     /// </summary>
     public static float RotateSnap
     {
-        get => _rotateSnap;
-        set => _rotateSnap = float.IsFinite(value) ? Math.Clamp(Clean(value), MinRotateSnap, MaxRotateSnap) : _rotateSnap;
+        get => s_rotateSnap;
+        set => s_rotateSnap = float.IsFinite(value) ? Math.Clamp(Clean(value), MinRotateSnap, MaxRotateSnap) : s_rotateSnap;
     }
 
     /// <summary>Moves the rotation increment to the next of <see cref="RotateSnapSteps"/> up or down from the nearest one.</summary>

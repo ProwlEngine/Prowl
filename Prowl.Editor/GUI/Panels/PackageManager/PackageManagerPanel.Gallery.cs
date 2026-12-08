@@ -24,7 +24,7 @@ namespace Prowl.Editor.GUI.Panels;
 public sealed partial class PackageManagerPanel
 {
     // Typing waits this long before searching, so a search runs per pause rather than per key.
-    private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(350);
+    private static readonly TimeSpan s_searchDelay = TimeSpan.FromMilliseconds(350);
 
     // The gallery browses one source's catalog; a source without one, or switched off, shows why instead.
     private string _galleryScheme = "nuget";
@@ -55,7 +55,7 @@ public sealed partial class PackageManagerPanel
             _settledSpec = spec;
             _settledSince = DateTime.UtcNow;
         }
-        return DateTime.UtcNow - _settledSince >= SearchDelay;
+        return DateTime.UtcNow - _settledSince >= s_searchDelay;
     }
 
     /// <summary>One fetch per key. A failed one is tried again once <see cref="FailedRetry"/> has passed, a canceled one at once.</summary>
@@ -68,7 +68,7 @@ public sealed partial class PackageManagerPanel
         public Task<T> Get(string key, Func<Task<T>> start)
         {
             if (_entries.TryGetValue(key, out (Task<T> Task, DateTime Started) entry)
-                && !entry.Task.IsCanceled && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > FailedRetry))
+                && !entry.Task.IsCanceled && !(entry.Task.IsFaulted && DateTime.UtcNow - entry.Started > s_failedRetry))
                 return entry.Task;
             Task<T> task = Observed(start());
             _entries[key] = (task, DateTime.UtcNow);
@@ -76,7 +76,7 @@ public sealed partial class PackageManagerPanel
         }
     }
 
-    private static readonly TimeSpan FailedRetry = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_failedRetry = TimeSpan.FromSeconds(30);
 
     // Why the gallery can't be browsed, or null when it can: its source is switched off or has no catalog.
     private string? GalleryUnavailable()
@@ -130,7 +130,7 @@ public sealed partial class PackageManagerPanel
     private void SetGalleryQuery(string query)
     {
         _galleryQuery = query;
-        _searchDue = DateTime.UtcNow + SearchDelay;
+        _searchDue = DateTime.UtcNow + s_searchDelay;
     }
 
     private void PollSearch(PackageManager manager)
@@ -203,7 +203,7 @@ public sealed partial class PackageManagerPanel
     private void DrawGalleryList(Paper paper, FontFile font, PackageManager manager, float width, float height)
     {
         PollSearch(manager);
-        const float headerH = 34f;
+        const float HeaderH = 34f;
 
         // Why nothing can be added, above the results as above the project's list, where the tooltips point.
         if (manager.LoadError is { } loadError)
@@ -215,7 +215,7 @@ public sealed partial class PackageManagerPanel
         }
         else _galleryBannerH = 0f;
 
-        using (paper.Row("pm_gl_head").Height(headerH).Padding(12, 8, 0, 0).Gap(8).Enter())
+        using (paper.Row("pm_gl_head").Height(HeaderH).Padding(12, 8, 0, 0).Gap(8).Enter())
         {
             // The caption describes the results on screen, which stay up while the next search runs.
             // A full page means nuget.org has more: the caption says these are the best matches, not all of them.
@@ -224,7 +224,7 @@ public sealed partial class PackageManagerPanel
             string caption = _resultsQuery.Length == 0 ? popular
                 : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
                 : Loc.GetPlural("pkg.results", _results.Count);
-            paper.Box("pm_gl_cap").Width(UnitValue.StretchOne).Height(headerH).IsNotInteractable()
+            paper.Box("pm_gl_cap").Width(UnitValue.StretchOne).Height(HeaderH).IsNotInteractable()
                 .Text(caption.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             if (IsSearching) Origami.Spinner(paper, "pm_gl_spin").XS().Show();
@@ -237,7 +237,7 @@ public sealed partial class PackageManagerPanel
         }
         EditorGUI.Divider(paper, "pm_gl_div");
 
-        float listH = Math.Max(0f, height - headerH - 1f);
+        float listH = Math.Max(0f, height - HeaderH - 1f);
         if (GalleryUnavailable() is { } unavailable)
         {
             DrawCenteredMessage(paper, "pm_gl_off", EditorIcons.Globe, Loc.Get("pkg.gallery_unavailable_title"), unavailable, listH, null);

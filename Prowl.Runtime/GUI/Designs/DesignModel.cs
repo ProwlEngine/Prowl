@@ -93,10 +93,10 @@ public sealed record PropInfo(P Id, string Label, Type Type, object Default, Pro
 
 public static class Props
 {
-    private static readonly Dictionary<P, PropInfo> _info = new();
+    private static readonly Dictionary<P, PropInfo> s_info = new();
 
-    public static PropInfo Info(P p) => _info[p];
-    public static IEnumerable<PropInfo> All => _info.Values;
+    public static PropInfo Info(P p) => s_info[p];
+    public static IEnumerable<PropInfo> All => s_info.Values;
 
     static Props()
     {
@@ -212,9 +212,9 @@ public static class Props
     }
 
     private static void Add<T>(P id, string label, T def, PropGroup group, bool animatable = false) =>
-        _info[id] = new PropInfo(id, label, typeof(T), def, group, animatable);
+        s_info[id] = new PropInfo(id, label, typeof(T), def, group, animatable);
 
-    public static T Default<T>(P p) => (T)_info[p].Default;
+    public static T Default<T>(P p) => (T)s_info[p].Default;
 
     /// <summary>
     /// A value as the type a property stores: numbers become floats, ints or pixel sizes, colours of any kind become
@@ -222,7 +222,7 @@ public static class Props
     /// </summary>
     public static object Coerce(P p, object value)
     {
-        Type type = _info[p].Type;
+        Type type = s_info[p].Type;
         if (value != null && type.IsInstanceOfType(value)) return value;
         object converted = value switch
         {
@@ -231,11 +231,11 @@ public static class Props
             int or float or long or double or decimal or short or byte when type == typeof(UnitValue) => UnitValue.Pixels(Convert.ToSingle(value, System.Globalization.CultureInfo.InvariantCulture)),
             Color32 c when type == typeof(Color) => (Color)c,
             System.Drawing.Color c when type == typeof(Color) => new Color(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f),
-            string text when type.IsEnum && Enum.TryParse(type, text, true, out object? parsed) => parsed!,
+            string text when type.IsEnum && Enum.TryParse(type, text, true, out object parsed) => parsed,
             int number when type.IsEnum => Enum.ToObject(type, number),
             _ => null,
         };
-        return converted ?? throw new ArgumentException($"{_info[p].Label} takes a {type.Name}, not {(value == null ? "null" : value.GetType().Name)}.", nameof(value));
+        return converted ?? throw new ArgumentException($"{s_info[p].Label} takes a {type.Name}, not {(value == null ? "null" : value.GetType().Name)}.", nameof(value));
     }
 }
 

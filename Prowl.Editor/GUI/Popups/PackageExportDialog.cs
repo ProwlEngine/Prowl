@@ -21,47 +21,47 @@ namespace Prowl.Editor.GUI.Popups;
 /// </summary>
 public static class PackageExportDialog
 {
-    private static readonly ModalHandle _handle = new();
-    private static List<string> _explicitPaths = [];    // user-selected assets
-    private static HashSet<string> _dependencyPaths = []; // auto-resolved dependencies
-    private static HashSet<string> _enabledPaths = [];
-    private static bool _includeDependencies = true;
-    private static bool _lastIncludeDependencies = true; // track toggle changes
-    private static bool _includeProjectSettings;
-    private static string _outputPath = "";
+    private static readonly ModalHandle s_handle = new();
+    private static List<string> s_explicitPaths = [];    // user-selected assets
+    private static HashSet<string> s_dependencyPaths = []; // auto-resolved dependencies
+    private static HashSet<string> s_enabledPaths = [];
+    private static bool s_includeDependencies = true;
+    private static bool s_lastIncludeDependencies = true; // track toggle changes
+    private static bool s_includeProjectSettings;
+    private static string s_outputPath = "";
 
     private const float DialogWidth = 550f;
     private const float DialogHeight = 480f;
     private const float RowHeight = 22f;
 
-    public static bool IsOpen => _handle.IsOpen;
+    public static bool IsOpen => s_handle.IsOpen;
 
     /// <summary> Opens the export overlay dialog with the given asset paths, resolving dependencies and rebuilding the file tree. </summary>
     public static void Open(List<string> selectedAssetPaths)
     {
-        _explicitPaths = [.. selectedAssetPaths
+        s_explicitPaths = [.. selectedAssetPaths
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)];
-        _includeDependencies = true;
-        _lastIncludeDependencies = true;
-        _includeProjectSettings = false;
+        s_includeDependencies = true;
+        s_lastIncludeDependencies = true;
+        s_includeProjectSettings = false;
 
         // Default output path: the project's own folder, not Packages, which holds the package manager's packages.
         Project? project = Project.Current;
         if (project != null)
-            _outputPath = Path.Combine(project.RootPath, project.Name + ".prowlpackage");
+            s_outputPath = Path.Combine(project.RootPath, project.Name + ".prowlpackage");
 
         ResolveDependencies();
         RebuildTreeAndEnabled();
-        _handle.Open(DrawInternal);
+        s_handle.Open(DrawInternal);
     }
 
     public static void Close()
     {
-        _handle.Close();
-        _explicitPaths.Clear();
-        _dependencyPaths.Clear();
-        _enabledPaths.Clear();
+        s_handle.Close();
+        s_explicitPaths.Clear();
+        s_dependencyPaths.Clear();
+        s_enabledPaths.Clear();
     }
 
     /// <summary>
@@ -69,14 +69,14 @@ public static class PackageExportDialog
     /// </summary>
     private static void ResolveDependencies()
     {
-        _dependencyPaths.Clear();
+        s_dependencyPaths.Clear();
 
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         if (db == null) return;
 
-        var explicitSet = new HashSet<string>(_explicitPaths, StringComparer.OrdinalIgnoreCase);
+        var explicitSet = new HashSet<string>(s_explicitPaths, StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var queue = new Queue<string>(_explicitPaths);
+        var queue = new Queue<string>(s_explicitPaths);
 
         while (queue.Count > 0)
         {
@@ -92,7 +92,7 @@ public static class PackageExportDialog
                 if (depPath == null || visited.Contains(depPath)) continue;
 
                 if (!explicitSet.Contains(depPath))
-                    _dependencyPaths.Add(depPath);
+                    s_dependencyPaths.Add(depPath);
 
                 queue.Enqueue(depPath);
             }
@@ -106,16 +106,16 @@ public static class PackageExportDialog
     private static void RebuildTreeAndEnabled()
     {
         // Collect all paths that should appear in the tree
-        var allPaths = new List<string>(_explicitPaths);
-        if (_includeDependencies)
-            allPaths.AddRange(_dependencyPaths);
+        var allPaths = new List<string>(s_explicitPaths);
+        if (s_includeDependencies)
+            allPaths.AddRange(s_dependencyPaths);
 
         allPaths = [.. allPaths
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)];
 
         // Reset enabled: all on by default
-        _enabledPaths = new HashSet<string>(allPaths, StringComparer.OrdinalIgnoreCase);
+        s_enabledPaths = new HashSet<string>(allPaths, StringComparer.OrdinalIgnoreCase);
     }
 
     // ================================================================
@@ -124,13 +124,13 @@ public static class PackageExportDialog
 
     private static void DrawInternal(Paper paper, int layer)
     {
-        if (!_handle.IsOpen) return;
+        if (!s_handle.IsOpen) return;
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
-        if (_includeDependencies != _lastIncludeDependencies)
+        if (s_includeDependencies != s_lastIncludeDependencies)
         {
-            _lastIncludeDependencies = _includeDependencies;
+            s_lastIncludeDependencies = s_includeDependencies;
             RebuildTreeAndEnabled();
         }
 
@@ -195,16 +195,16 @@ public static class PackageExportDialog
                         if (nodes[i].IsLeaf)
                         {
                             string childPath = (string)nodes[i].UserData!;
-                            if (isChecked) _enabledPaths.Add(childPath);
-                            else _enabledPaths.Remove(childPath);
+                            if (isChecked) s_enabledPaths.Add(childPath);
+                            else s_enabledPaths.Remove(childPath);
                         }
                     }
                 }
                 else
                 {
                     // File: toggle single path
-                    if (isChecked) _enabledPaths.Add(path);
-                    else _enabledPaths.Remove(path);
+                    if (isChecked) s_enabledPaths.Add(path);
+                    else s_enabledPaths.Remove(path);
                 }
             })
             .EmptyMessage(Loc.Get("package.no_assets_export"))
@@ -216,9 +216,9 @@ public static class PackageExportDialog
     /// </summary>
     private static List<TreeNode> BuildFlatNodeList()
     {
-        var allPaths = new List<string>(_explicitPaths);
-        if (_includeDependencies)
-            allPaths.AddRange(_dependencyPaths);
+        var allPaths = new List<string>(s_explicitPaths);
+        if (s_includeDependencies)
+            allPaths.AddRange(s_dependencyPaths);
 
         allPaths = [.. allPaths
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -296,8 +296,8 @@ public static class PackageExportDialog
                 files.Sort(StringComparer.OrdinalIgnoreCase);
                 foreach (string filePath in files)
                 {
-                    bool isDep = _dependencyPaths.Contains(filePath);
-                    bool enabled = _enabledPaths.Contains(filePath);
+                    bool isDep = s_dependencyPaths.Contains(filePath);
+                    bool enabled = s_enabledPaths.Contains(filePath);
                     Color? labelColor = isDep ? EditorTheme.Blue500 : null;
                     Color? iconColor = isDep ? EditorTheme.Blue500 : null;
 
@@ -326,7 +326,7 @@ public static class PackageExportDialog
             {
                 foreach (string f in files)
                 {
-                    if (_enabledPaths.Contains(f)) anyChecked = true;
+                    if (s_enabledPaths.Contains(f)) anyChecked = true;
                     else allChecked = false;
                 }
             }
@@ -349,14 +349,14 @@ public static class PackageExportDialog
             .Gap(6)
             .Enter())
         {
-            string depLabel = _dependencyPaths.Count > 0
-                ? Loc.Get("package.include_deps_count", new { count = _dependencyPaths.Count })
+            string depLabel = s_dependencyPaths.Count > 0
+                ? Loc.Get("package.include_deps_count", new { count = s_dependencyPaths.Count })
                 : Loc.Get("package.include_deps");
 
-            Origami.Checkbox(paper, "pkgexp_deps", _includeDependencies, v => _includeDependencies = v)
+            Origami.Checkbox(paper, "pkgexp_deps", s_includeDependencies, v => s_includeDependencies = v)
                 .LabelRight(depLabel).Show();
 
-            Origami.Checkbox(paper, "pkgexp_settings", _includeProjectSettings, v => _includeProjectSettings = v)
+            Origami.Checkbox(paper, "pkgexp_settings", s_includeProjectSettings, v => s_includeProjectSettings = v)
                 .LabelRight(Loc.Get("package.include_settings")).Show();
 
             // Output path
@@ -371,7 +371,7 @@ public static class PackageExportDialog
                     .FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleRight);
 
-                Origami.TextField(paper, "pkgexp_path", _outputPath, v => _outputPath = v)
+                Origami.TextField(paper, "pkgexp_path", s_outputPath, v => s_outputPath = v)
                     .Width(UnitValue.Stretch()).Show();
 
                 Origami.Button(paper, "pkgexp_browse", "...", () =>
@@ -382,10 +382,10 @@ public static class PackageExportDialog
                             {
                                 if (!path.EndsWith(".prowlpackage", StringComparison.OrdinalIgnoreCase))
                                     path += ".prowlpackage";
-                                _outputPath = path;
+                                s_outputPath = path;
                             }
                         },
-                        startPath: Path.GetDirectoryName(_outputPath),
+                        startPath: Path.GetDirectoryName(s_outputPath),
                         filters: ["*.prowlpackage"],
                         filterLabels: [Loc.Get("editor.filter_package")]);
                     }).Width(30).Show();
@@ -401,8 +401,8 @@ public static class PackageExportDialog
             .Gap(8)
             .Enter())
         {
-            int enabledCount = _enabledPaths.Count;
-            int totalInTree = _explicitPaths.Count + (_includeDependencies ? _dependencyPaths.Count : 0);
+            int enabledCount = s_enabledPaths.Count;
+            int totalInTree = s_explicitPaths.Count + (s_includeDependencies ? s_dependencyPaths.Count : 0);
 
             paper.Box("pkgexp_count")
                 .Height(24).PaddingLeft(12)
@@ -421,13 +421,13 @@ public static class PackageExportDialog
 
     private static void DoExport()
     {
-        if (string.IsNullOrWhiteSpace(_outputPath))
+        if (string.IsNullOrWhiteSpace(s_outputPath))
         {
             Origami.Message(Loc.Get("package.export_error"), Loc.Get("package.err_no_path"));
             return;
         }
 
-        if (_enabledPaths.Count == 0)
+        if (s_enabledPaths.Count == 0)
         {
             Origami.Message(Loc.Get("package.export_error"), Loc.Get("package.err_no_assets"));
             return;
@@ -435,10 +435,10 @@ public static class PackageExportDialog
 
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_outputPath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(s_outputPath)!);
             // Pass includeDependencies=false since we already resolved deps into the enabled set
-            ProwlPackage.Export(_outputPath, _enabledPaths, _includeProjectSettings, includeDependencies: false);
-            Toasts.Success(Loc.Get("package.exported_title"), Loc.Get("package.exported_msg", new { count = _enabledPaths.Count }));
+            ProwlPackage.Export(s_outputPath, s_enabledPaths, s_includeProjectSettings, includeDependencies: false);
+            Toasts.Success(Loc.Get("package.exported_title"), Loc.Get("package.exported_msg", new { count = s_enabledPaths.Count }));
             Close();
         }
         catch (Exception ex)

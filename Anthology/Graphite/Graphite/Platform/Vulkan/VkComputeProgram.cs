@@ -8,30 +8,30 @@ namespace Prowl.Graphite.Vk;
 
 internal unsafe partial class VkComputeProgram : ComputeProgram, IVkDescriptorProgram
 {
-    DescriptorSetLayout[] IVkDescriptorProgram.DescriptorSetLayouts => DescriptorSetLayouts;
-    DescriptorResourceCounts[] IVkDescriptorProgram.PerSetCounts => PerSetCounts;
-    PipelineLayout IVkDescriptorProgram.PipelineLayout => PipelineLayout;
-    uint IVkDescriptorProgram.ResourceSetCount => ResourceSetCount;
-    VkDescriptorSetCache IVkDescriptorProgram.DescriptorCache => DescriptorCache;
+    DescriptorSetLayout[] IVkDescriptorProgram.DescriptorSetLayouts => _descriptorSetLayouts;
+    DescriptorResourceCounts[] IVkDescriptorProgram.PerSetCounts => _perSetCounts;
+    PipelineLayout IVkDescriptorProgram.PipelineLayout => _pipelineLayout;
+    uint IVkDescriptorProgram.ResourceSetCount => _resourceSetCount;
+    VkDescriptorSetCache IVkDescriptorProgram.DescriptorCache => _descriptorCache;
 
     private readonly VkGraphicsDevice _gd;
     private readonly ShaderModule _module;
 
     /// <summary>DSLs by set index. Empty DSL for gaps.</summary>
-    internal readonly DescriptorSetLayout[] DescriptorSetLayouts;
+    internal readonly DescriptorSetLayout[] _descriptorSetLayouts;
 
     /// <summary>Per-set resource counts, parallel to DescriptorSetLayouts.</summary>
-    internal readonly DescriptorResourceCounts[] PerSetCounts;
+    internal readonly DescriptorResourceCounts[] _perSetCounts;
 
-    internal readonly PipelineLayout PipelineLayout;
-    internal readonly VkPipelineHandle DevicePipeline;
-    internal readonly ulong PipelineId;
-    internal readonly uint ResourceSetCount;
+    internal readonly PipelineLayout _pipelineLayout;
+    internal readonly VkPipelineHandle _devicePipeline;
+    internal readonly ulong _pipelineId;
+    internal readonly uint _resourceSetCount;
 
     /// <summary>
     /// Cross-frame descriptor set cache for this program, keyed by bound resources.
     /// </summary>
-    internal readonly VkDescriptorSetCache DescriptorCache;
+    internal readonly VkDescriptorSetCache _descriptorCache;
 
     private readonly DescriptorSetLayout _emptyDescriptorSetLayout;
 
@@ -46,16 +46,16 @@ internal unsafe partial class VkComputeProgram : ComputeProgram, IVkDescriptorPr
         {
             shaderModuleCI.CodeSize = (UIntPtr)stage.ShaderBytes.Length;
             shaderModuleCI.PCode = (uint*)codePtr;
-            _gd.Vk.CreateShaderModule(gd.Device, in shaderModuleCI, null, out _module).CheckResult();
+            _gd._vk.CreateShaderModule(gd._device, in shaderModuleCI, null, out _module).CheckResult();
         }
 
-        (DescriptorSetLayouts, PerSetCounts, PipelineLayout, ResourceSetCount, _emptyDescriptorSetLayout)
+        (_descriptorSetLayouts, _perSetCounts, _pipelineLayout, _resourceSetCount, _emptyDescriptorSetLayout)
             = VkDescriptorLayoutBuilder.Build(_gd, ResourceLayoutsArray, PushConstants);
 
         ComputePipelineCreateInfo pipelineCI = new()
         {
             SType = StructureType.ComputePipelineCreateInfo,
-            Layout = PipelineLayout
+            Layout = _pipelineLayout
         };
 
         PipelineShaderStageCreateInfo stageCI = new()
@@ -69,11 +69,11 @@ internal unsafe partial class VkComputeProgram : ComputeProgram, IVkDescriptorPr
         stageCI.PName = entryPointPtr;
         pipelineCI.Stage = stageCI;
 
-        _gd.Vk.CreateComputePipelines(_gd.Device, _gd.DriverPipelineCache, 1, in pipelineCI, null, out VkPipelineHandle pipeline).CheckResult();
-        DevicePipeline = pipeline;
-        PipelineId = gd.NextPipelineId();
+        _gd._vk.CreateComputePipelines(_gd._device, _gd._driverPipelineCache, 1, in pipelineCI, null, out VkPipelineHandle pipeline).CheckResult();
+        _devicePipeline = pipeline;
+        _pipelineId = gd.NextPipelineId();
 
-        DescriptorCache = new VkDescriptorSetCache(_gd);
+        _descriptorCache = new VkDescriptorSetCache(_gd);
 
         Constructor_RecordAllocations(stage);
     }
@@ -84,10 +84,10 @@ internal unsafe partial class VkComputeProgram : ComputeProgram, IVkDescriptorPr
 
     private void DestroyNative()
     {
-        _gd.Vk.DestroyPipeline(_gd.Device, DevicePipeline, null);
-        _gd.Vk.DestroyShaderModule(_gd.Device, _module, null);
-        VkDescriptorLayoutBuilder.Destroy(_gd, DescriptorSetLayouts, _emptyDescriptorSetLayout, PipelineLayout);
-        DescriptorCache.Destroy();
+        _gd._vk.DestroyPipeline(_gd._device, _devicePipeline, null);
+        _gd._vk.DestroyShaderModule(_gd._device, _module, null);
+        VkDescriptorLayoutBuilder.Destroy(_gd, _descriptorSetLayouts, _emptyDescriptorSetLayout, _pipelineLayout);
+        _descriptorCache.Destroy();
         DisposeCore_RecordFrees();
     }
 }

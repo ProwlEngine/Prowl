@@ -6,23 +6,23 @@ internal unsafe partial class VkCommandBuffer
 {
     private protected override void PushDebugGroupCore(string name)
     {
-        if (_gd.DebugUtils == null) return;
+        if (_gd._debugUtils == null) return;
 
         byte* utf8Ptr = stackalloc byte[Utf8Stack.ByteCount(name)];
         DebugUtilsLabelEXT label = Label(name, utf8Ptr);
-        _gd.DebugUtils.CmdBeginDebugUtilsLabel(_cb, &label);
+        _gd._debugUtils.CmdBeginDebugUtilsLabel(_cb, &label);
     }
 
     private protected override void InsertDebugMarkerCore(string name)
     {
-        if (_gd.DebugUtils == null) return;
+        if (_gd._debugUtils == null) return;
 
         byte* utf8Ptr = stackalloc byte[Utf8Stack.ByteCount(name)];
         DebugUtilsLabelEXT label = Label(name, utf8Ptr);
-        _gd.DebugUtils.CmdInsertDebugUtilsLabel(_cb, &label);
+        _gd._debugUtils.CmdInsertDebugUtilsLabel(_cb, &label);
     }
 
-    private protected override void PopDebugGroupCore() => _gd.DebugUtils?.CmdEndDebugUtilsLabel(_cb);
+    private protected override void PopDebugGroupCore() => _gd._debugUtils?.CmdEndDebugUtilsLabel(_cb);
 
     private static DebugUtilsLabelEXT Label(string name, byte* utf8Buffer)
     {

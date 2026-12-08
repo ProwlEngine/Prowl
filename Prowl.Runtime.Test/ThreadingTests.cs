@@ -631,8 +631,8 @@ public class ThreadingTests : RuntimeTestBase
     {
         using var loop = new LoopScope();
         var errors = new List<string>();
-        void capture(LogEvent e) { if (e.Severity == LogSeverity.Exception) lock (errors) errors.Add(e.Message); }
-        Debug.OnLog += capture;
+        void Capture(LogEvent e) { if (e.Severity == LogSeverity.Exception) lock (errors) errors.Add(e.Message); }
+        Debug.OnLog += Capture;
         try
         {
             using var cancel = new CancellationTokenSource();
@@ -659,7 +659,7 @@ public class ThreadingTests : RuntimeTestBase
         }
         finally
         {
-            Debug.OnLog -= capture;
+            Debug.OnLog -= Capture;
         }
     }
 
@@ -723,8 +723,8 @@ public class ThreadingTests : RuntimeTestBase
         using var loop = new LoopScope();
         var slow = new TaskCompletionSource();
         string? logged = null;
-        void capture(LogEvent e) { if (e.Severity == LogSeverity.Exception && e.Message.Contains("late failure")) logged = e.Message; }
-        Debug.OnLog += capture;
+        void Capture(LogEvent e) { if (e.Severity == LogSeverity.Exception && e.Message.Contains("late failure")) logged = e.Message; }
+        Debug.OnLog += Capture;
         try
         {
             async void Fails()
@@ -741,7 +741,7 @@ public class ThreadingTests : RuntimeTestBase
         }
         finally
         {
-            Debug.OnLog -= capture;
+            Debug.OnLog -= Capture;
         }
     }
 

@@ -24,16 +24,16 @@ public static class BuiltInAssets
         public Func<Asset> Loader;
     }
 
-    private static readonly Dictionary<Guid, BuiltInEntry> _entries = [];
-    private static readonly object _initLock = new();
-    private static volatile bool _initialized;
+    private static readonly Dictionary<Guid, BuiltInEntry> s_entries = [];
+    private static readonly object s_initLock = new();
+    private static volatile bool s_initialized;
 
     public static IReadOnlyDictionary<Guid, BuiltInEntry> Entries
     {
         get
         {
             Initialize();
-            return _entries;
+            return s_entries;
         }
     }
 
@@ -55,12 +55,12 @@ public static class BuiltInAssets
     /// </summary>
     public static void Initialize()
     {
-        if (_initialized) return;
-        lock (_initLock)
+        if (s_initialized) return;
+        lock (s_initLock)
         {
-            if (_initialized) return;
+            if (s_initialized) return;
             RegisterAll();
-            _initialized = true;
+            s_initialized = true;
         }
     }
 
@@ -120,7 +120,7 @@ public static class BuiltInAssets
     private static void Register(string path, string name, Type type, Func<Asset> loader)
     {
         Guid guid = DeterministicGuid(path);
-        _entries[guid] = new BuiltInEntry
+        s_entries[guid] = new BuiltInEntry
         {
             Guid = guid,
             Name = name,
@@ -133,7 +133,7 @@ public static class BuiltInAssets
     /// <summary>Builds a built-in asset into the staging copy the database fills its stable object from.</summary>
     internal static bool ReadContent(Guid guid, Asset staging)
     {
-        if (!_entries.TryGetValue(guid, out BuiltInEntry entry)) return false;
+        if (!s_entries.TryGetValue(guid, out BuiltInEntry entry)) return false;
 
         try
         {

@@ -35,9 +35,9 @@ public sealed class RectTool : SceneTool
     private const float ClickThreshold = 4f;
     private const float MinSize = 1e-4f;
 
-    private static readonly Color OutlineColor = new(0.80f, 0.75f, 0.80f, 1f);
-    private static readonly Color MoveColor = new(0.40f, 1.00f, 0.60f, 1f);
-    private static readonly Color HotColor = new(1f, 1f, 1f, 1f);
+    private static readonly Color s_outlineColor = new(0.80f, 0.75f, 0.80f, 1f);
+    private static readonly Color s_moveColor = new(0.40f, 1.00f, 0.60f, 1f);
+    private static readonly Color s_hotColor = new(1f, 1f, 1f, 1f);
 
     private readonly Texture2D _handleTexture = Texture2D.ParseDefault(DefaultTexture.Handle);
 
@@ -287,7 +287,7 @@ public sealed class RectTool : SceneTool
     private void DrawHandles(Float2 min, Float2 max, Func<Float2, Float3> toWorld)
     {
         bool moving = _active == Handle.Move || (_active == Handle.None && _hover == Handle.Move);
-        Color outline = moving ? MoveColor : OutlineColor;
+        Color outline = moving ? s_moveColor : s_outlineColor;
         Float3 bl = toWorld(min), br = toWorld(new Float2(max.X, min.Y)), tr = toWorld(max), tl = toWorld(new Float2(min.X, max.Y));
         Debug.DrawLine(bl, br, outline);
         Debug.DrawLine(br, tr, outline);
@@ -308,7 +308,7 @@ public sealed class RectTool : SceneTool
     private void DrawHandle(Handle handle, Float3 world)
     {
         bool hot = _active == handle || (_active == Handle.None && _hover == handle);
-        Debug.DrawIcon(_handleTexture, world, 7.5f, hot ? HotColor : OutlineColor);
+        Debug.DrawIcon(_handleTexture, world, 7.5f, hot ? s_hotColor : s_outlineColor);
     }
 
     private void EndDrag(HandleContext ctx)

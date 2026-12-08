@@ -13,18 +13,18 @@ namespace Prowl.Runtime.Resources;
 /// </summary>
 public sealed class Texture3D : Texture, ISerializable
 {
-    private static Texture3D? _white;
+    private static Texture3D? s_white;
     public static Texture3D White
     {
         get
         {
-            if (_white.IsNotValid())
+            if (s_white.IsNotValid())
             {
-                _white = new Texture3D(1, 1, 1);
+                s_white = new Texture3D(1, 1, 1);
                 byte[] data = [255, 255, 255, 255]; // RGBA white
-                _white.SetData(new Memory<byte>(data));
+                s_white.SetData(new Memory<byte>(data));
             }
-            return _white;
+            return s_white;
         }
     }
 

@@ -16,14 +16,14 @@ public class EditorSettings
 {
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
 
-    private static EditorSettings? _instance;
+    private static EditorSettings? s_instance;
     public static EditorSettings Instance
     {
-        get => _instance ??= Load();
-        internal set => _instance = value;
+        get => s_instance ??= Load();
+        internal set => s_instance = value;
     }
 
-    private static readonly string _filePath = Path.Combine(
+    private static readonly string s_filePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Prowl", "EditorSettings.json");
 
@@ -136,7 +136,7 @@ public class EditorSettings
         EditorTheme.StatusBarHeight = t.StatusBarHeight;
         EditorTheme.RowHeight = t.RowHeight;
         EditorTheme.FontSize = t.FontSize;
-        EditorTheme.LabelWidth = t.LabelWidth;
+        EditorTheme.LabelWidthPercent = t.LabelWidthPercent;
         EditorTheme.Spacing = t.Spacing;
         EditorTheme.Padding = t.Padding;
         EditorTheme.SplitterSize = t.DockSpacing;
@@ -174,10 +174,10 @@ public class EditorSettings
     {
         try
         {
-            string dir = Path.GetDirectoryName(_filePath)!;
+            string dir = Path.GetDirectoryName(s_filePath)!;
             Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(this, s_indented);
-            File.WriteAllText(_filePath, json);
+            File.WriteAllText(s_filePath, json);
             s_knownJson = json;
         }
         catch (Exception ex)
@@ -190,9 +190,9 @@ public class EditorSettings
     {
         try
         {
-            if (File.Exists(_filePath))
+            if (File.Exists(s_filePath))
             {
-                string json = File.ReadAllText(_filePath);
+                string json = File.ReadAllText(s_filePath);
                 EditorSettings? settings = JsonSerializer.Deserialize<EditorSettings>(json);
                 s_knownJson = json;
                 if (settings != null)
@@ -219,8 +219,8 @@ public class EditorSettings
         string json;
         try
         {
-            if (!File.Exists(_filePath)) return;
-            json = File.ReadAllText(_filePath);
+            if (!File.Exists(s_filePath)) return;
+            json = File.ReadAllText(s_filePath);
         }
         catch (IOException) { return; } // still being written, the next change event retries
 

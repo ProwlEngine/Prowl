@@ -146,7 +146,7 @@ public sealed partial class PackageManager : IDisposable
         => _packages.FirstOrDefault(p => p.AssetFolder != null && (assetPath.Equals(p.AssetFolder, StringComparison.OrdinalIgnoreCase)
             || assetPath.StartsWith(p.AssetFolder + "/", StringComparison.OrdinalIgnoreCase)));
 
-    public PackageStatus StatusOf(string name) => _status.TryGetValue(name, out PackageStatus? status) ? status : PackageStatus.None;
+    public PackageStatus StatusOf(string name) => _status.TryGetValue(name, out PackageStatus? status) ? status : PackageStatus.s_none;
 
     /// <summary>The packages that list <paramref name="name"/> among their dependencies.</summary>
     public IReadOnlyList<InstalledPackage> DependentsOf(string name)

@@ -47,7 +47,7 @@ public sealed class OceanQuery
     /// <summary>Whether answers have arrived.</summary>
     public bool Ready { get; internal set; }
 
-    internal long Asked;
+    internal long _asked;
 }
 
 /// <summary>
@@ -140,9 +140,9 @@ public sealed class OceanQueries : IDisposable
         ReadOnlySpan<Float4> answers = MemoryMarshal.Cast<byte, Float4>(result.Data);
         foreach ((OceanQuery query, int first) in batch)
         {
-            if (query.Asked > asked)
+            if (query._asked > asked)
                 continue;
-            double seconds = Stopwatch.GetElapsedTime(query.Asked, asked).TotalSeconds;
+            double seconds = Stopwatch.GetElapsedTime(query._asked, asked).TotalSeconds;
             bool timed = query.Ready && seconds > 1e-4;
             int count = Math.Min(query.Points.Length, answers.Length / 2 - first);
             for (int i = 0; i < count; i++)
@@ -159,7 +159,7 @@ public sealed class OceanQueries : IDisposable
                 query.Depths[i] = answer.W;
                 query.Flows[i] = new Float2(flow.X, flow.Y);
             }
-            query.Asked = asked;
+            query._asked = asked;
             query.Ready = true;
         }
     }

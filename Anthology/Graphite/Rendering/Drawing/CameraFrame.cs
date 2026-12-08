@@ -314,7 +314,7 @@ internal sealed class CameraFrame : IDisposable
     {
         Counts.Clear();
         uint stride = (uint)Marshal.SizeOf<IndirectDrawIndexedArguments>();
-        foreach ((BucketSet.ItemDraw item, DrawList list, RenderResourceID source, uint offset) in Sink.Counts)
+        foreach ((BucketSet.ItemDraw item, DrawList list, RenderResourceID source, uint offset) in Sink._counts)
         {
             int at = Lists.IndexOf(list);
             if (at < 0 || item.FirstCommand < 0)

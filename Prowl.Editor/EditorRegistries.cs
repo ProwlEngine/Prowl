@@ -67,49 +67,49 @@ public static class EditorRegistries
 
     #region Data
 
-    private static readonly Dictionary<Type, Type> _customEditorTypes = [];
-    private static readonly Dictionary<Type, CustomEditor> _customEditorCache = [];
-    private static readonly Dictionary<Type, Type> _propertyEditorTypes = [];
-    private static readonly Dictionary<Type, PropertyEditor> _propertyEditorCache = [];
-    private static readonly Dictionary<Type, Type> _assetEditorTypes = [];
-    private static readonly Dictionary<Type, AssetImporterEditor> _assetEditorCache = [];
-    private static readonly Dictionary<Type, Type> _nodeEditorTypes = [];
+    private static readonly Dictionary<Type, Type> s_customEditorTypes = [];
+    private static readonly Dictionary<Type, CustomEditor> s_customEditorCache = [];
+    private static readonly Dictionary<Type, Type> s_propertyEditorTypes = [];
+    private static readonly Dictionary<Type, PropertyEditor> s_propertyEditorCache = [];
+    private static readonly Dictionary<Type, Type> s_assetEditorTypes = [];
+    private static readonly Dictionary<Type, AssetImporterEditor> s_assetEditorCache = [];
+    private static readonly Dictionary<Type, Type> s_nodeEditorTypes = [];
 
     // Keyed by importer type name, matching AssetEntry.ImporterType.
-    private static readonly Dictionary<string, Type> _assetEditorTypesByImporter = [];
-    private static readonly Dictionary<string, AssetImporterEditor> _assetEditorByImporterCache = [];
+    private static readonly Dictionary<string, Type> s_assetEditorTypesByImporter = [];
+    private static readonly Dictionary<string, AssetImporterEditor> s_assetEditorByImporterCache = [];
 
-    private static readonly Dictionary<string, Type> _importersByExt = [with(StringComparer.OrdinalIgnoreCase)];
-    private static readonly Dictionary<string, Type> _importersByName = [with(StringComparer.OrdinalIgnoreCase)];
-    public static IEnumerable<string> RegisteredImporterExtensions => _importersByExt.Keys;
+    private static readonly Dictionary<string, Type> s_importersByExt = [with(StringComparer.OrdinalIgnoreCase)];
+    private static readonly Dictionary<string, Type> s_importersByName = [with(StringComparer.OrdinalIgnoreCase)];
+    public static IEnumerable<string> RegisteredImporterExtensions => s_importersByExt.Keys;
 
-    private static readonly Dictionary<Type, string> _componentIcons = [];
+    private static readonly Dictionary<Type, string> s_componentIcons = [];
 
-    private static readonly Dictionary<Type, IThumbnailGenerator> _thumbnailGenerators = [];
+    private static readonly Dictionary<Type, IThumbnailGenerator> s_thumbnailGenerators = [];
 
-    private static readonly List<DropHandlerEntry> _dropHandlers = [];
+    private static readonly List<DropHandlerEntry> s_dropHandlers = [];
 
-    private static readonly List<SettingsEntry> _settingsEntries = [];
-    public static IReadOnlyList<SettingsEntry> SettingsEntries => _settingsEntries;
+    private static readonly List<SettingsEntry> s_settingsEntries = [];
+    public static IReadOnlyList<SettingsEntry> SettingsEntries => s_settingsEntries;
 
-    private static readonly List<ScriptTemplate> _scriptTemplates = [];
-    public static IReadOnlyList<ScriptTemplate> ScriptTemplates => _scriptTemplates;
+    private static readonly List<ScriptTemplate> s_scriptTemplates = [];
+    public static IReadOnlyList<ScriptTemplate> ScriptTemplates => s_scriptTemplates;
 
-    private static readonly Dictionary<string, string> _fileIcons = [with(StringComparer.OrdinalIgnoreCase)];
-    private static string _defaultFileIcon = EditorIcons.File;
+    private static readonly Dictionary<string, string> s_fileIcons = [with(StringComparer.OrdinalIgnoreCase)];
+    private static string s_defaultFileIcon = EditorIcons.File;
 
-    private static readonly Dictionary<string, AssetDoubleClickHandler> _doubleClickHandlers = [with(StringComparer.OrdinalIgnoreCase)];
+    private static readonly Dictionary<string, AssetDoubleClickHandler> s_doubleClickHandlers = [with(StringComparer.OrdinalIgnoreCase)];
 
-    private static readonly List<Action<OpenScene>> _sceneSavedCallbacks = [];
-    private static readonly List<Action> _undoRedoCallbacks = [];
+    private static readonly List<Action<OpenScene>> s_sceneSavedCallbacks = [];
+    private static readonly List<Action> s_undoRedoCallbacks = [];
 
-    private static readonly List<MethodInfo> _initOnLoadMethods = [];
+    private static readonly List<MethodInfo> s_initOnLoadMethods = [];
 
     #endregion
 
     #region Lifecycle
 
-    private static bool _initialized;
+    private static bool s_initialized;
 
     /// <summary> Resets all registries to their uninitialized state, rescans all assemblies, and triggers project-opened callbacks. </summary>
     public static void Reinitialize() { ClearAll(); Initialize(); OnProjectOpened(); }
@@ -117,50 +117,50 @@ public static class EditorRegistries
     /// <summary> Clears every registry, unsubscribes all editor callbacks, and resets the build target registry to built-in values. </summary>
     public static void ClearAll()
     {
-        _initialized = false;
+        s_initialized = false;
 
-        _customEditorTypes.Clear(); _customEditorCache.Clear();
-        _propertyEditorTypes.Clear(); _propertyEditorCache.Clear();
-        _assetEditorTypes.Clear(); _assetEditorCache.Clear();
-        _nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
-        _assetEditorTypesByImporter.Clear(); _assetEditorByImporterCache.Clear();
+        s_customEditorTypes.Clear(); s_customEditorCache.Clear();
+        s_propertyEditorTypes.Clear(); s_propertyEditorCache.Clear();
+        s_assetEditorTypes.Clear(); s_assetEditorCache.Clear();
+        s_nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
+        s_assetEditorTypesByImporter.Clear(); s_assetEditorByImporterCache.Clear();
 
-        _importersByExt.Clear();
-        _customAssetExtensions.Clear();
-        _assetMenuEntries.Clear();
-        _importersByName.Clear();
+        s_importersByExt.Clear();
+        s_customAssetExtensions.Clear();
+        s_assetMenuEntries.Clear();
+        s_importersByName.Clear();
         EditorAssetBackend.ClearImporterCache();
 
-        _componentIcons.Clear();
-        _thumbnailGenerators.Clear();
+        s_componentIcons.Clear();
+        s_thumbnailGenerators.Clear();
 
         SceneToolManager.Clear();
-        _dropHandlers.Clear();
+        s_dropHandlers.Clear();
 
-        _settingsEntries.Clear();
+        s_settingsEntries.Clear();
         Build.TargetRegistry.Shared.ResetToBuiltIns();
 
         MenuItemAttribute.Clear();
         CliCommands.Clear();
-        _scriptTemplates.Clear();
+        s_scriptTemplates.Clear();
 
-        _fileIcons.Clear();
-        _defaultFileIcon = EditorIcons.File;
-        _doubleClickHandlers.Clear();
+        s_fileIcons.Clear();
+        s_defaultFileIcon = EditorIcons.File;
+        s_doubleClickHandlers.Clear();
 
-        foreach (Action<OpenScene> del in _sceneSavedCallbacks) EditorSceneManager.SceneSaved -= del;
-        _sceneSavedCallbacks.Clear();
-        foreach (Action del in _undoRedoCallbacks) Undo.UndoRedoPerformed -= del;
-        _undoRedoCallbacks.Clear();
+        foreach (Action<OpenScene> del in s_sceneSavedCallbacks) EditorSceneManager.SceneSaved -= del;
+        s_sceneSavedCallbacks.Clear();
+        foreach (Action del in s_undoRedoCallbacks) Undo.UndoRedoPerformed -= del;
+        s_undoRedoCallbacks.Clear();
 
-        _initOnLoadMethods.Clear();
+        s_initOnLoadMethods.Clear();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>
     public static void Initialize()
     {
-        if (_initialized) return;
-        _initialized = true;
+        if (s_initialized) return;
+        s_initialized = true;
 
         RegisterBuiltInFileIcons();
 
@@ -213,23 +213,23 @@ public static class EditorRegistries
         // Anything creatable from the Assets menu has to be readable again. Extensions with their own
         // importer keep it; the rest would otherwise fall through to DefaultImporter, which tracks the
         // file and produces no asset, leaving a custom asset that can be made but never loaded.
-        foreach (string ext in _customAssetExtensions)
-            if (!_importersByExt.ContainsKey(ext))
-                _importersByExt[ext] = typeof(Importers.CustomAssetImporter);
-        _importersByName[nameof(Importers.CustomAssetImporter)] = typeof(Importers.CustomAssetImporter);
+        foreach (string ext in s_customAssetExtensions)
+            if (!s_importersByExt.ContainsKey(ext))
+                s_importersByExt[ext] = typeof(Importers.CustomAssetImporter);
+        s_importersByName[nameof(Importers.CustomAssetImporter)] = typeof(Importers.CustomAssetImporter);
 
-        _scriptTemplates.Sort((a, b) =>
+        s_scriptTemplates.Sort((a, b) =>
         {
             int c = a.Order.CompareTo(b.Order);
             return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
-        _dropHandlers.Sort((a, b) => a.Order.CompareTo(b.Order));
-        _settingsEntries.Sort((a, b) => a.Order.CompareTo(b.Order));
+        s_dropHandlers.Sort((a, b) => a.Order.CompareTo(b.Order));
+        s_settingsEntries.Sort((a, b) => a.Order.CompareTo(b.Order));
 
-        foreach (Action<OpenScene> del in _sceneSavedCallbacks) EditorSceneManager.SceneSaved += del;
-        foreach (Action del in _undoRedoCallbacks) Undo.UndoRedoPerformed += del;
+        foreach (Action<OpenScene> del in s_sceneSavedCallbacks) EditorSceneManager.SceneSaved += del;
+        foreach (Action del in s_undoRedoCallbacks) Undo.UndoRedoPerformed += del;
 
-        foreach (MethodInfo m in _initOnLoadMethods)
+        foreach (MethodInfo m in s_initOnLoadMethods)
         {
             try { m.Invoke(null, null); }
             catch (Exception ex) { Debug.LogError($"[InitializeOnLoad] {m.DeclaringType?.Name}.{m.Name}: {ex.InnerException?.Message ?? ex.Message}"); }
@@ -244,21 +244,21 @@ public static class EditorRegistries
     {
         if (!typeof(CustomEditor).IsAssignableFrom(type) || type.IsAbstract) return;
         Type? target = type.GetCustomAttribute<CustomEditorAttribute>()?.TargetType;
-        if (target != null) _customEditorTypes[target] = type;
+        if (target != null) s_customEditorTypes[target] = type;
     }
 
     private static void ScanNodeEditor(Type type)
     {
         if (type.IsAbstract) return;
         foreach (NodeEditorAttribute attr in type.GetCustomAttributes<NodeEditorAttribute>())
-            _nodeEditorTypes[attr.NodeType] = type;
+            s_nodeEditorTypes[attr.NodeType] = type;
     }
 
     private static void ScanPropertyEditor(Type type)
     {
         if (!typeof(PropertyEditor).IsAssignableFrom(type) || type.IsAbstract) return;
         Type? target = type.GetCustomAttribute<CustomPropertyEditorAttribute>()?.TargetType;
-        if (target != null) _propertyEditorTypes[target] = type;
+        if (target != null) s_propertyEditorTypes[target] = type;
     }
 
     private static void ScanAssetEditor(Type type)
@@ -271,9 +271,9 @@ public static class EditorRegistries
         // a shared type: a model imports into a PrefabAsset like any prefab, but still needs its own
         // import settings, which the PrefabAsset editor knows nothing about.
         if (typeof(AssetImporter).IsAssignableFrom(target))
-            _assetEditorTypesByImporter[target.Name] = type;
+            s_assetEditorTypesByImporter[target.Name] = type;
         else
-            _assetEditorTypes[target] = type;
+            s_assetEditorTypes[target] = type;
     }
 
     private static void ScanImporter(Type type)
@@ -281,16 +281,16 @@ public static class EditorRegistries
         if (!typeof(AssetImporter).IsAssignableFrom(type) || type.IsAbstract) return;
         ImporterForAttribute? attr = type.GetCustomAttribute<ImporterForAttribute>();
         if (attr == null) return;
-        _importersByName[type.Name] = type;
+        s_importersByName[type.Name] = type;
         foreach (string ext in attr.Extensions)
-            _importersByExt[NormalizeExt(ext)] = type;
+            s_importersByExt[NormalizeExt(ext)] = type;
     }
 
     private static void ScanComponentIcon(Type type)
     {
         ComponentIconAttribute? attr = type.GetCustomAttribute<ComponentIconAttribute>(inherit: false);
         if (attr != null && !string.IsNullOrEmpty(attr.Icon))
-            _componentIcons[type] = attr.Icon;
+            s_componentIcons[type] = attr.Icon;
     }
 
     private static void ScanThumbnailGenerator(Type type)
@@ -298,7 +298,7 @@ public static class EditorRegistries
         if (type.IsAbstract || !typeof(IThumbnailGenerator).IsAssignableFrom(type)) return;
         CustomThumbnailGeneratorAttribute? attr = type.GetCustomAttribute<CustomThumbnailGeneratorAttribute>();
         if (attr == null) return;
-        try { _thumbnailGenerators[attr.TargetType] = (IThumbnailGenerator)Activator.CreateInstance(type)!; }
+        try { s_thumbnailGenerators[attr.TargetType] = (IThumbnailGenerator)Activator.CreateInstance(type)!; }
         catch { }
     }
 
@@ -333,7 +333,7 @@ public static class EditorRegistries
         if (attr == null) return;
         try
         {
-            _dropHandlers.Add(new DropHandlerEntry
+            s_dropHandlers.Add(new DropHandlerEntry
             {
                 AssetType = attr.TargetType,
                 Order = attr.Order,
@@ -353,7 +353,7 @@ public static class EditorRegistries
         if (attr == null) return;
         try
         {
-            _settingsEntries.Add(new SettingsEntry
+            s_settingsEntries.Add(new SettingsEntry
             {
                 Type = type,
                 Name = attr.Name,
@@ -391,15 +391,15 @@ public static class EditorRegistries
     }
 
     /// <summary>Extensions claimed by a create-asset menu entry, resolved to an importer after the scan.</summary>
-    private static readonly HashSet<string> _customAssetExtensions = [];
+    private static readonly HashSet<string> s_customAssetExtensions = [];
 
-    private static readonly List<AssetMenuEntry> _assetMenuEntries = [];
+    private static readonly List<AssetMenuEntry> s_assetMenuEntries = [];
 
     /// <summary> Every asset type that can be created from the Assets/Create menu. </summary>
-    public static IReadOnlyList<AssetMenuEntry> AssetMenuEntries => _assetMenuEntries;
+    public static IReadOnlyList<AssetMenuEntry> AssetMenuEntries => s_assetMenuEntries;
 
     /// <summary>Types whose "Create" menu entry needs more than a blank instance.</summary>
-    private static readonly Dictionary<Type, Func<object>> _assetFactories = new()
+    private static readonly Dictionary<Type, Func<object>> s_assetFactories = new()
     {
         [typeof(Runtime.Resources.SceneAsset)] = GUI.SceneView.EditorSceneManager.CreateDefaultContent,
     };
@@ -416,11 +416,11 @@ public static class EditorRegistries
             Extension = attr.Extension,
             Icon = attr.Icon,
             Order = attr.Order,
-            Factory = _assetFactories.GetValueOrDefault(type),
+            Factory = s_assetFactories.GetValueOrDefault(type),
         };
         if (!string.IsNullOrEmpty(attr.Extension))
-            _customAssetExtensions.Add(NormalizeExt(attr.Extension));
-        _assetMenuEntries.Add(entry);
+            s_customAssetExtensions.Add(NormalizeExt(attr.Extension));
+        s_assetMenuEntries.Add(entry);
         MenuItemAttribute.Register("Assets/Create/" + attr.Name, () => AssetCreateMenu.BeginCreateAsset(entry, AssetCreateMenu.GetCurrentFolder()), attr.Order, attr.Icon);
     }
 
@@ -436,7 +436,7 @@ public static class EditorRegistries
         try
         {
             var del = (Func<string, string>)Delegate.CreateDelegate(typeof(Func<string, string>), method);
-            _scriptTemplates.Add(new ScriptTemplate(attr.Name, attr.Description, attr.Icon, attr.Order, del));
+            s_scriptTemplates.Add(new ScriptTemplate(attr.Name, attr.Description, attr.Icon, attr.Order, del));
         }
         catch (Exception ex) { Debug.LogWarning($"EditorRegistries: failed to bind script template {method.Name}: {ex.Message}"); }
     }
@@ -485,12 +485,12 @@ public static class EditorRegistries
         if (method.GetCustomAttribute<OnSceneSavedAttribute>() != null)
         {
             var del = (Action)Delegate.CreateDelegate(typeof(Action), method);
-            _sceneSavedCallbacks.Add(_ => del());
+            s_sceneSavedCallbacks.Add(_ => del());
         }
         if (method.GetCustomAttribute<OnUndoRedoAttribute>() != null)
         {
             var del = (Action)Delegate.CreateDelegate(typeof(Action), method);
-            _undoRedoCallbacks.Add(del);
+            s_undoRedoCallbacks.Add(del);
         }
     }
 
@@ -498,22 +498,22 @@ public static class EditorRegistries
     {
         if (method.GetCustomAttribute<InitializeOnLoadAttribute>() == null) return;
         if (method.GetParameters().Length != 0) return;
-        _initOnLoadMethods.Add(method);
+        s_initOnLoadMethods.Add(method);
     }
 
     #endregion
 
     #region Lookups
 
-    public static CustomEditor? GetCustomEditor(Type type) => LookupEditor(type, _customEditorTypes, _customEditorCache);
-    public static PropertyEditor? GetPropertyEditor(Type type) => LookupEditor(type, _propertyEditorTypes, _propertyEditorCache, checkInterfaces: true);
-    public static AssetImporterEditor? GetAssetEditor(Type type) => LookupEditor(type, _assetEditorTypes, _assetEditorCache);
+    public static CustomEditor? GetCustomEditor(Type type) => LookupEditor(type, s_customEditorTypes, s_customEditorCache);
+    public static PropertyEditor? GetPropertyEditor(Type type) => LookupEditor(type, s_propertyEditorTypes, s_propertyEditorCache, checkInterfaces: true);
+    public static AssetImporterEditor? GetAssetEditor(Type type) => LookupEditor(type, s_assetEditorTypes, s_assetEditorCache);
 
     /// <summary>A new instance of the graph node editor registered for a node type or one it derives from, or null for none.</summary>
     public static T? CreateNodeEditor<T>(Type nodeType) where T : class
     {
         for (Type? t = nodeType; t != null; t = t.BaseType)
-            if (_nodeEditorTypes.TryGetValue(t, out Type? editorType) && typeof(T).IsAssignableFrom(editorType))
+            if (s_nodeEditorTypes.TryGetValue(t, out Type? editorType) && typeof(T).IsAssignableFrom(editorType))
                 return TryCreate(editorType, out T? editor) ? editor : null;
         return null;
     }
@@ -554,12 +554,12 @@ public static class EditorRegistries
     {
         if (!string.IsNullOrEmpty(entry.ImporterType))
         {
-            if (_assetEditorByImporterCache.TryGetValue(entry.ImporterType, out AssetImporterEditor? cached)) return cached;
+            if (s_assetEditorByImporterCache.TryGetValue(entry.ImporterType, out AssetImporterEditor? cached)) return cached;
 
-            if (_assetEditorTypesByImporter.TryGetValue(entry.ImporterType, out Type? editorType))
+            if (s_assetEditorTypesByImporter.TryGetValue(entry.ImporterType, out Type? editorType))
             {
                 if (TryCreate(editorType, out AssetImporterEditor? editor))
-                    return _assetEditorByImporterCache[entry.ImporterType] = editor!;
+                    return s_assetEditorByImporterCache[entry.ImporterType] = editor!;
 
                 return null;
             }
@@ -585,17 +585,17 @@ public static class EditorRegistries
 
     public static AssetImporter? GetImporter(string extension)
     {
-        if (_importersByExt.TryGetValue(NormalizeExt(extension), out Type? type))
+        if (s_importersByExt.TryGetValue(NormalizeExt(extension), out Type? type))
             return TryCreate(type, out AssetImporter? importer) ? importer : null;
         return null;
     }
 
     public static string GetImporterTypeName(string extension)
-        => _importersByExt.TryGetValue(NormalizeExt(extension), out Type? type) ? type.Name : "DefaultImporter";
+        => s_importersByExt.TryGetValue(NormalizeExt(extension), out Type? type) ? type.Name : "DefaultImporter";
 
     public static AssetImporter? CreateImporterByName(string typeName)
     {
-        if (_importersByName.TryGetValue(typeName, out Type? type))
+        if (s_importersByName.TryGetValue(typeName, out Type? type))
             return TryCreate(type, out AssetImporter? importer) ? importer : null;
         return null;
     }
@@ -608,15 +608,15 @@ public static class EditorRegistries
     public static string GetComponentIcon(Type componentType)
     {
         for (Type? cur = componentType; cur != null && cur != typeof(object); cur = cur.BaseType)
-            if (_componentIcons.TryGetValue(cur, out string? icon)) return icon;
+            if (s_componentIcons.TryGetValue(cur, out string? icon)) return icon;
         return EditorIcons.PuzzlePiece;
     }
 
     public static IThumbnailGenerator? GetThumbnailGenerator(Type type)
     {
-        if (_thumbnailGenerators.TryGetValue(type, out IThumbnailGenerator? gen)) return gen;
+        if (s_thumbnailGenerators.TryGetValue(type, out IThumbnailGenerator? gen)) return gen;
         for (Type? t = type.BaseType; t != null && t != typeof(object); t = t.BaseType)
-            if (_thumbnailGenerators.TryGetValue(t, out gen)) return gen;
+            if (s_thumbnailGenerators.TryGetValue(t, out gen)) return gen;
         return null;
     }
 
@@ -634,7 +634,7 @@ public static class EditorRegistries
         int bestDistance = int.MaxValue;
 
         // _dropHandlers is sorted by Order, so a strict improvement keeps the first of equal matches.
-        foreach (DropHandlerEntry entry in _dropHandlers)
+        foreach (DropHandlerEntry entry in s_dropHandlers)
         {
             if (!entry.AssetType.IsAssignableFrom(assetType)) continue;
 
@@ -666,13 +666,13 @@ public static class EditorRegistries
     /// <summary> Returns the registered settings instance of the specified type. If the registry has not been initialized, triggers initialization. Falls back to a transient default with a warning if the type is not registered. </summary>
     public static T GetSettings<T>() where T : ProjectSettingsBase
     {
-        foreach (SettingsEntry entry in _settingsEntries)
+        foreach (SettingsEntry entry in s_settingsEntries)
             if (entry.Instance is T t) return t;
 
-        if (!_initialized)
+        if (!s_initialized)
         {
             Initialize();
-            foreach (SettingsEntry entry in _settingsEntries)
+            foreach (SettingsEntry entry in s_settingsEntries)
                 if (entry.Instance is T t) return t;
         }
 
@@ -686,13 +686,13 @@ public static class EditorRegistries
         Project? project = Project.Current;
         if (project == null) return;
         Directory.CreateDirectory(project.ProjectSettingsPath);
-        foreach (SettingsEntry entry in _settingsEntries) SaveSettings(entry);
+        foreach (SettingsEntry entry in s_settingsEntries) SaveSettings(entry);
     }
 
     /// <summary> Saves the registered settings entry of the given type, if there is one. </summary>
     internal static void SaveSettings(Type type)
     {
-        foreach (SettingsEntry entry in _settingsEntries)
+        foreach (SettingsEntry entry in s_settingsEntries)
             if (entry.Type == type) { SaveSettings(entry); return; }
     }
 
@@ -714,7 +714,7 @@ public static class EditorRegistries
     public static void OnProjectOpened()
     {
         Preferences.OnProjectOpened();
-        foreach (SettingsEntry entry in _settingsEntries)
+        foreach (SettingsEntry entry in s_settingsEntries)
             entry.Instance.ResetToDefaults();
         LoadSettings();
     }
@@ -723,7 +723,7 @@ public static class EditorRegistries
     {
         Project? project = Project.Current;
         if (project == null) return;
-        foreach (SettingsEntry entry in _settingsEntries)
+        foreach (SettingsEntry entry in s_settingsEntries)
         {
             string yamlPath = Path.Combine(project.ProjectSettingsPath, $"{entry.Name}.yaml");
             bool loaded = false;
@@ -763,12 +763,12 @@ public static class EditorRegistries
     public static string GetFileIcon(string fileName) => GetFileIconForExtension(Path.GetExtension(fileName ?? ""));
 
     public static string GetFileIconForExtension(string extension)
-        => !string.IsNullOrEmpty(extension) && _fileIcons.TryGetValue(extension, out string? icon) ? icon : _defaultFileIcon;
+        => !string.IsNullOrEmpty(extension) && s_fileIcons.TryGetValue(extension, out string? icon) ? icon : s_defaultFileIcon;
 
     public static void RegisterFileIcon(string extension, string icon)
     {
         if (string.IsNullOrEmpty(extension) || string.IsNullOrEmpty(icon)) return;
-        _fileIcons[extension] = icon;
+        s_fileIcons[extension] = icon;
     }
 
     public static void RegisterFileIcons(string icon, params string[] extensions)
@@ -814,13 +814,13 @@ public static class EditorRegistries
     public static void RegisterDoubleClickHandler(string extension, AssetDoubleClickHandler handler)
     {
         if (string.IsNullOrEmpty(extension) || handler == null) return;
-        _doubleClickHandlers[extension] = handler;
+        s_doubleClickHandlers[extension] = handler;
     }
 
     public static bool DispatchDoubleClick(string relativePath, Guid guid)
     {
         string ext = Path.GetExtension(relativePath ?? "").ToLowerInvariant();
-        if (_doubleClickHandlers.TryGetValue(ext, out AssetDoubleClickHandler? handler))
+        if (s_doubleClickHandlers.TryGetValue(ext, out AssetDoubleClickHandler? handler))
         {
             try { return handler(relativePath!, guid); }
             catch (Exception ex) { Debug.LogError($"EditorRegistries: double-click handler for {ext} threw: {ex.Message}"); }

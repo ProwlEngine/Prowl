@@ -17,15 +17,15 @@ public sealed partial class Lowerer
 {
     // stage/version are mutable so the whole lowerer can be reused across compiles on a thread (see Reset),
     // the same TPoolAllocator-style trick the Module and instruction/token pools use to reach ~zero garbage.
-    ShaderStage stage = ShaderStage.Fragment;
-    SpirVVersion version = SpirVVersion.V1_0;
+    ShaderStage _stage = ShaderStage.Fragment;
+    SpirVVersion _version = SpirVVersion.V1_0;
 
     // glslang's Builder::addIncorporatedExtension: an extension that later SPIR-V versions folded into core
     // is declared only below the version that incorporated it. From that version on the capability alone
     // is enough, and re-declaring the extension is what the reference compiler never does.
     void AddIncorporatedExtension(string name, SpirVVersion coreFrom)
     {
-        if (version < coreFrom) _m.AddExtension(name);
+        if (_version < coreFrom) _m.AddExtension(name);
     }
 
     // Relaxed marks a mediump/lowp value: its id carries a RelaxedPrecision decoration, and the
@@ -63,23 +63,23 @@ public sealed partial class Lowerer
     sealed record CScalar(Scalar Kind, double F, long I) : CVal;
     sealed record CAgg(GlslType Type, IReadOnlyList<CVal> Parts) : CVal { public uint Materialized; }   // cached SPIR-V id (a const array is re-materialized on each index access)
 
-    static readonly VectorType Vec4 = new(Scalar.Float, 4);
-    static readonly VectorType Vec3 = new(Scalar.Float, 3);
-    static readonly VectorType UVec3 = new(Scalar.UInt, 3);
+    static readonly VectorType s_vec4 = new(Scalar.Float, 4);
+    static readonly VectorType s_vec3 = new(Scalar.Float, 3);
+    static readonly VectorType s_uVec3 = new(Scalar.UInt, 3);
 
-    static readonly VectorType Vec2 = new(Scalar.Float, 2);
-    static readonly ArrayType ClipCullType = new(Types.Float, 1);   // gl_ClipDistance/gl_CullDistance (single plane)
+    static readonly VectorType s_vec2 = new(Scalar.Float, 2);
+    static readonly ArrayType s_clipCullType = new(Types.Float, 1);   // gl_ClipDistance/gl_CullDistance (single plane)
     // The gl_PerVertex block shape, used only for type inference of gl_in[i]/gl_out[i] and gl_in.length().
-    static readonly StructType PerVertexStruct = new("gl_PerVertex",
-        [("gl_Position", Vec4), ("gl_PointSize", Types.Float), ("gl_ClipDistance", ClipCullType), ("gl_CullDistance", ClipCullType)]);
+    static readonly StructType s_perVertexStruct = new("gl_PerVertex",
+        [("gl_Position", s_vec4), ("gl_PointSize", Types.Float), ("gl_ClipDistance", s_clipCullType), ("gl_CullDistance", s_clipCullType)]);
 
     // The built-ins that live in gl_PerVertex (or the tessellation level arrays) rather than in a
     // variable of their own: they are reached through an access chain, not a plain global.
     static GlslType? PerVertexType(string name) => name switch
     {
-        "gl_Position" => Vec4,
+        "gl_Position" => s_vec4,
         "gl_PointSize" => Types.Float,
-        "gl_ClipDistance" or "gl_CullDistance" => ClipCullType,
+        "gl_ClipDistance" or "gl_CullDistance" => s_clipCullType,
         "gl_TessLevelOuter" => new ArrayType(Types.Float, 4),
         "gl_TessLevelInner" => new ArrayType(Types.Float, 2),
         _ => null,
@@ -87,28 +87,28 @@ public sealed partial class Lowerer
 
     // gl_* builtin variables: which BuiltIn, its type, whether it is an output, and any capability and
     // SPIR-V extension it requires.
-    static readonly Dictionary<string, (BuiltIn Kind, GlslType Type, bool Output, Capability? Cap, string? Ext)> Builtins = new()
+    static readonly Dictionary<string, (BuiltIn Kind, GlslType Type, bool Output, Capability? Cap, string? Ext)> s_builtins = new()
     {
         ["gl_VertexIndex"] = (BuiltIn.VertexIndex, Types.Int, false, null, null),
         ["gl_InstanceIndex"] = (BuiltIn.InstanceIndex, Types.Int, false, null, null),
-        ["gl_FragCoord"] = (BuiltIn.FragCoord, Vec4, false, null, null),
+        ["gl_FragCoord"] = (BuiltIn.FragCoord, s_vec4, false, null, null),
         ["gl_FrontFacing"] = (BuiltIn.FrontFacing, Types.Bool, false, null, null),
-        ["gl_PointCoord"] = (BuiltIn.PointCoord, Vec2, false, null, null),
+        ["gl_PointCoord"] = (BuiltIn.PointCoord, s_vec2, false, null, null),
         ["gl_HelperInvocation"] = (BuiltIn.HelperInvocation, Types.Bool, false, null, null),
-        ["gl_GlobalInvocationID"] = (BuiltIn.GlobalInvocationId, UVec3, false, null, null),
-        ["gl_LocalInvocationID"] = (BuiltIn.LocalInvocationId, UVec3, false, null, null),
-        ["gl_WorkGroupID"] = (BuiltIn.WorkgroupId, UVec3, false, null, null),
-        ["gl_NumWorkGroups"] = (BuiltIn.NumWorkgroups, UVec3, false, null, null),
+        ["gl_GlobalInvocationID"] = (BuiltIn.GlobalInvocationId, s_uVec3, false, null, null),
+        ["gl_LocalInvocationID"] = (BuiltIn.LocalInvocationId, s_uVec3, false, null, null),
+        ["gl_WorkGroupID"] = (BuiltIn.WorkgroupId, s_uVec3, false, null, null),
+        ["gl_NumWorkGroups"] = (BuiltIn.NumWorkgroups, s_uVec3, false, null, null),
         ["gl_LocalInvocationIndex"] = (BuiltIn.LocalInvocationIndex, Types.UInt, false, null, null),
         ["gl_InvocationID"] = (BuiltIn.InvocationId, Types.Int, false, null, null),
-        ["gl_TessCoord"] = (BuiltIn.TessCoord, Vec3, false, null, null),
+        ["gl_TessCoord"] = (BuiltIn.TessCoord, s_vec3, false, null, null),
         ["gl_PatchVerticesIn"] = (BuiltIn.PatchVertices, Types.Int, false, null, null),
         ["gl_PrimitiveID"] = (BuiltIn.PrimitiveId, Types.Int, false, Capability.Geometry, null),
         ["gl_PrimitiveIDIn"] = (BuiltIn.PrimitiveId, Types.Int, false, Capability.Geometry, null),
         ["gl_Layer"] = (BuiltIn.Layer, Types.Int, false, Capability.Geometry, null),
         ["gl_ViewportIndex"] = (BuiltIn.ViewportIndex, Types.Int, false, Capability.MultiViewport, null),
         ["gl_SampleID"] = (BuiltIn.SampleId, Types.Int, false, Capability.SampleRateShading, null),
-        ["gl_SamplePosition"] = (BuiltIn.SamplePosition, Vec2, false, Capability.SampleRateShading, null),
+        ["gl_SamplePosition"] = (BuiltIn.SamplePosition, s_vec2, false, Capability.SampleRateShading, null),
         ["gl_FragDepth"] = (BuiltIn.FragDepth, Types.Float, true, null, null),
         ["gl_FragStencilRefARB"] = (BuiltIn.FragStencilRefEXT, Types.Int, true, Capability.StencilExportEXT, "SPV_EXT_shader_stencil_export"),
         ["gl_SampleMaskIn"] = (BuiltIn.SampleMask, new ArrayType(Types.Int, 1), false, null, null),
@@ -125,9 +125,9 @@ public sealed partial class Lowerer
         ["gl_ShadingRateEXT"] = (BuiltIn.ShadingRateKHR, Types.Int, false, Capability.FragmentShadingRateKHR, "SPV_KHR_fragment_shading_rate"),
         // Implicitly sized: the largest constant index used decides its length (see BuiltinType).
         ["gl_ViewportMask"] = (BuiltIn.ViewportMaskNV, new RuntimeArrayType(Types.Int), true, Capability.ShaderViewportMaskNV, "SPV_NV_viewport_array2"),
-        ["gl_SecondaryPositionNV"] = (BuiltIn.SecondaryPositionNV, Vec4, true, Capability.ShaderStereoViewNV, "SPV_NV_stereo_view_rendering"),
+        ["gl_SecondaryPositionNV"] = (BuiltIn.SecondaryPositionNV, s_vec4, true, Capability.ShaderStereoViewNV, "SPV_NV_stereo_view_rendering"),
         ["gl_SecondaryViewportMaskNV"] = (BuiltIn.SecondaryViewportMaskNV, new RuntimeArrayType(Types.Int), true, Capability.ShaderStereoViewNV, "SPV_NV_stereo_view_rendering"),
-        ["gl_PositionPerViewNV"] = (BuiltIn.PositionPerViewNV, new RuntimeArrayType(Vec4), true, Capability.PerViewAttributesNV, "SPV_NVX_multiview_per_view_attributes"),
+        ["gl_PositionPerViewNV"] = (BuiltIn.PositionPerViewNV, new RuntimeArrayType(s_vec4), true, Capability.PerViewAttributesNV, "SPV_NVX_multiview_per_view_attributes"),
         ["gl_ViewportMaskPerViewNV"] = (BuiltIn.ViewportMaskPerViewNV, new RuntimeArrayType(Types.Int), true, Capability.PerViewAttributesNV, "SPV_NVX_multiview_per_view_attributes"),
         // GL_NV_mesh_shader scalars and arrays outside the per-vertex/per-primitive blocks.
         ["gl_TaskCountNV"] = (BuiltIn.TaskCountNV, Types.UInt, true, null, null),
@@ -135,11 +135,11 @@ public sealed partial class Lowerer
         ["gl_MeshViewIndicesNV"] = (BuiltIn.MeshViewIndicesNV, new ArrayType(Types.UInt, 4), false, null, null),
         ["gl_FragSizeEXT"] = (BuiltIn.FragSizeEXT, new VectorType(Scalar.Int, 2), false, Capability.FragmentDensityEXT, "SPV_EXT_fragment_invocation_density"),
         ["gl_FragInvocationCountEXT"] = (BuiltIn.FragInvocationCountEXT, Types.Int, false, Capability.FragmentDensityEXT, "SPV_EXT_fragment_invocation_density"),
-        ["gl_BaryCoordEXT"] = (BuiltIn.BaryCoordKHR, Vec3, false, Capability.FragmentBarycentricKHR, "SPV_KHR_fragment_shader_barycentric"),
-        ["gl_BaryCoordNoPerspEXT"] = (BuiltIn.BaryCoordNoPerspKHR, Vec3, false, Capability.FragmentBarycentricKHR, "SPV_KHR_fragment_shader_barycentric"),
+        ["gl_BaryCoordEXT"] = (BuiltIn.BaryCoordKHR, s_vec3, false, Capability.FragmentBarycentricKHR, "SPV_KHR_fragment_shader_barycentric"),
+        ["gl_BaryCoordNoPerspEXT"] = (BuiltIn.BaryCoordNoPerspKHR, s_vec3, false, Capability.FragmentBarycentricKHR, "SPV_KHR_fragment_shader_barycentric"),
         // The NV builtins share the KHR BuiltIn and capability values but come from the NV extension.
-        ["gl_BaryCoordNV"] = (BuiltIn.BaryCoordKHR, Vec3, false, Capability.FragmentBarycentricKHR, "SPV_NV_fragment_shader_barycentric"),
-        ["gl_BaryCoordNoPerspNV"] = (BuiltIn.BaryCoordNoPerspKHR, Vec3, false, Capability.FragmentBarycentricKHR, "SPV_NV_fragment_shader_barycentric"),
+        ["gl_BaryCoordNV"] = (BuiltIn.BaryCoordKHR, s_vec3, false, Capability.FragmentBarycentricKHR, "SPV_NV_fragment_shader_barycentric"),
+        ["gl_BaryCoordNoPerspNV"] = (BuiltIn.BaryCoordNoPerspKHR, s_vec3, false, Capability.FragmentBarycentricKHR, "SPV_NV_fragment_shader_barycentric"),
         ["gl_PrimitiveShadingRateEXT"] = (BuiltIn.PrimitiveShadingRateKHR, Types.Int, true, Capability.FragmentShadingRateKHR, "SPV_KHR_fragment_shading_rate"),
         ["gl_SubgroupSize"] = (BuiltIn.SubgroupSize, Types.UInt, false, Capability.GroupNonUniform, null),
         ["gl_SubgroupInvocationID"] = (BuiltIn.SubgroupLocalInvocationId, Types.UInt, false, Capability.GroupNonUniform, null),
@@ -159,12 +159,12 @@ public sealed partial class Lowerer
         ["gl_SubGroupLeMaskARB"] = (BuiltIn.SubgroupLeMask, Types.UInt64, false, Capability.SubgroupBallotKHR, "SPV_KHR_shader_ballot"),
         ["gl_SubGroupLtMaskARB"] = (BuiltIn.SubgroupLtMask, Types.UInt64, false, Capability.SubgroupBallotKHR, "SPV_KHR_shader_ballot"),
         // GL_EXT_ray_tracing builtins (all Input; the RayTracingKHR capability from the stage covers them).
-        ["gl_LaunchIDEXT"] = (BuiltIn.LaunchIdKHR, UVec3, false, null, null),
-        ["gl_LaunchSizeEXT"] = (BuiltIn.LaunchSizeKHR, UVec3, false, null, null),
-        ["gl_WorldRayOriginEXT"] = (BuiltIn.WorldRayOriginKHR, Vec3, false, null, null),
-        ["gl_WorldRayDirectionEXT"] = (BuiltIn.WorldRayDirectionKHR, Vec3, false, null, null),
-        ["gl_ObjectRayOriginEXT"] = (BuiltIn.ObjectRayOriginKHR, Vec3, false, null, null),
-        ["gl_ObjectRayDirectionEXT"] = (BuiltIn.ObjectRayDirectionKHR, Vec3, false, null, null),
+        ["gl_LaunchIDEXT"] = (BuiltIn.LaunchIdKHR, s_uVec3, false, null, null),
+        ["gl_LaunchSizeEXT"] = (BuiltIn.LaunchSizeKHR, s_uVec3, false, null, null),
+        ["gl_WorldRayOriginEXT"] = (BuiltIn.WorldRayOriginKHR, s_vec3, false, null, null),
+        ["gl_WorldRayDirectionEXT"] = (BuiltIn.WorldRayDirectionKHR, s_vec3, false, null, null),
+        ["gl_ObjectRayOriginEXT"] = (BuiltIn.ObjectRayOriginKHR, s_vec3, false, null, null),
+        ["gl_ObjectRayDirectionEXT"] = (BuiltIn.ObjectRayDirectionKHR, s_vec3, false, null, null),
         ["gl_RayTminEXT"] = (BuiltIn.RayTminKHR, Types.Float, false, null, null),
         ["gl_RayTmaxEXT"] = (BuiltIn.RayTmaxKHR, Types.Float, false, null, null),
         ["gl_HitTEXT"] = (BuiltIn.RayTmaxKHR, Types.Float, false, null, null),
@@ -179,14 +179,14 @@ public sealed partial class Lowerer
         ["gl_WorldToObject3x4EXT"] = (BuiltIn.WorldToObjectKHR, new MatrixType(3, 4), false, null, null),
         ["gl_InstanceID"] = (BuiltIn.InstanceId, Types.Int, false, null, null),
         ["gl_CullMaskEXT"] = (BuiltIn.CullMaskKHR, Types.UInt, false, null, null),
-        ["gl_HitTriangleVertexPositionsEXT"] = (BuiltIn.HitTriangleVertexPositionsKHR, new ArrayType(Vec3, 3), false, null, null),
+        ["gl_HitTriangleVertexPositionsEXT"] = (BuiltIn.HitTriangleVertexPositionsKHR, new ArrayType(s_vec3, 3), false, null, null),
         // GL_NV_ray_tracing builtins map to the same SPIR-V BuiltIn decorations as the EXT ones.
-        ["gl_LaunchIDNV"] = (BuiltIn.LaunchIdKHR, UVec3, false, null, null),
-        ["gl_LaunchSizeNV"] = (BuiltIn.LaunchSizeKHR, UVec3, false, null, null),
-        ["gl_WorldRayOriginNV"] = (BuiltIn.WorldRayOriginKHR, Vec3, false, null, null),
-        ["gl_WorldRayDirectionNV"] = (BuiltIn.WorldRayDirectionKHR, Vec3, false, null, null),
-        ["gl_ObjectRayOriginNV"] = (BuiltIn.ObjectRayOriginKHR, Vec3, false, null, null),
-        ["gl_ObjectRayDirectionNV"] = (BuiltIn.ObjectRayDirectionKHR, Vec3, false, null, null),
+        ["gl_LaunchIDNV"] = (BuiltIn.LaunchIdKHR, s_uVec3, false, null, null),
+        ["gl_LaunchSizeNV"] = (BuiltIn.LaunchSizeKHR, s_uVec3, false, null, null),
+        ["gl_WorldRayOriginNV"] = (BuiltIn.WorldRayOriginKHR, s_vec3, false, null, null),
+        ["gl_WorldRayDirectionNV"] = (BuiltIn.WorldRayDirectionKHR, s_vec3, false, null, null),
+        ["gl_ObjectRayOriginNV"] = (BuiltIn.ObjectRayOriginKHR, s_vec3, false, null, null),
+        ["gl_ObjectRayDirectionNV"] = (BuiltIn.ObjectRayDirectionKHR, s_vec3, false, null, null),
         ["gl_RayTminNV"] = (BuiltIn.RayTminKHR, Types.Float, false, null, null),
         ["gl_RayTmaxNV"] = (BuiltIn.RayTmaxKHR, Types.Float, false, null, null),
         ["gl_HitTNV"] = (BuiltIn.RayTmaxKHR, Types.Float, false, null, null),
@@ -200,16 +200,16 @@ public sealed partial class Lowerer
     // One Module is pooled per thread and rewound by Reset between compiles. It is CLAIMED by the first
     // Lowerer built on the thread: any further Lowerer alive at the same time gets its own Module, because
     // two live Lowerers sharing one Module would silently overwrite each other's output.
-    [ThreadStatic] static Module? _moduleTls;
-    [ThreadStatic] static bool _moduleClaimed;
+    [ThreadStatic] static Module? s_moduleTls;
+    [ThreadStatic] static bool s_moduleClaimed;
     readonly Module _m;
     readonly bool _ownsPool;   // this instance claimed the thread's pooled Module and instruction pool
     bool _lowering;            // re-entrancy guard: Lower on an instance already lowering would corrupt it
 
     public Lowerer()
     {
-        if (_moduleClaimed) _m = new Module();
-        else { _m = _moduleTls ??= new Module(); _moduleClaimed = true; _ownsPool = true; }
+        if (s_moduleClaimed) _m = new Module();
+        else { _m = s_moduleTls ??= new Module(); s_moduleClaimed = true; _ownsPool = true; }
     }
     readonly Dictionary<string, Global> _globals = [];
     readonly HashSet<string> _globalDeclNames = [];   // names of declared global variables, for redefinition checks
@@ -290,7 +290,7 @@ public sealed partial class Lowerer
     void UseDefaultPrecision(Decl decl)
     {
         _defaultFloatMediump = decl.FloatRelaxed;
-        _defaultIntMediump = decl.IntRelaxed ?? (_isEs && stage == ShaderStage.Fragment);
+        _defaultIntMediump = decl.IntRelaxed ?? (_isEs && _stage == ShaderStage.Fragment);
     }
     readonly Dictionary<string, Value> _valueParams = [];   // `const in` params: the name IS the value, not a pointer
     readonly HashSet<string> _outParams = [];   // write-only params: reading one is not a trivial leaf
@@ -382,8 +382,8 @@ public sealed partial class Lowerer
     // false or a stale id / false rejection would leak into the next compile.
     public Lowerer Reset(ShaderStage stage, SpirVVersion version, bool autoMapLocations, bool autoMapBindings = false)
     {
-        this.stage = stage;
-        this.version = version;
+        this._stage = stage;
+        this._version = version;
         AutoMapLocations = autoMapLocations;
         AutoMapBindings = autoMapBindings;
         _autoBindings.Clear();
@@ -437,7 +437,7 @@ public sealed partial class Lowerer
     /// carried (and promoted) through it. The next Reset re-arms the instance as usual.</summary>
     public void ReleaseCompileState()
     {
-        Reset(stage, version, AutoMapLocations, AutoMapBindings);
+        Reset(_stage, _version, AutoMapLocations, AutoMapBindings);
         _preciseOps = [with(ReferenceEqualityComparer.Instance)];
     }
 
@@ -463,26 +463,26 @@ public sealed partial class Lowerer
         _preciseOps = PreciseAnalysis.Run(unit).Marked;
         // The legacy GL_NV_mesh_shader path uses the NV capability/extension/execution model and a richer
         // per-vertex block (with the PerViewNV members) instead of the EXT ones.
-        _nvMesh = stage is ShaderStage.Mesh or ShaderStage.Task && !(unit.Extensions?.Contains("GL_EXT_mesh_shader") ?? false);
+        _nvMesh = _stage is ShaderStage.Mesh or ShaderStage.Task && !(unit.Extensions?.Contains("GL_EXT_mesh_shader") ?? false);
         _extensions.Clear();
         _extensions.UnionWith(unit.Extensions ?? []);
         // The legacy GL_NV_ray_tracing path shares KHR execution models, storage classes and builtins, but uses
         // the NV capability/extension and the NV trace/callable ops (which take the payload location as a plain int).
-        _nvRayTracing = IsRayTracing(stage) && (unit.Extensions?.Contains("GL_NV_ray_tracing") ?? false);
+        _nvRayTracing = IsRayTracing(_stage) && (unit.Extensions?.Contains("GL_NV_ray_tracing") ?? false);
         // Geometry, Tessellation and mesh/task each imply Shader, so glslang emits only the stage
         // capability. Mesh/task additionally need the SPV_EXT_mesh_shader extension.
-        _m.AddCapability(stage switch
+        _m.AddCapability(_stage switch
         {
             ShaderStage.Geometry => Capability.Geometry,
             ShaderStage.TessControl or ShaderStage.TessEvaluation => Capability.Tessellation,
             ShaderStage.Mesh or ShaderStage.Task => _nvMesh ? Capability.MeshShadingNV : Capability.MeshShadingEXT,
-            _ when IsRayTracing(stage) => _nvRayTracing ? Capability.RayTracingNV : Capability.RayTracingKHR,
+            _ when IsRayTracing(_stage) => _nvRayTracing ? Capability.RayTracingNV : Capability.RayTracingKHR,
             _ => Capability.Shader,
         });
-        if (stage is ShaderStage.Mesh or ShaderStage.Task) _m.AddExtension(_nvMesh ? "SPV_NV_mesh_shader" : "SPV_EXT_mesh_shader");
-        if (IsRayTracing(stage)) _m.AddExtension(_nvRayTracing ? "SPV_NV_ray_tracing" : "SPV_KHR_ray_tracing");
+        if (_stage is ShaderStage.Mesh or ShaderStage.Task) _m.AddExtension(_nvMesh ? "SPV_NV_mesh_shader" : "SPV_EXT_mesh_shader");
+        if (IsRayTracing(_stage)) _m.AddExtension(_nvRayTracing ? "SPV_NV_ray_tracing" : "SPV_KHR_ray_tracing");
         // glslang enables these for every hit/miss/intersection stage that requests the extension, used or not.
-        if (IsRayTracing(stage) && stage is not (ShaderStage.RayGen or ShaderStage.Callable))
+        if (IsRayTracing(_stage) && _stage is not (ShaderStage.RayGen or ShaderStage.Callable))
         {
             if (unit.Extensions?.Contains("GL_EXT_ray_cull_mask") == true)
             {
@@ -514,9 +514,9 @@ public sealed partial class Lowerer
         _m.ImportExtInstSet("GLSL.std.450");
         _isEs = unit.IsEs;
         // ESSL's gl_PerVertex holds only gl_Position and gl_PointSize.
-        if (_isEs) { _perVertexOut = [("gl_Position", Vec4), ("gl_PointSize", Types.Float)]; _perVertexIn = [.. _perVertexOut]; }
+        if (_isEs) { _perVertexOut = [("gl_Position", s_vec4), ("gl_PointSize", Types.Float)]; _perVertexIn = [.. _perVertexOut]; }
         InitConversionRules(unit);
-        _computeDerivatives = stage == ShaderStage.Compute && (InLayout(unit, "derivative_group_quadsNV") || InLayout(unit, "derivative_group_linearNV")
+        _computeDerivatives = _stage == ShaderStage.Compute && (InLayout(unit, "derivative_group_quadsNV") || InLayout(unit, "derivative_group_linearNV")
             || InLayout(unit, "derivative_group_quadsKHR") || InLayout(unit, "derivative_group_linearKHR"));
         _addressingModel = physicalBuffers ? AddressingModel.PhysicalStorageBuffer64 : AddressingModel.Logical;
         // #pragma use_vulkan_memory_model opts the whole module into the Vulkan memory model up front.
@@ -559,7 +559,7 @@ public sealed partial class Lowerer
         // (and every driver) rejects.
         foreach (string ext in exts)
             if (ext is "GL_NV_cooperative_matrix2" or "GL_NV_cooperative_matrix_decode_vector"
-                || (version < SpirVVersion.V1_4 && ext is "GL_EXT_ray_tracing" or "GL_EXT_mesh_shader" or "GL_NV_ray_tracing_motion_blur"))
+                || (_version < SpirVVersion.V1_4 && ext is "GL_EXT_ray_tracing" or "GL_EXT_mesh_shader" or "GL_NV_ray_tracing_motion_blur"))
                 throw new GlslParseException($"'{ext}' : not supported for current targeted SPIR-V version");
         foreach (string? ext in exts.OrderBy(e => e, StringComparer.Ordinal)) _m.AddSourceExtension(ext);
         _requestedExts = exts;
@@ -567,22 +567,22 @@ public sealed partial class Lowerer
         _glslVersion = unit.Version;
 
         ComputeVertexCounts(unit);
-        if (stage == ShaderStage.Mesh) ParseMeshOutput(unit);
+        if (_stage == ShaderStage.Mesh) ParseMeshOutput(unit);
         _localSize = LocalSizeDims(unit);   // gl_WorkGroupSize may be read from a body, before the mode is emitted
         // A specializable local size makes gl_WorkGroupSize a specialization constant (an array size, an
         // OpSpecConstantOp operand).
-        if (stage == ShaderStage.Compute && _localSize.Any(d => d.SpecId is not null)) _specConstNames.Add("gl_WorkGroupSize");
+        if (_stage == ShaderStage.Compute && _localSize.Any(d => d.SpecId is not null)) _specConstNames.Add("gl_WorkGroupSize");
         _derivativeGroup = InLayout(unit, "derivative_group_quadsNV") || InLayout(unit, "derivative_group_linearNV") || InLayout(unit, "derivative_group_quadsKHR") || InLayout(unit, "derivative_group_linearKHR");   // gl_WorkGroupSize may be read from a body, before the mode is emitted
         // Unless a dimension is specializable, gl_WorkGroupSize is a compile-time constant, so reads of it
         // fold (glslang turns `gl_WorkGroupSize.x` into a literal rather than extracting from the composite).
-        if (stage == ShaderStage.Compute && !_localSize.Any(d => d.SpecId is not null))
+        if (_stage == ShaderStage.Compute && !_localSize.Any(d => d.SpecId is not null))
             _constValues["gl_WorkGroupSize"] =
-                new CAgg(UVec3, [.. _localSize.Select(d => (CVal)new CScalar(Scalar.UInt, 0, d.Value))]);
+                new CAgg(s_uVec3, [.. _localSize.Select(d => (CVal)new CScalar(Scalar.UInt, 0, d.Value))]);
 
         // The built-in `const int gl_Max*` limits, at glslang's default resource values.
-        foreach ((string? name, int limit) in BuiltinLimits) _constValues[name] = new CScalar(Scalar.Int, 0, limit);
+        foreach ((string? name, int limit) in s_builtinLimits) _constValues[name] = new CScalar(Scalar.Int, 0, limit);
 
-        _structs["gl_TextureFootprint2DNV"] = FootprintStruct;
+        _structs["gl_TextureFootprint2DNV"] = s_footprintStruct;
         // Consts lower in source order with the structs, since a member's array size may name one.
         var earlyConsts = new HashSet<GlobalVar>(ReferenceEqualityComparer.Instance);
         foreach (Decl decl in unit.Declarations)
@@ -689,7 +689,7 @@ public sealed partial class Lowerer
                     break;
                 // Declaring local_size makes gl_WorkGroupSize an editable variable, which tracks it as a
                 // linker object right there, so it materializes in source order with the other globals.
-                case LayoutDecl l when stage is ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task
+                case LayoutDecl l when _stage is ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task
                         && l.Qualifiers.Layout.Any(i => i.Name.StartsWith("local_size", StringComparison.Ordinal)):
                     WorkGroupSizeConstant();
                     break;
@@ -699,11 +699,11 @@ public sealed partial class Lowerer
         // Input/Output ones collected in _interface. Below 1.4 the interface must contain ONLY
         // Input/Output variables (glslang matches: a used rayQueryEXT lives in Private and is NOT
         // listed) -- listing anything else makes the module invalid.
-        uint[] iface = version >= SpirVVersion.V1_4
+        uint[] iface = _version >= SpirVVersion.V1_4
             ? [.. _m.GlobalVariables]
             : [.. _interface.Where(id => _m.GlobalStorage(id) is StorageClass.Input or StorageClass.Output)];
-        _m.AddEntryPoint(ExecutionModelOf(stage), mainId, "main", iface);
-        if (stage == ShaderStage.Fragment)
+        _m.AddEntryPoint(ExecutionModelOf(_stage), mainId, "main", iface);
+        if (_stage == ShaderStage.Fragment)
         {
             if (InLayout(unit, "pixel_center_integer")) _m.AddExecutionMode(mainId, ExecutionMode.PixelCenterInteger);
             _m.AddExecutionMode(mainId, ExecutionMode.OriginUpperLeft);
@@ -754,35 +754,35 @@ public sealed partial class Lowerer
                 }
         }
         // A work-group size only means something in a stage that has work groups.
-        if (stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task))
+        if (_stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task))
             foreach (LayoutDecl ld in unit.Declarations.OfType<LayoutDecl>())
                 foreach (LayoutItem it in ld.Qualifiers.Layout)
                     if (it.Name.StartsWith("local_size_", StringComparison.Ordinal))
                         throw new GlslParseException($"'{it.Name}' is only valid in a compute, task, or mesh shader");
-        if (stage is ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task)
+        if (_stage is ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task)
         {
             _m.AddExecutionMode(mainId, ExecutionMode.LocalSize, _localSize[0].Value, _localSize[1].Value, _localSize[2].Value);
         }
         // The KHR derivative groups share the NV capability and execution mode values, only the extension differs.
         foreach (string vendor in (string[])["NV", "KHR"])
         {
-            if (stage == ShaderStage.Compute && InLayout(unit, "derivative_group_quads" + vendor))
+            if (_stage == ShaderStage.Compute && InLayout(unit, "derivative_group_quads" + vendor))
             {
                 _m.AddCapability(Capability.ComputeDerivativeGroupQuadsNV);
                 _m.AddExtension($"SPV_{vendor}_compute_shader_derivatives");
                 _m.AddExecutionMode(mainId, ExecutionMode.DerivativeGroupQuadsNV);
             }
-            if (stage == ShaderStage.Compute && InLayout(unit, "derivative_group_linear" + vendor))
+            if (_stage == ShaderStage.Compute && InLayout(unit, "derivative_group_linear" + vendor))
             {
                 _m.AddCapability(Capability.ComputeDerivativeGroupLinearNV);
                 _m.AddExtension($"SPV_{vendor}_compute_shader_derivatives");
                 _m.AddExecutionMode(mainId, ExecutionMode.DerivativeGroupLinearNV);
             }
         }
-        if (stage == ShaderStage.Mesh) EmitMeshModes(unit, mainId);
+        if (_stage == ShaderStage.Mesh) EmitMeshModes(unit, mainId);
         EmitStageModes(unit, mainId);
         EmitSpirvExecutionModes(unit, mainId);
-        _m.PostProcessNarrowTypes((uint)version);
+        _m.PostProcessNarrowTypes((uint)_version);
         _m.PostProcessImageSignExtension();
 
         return _m;
@@ -829,11 +829,11 @@ public sealed partial class Lowerer
     {
         var specIds = new HashSet<int>();
         int?[] localSize = new int?[3];
-        string? inputPrimitive = stage == ShaderStage.Geometry
+        string? inputPrimitive = _stage == ShaderStage.Geometry
             ? unit.Declarations.OfType<LayoutDecl>().Where(l => l.Qualifiers.Has("in"))
                 .SelectMany(l => l.Qualifiers.Layout).Select(i => i.Name).LastOrDefault(n => InputPrimitiveVertices(n) is not null)
             : null;
-        bool verticesDeclared = stage == ShaderStage.TessControl
+        bool verticesDeclared = _stage == ShaderStage.TessControl
             && unit.Declarations.OfType<LayoutDecl>().Any(l => l.Qualifiers.Layout.Any(i => i.Name == "vertices"));
         // A buffer_reference type name is only a type once declared (or forward-declared): naming it earlier,
         // including inside its own block, is a syntax error in glslang.
@@ -912,8 +912,8 @@ public sealed partial class Lowerer
     void ValidateGlobalDeclarator(GlobalVar g, Declarator d, string? inputPrimitive, bool verticesDeclared)
     {
         Qualifiers q = g.Qualifiers;
-        if (q.Has("patch") && stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation))
-            throw new GlslParseException($"'patch' : not supported in this stage: {StageName(stage)}");
+        if (q.Has("patch") && _stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation))
+            throw new GlslParseException($"'patch' : not supported in this stage: {StageName(_stage)}");
         if (d.Name.StartsWith("gl_", StringComparison.Ordinal)) return;   // a built-in redeclaration
         GlslType type;
         try { type = ApplyArrayDims(ResolveTypeRef(g.Type), d.Array); }
@@ -922,7 +922,7 @@ public sealed partial class Lowerer
         while (elem is ArrayType or RuntimeArrayType) elem = elem is ArrayType at ? at.Element : ((RuntimeArrayType)elem).Element;
 
         // Image format qualifiers (layoutTypeCheck).
-        string? format = q.Layout.FirstOrDefault(i => ImageFormats.ContainsKey(i.Name))?.Name;
+        string? format = q.Layout.FirstOrDefault(i => s_imageFormats.ContainsKey(i.Name))?.Name;
         if (format is not null)
         {
             if (elem is not ImageType img)
@@ -951,13 +951,13 @@ public sealed partial class Lowerer
             throw new GlslParseException($"'{storage}' : cannot be bool");
         if (elem is StructType && ContainsBool(elem))
             throw new GlslParseException($"'{storage}' : cannot contain bool");
-        if (elem is StructType && ((isIn && stage == ShaderStage.Vertex) || (isOut && stage == ShaderStage.Fragment)))
+        if (elem is StructType && ((isIn && _stage == ShaderStage.Vertex) || (isOut && _stage == ShaderStage.Fragment)))
             throw new GlslParseException($"'{storage}' : cannot be a structure");
-        if (isOut && stage == ShaderStage.Fragment && elem is MatrixType)
+        if (isOut && _stage == ShaderStage.Fragment && elem is MatrixType)
             throw new GlslParseException("'out' : cannot be a matrix");
-        if (q.Has("patch") && isIn && stage == ShaderStage.TessControl)
+        if (q.Has("patch") && isIn && _stage == ShaderStage.TessControl)
             throw new GlslParseException("'patch' : can only use on output in tessellation-control shader");
-        if (q.Has("patch") && isOut && stage == ShaderStage.TessEvaluation)
+        if (q.Has("patch") && isOut && _stage == ShaderStage.TessEvaluation)
             throw new GlslParseException("'patch' : can only use on input in tessellation-evaluation shader");
         // layoutTypeCheck: component placement.
         if (LayoutInt(q, "component") is int comp)
@@ -994,14 +994,14 @@ public sealed partial class Lowerer
         }
         // ioArrayCheck / checkIoArraysConsistency: per-vertex tessellation-control outputs are arrays sized
         // by `vertices`, and geometry inputs are sized by the input primitive.
-        if (stage == ShaderStage.TessControl && isOut && !q.Has("patch"))
+        if (_stage == ShaderStage.TessControl && isOut && !q.Has("patch"))
         {
             if (type is not (ArrayType or RuntimeArrayType))
                 throw new GlslParseException($"'out' : type must be an array: {Clip(d.Name)}");
             if (verticesDeclared && type is ArrayType { SpecLength: null } ta && ta.Length != _outVertexCount)
                 throw new GlslParseException($"'vertices' : inconsistent output number of vertices for array size of {Clip(d.Name)}");
         }
-        if (stage == ShaderStage.Geometry && isIn && inputPrimitive is not null && type is ArrayType { SpecLength: null } ga
+        if (_stage == ShaderStage.Geometry && isIn && inputPrimitive is not null && type is ArrayType { SpecLength: null } ga
             && ga.Length != InputPrimitiveVertices(inputPrimitive))
             throw new GlslParseException($"'{inputPrimitive}' : inconsistent input primitive for array size of {Clip(d.Name)}");
     }
@@ -1027,21 +1027,21 @@ public sealed partial class Lowerer
     void ValidateBlockDecl(InterfaceBlock b, TranslationUnit unit)
     {
         Qualifiers q = b.Qualifiers;
-        if (q.Has("patch") && stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation))
-            throw new GlslParseException($"'patch' : not supported in this stage: {StageName(stage)}");
+        if (q.Has("patch") && _stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation))
+            throw new GlslParseException($"'patch' : not supported in this stage: {StageName(_stage)}");
         if (b.BlockName == "gl_PerVertex" || q.Layout.Any(i => i.Name == "buffer_reference")) return;
         // blockStageIoCheck
-        if (q.Has("in") && stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry
+        if (q.Has("in") && _stage is not (ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry
                 or ShaderStage.Fragment or ShaderStage.Mesh))
-            throw new GlslParseException($"'input block' : not supported in this stage: {StageName(stage)}");
-        if (q.Has("out") && stage is not (ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation
+            throw new GlslParseException($"'input block' : not supported in this stage: {StageName(_stage)}");
+        if (q.Has("out") && _stage is not (ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation
                 or ShaderStage.Geometry or ShaderStage.Mesh or ShaderStage.Task))
-            throw new GlslParseException($"'output block' : not supported in this stage: {StageName(stage)}");
+            throw new GlslParseException($"'output block' : not supported in this stage: {StageName(_stage)}");
         bool isPushConstant = q.Layout.Any(i => i.Name == "push_constant");
         if (q.Has("uniform") && !isPushConstant && q.Layout.Any(i => i.Name == "std430")
             && !(unit.Extensions?.Contains("GL_EXT_scalar_block_layout") ?? false))
             throw new GlslParseException("'std430 requires the buffer storage qualifier' : required extension not requested: GL_EXT_scalar_block_layout");
-        if (q.Has("shared") && version < SpirVVersion.V1_4)
+        if (q.Has("shared") && _version < SpirVVersion.V1_4)
             throw new GlslParseException("'shared block' : shared block requires at least SPIR-V 1.4");
         bool uniformOrBuffer = q.Has("uniform") || q.Has("buffer");
         if (uniformOrBuffer && LayoutInt(q, "location") is not null)
@@ -1426,7 +1426,7 @@ public sealed partial class Lowerer
             foreach (LayoutItem item in l.Qualifiers.Layout)
             {
                 if ((item.Name is "max_vertices" or "vertices") && item.Value is Literal n) _outVertexCount = (int)ParseIntLiteral(n.Text);
-                if (stage == ShaderStage.Geometry && l.Qualifiers.Has("in") && InputPrimitiveVertices(item.Name) is int c) _inVertexCount = c;
+                if (_stage == ShaderStage.Geometry && l.Qualifiers.Has("in") && InputPrimitiveVertices(item.Name) is int c) _inVertexCount = c;
             }
     }
 
@@ -1440,7 +1440,7 @@ public sealed partial class Lowerer
     OutLayout _perVertexOutLayout;   // the gl_PerVertex output block (built-in, or as redeclared)
 
     OutLayout DefaultOutLayout => new(XfbStage ? 0 : null, 0, null);
-    bool XfbStage => stage is ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry;
+    bool XfbStage => _stage is ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry;
 
     void ComputeXfb(TranslationUnit unit)
     {
@@ -1457,7 +1457,7 @@ public sealed partial class Lowerer
         // glslang only decorates streams once the shader is multi-stream: a stream above 0 is named somewhere,
         // or EmitStreamVertex/EndStreamPrimitive is used.
         static bool NonZeroStream(Qualifiers q) => q.Layout.Any(i => i.Name == "stream" && i.Value is Literal { Kind: TokenKind.IntConst or TokenKind.UintConst } lit && LayoutLiteral(lit, "stream") > 0);
-        _usesStreams = stage == ShaderStage.Geometry && (unit.Declarations.Any(d => d switch
+        _usesStreams = _stage == ShaderStage.Geometry && (unit.Declarations.Any(d => d switch
         {
             GlobalVar g => NonZeroStream(g.Qualifiers),
             LayoutDecl l => NonZeroStream(l.Qualifiers),
@@ -1629,7 +1629,7 @@ public sealed partial class Lowerer
             _m.AddExecutionMode(mainId, ExecutionMode.Xfb);
         }
 
-        if (stage == ShaderStage.Geometry)
+        if (_stage == ShaderStage.Geometry)
         {
             var inItems = (inLayout?.Layout ?? []).Select(i => i.Name).ToList();
             if (!inItems.Any(n => n is "points" or "lines" or "lines_adjacency" or "triangles" or "triangles_adjacency"))
@@ -1651,11 +1651,11 @@ public sealed partial class Lowerer
                 foreach (ExecutionMode? m in outModes) _m.AddExecutionMode(mainId, m!.Value);
             _m.AddExecutionMode(mainId, ExecutionMode.OutputVertices, (uint)(passthrough && _outVertexCount == 0 ? _inVertexCount : _outVertexCount));
         }
-        else if (stage == ShaderStage.TessControl)
+        else if (_stage == ShaderStage.TessControl)
         {
             _m.AddExecutionMode(mainId, ExecutionMode.OutputVertices, (uint)_outVertexCount);
         }
-        else if (stage == ShaderStage.TessEvaluation)
+        else if (_stage == ShaderStage.TessEvaluation)
         {
             // glslang emits tess-eval modes in a canonical order (primitive, spacing, winding, point
             // mode) and always emits a spacing and a winding: TIntermediate::finalCheck defaults them to
@@ -1686,7 +1686,7 @@ public sealed partial class Lowerer
     }
 
     // glslang's built-in implementation-limit constants (Initialize.cpp) with the DefaultTBuiltInResource values.
-    static readonly Dictionary<string, int> BuiltinLimits = new()
+    static readonly Dictionary<string, int> s_builtinLimits = new()
     {
         ["gl_MaxClipDistances"] = 8,
         ["gl_MaxClipPlanes"] = 6,
@@ -1836,7 +1836,7 @@ public sealed partial class Lowerer
         // built-ins) rejects any non-struct signature.
         if (BuiltinPrototypes(f.Name, pars.Count) is { } protos
                 ? protos.Any(proto => proto.Params.Zip(pars).All(t => t.First.Equals(t.Second.Type)))
-                : _isEs && BuiltinFunctionNames.Contains(f.Name) && !pars.Any(p => ContainsUserStruct(p.Type)))
+                : _isEs && s_builtinFunctionNames.Contains(f.Name) && !pars.Any(p => ContainsUserStruct(p.Type)))
             throw new GlslParseException($"'{f.Name}' : cannot redefine or overload a built-in function");
         GlslType returnType = ResolveTypeRef(f.ReturnType);
         var info = new UserFunction(returnType, pars, DeclRelaxed(returnType, f.Qualifiers));   // id assigned when emitted
@@ -2183,9 +2183,9 @@ public sealed partial class Lowerer
     }
 
     // A per-thread pool of function-body assembly lists, reused across functions and compiles.
-    [ThreadStatic] static Stack<List<Instruction>>? _bodyPool;
-    static List<Instruction> RentBody() { Stack<List<Instruction>> p = _bodyPool ??= new(); return p.Count > 0 ? p.Pop() : []; }
-    static void ReturnBody(List<Instruction> b) { b.Clear(); (_bodyPool ??= new()).Push(b); }
+    [ThreadStatic] static Stack<List<Instruction>>? s_bodyPool;
+    static List<Instruction> RentBody() { Stack<List<Instruction>> p = s_bodyPool ??= new(); return p.Count > 0 ? p.Pop() : []; }
+    static void ReturnBody(List<Instruction> b) { b.Clear(); (s_bodyPool ??= new()).Push(b); }
 
     // Records an interface variable's location/component footprint and rejects any overlap with one already
     // placed in the same direction and index (glslang's "overlapping use of location" error). Only 32-bit
@@ -2458,7 +2458,7 @@ public sealed partial class Lowerer
         {
             // Workgroup storage only exists in the stages that have work groups; elsewhere the module is
             // invalid ("Workgroup Storage Class is limited to MeshEXT, TaskEXT, MeshNV, TaskNV, GLCompute").
-            if (stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task))
+            if (_stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task))
                 throw new GlslParseException("'shared' is only available in a compute, task, or mesh shader");
             GlslType baseType = ResolveTypeRef(decl.Type);
             foreach (Declarator d in decl.Declarators)
@@ -2522,7 +2522,7 @@ public sealed partial class Lowerer
                         _m.Decorate(var, Decoration.InputAttachmentIndex, (uint)ai);
                     // Under the Vulkan memory model coherent/volatile are not decorations (spirv-val bans them)
                     // but per-access texel operands; see ImageMemOperands.
-                    foreach ((string? word, Decoration decoration) in MemoryQualifiers)
+                    foreach ((string? word, Decoration decoration) in s_memoryQualifiers)
                         if (quals.Has(word) && !(_vmmPragma && decoration is Decoration.Coherent or Decoration.Volatile))
                             _m.Decorate(var, decoration);
                     // ES samplers carry a precision: mediump/lowp declared, or the lowp default of
@@ -2649,10 +2649,10 @@ public sealed partial class Lowerer
             // declared as an array; a scalar declaration is a source error, not something to auto-array.
             if (storage == StorageClass.Input && type is not (RuntimeArrayType or ArrayType)
                 && !decl.Qualifiers.Has("patch")   // a patch input is per-patch, so it is not arrayed
-                && stage is ShaderStage.Geometry or ShaderStage.TessControl or ShaderStage.TessEvaluation)
+                && _stage is ShaderStage.Geometry or ShaderStage.TessControl or ShaderStage.TessEvaluation)
                 throw new GlslParseException($"per-vertex input '{d.Name}' must be declared as an array in this stage");
             // A fragment shader's per-vertex input holds the primitive's three vertices.
-            bool fragmentPerVertex = stage == ShaderStage.Fragment && perVertexArray;
+            bool fragmentPerVertex = _stage == ShaderStage.Fragment && perVertexArray;
             if (type is RuntimeArrayType rv)
             {
                 int count = decl.Qualifiers.Has("perprimitiveEXT") || decl.Qualifiers.Has("perprimitiveNV") ? _meshMaxPrimitives
@@ -2664,12 +2664,12 @@ public sealed partial class Lowerer
                 throw new GlslParseException($"'{d.Name}' : cannot be greater than 3 for pervertexEXT", decl.Line);
             // An integer fragment input cannot be interpolated and must be declared 'flat' (VUID-04744);
             // omitting it is invalid GLSL, so throw rather than emit an invalid module.
-            if (stage == ShaderStage.Fragment && storage == StorageClass.Input && !decl.Qualifiers.Has("flat")
+            if (_stage == ShaderStage.Fragment && storage == StorageClass.Input && !decl.Qualifiers.Has("flat")
                 && BaseScalar(type) is Scalar.Int or Scalar.UInt)
                 throw new GlslParseException($"integer fragment input '{d.Name}' must be declared 'flat'");
             // Interpolation is a property of a fragment INPUT; the same qualifier on an output produces a
             // Centroid/Sample-decorated Output variable, which is invalid.
-            if (stage == ShaderStage.Fragment && storage == StorageClass.Output)
+            if (_stage == ShaderStage.Fragment && storage == StorageClass.Output)
                 foreach (string w in new[] { "centroid", "sample", "flat", "noperspective", "smooth" })
                     if (decl.Qualifiers.Has(w))
                         throw new GlslParseException($"'{w}' cannot be used on a fragment shader output");
@@ -2680,7 +2680,7 @@ public sealed partial class Lowerer
                 if (spirvDecorated) location = -1;
                 else if (!AutoMapLocations)
                     throw new GlslParseException($"'{d.Name}' : SPIR-V requires location for user input/output", decl.Line);
-                else location = FreeLocation(storage.Value, decl.Qualifiers, locType, storage == StorageClass.Input && stage == ShaderStage.Vertex);
+                else location = FreeLocation(storage.Value, decl.Qualifiers, locType, storage == StorageClass.Input && _stage == ShaderStage.Vertex);
             }
             if (location >= 0) ReserveLocations(storage.Value, decl.Qualifiers, location, locType, d.Name);
             StorageClass storageValue = storage.Value;
@@ -2734,7 +2734,7 @@ public sealed partial class Lowerer
     // that must be gl_MaxMeshViewCountNV or implicitly sized to it (glslang checkAndResizeMeshViewDim).
     List<Expr?> MeshViewDims(IReadOnlyList<Expr?> dims, int viewDim, int line)
     {
-        if (stage != ShaderStage.Mesh)
+        if (_stage != ShaderStage.Mesh)
             throw new GlslParseException("'perviewNV' : not supported in this stage", line);
         if (dims.Count <= viewDim)
             throw new GlslParseException("'perviewNV' : requires a view array dimension", line);
@@ -2754,7 +2754,7 @@ public sealed partial class Lowerer
     }
 
     // glslang's TQualifier::isArrayedIo: the stage's per-vertex I/O, whose outer array dimension indexes vertices.
-    bool IsArrayedIo(StorageClass storage, Qualifiers q) => stage switch
+    bool IsArrayedIo(StorageClass storage, Qualifiers q) => _stage switch
     {
         ShaderStage.Geometry => storage == StorageClass.Input,
         ShaderStage.TessControl => !q.Has("patch"),
@@ -2773,7 +2773,7 @@ public sealed partial class Lowerer
         if (IsRelaxed(q)) Relax(var);
         if (q.Has("perprimitiveEXT") || q.Has("perprimitiveNV"))
         {
-            if (stage == ShaderStage.Fragment) AddFragmentPerPrimitiveCapability();
+            if (_stage == ShaderStage.Fragment) AddFragmentPerPrimitiveCapability();
             _m.Decorate(var, Decoration.PerPrimitiveEXT);
         }
         if (q.Has("perviewNV")) _m.Decorate(var, Decoration.PerViewNV);
@@ -2824,7 +2824,7 @@ public sealed partial class Lowerer
     }
 
     // GLSL memory qualifiers and their SPIR-V decorations (valid on buffer blocks and images).
-    static readonly (string Word, Decoration Decoration)[] MemoryQualifiers =
+    static readonly (string Word, Decoration Decoration)[] s_memoryQualifiers =
     [
         ("coherent", Decoration.Coherent),
         ("volatile", Decoration.Volatile),
@@ -2986,7 +2986,7 @@ public sealed partial class Lowerer
                 if (parts.Count == 1) parts = [.. Enumerable.Repeat(parts[0], vt.Size)];
                 return TrackSpec(_m.SpecConstantComposite(SpvType(vt), [.. parts]), vt);
             }
-            case Ident { Name: "gl_WorkGroupSize" } when stage == ShaderStage.Compute:
+            case Ident { Name: "gl_WorkGroupSize" } when _stage == ShaderStage.Compute:
                 return WorkGroupSizeConstant();
             // A swizzle of a specialization-constant vector: one component is an OpSpecConstantOp
             // CompositeExtract (its unsigned index constant is created first), several a VectorShuffle.
@@ -3155,7 +3155,7 @@ public sealed partial class Lowerer
     CVal? EvalConst(Expr e)
     {
         if (e is null) return null;   // a missing const initializer reaches here as null
-        if (e.ConstEvaluated) return (CVal?)e.ConstResult;
+        if (e._constEvaluated) return (CVal?)e._constResult;
         // The scoping pre-pass folds speculatively, before any const is registered, so its results (in
         // particular its nulls) must not be cached onto the AST or the real fold would inherit them.
         if (_speculativeFold) return EvalConstCore(e);
@@ -3164,16 +3164,16 @@ public sealed partial class Lowerer
         try { result = EvalConstCore(e); }
         catch (GlslParseException ex) when (Unplaced(ex, e)) { throw Place(ex, e); }
         finally { _exprDepth--; }
-        e.ConstResult = result;
-        e.ConstEvaluated = true;
+        e._constResult = result;
+        e._constEvaluated = true;
         return result;
     }
 
     CVal? EvalConstCore(Expr e) => e switch
     {
         Literal lit => FoldLiteral(lit),
-        Ident id when ShadingRateFlags.TryGetValue(id.Name, out int flag) => new CScalar(Scalar.Int, 0, flag),
-        Ident id when RayFlags.TryGetValue(id.Name, out int rf) => RequireRayFlagExtension(id.Name) ?? new CScalar(Scalar.UInt, 0, rf),
+        Ident id when s_shadingRateFlags.TryGetValue(id.Name, out int flag) => new CScalar(Scalar.Int, 0, flag),
+        Ident id when s_rayFlags.TryGetValue(id.Name, out int rf) => RequireRayFlagExtension(id.Name) ?? new CScalar(Scalar.UInt, 0, rf),
         Ident id => _constValues.TryGetValue(id.Name, out CVal? v) ? v : null,
         Unary u => EvalConstUnary(u),
         // The sequence operator never makes a constant expression (glslang's addComma), nor does assignment.
@@ -3900,9 +3900,9 @@ public sealed partial class Lowerer
         RejectVoidMembers(block.Members);
         if (_isEs && _glslVersion < 320 && !_extensions.Contains("GL_EXT_shader_io_blocks") && !_extensions.Contains("GL_OES_shader_io_blocks"))
         {
-            if (stage == ShaderStage.Fragment && block.Qualifiers.Has("in"))
+            if (_stage == ShaderStage.Fragment && block.Qualifiers.Has("in"))
                 throw new GlslParseException("'fragment input block' : not supported for this version or the enabled extensions", block.Line);
-            if (stage == ShaderStage.Vertex && block.Qualifiers.Has("out"))
+            if (_stage == ShaderStage.Vertex && block.Qualifiers.Has("out"))
                 throw new GlslParseException("'vertex output block' : not supported for this version or the enabled extensions", block.Line);
         }
         bool isBuffer = block.Qualifiers.Has("buffer");
@@ -3944,7 +3944,7 @@ public sealed partial class Lowerer
             _meshPrimitivesRedecl = redecl;
             return;
         }
-        if (_nvMesh && stage == ShaderStage.Mesh && block.Qualifiers.Has("out") && block.BlockName is "gl_MeshPerVertexNV" or "gl_MeshPerPrimitiveNV")
+        if (_nvMesh && _stage == ShaderStage.Mesh && block.Qualifiers.Has("out") && block.BlockName is "gl_MeshPerVertexNV" or "gl_MeshPerPrimitiveNV")
         {
             if (block.BlockName == "gl_MeshPerVertexNV") _meshVerticesNVRedecl = NVMeshRedeclaredMembers(block, "gl_MeshVerticesNV");
             else _meshPrimitivesNVRedecl = NVMeshRedeclaredMembers(block, "gl_MeshPrimitivesNV");
@@ -3958,14 +3958,14 @@ public sealed partial class Lowerer
             // possibly dropping gl_PointSize. `in gl_PerVertex { ... } gl_in[];` redeclares the geometry/
             // tessellation input array's element block the same way.
             else if (block.Qualifiers.Has("out") && block.InstanceArray.Count == 0
-                     && stage is ShaderStage.Vertex or ShaderStage.Geometry or ShaderStage.TessEvaluation)
+                     && _stage is ShaderStage.Vertex or ShaderStage.Geometry or ShaderStage.TessEvaluation)
             {
                 _perVertexOut = PerVertexMembers(block);
                 if (block.Members.Any(f => f.Qualifiers.Has("invariant") && f.Declarators.Any(d => d.Name == "gl_Position")))
                     _invariantPosition = true;
             }
             // A tessellation control shader's `out gl_PerVertex { ... } gl_out[];` redeclares gl_out's element.
-            else if (block.Qualifiers.Has("out") && block.InstanceArray.Count == 1 && stage == ShaderStage.TessControl)
+            else if (block.Qualifiers.Has("out") && block.InstanceArray.Count == 1 && _stage == ShaderStage.TessControl)
                 _perVertexOut = PerVertexMembers(block);
             else if (block.Qualifiers.Has("in"))
                 _perVertexIn = PerVertexMembers(block);
@@ -3977,9 +3977,9 @@ public sealed partial class Lowerer
         bool isTaskNV = block.Qualifiers.Has("taskNV");
         if (isTaskNV)
         {
-            if (stage == ShaderStage.Mesh && block.Qualifiers.Has("out"))
+            if (_stage == ShaderStage.Mesh && block.Qualifiers.Has("out"))
                 throw new GlslParseException("'taskNV' : can only use on input blocks in mesh shader", block.Line);
-            if (stage is not (ShaderStage.Mesh or ShaderStage.Task) || (stage == ShaderStage.Task && !block.Qualifiers.Has("out")))
+            if (_stage is not (ShaderStage.Mesh or ShaderStage.Task) || (_stage == ShaderStage.Task && !block.Qualifiers.Has("out")))
                 throw new GlslParseException("'taskNV' : not supported in this stage", block.Line);
             if (LayoutInt(block.Qualifiers, "location") is not null)
                 throw new GlslParseException("'location' : cannot apply to taskNV in/out blocks", block.Line);
@@ -4054,7 +4054,7 @@ public sealed partial class Lowerer
         // SSBO; before that (and at 1.0) it is Uniform storage + BufferBlock.
         // GL_EXT_buffer_reference opts the module into it at any version (glslang setUseStorageBuffer), through
         // SPV_KHR_storage_buffer_storage_class below 1.3.
-        bool nativeStorageBuffer = isBuffer && (version >= SpirVVersion.V1_3 || _bufferRefs.Count > 0);
+        bool nativeStorageBuffer = isBuffer && (_version >= SpirVVersion.V1_3 || _bufferRefs.Count > 0);
         if (nativeStorageBuffer) AddIncorporatedExtension("SPV_KHR_storage_buffer_storage_class", SpirVVersion.V1_3);
         StorageClass storage = isShaderRecord ? StorageClass.ShaderRecordBufferKHR
                     : isTaskNV ? (block.Qualifiers.Has("out") ? StorageClass.Output : StorageClass.Input)
@@ -4130,7 +4130,7 @@ public sealed partial class Lowerer
             if (isBuffer && block.Qualifiers.Has("writeonly")) memberQuals.Add(Decoration.NonReadable);
             // Under the Vulkan memory model, coherent/volatile are per-access memory operands, not member
             // decorations, so they are dropped here and applied on each load/store instead.
-            foreach ((string? word, Decoration decoration) in MemoryQualifiers)
+            foreach ((string? word, Decoration decoration) in s_memoryQualifiers)
                 if (block.Qualifiers.Has(word) && !(_vmmPragma && decoration is Decoration.Coherent or Decoration.Volatile))
                     memberQuals.Add(decoration);
             if (isTaskNV) memberQuals.Add(Decoration.PerTaskNV);
@@ -4199,7 +4199,7 @@ public sealed partial class Lowerer
             if (block.Qualifiers.Has("writeonly")) { _m.Decorate(var, Decoration.NonReadable); _writeOnlyVars.Add(var); }
             for (int mi = 0; mi < memberMemory.Count; mi++)
                 if (memberMemory[mi].Contains(Decoration.NonReadable)) _writeOnlyMembers.Add((var, mi));
-            foreach ((string? word, Decoration decoration) in MemoryQualifiers)
+            foreach ((string? word, Decoration decoration) in s_memoryQualifiers)
                 if (block.Qualifiers.Has(word) && !(_vmmPragma && decoration is Decoration.Coherent or Decoration.Volatile))
                     _m.Decorate(var, decoration);
             return new Global(globalType, storage, var, blockMem);
@@ -4291,7 +4291,7 @@ public sealed partial class Lowerer
 
         // An integer fragment input cannot be interpolated: reject it whether or not the block is used.
         foreach ((Field Field, string Name, GlslType Type) m in members)
-            if (storage == StorageClass.Input && stage == ShaderStage.Fragment && !m.Field.Qualifiers.Has("flat")
+            if (storage == StorageClass.Input && _stage == ShaderStage.Fragment && !m.Field.Qualifiers.Has("flat")
                 && BaseScalar(m.Type) is Scalar.Int or Scalar.UInt)
                 throw new GlslParseException($"integer fragment input '{block.BlockName}.{m.Name}' must be declared 'flat'");
 
@@ -4303,7 +4303,7 @@ public sealed partial class Lowerer
             ? (block.InstanceArray[0] is { } dim
                 ? (EvalConst(dim) is CScalar cs ? (int)cs.I : throw new GlslParseException($"block '{block.BlockName}' instance array needs a constant size"))
                 : storage == StorageClass.Input ? _inVertexCount
-                : stage == ShaderStage.Mesh && perPrimitive ? _meshMaxPrimitives : _outVertexCount)
+                : _stage == ShaderStage.Mesh && perPrimitive ? _meshMaxPrimitives : _outVertexCount)
             : -1;
         GlslType instType = instArray >= 0 ? new ArrayType(st, instArray) : st;
 
@@ -4352,7 +4352,7 @@ public sealed partial class Lowerer
                 else if (Has("sample")) { _m.AddCapability(Capability.SampleRateShading); _m.MemberDecorate(structType, i, Decoration.Sample); }
                 if (Has("perprimitiveEXT") || Has("perprimitiveNV"))
                 {
-                    if (stage == ShaderStage.Fragment) AddFragmentPerPrimitiveCapability();
+                    if (_stage == ShaderStage.Fragment) AddFragmentPerPrimitiveCapability();
                     _m.MemberDecorate(structType, i, Decoration.PerPrimitiveEXT);
                 }
                 if (Has("perviewNV")) _m.MemberDecorate(structType, i, Decoration.PerViewNV);
@@ -4481,14 +4481,14 @@ public sealed partial class Lowerer
     // Reading/writing gl_PointSize pulls in the stage's point-size capability.
     void NeedPointSizeCap()
     {
-        if (_isEs && stage is ShaderStage.Geometry or ShaderStage.TessControl or ShaderStage.TessEvaluation)
+        if (_isEs && _stage is ShaderStage.Geometry or ShaderStage.TessControl or ShaderStage.TessEvaluation)
         {
-            string kind = stage == ShaderStage.Geometry ? "geometry" : "tessellation";
+            string kind = _stage == ShaderStage.Geometry ? "geometry" : "tessellation";
             if (!_extensions.Contains($"GL_EXT_{kind}_point_size") && !_extensions.Contains($"GL_OES_{kind}_point_size"))
                 throw new GlslParseException($"'gl_PointSize' : required extension not requested: Possible extensions include: GL_EXT_{kind}_point_size GL_OES_{kind}_point_size");
         }
-        if (stage == ShaderStage.Geometry) _m.AddCapability(Capability.GeometryPointSize);
-        else if (stage is ShaderStage.TessControl or ShaderStage.TessEvaluation) _m.AddCapability(Capability.TessellationPointSize);
+        if (_stage == ShaderStage.Geometry) _m.AddCapability(Capability.GeometryPointSize);
+        else if (_stage is ShaderStage.TessControl or ShaderStage.TessEvaluation) _m.AddCapability(Capability.TessellationPointSize);
     }
 
     // Selecting gl_ClipDistance/gl_CullDistance out of a per-vertex block element declares its use, which
@@ -4663,7 +4663,7 @@ public sealed partial class Lowerer
             case "break": Branch(_loops.Peek().Merge); _m.AllocId(); break;
             case "continue": Branch(_loops.Peek().Continue); _m.AllocId(); break;
             // glslang follows OpKill with an unreachable "post-discard" block (a fresh, stripped id).
-            case "discard" when stage != ShaderStage.Fragment: throw new GlslParseException("'discard' is only valid in a fragment shader");
+            case "discard" when _stage != ShaderStage.Fragment: throw new GlslParseException("'discard' is only valid in a fragment shader");
             case "discard": _code.Add(InstrPool.Rent(Op.Kill)); _terminated = true; _m.AllocId(); break;
             case "demote":   // demote to a helper invocation; execution continues, so this is not a terminator.
                 _m.AddCapability(Capability.DemoteToHelperInvocation);
@@ -4951,7 +4951,7 @@ public sealed partial class Lowerer
     {
         // MinIterations, MaxIterations, IterationMultiple, PeelCount and PartialCount exist from SPIR-V 1.4 on;
         // glslang drops them (and their operands) for an older target.
-        if (version < SpirVVersion.V1_4) control &= 0xF;
+        if (_version < SpirVVersion.V1_4) control &= 0xF;
         Instruction instr = InstrPool.Rent(Op.LoopMerge).Add(merge, cont, control);
         if ((control & 8) != 0) instr.Add(depLength);   // DependencyLength carries an operand
         if ((control & ~0xFu) != 0 && loopParams is not null)
@@ -5192,7 +5192,7 @@ public sealed partial class Lowerer
     };
 
     // GLSL.std.450 functions whose result type matches their (widest) argument, component-wise.
-    static readonly Dictionary<string, GLSLstd450> ComponentwiseExt = new()
+    static readonly Dictionary<string, GLSLstd450> s_componentwiseExt = new()
     {
         ["sin"] = GLSLstd450.Sin, ["cos"] = GLSLstd450.Cos, ["tan"] = GLSLstd450.Tan,
         ["asin"] = GLSLstd450.Asin, ["acos"] = GLSLstd450.Acos,
@@ -5207,10 +5207,10 @@ public sealed partial class Lowerer
         ["roundEven"] = GLSLstd450.RoundEven, ["fma"] = GLSLstd450.Fma,
     };
 
-    static readonly HashSet<string> AtomicOps = ["atomicAdd", "atomicAnd", "atomicOr", "atomicXor", "atomicMin", "atomicMax", "atomicExchange"];
+    static readonly HashSet<string> s_atomicOps = ["atomicAdd", "atomicAnd", "atomicOr", "atomicXor", "atomicMin", "atomicMax", "atomicExchange"];
 
     // Built-in function names a user function may not redefine (glslang: "can't redefine/overload built-in").
-    static readonly HashSet<string> BuiltinFunctionNames =
+    static readonly HashSet<string> s_builtinFunctionNames =
     [
         "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
         "acosh", "atanh", "pow", "exp", "log", "exp2", "log2", "sqrt", "inversesqrt", "abs", "sign", "floor",
@@ -5236,14 +5236,14 @@ public sealed partial class Lowerer
     ];
 
 
-    static readonly HashSet<string> OutParamBuiltins = ["modf", "frexp", "uaddCarry", "usubBorrow", "umulExtended", "imulExtended"];
-    static readonly HashSet<string> InterpolateBuiltins = ["interpolateAtCentroid", "interpolateAtSample", "interpolateAtOffset"];
+    static readonly HashSet<string> s_outParamBuiltins = ["modf", "frexp", "uaddCarry", "usubBorrow", "umulExtended", "imulExtended"];
+    static readonly HashSet<string> s_interpolateBuiltins = ["interpolateAtCentroid", "interpolateAtSample", "interpolateAtOffset"];
 
     // Built-ins index their argument array positionally; a call with too few arguments would throw an
     // index-out-of-range, so convert that into a clean diagnostic instead of an internal crash.
     // Fixed argument counts for common built-ins (only those with a single arity; variable-arity ones like
     // atan, texture and the atomics are omitted and validated where they are lowered).
-    static readonly Dictionary<string, int> BuiltinArity = new()
+    static readonly Dictionary<string, int> s_builtinArity = new()
     {
         ["radians"] = 1, ["degrees"] = 1, ["sin"] = 1, ["cos"] = 1, ["tan"] = 1, ["asin"] = 1, ["acos"] = 1,
         ["sinh"] = 1, ["cosh"] = 1, ["tanh"] = 1, ["asinh"] = 1, ["acosh"] = 1, ["atanh"] = 1,
@@ -5261,7 +5261,7 @@ public sealed partial class Lowerer
 
     // Built-ins whose arguments must be a numeric scalar or vector. Integer arguments are allowed because
     // GLSL implicitly converts them to floating-point; only bool, matrix, struct, etc. are rejected.
-    static readonly HashSet<string> RequireNumericArgs =
+    static readonly HashSet<string> s_requireNumericArgs =
     [
         "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
         "asinh", "acosh", "atanh", "exp", "log", "exp2", "log2", "sqrt", "inversesqrt", "mod",
@@ -5276,10 +5276,10 @@ public sealed partial class Lowerer
     void CheckBuiltinArgs(Call call)
     {
         int n = call.Args.Count;
-        if (BuiltinArity.TryGetValue(call.Name, out int want) && n != want)
+        if (s_builtinArity.TryGetValue(call.Name, out int want) && n != want)
             throw new GlslParseException($"'{call.Name}' takes {want} argument{(want == 1 ? "" : "s")}, but {n} {(n == 1 ? "was" : "were")} provided");
 
-        if (RequireNumericArgs.Contains(call.Name))
+        if (s_requireNumericArgs.Contains(call.Name))
             for (int i = 0; i < n; i++)
             {
                 GlslType t = InferType(call.Args[i]);
@@ -5319,15 +5319,15 @@ public sealed partial class Lowerer
         _ => 2,
     };
 
-    static readonly HashSet<string> DerivativeBuiltins =
+    static readonly HashSet<string> s_derivativeBuiltins =
         ["dFdx", "dFdy", "fwidth", "dFdxFine", "dFdyFine", "fwidthFine", "dFdxCoarse", "dFdyCoarse", "fwidthCoarse"];
 
     // Built-ins glslang declares only for some stages (Initialize.cpp): the derivatives exist in fragment
     // shaders, and in compute shaders (desktop 450+/ES 320+) behind GL_NV_compute_shader_derivatives or GL_KHR_compute_shader_derivatives.
     void CheckBuiltinStage(Call call)
     {
-        if (!DerivativeBuiltins.Contains(call.Name) || stage == ShaderStage.Fragment) return;
-        if (stage == ShaderStage.Compute && (_isEs ? _glslVersion >= 320 : _glslVersion >= 450))
+        if (!s_derivativeBuiltins.Contains(call.Name) || _stage == ShaderStage.Fragment) return;
+        if (_stage == ShaderStage.Compute && (_isEs ? _glslVersion >= 320 : _glslVersion >= 450))
         {
             if (!_requestedExts.Contains("GL_NV_compute_shader_derivatives") && !_requestedExts.Contains("GL_KHR_compute_shader_derivatives"))
                 throw new GlslParseException($"'{call.Name}' : required extension not requested: GL_NV_compute_shader_derivatives");
@@ -5355,9 +5355,9 @@ public sealed partial class Lowerer
         (Expr Arg, int Slot)? sparseTexel = _sparsePending;
         _sparsePending = null;
         CheckBuiltinArgs(call);
-        if (stage != ShaderStage.Geometry && call.Name is "EmitVertex" or "EndPrimitive" or "EmitStreamVertex" or "EndStreamPrimitive")
+        if (_stage != ShaderStage.Geometry && call.Name is "EmitVertex" or "EndPrimitive" or "EmitStreamVertex" or "EndStreamPrimitive")
             throw new GlslParseException($"'{call.Name}' is only valid in a geometry shader");
-        if (call.Name == "barrier" && stage is not (ShaderStage.Compute or ShaderStage.TessControl or ShaderStage.Mesh or ShaderStage.Task))
+        if (call.Name == "barrier" && _stage is not (ShaderStage.Compute or ShaderStage.TessControl or ShaderStage.Mesh or ShaderStage.Task))
             throw new GlslParseException("'barrier' is only valid in compute, tessellation control, task, and mesh shaders");
         if (call.Name == "atomicCompSwap") return LowerAtomicCompSwap(call);
         // An image's access qualifier is carried by its variable, so resolve the argument expression back
@@ -5379,19 +5379,19 @@ public sealed partial class Lowerer
                 : EmitMeshTasks(counts);
         }
         if (call.Name.StartsWith("imageAtomic", StringComparison.Ordinal)) return LowerImageAtomic(call);
-        if (AtomicOps.Contains(call.Name)) return LowerAtomic(call);   // first argument is an lvalue, not a value
+        if (s_atomicOps.Contains(call.Name)) return LowerAtomic(call);   // first argument is an lvalue, not a value
         if (call.Name == "atomicLoad") return LowerAtomicLoad(call);
         if (call.Name == "atomicStore") return LowerAtomicStore(call);
-        if (OutParamBuiltins.Contains(call.Name)) return LowerOutParamBuiltin(call);
+        if (s_outParamBuiltins.Contains(call.Name)) return LowerOutParamBuiltin(call);
         if (call.Name.StartsWith("sparse", StringComparison.Ordinal)) return LowerSparse(call);
-        if (InterpolateBuiltins.Contains(call.Name)) return LowerInterpolate(call);   // interpolant is an lvalue
+        if (s_interpolateBuiltins.Contains(call.Name)) return LowerInterpolate(call);   // interpolant is an lvalue
         if (IsAmdBallotFunction(call.Name)) return LowerAmdBallot(call);
         if (call.Name is "anyInvocationARB" or "allInvocationsARB" or "allInvocationsEqualARB"
             or "ballotARB" or "readInvocationARB" or "readFirstInvocationARB") return LowerArbInvocation(call);
         // glslang gates the subgroup OPERATIONS on SPIR-V 1.3 ("'subgroup op' : requires SPIR-V 1.3")
         // but not the subgroup built-ins (gl_SubgroupSize emits with the capability anyway, a
         // glslang-shared invalid-for-target case). Rejecting here keeps every subgroup lowering out.
-        if (call.Name.StartsWith("subgroup", StringComparison.Ordinal) && version < SpirVVersion.V1_3)
+        if (call.Name.StartsWith("subgroup", StringComparison.Ordinal) && _version < SpirVVersion.V1_3)
             throw new GlslParseException("'subgroup op' : requires SPIR-V 1.3", call.Line);
         if (call.Name == "subgroupPartitionNV") return SubgroupPartition(call);
         if (call.Name.StartsWith("subgroupPartitioned", StringComparison.Ordinal)) return SubgroupPartitioned(call);
@@ -5456,7 +5456,7 @@ public sealed partial class Lowerer
             "texelFetch" => TexelFetch(args, offset: null),
             "texelFetchOffset" => TexelFetch(args[..3], args[3]),
             "textureProj" => TextureProj(args),
-            "textureProjLod" => new Value(SampleProjExplicit(args, args[2]), Vec4, false),
+            "textureProjLod" => new Value(SampleProjExplicit(args, args[2]), s_vec4, false),
             "textureClampARB" => SampleClamp(args, ImageOperands.MinLod, [args[2]], explicitLod: false),
             "textureOffsetClampARB" => SampleClamp(args, ImageOperands.ConstOffset | ImageOperands.MinLod, [args[2], args[3]], explicitLod: false),
             "textureGradClampARB" => SampleClamp(args, ImageOperands.Grad | ImageOperands.MinLod, [args[2], args[3], args[4]], explicitLod: true),
@@ -5520,9 +5520,9 @@ public sealed partial class Lowerer
             "packSnorm2x16" => ExtFixed(GLSLstd450.PackSnorm2x16, Types.UInt, args),
             "unpackSnorm2x16" => ExtFixed(GLSLstd450.UnpackSnorm2x16, new VectorType(Scalar.Float, 2), args),
             "packUnorm4x8" => ExtFixed(GLSLstd450.PackUnorm4x8, Types.UInt, args),
-            "unpackUnorm4x8" => ExtFixed(GLSLstd450.UnpackUnorm4x8, Vec4, args),
+            "unpackUnorm4x8" => ExtFixed(GLSLstd450.UnpackUnorm4x8, s_vec4, args),
             "packSnorm4x8" => ExtFixed(GLSLstd450.PackSnorm4x8, Types.UInt, args),
-            "unpackSnorm4x8" => ExtFixed(GLSLstd450.UnpackSnorm4x8, Vec4, args),
+            "unpackSnorm4x8" => ExtFixed(GLSLstd450.UnpackSnorm4x8, s_vec4, args),
             "mod" => Core(Op.FMod, args),
             "dFdx" => new Value(Emit(Op.DPdx, SpvType(args[0].Type), args[0].Id), args[0].Type, false),
             "dFdy" => new Value(Emit(Op.DPdy, SpvType(args[0].Type), args[0].Id), args[0].Type, false),
@@ -5546,20 +5546,20 @@ public sealed partial class Lowerer
             "min" => Ext(Fsu(Widest(args), GLSLstd450.FMin, GLSLstd450.SMin, GLSLstd450.UMin), args),
             "max" => Ext(Fsu(Widest(args), GLSLstd450.FMax, GLSLstd450.SMax, GLSLstd450.UMax), args),
             "clamp" => Ext(Fsu(Widest(args), GLSLstd450.FClamp, GLSLstd450.SClamp, GLSLstd450.UClamp), args),
-            _ when ComponentwiseExt.TryGetValue(call.Name, out GLSLstd450 g) => Ext(g, args),
+            _ when s_componentwiseExt.TryGetValue(call.Name, out GLSLstd450 g) => Ext(g, args),
             _ when ExplicitPackType(call.Name, args[0].Type) is { } packed => Reinterpret(args[0], packed),
             _ => throw new GlslParseException($"call to unknown function '{call.Name}'"),
         };
         // A texture-sampling / image-load result takes the sampler's (mediump/lowp) precision, so it is
         // relaxed when the sampler operand is (glslang: resultPrecision = the sampler argument's precision).
-        return args.Length > 0 && args[0].Relaxed && SamplingResultFromSampler.Contains(call.Name)
+        return args.Length > 0 && args[0].Relaxed && s_samplingResultFromSampler.Contains(call.Name)
                 && BaseScalar(builtinResult.Type) is not Scalar.Bool
             ? builtinResult with { Id = Relax(builtinResult.Id), Relaxed = true }
             : builtinResult;
     }
 
     // Sampling / image-load builtins whose result carries the sampler's precision (not the max of all args).
-    static readonly HashSet<string> SamplingResultFromSampler =
+    static readonly HashSet<string> s_samplingResultFromSampler =
     [
         "texture", "textureLod", "textureGrad", "textureOffset", "textureProj", "textureProjLod",
         "textureLodOffset", "textureGradOffset", "textureProjOffset", "textureProjGrad",
@@ -5795,7 +5795,7 @@ public sealed partial class Lowerer
         if (!_userFunctions.TryGetValue(c.Name, out List<UserFunction>? overloads)) return false;
         // A spirv_instruction declaration always replaces the built-in of its name.
         if (overloads.Any(o => o.Spirv is not null)) return true;
-        if (!BuiltinFunctionNames.Contains(c.Name) && !BuiltinProtos.ContainsKey(c.Name)) return true;
+        if (!s_builtinFunctionNames.Contains(c.Name) && !s_builtinProtos.ContainsKey(c.Name)) return true;
         List<GlslType> argTypes;
         try { argTypes = [.. c.Args.Select(InferType)]; }
         catch (GlslParseException) { return AnyOverloadFits(overloads, c.Args); }
@@ -6124,7 +6124,7 @@ public sealed partial class Lowerer
 
     // Implicit LODs need derivatives: a fragment shader, or a compute shader with a derivative group
     // (glslang: not fragment and not (compute with a derivative layout) -> noImplicitLod).
-    bool ImplicitLodAllowed => stage == ShaderStage.Fragment || (stage == ShaderStage.Compute && _derivativeGroup);
+    bool ImplicitLodAllowed => _stage == ShaderStage.Fragment || (_stage == ShaderStage.Compute && _derivativeGroup);
     bool _derivativeGroup;
 
     // An implicit-LOD sample where implicit LODs are unavailable becomes an explicit LOD-0 one; the Lod
@@ -6202,7 +6202,7 @@ public sealed partial class Lowerer
             || (args[1].Type is VectorType cv ? cv.Size : 1) != coords)
             throw new GlslParseException("'textureQueryLod' : no matching overloaded function found");
         _m.AddCapability(Capability.ImageQuery);
-        return new Value(Emit(Op.ImageQueryLod, SpvType(Vec2), args[0].Id, args[1].Id), Vec2, false);
+        return new Value(Emit(Op.ImageQueryLod, SpvType(s_vec2), args[0].Id, args[1].Id), s_vec2, false);
     }
 
     // The sampler a texture query reads, from a combined sampler or a separate texture.
@@ -6246,7 +6246,7 @@ public sealed partial class Lowerer
     {
         string name = nv ? "traceNV" : "traceRayEXT";
         if (call.Args.Count != 11) throw new GlslParseException($"{name} takes 11 arguments");
-        var t = new GlslType[] { Types.UInt, Types.UInt, Types.UInt, Types.UInt, Types.UInt, Vec3, Types.Float, Vec3, Types.Float };
+        var t = new GlslType[] { Types.UInt, Types.UInt, Types.UInt, Types.UInt, Types.UInt, s_vec3, Types.Float, s_vec3, Types.Float };
         var ops = new List<uint> { LowerExpr(call.Args[0]).Id };
         for (int i = 1; i <= 9; i++) ops.Add(LowerCoerced(call.Args[i], t[i - 1], $"{name} argument").Id);
         // OpTraceNV takes the payload as a plain int location; OpTraceRayKHR takes the payload variable it names.
@@ -6296,7 +6296,7 @@ public sealed partial class Lowerer
     {
         if (call.Args.Count != 8) throw new GlslParseException("rayQueryInitializeEXT takes 8 arguments");
         uint rq = ResolveAccess(call.Args[0]).Pointer;
-        var t = new GlslType[] { Types.UInt, Types.UInt, Vec3, Types.Float, Vec3, Types.Float };
+        var t = new GlslType[] { Types.UInt, Types.UInt, s_vec3, Types.Float, s_vec3, Types.Float };
         var ops = new List<uint> { rq, LowerExpr(call.Args[1]).Id };
         for (int i = 2; i < 8; i++) ops.Add(LowerCoerced(call.Args[i], t[i - 2], "rayQueryInitializeEXT argument").Id);
         return VoidOp(Op.RayQueryInitializeKHR, [.. ops]);
@@ -6304,7 +6304,7 @@ public sealed partial class Lowerer
 
     // name -> (op, return type or null=void, extra value-arg types after the ray-query pointer). The "committed"
     // selector (a GLSL bool) is passed as the SPIR-V 32-bit int the ray-query ops expect.
-    static readonly Dictionary<string, (Op Op, GlslType? Ret, GlslType[] Args)> RayQueryOps = new()
+    static readonly Dictionary<string, (Op Op, GlslType? Ret, GlslType[] Args)> s_rayQueryOps = new()
     {
         ["rayQueryTerminateEXT"] = (Op.RayQueryTerminateKHR, null, []),
         ["rayQueryConfirmIntersectionEXT"] = (Op.RayQueryConfirmIntersectionKHR, null, []),
@@ -6312,8 +6312,8 @@ public sealed partial class Lowerer
         ["rayQueryProceedEXT"] = (Op.RayQueryProceedKHR, Types.Bool, []),
         ["rayQueryGetRayTMinEXT"] = (Op.RayQueryGetRayTMinKHR, Types.Float, []),
         ["rayQueryGetRayFlagsEXT"] = (Op.RayQueryGetRayFlagsKHR, Types.UInt, []),
-        ["rayQueryGetWorldRayDirectionEXT"] = (Op.RayQueryGetWorldRayDirectionKHR, Vec3, []),
-        ["rayQueryGetWorldRayOriginEXT"] = (Op.RayQueryGetWorldRayOriginKHR, Vec3, []),
+        ["rayQueryGetWorldRayDirectionEXT"] = (Op.RayQueryGetWorldRayDirectionKHR, s_vec3, []),
+        ["rayQueryGetWorldRayOriginEXT"] = (Op.RayQueryGetWorldRayOriginKHR, s_vec3, []),
         ["rayQueryGetIntersectionCandidateAABBOpaqueEXT"] = (Op.RayQueryGetIntersectionCandidateAABBOpaqueKHR, Types.Bool, []),
         ["rayQueryGetIntersectionTypeEXT"] = (Op.RayQueryGetIntersectionTypeKHR, Types.UInt, [Types.Int]),
         ["rayQueryGetIntersectionTEXT"] = (Op.RayQueryGetIntersectionTKHR, Types.Float, [Types.Int]),
@@ -6322,10 +6322,10 @@ public sealed partial class Lowerer
         ["rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT"] = (Op.RayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR, Types.UInt, [Types.Int]),
         ["rayQueryGetIntersectionGeometryIndexEXT"] = (Op.RayQueryGetIntersectionGeometryIndexKHR, Types.Int, [Types.Int]),
         ["rayQueryGetIntersectionPrimitiveIndexEXT"] = (Op.RayQueryGetIntersectionPrimitiveIndexKHR, Types.Int, [Types.Int]),
-        ["rayQueryGetIntersectionBarycentricsEXT"] = (Op.RayQueryGetIntersectionBarycentricsKHR, Vec2, [Types.Int]),
+        ["rayQueryGetIntersectionBarycentricsEXT"] = (Op.RayQueryGetIntersectionBarycentricsKHR, s_vec2, [Types.Int]),
         ["rayQueryGetIntersectionFrontFaceEXT"] = (Op.RayQueryGetIntersectionFrontFaceKHR, Types.Bool, [Types.Int]),
-        ["rayQueryGetIntersectionObjectRayDirectionEXT"] = (Op.RayQueryGetIntersectionObjectRayDirectionKHR, Vec3, [Types.Int]),
-        ["rayQueryGetIntersectionObjectRayOriginEXT"] = (Op.RayQueryGetIntersectionObjectRayOriginKHR, Vec3, [Types.Int]),
+        ["rayQueryGetIntersectionObjectRayDirectionEXT"] = (Op.RayQueryGetIntersectionObjectRayDirectionKHR, s_vec3, [Types.Int]),
+        ["rayQueryGetIntersectionObjectRayOriginEXT"] = (Op.RayQueryGetIntersectionObjectRayOriginKHR, s_vec3, [Types.Int]),
         ["rayQueryGetIntersectionObjectToWorldEXT"] = (Op.RayQueryGetIntersectionObjectToWorldKHR, new MatrixType(4, 3), [Types.Int]),
         ["rayQueryGetIntersectionWorldToObjectEXT"] = (Op.RayQueryGetIntersectionWorldToObjectKHR, new MatrixType(4, 3), [Types.Int]),
     };
@@ -6333,7 +6333,7 @@ public sealed partial class Lowerer
     Value RayQueryCall(Call call)
     {
         if (call.Name == "rayQueryGetIntersectionTriangleVertexPositionsEXT") return RayQueryTriangleVertexPositions(call);
-        if (!RayQueryOps.TryGetValue(call.Name, out (Op Op, GlslType? Ret, GlslType[] Args) spec))
+        if (!s_rayQueryOps.TryGetValue(call.Name, out (Op Op, GlslType? Ret, GlslType[] Args) spec))
             throw new GlslParseException($"'{call.Name}' is not a supported ray-query function");
         if (call.Args.Count != 1 + spec.Args.Length)
             throw new GlslParseException($"{call.Name} takes {1 + spec.Args.Length} arguments");
@@ -6347,7 +6347,7 @@ public sealed partial class Lowerer
         return new Value(Emit(spec.Op, SpvType(spec.Ret), [.. ops]), spec.Ret, false);
     }
 
-    static readonly ArrayType TriangleVertexPositions = new(Vec3, 3);
+    static readonly ArrayType s_triangleVertexPositions = new(s_vec3, 3);
 
     // GL_EXT_ray_tracing_position_fetch: the hit triangle's three vertex positions, stored straight into the out array.
     Value RayQueryTriangleVertexPositions(Call call)
@@ -6359,11 +6359,11 @@ public sealed partial class Lowerer
         uint rq = ResolveAccess(call.Args[0]).Pointer;
         uint committed = CommittedInt(call.Args[1]);
         Access outArg = ResolveAccess(call.Args[2]);
-        if (!outArg.Type.Equals(TriangleVertexPositions))
+        if (!outArg.Type.Equals(s_triangleVertexPositions))
             throw new GlslParseException($"'{call.Name}' : no matching overloaded function found");
         _m.AddExtension("SPV_KHR_ray_tracing_position_fetch");
         _m.AddCapability(Capability.RayQueryPositionFetchKHR);
-        uint positions = Emit(Op.RayQueryGetIntersectionTriangleVertexPositionsKHR, SpvType(TriangleVertexPositions), rq, committed);
+        uint positions = Emit(Op.RayQueryGetIntersectionTriangleVertexPositionsKHR, SpvType(s_triangleVertexPositions), rq, committed);
         Store(outArg.Pointer, positions);
         return new Value(0, Types.Void, false);
     }
@@ -6781,7 +6781,7 @@ public sealed partial class Lowerer
     }
 
     // The gl_TextureFootprint2DNV struct a textureFootprintNV out-param fills.
-    static readonly StructType FootprintStruct = new("gl_TextureFootprint2DNV",
+    static readonly StructType s_footprintStruct = new("gl_TextureFootprint2DNV",
     [
         ("anchor", new VectorType(Scalar.UInt, 2)),
         ("offset", new VectorType(Scalar.UInt, 2)),
@@ -6802,12 +6802,12 @@ public sealed partial class Lowerer
         uint granularity = LowerExpr(call.Args[2]).Id;
         uint coarse = LowerExpr(call.Args[3]).Id;
         Access outArg = ResolveAccess(call.Args[4]);
-        uint resType = _m.TypeStruct([.. new[] { SpvType(Types.Bool) }.Concat(FootprintStruct.Fields.Select(f => SpvType(f.Type)))]);
+        uint resType = _m.TypeStruct([.. new[] { SpvType(Types.Bool) }.Concat(s_footprintStruct.Fields.Select(f => SpvType(f.Type)))]);
         if (_resTypeNamed.Add(resType)) _m.AddName(resType, "ResType");
         uint res = Emit(Op.ImageSampleFootprintNV, resType, s.Id, coord.Id, granularity, coarse);
-        for (int i = 0; i < FootprintStruct.Fields.Count; i++)
+        for (int i = 0; i < s_footprintStruct.Fields.Count; i++)
         {
-            GlslType ft = FootprintStruct.Fields[i].Type;
+            GlslType ft = s_footprintStruct.Fields[i].Type;
             uint idx = MemberIndexConst(i);   // glslang builds the target index before extracting the value
             uint extracted = Emit(Op.CompositeExtract, SpvType(ft), res, (uint)(i + 1));
             uint ptr = Emit(Op.AccessChain, _m.TypePointer(StorageClass.Function, SpvType(ft)), outArg.Pointer, idx);
@@ -6891,7 +6891,7 @@ public sealed partial class Lowerer
     Value Barrier()
     {
         // glslang: a tessellation-control barrier() must sit in main(), outside flow control, before any return.
-        if (stage == ShaderStage.TessControl)
+        if (_stage == ShaderStage.TessControl)
         {
             if (_cfDepth > 0) throw new GlslParseException("'' : tessellation control barrier() cannot be placed within flow control");
             if (!_inMain) throw new GlslParseException("'' : tessellation control barrier() must be in main()");
@@ -6900,7 +6900,7 @@ public sealed partial class Lowerer
         uint workgroup = _m.ConstantInt(SpvType(Types.UInt), ScopeWorkgroup);
         // A tessellation-control barrier only orders the per-patch invocations (Invocation scope, no
         // memory semantics); other stages fence workgroup memory with acquire-release.
-        if (stage == ShaderStage.TessControl)
+        if (_stage == ShaderStage.TessControl)
         {
             uint invocation = _m.ConstantInt(SpvType(Types.UInt), ScopeInvocation);
             uint none = _m.ConstantInt(SpvType(Types.UInt), 0);
@@ -6976,11 +6976,11 @@ public sealed partial class Lowerer
     bool NameResolvable(string n) =>
         _locals.ContainsKey(n) || _pendingLocals.ContainsKey(n)
         || _globals.ContainsKey(n) || _pendingGlobals.ContainsKey(n)
-        || _blockMembers.ContainsKey(n) || Builtins.ContainsKey(n) || _builtinVars.ContainsKey(n)
+        || _blockMembers.ContainsKey(n) || s_builtins.ContainsKey(n) || _builtinVars.ContainsKey(n)
         || _valueParams.ContainsKey(n)
         || _constValues.ContainsKey(n) || _constants.ContainsKey(n)
         || _specConstNames.Contains(n) || _pendingSpecConstants.ContainsKey(n) || _pendingSpecExprs.ContainsKey(n)
-        || ShadingRateFlags.ContainsKey(n) || RayFlags.ContainsKey(n);
+        || s_shadingRateFlags.ContainsKey(n) || s_rayFlags.ContainsKey(n);
 
     // An argument that must be a compile-time constant (memory scopes/semantics are immediate SPIR-V
     // operands): an undeclared identifier gets the resolution-quality message; anything else that does
@@ -7288,10 +7288,10 @@ public sealed partial class Lowerer
     Value GatherDref(Value sampler, Value coord, Value refZ, ImageOperands offsetKind, Value offset)
     {
         if (offsetKind is not ImageOperands.ConstOffset) _m.AddCapability(Capability.ImageGatherExtended);
-        (Op drefOp, uint drefType) = SampleForm(Op.ImageDrefGather, SpvType(Vec4), Vec4);
+        (Op drefOp, uint drefType) = SampleForm(Op.ImageDrefGather, SpvType(s_vec4), s_vec4);
         _code.Add(InstrPool.Rent(drefOp, drefType, _m.AllocId())
             .Add(sampler.Id, coord.Id, refZ.Id).Add((uint)offsetKind).Add(offset.Id));
-        return new Value(_code[^1].ResultId, Vec4, false);
+        return new Value(_code[^1].ResultId, s_vec4, false);
     }
 
     // textureGather(sampler, coord [, component]): the component defaults to 0. On a shadow sampler
@@ -7498,7 +7498,7 @@ public sealed partial class Lowerer
         // glslang lowers the offset/sample argument BEFORE allocating the ExtInst's result id.
         // interpolateAtOffset takes a vec2 offset, interpolateAtSample an int sample (an ivec2 offset
         // converts like any other built-in argument).
-        uint[] extra = [.. call.Args.Skip(1).Select(a => (op == GLSLstd450.InterpolateAtOffset ? LowerArgAs(a, Vec2, $"argument 2 of '{call.Name}'") : LowerExpr(a)).Id)];
+        uint[] extra = [.. call.Args.Skip(1).Select(a => (op == GLSLstd450.InterpolateAtOffset ? LowerArgAs(a, s_vec2, $"argument 2 of '{call.Name}'") : LowerExpr(a)).Id)];
         Instruction instr = InstrPool.Rent(Op.ExtInst, typeId, _m.AllocId()).Add(set).Add((uint)op).Add(interpolant.Pointer).Add(extra);
         _code.Add(instr);
         return new Value(instr.ResultId, interpolant.Type, false);
@@ -7602,7 +7602,7 @@ public sealed partial class Lowerer
             throw new GlslParseException("'view port array2' : required extension not requested: GL_NV_viewport_array2", line);
         if (offset is not null && !_requestedExts.Contains("GL_NV_stereo_view_rendering"))
             throw new GlslParseException("'stereo view rendering' : required extension not requested: GL_NV_stereo_view_rendering", line);
-        if ((relative || offset is not null) && stage is not (ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry))
+        if ((relative || offset is not null) && _stage is not (ShaderStage.Vertex or ShaderStage.TessControl or ShaderStage.TessEvaluation or ShaderStage.Geometry))
             throw new GlslParseException($"'{(relative ? "viewport_relative" : "secondary_view_offset")}' : there is no such layout identifier for this stage", line);
         if (!relative && offset is null)
             throw new GlslParseException("'redeclaration' : redeclaration only allowed for viewport_relative or secondary_view_offset layout gl_Layer", line);
@@ -7627,7 +7627,7 @@ public sealed partial class Lowerer
     }
 
     // The layout(...) storage-image format qualifiers, spelled as in the GLSL spec.
-    static readonly Dictionary<string, ImageFormat> ImageFormats = new()
+    static readonly Dictionary<string, ImageFormat> s_imageFormats = new()
     {
         ["rgba32f"] = ImageFormat.Rgba32f, ["rgba16f"] = ImageFormat.Rgba16f, ["rg32f"] = ImageFormat.Rg32f,
         ["rg16f"] = ImageFormat.Rg16f, ["r11f_g11f_b10f"] = ImageFormat.R11fG11fB10f, ["r32f"] = ImageFormat.R32f,
@@ -7648,7 +7648,7 @@ public sealed partial class Lowerer
     };
 
     // Only a core subset of formats is available unadorned; the rest need StorageImageExtendedFormats.
-    static readonly HashSet<ImageFormat> CoreImageFormats =
+    static readonly HashSet<ImageFormat> s_coreImageFormats =
     [
         ImageFormat.Unknown,
         ImageFormat.Rgba32f, ImageFormat.Rgba16f, ImageFormat.R32f, ImageFormat.Rgba8, ImageFormat.Rgba8Snorm,
@@ -7659,14 +7659,14 @@ public sealed partial class Lowerer
     ImageFormat ResolveImageFormat(Qualifiers q)
     {
         foreach (LayoutItem item in q.Layout)
-            if (ImageFormats.TryGetValue(item.Name, out ImageFormat format))
+            if (s_imageFormats.TryGetValue(item.Name, out ImageFormat format))
             {
                 if (format is ImageFormat.R64ui or ImageFormat.R64i)
                 {
                     _m.AddExtension("SPV_EXT_shader_image_int64");
                     _m.AddCapability(Capability.Int64ImageEXT);
                 }
-                else if (!CoreImageFormats.Contains(format)) _m.AddCapability(Capability.StorageImageExtendedFormats);
+                else if (!s_coreImageFormats.Contains(format)) _m.AddCapability(Capability.StorageImageExtendedFormats);
                 return format;
             }
         return ImageFormat.Unknown;
@@ -7919,7 +7919,7 @@ public sealed partial class Lowerer
 
     // Checked WITHOUT materializing the global: triviality is asked while blocks are being laid out, and
     // building the variable there would allocate its id too early.
-    bool IsVarying(string name) => _varyingNames.Contains(name) || Builtins.ContainsKey(name);
+    bool IsVarying(string name) => _varyingNames.Contains(name) || s_builtins.ContainsKey(name);
 
     bool IsTrivial(Expr e) => e switch
     {
@@ -8227,7 +8227,7 @@ public sealed partial class Lowerer
         return var;
     }
 
-    static readonly HashSet<string> DesktopHighpBuiltins =
+    static readonly HashSet<string> s_desktopHighpBuiltins =
     [
         "gl_NumWorkGroups", "gl_WorkGroupID", "gl_LocalInvocationID", "gl_GlobalInvocationID", "gl_LocalInvocationIndex",
         "gl_DeviceIndex", "gl_ViewIndex", "gl_ViewID_OVR", "gl_PrimitiveShadingRateEXT",
@@ -8738,7 +8738,7 @@ public sealed partial class Lowerer
         // SPIR-V 1.4 lets OpSelect take any composite and a scalar condition for vectors, so glslang selects
         // matrices, arrays and structs too and stops smearing the condition (isOpSelectable/handleAsOpSelect).
         bool selectable = common is ScalarType or VectorType
-            || version >= SpirVVersion.V1_4 && common is MatrixType or ArrayType or StructType;
+            || _version >= SpirVVersion.V1_4 && common is MatrixType or ArrayType or StructType;
         if (selectable && ConstOrSymbol(t.Then) && ConstOrSymbol(t.Else))
         {
             uint condId = LowerExpr(t.Cond).Id;
@@ -8747,7 +8747,7 @@ public sealed partial class Lowerer
             // OpSelect result of a ternary with RelaxedPrecision, so neither do we.
             Value thenVal = LowerCoerced(t.Then, common, "ternary");
             Value elseVal = LowerCoerced(t.Else, common, "ternary");
-            if (common is VectorType cv && version < SpirVVersion.V1_4)
+            if (common is VectorType cv && _version < SpirVVersion.V1_4)
                 condId = Splat(new Value(condId, Types.Bool, false), new VectorType(Scalar.Bool, cv.Size)).Id;
             return SelectionPrecision(new Value(Emit(Op.Select, SpvType(common), condId, thenVal.Id, elseVal.Id), common, false), thenVal, elseVal, 0);
         }
@@ -8979,7 +8979,7 @@ public sealed partial class Lowerer
     {
         uint temp = _m.AllocId();
         _m.AddName(temp, "indexable");
-        if (version >= SpirVVersion.V1_4 && constant)
+        if (_version >= SpirVVersion.V1_4 && constant)
         {
             _m.Decorate(temp, Decoration.NonWritable);
             _vars.Add(InstrPool.Rent(Op.Variable, ptrType, temp).AddEnum(StorageClass.Function).Add(constId));
@@ -9270,15 +9270,15 @@ public sealed partial class Lowerer
                 _m.AddCapability(Capability.ClipDistance);
                 // In a fragment shader gl_ClipDistance is a read-only Input array, not a gl_PerVertex
                 // output member (emitting the gl_PerVertex Position block in a fragment shader is invalid).
-                if (stage == ShaderStage.Fragment)
+                if (_stage == ShaderStage.Fragment)
                     return new Chain(ClipCullInput(ref _glClipFrag, BuiltIn.ClipDistance), [], ClipCullArray("gl_ClipDistance", input: true), StorageClass.Input);
                 { uint pv = EnsureGlPerVertex(); (int mi, GlslType? mt) = PerVertexOutMember("gl_ClipDistance"); return new Chain(pv, [MemberIndexConst(mi)], mt, StorageClass.Output); }
             case Ident { Name: "gl_CullDistance" }:
                 _m.AddCapability(Capability.CullDistance);
-                if (stage == ShaderStage.Fragment)
+                if (_stage == ShaderStage.Fragment)
                     return new Chain(ClipCullInput(ref _glCullFrag, BuiltIn.CullDistance), [], ClipCullArray("gl_CullDistance", input: true), StorageClass.Input);
                 { uint pv = EnsureGlPerVertex(); (int mi, GlslType? mt) = PerVertexOutMember("gl_CullDistance"); return new Chain(pv, [MemberIndexConst(mi)], mt, StorageClass.Output); }
-            case Ident id when Builtins.TryGetValue(id.Name, out (BuiltIn Kind, GlslType Type, bool Output, Capability? Cap, string? Ext) b):
+            case Ident id when s_builtins.TryGetValue(id.Name, out (BuiltIn Kind, GlslType Type, bool Output, Capability? Cap, string? Ext) b):
                 (GlslType? bt, uint bv) = BuiltinVar(id.Name);
                 return new Chain(bv, [], bt, BuiltinIsOutput(id.Name, b.Output) ? StorageClass.Output : StorageClass.Input);
             case Ident id when ResolveLocalVar(id.Name) is { } local:
@@ -9454,10 +9454,10 @@ public sealed partial class Lowerer
     // dimension is gl_MaxMeshViewCountNV; unsized inner dimensions take their implicit size.
     List<(string Name, GlslType Type)> MeshVerticesNVMembers() => _meshVerticesNVRedecl ??
     [
-        ("gl_Position", Vec4), ("gl_PointSize", Types.Float),
+        ("gl_Position", s_vec4), ("gl_PointSize", Types.Float),
         ("gl_ClipDistance", ClipCullArray("gl_ClipDistance", input: false)),
         ("gl_CullDistance", ClipCullArray("gl_CullDistance", input: false)),
-        ("gl_PositionPerViewNV", new ArrayType(Vec4, MeshViewCount)),
+        ("gl_PositionPerViewNV", new ArrayType(s_vec4, MeshViewCount)),
         ("gl_ClipDistancePerViewNV", new ArrayType(new ArrayType(Types.Float, NVMeshImplicitInner("gl_MeshVerticesNV", "gl_ClipDistancePerViewNV")), MeshViewCount)),
         ("gl_CullDistancePerViewNV", new ArrayType(new ArrayType(Types.Float, NVMeshImplicitInner("gl_MeshVerticesNV", "gl_CullDistancePerViewNV")), MeshViewCount)),
     ];
@@ -9621,7 +9621,7 @@ public sealed partial class Lowerer
     // writePackedPrimitiveIndices4x8NV(uint indexOffset, uint packedIndices): four 8-bit indices in one write.
     Value WritePackedPrimitiveIndices(Call call)
     {
-        if (stage != ShaderStage.Mesh || call.Args.Count != 2)
+        if (_stage != ShaderStage.Mesh || call.Args.Count != 2)
             throw new GlslParseException($"'{call.Name}' : no matching overloaded function found");
         if (!_requestedExts.Contains("GL_NV_mesh_shader"))
             throw new GlslParseException($"'{call.Name}' : required extension not requested: GL_NV_mesh_shader");
@@ -9691,7 +9691,7 @@ public sealed partial class Lowerer
     // The gl_MeshPerVertexEXT member a name selects: its index in the block and its type.
     (int Index, GlslType Type)? MeshVertexMember(string name) => name switch
     {
-        "gl_Position" => (0, Vec4),
+        "gl_Position" => (0, s_vec4),
         "gl_PointSize" => (1, Types.Float),
         "gl_ClipDistance" => (2, ClipCullArray(name, input: false)),
         "gl_CullDistance" => (3, ClipCullArray(name, input: false)),
@@ -9762,19 +9762,19 @@ public sealed partial class Lowerer
     // extension is enabled (glslang filterMember). Only a tessellation control shader's gl_out carries the masks.
     List<(string Name, GlslType Type)> DefaultPerVertexMembers(bool input)
     {
-        List<(string Name, GlslType Type)> m = [("gl_Position", Vec4), ("gl_PointSize", Types.Float),
+        List<(string Name, GlslType Type)> m = [("gl_Position", s_vec4), ("gl_PointSize", Types.Float),
             ("gl_ClipDistance", ClipCullArray("gl_ClipDistance", input)), ("gl_CullDistance", ClipCullArray("gl_CullDistance", input))];
-        bool masks = !input && stage == ShaderStage.TessControl;
+        bool masks = !input && _stage == ShaderStage.TessControl;
         if (masks && _requestedExts.Contains("GL_NV_viewport_array2"))
             m.Add(("gl_ViewportMask", ImplicitMemberArray("gl_ViewportMask", input, Types.Int)));
         if (_requestedExts.Contains("GL_NV_stereo_view_rendering"))
         {
-            m.Add(("gl_SecondaryPositionNV", Vec4));
+            m.Add(("gl_SecondaryPositionNV", s_vec4));
             if (masks) m.Add(("gl_SecondaryViewportMaskNV", ImplicitMemberArray("gl_SecondaryViewportMaskNV", input, Types.Int)));
         }
         if (_requestedExts.Contains("GL_NVX_multiview_per_view_attributes"))
         {
-            m.Add(("gl_PositionPerViewNV", ImplicitMemberArray("gl_PositionPerViewNV", input, Vec4)));
+            m.Add(("gl_PositionPerViewNV", ImplicitMemberArray("gl_PositionPerViewNV", input, s_vec4)));
             if (masks) m.Add(("gl_ViewportMaskPerViewNV", ImplicitMemberArray("gl_ViewportMaskPerViewNV", input, Types.Int)));
         }
         return m;
@@ -9811,7 +9811,7 @@ public sealed partial class Lowerer
 
     bool IsClipCullSite(Expr target, string member, bool input) => target switch
     {
-        Ident id => id.Name == member && (stage == ShaderStage.Fragment) == input,
+        Ident id => id.Name == member && (_stage == ShaderStage.Fragment) == input,
         Member { Target: Index { Target: Ident { Name: var arr } } } m => m.Name == member
             && (arr == "gl_in" ? input : arr is "gl_out" or "gl_MeshVerticesEXT" or "gl_MeshVerticesNV" && !input),
         _ => false,
@@ -9826,7 +9826,7 @@ public sealed partial class Lowerer
     // (VUID-TessLevelOuter-04392).
     Access TessLevelAccess(ref uint cache, BuiltIn kind, int size)
     {
-        StorageClass storage = stage == ShaderStage.TessEvaluation ? StorageClass.Input : StorageClass.Output;
+        StorageClass storage = _stage == ShaderStage.TessEvaluation ? StorageClass.Input : StorageClass.Output;
         var type = new ArrayType(Types.Float, size);
         if (cache == 0)
         {
@@ -9873,7 +9873,7 @@ public sealed partial class Lowerer
     // A built-in's type; an implicitly sized one takes its length from the largest constant index used on it.
     GlslType BuiltinType(string name)
     {
-        GlslType type = Builtins[name].Type;
+        GlslType type = s_builtins[name].Type;
         if (type is not RuntimeArrayType implicitArray) return type;
         int? max = MaxConstIndexInUnit(name, out bool dynamic);
         if (dynamic)
@@ -9883,14 +9883,14 @@ public sealed partial class Lowerer
 
     bool BuiltinIsOutput(string name, bool defaultOutput) => name switch
     {
-        "gl_PrimitiveID" => stage == ShaderStage.Geometry,
+        "gl_PrimitiveID" => _stage == ShaderStage.Geometry,
         // GL_ARB_shader_viewport_layer_array lets the pre-rasterization stages write them too.
-        "gl_Layer" or "gl_ViewportIndex" => stage is ShaderStage.Geometry or ShaderStage.Vertex or ShaderStage.TessEvaluation,
+        "gl_Layer" or "gl_ViewportIndex" => _stage is ShaderStage.Geometry or ShaderStage.Vertex or ShaderStage.TessEvaluation,
         _ => defaultOutput,
     };
 
     // gl_SubgroupSize and gl_SubgroupInvocationID are mediump (RelaxedPrecision); the others are not.
-    static readonly HashSet<string> RelaxedBuiltins = ["gl_SubgroupSize", "gl_SubgroupInvocationID"];
+    static readonly HashSet<string> s_relaxedBuiltins = ["gl_SubgroupSize", "gl_SubgroupInvocationID"];
 
     // Built-ins whose SPIR-V variable has a different type than the GLSL one; a load converts (glslang getForcedType).
     static bool IsForcedBuiltin(string name) => ForcedBuiltinStorage(name) is not null;
@@ -9914,7 +9914,7 @@ public sealed partial class Lowerer
     };
 
     // The subgroup built-ins are declared volatile in the ray tracing stages, except any-hit.
-    static readonly HashSet<string> RayTracingVolatileBuiltins = ["gl_SubgroupSize", "gl_SubgroupInvocationID",
+    static readonly HashSet<string> s_rayTracingVolatileBuiltins = ["gl_SubgroupSize", "gl_SubgroupInvocationID",
         "gl_SubgroupEqMask", "gl_SubgroupGeMask", "gl_SubgroupGtMask", "gl_SubgroupLeMask", "gl_SubgroupLtMask",
         "gl_SubGroupSizeARB", "gl_SubGroupInvocationARB", "gl_SubGroupEqMaskARB", "gl_SubGroupGeMaskARB",
         "gl_SubGroupGtMaskARB", "gl_SubGroupLeMaskARB", "gl_SubGroupLtMaskARB"];
@@ -9937,13 +9937,13 @@ public sealed partial class Lowerer
     // gl_-prefixed names a user may legitimately redeclare (built-ins). Anything else with a gl_ prefix is
     // a reserved-identifier error. Covers the Builtins table, the gl_PerVertex members, and the aggregates
     // (tessellation levels, mesh output arrays, gl_in/gl_out) that are not plain scalar built-ins.
-    static readonly HashSet<string> ExtraGlBuiltins =
+    static readonly HashSet<string> s_extraGlBuiltins =
     [
         "gl_PerVertex", "gl_in", "gl_out", "gl_TessLevelOuter", "gl_TessLevelInner", "gl_WorkGroupSize",
         "gl_MeshVerticesEXT", "gl_MeshPrimitivesEXT", "gl_PrimitiveTriangleIndicesEXT",
         "gl_PrimitiveLineIndicesEXT", "gl_PrimitivePointIndicesEXT", "gl_ClipDistance", "gl_CullDistance",
     ];
-    static bool IsGlBuiltinName(string name) => Builtins.ContainsKey(name) || PerVertexType(name) is not null || ExtraGlBuiltins.Contains(name);
+    static bool IsGlBuiltinName(string name) => s_builtins.ContainsKey(name) || PerVertexType(name) is not null || s_extraGlBuiltins.Contains(name);
 
     // Any gl_-prefixed variable, function, or parameter a user declares is reserved unless it redeclares
     // a built-in. Struct type and member names are exempt: glslang accepts those.
@@ -9969,25 +9969,25 @@ public sealed partial class Lowerer
         if (name == "gl_HitTEXT") name = "gl_RayTmaxEXT";
         if (name == "gl_HitTNV") name = "gl_RayTmaxNV";
         if (_builtinVars.TryGetValue(name, out (GlslType Type, uint VarId) existing)) return existing;
-        if (stage != ShaderStage.Fragment && name is "gl_FragCoord" or "gl_FragDepth" or "gl_FrontFacing" or "gl_PointCoord" or "gl_SampleID" or "gl_SampleMaskIn" or "gl_HelperInvocation"
+        if (_stage != ShaderStage.Fragment && name is "gl_FragCoord" or "gl_FragDepth" or "gl_FrontFacing" or "gl_PointCoord" or "gl_SampleID" or "gl_SampleMaskIn" or "gl_HelperInvocation"
                 or "gl_FragSizeEXT" or "gl_FragInvocationCountEXT" or "gl_BaryCoordEXT" or "gl_BaryCoordNoPerspEXT" or "gl_BaryCoordNV" or "gl_BaryCoordNoPerspNV")
             throw new GlslParseException($"'{name}' is only available in a fragment shader");
-        if (stage != ShaderStage.Vertex && name is "gl_VertexIndex" or "gl_InstanceIndex")
+        if (_stage != ShaderStage.Vertex && name is "gl_VertexIndex" or "gl_InstanceIndex")
             throw new GlslParseException($"'{name}' is only available in a vertex shader");
-        if (stage != ShaderStage.TessEvaluation && name is "gl_TessCoord")
+        if (_stage != ShaderStage.TessEvaluation && name is "gl_TessCoord")
             throw new GlslParseException($"'{name}' is only available in a tessellation evaluation shader");
-        if (stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task)
+        if (_stage is not (ShaderStage.Compute or ShaderStage.Mesh or ShaderStage.Task)
             && name is "gl_WorkGroupID" or "gl_NumWorkGroups" or "gl_LocalInvocationID" or "gl_GlobalInvocationID" or "gl_LocalInvocationIndex")
             throw new GlslParseException($"'{name}' is only available in a compute, task, or mesh shader");
         if (NVViewExtension(name) is { } viewExt)
         {
             // In a tessellation control shader these are gl_out[] members, not variables of their own.
-            if (stage is not (ShaderStage.Vertex or ShaderStage.TessEvaluation or ShaderStage.Geometry))
+            if (_stage is not (ShaderStage.Vertex or ShaderStage.TessEvaluation or ShaderStage.Geometry))
                 throw new GlslParseException($"'{name}' : undeclared identifier");
             if (!_requestedExts.Contains(viewExt))
                 throw new GlslParseException($"'{name}' : required extension not requested: {viewExt}");
         }
-        if (!RayTracingBuiltinInStage(name, stage))
+        if (!RayTracingBuiltinInStage(name, _stage))
             throw new GlslParseException($"'{name}' : undeclared identifier");
         if (name == "gl_CullMaskEXT" && !_requestedExts.Contains("GL_EXT_ray_cull_mask"))
             throw new GlslParseException($"'{name}' : required extension not requested: GL_EXT_ray_cull_mask");
@@ -9995,7 +9995,7 @@ public sealed partial class Lowerer
             throw new GlslParseException($"'{name}' : required extension not requested: GL_EXT_ray_tracing_position_fetch");
         if (name is "gl_TaskCountNV" or "gl_MeshViewCountNV" or "gl_MeshViewIndicesNV")
         {
-            if (name == "gl_TaskCountNV" ? stage != ShaderStage.Task : stage is not (ShaderStage.Mesh or ShaderStage.Task))
+            if (name == "gl_TaskCountNV" ? _stage != ShaderStage.Task : _stage is not (ShaderStage.Mesh or ShaderStage.Task))
                 throw new GlslParseException($"'{name}' : undeclared identifier");
             if (!_requestedExts.Contains("GL_NV_mesh_shader"))
                 throw new GlslParseException($"'{name}' : required extension not requested: GL_NV_mesh_shader");
@@ -10007,18 +10007,18 @@ public sealed partial class Lowerer
             if (!_requestedExts.Contains("GL_ARB_shader_ballot"))
                 throw new GlslParseException($"'{name}' : required extension not requested: GL_ARB_shader_ballot");
         }
-        (BuiltIn kind, GlslType _, bool defaultOutput, Capability? cap, string? ext) = Builtins[name];
+        (BuiltIn kind, GlslType _, bool defaultOutput, Capability? cap, string? ext) = s_builtins[name];
         GlslType type = BuiltinType(name);
         bool output = BuiltinIsOutput(name, defaultOutput);
         // gl_PrimitiveID/gl_PrimitiveIDIn pull in the Geometry capability ONLY in a fragment shader
         // (GlslangToSpv EbvPrimitiveId). Every other stage that exposes them already declares a capability
         // that covers them, and a ray-tracing stage must not gain a spurious Geometry.
-        if (name is "gl_Layer" or "gl_ViewportIndex" && stage is ShaderStage.Vertex or ShaderStage.TessEvaluation)
+        if (name is "gl_Layer" or "gl_ViewportIndex" && _stage is ShaderStage.Vertex or ShaderStage.TessEvaluation)
         {
             // Written from a vertex/tessellation stage (GlslangToSpv EbvLayer/EbvViewportIndex): SPIR-V 1.5 split
             // SPV_EXT_shader_viewport_index_layer's single ShaderViewportIndexLayerEXT capability into the core
             // ShaderLayer and ShaderViewportIndex. The Geometry/MultiViewport capabilities are not used here.
-            if (version < SpirVVersion.V1_5)
+            if (_version < SpirVVersion.V1_5)
             {
                 _m.AddExtension("SPV_EXT_shader_viewport_index_layer");
                 _m.AddCapability(Capability.ShaderViewportIndexLayerEXT);
@@ -10026,7 +10026,7 @@ public sealed partial class Lowerer
             else _m.AddCapability(name == "gl_Layer" ? Capability.ShaderLayer : Capability.ShaderViewportIndex);
         }
         else if (cap is Capability c
-            && !(c == Capability.Geometry && name is "gl_PrimitiveID" or "gl_PrimitiveIDIn" && stage != ShaderStage.Fragment))
+            && !(c == Capability.Geometry && name is "gl_PrimitiveID" or "gl_PrimitiveIDIn" && _stage != ShaderStage.Fragment))
             _m.AddCapability(c);
         if (ext is not null) AddIncorporatedExtension(ext, BuiltinExtensionCoreVersion(ext));
         StorageClass storage = output ? StorageClass.Output : StorageClass.Input;
@@ -10036,17 +10036,17 @@ public sealed partial class Lowerer
         if (forced is not null) SpvType(type);
         uint ptr = _m.TypePointer(storage, storedType);
         uint var = _m.GlobalVariable(ptr, storage);
-        if (!RelaxedBuiltins.Contains(name) && !DesktopHighpBuiltins.Contains(name) && !(name == "gl_ViewIndex" && stage != ShaderStage.Task))
+        if (!s_relaxedBuiltins.Contains(name) && !s_desktopHighpBuiltins.Contains(name) && !(name == "gl_ViewIndex" && _stage != ShaderStage.Task))
             NoPrecisionVariable(var);
         _m.AddName(var, name);   // glslang names built-in variables with their gl_ source name
         // A few subgroup built-ins are mediump per the KHR spec, so they and their loads are Relaxed.
-        if (RelaxedBuiltins.Contains(name)) Relax(var);
+        if (s_relaxedBuiltins.Contains(name)) Relax(var);
         // An integer input to a fragment shader cannot be interpolated and must be Flat (VUID-04744).
-        if (!output && stage == ShaderStage.Fragment && BaseScalar(type) is Scalar.Int or Scalar.UInt or Scalar.Int64 or Scalar.UInt64)
+        if (!output && _stage == ShaderStage.Fragment && BaseScalar(type) is Scalar.Int or Scalar.UInt or Scalar.Int64 or Scalar.UInt64)
             _m.Decorate(var, Decoration.Flat);
         _m.Decorate(var, Decoration.BuiltIn, (uint)kind);
-        if (stage is ShaderStage.RayGen or ShaderStage.Intersection or ShaderStage.ClosestHit or ShaderStage.Miss or ShaderStage.Callable
-            && RayTracingVolatileBuiltins.Contains(name) && !_vmmPragma)
+        if (_stage is ShaderStage.RayGen or ShaderStage.Intersection or ShaderStage.ClosestHit or ShaderStage.Miss or ShaderStage.Callable
+            && s_rayTracingVolatileBuiltins.Contains(name) && !_vmmPragma)
         {
             _m.Decorate(var, Decoration.Volatile);
             _m.Decorate(var, Decoration.Coherent);
@@ -10069,7 +10069,7 @@ public sealed partial class Lowerer
         if (output) DecorateOutput(var, DefaultOutLayout);
         // In an intersection shader reportIntersectionEXT can update the ray's tMax, so gl_RayTmaxEXT is mutable
         // and glslang marks the RayTmaxKHR built-in Volatile + Coherent (the older NV path does not).
-        if (stage == ShaderStage.Intersection && kind == BuiltIn.RayTmaxKHR && !_nvRayTracing)
+        if (_stage == ShaderStage.Intersection && kind == BuiltIn.RayTmaxKHR && !_nvRayTracing)
         {
             _m.Decorate(var, Decoration.Volatile);
             _m.Decorate(var, Decoration.Coherent);
@@ -10146,8 +10146,8 @@ public sealed partial class Lowerer
 
     Value LowerLoad(Ident id)
     {
-        if (ShadingRateFlags.TryGetValue(id.Name, out int flag)) return Materialize(new CScalar(Scalar.Int, 0, flag));
-        if (RayFlags.TryGetValue(id.Name, out int rf)) { RequireRayFlagExtension(id.Name); return Materialize(new CScalar(Scalar.UInt, 0, rf)); }
+        if (s_shadingRateFlags.TryGetValue(id.Name, out int flag)) return Materialize(new CScalar(Scalar.Int, 0, flag));
+        if (s_rayFlags.TryGetValue(id.Name, out int rf)) { RequireRayFlagExtension(id.Name); return Materialize(new CScalar(Scalar.UInt, 0, rf)); }
         if (_valueParams.TryGetValue(id.Name, out Value vp)) return vp;   // shadows any same-named global
         if (_constants.TryGetValue(id.Name, out Value c)) return c;
         // A const materializes its OpConstant lazily on first use (glslang folds the declaration and
@@ -10159,7 +10159,7 @@ public sealed partial class Lowerer
             return MaterializeSpecConstant(id.Name, sc);
         if (_pendingSpecExprs.ContainsKey(id.Name)) return SpecConstantExpr(id);
         // A specializable local size leaves gl_WorkGroupSize unfoldable: it reads the spec composite.
-        if (id.Name == "gl_WorkGroupSize" && stage == ShaderStage.Compute) return WorkGroupSizeConstant();
+        if (id.Name == "gl_WorkGroupSize" && _stage == ShaderStage.Compute) return WorkGroupSizeConstant();
         if (ResolveLocalVar(id.Name) is { } local) return Load(local.Type, local.VarId);
         if (ResolveGlobal(id.Name) is { } g) return Load(g.Type, g.VarId, null, IsOpaque(g.Type) ? MemQual.None : g.Mem);
         if (_blockMembers.TryGetValue(id.Name, out BlockMember member))
@@ -10169,7 +10169,7 @@ public sealed partial class Lowerer
             RejectWriteOnlyRead(a.Root, a.MemberIdx);
             return FromStored(WithChainPrecision(Load(a.Type, a.Pointer, a.Layout, exactType: a.TypeId), chain), member.Type);
         }
-        if (Builtins.ContainsKey(id.Name)) { (GlslType? t, uint v) = BuiltinVar(id.Name); return IsForcedBuiltin(id.Name) ? LoadForcedBuiltin(t, v) : NoneLoad(Load(t, v), v); }
+        if (s_builtins.ContainsKey(id.Name)) { (GlslType? t, uint v) = BuiltinVar(id.Name); return IsForcedBuiltin(id.Name) ? LoadForcedBuiltin(t, v) : NoneLoad(Load(t, v), v); }
         // gl_Position and the other gl_PerVertex members are readable, through their access chain.
         if (PerVertexType(id.Name) is not null) { Access a = ResolveAccess(id); return Load(a.Type, a.Pointer); }
         throw new GlslParseException($"unresolved identifier '{id.Name}'");
@@ -10719,7 +10719,7 @@ public sealed partial class Lowerer
     bool IsAddressable(Expr e) => e switch
     {
         Ident id => LocalExists(id.Name) || GlobalExists(id.Name) || _blockMembers.ContainsKey(id.Name)
-                    || (Builtins.ContainsKey(id.Name) && !IsForcedBuiltin(id.Name))
+                    || (s_builtins.ContainsKey(id.Name) && !IsForcedBuiltin(id.Name))
                     || id.Name is "gl_Position" or "gl_PointSize" or "gl_ClipDistance" or "gl_CullDistance"
                               or "gl_TessLevelOuter" or "gl_TessLevelInner" or "gl_in" or "gl_out" or "gl_MeshVerticesEXT"
                               or "gl_MeshPrimitivesEXT" or "gl_PrimitiveTriangleIndicesEXT" or "gl_PrimitiveLineIndicesEXT" or "gl_PrimitivePointIndicesEXT",
@@ -10837,8 +10837,8 @@ public sealed partial class Lowerer
     {
         // The gl_PerVertex output block (gl_Position/gl_PointSize/gl_Clip/CullDistance) only exists in
         // the vertex-processing stages. Referencing it in a fragment or compute shader is invalid GLSL.
-        if (stage is ShaderStage.Fragment or ShaderStage.Compute)
-            throw new GlslParseException($"gl_Position/gl_PointSize are not available in a {stage} shader");
+        if (_stage is ShaderStage.Fragment or ShaderStage.Compute)
+            throw new GlslParseException($"gl_Position/gl_PointSize are not available in a {_stage} shader");
 
         uint tStruct = _perVertexOut is { } members ? RedeclaredPerVertexStruct(members) : DefaultPerVertexStruct();
 
@@ -10852,7 +10852,7 @@ public sealed partial class Lowerer
     uint DefaultPerVertexStruct()
     {
         uint tFloat = _m.TypeFloat(32);
-        uint tVec4 = SpvType(Vec4);
+        uint tVec4 = SpvType(s_vec4);
         uint tClip = SpvType(ClipCullArray("gl_ClipDistance", input: false));
         uint tCull = SpvType(ClipCullArray("gl_CullDistance", input: false));
         uint tStruct = _m.TypeStruct(tVec4, tFloat, tClip, tCull);
@@ -10902,7 +10902,7 @@ public sealed partial class Lowerer
         }
         return name switch
         {
-            "gl_Position" => (0, Vec4),
+            "gl_Position" => (0, s_vec4),
             "gl_PointSize" => (1, Types.Float),
             "gl_ClipDistance" => (2, ClipCullArray(name, input: false)),
             _ => (3, ClipCullArray(name, input: false)),
@@ -10990,7 +10990,7 @@ public sealed partial class Lowerer
         // SPIR-V 1.4's OpCopyLogical converts between two aggregates that differ only in decorations, so
         // glslang uses it instead of the member-wise copy - unless exactly one side holds a bool, which a
         // block stores as uint and no logical copy can bridge. The target chain comes first, then the copy.
-        if (version >= SpirVVersion.V1_4 && target.Type is StructType or ArrayType
+        if (_version >= SpirVVersion.V1_4 && target.Type is StructType or ArrayType
             && (target.Layout is null && ContainsBool(target.Type)) == (source is null && ContainsBool(value.Type)))
         {
             uint pointer = Collapse(target);
@@ -11293,10 +11293,10 @@ public sealed partial class Lowerer
             or "textureGather" or "textureGatherOffset" or "textureGatherOffsets"
             or "texelFetch" or "texelFetchOffset"
             or "textureClampARB" or "textureOffsetClampARB" or "textureGradClampARB" or "textureGradOffsetClampARB" => SampleResultType(c),
-        "imageLoad" or "subpassLoad" => InferType(c.Args[0]) is ImageType img ? new VectorType(img.Sampled, 4) : Vec4,
+        "imageLoad" or "subpassLoad" => InferType(c.Args[0]) is ImageType img ? new VectorType(img.Sampled, 4) : s_vec4,
         "imageAtomicStore" => Types.Void,
         _ when c.Name.StartsWith("imageAtomic", StringComparison.Ordinal) => InferType(c.Args[0]) is ImageType img ? new ScalarType(img.Sampled) : Types.Int,
-        "textureQueryLod" => Vec2,
+        "textureQueryLod" => s_vec2,
         "transpose" => Transposed(InferType(c.Args[0])),
         "outerProduct" => InferType(c.Args[0]) is VectorType col && InferType(c.Args[1]) is VectorType row
             ? new MatrixType(row.Size, col.Size, col.Component)
@@ -11332,7 +11332,7 @@ public sealed partial class Lowerer
         "intBitsToFloat" or "uintBitsToFloat" => ReplaceComponent(InferType(c.Args[0]), Scalar.Float),
         "packHalf2x16" or "packUnorm2x16" or "packSnorm2x16" or "packUnorm4x8" or "packSnorm4x8" => Types.UInt,
         "unpackHalf2x16" or "unpackUnorm2x16" or "unpackSnorm2x16" => new VectorType(Scalar.Float, 2),
-        "unpackUnorm4x8" or "unpackSnorm4x8" => Vec4,
+        "unpackUnorm4x8" or "unpackSnorm4x8" => s_vec4,
         "bitCount" or "findLSB" or "findMSB" => ReplaceComponent(InferType(c.Args[0]), SignedOfWidth(IntWidth(BaseScalar(InferType(c.Args[0]))))),
         // Subgroup operations: return types exactly as lowered (LowerSubgroup / SubgroupElect / ...).
         // The arg0 fallback below is right for the shuffle/broadcast/quad/arithmetic/partitioned/rotate
@@ -11343,7 +11343,7 @@ public sealed partial class Lowerer
             or "subgroupInverseBallot" or "subgroupBallotBitExtract" or "helperInvocationEXT" => Types.Bool,
         "subgroupBallot" or "subgroupPartitionNV" => new VectorType(Scalar.UInt, 4),
         "mbcntAMD" => Types.UInt,
-        _ when RayQueryOps.TryGetValue(c.Name, out (Op Op, GlslType? Ret, GlslType[] Args) rqo) => rqo.Ret ?? Types.Void,
+        _ when s_rayQueryOps.TryGetValue(c.Name, out (Op Op, GlslType? Ret, GlslType[] Args) rqo) => rqo.Ret ?? Types.Void,
         "rayQueryGetIntersectionTriangleVertexPositionsEXT" or "rayQueryInitializeEXT" => Types.Void,
         "subgroupBallotBitCount" or "subgroupBallotInclusiveBitCount" or "subgroupBallotExclusiveBitCount"
             or "subgroupBallotFindLSB" or "subgroupBallotFindMSB" => Types.UInt,
@@ -11356,12 +11356,12 @@ public sealed partial class Lowerer
     {
         SamplerType { Shadow: true } when !c.Name.StartsWith("textureGather", StringComparison.Ordinal) => Types.Float,
         SamplerType s => new VectorType(s.Sampled, 4),
-        _ => Vec4,
+        _ => s_vec4,
     };
 
     // Predefined int constants from extensions: fragment shading rate flags, and the memory scope /
     // semantics values from GL_KHR_memory_scope_semantics. glslang types them all as (signed) int.
-    static readonly Dictionary<string, int> ShadingRateFlags = new()
+    static readonly Dictionary<string, int> s_shadingRateFlags = new()
     {
         ["gl_ShadingRateFlag2VerticalPixelsEXT"] = 1,
         ["gl_ShadingRateFlag4VerticalPixelsEXT"] = 2,
@@ -11387,7 +11387,7 @@ public sealed partial class Lowerer
         return null;
     }
 
-    static readonly Dictionary<string, int> RayFlags = new()
+    static readonly Dictionary<string, int> s_rayFlags = new()
     {
         ["gl_RayFlagsNoneEXT"] = 0, ["gl_RayFlagsOpaqueEXT"] = 1, ["gl_RayFlagsNoOpaqueEXT"] = 2,
         ["gl_RayFlagsTerminateOnFirstHitEXT"] = 4, ["gl_RayFlagsSkipClosestHitShaderEXT"] = 8,
@@ -11410,10 +11410,10 @@ public sealed partial class Lowerer
 
     GlslType InferIdent(string name)
     {
-        if (ShadingRateFlags.ContainsKey(name)) return Types.Int;
-        if (RayFlags.ContainsKey(name)) return Types.UInt;
+        if (s_shadingRateFlags.ContainsKey(name)) return Types.Int;
+        if (s_rayFlags.ContainsKey(name)) return Types.UInt;
         if (_valueParams.TryGetValue(name, out Value vp)) return vp.Type;
-        if (name == "gl_WorkGroupSize" && stage == ShaderStage.Compute) return UVec3;
+        if (name == "gl_WorkGroupSize" && _stage == ShaderStage.Compute) return s_uVec3;
         if (_constants.TryGetValue(name, out Value c)) return c.Type;
         if (_constValues.TryGetValue(name, out CVal? cv)) return cv is CAgg agg ? agg.Type : new ScalarType(((CScalar)cv).Kind);
         if (_pendingSpecConstants.TryGetValue(name, out (GlslType Type, Expr Init, int SpecId) sc)) return sc.Type;
@@ -11423,16 +11423,16 @@ public sealed partial class Lowerer
         if (_pendingPrivates.TryGetValue(name, out GlslType? pp)) return pp;
         if (GlobalType(name) is { } gt) return gt;
         if (_blockMembers.TryGetValue(name, out BlockMember bm)) return bm.Type;
-        if (Builtins.ContainsKey(name)) return BuiltinType(name);
+        if (s_builtins.ContainsKey(name)) return BuiltinType(name);
         if (name is "gl_ClipDistance" or "gl_CullDistance")
-            return stage == ShaderStage.Fragment ? ClipCullArray(name, input: true) : PerVertexOutMember(name).Type;
+            return _stage == ShaderStage.Fragment ? ClipCullArray(name, input: true) : PerVertexOutMember(name).Type;
         if (PerVertexType(name) is { } pv) return pv;
         if (name == "gl_in") return new ArrayType(PerVertexStructOf(input: true), _inVertexCount);
         if (name == "gl_out") return new ArrayType(PerVertexStructOf(input: false), _outVertexCount);
         if (name == "gl_MeshVerticesNV") return new ArrayType(new StructType("gl_MeshPerVertexNV", MeshVerticesNVMembers()), _meshMaxVertices);
         if (name == "gl_MeshPrimitivesNV") return new ArrayType(new StructType("gl_MeshPerPrimitiveNV", MeshPrimitivesNVMembers()), _meshMaxPrimitives);
         if (name == "gl_MeshVerticesEXT")
-            return new ArrayType(new StructType("gl_MeshPerVertexEXT", _meshVerticesRedecl ?? [("gl_Position", Vec4), ("gl_PointSize", Types.Float),
+            return new ArrayType(new StructType("gl_MeshPerVertexEXT", _meshVerticesRedecl ?? [("gl_Position", s_vec4), ("gl_PointSize", Types.Float),
                 ("gl_ClipDistance", ClipCullArray("gl_ClipDistance", input: false)), ("gl_CullDistance", ClipCullArray("gl_CullDistance", input: false))]), _meshMaxVertices);
         if (name == "gl_MeshPrimitivesEXT")
             return new ArrayType(new StructType("gl_MeshPerPrimitiveEXT", MeshPrimitiveMembers()), _meshMaxPrimitives);
@@ -11447,7 +11447,7 @@ public sealed partial class Lowerer
     GlslType InferMember(Member m)
     {
         // gl_in[i].gl_Position / gl_out[i].gl_Position: the per-vertex block's position member.
-        if (m is { Name: "gl_Position", Target: Index { Target: Ident { Name: "gl_in" or "gl_out" } } }) return Vec4;
+        if (m is { Name: "gl_Position", Target: Index { Target: Ident { Name: "gl_in" or "gl_out" } } }) return s_vec4;
         GlslType target = InferType(m.Target);
         if (target is StructType st) return st.Fields[IndexOfField(st, m.Name)].Type;
         if (target is BufferReferenceType brt) { StructType rst = _bufferRefs[brt.Name]; return rst.Fields[IndexOfField(rst, m.Name)].Type; }
@@ -11526,7 +11526,7 @@ public sealed partial class Lowerer
             var quals = new List<Decoration>();
             if (b.Qualifiers.Has("readonly")) quals.Add(Decoration.NonWritable);
             if (b.Qualifiers.Has("writeonly")) quals.Add(Decoration.NonReadable);
-            foreach ((string? word, Decoration decoration) in MemoryQualifiers) if (b.Qualifiers.Has(word)) quals.Add(decoration);
+            foreach ((string? word, Decoration decoration) in s_memoryQualifiers) if (b.Qualifiers.Has(word)) quals.Add(decoration);
             _bufferRefQuals[b.BlockName] = quals;
             // The Aligned memory operand for a load/store through this reference uses its declared
             // buffer_reference_align, defaulting to 16 (glslang's Type::getBufferReferenceAlignment).
@@ -11661,7 +11661,7 @@ public sealed partial class Lowerer
     // them here cannot reorder an already-parity-passing module.
     uint AccelStructSpvType()
     {
-        if (!IsRayTracing(stage))
+        if (!IsRayTracing(_stage))
         {
             _m.AddCapability(Capability.RayQueryKHR);
             _m.AddExtension("SPV_KHR_ray_query");
@@ -11721,7 +11721,7 @@ public sealed partial class Lowerer
             _m.Decorate(_wgSizeConst, Decoration.BuiltIn, (uint)BuiltIn.WorkgroupSize);
         }
         // A specializable size is not a compile-time constant, so it must never fold into another constant.
-        return new Value(_wgSizeConst, UVec3, IsConstant: !anySpec);
+        return new Value(_wgSizeConst, s_uVec3, IsConstant: !anySpec);
     }
 
     // The three local-size dimensions, each with its default value and (if fixed with local_size_N_id)
@@ -11927,7 +11927,7 @@ public sealed partial class Lowerer
     Value BoolArrayFrom(ArrayType declared, ArrayType stored, Value loaded)
     {
         uint arrayType = SpvType(declared);
-        if (version >= SpirVVersion.V1_4)
+        if (_version >= SpirVVersion.V1_4)
             return new Value(Emit(Op.CopyLogical, arrayType, loaded.Id), declared, false);
         uint[] parts = new uint[declared.Length];
         for (int i = 0; i < declared.Length; i++)
@@ -11964,7 +11964,7 @@ public sealed partial class Lowerer
         var list = new List<Decoration>();
         if (q.Has("readonly")) list.Add(Decoration.NonWritable);
         if (q.Has("writeonly")) list.Add(Decoration.NonReadable);
-        foreach ((string? word, Decoration decoration) in MemoryQualifiers)
+        foreach ((string? word, Decoration decoration) in s_memoryQualifiers)
             if (q.Has(word) && !(_vmmPragma && decoration is Decoration.Coherent or Decoration.Volatile))
                 list.Add(decoration);
         return list;
@@ -12144,14 +12144,14 @@ public sealed partial class Lowerer
 
     // A malformed or out-of-range literal is a source error, so every parse failure below is reported as a
     // GlslParseException rather than escaping as a Format/Overflow exception the caller cannot anticipate.
-    static readonly char[] _floatSuffix = ['f', 'F', 'l', 'L', 'h', 'H'];
+    static readonly char[] s_floatSuffix = ['f', 'F', 'l', 'L', 'h', 'H'];
     static float ParseFloat(string text) =>
-        float.TryParse(text.TrimEnd(_floatSuffix), NumberStyles.Float, CultureInfo.InvariantCulture, out float v)
+        float.TryParse(text.TrimEnd(s_floatSuffix), NumberStyles.Float, CultureInfo.InvariantCulture, out float v)
             ? v : throw new GlslParseException($"invalid floating-point literal '{Clip(text)}'");
 
     // A double literal keeps full 64-bit precision, so it is parsed as a double rather than via ParseFloat.
     static double ParseDouble(string text) =>
-        double.TryParse(text.TrimEnd(_floatSuffix), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+        double.TryParse(text.TrimEnd(s_floatSuffix), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
             ? v : throw new GlslParseException($"invalid floating-point literal '{Clip(text)}'");
 
     // Diagnostics must not embed unbounded token text: a 100,000-digit literal would produce a
@@ -12171,11 +12171,11 @@ public sealed partial class Lowerer
         return unchecked((uint)v);
     }
 
-    static readonly char[] _intSuffix = ['u', 'U', 'l', 'L', 's', 'S'];
+    static readonly char[] s_intSuffix = ['u', 'U', 'l', 'L', 's', 'S'];
     /// <summary>Parses a GLSL integer literal (decimal, 0x hex, or 0 octal) to its 64-bit value.</summary>
     static ulong ParseInt64Literal(string text)
     {
-        string t = text.TrimEnd(_intSuffix);
+        string t = text.TrimEnd(s_intSuffix);
         try
         {
             return

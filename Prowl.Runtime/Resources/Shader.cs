@@ -1057,8 +1057,8 @@ public sealed partial class Shader : Asset, ISerializable
         if (string.IsNullOrEmpty(source)) return null;
 
         int i = 0;
-        const char byteOrderMark = (char)0xFEFF;
-        while (i < source.Length && source[i] == byteOrderMark) i++;
+        const char ByteOrderMark = (char)0xFEFF;
+        while (i < source.Length && source[i] == ByteOrderMark) i++;
 
         while (i < source.Length)
         {
@@ -1078,10 +1078,10 @@ public sealed partial class Shader : Asset, ISerializable
             break;
         }
 
-        const string keyword = "Shader";
-        if (i + keyword.Length >= source.Length) return null;
-        if (string.Compare(source, i, keyword, 0, keyword.Length, comparison) != 0) return null;
-        i += keyword.Length;
+        const string ShaderKeyword = "Shader";
+        if (i + ShaderKeyword.Length >= source.Length) return null;
+        if (string.Compare(source, i, ShaderKeyword, 0, ShaderKeyword.Length, comparison) != 0) return null;
+        i += ShaderKeyword.Length;
 
         while (i < source.Length && char.IsWhiteSpace(source[i])) i++;
         if (i >= source.Length || source[i] != '"') return null;

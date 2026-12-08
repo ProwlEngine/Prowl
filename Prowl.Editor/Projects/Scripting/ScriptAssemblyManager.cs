@@ -23,15 +23,15 @@ namespace Prowl.Editor.Projects.Scripting;
 /// </summary>
 public static class ScriptAssemblyManager
 {
-    private static bool _recompileRequested;
-    private static DateTime _lastScriptChange;
-    private static bool _isCompiling;
-    private static bool _startupCompilePending;
-    private static bool _startupRequestedWhileCompiling;
-    private static readonly Lock _pendingLock = new();
-    private static ScriptCompiler.CompileResult? _pendingResult; // published cross-thread under _pendingLock
-    private static DateTime _compileStartedUtc; // when the in-flight compile began, for the summary timing
-    private static TimeSpan DebounceDelay = TimeSpan.FromSeconds(1);
+    private static bool s_recompileRequested;
+    private static DateTime s_lastScriptChange;
+    private static bool s_isCompiling;
+    private static bool s_startupCompilePending;
+    private static bool s_startupRequestedWhileCompiling;
+    private static readonly Lock s_pendingLock = new();
+    private static ScriptCompiler.CompileResult? s_pendingResult; // published cross-thread under _pendingLock
+    private static DateTime s_compileStartedUtc; // when the in-flight compile began, for the summary timing
+    private static TimeSpan s_debounceDelay = TimeSpan.FromSeconds(1);
 
     private static AssemblyLoadContext? s_scriptContext;
     private static readonly List<Assembly> s_scriptAssemblies = [];
@@ -101,7 +101,7 @@ public static class ScriptAssemblyManager
     public static event Action<CompileReport>? CompileFinished;
 
     /// <summary> Whether a compile is running or has been asked for and not started yet. </summary>
-    public static bool IsCompiling => _isCompiling || _recompileRequested;
+    public static bool IsCompiling => s_isCompiling || s_recompileRequested;
 
     private static void Finish(bool success, bool reloaded, int durationMs, List<ScriptCompiler.CompileDiagnostic>? diagnostics)
     {
@@ -112,7 +112,7 @@ public static class ScriptAssemblyManager
     }
 
     /// <summary>Pending-recompile flag, so tests can assert that a change asked for one.</summary>
-    internal static bool RecompilePending { get => _recompileRequested; set => _recompileRequested = value; }
+    internal static bool RecompilePending { get => s_recompileRequested; set => s_recompileRequested = value; }
 
     /// <summary>Signal that scripts have changed and need recompilation.</summary>
     /// <param name="isStartup"> When true, this skips the debounce (nothing is still being typed at
@@ -120,43 +120,43 @@ public static class ScriptAssemblyManager
     /// behind it and alt-tabbing away must not strand the editor with no scene.</param>
     public static void RequestRecompile(bool isStartup = false)
     {
-        _recompileRequested = true;
+        s_recompileRequested = true;
         if (isStartup)
         {
-            _startupCompilePending = true;
-            _startupRequestedWhileCompiling = _isCompiling;
+            s_startupCompilePending = true;
+            s_startupRequestedWhileCompiling = s_isCompiling;
         }
-        _lastScriptChange = DateTime.UtcNow;
+        s_lastScriptChange = DateTime.UtcNow;
     }
 
     /// <summary>
     /// The compile a freshly-opened project waits on before its scene may load. True from
     /// <see cref="RequestStartupCompile"/> until that compile has been decided, whichever way it went.
     /// </summary>
-    public static bool AwaitingStartupCompile => _startupCompilePending;
+    public static bool AwaitingStartupCompile => s_startupCompilePending;
 
     /// <summary>Release whatever is waiting on the startup compile. Idempotent.</summary>
-    private static void SettleStartupCompile() => _startupCompilePending = false;
+    private static void SettleStartupCompile() => s_startupCompilePending = false;
 
     /// <summary>Call once per frame. Triggers compilation after debounce period.</summary>
     public static void Update()
     {
         if (ConsumeFinishedCompile()) return;
 
-        if (!_recompileRequested || _isCompiling) return;
+        if (!s_recompileRequested || s_isCompiling) return;
         if (Project.Current == null) { SettleStartupCompile(); return; }
 
         // Only compile when the editor window is focused (don't spam while user is editing externally).
         // A startup compile is exempt: the first scene load is waiting on it, so leaving the window
         // would otherwise leave the editor sitting on an empty scene until focus came back. So is a
         // compile while the CLI is driving the editor, since nobody is at the window to focus it.
-        if (!_startupCompilePending && !Window.IsFocused && !CliServer.IsActive) return;
+        if (!s_startupCompilePending && !Window.IsFocused && !CliServer.IsActive) return;
 
         // Wait for debounce (nothing is mid-edit at startup, so that compile skips it)
-        if (!_startupCompilePending && DateTime.UtcNow - _lastScriptChange < DebounceDelay) return;
+        if (!s_startupCompilePending && DateTime.UtcNow - s_lastScriptChange < s_debounceDelay) return;
 
         // While the game plays, changed scripts follow the Play Mode preference. Hot reload just carries on.
-        if (Application.IsPlaying && !_startupCompilePending)
+        if (Application.IsPlaying && !s_startupCompilePending)
         {
             switch (Preferences.Get<GUI.Panels.PlayModePreferences>().ScriptChanges)
             {
@@ -168,7 +168,7 @@ public static class ScriptAssemblyManager
             }
         }
 
-        _recompileRequested = false;
+        s_recompileRequested = false;
 
         Project project = Project.Current;
         bool hasScripts = ScriptCompiler.EnumerateScripts(project).Any();
@@ -183,8 +183,8 @@ public static class ScriptAssemblyManager
             return;
         }
 
-        _isCompiling = true;
-        _compileStartedUtc = DateTime.UtcNow;
+        s_isCompiling = true;
+        s_compileStartedUtc = DateTime.UtcNow;
 
         // Toast that a compile started, only when scripts will actually reload.
         if (hasScripts)
@@ -203,7 +203,7 @@ public static class ScriptAssemblyManager
                 Runtime.Debug.LogError($"[ScriptAssemblyManager] Compilation exception: {ex.Message}");
                 result = new ScriptCompiler.CompileResult { Success = false, Errors = ex.Message };
             }
-            lock (_pendingLock) _pendingResult = result;
+            lock (s_pendingLock) s_pendingResult = result;
         });
     }
 
@@ -216,21 +216,21 @@ public static class ScriptAssemblyManager
     private static bool ConsumeFinishedCompile()
     {
         ScriptCompiler.CompileResult result;
-        lock (_pendingLock)
+        lock (s_pendingLock)
         {
-            if (_pendingResult == null) return false;
-            result = _pendingResult.Value;
-            _pendingResult = null;
+            if (s_pendingResult == null) return false;
+            result = s_pendingResult.Value;
+            s_pendingResult = null;
         }
-        _isCompiling = false;
+        s_isCompiling = false;
 
         // Decided, whichever way it went. A compile that failed leaves the scene no better off for
         // waiting, and the errors are in the console, so release the startup gate on every outcome.
         // A startup compile asked for while this one ran keeps it closed until that one is decided.
-        if (_startupRequestedWhileCompiling) _startupRequestedWhileCompiling = false;
+        if (s_startupRequestedWhileCompiling) s_startupRequestedWhileCompiling = false;
         else SettleStartupCompile();
 
-        int elapsedMs = (int)(DateTime.UtcNow - _compileStartedUtc).TotalMilliseconds;
+        int elapsedMs = (int)(DateTime.UtcNow - s_compileStartedUtc).TotalMilliseconds;
 
         if (!result.Success)
         {
@@ -514,7 +514,7 @@ public static class ScriptAssemblyManager
             s_scriptContext = newContext;
             s_scriptAssemblies.Clear();
             s_scriptAssemblies.AddRange(newAssemblies);
-            DebounceDelay = TimeSpan.FromSeconds(1);
+            s_debounceDelay = TimeSpan.FromSeconds(1);
 
             // Rebuild the editor registries (custom editors, menu items, ...) against the new assemblies.
             EditorApplication.Instance?.ReinitializeAfterReload();
@@ -546,7 +546,7 @@ public static class ScriptAssemblyManager
     {
         try
         {
-            DebounceDelay = TimeSpan.FromSeconds(1);
+            s_debounceDelay = TimeSpan.FromSeconds(1);
             LoadAssemblies(project);
 
             // Echo negative-caches every type name it fails to resolve and never retries it, so any name

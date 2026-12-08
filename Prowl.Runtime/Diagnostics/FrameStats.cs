@@ -120,7 +120,7 @@ public static class FrameStats
         {
             if (!s_byName.TryAdd(category.Path, category))
                 throw new ArgumentException($"A frame stat named '{category.Path}' already exists.");
-            category.Index = s_categories.Length;
+            category._index = s_categories.Length;
             s_categories = [.. s_categories, category];
             category.Parent?.AddChild(category);
         }
@@ -137,8 +137,8 @@ public static class FrameStats
         // A loop that ran before (an earlier headless run) can leave a frame half counted.
         foreach (FrameStat c in s_categories)
         {
-            c.Ticks = 0;
-            c.Calls = 0;
+            c._ticks = 0;
+            c._calls = 0;
         }
         s_frameStart = s_segmentStart = Stopwatch.GetTimestamp();
         s_gcAtFrame = s_gcAtSegment = System.GC.GetTotalPauseDuration().Ticks;
@@ -152,7 +152,7 @@ public static class FrameStats
         CloseSegment(Stopwatch.GetTimestamp());
         FrameStat? parent = s_current;
         s_current = category;
-        category.Calls++;
+        category._calls++;
         return new FrameStatScope(parent);
     }
 
@@ -177,7 +177,7 @@ public static class FrameStats
 
         if (gcTicks > 0)
             elapsed -= Math.Min(elapsed, gcTicks * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
-        s_current.Ticks += elapsed;
+        s_current._ticks += elapsed;
     }
 
     /// <summary>Closes the current frame and pushes it into the history. Called once per frame by the main loop.</summary>
@@ -193,7 +193,7 @@ public static class FrameStats
         s_frameStart = now;
 
         long gc = s_gcAtSegment;
-        GC.Ticks = (gc - s_gcAtFrame) * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
+        GC._ticks = (gc - s_gcAtFrame) * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
         s_gcAtFrame = gc;
 
         FrameStat[] categories = s_categories;
@@ -201,18 +201,18 @@ public static class FrameStats
         float claimedMs = 0;
         foreach (FrameStat c in categories)
             if (c != Other)
-                claimedMs += ToMs(c.Ticks);
+                claimedMs += ToMs(c._ticks);
 
-        Other.Ticks = 0;
-        Other.Calls = 0;
+        Other._ticks = 0;
+        Other._calls = 0;
 
         int slot = s_head;
         s_frameMs[slot] = frameMs;
         foreach (FrameStat c in categories)
         {
-            c.Record(slot, c == Other ? Math.Max(0, frameMs - claimedMs) : ToMs(c.Ticks));
-            c.Ticks = 0;
-            c.Calls = 0;
+            c.Record(slot, c == Other ? Math.Max(0, frameMs - claimedMs) : ToMs(c._ticks));
+            c._ticks = 0;
+            c._calls = 0;
         }
 
         s_head = (s_head + 1) % HistoryLength;

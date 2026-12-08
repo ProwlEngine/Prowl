@@ -27,7 +27,7 @@ public class PluginTests : EditorTestHarness
     [Fact]
     public void ManagedPlugin_IsReferenced_Shipped_AndUsedAtRuntime()
     {
-        const string marker = "MANAGED_PLUGIN_OK";
+        const string Marker = "MANAGED_PLUGIN_OK";
 
         string pluginDll = CompileLibrary("Acme.Greeter",
             "namespace Acme.Greeter { public static class Greeter { public static string Message => \"MANAGED_PLUGIN_OK\"; } }");
@@ -50,7 +50,7 @@ public class PluginTests : EditorTestHarness
         try
         {
             Assert.True(File.Exists(Path.Combine(outDir, "runtimes", "Acme.Greeter.dll")), "Managed plugin was not shipped.");
-            Assert.Contains(marker, RunPlayerHeadless(outDir));
+            Assert.Contains(Marker, RunPlayerHeadless(outDir));
         }
         finally { TryDeleteDir(outDir); }
     }
@@ -126,11 +126,11 @@ public class PluginTests : EditorTestHarness
         ScriptAssemblyManager.LoadAssemblies(Project);
         Assert.Contains(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null);
 
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
         Type manager = typeof(ScriptAssemblyManager);
-        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", flags)!.GetValue(null)!).Clear();
-        var old = (System.Runtime.Loader.AssemblyLoadContext)manager.GetField("s_scriptContext", flags)!.GetValue(null)!;
-        manager.GetField("s_scriptContext", flags)!.SetValue(null, null);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
+        var old = (System.Runtime.Loader.AssemblyLoadContext)manager.GetField("s_scriptContext", Flags)!.GetValue(null)!;
+        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
         try { Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null); }
         finally { old.Unload(); }
     }
@@ -138,11 +138,11 @@ public class PluginTests : EditorTestHarness
     // LoadAssemblies keeps its context in statics, which would make a later test's first load look like a hot reload.
     private static void ForgetLoadedScripts()
     {
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
         Type manager = typeof(ScriptAssemblyManager);
-        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", flags)!.GetValue(null)!).Clear();
-        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", flags)!.GetValue(null);
-        manager.GetField("s_scriptContext", flags)!.SetValue(null, null);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
+        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", Flags)!.GetValue(null);
+        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
         context?.Unload();
     }
 
@@ -217,7 +217,7 @@ public class PluginTests : EditorTestHarness
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Plugins", "A", "Common.dll"));
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "B", "Common.dll"));
 
-        Exception ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
+        Exception? ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
         Assert.Null(ex);
     }
 

@@ -19,23 +19,23 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Point On Plane")]
 public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
 {
-    [SerializeField] private Float3 planeNormal = Float3.UnitY;
-    [SerializeField] private Float3 anchor1 = Float3.Zero;
-    [SerializeField] private Float3 anchor2 = Float3.Zero;
-    [SerializeField] private float minDistance = 0.0f;
-    [SerializeField] private float maxDistance = 0.0f;
-    [SerializeField] private float softness = 0.00001f;
-    [SerializeField] private float biasFactor = 0.01f;
+    [SerializeField] [FormerlySerializedAs("planeNormal")] private Float3 _planeNormal = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("anchor1")] private Float3 _anchor1 = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("anchor2")] private Float3 _anchor2 = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("minDistance")] private float _minDistance = 0.0f;
+    [SerializeField] [FormerlySerializedAs("maxDistance")] private float _maxDistance = 0.0f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.00001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.01f;
 
     /// <summary>
     /// The plane normal in local space of the first rigidbody.
     /// </summary>
     public Float3 PlaneNormal
     {
-        get => planeNormal;
+        get => _planeNormal;
         set
         {
-            planeNormal = RequireAxis(value);
+            _planeNormal = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -45,10 +45,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public Float3 Anchor1
     {
-        get => anchor1;
+        get => _anchor1;
         set
         {
-            anchor1 = value;
+            _anchor1 = value;
             RecreateConstraint();
         }
     }
@@ -58,10 +58,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public Float3 Anchor2
     {
-        get => anchor2;
+        get => _anchor2;
         set
         {
-            anchor2 = value;
+            _anchor2 = value;
             RecreateConstraint();
         }
     }
@@ -72,10 +72,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public float MinDistance
     {
-        get => minDistance;
+        get => _minDistance;
         set
         {
-            minDistance = value;
+            _minDistance = value;
             RecreateConstraint();
         }
     }
@@ -85,10 +85,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public float MaxDistance
     {
-        get => maxDistance;
+        get => _maxDistance;
         set
         {
-            maxDistance = value;
+            _maxDistance = value;
             RecreateConstraint();
         }
     }
@@ -98,10 +98,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -111,10 +111,10 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -126,38 +126,38 @@ public class PointOnPlaneConstraint : PhysicsConstraint<PointOnPlane>
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldNormal = LocalDirToWorld(planeNormal, Body1.Transform);
-        JVector worldAnchor1 = LocalToWorld(anchor1, Body1.Transform);
-        JVector worldAnchor2 = ConnectedPointToWorld(anchor2);
+        JVector worldNormal = LocalDirToWorld(_planeNormal, Body1.Transform);
+        JVector worldAnchor1 = LocalToWorld(_anchor1, Body1.Transform);
+        JVector worldAnchor2 = ConnectedPointToWorld(_anchor2);
 
         constraint = world.CreateConstraint<PointOnPlane>(body1, body2);
 
-        var limit = new LinearLimit(minDistance, maxDistance);
+        var limit = new LinearLimit(_minDistance, _maxDistance);
         constraint.Initialize(worldNormal, worldAnchor1, worldAnchor2, limit);
 
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
-    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor1));
+    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(_anchor1));
 
     // A point held to a surface: the surface itself, the normal it is measured along, and the slab the
     // point may sit between when the range is bounded.
     public override void DrawGizmosSelected()
     {
         float scale = GizmoScale;
-        Float3 a = WorldAnchor(anchor1);
-        Float3 b = WorldConnectedAnchor(anchor2);
-        Float3 normal = WorldAxis(planeNormal);
+        Float3 a = WorldAnchor(_anchor1);
+        Float3 b = WorldConnectedAnchor(_anchor2);
+        Float3 normal = WorldAxis(_planeNormal);
 
         DrawAnchorPair(a, b);
         Debug.DrawWirePlane(a, normal, scale, AxisColor);
         Debug.DrawAxisLine(a, normal, scale * 1.5f, AxisColor);
-        Debug.DrawLinearRange(a, normal, minDistance, maxDistance, scale * 2.0f, scale * 0.35f, RangeColor, LimitColor);
+        Debug.DrawLinearRange(a, normal, _minDistance, _maxDistance, scale * 2.0f, scale * 0.35f, RangeColor, LimitColor);
 
         // The bounded faces, so an offset slab reads as two surfaces rather than two ticks on a line.
         Float3 unit = Float3.Normalize(normal);
-        if (float.IsFinite(minDistance)) Debug.DrawWirePlane(a + unit * minDistance, normal, scale * 0.8f, LimitColor);
-        if (float.IsFinite(maxDistance)) Debug.DrawWirePlane(a + unit * maxDistance, normal, scale * 0.8f, LimitColor);
+        if (float.IsFinite(_minDistance)) Debug.DrawWirePlane(a + unit * _minDistance, normal, scale * 0.8f, LimitColor);
+        if (float.IsFinite(_maxDistance)) Debug.DrawWirePlane(a + unit * _maxDistance, normal, scale * 0.8f, LimitColor);
     }
 }

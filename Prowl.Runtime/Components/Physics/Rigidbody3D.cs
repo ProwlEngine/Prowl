@@ -44,25 +44,25 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         public int Layer { get; set; }
     }
 
-    [SerializeField] private MotionType motionType = MotionType.Dynamic;
-    [SerializeField, InspectorName("Continuous Collision Detection")] private bool isSpeculative;
-    [SerializeField] private bool useGravity = true;
-    [SerializeField] private bool enableGyroscopicForces = false;
-    [SerializeField] private float mass = 1;
-    [SerializeField] private bool overrideInertia;
-    [SerializeField] private Float3 inertiaOverride = Float3.One;
-    [SerializeField] private bool overrideCenterOfMass;
-    [SerializeField] private Float3 centerOfMassOverride;
-    [SerializeField, Range(0, 1)] private float linearDamping = 0.0f;
-    [SerializeField, Range(0, 1)] private float angularDamping = 0.0f;
-    [SerializeField] private float friction = 0.2f;
-    [SerializeField, Range(0, 1)] private float restitution = 0;
-    [SerializeField] private float deactivationTime = 1.0f;
-    [SerializeField] private float linearSleepThreshold = 0.1f;
-    [SerializeField] private float angularSleepThreshold = 0.1f;
+    [SerializeField] [FormerlySerializedAs("motionType")] private MotionType _motionType = MotionType.Dynamic;
+    [SerializeField, InspectorName("Continuous Collision Detection")] [FormerlySerializedAs("isSpeculative")] private bool _isSpeculative;
+    [SerializeField] [FormerlySerializedAs("useGravity")] private bool _useGravity = true;
+    [SerializeField] [FormerlySerializedAs("enableGyroscopicForces")] private bool _enableGyroscopicForces = false;
+    [SerializeField] [FormerlySerializedAs("mass")] private float _mass = 1;
+    [SerializeField] [FormerlySerializedAs("overrideInertia")] private bool _overrideInertia;
+    [SerializeField] [FormerlySerializedAs("inertiaOverride")] private Float3 _inertiaOverride = Float3.One;
+    [SerializeField] [FormerlySerializedAs("overrideCenterOfMass")] private bool _overrideCenterOfMass;
+    [SerializeField] [FormerlySerializedAs("centerOfMassOverride")] private Float3 _centerOfMassOverride;
+    [SerializeField, Range(0, 1)] [FormerlySerializedAs("linearDamping")] private float _linearDamping = 0.0f;
+    [SerializeField, Range(0, 1)] [FormerlySerializedAs("angularDamping")] private float _angularDamping = 0.0f;
+    [SerializeField] [FormerlySerializedAs("friction")] private float _friction = 0.2f;
+    [SerializeField, Range(0, 1)] [FormerlySerializedAs("restitution")] private float _restitution = 0;
+    [SerializeField] [FormerlySerializedAs("deactivationTime")] private float _deactivationTime = 1.0f;
+    [SerializeField] [FormerlySerializedAs("linearSleepThreshold")] private float _linearSleepThreshold = 0.1f;
+    [SerializeField] [FormerlySerializedAs("angularSleepThreshold")] private float _angularSleepThreshold = 0.1f;
 
-    [SerializeField] private RigidbodyInterpolation interpolation = RigidbodyInterpolation.Interpolate;
-    [SerializeField] private RigidbodyConstraints constraints = RigidbodyConstraints.None;
+    [SerializeField] [FormerlySerializedAs("interpolation")] private RigidbodyInterpolation _interpolation = RigidbodyInterpolation.Interpolate;
+    [SerializeField] [FormerlySerializedAs("constraints")] private RigidbodyConstraints _constraints = RigidbodyConstraints.None;
 
     /// <summary>
     /// World-space axes this body may not move or turn along during simulation. The body can still
@@ -70,11 +70,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public RigidbodyConstraints Constraints
     {
-        get => constraints;
+        get => _constraints;
         set
         {
             AssertOwner();
-            constraints = value;
+            _constraints = value;
             if (IsSimulated) _body.AllowedMotion = MotionAxes.All & ~(MotionAxes)value;
         }
     }
@@ -86,10 +86,10 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     private bool _hasPose;
 
     // Bookkeeping owned by PhysicsWorld: this body's slot in its sync list, and the step that last captured it.
-    internal int SyncIndex = -1;
-    internal uint CaptureStamp;
-    internal bool SyncQueued;
-    internal PhysicsWorld SyncWorld;
+    internal int _syncIndex = -1;
+    internal uint _captureStamp;
+    internal bool _syncQueued;
+    internal PhysicsWorld _syncWorld;
 
     // Set while the physics write back moves the Transform, so that move is not mistaken for an edit.
     private bool _writingPose;
@@ -104,11 +104,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public RigidbodyInterpolation Interpolation
     {
-        get => interpolation;
+        get => _interpolation;
         set
         {
             AssertOwner();
-            interpolation = value;
+            _interpolation = value;
             ResetPose();
         }
     }
@@ -119,11 +119,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public MotionType MotionType
     {
-        get => motionType;
+        get => _motionType;
         set
         {
             AssertOwner();
-            motionType = value;
+            _motionType = value;
             if (IsSimulated) _body.MotionType = value;
         }
     }
@@ -133,11 +133,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public bool EnableSpeculativeContacts
     {
-        get => isSpeculative;
+        get => _isSpeculative;
         set
         {
             AssertOwner();
-            isSpeculative = value;
+            _isSpeculative = value;
             if (IsSimulated) _body.EnableCcd = value;
         }
     }
@@ -147,11 +147,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public bool AffectedByGravity
     {
-        get => useGravity;
+        get => _useGravity;
         set
         {
             AssertOwner();
-            useGravity = value;
+            _useGravity = value;
             if (IsSimulated) _body.AffectedByGravity = value;
         }
     }
@@ -161,14 +161,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float Mass
     {
-        get => mass;
+        get => _mass;
         set
         {
             AssertOwner();
             if (value <= 0.0)
                 throw new ArgumentException("Mass can not be zero or negative.", nameof(value));
 
-            mass = value;
+            _mass = value;
             ApplyMassInertia();
         }
     }
@@ -180,12 +180,12 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public Float3? InertiaTensorOverride
     {
-        get => overrideInertia ? inertiaOverride : null;
+        get => _overrideInertia ? _inertiaOverride : null;
         set
         {
             AssertOwner();
-            overrideInertia = value.HasValue;
-            if (value.HasValue) inertiaOverride = Maths.Max(value.Value, new Float3(1e-6f));
+            _overrideInertia = value.HasValue;
+            if (value.HasValue) _inertiaOverride = Maths.Max(value.Value, new Float3(1e-6f));
             ApplyMassInertia();
         }
     }
@@ -198,12 +198,12 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public Float3? CenterOfMassOverride
     {
-        get => overrideCenterOfMass ? centerOfMassOverride : null;
+        get => _overrideCenterOfMass ? _centerOfMassOverride : null;
         set
         {
             AssertOwner();
-            overrideCenterOfMass = value.HasValue;
-            if (value.HasValue) centerOfMassOverride = value.Value;
+            _overrideCenterOfMass = value.HasValue;
+            if (value.HasValue) _centerOfMassOverride = value.Value;
             ApplyCenterOfMass();
         }
     }
@@ -212,7 +212,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     internal Float3 AppliedCenterOfMass => _appliedCenterOfMass;
     private Float3 _appliedCenterOfMass;
 
-    private Float3 LocalCenterOfMass => overrideCenterOfMass ? centerOfMassOverride : Float3.Zero;
+    private Float3 LocalCenterOfMass => _overrideCenterOfMass ? _centerOfMassOverride : Float3.Zero;
 
     /// <summary>Rebuilds the body around a new centre of mass, keeping its origin, its pose and how every point on it moves.</summary>
     private void ApplyCenterOfMass()
@@ -234,7 +234,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         _appliedCenterOfMass = next;
         UpdateShapes(_body);
         _body.Position = center.ToJitter();
-        if (motionType != MotionType.Static) _body.Velocity = velocity.ToJitter();
+        if (_motionType != MotionType.Static) _body.Velocity = velocity.ToJitter();
         ShiftJointAnchors(shift);
     }
 
@@ -285,14 +285,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float Friction
     {
-        get => friction;
+        get => _friction;
         set
         {
             AssertOwner();
             if (value < 0.0)
                 throw new ArgumentOutOfRangeException(nameof(value), "Friction can not be negative.");
 
-            friction = value;
+            _friction = value;
             if (IsSimulated) _body.Friction = value;
         }
     }
@@ -302,11 +302,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float Restitution
     {
-        get => restitution;
+        get => _restitution;
         set
         {
             AssertOwner();
-            restitution = RequireUnit(value, "Restitution");
+            _restitution = RequireUnit(value, "Restitution");
             if (IsSimulated) _body.Restitution = value;
         }
     }
@@ -317,11 +317,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float LinearDamping
     {
-        get => linearDamping;
+        get => _linearDamping;
         set
         {
             AssertOwner();
-            linearDamping = RequireUnit(value, "Linear damping");
+            _linearDamping = RequireUnit(value, "Linear damping");
             if (IsSimulated) ApplyDamping(_body);
         }
     }
@@ -332,11 +332,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float AngularDamping
     {
-        get => angularDamping;
+        get => _angularDamping;
         set
         {
             AssertOwner();
-            angularDamping = RequireUnit(value, "Angular damping");
+            _angularDamping = RequireUnit(value, "Angular damping");
             if (IsSimulated) ApplyDamping(_body);
         }
     }
@@ -350,11 +350,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public bool EnableGyroscopicForces
     {
-        get => enableGyroscopicForces;
+        get => _enableGyroscopicForces;
         set
         {
             AssertOwner();
-            enableGyroscopicForces = value;
+            _enableGyroscopicForces = value;
             if (IsSimulated) _body.EnableGyroscopicForces = value;
         }
     }
@@ -365,11 +365,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float DeactivationTime
     {
-        get => deactivationTime;
+        get => _deactivationTime;
         set
         {
             AssertOwner();
-            deactivationTime = value;
+            _deactivationTime = value;
             if (IsSimulated) _body.DeactivationTime = System.TimeSpan.FromSeconds(value);
         }
     }
@@ -379,11 +379,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float LinearSleepThreshold
     {
-        get => linearSleepThreshold;
+        get => _linearSleepThreshold;
         set
         {
             AssertOwner();
-            linearSleepThreshold = value;
+            _linearSleepThreshold = value;
             if (IsSimulated) _body.DeactivationVelocity = (value, _body.DeactivationVelocity.angular);
         }
     }
@@ -393,11 +393,11 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     public float AngularSleepThreshold
     {
-        get => angularSleepThreshold;
+        get => _angularSleepThreshold;
         set
         {
             AssertOwner();
-            angularSleepThreshold = value;
+            _angularSleepThreshold = value;
             if (IsSimulated) _body.DeactivationVelocity = (_body.DeactivationVelocity.linear, value);
         }
     }
@@ -521,7 +521,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         // MovePosition), so the transform must follow the body. Only static bodies don't move - writing
         // their pose back would clobber a script-set transform. (This body->transform readback is
         // independent of AutoSyncTransforms, which only governs the transform->body direction.)
-        if (motionType == MotionType.Static) return;
+        if (_motionType == MotionType.Static) return;
 
         // Something moved the Transform since the last sync, so it wins over the simulated pose.
         if (Transform.Version != _lastSyncedTransformVersion)
@@ -533,12 +533,12 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         Float3 position;
         Quaternion rotation;
 
-        if (interpolation == RigidbodyInterpolation.None || !_hasPose)
+        if (_interpolation == RigidbodyInterpolation.None || !_hasPose)
         {
             position = OriginOf(_body.Position, _body.Orientation);
             rotation = _body.Orientation.ToProwl();
         }
-        else if (interpolation == RigidbodyInterpolation.Extrapolate)
+        else if (_interpolation == RigidbodyInterpolation.Extrapolate)
         {
             _body.PredictPose(Time.FixedAccumulator, out JVector predicted, out JQuaternion predictedOrientation);
             position = OriginOf(predicted, predictedOrientation);
@@ -656,22 +656,22 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     internal void ApplyDamping(RigidBody rb)
     {
         float steps = Time.FixedDeltaTime * 60.0f;
-        rb.Damping = (1.0f - MathF.Pow(1.0f - linearDamping, steps), 1.0f - MathF.Pow(1.0f - angularDamping, steps));
+        rb.Damping = (1.0f - MathF.Pow(1.0f - _linearDamping, steps), 1.0f - MathF.Pow(1.0f - _angularDamping, steps));
     }
 
     internal void UpdateProperties(RigidBody rb)
     {
         ClampSettings();
-        rb.MotionType = motionType;
-        rb.AllowedMotion = MotionAxes.All & ~(MotionAxes)constraints;
-        rb.EnableCcd = isSpeculative;
+        rb.MotionType = _motionType;
+        rb.AllowedMotion = MotionAxes.All & ~(MotionAxes)_constraints;
+        rb.EnableCcd = _isSpeculative;
         ApplyDamping(rb);
-        rb.Friction = friction;
-        rb.AffectedByGravity = useGravity;
-        rb.Restitution = restitution;
-        rb.EnableGyroscopicForces = enableGyroscopicForces;
-        rb.DeactivationTime = System.TimeSpan.FromSeconds(deactivationTime);
-        rb.DeactivationVelocity = (linearSleepThreshold, angularSleepThreshold);
+        rb.Friction = _friction;
+        rb.AffectedByGravity = _useGravity;
+        rb.Restitution = _restitution;
+        rb.EnableGyroscopicForces = _enableGyroscopicForces;
+        rb.DeactivationTime = System.TimeSpan.FromSeconds(_deactivationTime);
+        rb.DeactivationVelocity = (_linearSleepThreshold, _angularSleepThreshold);
         rb.Tag = new RigidBodyUserData()
         {
             Rigidbody = this,
@@ -687,14 +687,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     // The inspector and serialized data write the fields directly, so bring them into the ranges the physics body accepts.
     private void ClampSettings()
     {
-        linearDamping = Math.Clamp(linearDamping, 0f, 1f);
-        angularDamping = Math.Clamp(angularDamping, 0f, 1f);
-        friction = MathF.Max(friction, 0f);
-        restitution = Math.Clamp(restitution, 0f, 1f);
-        deactivationTime = MathF.Max(deactivationTime, 0f);
-        linearSleepThreshold = MathF.Max(linearSleepThreshold, 0f);
-        angularSleepThreshold = MathF.Max(angularSleepThreshold, 0f);
-        inertiaOverride = Maths.Max(inertiaOverride, new Float3(1e-6f));
+        _linearDamping = Math.Clamp(_linearDamping, 0f, 1f);
+        _angularDamping = Math.Clamp(_angularDamping, 0f, 1f);
+        _friction = MathF.Max(_friction, 0f);
+        _restitution = Math.Clamp(_restitution, 0f, 1f);
+        _deactivationTime = MathF.Max(_deactivationTime, 0f);
+        _linearSleepThreshold = MathF.Max(_linearSleepThreshold, 0f);
+        _angularSleepThreshold = MathF.Max(_angularSleepThreshold, 0f);
+        _inertiaOverride = Maths.Max(_inertiaOverride, new Float3(1e-6f));
     }
 
     private const float MinMass = 0.001f;
@@ -709,24 +709,24 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     {
         if (!IsSimulated) return;
 
-        mass = MathF.Max(mass, MinMass);
-        if (overrideInertia)
+        _mass = MathF.Max(_mass, MinMass);
+        if (_overrideInertia)
         {
             JSymmetricMatrix diagonal = JSymmetricMatrix.Identity;
-            diagonal.M11 = inertiaOverride.X;
-            diagonal.M22 = inertiaOverride.Y;
-            diagonal.M33 = inertiaOverride.Z;
-            _body.SetMassInertia(diagonal, mass);
+            diagonal.M11 = _inertiaOverride.X;
+            diagonal.M22 = _inertiaOverride.Y;
+            diagonal.M33 = _inertiaOverride.Z;
+            _body.SetMassInertia(diagonal, _mass);
             return;
         }
 
         try
         {
-            _body.SetMassInertia(mass);
+            _body.SetMassInertia(_mass);
         }
         catch (NotSupportedException)
         {
-            _body.SetMassInertia(ApproximateBoxInertia(_body.Shapes, mass), mass);
+            _body.SetMassInertia(ApproximateBoxInertia(_body.Shapes, _mass), _mass);
         }
     }
 
@@ -817,7 +817,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     }
 
     /// <summary>Asks the physics world to push this body's Transform and layer into it before the next step.</summary>
-    internal void QueueSync() => SyncWorld?.QueueSync(this);
+    internal void QueueSync() => _syncWorld?.QueueSync(this);
 
     internal void SyncTransformToBody()
     {
@@ -944,7 +944,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     }
 
     /// <summary>As <see cref="TryGetBody"/>, but false for a static body, which has no velocity to change.</summary>
-    private bool TryGetMovingBody(out RigidBody body) => TryGetBody(out body) && motionType != MotionType.Static;
+    private bool TryGetMovingBody(out RigidBody body) => TryGetBody(out body) && _motionType != MotionType.Static;
 
     /// <summary>
     /// Sets the activation state of this rigidbody (awake or sleeping).

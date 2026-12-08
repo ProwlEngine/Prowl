@@ -238,15 +238,15 @@ public sealed partial class Lowerer
     // same size, I = int genType of the same size, J = int16 genType of the same size. Ret uses the same letters.
     sealed record BuiltinProto(string Params, string Ret, Scalar[] Bases, int MinSize = 1, int MaxSize = 4);
 
-    static readonly Scalar[] BasesFH = [Scalar.Float, Scalar.Half];
-    static readonly Scalar[] BasesFDH = [Scalar.Float, Scalar.Double, Scalar.Half];
-    static readonly Scalar[] BasesFD = [Scalar.Float, Scalar.Double];
-    static readonly Scalar[] BasesInt = [Scalar.Int, Scalar.UInt, Scalar.Int64, Scalar.UInt64, Scalar.Int8, Scalar.UInt8, Scalar.Int16, Scalar.UInt16];
-    static readonly Scalar[] BasesSignedInt = [Scalar.Int, Scalar.Int64, Scalar.Int8, Scalar.Int16];
-    static readonly Scalar[] BasesNumeric = [.. BasesFDH, .. BasesInt];
-    static readonly Scalar[] BasesMixSelect = [.. BasesFDH, .. BasesInt, Scalar.Bool];
+    static readonly Scalar[] s_basesFH = [Scalar.Float, Scalar.Half];
+    static readonly Scalar[] s_basesFDH = [Scalar.Float, Scalar.Double, Scalar.Half];
+    static readonly Scalar[] s_basesFD = [Scalar.Float, Scalar.Double];
+    static readonly Scalar[] s_basesInt = [Scalar.Int, Scalar.UInt, Scalar.Int64, Scalar.UInt64, Scalar.Int8, Scalar.UInt8, Scalar.Int16, Scalar.UInt16];
+    static readonly Scalar[] s_basesSignedInt = [Scalar.Int, Scalar.Int64, Scalar.Int8, Scalar.Int16];
+    static readonly Scalar[] s_basesNumeric = [.. s_basesFDH, .. s_basesInt];
+    static readonly Scalar[] s_basesMixSelect = [.. s_basesFDH, .. s_basesInt, Scalar.Bool];
 
-    static readonly Dictionary<string, BuiltinProto[]> BuiltinProtos = BuildBuiltinProtos();
+    static readonly Dictionary<string, BuiltinProto[]> s_builtinProtos = BuildBuiltinProtos();
 
     static Dictionary<string, BuiltinProto[]> BuildBuiltinProtos()
     {
@@ -254,27 +254,27 @@ public sealed partial class Lowerer
         foreach (string? n in new[] { "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "exp", "log", "exp2", "log2",
                      "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "dFdx", "dFdy", "fwidth", "dFdxFine", "dFdyFine",
                      "dFdxCoarse", "dFdyCoarse", "fwidthFine", "fwidthCoarse" })
-            d[n] = [new("G", "G", BasesFH)];
-        d["atan"] = [new("G", "G", BasesFH), new("GG", "G", BasesFH)];
-        d["pow"] = [new("GG", "G", BasesFH)];
+            d[n] = [new("G", "G", s_basesFH)];
+        d["atan"] = [new("G", "G", s_basesFH), new("GG", "G", s_basesFH)];
+        d["pow"] = [new("GG", "G", s_basesFH)];
         foreach (string? n in new[] { "sqrt", "inversesqrt", "floor", "ceil", "fract", "trunc", "round", "roundEven", "normalize" })
-            d[n] = [new("G", "G", BasesFDH)];
-        d["abs"] = d["sign"] = [new("G", "G", [.. BasesFDH, .. BasesSignedInt])];
-        d["length"] = [new("G", "S", BasesFDH)];
-        d["isnan"] = d["isinf"] = [new("G", "B", BasesFDH)];
-        d["mod"] = [new("GG", "G", BasesFDH), new("GS", "G", BasesFDH, 2)];
-        d["min"] = d["max"] = [new("GG", "G", BasesNumeric), new("GS", "G", BasesNumeric, 2)];
-        d["clamp"] = [new("GGG", "G", BasesNumeric), new("GSS", "G", BasesNumeric, 2)];
-        d["mix"] = [new("GGG", "G", BasesFDH), new("GGS", "G", BasesFDH, 2), new("GGB", "G", BasesMixSelect)];
-        d["step"] = [new("GG", "G", BasesFDH), new("SG", "G", BasesFDH, 2)];
-        d["smoothstep"] = [new("GGG", "G", BasesFDH), new("SSG", "G", BasesFDH, 2)];
-        d["dot"] = d["distance"] = [new("GG", "S", BasesFDH)];
-        d["reflect"] = [new("GG", "G", BasesFDH)];
-        d["faceforward"] = [new("GGG", "G", BasesFDH)];
-        d["refract"] = [new("GGS", "G", BasesFDH)];
-        d["cross"] = [new("GG", "G", BasesFDH, 3, 3)];
-        d["fma"] = [new("GGG", "G", BasesFDH)];
-        d["ldexp"] = [new("GI", "G", BasesFDH), new("GJ", "G", [Scalar.Half])];
+            d[n] = [new("G", "G", s_basesFDH)];
+        d["abs"] = d["sign"] = [new("G", "G", [.. s_basesFDH, .. s_basesSignedInt])];
+        d["length"] = [new("G", "S", s_basesFDH)];
+        d["isnan"] = d["isinf"] = [new("G", "B", s_basesFDH)];
+        d["mod"] = [new("GG", "G", s_basesFDH), new("GS", "G", s_basesFDH, 2)];
+        d["min"] = d["max"] = [new("GG", "G", s_basesNumeric), new("GS", "G", s_basesNumeric, 2)];
+        d["clamp"] = [new("GGG", "G", s_basesNumeric), new("GSS", "G", s_basesNumeric, 2)];
+        d["mix"] = [new("GGG", "G", s_basesFDH), new("GGS", "G", s_basesFDH, 2), new("GGB", "G", s_basesMixSelect)];
+        d["step"] = [new("GG", "G", s_basesFDH), new("SG", "G", s_basesFDH, 2)];
+        d["smoothstep"] = [new("GGG", "G", s_basesFDH), new("SSG", "G", s_basesFDH, 2)];
+        d["dot"] = d["distance"] = [new("GG", "S", s_basesFDH)];
+        d["reflect"] = [new("GG", "G", s_basesFDH)];
+        d["faceforward"] = [new("GGG", "G", s_basesFDH)];
+        d["refract"] = [new("GGS", "G", s_basesFDH)];
+        d["cross"] = [new("GG", "G", s_basesFDH, 3, 3)];
+        d["fma"] = [new("GGG", "G", s_basesFDH)];
+        d["ldexp"] = [new("GI", "G", s_basesFDH), new("GJ", "G", [Scalar.Half])];
         return d;
     }
 
@@ -311,7 +311,7 @@ public sealed partial class Lowerer
     // table order; null for a built-in this table does not model.
     List<(GlslType[] Params, GlslType Ret)>? BuiltinPrototypes(string name, int argCount)
     {
-        if (!BuiltinProtos.TryGetValue(name, out BuiltinProto[]? protos)) return null;
+        if (!s_builtinProtos.TryGetValue(name, out BuiltinProto[]? protos)) return null;
         var list = new List<(GlslType[] Params, GlslType Ret)>();
         foreach (BuiltinProto p in protos)
         {
@@ -334,7 +334,7 @@ public sealed partial class Lowerer
     // function or nothing matches (the call then lowers its arguments as written).
     (GlslType[] Params, GlslType Ret)? ResolveBuiltinPrototype(Call call)
     {
-        if (!BuiltinProtos.ContainsKey(call.Name)) return null;
+        if (!s_builtinProtos.ContainsKey(call.Name)) return null;
         List<(GlslType[] Params, GlslType Ret)>? protos = BuiltinPrototypes(call.Name, call.Args.Count);
         if (protos is null || protos.Count == 0) return null;
         List<GlslType> argTypes;
@@ -417,7 +417,7 @@ public sealed partial class Lowerer
     bool RepeatsPreviousSymbol(Call call, int i, Func<int, GlslType?> target)
     {
         if (i == 0 || call.Args[i] is not Ident cur || call.Args[i - 1] is not Ident prev || cur.Name != prev.Name) return false;
-        if (ResolveLocalVar(cur.Name) is null && ResolveGlobal(cur.Name) is null && !Builtins.ContainsKey(cur.Name)) return false;
+        if (ResolveLocalVar(cur.Name) is null && ResolveGlobal(cur.Name) is null && !s_builtins.ContainsKey(cur.Name)) return false;
         GlslType type = InferType(cur);
         return (target(i) is not { } t || t.Equals(type)) && (target(i - 1) is not { } p || p.Equals(type));
     }

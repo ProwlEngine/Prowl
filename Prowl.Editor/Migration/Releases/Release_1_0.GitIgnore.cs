@@ -10,7 +10,7 @@ internal sealed partial class Release_1_0
 {
     // Every .gitignore earlier editors wrote into a new project, oldest first. A file holding one of these, line endings
     // aside, was never edited by the user, so it can be replaced.
-    internal static readonly string[] OldDefaultGitIgnores =
+    internal static readonly string[] s_oldDefaultGitIgnores =
     [
         """
         Library/
@@ -107,7 +107,7 @@ internal sealed partial class Release_1_0
         if (!File.Exists(path)) return;
 
         string text = File.ReadAllText(path).ReplaceLineEndings();
-        if (!OldDefaultGitIgnores.Any(old => old.ReplaceLineEndings() == text)) return;
+        if (!s_oldDefaultGitIgnores.Any(old => old.ReplaceLineEndings() == text)) return;
 
         File.WriteAllText(path, DefaultGitIgnore.ReplaceLineEndings());
         ctx.ChangedFiles.Add(path);

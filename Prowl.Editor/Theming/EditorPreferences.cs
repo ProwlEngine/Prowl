@@ -68,13 +68,13 @@ public sealed class PreferencesSection
 /// <summary>The registry and store of every <see cref="EditorPreferences"/> section.</summary>
 public static class Preferences
 {
-    private static List<PreferencesSection> _sections = [];
+    private static List<PreferencesSection> s_sections = [];
     private static List<PreferencesSection> s_pending = [];
     private static FileSystemWatcher? s_watcher;
     private static volatile bool s_filesChanged;
 
     /// <summary>Every section, in display order.</summary>
-    public static IReadOnlyList<PreferencesSection> Sections => _sections;
+    public static IReadOnlyList<PreferencesSection> Sections => s_sections;
 
     /// <summary>The folder the section files are saved in.</summary>
     public static string FolderPath { get; internal set; } = Path.Combine(
@@ -83,24 +83,24 @@ public static class Preferences
     /// <summary>The live instance of a section.</summary>
     public static T Get<T>() where T : EditorPreferences
     {
-        foreach (PreferencesSection section in _sections)
+        foreach (PreferencesSection section in s_sections)
             if (section.Instance is T t) return t;
 
         EditorRegistries.Initialize();
-        foreach (PreferencesSection section in _sections)
+        foreach (PreferencesSection section in s_sections)
             if (section.Instance is T t) return t;
 
         throw new InvalidOperationException($"{typeof(T).Name} has no [EditorPreferences] attribute.");
     }
 
     /// <summary>The section a live instance belongs to.</summary>
-    public static PreferencesSection SectionOf(EditorPreferences instance) => _sections.First(s => s.Instance == instance);
+    public static PreferencesSection SectionOf(EditorPreferences instance) => s_sections.First(s => s.Instance == instance);
 
     /// <summary>Starts a rescan. Sections build up on the side so readers keep the last complete list.</summary>
     internal static void BeginScan() => s_pending = [];
 
     /// <summary>Swaps the rescanned sections in.</summary>
-    internal static void EndScan() => _sections = s_pending;
+    internal static void EndScan() => s_sections = s_pending;
 
     internal static void Scan(Type type)
     {
@@ -143,7 +143,7 @@ public static class Preferences
     /// <summary>Loads every section again, so project overrides follow the project that was opened.</summary>
     public static void OnProjectOpened()
     {
-        foreach (PreferencesSection section in _sections) Load(section);
+        foreach (PreferencesSection section in s_sections) Load(section);
     }
 
     /// <summary>Turns a project override on, starting from the current values, or off, going back to the user's own.</summary>
@@ -191,7 +191,7 @@ public static class Preferences
         s_filesChanged = false;
 
         EditorSettings.ReloadIfChangedOnDisk();
-        foreach (PreferencesSection section in _sections) ReloadIfChanged(section);
+        foreach (PreferencesSection section in s_sections) ReloadIfChanged(section);
     }
 
     internal static void ReloadIfChanged(PreferencesSection section)
@@ -252,7 +252,7 @@ public static class Preferences
     {
         EditorSettings.Replace(new EditorSettings());
         // Only the user's own files go: project overrides belong to their projects.
-        foreach (PreferencesSection section in _sections)
+        foreach (PreferencesSection section in s_sections)
         {
             string userFile = Path.Combine(FolderPath, section.FileName);
             if (File.Exists(userFile)) File.Delete(userFile);
@@ -280,7 +280,7 @@ public static class Preferences
         if (File.Exists(path)) File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
         WriteEntry(zip, ProfileSettingsEntry, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        foreach (PreferencesSection section in _sections)
+        foreach (PreferencesSection section in s_sections)
         {
             // A project override belongs to the project, so the profile takes the user's own file.
             string userFile = Path.Combine(FolderPath, section.FileName);
@@ -300,7 +300,7 @@ public static class Preferences
         settings.InitThemes();
         EditorSettings.Replace(settings);
 
-        foreach (PreferencesSection section in _sections)
+        foreach (PreferencesSection section in s_sections)
         {
             string userFile = Path.Combine(FolderPath, section.FileName);
             if (ReadEntry(zip, ProfileSectionFolder + section.FileName) is { } yaml)

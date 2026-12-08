@@ -67,11 +67,11 @@ internal static unsafe partial class VkDescriptorLayoutBuilder
         DescriptorSetLayout emptyDescriptorSetLayout,
         PipelineLayout pipelineLayout)
     {
-        gd.Vk.DestroyPipelineLayout(gd.Device, pipelineLayout, null);
+        gd._vk.DestroyPipelineLayout(gd._device, pipelineLayout, null);
 
         if (emptyDescriptorSetLayout.Handle != 0)
         {
-            gd.Vk.DestroyDescriptorSetLayout(gd.Device, emptyDescriptorSetLayout, null);
+            gd._vk.DestroyDescriptorSetLayout(gd._device, emptyDescriptorSetLayout, null);
             gd.Counters.Free(AllocBin.ResourceLayout);
         }
 
@@ -79,7 +79,7 @@ internal static unsafe partial class VkDescriptorLayoutBuilder
         {
             if (dsl.Handle != 0 && dsl.Handle != emptyDescriptorSetLayout.Handle)
             {
-                gd.Vk.DestroyDescriptorSetLayout(gd.Device, dsl, null);
+                gd._vk.DestroyDescriptorSetLayout(gd._device, dsl, null);
                 gd.Counters.Free(AllocBin.ResourceLayout);
             }
         }
@@ -143,7 +143,7 @@ internal static unsafe partial class VkDescriptorLayoutBuilder
             PNext = desc.Table ? &flagsCI : null,
             Flags = desc.Table ? DescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit : 0,
         };
-        gd.Vk.CreateDescriptorSetLayout(gd.Device, in dslCI, null, out DescriptorSetLayout dsl).CheckResult();
+        gd._vk.CreateDescriptorSetLayout(gd._device, in dslCI, null, out DescriptorSetLayout dsl).CheckResult();
         gd.Counters.Allocate(AllocBin.ResourceLayout);
 
         return (dsl, new DescriptorResourceCounts(uniformBufferDynamic, sampledImage, sampler, storageBuffer, storageImage, combinedImageSampler));
@@ -194,7 +194,7 @@ internal static unsafe partial class VkDescriptorLayoutBuilder
             PushConstantRangeCount = pushConstants.SizeInBytes > 0 ? 1u : 0u,
             PPushConstantRanges = &range,
         };
-        gd.Vk.CreatePipelineLayout(gd.Device, in plCI, null, out PipelineLayout layout).CheckResult();
+        gd._vk.CreatePipelineLayout(gd._device, in plCI, null, out PipelineLayout layout).CheckResult();
         return layout;
     }
 
@@ -206,7 +206,7 @@ internal static unsafe partial class VkDescriptorLayoutBuilder
             BindingCount = 0,
             PBindings = null,
         };
-        gd.Vk.CreateDescriptorSetLayout(gd.Device, in dslCI, null, out DescriptorSetLayout dsl).CheckResult();
+        gd._vk.CreateDescriptorSetLayout(gd._device, in dslCI, null, out DescriptorSetLayout dsl).CheckResult();
         gd.Counters.Allocate(AllocBin.ResourceLayout);
         return dsl;
     }

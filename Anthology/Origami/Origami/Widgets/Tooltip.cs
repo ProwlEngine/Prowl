@@ -249,7 +249,8 @@ public static class TooltipSystem
         {
             if (hasTitle || hasIcon)
             {
-                using (paper.Row("tt_hdr").Height(UnitValue.Auto).Gap(m.Spacing).Enter())
+                using (paper.Row("tt_hdr").Height(UnitValue.Auto).Gap(m.Spacing)
+                    .Margin(0, 0, 0, bottom: hasTitle && hasText ? fontSize * 0.3f : 0f).Enter())
                 {
                     if (hasIcon)
                         paper.Box("tt_ico").Width(m.IconWidth).Height(18)
@@ -392,6 +393,31 @@ public static class TooltipExtensions
     public static ElementBuilder Tooltip(this ElementBuilder builder, TooltipContent content)
     {
         builder.OnHover(content, (captured, e) => TooltipSystem.Hover(e.Source, captured));
+        return builder;
+    }
+
+    /// <summary>
+    /// Sets a tooltip that only appears if the element text is truncated OR if a description is provided.
+    /// </summary>
+    /// <param name="builder">The label whose text may be truncated.</param>
+    /// <param name="label">The label; <c>null</c> for none. </param>
+    /// <param name="description">Text shown whether or not the label is truncated; <c>null</c> for none.</param>
+    /// <param name="options">Optional tooltip styling and timing.</param>
+    /// <returns>The same builder, for chaining.</returns>
+    public static ElementBuilder TooltipIfTruncated(this ElementBuilder builder, string? label,
+        string? description = null, TooltipOptions? options = null)
+    {
+        bool hasLabel = !string.IsNullOrEmpty(label);
+        bool hasDescription = !string.IsNullOrEmpty(description);
+
+        // Label and description: the label titles the description.
+        if (hasDescription)
+            return builder.Tooltip(new TooltipContent { Title = hasLabel ? label : null, Text = description!, Options = options });
+
+        // Label alone: shown as plain text, only while it is cut short.
+        if (hasLabel && builder.WasTextTruncated)
+            return builder.Tooltip(new TooltipContent(label!) { Options = options });
+
         return builder;
     }
 }

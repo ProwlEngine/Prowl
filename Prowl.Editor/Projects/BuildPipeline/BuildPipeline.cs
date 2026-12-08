@@ -115,7 +115,7 @@ public abstract class BuildPipeline
     /// object and is observable through GameObject.IsPrefabInstance, which would then read differently
     /// in a player than in play mode.
     /// </summary>
-    private static readonly string[] EditorOnlyPrefabKeys =
+    private static readonly string[] s_editorOnlyPrefabKeys =
         ["Overrides", "SourceIdentifier"];
 
     /// <summary>
@@ -232,7 +232,7 @@ public abstract class BuildPipeline
     }
 
     /// <summary>
-    /// Removes <see cref="EditorOnlyPrefabKeys"/> everywhere in a serialized tree, returning whether
+    /// Removes <see cref="s_editorOnlyPrefabKeys"/> everywhere in a serialized tree, returning whether
     /// anything was found. Prefab data nests arbitrarily deep, once per GameObject.
     /// </summary>
     internal static bool StripEditorOnlyPrefabData(EchoObject echo)
@@ -244,7 +244,7 @@ public abstract class BuildPipeline
             // Scoped to the prefab block rather than matched by name anywhere, so a component field
             // that happens to be called Overrides is not caught by this.
             if (echo.TryGet("Prefab", out EchoObject? link) && link.TagType == EchoType.Compound)
-                foreach (string key in EditorOnlyPrefabKeys)
+                foreach (string key in s_editorOnlyPrefabKeys)
                     removed |= link.Remove(key);
 
             removed |= echo.Remove(EditorOnlyComponentKey);
@@ -295,7 +295,7 @@ public abstract class BuildPipeline
     /// identical content would then produce different archives, so every entry is stamped with the same
     /// instant. It is the zip format's own minimum, chosen only because it is a constant.
     /// </summary>
-    private static readonly DateTimeOffset DeterministicTimestamp = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_deterministicTimestamp = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>
     /// Packs each chunk into its own archive, splitting one that exceeds <paramref name="maxSizeMB"/>.
@@ -363,7 +363,7 @@ public abstract class BuildPipeline
     private static void WriteEntry(ZipArchive archive, Stream source, string entryName)
     {
         ZipArchiveEntry entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
-        entry.LastWriteTime = DeterministicTimestamp;
+        entry.LastWriteTime = s_deterministicTimestamp;
 
         using Stream destination = entry.Open();
         source.CopyTo(destination);

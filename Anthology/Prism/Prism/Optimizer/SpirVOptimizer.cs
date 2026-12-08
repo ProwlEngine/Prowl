@@ -34,7 +34,7 @@ public static partial class SpirVOptimizer
     /// <summary>Runs the optimization pipeline over a lowered module's words.</summary>
     // The Performance pipeline, in spirv-opt's order. Kept as a named list so it can be timed per pass
     // (set PRISM_TRACE_TIME) without changing the sequence.
-    static readonly (string Name, Action<SpvModule> Pass)[] Pipeline =
+    static readonly (string Name, Action<SpvModule> Pass)[] s_pipeline =
     {
         ("StripDebug", StripDebug), ("WrapOpKill", WrapOpKill), ("DeadBranchElim", DeadBranchElim), ("MergeReturn", MergeReturn),
         ("Inline", Inline), ("EliminateDeadFunctions", EliminateDeadFunctions), ("DeadCodeElim", DeadCodeElim),
@@ -77,9 +77,9 @@ public static partial class SpirVOptimizer
         try
         {
             if (!trace)
-                foreach ((string _, Action<SpvModule>? pass) in Pipeline) pass(m);
+                foreach ((string _, Action<SpvModule>? pass) in s_pipeline) pass(m);
             else
-                foreach ((string? name, Action<SpvModule>? pass) in Pipeline)
+                foreach ((string? name, Action<SpvModule>? pass) in s_pipeline)
                 {
                     long b0 = GC.GetAllocatedBytesForCurrentThread();
                     var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -430,11 +430,11 @@ public static partial class SpirVOptimizer
         // GLSL.std.450 extended instructions are pure combinators, so identical ones common like arithmetic.
         uint glslExt = 0;
         foreach (SpvInstr ins in m.Instrs) if (ins.Opcode == 11 && ins.Operands.Length >= 1) { glslExt = ins.Operands[0]; break; }   // OpExtInstImport (only GLSL.std.450 is imported)
-        bool PureExtInst(SpvInstr ins) => ins.Opcode == 12 && glslExt != 0 && ins.Operands.Length >= 4 && ins.Operands[2] == glslExt && AdceGlslCombinators.Contains(ins.Operands[3]);
+        bool PureExtInst(SpvInstr ins) => ins.Opcode == 12 && glslExt != 0 && ins.Operands.Length >= 4 && ins.Operands[2] == glslExt && s_adceGlslCombinators.Contains(ins.Operands[3]);
         // Phis value-number by their (value, label) operands too; identical ones can only share a block.
         // ValueNumberTable: only combinators (IRContext's shader set) share value numbers -- derivatives,
         // for instance, are not combinators and always stay distinct.
-        bool CanValueNumber(SpvInstr ins) => (Cseable(ins.Opcode) && AdceCombinators.Contains(ins.Opcode)) || ReadOnlyLoad(ins) || PureExtInst(ins) || ins.Opcode == 245;
+        bool CanValueNumber(SpvInstr ins) => (Cseable(ins.Opcode) && s_adceCombinators.Contains(ins.Opcode)) || ReadOnlyLoad(ins) || PureExtInst(ins) || ins.Opcode == 245;
 
         // ValueTableEqual also requires HaveTheSameDecorations: the decoration payloads (target dropped) as sets.
         var decoSig = new Dictionary<uint, SortedSet<string>>();
@@ -1168,7 +1168,7 @@ public static partial class SpirVOptimizer
     // and the const-condition branches are folded by the following DeadBranchElim. Runs before LoopUnroll.
     // FeatureManager::HasCapability(Shader): Shader or any declared capability that implies it (Geometry,
     // Tessellation, ...), per the grammar's implicit-capability chains.
-    static readonly HashSet<uint> ShaderImplyingCaps =
+    static readonly HashSet<uint> s_shaderImplyingCaps =
     [
         1, 2, 3, 21, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 45, 48, 49, 50, 51, 52, 53, 54,
         55, 56, 57, 4422, 4427, 4428, 4429, 4430, 4439, 4441, 4442, 4445, 4471, 4472, 4478, 4479, 4495, 5008, 5009, 5010,
@@ -1176,7 +1176,7 @@ public static partial class SpirVOptimizer
         5308, 5309, 5310, 5311, 5312, 5336, 5340, 5341, 5347, 5350, 5353, 5357, 5363, 5372, 5373, 5378, 5379, 5380, 5381,
         5383, 5388, 5391, 5409, 5423, 5437, 6032,
     ];
-    static bool HasShaderCapability(SpvModule m) => m.Instrs.Any(i => i.Opcode == 17 && i.Operands.Length >= 1 && ShaderImplyingCaps.Contains(i.Operands[0]));
+    static bool HasShaderCapability(SpvModule m) => m.Instrs.Any(i => i.Opcode == 17 && i.Operands.Length >= 1 && s_shaderImplyingCaps.Contains(i.Operands[0]));
 
     static void Ccp(SpvModule m)
     {
@@ -1336,7 +1336,7 @@ public static partial class SpirVOptimizer
     // CCPPass over spirv-opt's SSAPropagator, ported step for step: the visit order decides which transient
     // constants get declared (a loop phi is provisionally constant on its first visit), so the ids depend on it.
     [ThreadStatic] static DefTable? s_ccpDefs;
-    static void CcpFunction(SpvModule m, uint fnId, Folder folder, uint VARYING)
+    static void CcpFunction(SpvModule m, uint fnId, Folder folder, uint varying)
     {
         int fs = -1, fe = -1;
         { int i = m.FindFunction(fnId); if (i >= 0) { fs = i; fe = i; while (m.Instrs[fe].Opcode != OpFunctionEnd) fe++; } }
@@ -1365,10 +1365,10 @@ public static partial class SpirVOptimizer
         {
             if (g.Opcode == OpFunction) break;
             uint r = g.ResultId;
-            if (r != 0) values[r] = g.Opcode is >= 41 and <= 46 ? r : VARYING;
+            if (r != 0) values[r] = g.Opcode is >= 41 and <= 46 ? r : varying;
         }
         // Function parameters are varying.
-        for (int i = fs + 1; i < fe && m.Instrs[i].Opcode == 55; i++) values[m.Instrs[i].Operands[1]] = VARYING;
+        for (int i = fs + 1; i < fe && m.Instrs[i].Opcode == 55; i++) values[m.Instrs[i].Operands[1]] = varying;
 
         const int NotInteresting = 0, Interesting = 1, Varying = 2;
         // Per-instruction propagator state on the instructions themselves: Pos holds the last visit status
@@ -1379,7 +1379,7 @@ public static partial class SpirVOptimizer
         var execEdge = new HashSet<(uint, uint)>();
         var blockQ = new Queue<uint>();
         var ssaQ = new Queue<SpvInstr>();
-        uint Val(uint id) => values.TryGetValue(id, out uint v) && v != VARYING ? v : id;
+        uint Val(uint id) => values.TryGetValue(id, out uint v) && v != varying ? v : id;
         Func<uint, uint> valFn = Val;
 
         bool ShouldSimulateAgain(SpvInstr? d) => d is null || d.Mark != dontSim;
@@ -1393,13 +1393,13 @@ public static partial class SpirVOptimizer
             foreach (SpvInstr u in us)
                 if (u.Tag is uint ub && simulated.Contains(ub) && ShouldSimulateAgain(u)) ssaQ.Enqueue(u);
         }
-        int MarkVarying(SpvInstr ins) { uint r = ins.Opcode == OpLabel ? ins.Operands[0] : ins.ResultId; values[r] = VARYING; return Varying; }
+        int MarkVarying(SpvInstr ins) { uint r = ins.Opcode == OpLabel ? ins.Operands[0] : ins.ResultId; values[r] = varying; return Varying; }
         uint Meet(uint rid, uint val2)
         {
             if (!values.TryGetValue(rid, out uint val1)) return val2;
-            if (val1 == VARYING) return val1;
-            if (val2 == VARYING) return val2;
-            return val1 != val2 ? VARYING : val2;
+            if (val1 == varying) return val1;
+            if (val2 == varying) return val2;
+            return val1 != val2 ? varying : val2;
         }
 
         int VisitPhi(SpvInstr phi)
@@ -1409,7 +1409,7 @@ public static partial class SpirVOptimizer
             {
                 if (!PhiArgExec(phi, i)) continue;
                 if (!values.TryGetValue(phi.Operands[i], out uint av)) continue;   // not interesting
-                if (av == VARYING) return MarkVarying(phi);
+                if (av == varying) return MarkVarying(phi);
                 if (meet == 0) meet = av; else if (av != meet) return MarkVarying(phi);
             }
             if (meet == 0) return NotInteresting;
@@ -1423,14 +1423,14 @@ public static partial class SpirVOptimizer
             if (ins.Opcode == 249) { dest = ins.Operands[0]; return Interesting; }
             if (ins.Opcode == 250)
             {
-                if (!values.TryGetValue(ins.Operands[0], out uint cv) || cv == VARYING) return Varying;
+                if (!values.TryGetValue(ins.Operands[0], out uint cv) || cv == varying) return Varying;
                 if (!folder.AsBool(cv, out bool bv)) bv = false;   // a null constant takes the false target
                 dest = bv ? ins.Operands[1] : ins.Operands[2];
                 return Interesting;
             }
             // OpSwitch: the case whose literal equals the selector's first word, else the default (literals are
             // read at stride 2 whatever the selector width, as spirv-opt does).
-            if (!values.TryGetValue(ins.Operands[0], out uint sv) || sv == VARYING) return Varying;
+            if (!values.TryGetValue(ins.Operands[0], out uint sv) || sv == varying) return Varying;
             folder.SwitchSelectorWord(sv, out uint word);
             dest = ins.Operands[1];
             for (int k = 2; k + 1 < ins.Operands.Length; k += 2) if (ins.Operands[k] == word) { dest = ins.Operands[k + 1]; break; }
@@ -1443,10 +1443,10 @@ public static partial class SpirVOptimizer
             if (ins.Opcode == 83)   // OpCopyObject
             {
                 if (!values.TryGetValue(ins.Operands[2], out uint v)) return NotInteresting;
-                if (v == VARYING) return MarkVarying(ins);
+                if (v == varying) return MarkVarying(ins);
                 uint nv = Meet(ins.ResultId, v);
                 values[ins.ResultId] = nv;
-                return nv == VARYING ? Varying : Interesting;
+                return nv == varying ? Varying : Interesting;
             }
             if (!folder.IsFoldable(ins)) return MarkVarying(ins);
             uint folded = folder.FoldToConstant(ins, valFn);
@@ -1454,12 +1454,12 @@ public static partial class SpirVOptimizer
             {
                 uint nv = Meet(ins.ResultId, folded);
                 values[ins.ResultId] = nv;
-                return nv == VARYING ? Varying : Interesting;
+                return nv == varying ? Varying : Interesting;
             }
             ins.Classify(out int ri, out bool[] isId);
             int typeIdx = ri - 1;
             for (int k = 0; k < ins.Operands.Length; k++)
-                if (isId[k] && k != ri && k != typeIdx && values.TryGetValue(ins.Operands[k], out uint v) && v == VARYING) return MarkVarying(ins);
+                if (isId[k] && k != ri && k != typeIdx && values.TryGetValue(ins.Operands[k], out uint v) && v == varying) return MarkVarying(ins);
             for (int k = 0; k < ins.Operands.Length; k++)
                 if (isId[k] && k != ri && k != typeIdx && !values.ContainsKey(ins.Operands[k])) return NotInteresting;
             return MarkVarying(ins);
@@ -1527,7 +1527,7 @@ public static partial class SpirVOptimizer
             Simulate(ssaQ.Dequeue());
         }
 
-        foreach ((uint id, uint cst) in values) if (cst != VARYING && id != cst) MapReplace(users, id, cst);
+        foreach ((uint id, uint cst) in values) if (cst != varying && id != cst) MapReplace(users, id, cst);
     }
 
     // spirv-opt's LoopUnroll (fully_unroll). Only loops carrying the Unroll loop-control hint ([[unroll]]) and
@@ -2528,16 +2528,16 @@ public static partial class SpirVOptimizer
             {
                 SpvInstr callInst = callBlock.Insts[callIdx];
                 Callee cal = callees[callInst.Operands[2]];
-                SpvInstr[] C = cal.Insts;
+                SpvInstr[] calleeInsts = cal.Insts;
                 var map = new Dictionary<uint, uint>();
                 for (int p = 0; p < cal.ParamIds.Length; p++) map[cal.ParamIds[p]] = callInst.Operands[3 + p];
                 // CloneAndMapLocals.
                 foreach (int vi in cal.VarIdx)
                 {
                     uint nid = nextId++;
-                    CloneDecorations(C[vi].Operands[1], nid);
-                    var v = new SpvInstr(C[vi].Opcode, (uint[])C[vi].Operands.Clone()); v.Operands[1] = nid;
-                    map[C[vi].Operands[1]] = nid;
+                    CloneDecorations(calleeInsts[vi].Operands[1], nid);
+                    var v = new SpvInstr(calleeInsts[vi].Opcode, (uint[])calleeInsts[vi].Operands.Clone()); v.Operands[1] = nid;
+                    map[calleeInsts[vi].Operands[1]] = nid;
                     newVars.Add(v);
                 }
                 uint callBlockId = callBlock.Label.Operands[0];
@@ -2555,7 +2555,7 @@ public static partial class SpirVOptimizer
                 bool callerIsLoopHeader = callBlock.Insts.Any(x => x.Opcode == 246);
                 int entryEnd = cal.Blocks[0].End;
                 bool calleeEntryHasMerge = false;
-                for (int i = cal.Blocks[0].Label + 1; i <= entryEnd; i++) if (C[i].Opcode is 246 or 247) calleeEntryHasMerge = true;
+                for (int i = cal.Blocks[0].Label + 1; i <= entryEnd; i++) if (calleeInsts[i].Opcode is 246 or 247) calleeEntryHasMerge = true;
                 if (callerIsLoopHeader && calleeEntryHasMerge)
                 {
                     // AddGuardBlock: the caller's OpLoopMerge cannot share a block with the callee's merge.
@@ -2573,7 +2573,7 @@ public static partial class SpirVOptimizer
                     newVars.Add(new SpvInstr(OpVariable, [pt, retVar, 7]));
                     CloneDecorations(callInst.Operands[2], retVar);
                 }
-                for (int i = 0; i <= cal.Term; i++) { uint rid = C[i].ResultId; if (rid != 0 && !map.ContainsKey(rid)) map[rid] = nextId++; }
+                for (int i = 0; i <= cal.Term; i++) { uint rid = calleeInsts[i].ResultId; if (rid != 0 && !map.ContainsKey(rid)) map[rid] = nextId++; }
 
                 // InlineSingleInstruction: clone, remap the input ids, take the mapped result id and its decorations.
                 void InlineSingle(SpvInstr src)
@@ -2587,18 +2587,18 @@ public static partial class SpirVOptimizer
                 }
                 // InlineEntryBlock: the initializer stores, then the entry block's instructions.
                 foreach (int vi in cal.VarIdx)
-                    if (C[vi].Operands.Length >= 4) blk.Insts.Add(new SpvInstr(OpStore, [map[C[vi].Operands[1]], C[vi].Operands[3]]));
-                for (int i = cal.Blocks[0].Label + 1; i <= entryEnd; i++) if (C[i].Opcode != OpVariable) InlineSingle(C[i]);
+                    if (calleeInsts[vi].Operands.Length >= 4) blk.Insts.Add(new SpvInstr(OpStore, [map[calleeInsts[vi].Operands[1]], calleeInsts[vi].Operands[3]]));
+                for (int i = cal.Blocks[0].Label + 1; i <= entryEnd; i++) if (calleeInsts[i].Opcode != OpVariable) InlineSingle(calleeInsts[i]);
                 // InlineBasicBlocks.
                 for (int bi2 = 1; bi2 < cal.Blocks.Count; bi2++)
                 {
                     (int lbl, int end) = cal.Blocks[bi2];
                     newBlocks.Add(blk);
-                    blk = (new SpvInstr(OpLabel, [map[C[lbl].Operands[0]]]), new List<SpvInstr>());
-                    for (int i = lbl + 1; i <= end; i++) InlineSingle(C[i]);
+                    blk = (new SpvInstr(OpLabel, [map[calleeInsts[lbl].Operands[0]]]), new List<SpvInstr>());
+                    for (int i = lbl + 1; i <= end; i++) InlineSingle(calleeInsts[i]);
                 }
                 // InlineReturn.
-                SpvInstr ret = C[cal.Term];
+                SpvInstr ret = calleeInsts[cal.Term];
                 if (ret.Opcode == OpReturnValue) blk.Insts.Add(new SpvInstr(OpStore, [retVar, map.GetValueOrDefault(ret.Operands[0], ret.Operands[0])]));
                 if (cal.AbortBlock)
                 {
@@ -3533,7 +3533,7 @@ public static partial class SpirVOptimizer
     // spirv-opt's AggressiveDCE bails entirely (SuccessWithoutChange) when the module uses an extension it
     // does not recognise, the VariablePointers(StorageBuffer) capability, or a non-allowed non-semantic
     // instruction set (aggressive_dead_code_elim_pass.cpp:793). In that case no dead code is removed at all.
-    static readonly HashSet<string> AdceExtAllowlist =
+    static readonly HashSet<string> s_adceExtAllowlist =
     [
         "SPV_AMD_shader_explicit_vertex_parameter", "SPV_AMD_shader_trinary_minmax", "SPV_AMD_gcn_shader",
         "SPV_KHR_shader_ballot", "SPV_AMD_shader_ballot", "SPV_AMD_gpu_shader_half_float",
@@ -3575,7 +3575,7 @@ public static partial class SpirVOptimizer
     {
         foreach (SpvInstr ins in m.Instrs)
         {
-            if (ins.Opcode == 10 && !AdceExtAllowlist.Contains(DecodeSpvString(ins.Operands, 0))) return false;   // OpExtension
+            if (ins.Opcode == 10 && !s_adceExtAllowlist.Contains(DecodeSpvString(ins.Operands, 0))) return false;   // OpExtension
             if (ins.Opcode == 17 && ins.Operands.Length >= 1 && ins.Operands[0] is 4441 or 4442) return false;    // VariablePointers(StorageBuffer)
             if (ins.Opcode == 11 && ins.Operands.Length >= 2)
             {

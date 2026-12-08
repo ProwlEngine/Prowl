@@ -306,14 +306,14 @@ public static class ShaderParser
 
     // ==================== PassState ====================
 
-    static readonly Dictionary<string, bool> OnStateMap = new()
+    static readonly Dictionary<string, bool> s_onStateMap = new()
     {
         { "On", true },
         { "Off", false }
     };
 
 
-    static readonly Dictionary<string, FaceCullMode> FaceCullModeMap = new()
+    static readonly Dictionary<string, FaceCullMode> s_faceCullModeMap = new()
     {
         { "Back", FaceCullMode.Back },
         { "Front", FaceCullMode.Front },
@@ -466,7 +466,7 @@ public static class ShaderParser
         {
             case "AlphaToMask":
                 t.Next();
-                state = new() { Set = PassStateFields.AlphaToCoverage, AlphaToCoverage = Keyword(ref t, bindings, PassStateFields.AlphaToCoverage, OnStateMap) };
+                state = new() { Set = PassStateFields.AlphaToCoverage, AlphaToCoverage = Keyword(ref t, bindings, PassStateFields.AlphaToCoverage, s_onStateMap) };
                 return true;
 
             case "BlendOp":
@@ -477,12 +477,12 @@ public static class ShaderParser
 
             case "Cull":
                 t.Next();
-                state = new() { Set = PassStateFields.CullMode, Raster = new() { CullMode = Keyword(ref t, bindings, PassStateFields.CullMode, FaceCullModeMap) } };
+                state = new() { Set = PassStateFields.CullMode, Raster = new() { CullMode = Keyword(ref t, bindings, PassStateFields.CullMode, s_faceCullModeMap) } };
                 return true;
 
             case "ZClip":
                 t.Next();
-                state = new() { Set = PassStateFields.DepthClip, Raster = new() { DepthClipEnabled = Keyword(ref t, bindings, PassStateFields.DepthClip, OnStateMap) } };
+                state = new() { Set = PassStateFields.DepthClip, Raster = new() { DepthClipEnabled = Keyword(ref t, bindings, PassStateFields.DepthClip, s_onStateMap) } };
                 return true;
 
             case "ZTest":
@@ -506,7 +506,7 @@ public static class ShaderParser
 
             case "ZWrite":
                 t.Next();
-                state = new() { Set = PassStateFields.DepthWrite, DepthStencil = new() { DepthWriteEnabled = Keyword(ref t, bindings, PassStateFields.DepthWrite, OnStateMap) } };
+                state = new() { Set = PassStateFields.DepthWrite, DepthStencil = new() { DepthWriteEnabled = Keyword(ref t, bindings, PassStateFields.DepthWrite, s_onStateMap) } };
                 return true;
 
             case "ColorMask":
@@ -701,7 +701,7 @@ public static class ShaderParser
     }
 
 
-    static readonly Dictionary<string, bool> BoolValueMap = new()
+    static readonly Dictionary<string, bool> s_boolValueMap = new()
     {
         { "true", true },
         { "false", false }
@@ -716,7 +716,7 @@ public static class ShaderParser
         {
             ShaderPropertyType.Float => ParserUtility.Float(ref t),
             ShaderPropertyType.Integer => (float)ParserUtility.Integer(ref t),
-            ShaderPropertyType.Bool => ParserUtility.Keywords(ref t, BoolValueMap) ? 1f : 0f,
+            ShaderPropertyType.Bool => ParserUtility.Keywords(ref t, s_boolValueMap) ? 1f : 0f,
             ShaderPropertyType.Color or
             ShaderPropertyType.Vector => ParserUtility.Vector(ref t),
             ShaderPropertyType.Vector2 => ParserUtility.Vector(ref t, 2),

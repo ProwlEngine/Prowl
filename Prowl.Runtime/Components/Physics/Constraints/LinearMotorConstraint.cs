@@ -18,20 +18,20 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Linear Motor")]
 public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
 {
-    [SerializeField] private Float3 axis1 = Float3.UnitX;
-    [SerializeField] private Float3 axis2 = Float3.UnitX;
-    [SerializeField] private float targetVelocity = 0.0f;
-    [SerializeField] private float maximumForce = 0.0f;
+    [SerializeField] [FormerlySerializedAs("axis1")] private Float3 _axis1 = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("axis2")] private Float3 _axis2 = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("targetVelocity")] private float _targetVelocity = 0.0f;
+    [SerializeField] [FormerlySerializedAs("maximumForce")] private float _maximumForce = 0.0f;
 
     /// <summary>
     /// The motor axis in local space of the first rigidbody.
     /// </summary>
     public Float3 Axis1
     {
-        get => axis1;
+        get => _axis1;
         set
         {
-            axis1 = RequireAxis(value);
+            _axis1 = RequireAxis(value);
             // The axis is already in the body's own space, which is where the live motor keeps it, so it can change every step.
             if (IsLive(constraint)) SetLiveAxis(ref constraint.Data.LocalAxis1, value);
             else RecreateConstraint();
@@ -44,10 +44,10 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
     /// </summary>
     public Float3 Axis2
     {
-        get => axis2;
+        get => _axis2;
         set
         {
-            axis2 = RequireAxis(value);
+            _axis2 = RequireAxis(value);
             // Against a connected body not in the world yet, the axis was fixed in the world when the motor was made.
             if (IsLive(constraint) && (connectedBody.IsNotValid() || connectedBody.IsSimulated)) SetLiveAxis(ref constraint.Data.LocalAxis2, value);
             else RecreateConstraint();
@@ -59,11 +59,11 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
     /// </summary>
     public float TargetVelocity
     {
-        get => targetVelocity;
+        get => _targetVelocity;
         set
         {
-            if (targetVelocity == value) return;
-            targetVelocity = value;
+            if (_targetVelocity == value) return;
+            _targetVelocity = value;
             if (IsLive(constraint)) constraint.TargetVelocity = -value;
             WakeBodies();
         }
@@ -74,11 +74,11 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
     /// </summary>
     public float MaximumForce
     {
-        get => maximumForce;
+        get => _maximumForce;
         set
         {
-            if (maximumForce == value) return;
-            maximumForce = value;
+            if (_maximumForce == value) return;
+            _maximumForce = value;
             if (IsLive(constraint)) constraint.MaximumForce = value;
             WakeBodies();
         }
@@ -91,15 +91,15 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = ConnectedDirToWorld(axis2);
+        JVector worldAxis1 = LocalDirToWorld(_axis1, Body1.Transform);
+        JVector worldAxis2 = ConnectedDirToWorld(_axis2);
 
         constraint = world.CreateConstraint<LinearMotor>(body1, body2);
         constraint.Initialize(worldAxis1, worldAxis2);
 
         // Jitter's motor drives the connected side relative to this body, so positive is negated to move this body along +axis.
-        constraint.TargetVelocity = -targetVelocity;
-        constraint.MaximumForce = maximumForce;
+        constraint.TargetVelocity = -_targetVelocity;
+        constraint.MaximumForce = _maximumForce;
     }
 
 
@@ -111,14 +111,14 @@ public class LinearMotorConstraint : PhysicsConstraint<LinearMotor>
     {
         float scale = GizmoScale;
         Float3 pivot = WorldPivot;
-        Float3 a = WorldAxis(axis1);
-        Float3 b = WorldConnectedAxis(axis2);
+        Float3 a = WorldAxis(_axis1);
+        Float3 b = WorldConnectedAxis(_axis2);
 
         DrawJointMarker(pivot);
         Debug.DrawAxisLine(pivot, a, scale * 1.2f, AnchorColor);
         Debug.DrawAxisLine(pivot, b, scale * 1.0f, ConnectedColor);
 
-        float sign = targetVelocity < 0.0f ? -1.0f : 1.0f;
-        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), DriveColor(maximumForce));
+        float sign = _targetVelocity < 0.0f ? -1.0f : 1.0f;
+        Debug.DrawArrow(pivot, Float3.Normalize(a) * (sign * scale * 1.6f), DriveColor(_maximumForce));
     }
 }

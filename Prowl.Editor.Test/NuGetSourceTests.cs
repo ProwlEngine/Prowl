@@ -163,12 +163,12 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     [Fact]
-    public void HighestMinimumThatBreaksADependentsRange_StopsTheInstallAndNamesBoth()
+    public async Task HighestMinimumThatBreaksADependentsRange_StopsTheInstallAndNamesBoth()
     {
         AddApp("[1.0.0, 2.0.0)", "3.0.0");
 
         PackageOperation op = _bed.Manager.Add("nuget:acme.app", "1.0.0");
-        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("acme.lib", op.Error);
@@ -306,12 +306,12 @@ public sealed class NuGetSourceTests : IDisposable
     }
 
     [Fact]
-    public void CorruptDownloadIsNotCached_AndACorruptCachedArchiveIsFetchedAgain()
+    public async Task CorruptDownloadIsNotCached_AndACorruptCachedArchiveIsFetchedAgain()
     {
         _feed.Add("acme.lib", "1.0.0", NuGetTestFeed.Nupkg("Acme.Lib"));
         _feed.Garbage = true;
         PackageOperation failed = _bed.Manager.Add("nuget:acme.lib", "1.0.0");
-        Assert.True(failed.Completion.Wait(TimeSpan.FromSeconds(60)));
+        await failed.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, failed.State);
         _feed.Garbage = false;
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.lib", "1.0.0"));
@@ -358,7 +358,7 @@ public sealed class NuGetSourceTests : IDisposable
     [InlineData("runtimes/{lastrid}/lib/net8.0/X.dll|lib/netstandard2.0/X.dll", "Plugins/X.dll")]
     public void NupkgEntriesMapAsNuGetLaysThemOut(string entries, string? expected)
     {
-        string[] paths = entries.Replace("{rid}", NuGetSource.HostRuntimes[0]).Replace("{lastrid}", NuGetSource.HostRuntimes[^1]).Split('|');
+        string[] paths = entries.Replace("{rid}", NuGetSource.s_hostRuntimes[0]).Replace("{lastrid}", NuGetSource.s_hostRuntimes[^1]).Split('|');
         string nuspec = NuGetTestFeed.Nuspec("Acme.X", "<icon>images/my icon.png</icon>");
         Func<string, string?> map = new NuGetSource().MapEntries(new ResolvedPackage("nuget", "nuget:acme.x", "1.0.0", "1.0.0"),
             ["Acme.X.nuspec", .. paths], p => p == "Acme.X.nuspec" ? nuspec : null);

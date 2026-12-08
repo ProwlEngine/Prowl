@@ -18,8 +18,8 @@ namespace Prowl.Editor.Utils;
 /// </summary>
 internal static class SelectionHelper
 {
-    private static readonly List<object> _selection = [];
-    private static object? _lastClickedItem;
+    private static readonly List<object> s_selection = [];
+    private static object? s_lastClickedItem;
 
     /// <summary>
     /// Handle selection behaviors for an element.
@@ -50,7 +50,7 @@ internal static class SelectionHelper
                 HandleRightClick(state.paper, state.item, state.items, state.index);
                 Origami.ContextMenu(state.paper.PointerPos.X, state.paper.PointerPos.Y, state.buildContextMenu(state.item));
             })
-            .OnDragEnd(static e => _selection.Clear());
+            .OnDragEnd(static e => s_selection.Clear());
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ internal static class SelectionHelper
                 HandleRightClick(paper, items[i], items, i);
                 Origami.ContextMenu(paper.PointerPos.X, paper.PointerPos.Y, buildContextMenu(items[i]));
             })
-            .OnRowDragEnd(static e => _selection.Clear());
+            .OnRowDragEnd(static e => s_selection.Clear());
     }
 
     /// <summary>
@@ -93,20 +93,20 @@ internal static class SelectionHelper
                 HandleRightClick(paper, e.Node.UserData, new TreeNodeListWrapper(items), e.Index);
                 Origami.ContextMenu(paper.PointerPos.X, paper.PointerPos.Y, buildContextMenu(e.Node.UserData));
             })
-            .OnDragEnd(static e => _selection.Clear());
+            .OnDragEnd(static e => s_selection.Clear());
     }
 
     /// <summary>
     /// Checks if an object is currently selected, i.e. if it is in the temporary selection, or if is no temporary
     /// selection, if it's in the global selection. This is used to highlight items in the list.
     /// </summary>
-    public static bool IsSelected(object obj) => _selection.Count > 0 ? _selection.Contains(obj) : Selection.IsSelected(obj);
+    public static bool IsSelected(object obj) => s_selection.Count > 0 ? s_selection.Contains(obj) : Selection.IsSelected(obj);
 
     /// <summary>
     /// Get all selected objects of a specific type, either from the temporary selection, if it exists, or from the
     /// global selection. This is used when dragging.
     /// </summary>
-    public static IEnumerable<T> GetSelected<T>() => _selection.Count > 0 ? _selection.OfType<T>() : Selection.GetSelected<T>();
+    public static IEnumerable<T> GetSelected<T>() => s_selection.Count > 0 ? s_selection.OfType<T>() : Selection.GetSelected<T>();
 
     /// <summary>
     /// Handle a left mouse down event on an item in a list, supporting Ctrl and Shift modifiers.
@@ -126,22 +126,22 @@ internal static class SelectionHelper
         {
             // Shift+Click: select range from last clicked to current.
             int lastClickedIndex = GetLastClickedIndex(allItems, fallback: clickedIndex);
-            _selection.Clear();
+            s_selection.Clear();
             for (int i = int.Min(clickedIndex, lastClickedIndex); i <= int.Max(clickedIndex, lastClickedIndex); i++)
-                _selection.Add(allItems[i]);
+                s_selection.Add(allItems[i]);
         }
         else if (paper.IsCommandDown())
         {
             // Ctrl+Click: toggle single item.
-            _selection.Clear();
-            _selection.AddRange(Selection.Selected);
-            _selection.Add(clickedItem);
+            s_selection.Clear();
+            s_selection.AddRange(Selection.Selected);
+            s_selection.Add(clickedItem);
         }
         else
         {
             // Plain click: single select.
-            _selection.Clear();
-            _selection.Add(clickedItem);
+            s_selection.Clear();
+            s_selection.Add(clickedItem);
         }
     }
 
@@ -161,18 +161,18 @@ internal static class SelectionHelper
 
             // The Selection class makes the last item in the list the ActiveObject.
             // The ActiveObject should be the clicked item, so add that last.
-            _selection.Clear();
+            s_selection.Clear();
             if (lastClickedIndex < clickedIndex)
             {
                 for (int i = lastClickedIndex; i <= clickedIndex; i++)
-                    _selection.Add(allItems[i]);
+                    s_selection.Add(allItems[i]);
             }
             else
             {
                 for (int i = lastClickedIndex; i >= clickedIndex; i--)
-                    _selection.Add(allItems[i]);
+                    s_selection.Add(allItems[i]);
             }
-            Selection.ReplaceSelection(_selection);
+            Selection.ReplaceSelection(s_selection);
         }
         else if (paper.IsCommandDown())
         {
@@ -180,7 +180,7 @@ internal static class SelectionHelper
             Selection.ToggleSelection(clickedItem);
 
             // Use this clicked item when shift-clicking.
-            _lastClickedItem = clickedItem;
+            s_lastClickedItem = clickedItem;
         }
         else
         {
@@ -188,11 +188,11 @@ internal static class SelectionHelper
             Selection.Select(clickedItem);
 
             // Use this clicked item when shift-clicking.
-            _lastClickedItem = clickedItem;
+            s_lastClickedItem = clickedItem;
         }
 
         // Clear the temporary selection.
-        _selection.Clear();
+        s_selection.Clear();
     }
 
     /// <summary>
@@ -208,10 +208,10 @@ internal static class SelectionHelper
         HandlePress(paper, clickedItem, allItems, clickedIndex);
 
         // But make the selection permanent.
-        if (_selection.Count > 0)
+        if (s_selection.Count > 0)
         {
-            Selection.ReplaceSelection(_selection);
-            _selection.Clear();
+            Selection.ReplaceSelection(s_selection);
+            s_selection.Clear();
         }
 
         // At least one object must be selected.
@@ -227,7 +227,7 @@ internal static class SelectionHelper
     private static int GetLastClickedIndex(IReadOnlyList<object> items, int fallback)
     {
         for (int i = 0; i < items.Count; i++)
-            if (Equals(_lastClickedItem, items[i]))
+            if (Equals(s_lastClickedItem, items[i]))
                 return i;
         return fallback;
     }

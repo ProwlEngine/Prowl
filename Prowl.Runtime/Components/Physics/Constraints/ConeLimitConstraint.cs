@@ -17,23 +17,23 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Cone Limit")]
 public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
 {
-    [SerializeField] private Float3 axis = Float3.UnitY;
-    [SerializeField] private bool hasConnectedAxis;
-    [SerializeField] private Float3 connectedAxis = Float3.UnitY;
-    [SerializeField] private float minAngle = 0.0f;
-    [SerializeField] private float maxAngle = 45.0f;
-    [SerializeField] private float softness = 0.001f;
-    [SerializeField] private float biasFactor = 0.2f;
+    [SerializeField] [FormerlySerializedAs("axis")] private Float3 _axis = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("hasConnectedAxis")] private bool _hasConnectedAxis;
+    [SerializeField] [FormerlySerializedAs("connectedAxis")] private Float3 _connectedAxis = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("minAngle")] private float _minAngle = 0.0f;
+    [SerializeField] [FormerlySerializedAs("maxAngle")] private float _maxAngle = 45.0f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// The cone axis in local space of this rigidbody.
     /// </summary>
     public Float3 Axis
     {
-        get => axis;
+        get => _axis;
         set
         {
-            axis = RequireAxis(value);
+            _axis = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -44,11 +44,11 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// </summary>
     public Float3? ConnectedAxis
     {
-        get => hasConnectedAxis ? connectedAxis : null;
+        get => _hasConnectedAxis ? _connectedAxis : null;
         set
         {
-            if (value is { } axis) connectedAxis = RequireAxis(axis);
-            hasConnectedAxis = value.HasValue;
+            if (value is { } axis) _connectedAxis = RequireAxis(axis);
+            _hasConnectedAxis = value.HasValue;
             RecreateConstraint();
         }
     }
@@ -58,10 +58,10 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// </summary>
     public float MinAngle
     {
-        get => minAngle;
+        get => _minAngle;
         set
         {
-            minAngle = value;
+            _minAngle = value;
             RecreateConstraint();
         }
     }
@@ -72,10 +72,10 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// </summary>
     public float MaxAngle
     {
-        get => maxAngle;
+        get => _maxAngle;
         set
         {
-            maxAngle = value;
+            _maxAngle = value;
             RecreateConstraint();
         }
     }
@@ -85,10 +85,10 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -98,10 +98,10 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -117,12 +117,12 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
     // Jitter only takes a range within 0 to 180 degrees, so a stray inspector value is clamped into it.
-    private float ClampedMinAngle => Maths.Clamp(minAngle, 0.0f, 180.0f);
-    private float ClampedMaxAngle => Maths.Clamp(maxAngle, ClampedMinAngle, 180.0f);
+    private float ClampedMinAngle => Maths.Clamp(_minAngle, 0.0f, 180.0f);
+    private float ClampedMaxAngle => Maths.Clamp(_maxAngle, ClampedMinAngle, 180.0f);
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        Jitter2.LinearMath.JVector worldAxis = LocalDirToWorld(axis, Body1.Transform);
+        Jitter2.LinearMath.JVector worldAxis = LocalDirToWorld(_axis, Body1.Transform);
         Jitter2.LinearMath.JVector worldConnectedAxis = WorldCentre().ToJitter();
 
         constraint = world.CreateConstraint<ConeLimit>(body1, body2);
@@ -130,11 +130,11 @@ public class ConeLimitConstraint : PhysicsConstraint<ConeLimit>
         var limit = AngularLimit.FromDegree(ClampedMinAngle, ClampedMaxAngle);
         constraint.Initialize(worldAxis, worldConnectedAxis, limit);
 
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
-    private Float3 WorldCentre() => hasConnectedAxis ? WorldConnectedAxis(connectedAxis) : WorldAxis(axis);
+    private Float3 WorldCentre() => _hasConnectedAxis ? WorldConnectedAxis(_connectedAxis) : WorldAxis(_axis);
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 

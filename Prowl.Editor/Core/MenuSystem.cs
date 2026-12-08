@@ -43,17 +43,17 @@ public sealed class AppMenuItem
 /// <summary> Provides methods to register, organize, and clear a hierarchical menu system built from AppMenuItem nodes. </summary>
 public static class MenuRegistry
 {
-    private static readonly List<AppMenuItem> _rootMenus = [];
+    private static readonly List<AppMenuItem> s_rootMenus = [];
 
     /// <summary> The top-level menu items registered in the system. </summary>
-    public static IReadOnlyList<AppMenuItem> RootMenus => _rootMenus;
+    public static IReadOnlyList<AppMenuItem> RootMenus => s_rootMenus;
 
     /// <summary> Registers a menu item at the specified slash-delimited path. Creates intermediate nodes as needed. If the path already exists, updates its properties with the provided values. </summary>
     public static void Register(string path, Action onClick, bool enabled = true, Func<bool>? isChecked = null,
         Func<bool>? isEnabled = null, Func<string>? dynamicLabel = null, string icon = "")
     {
         string[] segments = path.Split('/');
-        List<AppMenuItem> current = _rootMenus;
+        List<AppMenuItem> current = s_rootMenus;
 
         for (int i = 0; i < segments.Length; i++)
         {
@@ -101,7 +101,7 @@ public static class MenuRegistry
     public static void RegisterSeparator(string parentPath)
     {
         string[] segments = parentPath.Split('/');
-        List<AppMenuItem> current = _rootMenus;
+        List<AppMenuItem> current = s_rootMenus;
 
         foreach (string seg in segments)
         {
@@ -118,7 +118,7 @@ public static class MenuRegistry
     {
         if (string.IsNullOrEmpty(icon)) return;
         string[] segments = path.Split('/');
-        List<AppMenuItem> current = _rootMenus;
+        List<AppMenuItem> current = s_rootMenus;
 
         for (int i = 0; i < segments.Length - 1; i++)
         {
@@ -132,5 +132,5 @@ public static class MenuRegistry
     }
 
     /// <summary> Removes all registered menu items. </summary>
-    public static void Clear() => _rootMenus.Clear();
+    public static void Clear() => s_rootMenus.Clear();
 }

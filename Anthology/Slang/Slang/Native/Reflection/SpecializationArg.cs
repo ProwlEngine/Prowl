@@ -9,24 +9,24 @@ namespace Prowl.Slang.Native;
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct SpecializationArg
 {
-    public enum Kind : int
+    public enum ArgKind : int
     {
         Unknown,
         Type,
     };
 
 
-    public Kind kind;
+    public ArgKind Kind;
 
-    public TypeReflection* type;
+    public TypeReflection* Type;
 
 
     public static SpecializationArg FromType(TypeReflection* inType)
     {
         SpecializationArg rs;
 
-        rs.kind = Kind.Type;
-        rs.type = inType;
+        rs.Kind = ArgKind.Type;
+        rs.Type = inType;
 
         return rs;
     }

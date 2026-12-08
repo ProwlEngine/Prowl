@@ -37,14 +37,14 @@ public class PreferencesPanel : DockPanel
     private static float PAD => EditorTheme.Padding;
 
     // label holds a localization key, resolved via Loc.Get where the tabs are rendered.
-    private static readonly (string id, string label, string icon)[] Cats =
+    private static readonly (string id, string label, string icon)[] s_cats =
     [
         ("general",   "pref.general",   EditorIcons.Gear),
         ("theme",     "pref.theme",     EditorIcons.Palette),
         ("shortcuts", "pref.shortcuts", EditorIcons.Keyboard),
     ];
 
-    private static readonly (string id, string label, string icon)[] ThemeCats =
+    private static readonly (string id, string label, string icon)[] s_themeCats =
     [
         ("presets", "pref.cat_presets", EditorIcons.Swatchbook),
         ("colors",  "pref.cat_colors",  EditorIcons.Droplet),
@@ -84,7 +84,7 @@ public class PreferencesPanel : DockPanel
         {
             (string id, string, string icon)[] cats =
             [
-                .. Cats.Select(c => (c.id, Loc.Get(c.label), c.icon)),
+                .. s_cats.Select(c => (c.id, Loc.Get(c.label), c.icon)),
                 .. Preferences.Sections.Select(p => (SectionTabId(p), p.Name, string.IsNullOrEmpty(p.Icon) ? EditorIcons.Gear : p.Icon)),
             ];
             float side = EditorGUI.Sidebar(paper, "pref_side", cats, _tab, c => { _tab = c; _search = ""; });
@@ -229,10 +229,10 @@ public class PreferencesPanel : DockPanel
     // ================================================================
 
     // Only applies outside play mode; the game gets an unpaced loop and sets its own.
-    private static readonly int[] FrameRates = [0, 30, 60, 120, 144, 240];
-    private static readonly string[] FrameRateNames = ["Unlimited", "30", "60", "120", "144", "240"];
-    private static readonly int[] UnfocusedFrameRates = [0, 5, 10, 15, 30, 60];
-    private static readonly string[] UnfocusedFrameRateNames = ["Same as Focused", "5", "10", "15", "30", "60"];
+    private static readonly int[] s_frameRates = [0, 30, 60, 120, 144, 240];
+    private static readonly string[] s_frameRateNames = ["Unlimited", "30", "60", "120", "144", "240"];
+    private static readonly int[] s_unfocusedFrameRates = [0, 5, 10, 15, 30, 60];
+    private static readonly string[] s_unfocusedFrameRateNames = ["Same as Focused", "5", "10", "15", "30", "60"];
 
     private static void DrawGeneral(Paper paper, EditorSettings s)
     {
@@ -270,25 +270,25 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SettingsToggle(paper, "pref_vsync", Loc.Get("pref.vsync"), s.VSync,
             v => { s.VSync = v; s.Save(); EditorApplication.ApplyFramePacing(); });
 
-        int fpsIndex = Array.IndexOf(FrameRates, s.TargetFrameRate);
+        int fpsIndex = Array.IndexOf(s_frameRates, s.TargetFrameRate);
         EditorGUI.SettingsRow(paper, "pref_fps_limit", Loc.Get("pref.frame_rate_limit"), () =>
             Origami.Dropdown(paper, "pref_fps_limit_v", fpsIndex < 0 ? 0 : fpsIndex,
                 v =>
                 {
-                    s.TargetFrameRate = FrameRates[v];
+                    s.TargetFrameRate = s_frameRates[v];
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, FrameRateNames).Show());
+                }, s_frameRateNames).Show());
 
-        int unfocusedIndex = Array.IndexOf(UnfocusedFrameRates, s.UnfocusedFrameRate);
+        int unfocusedIndex = Array.IndexOf(s_unfocusedFrameRates, s.UnfocusedFrameRate);
         EditorGUI.SettingsRow(paper, "pref_unfocused_fps", Loc.Get("pref.unfocused_frame_rate"), () =>
             Origami.Dropdown(paper, "pref_unfocused_fps_v", unfocusedIndex < 0 ? 0 : unfocusedIndex,
                 v =>
                 {
-                    s.UnfocusedFrameRate = UnfocusedFrameRates[v];
+                    s.UnfocusedFrameRate = s_unfocusedFrameRates[v];
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, UnfocusedFrameRateNames).Show());
+                }, s_unfocusedFrameRateNames).Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_cli", Loc.Get("pref.cli"));
         EditorGUI.SettingsToggle(paper, "pref_cli_eval", Loc.Get("pref.cli_allow_eval"), s.AllowCliEval,
@@ -353,21 +353,21 @@ public class PreferencesPanel : DockPanel
     {
         EditorThemeData theme = s.Theme;
 
-        const float railW = 152f;
-        const float previewW = 250f;
-        const float footerH = 52f;
+        const float RailW = 152f;
+        const float PreviewW = 250f;
+        const float FooterH = 52f;
 
-        float bodyH = MathF.Max(120f, h - footerH - 1f);
+        float bodyH = MathF.Max(120f, h - FooterH - 1f);
         // The live preview only appears when there's room for the controls too; on a narrow panel it
         // hides so the controls aren't crushed. Widen the Preferences window to reveal it.
-        bool showPreview = w - railW - previewW - 2f >= 460f;
-        float ctrlW = MathF.Max(240f, w - railW - 1f - (showPreview ? previewW + 1f : 0f));
+        bool showPreview = w - RailW - PreviewW - 2f >= 460f;
+        float ctrlW = MathF.Max(240f, w - RailW - 1f - (showPreview ? PreviewW + 1f : 0f));
 
         using (paper.Column("pref_theme_root").Width(w).Height(h).Enter())
         {
             using (paper.Row("pref_theme_body").Height(bodyH).Enter())
             {
-                DrawThemeRail(paper, font, railW);
+                DrawThemeRail(paper, font, RailW);
                 paper.Box("pref_theme_rdiv").Width(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
                 Origami.ScrollView(paper, "pref_theme_ctrls", ctrlW, bodyH).Body(view =>
@@ -394,19 +394,19 @@ public class PreferencesPanel : DockPanel
                 if (showPreview)
                 {
                     paper.Box("pref_theme_pdiv").Width(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
-                    DrawThemePreview(paper, font, previewW);
+                    DrawThemePreview(paper, font, PreviewW);
                 }
             }
 
             EditorGUI.Divider(paper, "pref_theme_fdiv");
-            DrawThemeFooter(paper, s, theme, footerH);
+            DrawThemeFooter(paper, s, theme, FooterH);
         }
     }
 
     private void DrawThemeRail(Paper paper, Scribe.FontFile font, float w)
     {
         EditorGUI.Sidebar(paper, "pref_theme_rail",
-            [.. ThemeCats.Select(c => (c.id, Loc.Get(c.label), c.icon))],
+            [.. s_themeCats.Select(c => (c.id, Loc.Get(c.label), c.icon))],
             _themeCat, id => _themeCat = id,
             width: w, rowHeight: 34f,
             footer: () =>
@@ -461,10 +461,10 @@ public class PreferencesPanel : DockPanel
     private const int PresetColumns = 4;
 
     // Palettes always include the ramp's real default so the current colour reads as selected.
-    private static readonly string[] _accentPalette =
+    private static readonly string[] s_accentPalette =
         ["#A855F7", "#60A5FA", "#4ADE80", "#FBBF24", "#FB7185", "#8B5CF6", "#6366F1", "#06B6D4", "#F97316", "#EC4899"];
-    private static readonly string[] _bgPalette   = ["#262036", "#1A1626", "#0F0C18", "#0A0F1A", "#0B1410", "#160F0C"];
-    private static readonly string[] _textPalette = ["#F0EEF7", "#FFFFFF", "#E8F0F7", "#ECEEF2", "#F7EFE8", "#D8D4E8"];
+    private static readonly string[] s_bgPalette   = ["#262036", "#1A1626", "#0F0C18", "#0A0F1A", "#0B1410", "#160F0C"];
+    private static readonly string[] s_textPalette = ["#F0EEF7", "#FFFFFF", "#E8F0F7", "#ECEEF2", "#F7EFE8", "#D8D4E8"];
 
     private static Color Hx(string hex) => System.Drawing.ColorTranslator.FromHtml(hex);
 
@@ -636,21 +636,21 @@ public class PreferencesPanel : DockPanel
     private static void DrawThemeColors(Paper paper, EditorSettings s, EditorThemeData theme)
     {
         EditorGUI.SectionHeader(paper, "pref_cl_accent", Loc.Get("pref.accent"), first: true, compact: true);
-        EditorGUI.SwatchRow(paper, s, "accent_primary", Loc.Get("pref.primary"), theme.Purple, _accentPalette);
+        EditorGUI.SwatchRow(paper, s, "accent_primary", Loc.Get("pref.primary"), theme.Purple, s_accentPalette);
         EditorGUI.Divider(paper, "pref_cl_d0");
-        EditorGUI.SwatchRow(paper, s, "accent_info", Loc.Get("pref.info"), theme.Blue, _accentPalette);
+        EditorGUI.SwatchRow(paper, s, "accent_info", Loc.Get("pref.info"), theme.Blue, s_accentPalette);
 
         EditorGUI.SectionHeader(paper, "pref_cl_surf", Loc.Get("pref.surfaces"), compact: true);
-        EditorGUI.SwatchRow(paper, s, "surf_neutral", Loc.Get("pref.neutral"), theme.Neutral, _bgPalette);
+        EditorGUI.SwatchRow(paper, s, "surf_neutral", Loc.Get("pref.neutral"), theme.Neutral, s_bgPalette);
         EditorGUI.Divider(paper, "pref_cl_d1");
-        EditorGUI.SwatchRow(paper, s, "surf_ink", Loc.Get("pref.ink"), theme.Ink, _textPalette);
+        EditorGUI.SwatchRow(paper, s, "surf_ink", Loc.Get("pref.ink"), theme.Ink, s_textPalette);
 
         EditorGUI.SectionHeader(paper, "pref_cl_sem", Loc.Get("pref.semantic"), compact: true);
-        EditorGUI.SwatchRow(paper, s, "sem_success", Loc.Get("pref.success"), theme.Green, _accentPalette);
+        EditorGUI.SwatchRow(paper, s, "sem_success", Loc.Get("pref.success"), theme.Green, s_accentPalette);
         EditorGUI.Divider(paper, "pref_cl_d2");
-        EditorGUI.SwatchRow(paper, s, "sem_warning", Loc.Get("pref.warning"), theme.Amber, _accentPalette);
+        EditorGUI.SwatchRow(paper, s, "sem_warning", Loc.Get("pref.warning"), theme.Amber, s_accentPalette);
         EditorGUI.Divider(paper, "pref_cl_d3");
-        EditorGUI.SwatchRow(paper, s, "sem_danger", Loc.Get("pref.danger"), theme.Red, _accentPalette);
+        EditorGUI.SwatchRow(paper, s, "sem_danger", Loc.Get("pref.danger"), theme.Red, s_accentPalette);
 
         EditorGUI.SectionHeader(paper, "pref_cl_ui", Loc.Get("pref.interface_colors"), compact: true);
         OverrideColorRow(paper, s, "pref_cl_hover", Loc.Get("pref.hover_color"), theme.HoverColor, v => theme.HoverColor = v, EditorTheme.OrigamiTheme.Hover);
@@ -678,11 +678,11 @@ public class PreferencesPanel : DockPanel
         }, compact: true);
     }
 
-    private static string[]? _installedFamilies;
+    private static string[]? s_installedFamilies;
     private static readonly string[] s_fontFilters = ["*.ttf;*.otf"];
 
     // Every installed family once, read on first use.
-    private static string[] InstalledFamilies() => _installedFamilies ??=
+    private static string[] InstalledFamilies() => s_installedFamilies ??=
     [
         .. (EditorApplication.Instance?.SystemFonts.Select(f => f.FamilyName) ?? [])
             .Where(n => !string.IsNullOrWhiteSpace(n))
@@ -749,7 +749,7 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SettingsSlider(paper, "pref_sp_row", Loc.Get("pref.row_height"), theme.RowHeight, 16, 40, v => { theme.RowHeight = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_menu", Loc.Get("pref.menu_bar_height"), theme.MenuBarHeight, 18, 48, v => { theme.MenuBarHeight = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_status", Loc.Get("pref.status_bar_height"), theme.StatusBarHeight, 16, 40, v => { theme.StatusBarHeight = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
-        EditorGUI.SettingsSlider(paper, "pref_sp_label", Loc.Get("pref.label_width"), theme.LabelWidth, 60, 240, v => { theme.LabelWidth = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
+        EditorGUI.SettingsSlider(paper, "pref_sp_label", Loc.Get("pref.label_width"), theme.LabelWidthPercent, 20, 70, v => { theme.LabelWidthPercent = MathF.Round(v); s.ApplyTheme(); s.Save(); }, "F0", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_dock", Loc.Get("pref.dock_spacing"), theme.DockSpacing, 0, 24, v => { theme.DockSpacing = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SettingsSlider(paper, "pref_sp_tabh", Loc.Get("pref.tab_bar_height"), theme.TabBarHeight, 18, 40, v => { theme.TabBarHeight = v; s.ApplyTheme(); s.Save(); }, "F2", separator: false, compact: true);
         EditorGUI.SectionHeader(paper, "pref_sp_tabs", Loc.Get("pref.tabs_scrollbars"), compact: true);
@@ -836,7 +836,7 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SettingsToggle(paper, "pref_fx_aa", Loc.Get("pref.anti_aliasing"), theme.AntiAliasing, v => { theme.AntiAliasing = v; s.ApplyTheme(); s.Save(); }, separator: false, compact: true);
     }
 
-    private static readonly string[] _imageFilters = ["*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.webp"];
+    private static readonly string[] s_imageFilters = ["*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.webp"];
 
     private static void DrawBackgroundImagePicker(Paper paper, EditorSettings s, EditorThemeData theme)
     {
@@ -852,7 +852,7 @@ public class PreferencesPanel : DockPanel
                     theme.BackgroundImagePath = path;
                     s.ApplyTheme(); s.Save();
                 }, startPath: string.IsNullOrEmpty(theme.BackgroundImagePath) ? null : System.IO.Path.GetDirectoryName(theme.BackgroundImagePath),
-                filters: _imageFilters, filterLabels: [Loc.Get("pref.image_filter")])).Show(), compact: true);
+                filters: s_imageFilters, filterLabels: [Loc.Get("pref.image_filter")])).Show(), compact: true);
     }
 
     // ---- Live preview (mini editor chrome drawn with live EditorTheme tokens) ----
@@ -860,13 +860,13 @@ public class PreferencesPanel : DockPanel
     {
         float radius = EditorTheme.Roundness;
         Color surface = EditorTheme.Neutral300;
-        const float cardH = 208f;
+        const float CardH = 208f;
 
         using (paper.Column("pref_pv").Width(w).Padding(PAD * 2, PAD * 2, PAD * 2, PAD * 2)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
         using (paper.Column("pref_pv_center").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(SP * 2).Enter())
         {
-            using (paper.Column("pref_pv_card").Height(cardH).Rounded(Origami.Current.Metrics.ContainerRounding).Clip()
+            using (paper.Column("pref_pv_card").Height(CardH).Rounded(Origami.Current.Metrics.ContainerRounding).Clip()
                 .DropShadow(0, 10, 26, -6, EditorTheme.Shadow)
                 .BackgroundColor(EditorTheme.Neutral200).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {

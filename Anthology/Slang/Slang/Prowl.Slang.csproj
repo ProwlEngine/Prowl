@@ -5,6 +5,8 @@
         <OutputType>Library</OutputType>
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <NoWarn>8500</NoWarn> <!-- Takes the address of a managed type -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <DefineConstants>$(DefineConstants);SLANG_CONSUME_GLSL</DefineConstants>

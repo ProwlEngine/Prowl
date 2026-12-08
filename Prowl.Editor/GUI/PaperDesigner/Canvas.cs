@@ -96,15 +96,15 @@ internal sealed partial class Designer
         return Doc.FindNode(id);
     }
 
-    private bool Ctrl => Ui.IsKeyDown(PaperKey.LeftControl) || Ui.IsKeyDown(PaperKey.RightControl);
-    private bool Shift => Ui.IsKeyDown(PaperKey.LeftShift) || Ui.IsKeyDown(PaperKey.RightShift);
-    private bool Alt => Ui.IsKeyDown(PaperKey.LeftAlt) || Ui.IsKeyDown(PaperKey.RightAlt);
+    private bool Ctrl => _ui.IsKeyDown(PaperKey.LeftControl) || _ui.IsKeyDown(PaperKey.RightControl);
+    private bool Shift => _ui.IsKeyDown(PaperKey.LeftShift) || _ui.IsKeyDown(PaperKey.RightShift);
+    private bool Alt => _ui.IsKeyDown(PaperKey.LeftAlt) || _ui.IsKeyDown(PaperKey.RightAlt);
 
     #region Viewport
 
     private void CanvasArea()
     {
-        var viewport = Ui.Box("viewport").Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Clip()
+        var viewport = _ui.Box("viewport").Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Clip()
             .OnPostLayout((h, r) => _viewport = r);
         _viewportId = viewport.Handle.Data.ID;
 
@@ -175,7 +175,7 @@ internal sealed partial class Designer
             foreach (var id in pass.Transforms.Keys.Where(k => !pass.TrackTransforms.Contains(k)).ToList())
                 pass.Transforms.Remove(id);
 
-            var device = Ui.Box("device", i)
+            var device = _ui.Box("device", i)
                 .PositionType(PositionType.SelfDirected)
                 .AnchorLeft(view.Origin.X - _viewport.Min.X).AnchorTop(view.Origin.Y - _viewport.Min.Y)
                 .Width(view.Device.Width).Height(view.Device.Height)
@@ -183,16 +183,16 @@ internal sealed partial class Designer
                 .Clip().IsolateLayers()
                 .IsNotInteractable();
             using (device.Enter())
-                _renderer.RenderScreen(Ui, Doc, pass);
+                _renderer.RenderScreen(_ui, Doc, pass);
         }
 
         TextEditor();
 
-        var overlay = Ui.Box("overlay").PositionType(PositionType.SelfDirected).AnchorLeft(0).AnchorTop(0)
+        var overlay = _ui.Box("overlay").PositionType(PositionType.SelfDirected).AnchorLeft(0).AnchorTop(0)
             .Width(UnitValue.Percentage(100)).Height(UnitValue.Percentage(100))
             .IsNotInteractable();
         var oh = overlay.Handle;
-        Ui.DrawForeground(ref oh, DrawOverlay);
+        _ui.DrawForeground(ref oh, DrawOverlay);
 
         CanvasCursor();
     }
@@ -263,7 +263,7 @@ internal sealed partial class Designer
         pass.Safe = SafeInsets(device, pass.Screen.ScaleFor(device.Width, device.Height));
         pass.ForcedNode = null;
 
-        var box = Ui.Box("previewDevice")
+        var box = _ui.Box("previewDevice")
             .PositionType(PositionType.SelfDirected)
             .AnchorLeft(view.Origin.X - _viewport.Min.X).AnchorTop(view.Origin.Y - _viewport.Min.Y)
             .Width(device.Width).Height(device.Height)
@@ -271,10 +271,10 @@ internal sealed partial class Designer
             .Clip().IsolateLayers()
             .BoxShadow(0, 20, 60, 0, Color32.FromArgb(150, 0, 0, 0));
         using (box.Enter())
-            previewRenderer.RenderScreen(Ui, previewDoc, pass);
+            previewRenderer.RenderScreen(_ui, previewDoc, pass);
 
         string title = $"{pass.Screen.Name}  |  {device.Name} {device.Width:0}x{device.Height:0}  |  UI scale {pass.UiScale:0.00}";
-        Ui.Box("previewLabel").PositionType(PositionType.SelfDirected)
+        _ui.Box("previewLabel").PositionType(PositionType.SelfDirected)
             .AnchorLeft(view.Origin.X - _viewport.Min.X).AnchorTop(MathF.Max(4, view.Origin.Y - _viewport.Min.Y - 26))
             .Width(UnitValue.Auto).Height(20)
             .Text(title, UiFont).FontSize(Fs(12)).TextColor(T.Ink.C300).IsNotInteractable();
@@ -349,7 +349,7 @@ internal sealed partial class Designer
 
     #region Picking
 
-    private bool CanvasHovered => Ui.IsElementHovered(_viewportId) && _viewport.Contains(Ui.PointerPos);
+    private bool CanvasHovered => _ui.IsElementHovered(_viewportId) && _viewport.Contains(_ui.PointerPos);
 
     /// <summary>The deepest unlocked node under a screen point, and the device it was found in.</summary>
     private DesignNode HitDeepest(Float2 s, out DeviceView view)
@@ -419,10 +419,10 @@ internal sealed partial class Designer
         if (!CanvasHovered || _drag is DragMode.Pan or DragMode.Resize) return;
         if (_drag == DragMode.Move)
         {
-            _hover = DropContainerAt(Ui.PointerPos, out _hoverView);
+            _hover = DropContainerAt(_ui.PointerPos, out _hoverView);
             return;
         }
-        var node = Pick(Ui.PointerPos, out _hoverView, Ctrl);
+        var node = Pick(_ui.PointerPos, out _hoverView, Ctrl);
         _hover = node?.Parent == null ? null : node;
     }
 
@@ -455,15 +455,15 @@ internal sealed partial class Designer
 
     private void HandleCanvasInput()
     {
-        var mouse = Ui.PointerPos;
-        bool spaceHeld = Ui.IsKeyDown(PaperKey.Space) && !Ui.WantsCaptureKeyboard;
+        var mouse = _ui.PointerPos;
+        bool spaceHeld = _ui.IsKeyDown(PaperKey.Space) && !_ui.WantsCaptureKeyboard;
 
-        if (CanvasHovered && Ui.PointerWheel != 0 && _drag == DragMode.None)
+        if (CanvasHovered && _ui.PointerWheel != 0 && _drag == DragMode.None)
         {
             bool zoom = _scrollPans ? Ctrl : !(Shift || Ctrl);
-            if (zoom) SetZoom(_zoom * MathF.Pow(1.15f, Ui.PointerWheel), mouse);
-            else if (Shift) _pan.X += Ui.PointerWheel * 60;
-            else _pan.Y += Ui.PointerWheel * 60;
+            if (zoom) SetZoom(_zoom * MathF.Pow(1.15f, _ui.PointerWheel), mouse);
+            else if (Shift) _pan.X += _ui.PointerWheel * 60;
+            else _pan.Y += _ui.PointerWheel * 60;
         }
 
         var preset = DragDrop.AcceptDrop<PresetPayload>(CanvasHovered);
@@ -491,7 +491,7 @@ internal sealed partial class Designer
             }
         }
 
-        if (_textEditId != null && (Ui.IsPointerPressed(PaperMouseBtn.Left) || Ui.IsPointerPressed(PaperMouseBtn.Right)))
+        if (_textEditId != null && (_ui.IsPointerPressed(PaperMouseBtn.Left) || _ui.IsPointerPressed(PaperMouseBtn.Right)))
         {
             if (_textEditRect.Contains(mouse)) return;
             EndTextEdit();
@@ -499,20 +499,20 @@ internal sealed partial class Designer
 
         if (_drag == DragMode.None && CanvasHovered)
         {
-            if (Ui.IsPointerPressed(PaperMouseBtn.Left) || Ui.IsPointerPressed(PaperMouseBtn.Right)) Ui.ClearFocus();
-            if (Ui.IsPointerPressed(PaperMouseBtn.Middle) || (Ui.IsPointerPressed(PaperMouseBtn.Left) && (spaceHeld || _tool == Tool.Hand)))
-                BeginDrag(DragMode.Pan, Ui.IsPointerPressed(PaperMouseBtn.Middle) ? PaperMouseBtn.Middle : PaperMouseBtn.Left);
-            else if (Ui.IsPointerPressed(PaperMouseBtn.Right))
+            if (_ui.IsPointerPressed(PaperMouseBtn.Left) || _ui.IsPointerPressed(PaperMouseBtn.Right)) _ui.ClearFocus();
+            if (_ui.IsPointerPressed(PaperMouseBtn.Middle) || (_ui.IsPointerPressed(PaperMouseBtn.Left) && (spaceHeld || _tool == Tool.Hand)))
+                BeginDrag(DragMode.Pan, _ui.IsPointerPressed(PaperMouseBtn.Middle) ? PaperMouseBtn.Middle : PaperMouseBtn.Left);
+            else if (_ui.IsPointerPressed(PaperMouseBtn.Right))
                 OpenCanvasMenu(mouse);
-            else if (Ui.IsPointerDoubleClick(PaperMouseBtn.Left) && _tool == Tool.Select)
+            else if (_ui.IsPointerDoubleClick(PaperMouseBtn.Left) && _tool == Tool.Select)
                 OnDoubleClick(mouse);
-            else if (Ui.IsPointerPressed(PaperMouseBtn.Left))
+            else if (_ui.IsPointerPressed(PaperMouseBtn.Left))
                 OnPress(mouse);
         }
 
         if (_drag == DragMode.None) return;
 
-        if (!Ui.IsPointerDown(_dragButton))
+        if (!_ui.IsPointerDown(_dragButton))
         {
             EndDrag(mouse);
             return;
@@ -543,7 +543,7 @@ internal sealed partial class Designer
         _dragRecorded = false;
         _drag = mode;
         _dragButton = button;
-        _dragStart = Ui.PointerPos;
+        _dragStart = _ui.PointerPos;
         _panStart = _pan;
         _guides.Clear();
         _dropParent = null;
@@ -622,7 +622,7 @@ internal sealed partial class Designer
     private void EndTextEdit()
     {
         _textEditId = null;
-        Ui.ClearFocus();
+        _ui.ClearFocus();
     }
 
     /// <summary>Edits a text layer in place: a text area laid over the layer at its on screen size.</summary>
@@ -656,8 +656,8 @@ internal sealed partial class Designer
         layout.WrapMode = settings.DoWrap ? Prowl.Scribe.TextWrapMode.Wrap : Prowl.Scribe.TextWrapMode.NoWrap;
         layout.MaxWidth = settings.DoWrap ? r.Size.X : float.MaxValue;
         string text = Value<string>(node, P.Text);
-        var measured = Ui.MeasureText(string.IsNullOrEmpty(text) ? " " : text, layout);
-        float line = Ui.MeasureText(" ", layout).Y;
+        var measured = _ui.MeasureText(string.IsNullOrEmpty(text) ? " " : text, layout);
+        float line = _ui.MeasureText(" ", layout).Y;
 
         // While the text fits the layer the field covers it and aligns the same way. Once the text fills
         // it, the field grows past the text so it does not scroll before the layer catches up.
@@ -667,7 +667,7 @@ internal sealed partial class Designer
         bool fitsHeight = measured.Y + line <= r.Size.Y;
         float y = fitsHeight ? r.Min.Y : r.Min.Y + (r.Size.Y - measured.Y) * (align / 3) * 0.5f;
 
-        var box = Ui.Box("textEdit").PositionType(PositionType.SelfDirected)
+        var box = _ui.Box("textEdit").PositionType(PositionType.SelfDirected)
             .AnchorLeft(r.Min.X - _viewport.Min.X).AnchorTop(y - _viewport.Min.Y)
             .Width(fitsWidth ? r.Size.X : measured.X + room).Height(fitsHeight ? r.Size.Y : measured.Y + line + room)
             .FontSize(fontSize)
@@ -681,8 +681,8 @@ internal sealed partial class Designer
             SetProp(node, P.Text, v);
         }).Alignment((TextAlignment)((fitsHeight ? align / 3 : 0) * 3 + (fitsWidth ? align % 3 : 0)));
         if (_textEditFocus > 0 && --_textEditFocus == 0)
-            Ui.SetFocus(box.Handle);
-        if (Ui.IsKeyPressed(PaperKey.Escape)) EndTextEdit();
+            _ui.SetFocus(box.Handle);
+        if (_ui.IsKeyPressed(PaperKey.Escape)) EndTextEdit();
     }
 
     private DeviceView ViewAt(Float2 s)
@@ -1297,11 +1297,11 @@ internal sealed partial class Designer
         };
         if (cursor == PaperCursor.Inherit)
         {
-            if (_tool == Tool.Hand || Ui.IsKeyDown(PaperKey.Space) && !Ui.WantsCaptureKeyboard) cursor = PaperCursor.Grab;
+            if (_tool == Tool.Hand || _ui.IsKeyDown(PaperKey.Space) && !_ui.WantsCaptureKeyboard) cursor = PaperCursor.Grab;
             else if (_tool != Tool.Select) cursor = PaperCursor.Crosshair;
             else
             {
-                int handle = _drag == DragMode.Resize ? _handle : HandleAt(Ui.PointerPos, out _);
+                int handle = _drag == DragMode.Resize ? _handle : HandleAt(_ui.PointerPos, out _);
                 cursor = handle switch
                 {
                     0 or 4 => PaperCursor.ResizeNWSE,
@@ -1312,7 +1312,7 @@ internal sealed partial class Designer
                 };
             }
         }
-        var viewport = Ui.FindElementByID(_viewportId);
+        var viewport = _ui.FindElementByID(_viewportId);
         if (viewport.IsValid) viewport.Data.Cursor = cursor;
     }
 
@@ -1409,7 +1409,7 @@ internal sealed partial class Designer
 
         if (_drag == DragMode.Marquee || _drag == DragMode.Draw && _tool != Tool.Text)
         {
-            var r = DragRectScreen(Ui.PointerPos);
+            var r = DragRectScreen(_ui.PointerPos);
             canvas.RectFilled(r.Min.X, r.Min.Y, r.Size.X, r.Size.Y, Color32.FromArgb(28, accent.R, accent.G, accent.B));
             canvas.RectBorder(r.Min.X, r.Min.Y, r.Size.X, r.Size.Y, 1, accent);
             if (_drag == DragMode.Draw && _dragView != null)

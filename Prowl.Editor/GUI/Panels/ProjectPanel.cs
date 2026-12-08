@@ -105,10 +105,10 @@ public class ProjectPanel : DockPanel
     // lets "drop on empty space" fall back to the currently-open folder.
     private bool _contentBgHovered;
     // Rename state is managed by RenameOverlay
-    private static readonly HashSet<Guid> _expandedAssets = []; // files with sub-assets expanded
-    private static Guid _pendingPingNavigate; // Navigate to pinged asset's folder on next frame
-    private static int _lastPingVersion;
-    private static int _revealedPingVersion;
+    private static readonly HashSet<Guid> s_expandedAssets = []; // files with sub-assets expanded
+    private static Guid s_pendingPingNavigate; // Navigate to pinged asset's folder on next frame
+    private static int s_lastPingVersion;
+    private static int s_revealedPingVersion;
     private Guid _revealGuid; // Pinged item to scroll into view once it is laid out
     private Rect _contentViewRect;
     private const float MinThumbSize = 20f;  // Below this = list mode
@@ -240,16 +240,16 @@ public class ProjectPanel : DockPanel
         Instance = this;
 
         // A new ping, even of the same GUID again, navigates to the asset's folder.
-        if (Selection.PingVersion != _lastPingVersion)
+        if (Selection.PingVersion != s_lastPingVersion)
         {
-            _lastPingVersion = Selection.PingVersion;
-            if (Selection.PingedGuid != Guid.Empty) _pendingPingNavigate = Selection.PingedGuid;
+            s_lastPingVersion = Selection.PingVersion;
+            if (Selection.PingedGuid != Guid.Empty) s_pendingPingNavigate = Selection.PingedGuid;
         }
 
-        if (_pendingPingNavigate != Guid.Empty)
+        if (s_pendingPingNavigate != Guid.Empty)
         {
-            Guid pingGuid = _pendingPingNavigate;
-            _pendingPingNavigate = Guid.Empty;
+            Guid pingGuid = s_pendingPingNavigate;
+            s_pendingPingNavigate = Guid.Empty;
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             if (db != null)
             {
@@ -260,7 +260,7 @@ public class ProjectPanel : DockPanel
                 {
                     path = parentPath;
                     isSubAsset = true;
-                    _expandedAssets.Add(parentGuid);
+                    s_expandedAssets.Add(parentGuid);
                     RebuildFlattenedContent();
                 }
 
@@ -1150,7 +1150,7 @@ public class ProjectPanel : DockPanel
                 ContentItem it = _flattenedContent[i];
                 if (!it.IsFolder && it.Subs.Count > 0)
                 {
-                    if (!_expandedAssets.Remove(it.Guid)) _expandedAssets.Add(it.Guid);
+                    if (!s_expandedAssets.Remove(it.Guid)) s_expandedAssets.Add(it.Guid);
                     RebuildFlattenedContent();
                 }
                 else OpenItem(it);
@@ -1174,7 +1174,7 @@ public class ProjectPanel : DockPanel
     {
         string id = item.Guid != Guid.Empty ? item.Guid.ToString() : item.RelativePath;
         bool hasSubs = item.Subs.Count > 0;
-        bool expanded = hasSubs && _expandedAssets.Contains(item.Guid);
+        bool expanded = hasSubs && s_expandedAssets.Contains(item.Guid);
         float opacity = AssetClipboard.IsCut(item) ? CutOpacity : 1f;
 
         if (col == 0)
@@ -1186,7 +1186,7 @@ public class ProjectPanel : DockPanel
                     .StopEventPropagation()
                     .OnClick(item.Guid, (g, _) =>
                     {
-                        if (!_expandedAssets.Remove(g)) _expandedAssets.Add(g);
+                        if (!s_expandedAssets.Remove(g)) s_expandedAssets.Add(g);
                         RebuildFlattenedContent();
                     })
                     .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.ChevronRight_I, EditorTheme.InkDim, size: 11f);
@@ -1301,9 +1301,9 @@ public class ProjectPanel : DockPanel
                 enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
             builder.Item(Loc.Get("project.duplicate"), () => AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>()),
                 enabled: !isRoot, shortcut: ShortcutText("Project/Duplicate"), icon: EditorIcons.Clone);
-            builder.Item(Loc.Get("project.copy_path"), () => paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
+            builder.Item(Loc.Get("project.copy_path"), () => Paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
             if (!item.IsFolder && item.Guid != Guid.Empty)
-                builder.Item(Loc.Get("project.copy_guid"), () => paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
+                builder.Item(Loc.Get("project.copy_guid"), () => Paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
             if (!item.IsFolder && item.Guid != Guid.Empty && ModelEditingMode.CanCreateModelFrom(item.Guid))
                 builder.Item(Loc.Get("project.create_model_from"), () => ModelEditingMode.CreateModelFrom(item.Guid), icon: EditorIcons.Shapes);
             if (!item.IsFolder)
@@ -1340,7 +1340,7 @@ public class ProjectPanel : DockPanel
             builder.Item(Loc.Get("project.delete"), () => DeleteSelectedItems(), enabled: !isRoot, danger: true, icon: EditorIcons.Trash);
         };
 
-    private void paper_SetClipboard(string text) => _paper?.SetClipboard(text);
+    private void Paper_SetClipboard(string text) => _paper?.SetClipboard(text);
 
     private static string ShortcutText(string id) => ShortcutManager.GetDisplayString(ShortcutManager.GetBinding(id));
 
@@ -1530,7 +1530,7 @@ public class ProjectPanel : DockPanel
                 if (item.IsSubAsset)
                     continue;
                 DrawGridItem(paper, font, item, i, cellSize);
-                if (item.Subs.Count > 0 && _expandedAssets.Contains(item.Guid))
+                if (item.Subs.Count > 0 && s_expandedAssets.Contains(item.Guid))
                 {
                     DrawSubDrawer(paper, font, item, globalIndex: i);
                     while (i < _flattenedContent.Count - 1 && _flattenedContent[i + 1].IsSubAsset)
@@ -1574,8 +1574,8 @@ public class ProjectPanel : DockPanel
     /// <summary>Brings the Project panel forward when an asset is pinged, so a ping from the inspector shows even when its tab is hidden.</summary>
     internal static void RevealPings()
     {
-        if (Selection.PingVersion == _revealedPingVersion) return;
-        _revealedPingVersion = Selection.PingVersion;
+        if (Selection.PingVersion == s_revealedPingVersion) return;
+        s_revealedPingVersion = Selection.PingVersion;
         if (Instance == null || Selection.PingTimer < 0.5f) return;
         if (EditorAssetBackend.Instance?.GuidToPathIncludingSubAssets(Selection.PingedGuid) == null) return;
         EditorApplication.Instance?.FocusPanelInstance(Instance);
@@ -1681,7 +1681,7 @@ public class ProjectPanel : DockPanel
             {
                 if (!it.IsFolder && it.HasSubAssets)
                 {
-                    if (!_expandedAssets.Remove(it.Guid)) _expandedAssets.Add(it.Guid);
+                    if (!s_expandedAssets.Remove(it.Guid)) s_expandedAssets.Add(it.Guid);
                     RebuildFlattenedContent();
                 }
                 else
@@ -1767,14 +1767,14 @@ public class ProjectPanel : DockPanel
             // Sub-asset count badge (top-right pill); clicking toggles the sub-asset drawer below the row.
             if (hasSubs)
             {
-                bool expanded = _expandedAssets.Contains(item.Guid);
+                bool expanded = s_expandedAssets.Contains(item.Guid);
                 using (paper.Row("sb").PositionType(PositionType.SelfDirected).Position(cellSize - 34, -2)
                     .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 6, 0, 0).Gap(3)
                     .BackgroundColor(EditorTheme.Accent).DropShadow(0, 2, 8, 0, Color.FromArgb(128, 0, 0, 0))
                     .StopEventPropagation()
                     .OnClick(item.Guid, (guid, _) =>
                     {
-                        if (!_expandedAssets.Remove(guid)) _expandedAssets.Add(guid);
+                        if (!s_expandedAssets.Remove(guid)) s_expandedAssets.Add(guid);
                         RebuildFlattenedContent();
                     })
                     .Enter())
@@ -1861,7 +1861,7 @@ public class ProjectPanel : DockPanel
         foreach (ContentItem ci in _topLevelContent)
         {
             _flattenedContent.Add(ci);
-            if (ci.Subs.Count > 0 && _expandedAssets.Contains(ci.Guid))
+            if (ci.Subs.Count > 0 && s_expandedAssets.Contains(ci.Guid))
                 foreach (ContentItem s in ci.Subs) _flattenedContent.Add(s);
         }
     }

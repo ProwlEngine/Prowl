@@ -1257,6 +1257,12 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         return this;
     }
 
+    /// <summary>
+    /// Whether this element's text was cut by <see cref="TextTruncate"/> when it was last drawn, which
+    /// while the element is being built means the previous frame. <c>false</c> on its first frame.
+    /// </summary>
+    public bool WasTextTruncated => _paper.WasTextTruncated(Handle.Data.ID);
+
     /// <summary> Flex-wrap the parent-directed children: when they overrun this element's main axis they flow onto a new line, and the element auto-grows on the cross axis to fit every line. Space them with Gap (between items) and LineGap (between lines). Cross-axis stretch is resolved against the wrapped line size. Use fixed or auto cross sizes for content-driven lines. </summary>
     public ElementBuilder WrapContent(bool wrap = true)
     {

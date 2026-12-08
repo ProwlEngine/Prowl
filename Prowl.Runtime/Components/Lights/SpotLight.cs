@@ -17,12 +17,12 @@ namespace Prowl.Runtime;
 public sealed class SpotLight : PunctualLight
 {
     /// <summary>The whole angle of the cone, in degrees.</summary>
-    public float SpotAngle { get => spotAngle; set { spotAngle = value; Wake(); } }
-    [SerializeField, Range(1f, 179f)] private float spotAngle = 90.0f;
+    public float SpotAngle { get => _spotAngle; set { _spotAngle = value; Wake(); } }
+    [SerializeField, Range(1f, 179f)] [FormerlySerializedAs("spotAngle")] private float _spotAngle = 90.0f;
 
     /// <summary>How much of the cone fades out toward its edge, 0 for a hard edge and 1 for a fade all the way from the axis.</summary>
-    public float SpotSoftness { get => spotSoftness; set { spotSoftness = value; Wake(); } }
-    [SerializeField, Range(0f, 1f)] private float spotSoftness = 1f / 3f;
+    public float SpotSoftness { get => _spotSoftness; set { _spotSoftness = value; Wake(); } }
+    [SerializeField, Range(0f, 1f)] [FormerlySerializedAs("spotSoftness")] private float _spotSoftness = 1f / 3f;
 
     private static readonly LightPreset[] s_presets =
     [
@@ -38,7 +38,7 @@ public sealed class SpotLight : PunctualLight
 
     protected override void ApplyShape(LightPreset preset)
     {
-        if (preset.SpotAngle is float angle) spotAngle = angle;
+        if (preset.SpotAngle is float angle) _spotAngle = angle;
     }
 
     protected override bool HasShape(LightPreset preset) => preset.SpotAngle is not float angle || SpotAngle == angle;

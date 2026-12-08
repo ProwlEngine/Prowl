@@ -33,22 +33,22 @@ internal sealed class KcpCipher : IDisposable
     /// <summary>Proof in the Accept that the host derived the same keys.</summary>
     public const int ConfirmationSize = 16;
 
-    private static readonly byte[] ConfirmationLabel = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5 key confirmation");
+    private static readonly byte[] s_confirmationLabel = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5 key confirmation");
 
     // How far behind the newest packet a late one may still arrive. Kept as a ring of bits.
     private const int ReplayWindow = 1024;
 
     // The P-256 field prime and curve constant b, big-endian. The curve is y^2 = x^3 - 3x + b.
-    private static readonly BigInteger FieldPrime = Unsigned(Convert.FromHexString(
+    private static readonly BigInteger s_fieldPrime = Unsigned(Convert.FromHexString(
         "FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF"));
 
-    private static readonly BigInteger CurveB = Unsigned(Convert.FromHexString(
+    private static readonly BigInteger s_curveB = Unsigned(Convert.FromHexString(
         "5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B"));
-    private static readonly byte[] Label = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5");
-    private static readonly byte[] SignatureLabel = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5 host signature");
+    private static readonly byte[] s_label = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5");
+    private static readonly byte[] s_signatureLabel = Encoding.ASCII.GetBytes("Prowl.Courier.Kcp.5 host signature");
 
-    private static readonly byte[] KeyLabel = Encoding.ASCII.GetBytes("key");
-    private static readonly byte[] NextLabel = Encoding.ASCII.GetBytes("next");
+    private static readonly byte[] s_keyLabel = Encoding.ASCII.GetBytes("key");
+    private static readonly byte[] s_nextLabel = Encoding.ASCII.GetBytes("next");
 
     // Each direction's keys come from a chain secret that moves forward one step per epoch of packets. Old
     // secrets are wiped, so the keys of earlier epochs can't be recovered from later state.
@@ -93,7 +93,7 @@ internal sealed class KcpCipher : IDisposable
     private static AesGcm KeyFor(ReadOnlySpan<byte> chain)
     {
         Span<byte> key = stackalloc byte[32];
-        HKDF.Expand(HashAlgorithmName.SHA256, chain, key, KeyLabel);
+        HKDF.Expand(HashAlgorithmName.SHA256, chain, key, s_keyLabel);
         AesGcm aes = new(key, TagSize);
         CryptographicOperations.ZeroMemory(key);
         return aes;
@@ -103,7 +103,7 @@ internal sealed class KcpCipher : IDisposable
     private static void Advance(Span<byte> chain)
     {
         Span<byte> next = stackalloc byte[32];
-        HKDF.Expand(HashAlgorithmName.SHA256, chain, next, NextLabel);
+        HKDF.Expand(HashAlgorithmName.SHA256, chain, next, s_nextLabel);
         next.CopyTo(chain);
         CryptographicOperations.ZeroMemory(next);
     }
@@ -124,10 +124,10 @@ internal sealed class KcpCipher : IDisposable
     public static byte[] Transcript(ReadOnlySpan<byte> clientPublic, ReadOnlySpan<byte> hostPublic, uint nonce,
         uint sessionId, uint protocolId)
     {
-        byte[] transcript = new byte[SignatureLabel.Length + 4 + PublicKeySize * 2 + 8];
+        byte[] transcript = new byte[s_signatureLabel.Length + 4 + PublicKeySize * 2 + 8];
         Span<byte> rest = transcript;
-        SignatureLabel.CopyTo(rest);
-        rest = rest[SignatureLabel.Length..];
+        s_signatureLabel.CopyTo(rest);
+        rest = rest[s_signatureLabel.Length..];
         BinaryPrimitives.WriteUInt32LittleEndian(rest, protocolId);
         clientPublic.CopyTo(rest[4..]);
         hostPublic.CopyTo(rest[(4 + PublicKeySize)..]);
@@ -168,16 +168,16 @@ internal sealed class KcpCipher : IDisposable
         Span<byte> salt = stackalloc byte[8];
         BinaryPrimitives.WriteUInt32LittleEndian(salt, nonce);
         BinaryPrimitives.WriteUInt32LittleEndian(salt[4..], sessionId);
-        byte[] info = new byte[Label.Length + PublicKeySize * 2];
-        Label.CopyTo(info, 0);
-        clientPublic.CopyTo(info.AsSpan(Label.Length));
-        hostPublic.CopyTo(info.AsSpan(Label.Length + PublicKeySize));
+        byte[] info = new byte[s_label.Length + PublicKeySize * 2];
+        s_label.CopyTo(info, 0);
+        clientPublic.CopyTo(info.AsSpan(s_label.Length));
+        hostPublic.CopyTo(info.AsSpan(s_label.Length + PublicKeySize));
 
         Span<byte> keys = stackalloc byte[104];
         HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, keys, salt, info);
         CryptographicOperations.ZeroMemory(secret);
         Span<byte> tag = stackalloc byte[32];
-        HMACSHA256.HashData(keys[72..], ConfirmationLabel, tag);
+        HMACSHA256.HashData(keys[72..], s_confirmationLabel, tag);
         tag[..ConfirmationSize].CopyTo(confirmation);
         KcpCipher cipher = new(keys, isClient, epochBits);
         CryptographicOperations.ZeroMemory(keys);
@@ -193,18 +193,18 @@ internal sealed class KcpCipher : IDisposable
         }
 
         BigInteger x = Unsigned(key[1..33]), y = Unsigned(key[33..]);
-        if (x >= FieldPrime || y >= FieldPrime)
+        if (x >= s_fieldPrime || y >= s_fieldPrime)
         {
             return false;
         }
 
-        BigInteger right = (BigInteger.ModPow(x, 3, FieldPrime) - 3 * x + CurveB) % FieldPrime;
+        BigInteger right = (BigInteger.ModPow(x, 3, s_fieldPrime) - 3 * x + s_curveB) % s_fieldPrime;
         if (right < 0)
         {
-            right += FieldPrime;
+            right += s_fieldPrime;
         }
 
-        return BigInteger.ModPow(y, 2, FieldPrime) == right;
+        return BigInteger.ModPow(y, 2, s_fieldPrime) == right;
     }
 
     private static BigInteger Unsigned(ReadOnlySpan<byte> bigEndian) => new(bigEndian, true, true);

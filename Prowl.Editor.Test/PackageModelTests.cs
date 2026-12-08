@@ -245,7 +245,7 @@ public class PackageModelTests
         string dir = TempDir();
         try
         {
-            int count = PackageFiles.ExtractPackage(zip, dir, subPath: null);
+            int count = PackageFiles.ExtractPackage(zip, dir, subPath: null, cancel: TestContext.Current.CancellationToken);
 
             Assert.Equal(2, count);
             Assert.True(File.Exists(Path.Combine(dir, "package.json")));
@@ -263,12 +263,12 @@ public class PackageModelTests
         string dir = TempDir();
         try
         {
-            Assert.Equal(2, PackageFiles.ExtractPackage(zip, dir, "Packages/core"));
+            Assert.Equal(2, PackageFiles.ExtractPackage(zip, dir, "Packages/core", cancel: TestContext.Current.CancellationToken));
             Assert.True(File.Exists(Path.Combine(dir, "A.cs")));
             Assert.False(File.Exists(Path.Combine(dir, "README.md")));
 
             using ZipArchive again = Zip(("repo-1/README.md", "x"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(again, TempDir(), "Packages/missing"));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(again, TempDir(), "Packages/missing", cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -282,7 +282,7 @@ public class PackageModelTests
         {
             // A ".." segment is never followed.
             using (ZipArchive zip = Zip(("repo/ok.txt", "x"), ("repo/../../evil.txt", "x"), ("repo/sub/../../../evil2.txt", "x")))
-                Assert.Equal(1, PackageFiles.ExtractPackage(zip, dir, null));
+                Assert.Equal(1, PackageFiles.ExtractPackage(zip, dir, null, cancel: TestContext.Current.CancellationToken));
             Assert.True(File.Exists(Path.Combine(dir, "ok.txt")));
             Assert.Empty(Directory.EnumerateFiles(parent, "evil*", SearchOption.AllDirectories));
             Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(parent)!, "evil*"));
@@ -291,7 +291,7 @@ public class PackageModelTests
             if (OperatingSystem.IsWindows())
             {
                 using ZipArchive rooted = Zip(("repo/ok.txt", "x"), ("repo/C:/evil.txt", "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(rooted, Path.Combine(parent, "rooted"), null));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(rooted, Path.Combine(parent, "rooted"), null, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -304,8 +304,8 @@ public class PackageModelTests
         string dir = TempDir();
         try
         {
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, dir, null, new PackageFiles.Limits(MaxFiles: 2)));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, TempDir(), null, new PackageFiles.Limits(MaxFileBytes: 1000)));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, dir, null, new PackageFiles.Limits(MaxFiles: 2), cancel: TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, TempDir(), null, new PackageFiles.Limits(MaxFileBytes: 1000), cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -327,13 +327,13 @@ public class PackageModelTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "a.txt"), "one");
-            string before = PackageFiles.ContentHash(dir);
+            string before = PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken);
 
             File.WriteAllText(Path.Combine(dir, "a.txt.meta"), "importer settings");
-            Assert.Equal(before, PackageFiles.ContentHash(dir));
+            Assert.Equal(before, PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken));
 
             File.WriteAllText(Path.Combine(dir, "a.txt"), "two");
-            Assert.NotEqual(before, PackageFiles.ContentHash(dir));
+            Assert.NotEqual(before, PackageFiles.ContentHash(dir, TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -347,7 +347,7 @@ public class PackageModelTests
             foreach (string bad in new[] { "repo/CON.txt", "repo/sub/aux", "repo/trailing./a.txt", "repo/a|b.txt" })
             {
                 using ZipArchive zip = Zip(("repo/ok.txt", "x"), (bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, Path.Combine(parent, Guid.NewGuid().ToString("N")), null));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(zip, Path.Combine(parent, Guid.NewGuid().ToString("N")), null, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -362,7 +362,7 @@ public class PackageModelTests
             foreach (string bad in new[] { "lib/net8.0/CON.dll", "lib/net8.0/a|b.dll", "lib/net8.0/x.dll " })
             {
                 using ZipArchive zip = Zip((bad, "x"));
-                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractFile(zip.Entries[0], Path.Combine(parent, "a.dll"), 1024));
+                Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractFile(zip.Entries[0], Path.Combine(parent, "a.dll"), 1024, cancel: TestContext.Current.CancellationToken));
             }
         }
         finally { Directory.Delete(parent, true); }
@@ -420,12 +420,12 @@ public class PackageModelTests
         {
             File.WriteAllText(Path.Combine(lf, "a.cs"), "line one\nline two\n");
             File.WriteAllText(Path.Combine(crlf, "a.cs"), "line one\r\nline two\r\n");
-            Assert.Equal(PackageFiles.ContentHash(lf), PackageFiles.ContentHash(crlf));
+            Assert.Equal(PackageFiles.ContentHash(lf, TestContext.Current.CancellationToken), PackageFiles.ContentHash(crlf, TestContext.Current.CancellationToken));
 
             // A NUL byte marks a binary file, whose bytes count as they are.
             File.WriteAllBytes(Path.Combine(lf, "b.bin"), [0, 1, (byte)'\n']);
             File.WriteAllBytes(Path.Combine(crlf, "b.bin"), [0, 1, (byte)'\r', (byte)'\n']);
-            Assert.NotEqual(PackageFiles.ContentHash(lf), PackageFiles.ContentHash(crlf));
+            Assert.NotEqual(PackageFiles.ContentHash(lf, TestContext.Current.CancellationToken), PackageFiles.ContentHash(crlf, TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -444,10 +444,10 @@ public class PackageModelTests
             string head = new('x', 81920 - 1);
             File.WriteAllText(Path.Combine(a, "big.txt"), head + "\r\nend");
             File.WriteAllText(Path.Combine(b, "big.txt"), head + "\nend");
-            Assert.Equal(PackageFiles.ContentHash(a), PackageFiles.ContentHash(b));
+            Assert.Equal(PackageFiles.ContentHash(a, TestContext.Current.CancellationToken), PackageFiles.ContentHash(b, TestContext.Current.CancellationToken));
 
             File.WriteAllText(Path.Combine(a, "big.txt"), head + "\rend");
-            Assert.NotEqual(PackageFiles.ContentHash(a), PackageFiles.ContentHash(b));
+            Assert.NotEqual(PackageFiles.ContentHash(a, TestContext.Current.CancellationToken), PackageFiles.ContentHash(b, TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -485,9 +485,9 @@ public class PackageModelTests
         try
         {
             using ZipArchive cases = Zip(("repo/A.cs", "x"), ("repo/a.cs", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(cases, dir, null));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(cases, dir, null, cancel: TestContext.Current.CancellationToken));
             using ZipArchive forms = Zip(("repo/\u00e9.txt", "x"), ("repo/e\u0301.txt", "y"));
-            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(forms, Path.Combine(dir, "2"), null));
+            Assert.Throws<InvalidDataException>(() => PackageFiles.ExtractPackage(forms, Path.Combine(dir, "2"), null, cancel: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
     }

@@ -10,16 +10,16 @@ namespace Prowl.Runtime.CSG;
 [AddComponentMenu("CSG/CSG Group")]
 public sealed class CSGGroup : Component
 {
-    [SerializeField] private CSGOperation operation = CSGOperation.Additive;
-    [SerializeField] private bool passThrough;
+    [SerializeField] [FormerlySerializedAs("operation")] private CSGOperation _operation = CSGOperation.Additive;
+    [SerializeField] [FormerlySerializedAs("passThrough")] private bool _passThrough;
 
     public CSGOperation Operation
     {
-        get => operation;
+        get => _operation;
         set
         {
-            if (operation == value) return;
-            operation = value;
+            if (_operation == value) return;
+            _operation = value;
             Version++;
         }
     }
@@ -27,11 +27,11 @@ public sealed class CSGGroup : Component
     /// <summary>Treat this as a plain transform rather than a CSG boundary, so its children fold into the enclosing group directly.</summary>
     public bool PassThrough
     {
-        get => passThrough;
+        get => _passThrough;
         set
         {
-            if (passThrough == value) return;
-            passThrough = value;
+            if (_passThrough == value) return;
+            _passThrough = value;
             Version++;
         }
     }

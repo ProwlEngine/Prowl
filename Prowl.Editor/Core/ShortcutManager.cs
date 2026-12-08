@@ -111,12 +111,12 @@ public static class ShortcutManager
     /// <summary>The category of shortcuts that fire anywhere in the editor.</summary>
     public const string GlobalCategory = "Global";
 
-    private static readonly Dictionary<string, ShortcutDefinition> _shortcuts = [];
-    private static readonly Dictionary<string, ShortcutGroup> _groups = [];
+    private static readonly Dictionary<string, ShortcutDefinition> s_shortcuts = [];
+    private static readonly Dictionary<string, ShortcutGroup> s_groups = [];
 
     /// <summary>Goes up whenever a binding changes, so anything built from the bindings knows to rebuild.</summary>
     public static int Version { get; private set; }
-    private static bool _overridesLoaded;
+    private static bool s_overridesLoaded;
 
     /// <summary>
     /// When true, all <see cref="IsPressed"/> calls return false.
@@ -141,14 +141,14 @@ public static class ShortcutManager
         var def = new ShortcutDefinition(id, displayName, new ShortcutBinding(key, ctrl, shift, alt));
 
         // If overrides have been loaded and one exists for this id, apply it
-        if (_overridesLoaded)
+        if (s_overridesLoaded)
         {
             Dictionary<string, ShortcutBinding> overrides = EditorSettings.Instance.ShortcutOverrides;
             if (overrides.TryGetValue(id, out ShortcutBinding? ov))
                 def.Override = ov;
         }
 
-        _shortcuts[id] = def;
+        s_shortcuts[id] = def;
         Version++;
     }
 
@@ -169,7 +169,7 @@ public static class ShortcutManager
         // Don't fire shortcuts when Paper has keyboard focus (e.g. text field is active)
         if (EditorApplication.Instance?.PaperInstance?.WantsCaptureKeyboard == true) return false;
 
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return false;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return false;
 
         ShortcutBinding b = def.Binding;
         if (!b.IsBound || !Input.GetKeyDown(b.Key)) return false;
@@ -182,7 +182,7 @@ public static class ShortcutManager
     /// <summary>Whether any shortcut other than the given ones was triggered this frame.</summary>
     public static bool AnyPressedExcept(params string[] excluded)
     {
-        foreach (string id in _shortcuts.Keys)
+        foreach (string id in s_shortcuts.Keys)
             if (System.Array.IndexOf(excluded, id) < 0 && IsPressed(id)) return true;
         return false;
     }
@@ -194,7 +194,7 @@ public static class ShortcutManager
     public static bool TryConsume(string id)
     {
         if (!IsPressed(id)) return false;
-        GUI.GameViewInputHandler.SuppressKeyUntilRelease(_shortcuts[id].Binding.Key);
+        GUI.GameViewInputHandler.SuppressKeyUntilRelease(s_shortcuts[id].Binding.Key);
         return true;
     }
 
@@ -210,11 +210,11 @@ public static class ShortcutManager
     }
 
     /// <summary>The shortcut registered under an id, or null.</summary>
-    public static ShortcutDefinition? Find(string id) => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def : null;
+    public static ShortcutDefinition? Find(string id) => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def : null;
 
     /// <summary>Get the effective binding for a shortcut.</summary>
     public static ShortcutBinding? GetBinding(string id)
-        => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Binding : null;
+        => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Binding : null;
 
     /// <summary>Formats a tooltip using the shortcut's current binding.</summary>
     public static string GetTooltip(string label, string id)
@@ -222,11 +222,11 @@ public static class ShortcutManager
 
     /// <summary>Get the default binding for a shortcut.</summary>
     public static ShortcutBinding? GetDefault(string id)
-        => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Default : null;
+        => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Default : null;
 
     /// <summary>Get all registered shortcut definitions.</summary>
     public static IEnumerable<ShortcutDefinition> GetAllShortcuts()
-        => _shortcuts.Values.OrderBy(s => s.Category).ThenBy(s => s.DisplayName);
+        => s_shortcuts.Values.OrderBy(s => s.Category).ThenBy(s => s.DisplayName);
 
     // ================================================================
     //  Groups
@@ -250,17 +250,17 @@ public static class ShortcutManager
 
     private static ShortcutGroup GroupFor(string category)
     {
-        if (!_groups.TryGetValue(category, out ShortcutGroup? group))
-            _groups[category] = group = new ShortcutGroup(category);
+        if (!s_groups.TryGetValue(category, out ShortcutGroup? group))
+            s_groups[category] = group = new ShortcutGroup(category);
         return group;
     }
 
     /// <summary>Every group that has shortcuts or gestures, Global first, then by order and name.</summary>
     public static List<ShortcutGroup> GetGroups()
     {
-        foreach (ShortcutDefinition def in _shortcuts.Values) GroupFor(def.Category);
-        return _groups.Values
-            .Where(g => g.Gestures.Count > 0 || _shortcuts.Values.Any(s => s.Category == g.Category))
+        foreach (ShortcutDefinition def in s_shortcuts.Values) GroupFor(def.Category);
+        return s_groups.Values
+            .Where(g => g.Gestures.Count > 0 || s_shortcuts.Values.Any(s => s.Category == g.Category))
             .OrderBy(g => g.Category == GlobalCategory ? 0 : 1).ThenBy(g => g.Order).ThenBy(g => g.DisplayName)
             .ToList();
     }
@@ -270,7 +270,7 @@ public static class ShortcutManager
 
     /// <summary>The shortcuts of one group, by name.</summary>
     public static IEnumerable<ShortcutDefinition> ShortcutsIn(string category)
-        => _shortcuts.Values.Where(s => s.Category == category).OrderBy(s => s.DisplayName);
+        => s_shortcuts.Values.Where(s => s.Category == category).OrderBy(s => s.DisplayName);
 
     // ================================================================
     //  Override Management
@@ -279,7 +279,7 @@ public static class ShortcutManager
     /// <summary>Set a user override for a shortcut and persist to settings.</summary>
     public static void SetOverride(string id, ShortcutBinding binding)
     {
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
         def.Override = binding;
         SaveOverrides();
     }
@@ -287,7 +287,7 @@ public static class ShortcutManager
     /// <summary>Clear the user override for a shortcut (reverts to default) and persist.</summary>
     public static void ClearOverride(string id)
     {
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
         def.Override = null;
         SaveOverrides();
     }
@@ -295,7 +295,7 @@ public static class ShortcutManager
     /// <summary>Clear all user overrides and persist.</summary>
     public static void ClearAllOverrides()
     {
-        foreach (ShortcutDefinition def in _shortcuts.Values)
+        foreach (ShortcutDefinition def in s_shortcuts.Values)
             def.Override = null;
         SaveOverrides();
     }
@@ -304,7 +304,7 @@ public static class ShortcutManager
     public static List<ShortcutDefinition> FindConflicts(ShortcutDefinition shortcut, ShortcutBinding binding)
     {
         var conflicts = new List<ShortcutDefinition>();
-        foreach (ShortcutDefinition other in _shortcuts.Values)
+        foreach (ShortcutDefinition other in s_shortcuts.Values)
             if (binding.IsBound && other != shortcut && other.Binding.Equals(binding) && shortcut.SharesScopeWith(other))
                 conflicts.Add(other);
         return conflicts;
@@ -317,8 +317,8 @@ public static class ShortcutManager
     /// <summary>Load user overrides from EditorSettings. Called once during initialization.</summary>
     public static void LoadOverrides()
     {
-        if (_overridesLoaded) return;
-        _overridesLoaded = true;
+        if (s_overridesLoaded) return;
+        s_overridesLoaded = true;
         ReloadOverrides();
     }
 
@@ -326,7 +326,7 @@ public static class ShortcutManager
     public static void ReloadOverrides()
     {
         Dictionary<string, ShortcutBinding> overrides = EditorSettings.Instance.ShortcutOverrides;
-        foreach ((string id, ShortcutDefinition def) in _shortcuts)
+        foreach ((string id, ShortcutDefinition def) in s_shortcuts)
             def.Override = overrides.TryGetValue(id, out ShortcutBinding? binding) ? binding : null;
         Version++;
     }
@@ -335,7 +335,7 @@ public static class ShortcutManager
     public static void SaveOverrides()
     {
         var overrides = new Dictionary<string, ShortcutBinding>();
-        foreach ((string? id, ShortcutDefinition? def) in _shortcuts)
+        foreach ((string? id, ShortcutDefinition? def) in s_shortcuts)
         {
             if (def.Override != null)
                 overrides[id] = def.Override;

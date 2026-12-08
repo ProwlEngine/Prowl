@@ -45,17 +45,17 @@ public static class PlayModeSpotlight
         s_alpha = Math.Clamp(s_alpha + (on ? step : -step), 0f, 1f);
         if (s_alpha <= 0f) return;
 
-        float W = (float)paper.ScreenRect.Size.X, H = (float)paper.ScreenRect.Size.Y;
+        float w = (float)paper.ScreenRect.Size.X, h = (float)paper.ScreenRect.Size.Y;
         float appear = 1f - MathF.Pow(1f - s_alpha, 3f);
         (float hx, float hy, float hw, float hh) = s_rect;
 
         // Four rects around the hole. The header stays undimmed so Stop / Pause stay easy to find.
         Color back = Color.FromArgb((int)(Math.Clamp(prefs.SpotlightDim, 0f, 1f) * 255 * appear), 4, 3, 9);
         float top = Math.Min(headerHeight, hy);
-        Dim(paper, "pms_t", 0, top, W, hy - top, back);
-        Dim(paper, "pms_b", 0, hy + hh, W, H - (hy + hh), back);
+        Dim(paper, "pms_t", 0, top, w, hy - top, back);
+        Dim(paper, "pms_b", 0, hy + hh, w, h - (hy + hh), back);
         Dim(paper, "pms_l", 0, hy, hx, hh, back);
-        Dim(paper, "pms_r", hx + hw, hy, W - (hx + hw), hh, back);
+        Dim(paper, "pms_r", hx + hw, hy, w - (hx + hw), hh, back);
 
         // Accent ring (amber while paused) on the window's own edge.
         Color ringC = Core.EditorApplication.IsPlayPaused ? EditorTheme.Amber400 : EditorTheme.Accent;

@@ -643,19 +643,19 @@ public class InspectorPanel : DockPanel
 
     // Recursive folder counts are cached rather than walked every frame, since the inspector redraws
     // continuously while a folder stays selected. Dropped whenever the asset database content moves.
-    private static readonly Dictionary<string, (int Files, int Folders)> _folderCounts = [];
-    private static int _folderCountsVersion = -1;
+    private static readonly Dictionary<string, (int Files, int Folders)> s_folderCounts = [];
+    private static int s_folderCountsVersion = -1;
 
     private static (int Files, int Folders)? GetFolderCounts(string relativePath, string absPath)
     {
         int version = EditorAssetBackend.Instance?.IndexVersion ?? -1;
-        if (_folderCountsVersion != version)
+        if (s_folderCountsVersion != version)
         {
-            _folderCounts.Clear();
-            _folderCountsVersion = version;
+            s_folderCounts.Clear();
+            s_folderCountsVersion = version;
         }
 
-        if (_folderCounts.TryGetValue(relativePath, out (int Files, int Folders) cached)) return cached;
+        if (s_folderCounts.TryGetValue(relativePath, out (int Files, int Folders) cached)) return cached;
 
         try
         {
@@ -663,7 +663,7 @@ public class InspectorPanel : DockPanel
                 .Count(f => !f.EndsWith(".meta"));
             int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
             (int files, int folders) counts = (files, folders);
-            _folderCounts[relativePath] = counts;
+            s_folderCounts[relativePath] = counts;
             return counts;
         }
         catch { return null; }

@@ -66,9 +66,9 @@ public class MaterialAssetEditor : AssetImporterEditor
     // being derived from the asset database. Only one picker is open at a time, so the state is
     // static and keyed by which material owns it.
 
-    private static Guid _shaderPickerOwner;
-    private static readonly MenuTreeState _shaderMenu = new();
-    private static List<MenuTreeEntry> _shaderEntries = [];
+    private static Guid s_shaderPickerOwner;
+    private static readonly MenuTreeState s_shaderMenu = new();
+    private static List<MenuTreeEntry> s_shaderEntries = [];
 
     private static void DrawShaderPicker(Paper paper, string id, Material material, AssetEntry entry)
     {
@@ -107,7 +107,7 @@ public class MaterialAssetEditor : AssetImporterEditor
                         .FontSize(10f).Alignment(TextAlignment.MiddleCenter);
                 }
 
-                if (_shaderPickerOwner == ownerGuid)
+                if (s_shaderPickerOwner == ownerGuid)
                 {
                     if (paper.IsKeyPressed(PaperKey.Escape))
                     {
@@ -116,7 +116,7 @@ public class MaterialAssetEditor : AssetImporterEditor
                     else
                     {
                         MenuTreePopup.Backdrop(paper, $"{id}_shader_pick", CloseShaderPicker);
-                        MenuTreePopup.Popover(paper, $"{id}_shader_pick", trigHandle, _shaderEntries, _shaderMenu,
+                        MenuTreePopup.Popover(paper, $"{id}_shader_pick", trigHandle, s_shaderEntries, s_shaderMenu,
                             picked =>
                             {
                                 if (picked.Tag is Guid guid && guid != current && AssetDatabase.Load<Shader>(guid) is { IsLoaded: true } pickedShader)
@@ -137,16 +137,16 @@ public class MaterialAssetEditor : AssetImporterEditor
 
     private static void ToggleShaderPicker(Guid owner)
     {
-        if (_shaderPickerOwner == owner)
+        if (s_shaderPickerOwner == owner)
         {
             CloseShaderPicker();
             return;
         }
 
-        _shaderPickerOwner = owner;
-        _shaderMenu.Reset();
-        _shaderEntries = [.. (EditorAssetBackend.Instance?.GetShaderCatalog() ?? []).Select(s => MenuTreeEntry.FromPath(s.MenuPath, s.IsBuiltIn ? EditorIcons.Cube : EditorIcons.FileCode, s.Guid))];
+        s_shaderPickerOwner = owner;
+        s_shaderMenu.Reset();
+        s_shaderEntries = [.. (EditorAssetBackend.Instance?.GetShaderCatalog() ?? []).Select(s => MenuTreeEntry.FromPath(s.MenuPath, s.IsBuiltIn ? EditorIcons.Cube : EditorIcons.FileCode, s.Guid))];
     }
 
-    private static void CloseShaderPicker() => _shaderPickerOwner = Guid.Empty;
+    private static void CloseShaderPicker() => s_shaderPickerOwner = Guid.Empty;
 }

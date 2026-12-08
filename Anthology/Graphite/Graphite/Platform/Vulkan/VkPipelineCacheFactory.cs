@@ -308,13 +308,13 @@ internal static unsafe class VkPipelineCacheFactory
         renderPassCI.DependencyCount = 2;
         renderPassCI.PDependencies = dependencies;
 
-        gd.Vk.CreateRenderPass(gd.Device, in renderPassCI, null, out RenderPass renderPass).CheckResult();
+        gd._vk.CreateRenderPass(gd._device, in renderPassCI, null, out RenderPass renderPass).CheckResult();
 
         pipelineCI.RenderPass = renderPass;
 
-        if (gd.PipelineStatistics != null)
+        if (gd._pipelineStatistics != null)
             pipelineCI.Flags |= PipelineCreateFlags.CreateCaptureStatisticsBitKhr;
-        Result created = gd.Vk.CreateGraphicsPipelines(gd.Device, gd.DriverPipelineCache, 1, in pipelineCI, null, out Silk.NET.Vulkan.Pipeline pipeline);
+        Result created = gd._vk.CreateGraphicsPipelines(gd._device, gd._driverPipelineCache, 1, in pipelineCI, null, out Silk.NET.Vulkan.Pipeline pipeline);
 
         if (created != Result.Success || pipeline.Handle == 0)
             throw new RenderException($"The driver could not create a pipeline ({created}) for program '{program.Name ?? "(unnamed)"}'.\n{program.Describe()}");

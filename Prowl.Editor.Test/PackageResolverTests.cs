@@ -32,7 +32,7 @@ public class PackageResolverTests
     public async Task DependenciesComeFirstAndAreMarkedAddedFor()
     {
         var stager = new FakeStager(new() { ["app@1"] = ["lib@2"] });
-        var plan = await new PackageResolver(stager).ResolveAsync(Roots("app@1"), default);
+        var plan = await new PackageResolver(stager).ResolveAsync(Roots("app@1"), TestContext.Current.CancellationToken);
         Assert.Equal(["lib", "app"], plan.Select(p => p.Name));
         Assert.Equal(["app"], plan[0].AddedFor);
         Assert.Empty(plan[1].AddedFor);
@@ -42,7 +42,7 @@ public class PackageResolverTests
     public async Task TwoPinsOfOnePackageAreAnError()
     {
         var stager = new FakeStager(new() { ["app@1"] = ["lib@2"] });
-        var ex = await Assert.ThrowsAsync<PackageException>(() => new PackageResolver(stager).ResolveAsync(Roots("app@1", "lib@3"), default));
+        var ex = await Assert.ThrowsAsync<PackageException>(() => new PackageResolver(stager).ResolveAsync(Roots("app@1", "lib@3"), TestContext.Current.CancellationToken));
         Assert.Contains("two versions", ex.Message);
     }
 
@@ -50,7 +50,7 @@ public class PackageResolverTests
     public async Task CyclesAreRejected()
     {
         var stager = new FakeStager(new() { ["a@1"] = ["b@1"], ["b@1"] = ["a@1"] });
-        var ex = await Assert.ThrowsAsync<PackageException>(() => new PackageResolver(stager).ResolveAsync(Roots("a@1"), default));
+        var ex = await Assert.ThrowsAsync<PackageException>(() => new PackageResolver(stager).ResolveAsync(Roots("a@1"), TestContext.Current.CancellationToken));
         Assert.Contains("cycle", ex.Message);
     }
 }

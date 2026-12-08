@@ -64,21 +64,21 @@ public static partial class NewScriptDialog
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         (bool ok, string? error) = Validate(s_name, s_folder);
 
-        const float bodyHeight = 300f;
-        const float listWidth = 220f;
+        const float BodyHeight = 300f;
+        const float ListWidth = 220f;
 
         // Template list on the left, details + name field on the right.
-        using (paper.Row("scr_body").Height(bodyHeight).Gap(10).Enter())
+        using (paper.Row("scr_body").Height(BodyHeight).Gap(10).Enter())
         {
             // Template list wrapped in a ScrollView so 14+ templates don't overflow.
             using (paper.Box("scr_tpls_frame")
-                       .Width(listWidth).Height(bodyHeight)
+                       .Width(ListWidth).Height(BodyHeight)
                        .BackgroundColor(EditorTheme.Neutral200)
                        .BorderWidth(1).BorderColor(EditorTheme.Neutral100)
                        .Rounded(Origami.Current.Metrics.ContainerRounding)
                        .Enter())
             {
-                Origami.ScrollView(paper, "scr_tpls_scroll", listWidth, bodyHeight)
+                Origami.ScrollView(paper, "scr_tpls_scroll", ListWidth, BodyHeight)
                     .Padding(4, 4, 4, 4)
                     .ColSpacing(2)
                     .Body(() =>

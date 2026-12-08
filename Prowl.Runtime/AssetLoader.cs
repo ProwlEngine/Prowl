@@ -42,10 +42,10 @@ internal static class AssetLoader
     private static Thread? s_thread;
     private static volatile bool s_running;
 
-    [ThreadStatic] private static bool t_isLoaderThread;
+    [ThreadStatic] private static bool s_isLoaderThread;
     private static int s_mainThreadId;
 
-    public static bool IsLoaderThread => t_isLoaderThread;
+    public static bool IsLoaderThread => s_isLoaderThread;
 
     /// <summary>The main thread publishes loads. Until one is set every thread publishes its own.</summary>
     public static void SetMainThread() => s_mainThreadId = Environment.CurrentManagedThreadId;
@@ -74,7 +74,7 @@ internal static class AssetLoader
             if (!s_jobs.TryGetValue(asset, out job!))
             {
                 if (!NeedsLoading(asset, retryFailed: false)) return null;
-                job = new Job { Asset = asset, Generation = asset.ReadGeneration, High = high };
+                job = new Job { Asset = asset, Generation = asset._readGeneration, High = high };
                 s_jobs[asset] = job;
                 asset.SetState(AssetState.Loading);
                 (high ? s_high : s_normal).Enqueue(job);
@@ -96,7 +96,7 @@ internal static class AssetLoader
     public static void LoadBlocking(Asset asset)
     {
         if (!NeedsLoading(asset, retryFailed: true)) return;
-        if (t_isLoaderThread)
+        if (s_isLoaderThread)
         {
             Debug.LogError($"{asset.GetType().Name} '{asset.Name}' was loaded from inside another load. Loading never waits on other assets.");
             return;
@@ -116,7 +116,7 @@ internal static class AssetLoader
             if (!s_jobs.TryGetValue(asset, out job!))
             {
                 if (!NeedsLoading(asset, retryFailed: true)) return;
-                job = new Job { Asset = asset, Generation = asset.ReadGeneration, High = true };
+                job = new Job { Asset = asset, Generation = asset._readGeneration, High = true };
                 s_jobs[asset] = job;
             }
 
@@ -211,7 +211,7 @@ internal static class AssetLoader
         Asset asset = job.Asset;
         try
         {
-            bool onMain = !t_isLoaderThread && IsMainThread;
+            bool onMain = !s_isLoaderThread && IsMainThread;
             if (!onMain && AssetDatabase.NeedsMainThread(asset.AssetID))
             {
                 job.NeedsMainThread = true;
@@ -226,7 +226,7 @@ internal static class AssetLoader
                 job.Staging = staging;
 
             // An import on this thread happens before the read, so the read is current whatever the import refilled.
-            if (onMain) job.Generation = asset.ReadGeneration;
+            if (onMain) job.Generation = asset._readGeneration;
         }
         catch (Exception ex)
         {
@@ -265,7 +265,7 @@ internal static class AssetLoader
         if (job.Asset.State is AssetState.Loaded or AssetState.Missing) return;
 
         // Its source changed after the read, so read it again.
-        if (job.Generation != job.Asset.ReadGeneration)
+        if (job.Generation != job.Asset._readGeneration)
         {
             job.Staging = null;
             Asset staging = AssetDatabase.CreateShell(job.Asset.GetType());
@@ -295,7 +295,7 @@ internal static class AssetLoader
 
     private static void Loop(int generation)
     {
-        t_isLoaderThread = true;
+        s_isLoaderThread = true;
         while (s_running && generation == s_generation)
         {
             s_signal.Wait();

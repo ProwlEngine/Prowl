@@ -41,16 +41,16 @@ public static class SelectorModal
     private const float ModalHeight = 460f;
 
     // ---- State ----
-    private static readonly ModalHandle _handle = new();
-    private static string _title = "";
-    private static Type _targetType = typeof(object);
-    private static SelectorTabs _tabs;
-    private static SelectorTabs _activeTab;
-    private static Action<object?>? _callback;
-    private static string _searchText = "";
-    private static OpenScene? _onlyScene;
+    private static readonly ModalHandle s_handle = new();
+    private static string s_title = "";
+    private static Type s_targetType = typeof(object);
+    private static SelectorTabs s_tabs;
+    private static SelectorTabs s_activeTab;
+    private static Action<object?>? s_callback;
+    private static string s_searchText = "";
+    private static OpenScene? s_onlyScene;
 
-    public static bool IsOpen => _handle.IsOpen;
+    public static bool IsOpen => s_handle.IsOpen;
 
     /// <summary>
     /// Open the selector modal.
@@ -62,26 +62,26 @@ public static class SelectorModal
     /// <param name="scene">The open scene holding the field, whose objects are the only ones listed, since a saved reference never crosses scenes.</param>
     public static void Open(string title, Type targetType, SelectorTabs tabs, Action<object?> onSelect, OpenScene? scene = null)
     {
-        _onlyScene = scene;
-        _title = title;
-        _targetType = targetType;
-        _tabs = tabs;
-        _callback = onSelect;
-        _searchText = "";
-        _activeTab = tabs.HasFlag(SelectorTabs.Scene) ? SelectorTabs.Scene : SelectorTabs.Assets;
-        _handle.Open(DrawInternal, closeOnBackdrop: true);
+        s_onlyScene = scene;
+        s_title = title;
+        s_targetType = targetType;
+        s_tabs = tabs;
+        s_callback = onSelect;
+        s_searchText = "";
+        s_activeTab = tabs.HasFlag(SelectorTabs.Scene) ? SelectorTabs.Scene : SelectorTabs.Assets;
+        s_handle.Open(DrawInternal, closeOnBackdrop: true);
     }
 
     /// <summary> Close the selector modal and clear the callback. </summary>
     public static void Close()
     {
-        _callback = null;
-        _handle.Close();
+        s_callback = null;
+        s_handle.Close();
     }
 
     private static void DrawInternal(Paper paper, int layer)
     {
-        if (!_handle.IsOpen) return;
+        if (!s_handle.IsOpen) return;
 
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
@@ -104,15 +104,15 @@ public static class SelectorModal
             DrawHeader(paper, font);
             DrawSearchBar(paper, font);
 
-            if (_tabs.HasFlag(SelectorTabs.Scene) && _tabs.HasFlag(SelectorTabs.Assets))
+            if (s_tabs.HasFlag(SelectorTabs.Scene) && s_tabs.HasFlag(SelectorTabs.Assets))
                 DrawTabs(paper, font);
 
             // Content
             float contentH = ModalHeight - 32 - 30 - 8;
-            if (_tabs.HasFlag(SelectorTabs.Scene) && _tabs.HasFlag(SelectorTabs.Assets))
+            if (s_tabs.HasFlag(SelectorTabs.Scene) && s_tabs.HasFlag(SelectorTabs.Assets))
                 contentH -= 28; // tabs row
 
-            if (_activeTab == SelectorTabs.Scene)
+            if (s_activeTab == SelectorTabs.Scene)
                 DrawSceneTab(paper, font, contentH);
             else
                 DrawAssetsTab(paper, font, contentH);
@@ -132,7 +132,7 @@ public static class SelectorModal
             .Enter())
         {
             paper.Box("sel_title").Height(32)
-                .Text(_title, font)
+                .Text(s_title, font)
                 .TextColor(EditorTheme.Ink500)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft);
 
@@ -151,7 +151,7 @@ public static class SelectorModal
     {
         using (paper.Row("sel_searchrow").Height(30).Margin(6, 6, 6, 0).Gap(4).Enter())
         {
-            Origami.SearchField(paper, "sel_search", _searchText, v => _searchText = v).AutoFocus().Show();
+            Origami.SearchField(paper, "sel_search", s_searchText, v => s_searchText = v).AutoFocus().Show();
         }
     }
 
@@ -163,8 +163,8 @@ public static class SelectorModal
     {
         using (paper.Row("sel_tabs").Height(28).Margin(6, 6, 0, 0).Enter())
         {
-            Origami.ButtonGroup(paper, "sel_tab_group", _activeTab == SelectorTabs.Scene ? 0 : 1,
-                    i => _activeTab = i == 0 ? SelectorTabs.Scene : SelectorTabs.Assets)
+            Origami.ButtonGroup(paper, "sel_tab_group", s_activeTab == SelectorTabs.Scene ? 0 : 1,
+                    i => s_activeTab = i == 0 ? SelectorTabs.Scene : SelectorTabs.Assets)
                 .Height(24).FullWidth()
                 .Item(Loc.Get("panel.scene"), EditorIcons.Sitemap)
                 .Item(Loc.Get("menu.assets"), EditorIcons.FolderOpen)
@@ -186,9 +186,9 @@ public static class SelectorModal
         }
 
         // Determine what we're listing
-        bool isTransform = typeof(Transform).IsAssignableFrom(_targetType);
-        bool isGameObject = typeof(GameObject).IsAssignableFrom(_targetType);
-        bool isComponent = typeof(Component).IsAssignableFrom(_targetType);
+        bool isTransform = typeof(Transform).IsAssignableFrom(s_targetType);
+        bool isGameObject = typeof(GameObject).IsAssignableFrom(s_targetType);
+        bool isComponent = typeof(Component).IsAssignableFrom(s_targetType);
 
         Origami.ScrollView(paper, "sel_scene_scroll", ModalWidth, height).Padding(4, 4, 4, 0).Body(() =>
         {
@@ -197,24 +197,24 @@ public static class SelectorModal
                 .Height(EditorTheme.RowHeight).PaddingLeft(8)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Rounded(Origami.Current.Metrics.Rounding)
-                .Text($"{EditorIcons.Circle}  None ({_targetType.Name})", font)
+                .Text($"{EditorIcons.Circle}  None ({s_targetType.Name})", font)
                 .TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft)
-                .OnClick(0, (_, _) => { _callback?.Invoke(null); Close(); });
+                .OnClick(0, (_, _) => { s_callback?.Invoke(null); Close(); });
 
             int idx = 0;
             foreach (GameObject go in scene.Objects)
             {
                 if (go.HideFlags.HasFlag(HideFlags.Hide) || go.HideFlags.HasFlag(HideFlags.HideAndDontSave))
                     continue;
-                if (_onlyScene != null && !ReferenceEquals(EditorSceneManager.SceneOf(go), _onlyScene))
+                if (s_onlyScene != null && !ReferenceEquals(EditorSceneManager.SceneOf(go), s_onlyScene))
                     continue;
 
                 if (isTransform || isGameObject)
                 {
                     // Filter by search
-                    if (!string.IsNullOrEmpty(_searchText) &&
-                        !go.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrEmpty(s_searchText) &&
+                        !go.Name.Contains(s_searchText, StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     object selectValue = isTransform ? go.Transform : go;
@@ -229,12 +229,12 @@ public static class SelectorModal
                     // List matching components
                     foreach (Component comp in go.GetComponents<Component>())
                     {
-                        if (!_targetType.IsAssignableFrom(comp.GetType())) continue;
+                        if (!s_targetType.IsAssignableFrom(comp.GetType())) continue;
 
                         string compName = $"{comp.GetType().Name}";
-                        if (!string.IsNullOrEmpty(_searchText) &&
-                            !compName.Contains(_searchText, StringComparison.OrdinalIgnoreCase) &&
-                            !go.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase))
+                        if (!string.IsNullOrEmpty(s_searchText) &&
+                            !compName.Contains(s_searchText, StringComparison.OrdinalIgnoreCase) &&
+                            !go.Name.Contains(s_searchText, StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         DrawSceneItem(paper, font, $"sel_s_{idx++}", go.Name, compName,
@@ -261,7 +261,7 @@ public static class SelectorModal
             .Rounded(Origami.Current.Metrics.Rounding)
             .OnClick(value, (val, _) =>
             {
-                _callback?.Invoke(val);
+                s_callback?.Invoke(val);
                 Close();
             })
             .Enter())
@@ -300,19 +300,19 @@ public static class SelectorModal
         }
 
         // Exact then prefix matches sort ahead so the closest ones survive the cap.
-        IEnumerable<(Guid guid, string name, string parentPath, Type assetType)> all = db.FindAllOfType(_targetType);
-        IEnumerable<(Guid guid, string name, string parentPath, Type assetType)> matches = string.IsNullOrEmpty(_searchText)
+        IEnumerable<(Guid guid, string name, string parentPath, Type assetType)> all = db.FindAllOfType(s_targetType);
+        IEnumerable<(Guid guid, string name, string parentPath, Type assetType)> matches = string.IsNullOrEmpty(s_searchText)
             ? all
-            : all.Where(i => i.name.Contains(_searchText, StringComparison.OrdinalIgnoreCase))
-                 .OrderBy(i => i.name.Equals(_searchText, StringComparison.OrdinalIgnoreCase) ? 0
-                             : i.name.StartsWith(_searchText, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            : all.Where(i => i.name.Contains(s_searchText, StringComparison.OrdinalIgnoreCase))
+                 .OrderBy(i => i.name.Equals(s_searchText, StringComparison.OrdinalIgnoreCase) ? 0
+                             : i.name.StartsWith(s_searchText, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
                  .ThenBy(i => i.name, StringComparer.OrdinalIgnoreCase);
 
         var items = matches.Take(200).ToList();
 
-        const float cellSize = 72f;
-        const float labelH = 18f;
-        const float totalCellH = cellSize + labelH;
+        const float CellSize = 72f;
+        const float LabelH = 18f;
+        const float TotalCellH = CellSize + LabelH;
         float gridWidth = ModalWidth - 12;
 
         Origami.ScrollView(paper, "sel_asset_scroll", ModalWidth, height).Padding(4, 4, 4, 0).Body(() =>
@@ -322,10 +322,10 @@ public static class SelectorModal
                 .Height(EditorTheme.RowHeight).PaddingLeft(8)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Rounded(Origami.Current.Metrics.Rounding)
-                .Text($"{EditorIcons.Circle}  None ({_targetType.Name})", font)
+                .Text($"{EditorIcons.Circle}  None ({s_targetType.Name})", font)
                 .TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft)
-                .OnClick(0, (_, _) => { _callback?.Invoke(null); Close(); });
+                .OnClick(0, (_, _) => { s_callback?.Invoke(null); Close(); });
 
             if (items.Count == 0)
             {
@@ -333,12 +333,12 @@ public static class SelectorModal
             }
             else
             {
-                int cols = Math.Max(1, (int)(gridWidth / cellSize));
+                int cols = Math.Max(1, (int)(gridWidth / CellSize));
                 int row = 0;
                 for (int i = 0; i < items.Count; i += cols)
                 {
                     using (paper.Row($"sel_ar_{row}")
-                        .Height(totalCellH)
+                        .Height(TotalCellH)
                         .Gap(4)
                         .Enter())
                     {
@@ -346,7 +346,7 @@ public static class SelectorModal
                         {
                             int idx = i + j;
                             (Guid guid, string? name, string? parentPath, Type? assetType) = items[idx];
-                            DrawAssetGridItem(paper, font, $"sel_a_{idx}", guid, name, cellSize, labelH, totalCellH);
+                            DrawAssetGridItem(paper, font, $"sel_a_{idx}", guid, name, CellSize, LabelH, TotalCellH);
                         }
                     }
                     row++;
@@ -367,7 +367,7 @@ public static class SelectorModal
             .OnClick(guid, (g, _) =>
             {
                 Asset? asset = Runtime.AssetDatabase.Get(g);
-                _callback?.Invoke(asset);
+                s_callback?.Invoke(asset);
                 Close();
             })
             .Tooltip(name)

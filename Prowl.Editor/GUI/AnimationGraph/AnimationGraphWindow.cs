@@ -55,11 +55,11 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     public AnimationGraphWindow()
     {
         _view.ShowsCards = true;
-        _view.Editing.EditHandler = (description, change, rebuild) => Set(description, change, rebuild);
-        _view.Editing.EnterStatesHandler = EnterMachine;
-        _view.Editing.OpenSubGraphHandler = OpenSubGraph;
-        _view.Editing.ExtractHandler = ExtractToAsset;
-        _view.Editing.PropertyHandler = (paper, record, setting) => DrawProperty(paper, EditorTheme.DefaultFont!, record, setting);
+        _view.Editing._editHandler = (description, change, rebuild) => Set(description, change, rebuild);
+        _view.Editing._enterStatesHandler = EnterMachine;
+        _view.Editing._openSubGraphHandler = OpenSubGraph;
+        _view.Editing._extractHandler = ExtractToAsset;
+        _view.Editing._propertyHandler = (paper, record, setting) => DrawProperty(paper, EditorTheme.DefaultFont!, record, setting);
     }
 
     public override string Title => Asset.IsValid() ? base.Title : "Animation Graph";
@@ -207,13 +207,13 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     /// <summary>Opens the graph a sub graph node runs, with the way back on the breadcrumb.</summary>
     private void OpenSubGraph(GraphNodeRecord record)
     {
-        if (record.Get(SubGraphNode.Embedded))
+        if (record.Get(SubGraphNode.s_embedded))
         {
             GoTo(new Place(record.Id, null));
             return;
         }
 
-        if (record.Get(SubGraphNode.GraphAssetSetting) is { } value) OpenAsset(value.Graph.AssetID);
+        if (record.Get(SubGraphNode.s_graphAssetSetting) is { } value) OpenAsset(value.Graph.AssetID);
     }
 
     // Selection
@@ -366,8 +366,8 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
                     AnimationGraph? graph = AssetDatabase.Load<AnimationGraph>(drag.AssetGuid);
                     if (graph.IsValid() == false) return;
 
-                    record.Properties[SubGraphNode.GraphAssetSetting.Key] = NodeValue.FromGraph(graph);
-                    record.Properties[SubGraphNode.Embedded.Key] = NodeValue.FromFlag(false);
+                    record.Properties[SubGraphNode.s_graphAssetSetting.Key] = NodeValue.FromGraph(graph);
+                    record.Properties[SubGraphNode.s_embedded.Key] = NodeValue.FromFlag(false);
                 });
             }
 
@@ -383,7 +383,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             Edit($"Add {drag.Name}", () =>
             {
                 record = _view.Add(AnimationNodeIds.Parameter, at);
-                if (record != null) record.Properties[ParameterNode.NameSetting.Key] = NodeValue.FromText(drag.Name);
+                if (record != null) record.Properties[ParameterNode.s_nameSetting.Key] = NodeValue.FromText(drag.Name);
             });
             if (record != null) Controller.SelectNodes([record.Id]);
 
@@ -758,7 +758,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             var readers = new List<GraphNode>();
             foreach (GraphNode node in _view.Nodes)
                 if (_view.RecordOf(node.Id) is { Type: AnimationNodeIds.Parameter } record
-                    && record.Get(ParameterNode.NameSetting) == parameter.Name)
+                    && record.Get(ParameterNode.s_nameSetting) == parameter.Name)
                     readers.Add(node);
 
             _view.Delete(readers, []);
@@ -810,9 +810,9 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     /// <summary>The popup that asks for a new parameter's name and type.</summary>
     private void DrawParameterPopup(Paper paper, Scribe.FontFile font, OrigamiMetrics m)
     {
-        const float w = 240f;
+        const float W = 240f;
         Rect root = RootRect;
-        float x = Math.Clamp(_parameterPopupAt.X - (float)root.Min.X - w, 4f, MathF.Max(4f, (float)root.Size.X - w - 4f));
+        float x = Math.Clamp(_parameterPopupAt.X - (float)root.Min.X - W, 4f, MathF.Max(4f, (float)root.Size.X - W - 4f));
         float y = Math.Clamp(_parameterPopupAt.Y - (float)root.Min.Y + 14f, 4f, MathF.Max(4f, (float)root.Size.Y - 160f));
 
         if (paper.IsKeyPressed(PaperKey.Escape)) { _parameterPopup = false; return; }
@@ -826,7 +826,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
         bool valid = name.Length > 0 && !taken;
 
         using (paper.Column("ag_pp").PositionType(PositionType.SelfDirected).Left(x).Top(y)
-            .Width(w).Height(UnitValue.Auto).Layer(Layer.Overlay + 10)
+            .Width(W).Height(UnitValue.Auto).Layer(Layer.Overlay + 10)
             .BackgroundColor(EditorTheme.Neutral200).Rounded(m.ContainerRounding)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Padding(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.PaddingLarge).Gap(m.Spacing)
@@ -839,7 +839,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             Origami.TextField(paper, "ag_ppName", _newParameterName, v => _newParameterName = v)
                 .Placeholder("Name").Width(UnitValue.Stretch()).AutoFocus().SelectAllOnFocus().Show();
 
-            Origami.Dropdown(paper, "ag_ppKind", _newParameterKind, v => _newParameterKind = v, ParameterKindNames)
+            Origami.Dropdown(paper, "ag_ppKind", _newParameterKind, v => _newParameterKind = v, s_parameterKindNames)
                 .Width(UnitValue.Stretch()).Show();
 
             if (taken)
@@ -856,8 +856,8 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
 
     private void CreateParameter(string name)
     {
-        int choice = Math.Clamp(_newParameterKind, 0, ParameterKinds.Length - 1);
-        var parameter = new GraphParameterRecord { Name = name, Kind = ParameterKinds[choice], Trigger = choice == TriggerChoice };
+        int choice = Math.Clamp(_newParameterKind, 0, s_parameterKinds.Length - 1);
+        var parameter = new GraphParameterRecord { Name = name, Kind = s_parameterKinds[choice], Trigger = choice == TriggerChoice };
 
         Edit("Add Parameter", () => Graph!.Parameters.Add(parameter));
         _parameterPopup = false;
@@ -899,13 +899,13 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
         }
     }
 
-    private static readonly NodeValueKind[] ParameterKinds =
+    private static readonly NodeValueKind[] s_parameterKinds =
     [
         NodeValueKind.Number, NodeValueKind.Flag, NodeValueKind.Integer,
         NodeValueKind.Vector, NodeValueKind.Id, NodeValueKind.Target, NodeValueKind.Flag,
     ];
 
-    private static readonly string[] ParameterKindNames = ["Number", "Flag", "Int", "Vector", "Name", "Target", "Trigger"];
+    private static readonly string[] s_parameterKindNames = ["Number", "Flag", "Int", "Vector", "Name", "Target", "Trigger"];
 
     /// <summary>The popup entry that makes a trigger, a flag that turns itself off once used.</summary>
     private const int TriggerChoice = 6;
@@ -913,12 +913,12 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     /// <summary>What a parameter type is called, in the add popup and the inspector.</summary>
     private static string KindName(NodeValueKind kind)
     {
-        int index = Array.IndexOf(ParameterKinds, kind);
-        return index < 0 ? kind.ToString() : ParameterKindNames[index];
+        int index = Array.IndexOf(s_parameterKinds, kind);
+        return index < 0 ? kind.ToString() : s_parameterKindNames[index];
     }
 
     internal static string KindName(GraphParameterRecord parameter)
-        => parameter.Kind == NodeValueKind.Flag && parameter.Trigger ? ParameterKindNames[TriggerChoice] : KindName(parameter.Kind);
+        => parameter.Kind == NodeValueKind.Flag && parameter.Trigger ? s_parameterKindNames[TriggerChoice] : KindName(parameter.Kind);
 
     private static string Join(IReadOnlyList<string> entries) => string.Join(", ", entries);
 

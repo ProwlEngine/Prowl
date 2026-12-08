@@ -74,7 +74,7 @@ public sealed class GitSourceTests : IDisposable
         Run(_bed.Manager.Add("git:" + repo.Url, "v1.0.0"));
         Assert.Equal(first, Lock());
 
-        await _bed.Manager.CheckForUpdatesAsync();
+        await _bed.Manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
         PackageStatus status = _bed.Manager.StatusOf("com.acme.gittool");
         Assert.True(status.UpdateAvailable);
         Assert.Equal("v1.1.0", status.LatestVersion);
@@ -181,7 +181,7 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
-    public void ServerThatWontServeOneCommitHasBranchesFetchedAndAGoneCommitSaysSo()
+    public async Task ServerThatWontServeOneCommitHasBranchesFetchedAndAGoneCommitSaysSo()
     {
         if (!s_hasGit) return;
         UseGit(new GitClient { FetchSingleCommits = false });
@@ -197,34 +197,34 @@ public sealed class GitSourceTests : IDisposable
         _bed.Manager.Reload();
 
         PackageOperation restore = _bed.Manager.RestoreMissing();
-        restore.Completion.Wait(TimeSpan.FromSeconds(120));
+        await restore.Completion.WaitAsync(TimeSpan.FromSeconds(120), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, restore.State);
         Assert.Contains("rewritten or removed", restore.Error);
     }
 
     [Fact]
-    public void RepositoryWithoutAPackageFileFailsWithAClearMessage()
+    public async Task RepositoryWithoutAPackageFileFailsWithAClearMessage()
     {
         if (!s_hasGit) return;
         LocalGitRepository repo = NewRepo();
         repo.Commit(new() { ["Assets/Scripts/Thing.cs"] = "// not a package", ["Assets/Deep/A/B/c.txt"] = "x" });
 
         PackageOperation op = _bed.Manager.Add("git:" + repo.Url);
-        Assert.True(op.Completion.Wait(TimeSpan.FromSeconds(60)));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("not a Prowl package", op.Error);
         Assert.DoesNotContain("PackageStaging", op.Error);
     }
 
     [Fact]
-    public void UnityStylePackageFileIsRefusedAsNotAProwlPackage()
+    public async Task UnityStylePackageFileIsRefusedAsNotAProwlPackage()
     {
         if (!s_hasGit) return;
         LocalGitRepository repo = NewRepo();
         repo.Commit(new() { ["package.json"] = """{ "name": "com.acme.unitytool", "version": "1.0.0", "unity": "2021.3", "dependencies": { "com.unity.textmeshpro": "3.0.6" } }""", ["Runtime/A.cs"] = "// a" });
 
         PackageOperation op = _bed.Manager.Add("git:" + repo.Url);
-        Assert.True(op.Completion.Wait(TimeSpan.FromSeconds(60)));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("not a Prowl package", op.Error);
     }
@@ -239,7 +239,7 @@ public sealed class GitSourceTests : IDisposable
 
         string file = _bed.FileOf("com.acme.gittool", "Runtime/Tool.cs");
         File.WriteAllText(file, "// edited");
-        await _bed.Manager.RefreshModifiedAsync();
+        await _bed.Manager.RefreshModifiedAsync(TestContext.Current.CancellationToken);
         Assert.Equal(FolderState.Modified, _bed.Manager.Find("com.acme.gittool")!.State);
 
         Run(_bed.Manager.DiscardChanges("com.acme.gittool"));
@@ -254,7 +254,7 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
-    public void UncachedPackageStaysMissingWhileOthersRestoreFromTheCache()
+    public async Task UncachedPackageStaysMissingWhileOthersRestoreFromTheCache()
     {
         PackageSources.Providers.Enable("fake");
         var fake = new FakePackageSource();
@@ -273,7 +273,7 @@ public sealed class GitSourceTests : IDisposable
         _bed.Manager.Reload();
 
         PackageOperation op = _bed.Manager.RestoreMissing();
-        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal(FolderState.Ok, _bed.Manager.Find("com.a.one")!.State);
@@ -299,12 +299,12 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
-    public void UnreadableRepositoryFailsWithGitsReasonAndInstallsNothing()
+    public async Task UnreadableRepositoryFailsWithGitsReasonAndInstallsNothing()
     {
         if (!s_hasGit) return;
         string missing = new Uri(Path.Combine(Path.GetTempPath(), "prowl-no-such-repo-" + Guid.NewGuid().ToString("N"))).AbsoluteUri;
         PackageOperation op = _bed.Manager.Add("git:" + missing);
-        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("git couldn't read", op.Error);
         Assert.Empty(_bed.Manager.Packages);
@@ -352,7 +352,7 @@ public sealed class GitSourceTests : IDisposable
     }
 
     [Fact]
-    public void AddingTheSameRepositoryUnderAnotherSourceIsRefused()
+    public async Task AddingTheSameRepositoryUnderAnotherSourceIsRefused()
     {
         var api = new GitHubClient(new FakeGitHub(HttpStatusCode.OK), null, "http://api.test", "http://codeload.test");
         PackageSources.Register(new GitHubSource(api, new GitClient("prowl-no-such-git-program")));
@@ -360,7 +360,7 @@ public sealed class GitSourceTests : IDisposable
 
         // The same package reached by a git: address would be refused before anything is fetched through git.
         PackageOperation op = _bed.Manager.Add("git:https://github.com/acme/tool.git", "v1");
-        op.Completion.Wait(TimeSpan.FromSeconds(60));
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Contains("same repository", op.Error);
     }

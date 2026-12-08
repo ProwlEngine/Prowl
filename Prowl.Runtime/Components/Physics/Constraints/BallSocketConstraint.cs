@@ -18,19 +18,19 @@ namespace Prowl.Runtime;
 [AddComponentMenu("Physics/Constraints/Ball Socket")]
 public class BallSocketConstraint : PhysicsConstraint<BallSocket>
 {
-    [SerializeField] private Float3 anchor = Float3.Zero;
-    [SerializeField] private float softness = 0.0f;
-    [SerializeField] private float biasFactor = 0.2f;
+    [SerializeField] [FormerlySerializedAs("anchor")] private Float3 _anchor = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.0f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// The anchor point in local space of this rigidbody.
     /// </summary>
     public Float3 Anchor
     {
-        get => anchor;
+        get => _anchor;
         set
         {
-            anchor = value;
+            _anchor = value;
             UpdateAnchor();
         }
     }
@@ -40,10 +40,10 @@ public class BallSocketConstraint : PhysicsConstraint<BallSocket>
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -53,10 +53,10 @@ public class BallSocketConstraint : PhysicsConstraint<BallSocket>
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -68,27 +68,27 @@ public class BallSocketConstraint : PhysicsConstraint<BallSocket>
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        Jitter2.LinearMath.JVector worldAnchor = LocalToWorld(anchor, Body1.Transform);
+        Jitter2.LinearMath.JVector worldAnchor = LocalToWorld(_anchor, Body1.Transform);
 
         constraint = world.CreateConstraint<BallSocket>(body1, body2);
         constraint.Initialize(worldAnchor);
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
     private void UpdateAnchor()
     {
-        if (IsLive(constraint)) constraint.Anchor1 = LocalToWorld(anchor, Body1.Transform);
+        if (IsLive(constraint)) constraint.Anchor1 = LocalToWorld(_anchor, Body1.Transform);
     }
 
-    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor));
+    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(_anchor));
 
     // A ball socket pins one point and frees every rotation, so the gizmo is a point plus the three
     // rings that mean "turns any way it likes".
     public override void DrawGizmosSelected()
     {
         float scale = GizmoScale;
-        Float3 pivot = WorldAnchor(anchor);
+        Float3 pivot = WorldAnchor(_anchor);
 
         DrawJointMarker(pivot);
         Debug.DrawGimbal(pivot, scale * 0.5f, AxisColor);

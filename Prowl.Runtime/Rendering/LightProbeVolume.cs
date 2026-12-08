@@ -40,12 +40,12 @@ public sealed class LightProbeVolume
         if (_sh.Length == 0) return default;
         if (_tetCount == 0) return BlendNearest(worldPos);
 
-        const float inside = -1e-4f; // small slack so a point on a shared face is "inside" both tets
+        const float Inside = -1e-4f; // small slack so a point on a shared face is "inside" both tets
 
         // Frame coherence: a renderer is usually still inside the tet it sampled last frame.
         if (_lastTet >= 0 && _lastTet < _tetCount &&
             ComputeBarycentric(_lastTet, worldPos, out float lb0, out float lb1, out float lb2, out float lb3) &&
-            lb0 >= inside && lb1 >= inside && lb2 >= inside && lb3 >= inside)
+            lb0 >= Inside && lb1 >= Inside && lb2 >= Inside && lb3 >= Inside)
             return BlendTet(_lastTet, lb0, lb1, lb2, lb3);
 
         // Find the tetrahedron containing the point by direct scan. A neighbour walk would be faster,
@@ -56,7 +56,7 @@ public sealed class LightProbeVolume
         for (int t = 0; t < _tetCount; t++)
         {
             if (ComputeBarycentric(t, worldPos, out float b0, out float b1, out float b2, out float b3) &&
-                b0 >= inside && b1 >= inside && b2 >= inside && b3 >= inside)
+                b0 >= Inside && b1 >= Inside && b2 >= Inside && b3 >= Inside)
             {
                 _lastTet = t;
                 return BlendTet(t, b0, b1, b2, b3);

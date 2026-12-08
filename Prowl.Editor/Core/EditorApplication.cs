@@ -857,31 +857,31 @@ public partial class EditorApplication : Game
 
     // Smoothed perf readouts. FPS and frame time average the frames of the last few seconds, memory samples once a second.
     private const float PerfAverageSeconds = 2.5f;
-    private static readonly Queue<float> _frameTimes = new();
-    private static double _frameTimeSum;
-    private static double _perfWindow;
-    private static int _dispFps;
-    private static float _dispMs;
-    private static long _dispMemMb;
+    private static readonly Queue<float> s_frameTimes = new();
+    private static double s_frameTimeSum;
+    private static double s_perfWindow;
+    private static int s_dispFps;
+    private static float s_dispMs;
+    private static long s_dispMemMb;
 
     private static void TickPerfStats(float dt)
     {
         if (dt <= 0f) return;
 
-        _frameTimes.Enqueue(dt);
-        _frameTimeSum += dt;
-        while (_frameTimes.Count > 1 && _frameTimeSum - _frameTimes.Peek() >= PerfAverageSeconds)
-            _frameTimeSum -= _frameTimes.Dequeue();
+        s_frameTimes.Enqueue(dt);
+        s_frameTimeSum += dt;
+        while (s_frameTimes.Count > 1 && s_frameTimeSum - s_frameTimes.Peek() >= PerfAverageSeconds)
+            s_frameTimeSum -= s_frameTimes.Dequeue();
 
-        float averageMs = (float)(_frameTimeSum * 1000.0 / _frameTimes.Count);
-        _dispMs = averageMs;
-        _dispFps = Math.Min(9999, (int)MathF.Round(1000f / averageMs));
+        float averageMs = (float)(s_frameTimeSum * 1000.0 / s_frameTimes.Count);
+        s_dispMs = averageMs;
+        s_dispFps = Math.Min(9999, (int)MathF.Round(1000f / averageMs));
 
-        _perfWindow += dt;
-        if (_perfWindow >= 1.0 || _dispMemMb == 0)
+        s_perfWindow += dt;
+        if (s_perfWindow >= 1.0 || s_dispMemMb == 0)
         {
-            _dispMemMb = GC.GetTotalMemory(false) / (1024 * 1024);
-            _perfWindow = 0.0;
+            s_dispMemMb = GC.GetTotalMemory(false) / (1024 * 1024);
+            s_perfWindow = 0.0;
         }
     }
 
@@ -894,9 +894,9 @@ public partial class EditorApplication : Game
         float blur = EditorTheme.DockedBlur;
         float rectPadX = 10f, dot = 8f;
 
-        int fps = _dispFps;
+        int fps = s_dispFps;
         string fpsNum = fps.ToString();
-        string msText = $"{_dispMs:F1}ms";
+        string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
 
         string version = Assembly.GetExecutingAssembly()
@@ -994,10 +994,10 @@ public partial class EditorApplication : Game
             // as "past the open phase" and zero the tip out on the launcher.
             if (_introTime < IntroDuration)
             {
-                const double fadeOutDuration = 0.8;
+                const double FadeOutDuration = 0.8;
                 if (_introTime >= IntroOpenStart)
                 {
-                    float t = (float)((_introTime - IntroOpenStart) / fadeOutDuration);
+                    float t = (float)((_introTime - IntroOpenStart) / FadeOutDuration);
                     tipAlpha = 1f - Math.Clamp(t, 0f, 1f);
                 }
             }
@@ -1183,7 +1183,7 @@ public partial class EditorApplication : Game
             // ---------- Column 3: editor stats on the left, graphics backend + Git on the right ----------
             using (paper.Row("sb_stats").Height(sh).Padding(pad, pad, 0, 0).Enter())
             {
-                long memMb = _dispMemMb;
+                long memMb = s_dispMemMb;
                 GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(), dim, Loc.Get("editor.stat_selected"));
                 GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{memMb} MB", dim, Loc.Get("editor.stat_memory"));
 
@@ -1443,31 +1443,31 @@ public partial class EditorApplication : Game
     // wordmark fades in under a clearing blur that sits between the text and the logo.
     private static void DrawIntroBrand(Prowl.Quill.Canvas canvas, float cx, float cy, float time, float fade, Scribe.FontFile? font)
     {
-        const string word = "PROWL";
-        const float letterSpacing = 10f, gap = 8f;
+        const string Word = "PROWL";
+        const float LetterSpacing = 10f, Gap = 8f;
 
         // Size the logo to the wordmark's height and measure the text (with its spacing) so the
         // [logo | gap | text] lockup can be centered horizontally as a whole.
         float textW = 0f, lockupH = 88f;
         if (font != null)
         {
-            Float2 m = canvas.MeasureText(word, EditorTheme.FontSizeLogo, font, letterSpacing);
+            Float2 m = canvas.MeasureText(Word, EditorTheme.FontSizeLogo, font, LetterSpacing);
             textW = (float)m.X;
             lockupH = (float)m.Y;
         }
         float logoH = lockupH * 1.375f;        // logo drawn ~38% larger than the wordmark height
         float logoW = logoH * (282f / 264f);   // logo viewBox aspect
-        float totalW = logoW + (textW > 0f ? gap + textW : 0f);
+        float totalW = logoW + (textW > 0f ? Gap + textW : 0f);
         float left = cx - totalW / 2f;
-        float textX = left + logoW + gap;
+        float textX = left + logoW + Gap;
 
         if (font != null && time > TextStart)
         {
             float t = EaseOutCubic(Math.Clamp((time - TextStart) / (TextEnd - TextStart), 0f, 1f));
             float drift = (1f - t) * 16f;
             Vector.Color textColor = Prowl.Vector.Color32.FromArgb((byte)(t * fade * 255), 230, 230, 230);
-            canvas.DrawText(word, textX + drift, cy, textColor, EditorTheme.FontSizeLogo, font,
-                letterSpacing, new Float2(0f, 0.5f), quality: Scribe.FontQuality.Ultra);
+            canvas.DrawText(Word, textX + drift, cy, textColor, EditorTheme.FontSizeLogo, font,
+                LetterSpacing, new Float2(0f, 0.5f), quality: Scribe.FontQuality.Ultra);
 
             float blur = TextStartBlur * MathF.Pow(1f - t, 1.5f);
             if (blur > 0.5f)

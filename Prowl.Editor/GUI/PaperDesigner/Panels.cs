@@ -43,7 +43,7 @@ internal sealed partial class Designer
 
     private void Splitter(string id, bool left)
     {
-        Ui.Box(id).Width(5).Height(UnitValue.Stretch())
+        _ui.Box(id).Width(5).Height(UnitValue.Stretch())
             .BackgroundColor(Th(EditorTheme.BorderSoft))
             .Hovered.BackgroundColor(Accent).End()
             .Cursor(PaperCursor.ResizeHorizontal)
@@ -56,10 +56,10 @@ internal sealed partial class Designer
 
     private void SectionHeader(string id, string title, Action add = null, string addTip = null)
     {
-        using (Ui.Row(id).Height(30).Padding(12, 8, 0, 0).AlignItems(LayoutAlignment.Center).Enter())
+        using (_ui.Row(id).Height(30).Padding(12, 8, 0, 0).AlignItems(LayoutAlignment.Center).Enter())
         {
             Label("t", title, 12, T.Ink.C300, UiSemi).LetterSpacing(0.5f);
-            Ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
+            _ui.Box("sp").Width(UnitValue.Stretch()).IsNotInteractable();
             if (add != null)
                 IconBox("add", Icons.Plus, T.Ink.C300, () => add(), addTip);
         }
@@ -67,10 +67,10 @@ internal sealed partial class Designer
 
     private ElementBuilder IconBox(string id, IOrigamiIcon icon, Color color, Action onClick, string tip = null, int intId = 0, float size = 22)
     {
-        var b = Ui.Box(id, intId).Size(size).Rounded(5)
+        var b = _ui.Box(id, intId).Size(size).Rounded(5)
             .Hovered.BackgroundColor(Color32.FromArgb(40, 255, 255, 255)).End()
             .Cursor(PaperCursor.Pointer)
-            .Icon(Ui, icon, color, 1.4f, 14)
+            .Icon(_ui, icon, color, 1.4f, 14)
             .OnClick(e => { e.StopPropagation(); onClick(); });
         if (tip != null) b.Tooltip(tip);
         return b;
@@ -80,10 +80,10 @@ internal sealed partial class Designer
 
     private void LeftPanel()
     {
-        using (Ui.Column("left").Width(_leftWidth).Height(UnitValue.Stretch()).Enter())
+        using (_ui.Column("left").Width(_leftWidth).Height(UnitValue.Stretch()).Enter())
         {
-            using (Ui.Row("leftTabs").Height(38).Padding(8, 8, 4, 0).Enter())
-                Origami.Tabs(Ui, "lt", _leftTab, i => _leftTab = i).Tab("Layers").Tab("Insert").Tab("Assets").Height(34).Show();
+            using (_ui.Row("leftTabs").Height(38).Padding(8, 8, 4, 0).Enter())
+                Origami.Tabs(_ui, "lt", _leftTab, i => _leftTab = i).Tab("Layers").Tab("Insert").Tab("Assets").Height(34).Show();
 
             float h = BodyHeight - 38;
             switch (_leftTab)
@@ -106,7 +106,7 @@ internal sealed partial class Designer
 
         bool overTree = _layerHoverSeen;
         _layerHoverSeen = false;
-        Origami.Tree(Ui, "layers", _leftWidth, treeHeight)
+        Origami.Tree(_ui, "layers", _leftWidth, treeHeight)
             .Nodes(nodes)
             .RowHeight(30)
             .IndentSize(14)
@@ -114,7 +114,7 @@ internal sealed partial class Designer
             .IsSelected(n => _selection.Contains(n.Id))
             .OnSelectModified((e, ctrl, shift) => SelectFromLayers((DesignNode)e.Node.UserData, ctrl, shift, nodes))
             .OnDoubleClick(e => { var n = (DesignNode)e.Node.UserData; Select(n); _renamingId = n.Id; })
-            .OnRightClick(e => { var n = (DesignNode)e.Node.UserData; if (!IsSelected(n)) Select(n); OpenCanvasMenu(Ui.PointerPos); })
+            .OnRightClick(e => { var n = (DesignNode)e.Node.UserData; if (!IsSelected(n)) Select(n); OpenCanvasMenu(_ui.PointerPos); })
             .OnExpandChanged((n, open) => ((DesignNode)n.UserData).Expanded = open)
             .CanDrag(n => ((DesignNode)n.UserData).Parent != null && !IsInstanceChild((DesignNode)n.UserData, Doc))
             .OnDragStart(StartLayerDrag)
@@ -122,7 +122,7 @@ internal sealed partial class Designer
             .CustomRowContent(LayerRow)
             .Show();
 
-        if (_layerDrag != null && !Ui.IsPointerDown(PaperMouseBtn.Left))
+        if (_layerDrag != null && !_ui.IsPointerDown(PaperMouseBtn.Left))
         {
             if (_layerDropTarget != null && overTree) DropLayers();
             _layerDrag = null;
@@ -172,15 +172,15 @@ internal sealed partial class Designer
             ? node.Get<LayoutType>(P.Direction) switch { LayoutType.Row => Icons.Row, LayoutType.Grid => Icons.Grid, LayoutType.Overlay => Icons.Overlay, _ => Icons.Column }
             : Icons.For(node.Kind);
         bool component = node.IsComponent || node.IsInstance;
-        using var content = Ui.Row("content").Height(UnitValue.Stretch()).AlignItems(LayoutAlignment.Center).Enter();
-        Ui.Box("icon").Size(16).Icon(Ui, icon, selected ? Color.White : component ? ComponentTint : (Color)T.Ink.C300, 1.4f, 14).IsNotInteractable();
-        Ui.Box("gap").Width(6).IsNotInteractable();
+        using var content = _ui.Row("content").Height(UnitValue.Stretch()).AlignItems(LayoutAlignment.Center).Enter();
+        _ui.Box("icon").Size(16).Icon(_ui, icon, selected ? Color.White : component ? ComponentTint : (Color)T.Ink.C300, 1.4f, 14).IsNotInteractable();
+        _ui.Box("gap").Width(6).IsNotInteractable();
 
         if (_renamingId == node.Id)
         {
-            Origami.TextField(Ui, "rename", node.Name, v => { Record("rename" + node.Id); node.Name = v; node.NameOverridden = node.IsInstance; })
+            Origami.TextField(_ui, "rename", node.Name, v => { Record("rename" + node.Id); node.Name = v; node.NameOverridden = node.IsInstance; })
                 .AutoFocus().SelectAllOnFocus().Height(22).Width(UnitValue.Stretch()).Show();
-            if (Ui.IsKeyPressed(PaperKey.Enter) || Ui.IsKeyPressed(PaperKey.Escape) || !_selection.Contains(node.Id)) _renamingId = null;
+            if (_ui.IsKeyPressed(PaperKey.Enter) || _ui.IsKeyPressed(PaperKey.Escape) || !_selection.Contains(node.Id)) _renamingId = null;
             return;
         }
 
@@ -190,14 +190,14 @@ internal sealed partial class Designer
         {
             bool bp = node.Overrides.Any(o => o.Breakpoint != null);
             bool st = node.Overrides.Any(o => o.State != UiState.Normal);
-            if (bp) Ui.Box("bpDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(OverrideTint).Tooltip("Has breakpoint overrides");
-            if (st) Ui.Box("stDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(StateTint).Tooltip("Has hover, pressed or focus styles");
+            if (bp) _ui.Box("bpDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(OverrideTint).Tooltip("Has breakpoint overrides");
+            if (st) _ui.Box("stDot").Size(6).Rounded(3).Margin(3, 3, 0, 0).BackgroundColor(StateTint).Tooltip("Has hover, pressed or focus styles");
         }
         if (node.Interactions.Count > 0)
-            Ui.Box("link").Size(16).Icon(Ui, OrigamiIconSet.Bolt, selected ? Color.White : Build.Hex("FBBF24"), 1.3f, 12).Tooltip("Has prototype interactions");
+            _ui.Box("link").Size(16).Icon(_ui, OrigamiIconSet.Bolt, selected ? Color.White : Build.Hex("FBBF24"), 1.3f, 12).Tooltip("Has prototype interactions");
 
         if (root) return;
-        bool rowHovered = Ui.IsParentHovered;
+        bool rowHovered = _ui.IsParentHovered;
         if (node.Locked || rowHovered)
             IconBox("lock", node.Locked ? Icons.Lock : Icons.Unlock, node.Locked ? ink : T.Ink.C200, () => { Record(); node.Locked = !node.Locked; }, node.Locked ? "Unlock" : "Lock", size: 20);
         if (hidden || rowHovered)
@@ -322,18 +322,18 @@ internal sealed partial class Designer
 
     private void InsertTab(float height)
     {
-        Origami.ScrollView(Ui, "insertScroll", _leftWidth, height).Padding(10, 10, 6, 10).Body(() =>
+        Origami.ScrollView(_ui, "insertScroll", _leftWidth, height).Padding(10, 10, 6, 10).Body(() =>
         {
             int index = 0;
             foreach (var (category, items) in s_presets)
             {
                 Label("cat", category, 12, T.Ink.C300, UiSemi, index).Margin(2, 0, 8, 6);
-                using (Ui.Box("grid", index).Height(UnitValue.Auto).LayoutType(LayoutType.Grid).Columns(2).Gap(8).LineGap(8).Enter())
+                using (_ui.Box("grid", index).Height(UnitValue.Auto).LayoutType(LayoutType.Grid).Columns(2).Gap(8).LineGap(8).Enter())
                 {
                     for (int i = 0; i < items.Length; i++)
                     {
                         var item = items[i];
-                        var tile = Ui.Column("tile", i).Height(72).Rounded(10).Padding(10, 10, 10, 8).Gap(6)
+                        var tile = _ui.Column("tile", i).Height(72).Rounded(10).Padding(10, 10, 10, 8).Gap(6)
                             .BackgroundColor(Th(EditorTheme.Glass)).BorderColor(Th(EditorTheme.Selected)).BorderWidth(1)
                             .Hovered.BackgroundColor(Th(EditorTheme.Hover)).BorderColor(Accent).End()
                             .Cursor(PaperCursor.Grab)
@@ -342,7 +342,7 @@ internal sealed partial class Designer
                             .Tooltip(item.name, "Click to add to the selection, or drag onto a screen.");
                         using (tile.Enter())
                         {
-                            Ui.Box("icon").Size(22).Icon(Ui, item.icon, T.Ink.C500, 1.4f, 18).IsNotInteractable();
+                            _ui.Box("icon").Size(22).Icon(_ui, item.icon, T.Ink.C500, 1.4f, 18).IsNotInteractable();
                             Label("name", item.name, 13, T.Ink.C500);
                         }
                     }
@@ -414,17 +414,17 @@ internal sealed partial class Designer
 
     private void AssetsTab(float height)
     {
-        Origami.ScrollView(Ui, "assetsScroll", _leftWidth, height).Padding(10, 10, 6, 10).Body(() =>
+        Origami.ScrollView(_ui, "assetsScroll", _leftWidth, height).Padding(10, 10, 6, 10).Body(() =>
         {
             ComponentsAssets();
             Label("imgHeader", "IMAGES", 12, T.Ink.C300, UiSemi).Margin(2, 0, 8, 6);
-            using (Ui.Box("images").Height(UnitValue.Auto).LayoutType(LayoutType.Grid).Columns(2).Gap(8).LineGap(8).Enter())
+            using (_ui.Box("images").Height(UnitValue.Auto).LayoutType(LayoutType.Grid).Columns(2).Gap(8).LineGap(8).Enter())
             {
                 int i = 0;
                 foreach (var (name, tex) in _assets.Images)
                 {
                     var imageName = name;
-                    var tile = Ui.Column("img", i++).Height(UnitValue.Auto).Rounded(10).Padding(6, 6, 6, 6).Gap(6)
+                    var tile = _ui.Column("img", i++).Height(UnitValue.Auto).Rounded(10).Padding(6, 6, 6, 6).Gap(6)
                         .BackgroundColor(Th(EditorTheme.Glass))
                         .Hovered.BackgroundColor(Th(EditorTheme.Hover)).End()
                         .Cursor(PaperCursor.Pointer)
@@ -433,7 +433,7 @@ internal sealed partial class Designer
                         .Tooltip(imageName, $"{tex.Width} x {tex.Height}. Click to apply to the selection, drag onto a screen to place.");
                     using (tile.Enter())
                     {
-                        Ui.Box("thumb").Height(70).Rounded(6).BackgroundImage(tex.Texture).IsNotInteractable();
+                        _ui.Box("thumb").Height(70).Rounded(6).BackgroundImage(tex.Texture).IsNotInteractable();
                         Label("name", imageName, 12.5f, T.Ink.C500).TextTruncate().Width(UnitValue.Stretch());
                     }
                 }
@@ -446,9 +446,9 @@ internal sealed partial class Designer
             {
                 var fontName = name;
                 var own = _design.Fonts.Find(n => string.Equals(n.Name, fontName, StringComparison.OrdinalIgnoreCase));
-                using (Ui.Row("fontRow", f++).Height(UnitValue.Auto).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
+                using (_ui.Row("fontRow", f++).Height(UnitValue.Auto).AlignItems(LayoutAlignment.Center).Gap(6).Enter())
                 {
-                    using (Ui.Column("font").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Rounded(8).Gap(2)
+                    using (_ui.Column("font").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Padding(10, 10, 8, 8).Rounded(8).Gap(2)
                         .Hovered.BackgroundColor(RowHover).End()
                         .Cursor(PaperCursor.Pointer)
                         .OnClick(_ => SetFontOnSelection(fontName))
@@ -458,7 +458,7 @@ internal sealed partial class Designer
                         Label("name", own is { Fallback: true } ? $"{fontName}  (fallback)" : fontName, 12, T.Ink.C300);
                     }
                     if (own != null)
-                        Origami.Button(Ui, "fallback", own.Fallback ? "Not fallback" : "Fallback", () =>
+                        Origami.Button(_ui, "fallback", own.Fallback ? "Not fallback" : "Fallback", () =>
                         {
                             Record();
                             own.Fallback = !own.Fallback;

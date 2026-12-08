@@ -91,31 +91,31 @@ public enum NavMeshEdgeKind : byte
 /// </summary>
 public struct NavMeshAgentTypeId : IEquatable<NavMeshAgentTypeId>, ISerializable
 {
-    [SerializeField] private int id;
+    [SerializeField] private int _id;
 
-    public NavMeshAgentTypeId(int id) => this.id = id;
+    public NavMeshAgentTypeId(int id) => this._id = id;
 
-    public readonly int Value => id;
+    public readonly int Value => _id;
 
     /// <summary>The type's display name, or "Agent Type N" when the id is no longer defined.</summary>
-    public readonly string Name => NavMeshAgentTypes.GetName(id);
+    public readonly string Name => NavMeshAgentTypes.GetName(_id);
 
-    public static implicit operator int(NavMeshAgentTypeId agentType) => agentType.id;
+    public static implicit operator int(NavMeshAgentTypeId agentType) => agentType._id;
     public static implicit operator NavMeshAgentTypeId(int id) => new(id);
 
-    public readonly bool Equals(NavMeshAgentTypeId other) => id == other.id;
+    public readonly bool Equals(NavMeshAgentTypeId other) => _id == other._id;
     public override readonly bool Equals(object? obj) => obj is NavMeshAgentTypeId other && Equals(other);
-    public override readonly int GetHashCode() => id;
+    public override readonly int GetHashCode() => _id;
 
-    public static bool operator ==(NavMeshAgentTypeId left, NavMeshAgentTypeId right) => left.id == right.id;
-    public static bool operator !=(NavMeshAgentTypeId left, NavMeshAgentTypeId right) => left.id != right.id;
+    public static bool operator ==(NavMeshAgentTypeId left, NavMeshAgentTypeId right) => left._id == right._id;
+    public static bool operator !=(NavMeshAgentTypeId left, NavMeshAgentTypeId right) => left._id != right._id;
 
-    public readonly void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("id", new EchoObject(id));
+    public readonly void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("id", new EchoObject(_id));
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
-        => id = value.TryGet("id", out EchoObject? stored) ? stored!.IntValue : 0;
+        => _id = value.TryGet("id", out EchoObject? stored) ? stored!.IntValue : 0;
 
-    public override readonly string ToString() => $"NavMeshAgentTypeId({id})";
+    public override readonly string ToString() => $"NavMeshAgentTypeId({_id})";
 }
 
 /// <summary>
@@ -155,31 +155,31 @@ public sealed class NavMeshAgentTypeSet
 /// </summary>
 public struct NavMeshArea : IEquatable<NavMeshArea>, ISerializable
 {
-    [SerializeField] private int index;
+    [SerializeField] private int _index;
 
-    public NavMeshArea(int index) => this.index = index;
+    public NavMeshArea(int index) => this._index = index;
 
-    public readonly int Index => index;
+    public readonly int Index => _index;
 
     /// <summary>The area's name in the project's area table, or an empty string for an unnamed slot.</summary>
-    public readonly string Name => NavMeshAreas.GetAreaName(index);
+    public readonly string Name => NavMeshAreas.GetAreaName(_index);
 
-    public static implicit operator int(NavMeshArea area) => area.index;
+    public static implicit operator int(NavMeshArea area) => area._index;
     public static implicit operator NavMeshArea(int index) => new(index);
 
-    public readonly bool Equals(NavMeshArea other) => index == other.index;
+    public readonly bool Equals(NavMeshArea other) => _index == other._index;
     public override readonly bool Equals(object? obj) => obj is NavMeshArea other && Equals(other);
-    public override readonly int GetHashCode() => index;
+    public override readonly int GetHashCode() => _index;
 
-    public static bool operator ==(NavMeshArea left, NavMeshArea right) => left.index == right.index;
-    public static bool operator !=(NavMeshArea left, NavMeshArea right) => left.index != right.index;
+    public static bool operator ==(NavMeshArea left, NavMeshArea right) => left._index == right._index;
+    public static bool operator !=(NavMeshArea left, NavMeshArea right) => left._index != right._index;
 
-    public readonly void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("index", new EchoObject(index));
+    public readonly void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("index", new EchoObject(_index));
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
-        => index = value.TryGet("index", out EchoObject? stored) ? stored!.IntValue : 0;
+        => _index = value.TryGet("index", out EchoObject? stored) ? stored!.IntValue : 0;
 
-    public override readonly string ToString() => $"NavMeshArea({index})";
+    public override readonly string ToString() => $"NavMeshArea({_index})";
 }
 
 /// <summary>
@@ -195,27 +195,27 @@ public struct NavMeshAreaMask : ISerializable
     public static readonly NavMeshAreaMask Nothing = FromMask(0);
 
     // Bits set here are the areas NOT matched, so all-zero (the default) matches everything.
-    [SerializeField] private uint excluded;
+    [SerializeField] private uint _excluded;
 
     /// <summary>The areas this mask matches, one bit per area index.</summary>
-    public readonly uint Mask => ~excluded;
+    public readonly uint Mask => ~_excluded;
 
     /// <summary>Builds a mask from inclusion bits, one per area index.</summary>
-    public static NavMeshAreaMask FromMask(uint mask) => new() { excluded = ~mask };
+    public static NavMeshAreaMask FromMask(uint mask) => new() { _excluded = ~mask };
 
     /// <summary>A mask matching a single area.</summary>
     public static NavMeshAreaMask Only(int area) => IsValid(area) ? FromMask(1u << area) : Nothing;
 
-    public readonly bool HasArea(int area) => IsValid(area) && (excluded & (1u << area)) == 0;
+    public readonly bool HasArea(int area) => IsValid(area) && (_excluded & (1u << area)) == 0;
 
     public void SetArea(int area)
     {
-        if (IsValid(area)) excluded &= ~(1u << area);
+        if (IsValid(area)) _excluded &= ~(1u << area);
     }
 
     public void RemoveArea(int area)
     {
-        if (IsValid(area)) excluded |= 1u << area;
+        if (IsValid(area)) _excluded |= 1u << area;
     }
 
     /// <summary>True when the two masks share at least one area.</summary>
@@ -223,16 +223,16 @@ public struct NavMeshAreaMask : ISerializable
 
     private static bool IsValid(int area) => (uint)area < NavMeshAreas.MaxAreas;
 
-    public override readonly bool Equals(object? obj) => obj is NavMeshAreaMask other && excluded == other.excluded;
-    public override readonly int GetHashCode() => excluded.GetHashCode();
+    public override readonly bool Equals(object? obj) => obj is NavMeshAreaMask other && _excluded == other._excluded;
+    public override readonly int GetHashCode() => _excluded.GetHashCode();
 
-    public static bool operator ==(NavMeshAreaMask left, NavMeshAreaMask right) => left.excluded == right.excluded;
-    public static bool operator !=(NavMeshAreaMask left, NavMeshAreaMask right) => left.excluded != right.excluded;
+    public static bool operator ==(NavMeshAreaMask left, NavMeshAreaMask right) => left._excluded == right._excluded;
+    public static bool operator !=(NavMeshAreaMask left, NavMeshAreaMask right) => left._excluded != right._excluded;
 
     public readonly void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("mask", new EchoObject(Mask));
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
-        => excluded = value.TryGet("mask", out EchoObject? mask) ? ~mask!.UIntValue : 0u;
+        => _excluded = value.TryGet("mask", out EchoObject? mask) ? ~mask!.UIntValue : 0u;
 
     public override readonly string ToString() => $"NavMeshAreaMask(0x{Mask:X8})";
 }
@@ -329,7 +329,7 @@ public ref struct NavMeshQueryLease
     public void Dispose()
     {
         if (_instance == null) return;
-        _instance.QueryPool.Add(Query);
+        _instance._queryPool.Add(Query);
         _instance.ExitRead();
         _instance = null;
     }

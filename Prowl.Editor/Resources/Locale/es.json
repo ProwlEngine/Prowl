@@ -545,7 +545,7 @@
   "pref.row_height": "Altura de fila",
   "pref.menu_bar_height": "Altura de barra de menu",
   "pref.status_bar_height": "Altura de barra de estado",
-  "pref.label_width": "Ancho de etiqueta",
+  "pref.label_width": "Ancho de etiqueta (%)",
   "pref.dock_spacing": "Espaciado del dock",
   "pref.tab_bar_height": "Altura de barra de pestanas",
   "pref.tab_padding": "Relleno de pestana",

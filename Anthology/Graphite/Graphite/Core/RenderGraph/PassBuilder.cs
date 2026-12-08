@@ -20,9 +20,9 @@ public sealed class PassBuilder
     public TextureHandle Read(TextureHandle texture, TextureState usage = TextureState.Sampled, TextureState? depthUsage = null)
     {
         FramePass pass = Pass();
-        FrameResource resource = Latest(pass, texture.Index, texture.Id, texture.Version, isTexture: true);
+        FrameResource resource = Latest(pass, texture._index, texture.Id, texture._version, isTexture: true);
         RequireWritten(pass, resource);
-        Record(pass, ResourceAccess.Texture(resource.Id, texture.Index, texture.Version, usage, depthUsage, isOutput: false), resource);
+        Record(pass, ResourceAccess.Texture(resource.Id, texture._index, texture._version, usage, depthUsage, isOutput: false), resource);
         return texture;
     }
 
@@ -30,18 +30,18 @@ public sealed class PassBuilder
     public TextureHandle Write(TextureHandle texture, TextureState usage = TextureState.Attachment, TextureState? depthUsage = null, TargetLoadStoreOps? firstWrite = null)
     {
         FramePass pass = Pass();
-        FrameResource resource = Latest(pass, texture.Index, texture.Id, texture.Version, isTexture: true);
-        Record(pass, ResourceAccess.Texture(resource.Id, texture.Index, resource.Version + 1, usage, depthUsage, isOutput: true, firstWrite), resource);
-        return new TextureHandle(resource.Id, texture.Index, NewVersion(pass, resource));
+        FrameResource resource = Latest(pass, texture._index, texture.Id, texture._version, isTexture: true);
+        Record(pass, ResourceAccess.Texture(resource.Id, texture._index, resource.Version + 1, usage, depthUsage, isOutput: true, firstWrite), resource);
+        return new TextureHandle(resource.Id, texture._index, NewVersion(pass, resource));
     }
 
     /// <summary>Declares a buffer read. Returns the handle it was given.</summary>
     public BufferHandle Read(BufferHandle buffer, BufferAccess usage = BufferAccess.AllReads)
     {
         FramePass pass = Pass();
-        FrameResource resource = Latest(pass, buffer.Index, buffer.Id, buffer.Version, isTexture: false);
+        FrameResource resource = Latest(pass, buffer._index, buffer.Id, buffer._version, isTexture: false);
         RequireWritten(pass, resource);
-        Record(pass, ResourceAccess.Buffer(resource.Id, buffer.Index, buffer.Version, usage, isOutput: false), resource);
+        Record(pass, ResourceAccess.Buffer(resource.Id, buffer._index, buffer._version, usage, isOutput: false), resource);
         return buffer;
     }
 
@@ -49,9 +49,9 @@ public sealed class PassBuilder
     public BufferHandle Write(BufferHandle buffer, BufferAccess usage = BufferAccess.ShaderRead | BufferAccess.ShaderWrite)
     {
         FramePass pass = Pass();
-        FrameResource resource = Latest(pass, buffer.Index, buffer.Id, buffer.Version, isTexture: false);
-        Record(pass, ResourceAccess.Buffer(resource.Id, buffer.Index, resource.Version + 1, usage, isOutput: true), resource);
-        return new BufferHandle(resource.Id, buffer.Index, NewVersion(pass, resource));
+        FrameResource resource = Latest(pass, buffer._index, buffer.Id, buffer._version, isTexture: false);
+        Record(pass, ResourceAccess.Buffer(resource.Id, buffer._index, resource.Version + 1, usage, isOutput: true), resource);
+        return new BufferHandle(resource.Id, buffer._index, NewVersion(pass, resource));
     }
 
     private FramePass Pass()

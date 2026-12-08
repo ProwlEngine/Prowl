@@ -12,16 +12,16 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf111")] // Circle
 public sealed class SphereCollider : Collider
 {
-    [SerializeField] private float radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
 
-    public float Radius { get => radius; set { radius = value; Rebuild(); } }
+    public float Radius { get => _radius; set { _radius = value; Rebuild(); } }
 
-    public override RigidBodyShape[] CreateShapes() => [new SphereShape(Maths.Max(radius, 0.01f))];
+    public override RigidBodyShape[] CreateShapes() => [new SphereShape(Maths.Max(_radius, 0.01f))];
 
     public override void DrawGizmosSelected()
     {
         Debug.PushMatrix(GizmoMatrix);
-        Debug.DrawWireSphere(Float3.Zero, radius, Color.Green);
+        Debug.DrawWireSphere(Float3.Zero, _radius, Color.Green);
         Debug.PopMatrix();
     }
 }

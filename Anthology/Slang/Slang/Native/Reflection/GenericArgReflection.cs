@@ -10,11 +10,11 @@ namespace Prowl.Slang.Native;
 internal unsafe struct GenericArgReflection
 {
     [FieldOffset(0)]
-    public TypeReflection* typeVal;
+    public TypeReflection* TypeVal;
 
     [FieldOffset(0)]
-    public long intVal;
+    public long IntVal;
 
     [FieldOffset(0)]
-    public CBool boolVal;
+    public CBool BoolVal;
 }

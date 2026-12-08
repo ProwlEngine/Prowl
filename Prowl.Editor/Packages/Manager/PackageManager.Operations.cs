@@ -200,9 +200,9 @@ public sealed partial class PackageManager
         foreach (PlannedPackage p in plan)
             if (_status.TryGetValue(p.Name, out PackageStatus? status))
             {
-                Interlocked.Increment(ref status.Generation);
+                Interlocked.Increment(ref status._generation);
                 status.Modified = null;
-                status.HashedFingerprint = null;
+                status._hashedFingerprint = null;
             }
         Reconcile(plan.Select(p => p.Name));
 
@@ -612,19 +612,19 @@ public sealed partial class PackageManager
                 if (IsBusy || p.Folder == null || !Directory.Exists(p.Folder)) continue;
                 if ((PackageMarker.Read(p.Folder)?.ContentHash ?? p.InstalledHash) is not { } installed) continue;
                 PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
-                int generation = Volatile.Read(ref status.Generation);
+                int generation = Volatile.Read(ref status._generation);
                 string fingerprint = PackageFiles.QuickFingerprint(p.Folder);
-                if (fingerprint == status.HashedFingerprint && status.HashedAgainst == installed) continue;
+                if (fingerprint == status._hashedFingerprint && status._hashedAgainst == installed) continue;
 
                 bool modified = ContentHasher(p.Folder, cancel) != installed;
                 // An operation that started meanwhile, or came and went, may have replaced the folder: its answer is stale.
                 if (IsBusy) break;
-                if (Volatile.Read(ref status.Generation) != generation) continue;
+                if (Volatile.Read(ref status._generation) != generation) continue;
                 if (PackageMarker.Read(p.Folder)?.ContentHash is { } now && now != installed) continue;
                 changed |= status.Modified != modified;
                 status.Modified = modified;
-                status.HashedFingerprint = fingerprint;
-                status.HashedAgainst = installed;
+                status._hashedFingerprint = fingerprint;
+                status._hashedAgainst = installed;
             }
             if (changed) Reload();
         }, cancel);

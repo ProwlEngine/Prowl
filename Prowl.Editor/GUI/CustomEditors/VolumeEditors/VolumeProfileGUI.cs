@@ -162,7 +162,7 @@ public static class VolumeProfileGUI
         Type type = parameter.ValueType;
         RangeAttribute? range = field.GetCustomAttribute<RangeAttribute>();
         bool ranged = range != null && (type == typeof(float) || type == typeof(int));
-        if (ranged) RangeSliderDrawer.Pending = range;
+        if (ranged) RangeSliderDrawer.s_pending = range;
         try
         {
             PropertyGridUtils.DrawField(paper, id, label, type, parameter.BoxedValue, value =>
@@ -173,7 +173,7 @@ public static class VolumeProfileGUI
         }
         finally
         {
-            if (ranged) RangeSliderDrawer.Pending = null;
+            if (ranged) RangeSliderDrawer.s_pending = null;
         }
     }
 

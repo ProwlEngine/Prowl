@@ -545,7 +545,7 @@
   "pref.row_height": "行高",
   "pref.menu_bar_height": "菜单栏高度",
   "pref.status_bar_height": "状态栏高度",
-  "pref.label_width": "标签宽度",
+  "pref.label_width": "标签宽度 (%)",
   "pref.dock_spacing": "停靠区间距",
   "pref.tab_bar_height": "标签栏高度",
   "pref.tab_padding": "标签内边距",

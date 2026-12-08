@@ -47,7 +47,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private const float NarrowDetail = 560f;
 
     // An update check talks to GitHub once or twice per package, and GitHub allows 60 anonymous calls an hour.
-    private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan s_updateCheckInterval = TimeSpan.FromMinutes(30);
     private static DateTime s_lastUpdateCheck = DateTime.MinValue;
 
     // Where a package comes from, told by colour as well as by icon. GitHub is neutral so it reads as neither the
@@ -186,7 +186,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             Forget(manager.RefreshModifiedAsync());
         }
 
-        if (now - s_lastUpdateCheck > UpdateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
+        if (now - s_lastUpdateCheck > s_updateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
         {
             s_lastUpdateCheck = now;
             Forget(manager.CheckForUpdatesAsync(unattended: true));
@@ -1004,19 +1004,19 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static void TextReport(string title, string text)
     {
         // A long report scrolls rather than being cut off; a short one takes only the room it needs.
-        const float dialogW = 520f, bodyW = dialogW - 22f;
+        const float DialogW = 520f, BodyW = DialogW - 22f;
         int lines = text.Split('\n').Sum(l => 1 + l.Length / 72);
         float bodyH = Math.Clamp(lines * 18f + 8f, 40f, 360f);
 
         DialogModal? dialog = null;
         dialog = Origami.Dialog(title, paper =>
         {
-            Origami.ScrollView(paper, "pm_rep_scroll", bodyW, bodyH).Body(() =>
+            Origami.ScrollView(paper, "pm_rep_scroll", BodyW, bodyH).Body(() =>
             {
                 using (paper.Column("pm_rep_body").Height(UnitValue.Auto).Padding(0, 10, 0, 0).Enter())
                     PackageDialogs.Paragraph(paper, "pm_rep_t", text, EditorTheme.Ink500);
             });
-        }, dialogW);
+        }, DialogW);
         // As the editor's other dialogs: the actions first, the one that closes it last.
         dialog.Button(Loc.Get("pkg.copy_text"), () =>
         {

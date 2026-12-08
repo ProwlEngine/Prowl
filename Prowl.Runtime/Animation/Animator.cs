@@ -285,7 +285,7 @@ public class Animator : Component
         if (_graph == null || asset.IsNotValid() || !asset.TryGetCompiledMaps(_graph.Graph.Graph, out IReadOnlyDictionary<string, int>? nodes, out _)) return null;
 
         foreach (GraphNodeRecord record in asset.Nodes)
-            if (record.Type == AnimationNodeIds.ExternalPose && record.Get(ExternalPoseNode.NameSetting) == name
+            if (record.Type == AnimationNodeIds.ExternalPose && record.Get(ExternalPoseNode.s_nameSetting) == name
                 && nodes.TryGetValue(record.Id, out int index))
                 return _graph.Graph.TryGetNodeInstance(index) as ExternalPoseInstance;
         return null;

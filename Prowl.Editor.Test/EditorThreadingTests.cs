@@ -53,16 +53,16 @@ public class EditorThreadingTests : IDisposable
         MainThreadContext.Install();
         ConsolePanel.EnsureSubscribed();
         string line = $"threaded {Guid.NewGuid()}";
-        const int threads = 8, each = 250;
+        const int Threads = 8, Each = 250;
 
-        Task[] writers = new Task[threads];
-        for (int t = 0; t < threads; t++)
-            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
+        Task[] writers = new Task[Threads];
+        for (int t = 0; t < Threads; t++)
+            writers[t] = Task.Run(() => { for (int i = 0; i < Each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
 
         while (!Task.WhenAll(writers).IsCompleted)
             ConsolePanel.LogCounts();
 
-        Assert.Equal(threads * each, ConsolePanel.CountOf(line));
+        Assert.Equal(Threads * Each, ConsolePanel.CountOf(line));
     }
 
     /// <summary>With no loop every thread counts as the main one, which must not let them write the store together.</summary>
@@ -72,17 +72,17 @@ public class EditorThreadingTests : IDisposable
         MainThreadContext.Uninstall();
         ConsolePanel.EnsureSubscribed();
         string line = $"loopless {Guid.NewGuid()}";
-        const int threads = 8, each = 250;
+        const int Threads = 8, Each = 250;
 
-        Task[] writers = new Task[threads];
-        for (int t = 0; t < threads; t++)
-            writers[t] = Task.Run(() => { for (int i = 0; i < each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
+        Task[] writers = new Task[Threads];
+        for (int t = 0; t < Threads; t++)
+            writers[t] = Task.Run(() => { for (int i = 0; i < Each; i++) Debug.Log(line); }, TestContext.Current.CancellationToken);
 
         Task readers = Task.Run(() => { while (!Task.WhenAll(writers).IsCompleted) ConsolePanel.LogCounts(); }, TestContext.Current.CancellationToken);
         while (!Task.WhenAll(writers).IsCompleted) ConsolePanel.LastLog();
         readers.Wait(TestContext.Current.CancellationToken);
 
-        Assert.Equal(threads * each, ConsolePanel.CountOf(line));
+        Assert.Equal(Threads * Each, ConsolePanel.CountOf(line));
     }
 
     /// <summary>Nothing drains while no console or status bar is drawn, so what waits has to stay bounded.</summary>

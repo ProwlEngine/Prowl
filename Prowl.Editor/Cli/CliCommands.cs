@@ -522,7 +522,7 @@ public static class CliEval
             : "#line 1\n" + body + "\n#line default\nreturn null;";
 
         string source =
-            string.Concat(s_defaultUsings.Select(u => $"using {u};\n")) + userUsingsLine(usings) +
+            string.Concat(s_defaultUsings.Select(u => $"using {u};\n")) + UserUsingsLine(usings) +
             "#pragma warning disable CS1998, CS0162\n" +
             "public static class ProwlEval\n{\n" +
             "    public static async Task<object?> Run()\n    {\n" + runBody + "\n    }\n" +
@@ -558,7 +558,7 @@ public static class CliEval
             });
         throw new CliException(string.Join("\n", errors));
 
-        static string userUsingsLine(string usings) => usings.Length == 0 ? "" : usings + "\n";
+        static string UserUsingsLine(string usings) => usings.Length == 0 ? "" : usings + "\n";
     }
 
     private static bool IsExpression(string text)

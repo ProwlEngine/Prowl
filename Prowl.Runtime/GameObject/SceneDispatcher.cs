@@ -547,11 +547,11 @@ internal sealed class SceneDispatcher
         return found;
     }
 
-    [ThreadStatic] private static Stack<Component[]>? t_buffers;
+    [ThreadStatic] private static Stack<Component[]>? s_buffers;
 
     private static Component[] Rent(int minimum)
     {
-        Stack<Component[]> pool = t_buffers ??= new Stack<Component[]>();
+        Stack<Component[]> pool = s_buffers ??= new Stack<Component[]>();
 
         while (pool.TryPop(out Component[]? buffer))
             if (buffer.Length >= minimum)
@@ -563,6 +563,6 @@ internal sealed class SceneDispatcher
     private static void Release(Component[] buffer, int used)
     {
         Array.Clear(buffer, 0, used);
-        (t_buffers ??= new Stack<Component[]>()).Push(buffer);
+        (s_buffers ??= new Stack<Component[]>()).Push(buffer);
     }
 }
