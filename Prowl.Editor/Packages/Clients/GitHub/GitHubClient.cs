@@ -111,9 +111,9 @@ public sealed class GitHubClient
         TreeResponse tree = await CallAsync(() => _api.Git.Tree.GetRecursive(owner, repo, target), $"{owner}/{repo}", null, cancel).ConfigureAwait(false);
         if (tree?.Tree == null) throw new PackageException($"GitHub answered with an unexpected listing for {owner}/{repo}.");
         List<string> folders = GitClient.PackageFoldersIn(tree.Tree.Select(node => node.Path ?? ""));
-        // A listing cut short by GitHub proves nothing when it found no package.json.
-        if (folders.Count == 0 && tree.Truncated)
-            throw new PackageException($"{owner}/{repo} is too large to list.");
+        // A listing GitHub cut short may miss folders, so it is read through git instead.
+        if (tree.Truncated)
+            throw new GitHubAccessException($"{owner}/{repo} is too large for GitHub to list whole.");
         return folders;
     }
 
