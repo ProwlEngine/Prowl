@@ -70,6 +70,16 @@ public class WeaverLoaderTests : WeaverTestBase
     }
 
     [Fact]
+    public void AWeaverLoadsTheHelperBesideIt()
+    {
+        string dir = Path.Combine(Root, "Weavers");
+        string helper = EmitFile(Path.Combine(dir, "Acme.Names.dll"), "public static class Names { public const string Field = \"FromHelper\"; public static string Get() => Field; }");
+        string dll = EmitFile(Path.Combine(dir, "Acme.Weave.dll"), Weaver("x").Replace("\"x\"", "Names.Get()"), [.. WeaverReferences, helper]);
+
+        Assert.Equal(["FromHelper"], WeaveWith(dll));
+    }
+
+    [Fact]
     public void AWeaverReplacedInPlaceLoadsTheNewBuild()
     {
         string dll = EmitFile(Path.Combine(Root, "Weavers", "Acme.Weave.dll"), Weaver("First"), WeaverReferences);
