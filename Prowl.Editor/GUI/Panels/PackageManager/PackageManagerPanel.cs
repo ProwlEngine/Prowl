@@ -184,7 +184,9 @@ public sealed partial class PackageManagerPanel : DockPanel
             // Only steer the window when the user is still looking at the list the package lands in.
             if (_scope == Scope.Project)
             {
-                if (!Matches(manager.Find(installed), _filter)) _filter = "";
+                InstalledPackage? package = manager.Find(installed);
+                if (!Matches(package, _filter)) _filter = "";
+                if (package != null) _collapsed.Remove(GroupOf(package));
                 _selected = installed;
                 _revealSelection = true;
             }
