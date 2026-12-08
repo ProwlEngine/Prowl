@@ -526,12 +526,19 @@ public sealed partial class PackageManagerPanel
         then();
     }
 
-    // The line a confirmation adds when scripts open on the package have unsaved changes.
-    private static void AddUnsavedNote(List<string> notes, InstalledPackage package)
+    // Asks before a change to the package's files, which saves the scripts open on it first, and says so when there are any.
+    private static void ConfirmSaving(InstalledPackage package, string title, string body, string label, bool danger, Action run,
+        List<string> info, (string, Action)? alternative = null)
     {
         IReadOnlyList<string> unsaved = UnsavedScripts(package);
-        if (unsaved.Count > 0) notes.Insert(0, Loc.Get("pkg.saves_scripts_first", new { list = string.Join(", ", unsaved) }));
+        if (unsaved.Count > 0) info.Insert(0, Loc.Get("pkg.saves_scripts_first", new { list = string.Join(", ", unsaved) }));
+        PackageDialogs.Confirm(title, body, label, danger, () => WithScriptsSaved(package, run), alternative, info);
     }
+
+    // An unlocked package whose changes are not known yet is treated as changed: finding out after is too late.
+    // So are scripts open on it with unsaved edits, which the new files would leave nowhere to save to.
+    private static bool MayHaveEdits(InstalledPackage package, PackageStatus status, bool unsaved)
+        => package.Source == PackageSource.Remote && (package.State == FolderState.Modified || package.Editable && status.Modified == null || unsaved);
 
     // An icon, a title with a line of explanation under it, and the switch that changes it. The icon and the text
     // flip the switch too; the switch is a separate target, so one click never reaches both.
@@ -943,11 +950,9 @@ public sealed partial class PackageManagerPanel
 
         var info = new List<string>();
         bool unsaved = UnsavedScripts(package).Count > 0;
-        bool hasEdits = package.Source == PackageSource.Remote && package.State != FolderState.Missing
-            && (package.State == FolderState.Modified || package.Editable && status.Modified == null || unsaved);
+        bool hasEdits = package.State != FolderState.Missing && MayHaveEdits(package, status, unsaved);
         if (package.State is not (FolderState.Invalid or FolderState.Missing) && (package.Source == PackageSource.Local || hasEdits))
             info.Add(Loc.Get("pkg.remove_keeps_backup", new { folder = BackupFolder(manager) }));
-        AddUnsavedNote(info, package);
 
         // The safer way out, where there is one: keep an unlisted package as the project's own, keep edits by owning
         // the package, keep using a copied package by putting the original back, or keep the project's own work by exporting it.
@@ -962,8 +967,8 @@ public sealed partial class PackageManagerPanel
             _ => null,
         };
 
-        PackageDialogs.Confirm(Loc.Get("pkg.remove_title", new { name = package.Title }), body,
-            Loc.Get("pkg.remove"), danger: true, () => WithScriptsSaved(package, () => manager.Remove(package.Name)), alternative: alternative, info: info);
+        ConfirmSaving(package, Loc.Get("pkg.remove_title", new { name = package.Title }), body,
+            Loc.Get("pkg.remove"), danger: true, () => manager.Remove(package.Name), info, alternative);
     }
 
     // Owning the package keeps its edits, but that is a change for the whole project, so the dialog says what it means.
@@ -975,39 +980,30 @@ public sealed partial class PackageManagerPanel
 
     private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target)
     {
-        // An unlocked package whose changes are not known yet is treated as changed: finding out after is too late.
-        // So are scripts open on it with unsaved edits, which the new files would leave nowhere to save to.
         bool unsaved = UnsavedScripts(package).Count > 0;
-        bool mayHaveEdits = package.Source == PackageSource.Remote && (package.State == FolderState.Modified || package.Editable && status.Modified == null || unsaved);
-        if (!mayHaveEdits)
+        if (!MayHaveEdits(package, status, unsaved))
         {
             manager.ChangeVersion(package.Name, target);
             return;
         }
 
         var info = new List<string> { Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
-        AddUnsavedNote(info, package);
         (string, Action) alternative = LocalCopyInstead(manager, package, info);
-        PackageDialogs.Confirm(Loc.Get("pkg.update_modified_title", new { name = package.Title }),
+        ConfirmSaving(package, Loc.Get("pkg.update_modified_title", new { name = package.Title }),
             package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"),
-            Loc.Get("pkg.update_anyway"), danger: true,
-            () => WithScriptsSaved(package, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true)), alternative: alternative, info: info);
+            Loc.Get("pkg.update_anyway"), danger: true, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true), info, alternative);
     }
 
     private static void ConfirmRevert(PackageManager manager, InstalledPackage package)
     {
-        var info = new List<string> { Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) }) };
-        AddUnsavedNote(info, package);
-        PackageDialogs.Confirm(Loc.Get("pkg.revert_title", new { name = package.Title }),
-            Loc.Get("pkg.revert_body", new { origin = OriginText(package) }),
-            Loc.Get("pkg.revert"), danger: true, () => WithScriptsSaved(package, () => manager.RevertToOrigin(package.Name)), info: info);
+        ConfirmSaving(package, Loc.Get("pkg.revert_title", new { name = package.Title }), Loc.Get("pkg.revert_body", new { origin = OriginText(package) }),
+            Loc.Get("pkg.revert"), danger: true, () => manager.RevertToOrigin(package.Name),
+            [Loc.Get("pkg.update_keeps_backup", new { folder = BackupFolder(manager) })]);
     }
 
     private static void ConfirmLocalCopy(PackageManager manager, InstalledPackage package)
     {
-        var info = new List<string>();
-        AddUnsavedNote(info, package);
-        PackageDialogs.Confirm(Loc.Get("pkg.local_copy_title", new { name = package.Title }), Loc.Get("pkg.local_copy_body"),
-            Loc.Get("pkg.make_local_copy"), danger: false, () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)), info: info);
+        ConfirmSaving(package, Loc.Get("pkg.local_copy_title", new { name = package.Title }), Loc.Get("pkg.local_copy_body"),
+            Loc.Get("pkg.make_local_copy"), danger: false, () => manager.MakeLocalCopy(package.Name), []);
     }
 }
