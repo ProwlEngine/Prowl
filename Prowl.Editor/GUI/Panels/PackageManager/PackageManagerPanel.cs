@@ -373,12 +373,12 @@ public sealed partial class PackageManagerPanel : DockPanel
     private void OpenAddMenu(Paper paper, PackageManager manager)
         => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, menu =>
         {
-            menu.Item(Loc.Get("pkg.add_github"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)), icon: EditorIcons.CodeBranch);
+            menu.Item(Loc.Get("pkg.add_github"), () => AddFromAddress(manager), icon: EditorIcons.CodeBranch);
             if (CatalogSchemes().Count > 0)
                 menu.Item(Loc.Get("pkg.add_nuget"), () => SetScope(Scope.Gallery), icon: EditorIcons.Globe);
             menu.Item(Loc.Get("pkg.add_disk"), () => AddFromDisk(manager), icon: EditorIcons.HardDrive);
             menu.Separator();
-            menu.Item(Loc.Get("pkg.create_new"), () => CreatePackageDialog.Open(manager, SelectWhenDone), icon: EditorIcons.FolderPlus);
+            menu.Item(Loc.Get("pkg.create_new"), () => CreatePackage(manager), icon: EditorIcons.FolderPlus);
         });
 
     private static string SchemeLabel(string scheme)
@@ -421,6 +421,10 @@ public sealed partial class PackageManagerPanel : DockPanel
     // A menu item, disabled when there is a reason why, which it says on hover as a disabled button does.
     private static void MenuItem(ContextBuilder menu, string label, Action act, string icon, string? disabledWhy, string shortcut = "")
         => menu.Item(label, act, enabled: disabledWhy == null, icon: icon, shortcut: shortcut, tooltip: disabledWhy ?? "");
+
+    private void AddFromAddress(PackageManager manager) => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager));
+
+    private void CreatePackage(PackageManager manager) => CreatePackageDialog.Open(manager, SelectWhenDone);
 
     private void AddFromDisk(PackageManager manager)
         => EditorApplication.OpenFileDialog(FileDialogMode.SelectFolder, folder =>
@@ -742,12 +746,12 @@ public sealed partial class PackageManagerPanel : DockPanel
             // During a build nothing can be added yet; browsing can go ahead.
             bool can = CanChange(manager);
             string why = can ? "" : BlockedTooltip();
-            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddressDialog.Open(manager, SelectWhenDone, SwitchFromDialog(manager)))
+            Origami.Button(paper, "pm_empty_gh", Loc.Get("pkg.add_github_short"), () => AddFromAddress(manager))
                 .Small().Primary().LeadingIcon(EditorIcons.CodeBranch).Disabled(!can).Tooltip(why).Show();
             if (PackageSources.IsEnabled(_galleryScheme))
                 Origami.Button(paper, "pm_empty_ng", Loc.Get("pkg.browse_nuget"), () => SetScope(Scope.Gallery))
                     .Small().Outline().LeadingIcon(EditorIcons.Globe).Show();
-            Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new_short"), () => CreatePackageDialog.Open(manager, SelectWhenDone))
+            Origami.Button(paper, "pm_empty_new", Loc.Get("pkg.create_new_short"), () => CreatePackage(manager))
                 .Small().Ghost().LeadingIcon(EditorIcons.FolderPlus).Disabled(!can).Tooltip(why).Show();
         });
 
