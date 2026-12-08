@@ -233,7 +233,8 @@ public sealed class DropdownBuilder<T>
                         .IsNotInteractable()
                         .Text(triggerText, font)
                         .TextColor(isEmpty ? ink.C300 : ink.C500)
-                        .FontSize(m.FontSize);
+                        .FontSize(m.FontSize)
+                        .Clip();
 
                     if (!_hideChevron)
                     {
