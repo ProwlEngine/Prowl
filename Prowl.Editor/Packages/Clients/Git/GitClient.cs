@@ -529,8 +529,6 @@ public sealed partial class GitClient
         }
     }
 
-    internal const string SignInHint = " If the repository is private, sign in to it with git first (cloning it once in a terminal does), or check your SSH key.";
-
     // What git said went wrong, kept to its own words, with what to do for the usual ones.
     private static PackageException Failure(string doing, string error)
     {
@@ -541,7 +539,7 @@ public sealed partial class GitClient
         said = Regex.Replace(said, "^(fatal|error): ", "");
         string hint = error.Contains("Authentication failed", StringComparison.OrdinalIgnoreCase) || error.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)
                 || error.Contains("could not read Username", StringComparison.OrdinalIgnoreCase) || error.Contains("Could not read from remote repository", StringComparison.OrdinalIgnoreCase)
-            ? SignInHint
+            ? " If the repository is private, sign in to it with git first (cloning it once in a terminal does), or check your SSH key."
             : "";
         string message = $"git couldn't {doing}: {said.TrimEnd('.')}.{hint}";
         // "unable to access" is git's HTTP failing (no connection, a proxy, a certificate), not the repository.

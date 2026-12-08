@@ -65,8 +65,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         try { return await call(GitAfter(api)); }
         catch (PackageException git) when (api is GitHubAccessException or GitHubTokenRefusedException)
         {
-            // GitHub's message already says what to do about a private repository.
-            string message = $"{api.Message} Through git: {git.Message.Replace(GitClient.SignInHint, "")}";
+            string message = $"{api.Message} Through git: {git.Message}";
             throw git is GitUnreachableException ? new GitUnreachableException(message) : new PackageException(message, git);
         }
     }
