@@ -272,15 +272,17 @@ public sealed partial class GitClient
             .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
             .Any(f => File.ReadAllText(f).Contains("filter=lfs", StringComparison.Ordinal));
         if (!usesLfs) return;
+        // Only files still holding a pointer matter: LFS lines in .gitattributes alone, with the files committed as they are, need nothing.
+        string[] pointers = [.. Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(repo, f).Replace('\\', '/'))
+            .Where(f => !f.StartsWith(".git/", StringComparison.Ordinal) && IsLfsPointer(Path.Combine(repo, f)))];
+        if (pointers.Length == 0) return;
+
         string message = $"{what} keeps some files in Git LFS, which needs git-lfs installed to download: install it from https://git-lfs.com, then try again.";
         (int exit, _, _) = await RunAsync(repo, null, s_listTimeout, cancel, null, false, "lfs", "version").ConfigureAwait(false);
         if (exit != 0) throw new PackageException(message);
 
         // git-lfs installed but not set up (no git lfs install) leaves the pointers in place without a word.
-        string[] pointers = [.. Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(repo, f).Replace('\\', '/'))
-            .Where(f => !f.StartsWith(".git/", StringComparison.Ordinal) && IsLfsPointer(Path.Combine(repo, f)))];
-        if (pointers.Length == 0) return;
         string attributes = await RunOrThrowAsync(repo, null, s_listTimeout, $"read the attributes of {what}", cancel, false,
             ["check-attr", "filter", "--", .. pointers]).ConfigureAwait(false);
         if (attributes.Split('\n').Any(l => l.TrimEnd().EndsWith(": filter: lfs", StringComparison.Ordinal)))
