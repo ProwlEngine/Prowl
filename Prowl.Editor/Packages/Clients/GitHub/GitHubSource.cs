@@ -50,17 +50,31 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public override string? VersionIn(string spec) => Parse(spec).Ref;
     protected override string? SubPathOf(string spec) => Parse(spec).SubPath;
 
-    // A private repository, a listing cut short, or the API's limit, still works through git and its credential helpers.
-    internal bool ShouldFallBack(Exception ex) => FallBackToGit && ex is GitHubAccessException or GitHubListingTruncatedException or PackageRateLimitException;
+    // A private repository, a listing cut short, the API's limit, or a token GitHub refused (one left in the environment,
+    // expired) still works through git and its credential helpers.
+    internal bool ShouldFallBack(Exception ex)
+        => FallBackToGit && ex is GitHubAccessException or GitHubListingTruncatedException or PackageRateLimitException or GitHubTokenRefusedException;
 
-    // A token the API says cannot read the repository would fail git the same way, so git goes without it.
-    internal GitClient GitAfter(Exception ex) => ex is GitHubAccessException { TokenLacksAccess: true } && Api.HasToken ? _git.WithoutGitHubToken() : _git;
+    // A token the API says cannot read the repository, or refuses outright, would fail git the same way, so git goes without it.
+    internal GitClient GitAfter(Exception ex)
+        => ex is GitHubAccessException { TokenLacksAccess: true } or GitHubTokenRefusedException && Api.HasToken ? _git.WithoutGitHubToken() : _git;
+
+    // Git can't tell a mistyped repository from a private one, so when it fails too, GitHub's own reading is kept with git's.
+    private async Task<T> ThroughGitAsync<T>(Exception api, Func<GitClient, Task<T>> call)
+    {
+        try { return await call(GitAfter(api)); }
+        catch (PackageException git) when (api is GitHubAccessException or GitHubTokenRefusedException)
+        {
+            string message = $"{api.Message} Through git: {git.Message}";
+            throw git is GitUnreachableException ? new GitUnreachableException(message) : new PackageException(message, git);
+        }
+    }
 
     public override async Task<IReadOnlyList<string>> ListVersionsAsync(string spec, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(spec);
         try { return Newest((await Api.ListTagsAsync(l.Owner, l.Repository, cancel)).Select(t => t.Name)); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { return Newest((await GitAfter(ex).ListTagsAsync(HttpsUrl(l), cancel)).Select(t => t.Name)); }
+        catch (Exception ex) when (ShouldFallBack(ex)) { return Newest((await ThroughGitAsync(ex, git => git.ListTagsAsync(HttpsUrl(l), cancel))).Select(t => t.Name)); }
     }
 
     public override async Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel)
@@ -69,7 +83,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         string? reference = PinOrDefault(pin) ?? l.Ref;
         string commit;
         try { commit = await Api.ResolveCommitAsync(l.Owner, l.Repository, reference, cancel); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { commit = await GitAfter(ex).ResolveCommitAsync(HttpsUrl(l), reference, cancel); }
+        catch (Exception ex) when (ShouldFallBack(ex)) { commit = await ThroughGitAsync(ex, git => git.ResolveCommitAsync(HttpsUrl(l), reference, cancel)); }
         return new ResolvedPackage(Scheme, Normalize(spec), commit, reference);
     }
 
@@ -89,7 +103,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         bool limited = false;
         try { releases = await Api.ListReleasesAsync(l.Owner, l.Repository, cancel); }
         catch (PackageRateLimitException) { releases = []; limited = true; }
-        catch (GitHubAccessException) { releases = []; }
+        catch (Exception ex) when (ex is GitHubAccessException || ex is GitHubTokenRefusedException && FallBackToGit) { releases = []; }
 
         IReadOnlyList<string> tags = await ListVersionsAsync(spec, cancel);
         var result = new List<ReleaseInfo>();
@@ -125,7 +139,7 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
 
         IReadOnlyList<string> folders;
         try { folders = await Api.ListPackageFoldersAsync(l.Owner, l.Repository, reference, cancel); }
-        catch (Exception ex) when (ShouldFallBack(ex)) { folders = await GitAfter(ex).ListPackageFoldersAsync(HttpsUrl(l), reference, cancel); }
+        catch (Exception ex) when (ShouldFallBack(ex)) { folders = await ThroughGitAsync(ex, git => git.ListPackageFoldersAsync(HttpsUrl(l), reference, cancel)); }
         lock (_folders) _folders[key] = folders;
         return folders;
     }
@@ -140,7 +154,11 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
         catch (Exception ex) when (ShouldFallBack(ex))
         {
             archive.SetLength(0);
-            await new GitSource(GitAfter(ex)).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + RepositoryLocator.PathQuery(l.SubPath) }, archive, progress, cancel);
+            await ThroughGitAsync(ex, async git =>
+            {
+                await new GitSource(git).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + RepositoryLocator.PathQuery(l.SubPath) }, archive, progress, cancel);
+                return true;
+            });
         }
     }
 }
