@@ -102,4 +102,19 @@ public class PackageWeaverTests : EditorTestHarness
         Assert.All(setup.Weavers, w => Assert.True(IsBuiltIn(w)));
         Assert.DoesNotContain(setup.Inputs, i => i.EndsWith("weavers.json"));
     }
+
+    [Fact]
+    public void DifferentWeaversSharingAFileNameBothRun()
+    {
+        foreach (string name in new[] { "A", "B" })
+        {
+            string folder = Path.Combine(Project.PackagesPath, $"com.acme.{name.ToLowerInvariant()}");
+            Directory.CreateDirectory(Path.Combine(folder, PackageWeavers.Folder));
+            File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "com.acme.{{name.ToLowerInvariant()}}", "version": "1.0.0" }""");
+            File.WriteAllBytes(Path.Combine(folder, PackageWeavers.Folder, "Weaver.dll"), Emit($"{name}.Weaver",
+                NoOpWeaver.Replace("class W", $"class W{name}"), [typeof(IWeaver).Assembly.Location, typeof(Mono.Cecil.ModuleDefinition).Assembly.Location]));
+        }
+
+        Assert.Equal(2, PackageWeavers.For(Project, "Game", editorUnit: false, []).Weavers.Count(w => !IsBuiltIn(w)));
+    }
 }
