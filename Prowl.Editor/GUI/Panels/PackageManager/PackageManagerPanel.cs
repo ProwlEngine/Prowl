@@ -811,8 +811,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 // A block in force stays in view beside the failure, which otherwise has the bar to itself.
                 PackageBlock blocked = manager.Block;
                 if (blocked != PackageBlock.None)
-                    paper.Box("pm_st_blk").Width(14).Height(StatusH).Tooltip(EditorPackageHost.BlockLabel(blocked))
-                        .Text(BlockIcon(blocked), font).TextColor(BlockColor(blocked)).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
+                    StatusIcon(paper, "pm_st_blk", BlockIcon(blocked), BlockColor(blocked), font, EditorPackageHost.BlockLabel(blocked));
                 StatusIcon(paper, "pm_st_i", failed ? EditorIcons.CircleXmark : EditorIcons.CircleInfo, failed ? EditorTheme.Red400 : EditorTheme.Ink300, font);
                 string text = failed ? Loc.Get("pkg.op_failed", new { title = last.Title, error = last.Error ?? "" })
                                      : Loc.Get("pkg.op_cancelled", new { title = last.Title });
@@ -1044,9 +1043,12 @@ public sealed partial class PackageManagerPanel : DockPanel
             .Text(text, EditorTheme.FontSemiBold ?? font).TextColor(color).FontSize(EditorTheme.FontSizeSmall - 1.5f)
             .Alignment(TextAlignment.MiddleCenter);
 
-    private static void StatusIcon(Paper paper, string id, string icon, Color color, FontFile font)
-        => paper.Box(id).Width(14).Height(StatusH).IsNotInteractable()
+    private static void StatusIcon(Paper paper, string id, string icon, Color color, FontFile font, string? tooltip = null)
+    {
+        ElementBuilder box = paper.Box(id).Width(14).Height(StatusH)
             .Text(icon, font).TextColor(color).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
+        if (tooltip != null) box.Tooltip(tooltip); else box.IsNotInteractable();
+    }
 
     private static void StatusText(Paper paper, string id, string text, Color color, FontFile font)
         => paper.Box(id).Width(UnitValue.StretchOne).Height(StatusH).Tooltip(text)
