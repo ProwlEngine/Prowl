@@ -99,11 +99,12 @@ public class Project
         if (GetAssetPath(full) is not { } resolved || IsHidden(resolved)) return false;
         // A name the file system spells another way (trailing dots or spaces on Windows) would be indexed twice.
         if (!resolved.Equals(ResolveDots(NormalizePrefix(assetPath.Replace('\\', '/').TrimEnd('/'))), PackageFiles.PathComparison)) return false;
-        return IsInside(full, AssetsPath) || PackageFolders().Any(f => IsInside(full, f));
+        return IsInside(full, AssetsPath, PackageFiles.PathComparison) || PackageFolders().Any(f => IsInside(full, f, PackageFiles.PathComparison));
     }
 
-    private static bool IsInside(string fullPath, string folder)
-        => fullPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, PackageFiles.PathComparison);
+    /// <summary> True when the path is strictly inside the folder. </summary>
+    public static bool IsInside(string path, string folder, StringComparison comparison = StringComparison.OrdinalIgnoreCase)
+        => Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, comparison);
 
     /// <summary>
     /// The asset path with "." and ".." segments resolved, so it names its file the one way. A path that leads out of the
