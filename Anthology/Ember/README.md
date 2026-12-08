@@ -74,6 +74,25 @@ Run one reload at a time, and keep the rest of the program away from the objects
 
 - Everything Ember calls back runs on the thread that called `Apply` or `Explain`: `AssemblyBytes`, the diagnostics sink, migrators, `IReloadAware` and `IReloadObserver` hooks, and `[ReloadInitializer]` methods.
 
+## Weavers
+
+`Prowl.Ember.Weavers` is the one seam for IL weavers: a weaver implements `IWeaver`, is marked `[Weaver]`, and gets the compiled assembly through a `WeaveContext`, as a Mono.Cecil `ModuleDefinition` in memory or as a file for tools. The host runs every weaver in `Order`, hands the assembly between the two forms, and keeps the embedded PDB.
+
+```csharp
+[Weaver]
+public sealed class LogCalls : IWeaver
+{
+    public void Execute(WeaveContext context)
+    {
+        foreach (TypeDefinition type in context.Module.Types) { /* plain Cecil */ }
+    }
+}
+```
+
+Ship the DLL in a package's `weavers/` folder (`Weavers/` in a Prowl package), built against this package and nothing else of Prowl. The host's own copies of the contract and Mono.Cecil are always the ones used, so build against Cecil 0.11.x.
+
+The Prowl editor adds two weavers on the same interface: one runs Fody weavers through the Fody package's own task, without MSBuild, and one runs the MSBuild targets packages ship after the compile, through the user's .NET SDK.
+
 ## License
 
 MIT - part of the [Prowl Anthology](https://github.com/ProwlEngine/Prowl/tree/main/Anthology).
