@@ -180,6 +180,7 @@ public sealed class NuGetClient
             if (baseAddress != null)
             {
                 string lowerId = id.ToLowerInvariant(), lowerVersion = parsed.ToNormalizedString().ToLowerInvariant();
+                if (!baseAddress.AbsolutePath.EndsWith('/')) baseAddress = new Uri(baseAddress.GetLeftPart(UriPartial.Path) + "/");
                 var url = new Uri(baseAddress, $"{lowerId}/{lowerVersion}/{lowerId}.{lowerVersion}.nupkg");
                 using HttpResponseMessage response = await _http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
