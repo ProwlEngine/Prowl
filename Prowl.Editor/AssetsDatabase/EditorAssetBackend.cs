@@ -2630,7 +2630,7 @@ public class EditorAssetBackend : AssetBackend
 
     /// <summary>Normalize a path to use forward slashes, relative to Assets/, with no trailing slash.</summary>
     public static string NormalizePath(string path)
-        => Project.NormalizePrefix(path.Replace('\\', '/').TrimEnd('/'));
+        => Project.ResolveDots(Project.NormalizePrefix(path.Replace('\\', '/').TrimEnd('/')));
 
     /// <summary>Resolve a relative path to its absolute form, rejecting any that escape the Assets
     /// folder via ".." segments or a rooted path.</summary>

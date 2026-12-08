@@ -585,6 +585,7 @@ public static class EditorSceneManager
 
     private static bool Write(OpenScene scene, string relativePath)
     {
+        relativePath = EditorAssetBackend.NormalizePath(relativePath);
         if (Project.Current == null || scene.Section is not { IsLoaded: true } section) return false;
         if (IsolatedWorld.Current is { } session)
         {

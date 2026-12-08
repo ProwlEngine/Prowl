@@ -29,6 +29,7 @@ public static class FolderLock
     public static bool IsLocked(Project project, string assetPath, out string reason)
     {
         reason = "";
+        assetPath = Project.ResolveDots(assetPath);
         string absolute = project.GetAbsolutePath(assetPath);
         string? folder = Directory.Exists(absolute) ? absolute : Path.GetDirectoryName(absolute);
         string stop = Path.GetFullPath(Project.IsPackagePath(assetPath) ? project.PackagesPath : project.AssetsPath);

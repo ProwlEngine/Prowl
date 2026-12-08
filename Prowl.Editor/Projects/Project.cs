@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Prowl.Editor.Migration;
+using Prowl.Editor.Packages;
 
 namespace Prowl.Editor.Projects;
 
@@ -95,11 +96,40 @@ public class Project
         if (!IsPackagePath(assetPath) && Path.IsPathRooted(assetPath)) return false;
         // Resolved first, so a ".." anywhere in the path can't lead out of the folder it names.
         string full = Path.GetFullPath(GetAbsolutePath(assetPath));
+        if (GetAssetPath(full) is not { } resolved || IsHidden(resolved)) return false;
         return IsInside(full, AssetsPath) || PackageFolders().Any(f => IsInside(full, f));
     }
 
     private static bool IsInside(string fullPath, string folder)
-        => fullPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        => fullPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, PackageFiles.PathComparison);
+
+    /// <summary>
+    /// The asset path with "." and ".." segments resolved, so it names its file the one way. A path that leads out of the
+    /// project, or into neither asset root, comes back unchanged for the caller to refuse.
+    /// </summary>
+    public static string ResolveDots(string assetPath)
+    {
+        bool package = IsPackagePath(assetPath);
+        string rest = package ? assetPath[PackagesPrefix.Length..] : assetPath;
+        string[] segments = rest.Split('/', '\\');
+        if (!segments.Any(s => s is "." or "..")) return assetPath;
+        if (!package && Path.IsPathRooted(assetPath)) return assetPath;
+
+        var parts = new List<string> { package ? "Packages" : "Assets" };
+        foreach (string segment in segments)
+        {
+            if (segment is "" or ".") continue;
+            if (segment != "..") parts.Add(segment);
+            else if (parts.Count == 0) return assetPath;
+            else parts.RemoveAt(parts.Count - 1);
+        }
+        if (parts.Count == 0) return assetPath;
+
+        string inside = string.Join('/', parts.Skip(1));
+        if (string.Equals(parts[0], "Assets", PackageFiles.PathComparison)) return inside;
+        if (string.Equals(parts[0], "Packages", PackageFiles.PathComparison)) return inside.Length == 0 ? PackagesPrefix : PackagesPrefix + "/" + inside;
+        return assetPath;
+    }
 
     /// <summary> True for the Packages: root itself and anything under it, in any letter case. "Packages:x" is not one. </summary>
     public static bool IsPackagePath(string assetPath)
@@ -118,6 +148,7 @@ public class Project
     /// </summary>
     public bool IsOutsidePackage(string assetPath)
     {
+        assetPath = ResolveDots(assetPath);
         if (!IsPackagePath(assetPath)) return false;
         string rest = assetPath[PackagesPrefix.Length..].Trim('/', '\\');
         int slash = rest.IndexOfAny(['/', '\\']);
