@@ -70,6 +70,26 @@ internal sealed class LocalGitRepository : IDisposable
 
     public static bool GitLfsIsInstalled() => GitIsInstalled() && RunGit(Path.GetTempPath(), "lfs", "version").Exit == 0;
 
+    /// <summary>A stand-in for git in <paramref name="folder"/> that runs one line, of batch on Windows or sh elsewhere,
+    /// then fails "git config" and succeeds at anything else.</summary>
+    public static string FakeGit(string folder, string batch, string sh)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            string cmd = Path.Combine(folder, "git.cmd");
+            File.WriteAllText(cmd, $"@echo off\r\n{batch}\r\nif \"%1\"==\"config\" exit /b 1\r\nexit /b 0\r\n");
+            return cmd;
+        }
+        string script = Path.Combine(folder, "git");
+        File.WriteAllText(script, $"#!/bin/sh\n{sh}\n[ \"$1\" = config ] && exit 1\nexit 0\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return script;
+    }
+
+    /// <summary>A <see cref="FakeGit"/> that appends what <paramref name="variable"/> holds, in brackets, to <paramref name="seen"/>.</summary>
+    public static string EchoingGit(string folder, string variable, string seen)
+        => FakeGit(folder, $"echo [%{variable}%]>>\"{seen}\"", $"echo \"[${variable}]\" >> '{seen}'");
+
     private string Git(params string[] args)
     {
         (int exit, string output, string error) = RunGit(Folder, args);
