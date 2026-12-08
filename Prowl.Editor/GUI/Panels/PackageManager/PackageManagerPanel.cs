@@ -161,7 +161,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (now >= _nextReload && !manager.IsBusy)
         {
             _nextReload = now.AddSeconds(2);
-            manager.ReloadIfChanged();
+            try { manager.ReloadIfChanged(); }
+            catch (Exception e) { Runtime.Debug.LogWarning($"[Packages] {e.Message}"); }
         }
 
         // Cheap when nothing changed: files are only hashed again when their sizes or times moved.
