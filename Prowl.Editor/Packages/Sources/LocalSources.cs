@@ -92,7 +92,7 @@ public sealed class ZipSource : IPackageSource
         string address = PackageSources.AddressOf(spec).Trim();
         if (address.Length == 0) throw new PackageException("Name a zip file or address, such as zip:https://example.test/tool.zip.");
         if (IsUrl(address) && HoldsSecret(address))
-            throw new PackageException("Leave passwords and tokens out of the zip address: it is written into Packages/manifest.json, which is shared.");
+            throw new PackageException("This zip address carries a password or token, and Packages/manifest.json, where it is written, is shared. Add it again from an address without one.");
         return "zip:" + (IsUrl(address) ? address : PackageSources.PortablePath(address));
     }
 
