@@ -136,10 +136,6 @@ public readonly struct PackageVersion : IComparable<PackageVersion>, IEquatable<
 
     public static bool operator <(PackageVersion a, PackageVersion b) => a.CompareTo(b) < 0;
     public static bool operator >(PackageVersion a, PackageVersion b) => a.CompareTo(b) > 0;
-    public static bool operator <=(PackageVersion a, PackageVersion b) => a.CompareTo(b) <= 0;
-    public static bool operator >=(PackageVersion a, PackageVersion b) => a.CompareTo(b) >= 0;
-    public static bool operator ==(PackageVersion a, PackageVersion b) => a.Equals(b);
-    public static bool operator !=(PackageVersion a, PackageVersion b) => !a.Equals(b);
 
     public override string ToString()
     {

@@ -28,7 +28,7 @@ internal sealed class FakePackageSource : IPackageSource
         if (!CombinesToHighest) return string.Equals(a, b, StringComparison.Ordinal) ? a : null;
         if (a == null) return b;
         if (b == null) return a;
-        return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x >= y ? a : b) : null;
+        return PackageVersion.TryParse(a, out PackageVersion x) && PackageVersion.TryParse(b, out PackageVersion y) ? (x.CompareTo(y) >= 0 ? a : b) : null;
     }
 
     /// <summary>Publishes a version of a package: <paramref name="files"/> maps entry paths to text.</summary>
