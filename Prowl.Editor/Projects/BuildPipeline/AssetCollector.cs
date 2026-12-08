@@ -139,12 +139,7 @@ public static class AssetCollector
     }
 
     private static bool InEditorOnlyPackage(string assetPath, Packages.EditorOnlyPackages editorOnly)
-    {
-        if (!assetPath.StartsWith(Project.PackagesPrefix + "/", StringComparison.OrdinalIgnoreCase)) return false;
-        string rest = assetPath[(Project.PackagesPrefix.Length + 1)..];
-        int slash = rest.IndexOf('/');
-        return editorOnly.Contains(slash < 0 ? rest : rest[..slash]);
-    }
+        => Project.PackageNameOf(assetPath) is { } name && editorOnly.Contains(name);
 
     /// <summary>
     /// An asset is editor-only (excluded from build packaging by default - see <see cref="Collect"/>'s
