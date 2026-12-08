@@ -256,14 +256,15 @@ public class PackageManagerFacadeTests : IDisposable
     {
         PublishLib3();
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        File.SetAttributes(_layout.LockPath, FileAttributes.ReadOnly);
+        // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
+        Directory.CreateDirectory(_layout.LockPath + ".tmp");
         PackageOperation op;
         try
         {
             op = _manager.ChangeVersion("com.a.lib", "3.0.0");
             op.Completion.GetAwaiter().GetResult();
         }
-        finally { File.SetAttributes(_layout.LockPath, FileAttributes.Normal); }
+        finally { Directory.Delete(_layout.LockPath + ".tmp"); }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.Equal("class Code {}", File.ReadAllText(CodeFile("com.a.lib")));
@@ -322,14 +323,15 @@ public class PackageManagerFacadeTests : IDisposable
     public void AManifestThatCannotBeSavedLeavesARemovedPackageInTheLock()
     {
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
-        File.SetAttributes(_layout.ManifestPath, FileAttributes.ReadOnly);
+        // A folder where the save's temporary file goes fails it on every OS; read only would not on Linux.
+        Directory.CreateDirectory(_layout.ManifestPath + ".tmp");
         PackageOperation op;
         try
         {
             op = _manager.Remove("com.a.lib");
             op.Completion.GetAwaiter().GetResult();
         }
-        finally { File.SetAttributes(_layout.ManifestPath, FileAttributes.Normal); }
+        finally { Directory.Delete(_layout.ManifestPath + ".tmp"); }
 
         Assert.Equal(PackageOperationState.Failed, op.State);
         Assert.True(PackageLock.Load(_layout.LockPath).Packages.ContainsKey("com.a.lib"));
