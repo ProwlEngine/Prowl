@@ -136,12 +136,15 @@ public static class Program
                 Environment.ExitCode = 1;
                 return;
             }
-            using IDisposable? packageHold = Packages.EditorPackageHost.HoldForBuild(project);
-            if (packageHold == null)
+            IDisposable hold;
+            try { hold = Packages.PackageManager.Hold(project); }
+            catch (Packages.PackageException ex)
             {
+                Runtime.Debug.LogError($"[Packages] {ex.Message} The build was not started.");
                 Environment.ExitCode = 1;
                 return;
             }
+            using IDisposable packageHold = hold;
 
             // Load user script assemblies before registry scanning
             ScriptAssemblyManager.LoadAssemblies(project);

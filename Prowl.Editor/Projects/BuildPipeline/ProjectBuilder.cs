@@ -206,23 +206,9 @@ public static class ProjectBuilder
         if (overrides != null)
             settings.GetOrCreateProfile(pipeline.GetType()).ApplyOverrides(overrides);
 
-        // Packages stay as they are until the build is done, so it never reads a folder mid-swap.
-        IDisposable? packageHold = null;
-        if (Packages.PackageManager.Instance is { } packages && (packageHold = packages.HoldForBuild(out string? busy)) == null)
-        {
-            Runtime.Debug.LogError($"[Build] {busy} Try again once that finishes.");
-            return null;
-        }
-
         // The build reads the Library caches straight off disk, so reconcile them against the actual
         // files first. Waiting on the watcher would ship whatever the assets were before the last save.
-        try { EditorAssetBackend.Instance?.Refresh(); }
-        catch
-        {
-            // Not built after all, so packages are let go rather than held until the editor restarts.
-            packageHold?.Dispose();
-            throw;
-        }
+        EditorAssetBackend.Instance?.Refresh();
 
         Runtime.Debug.Log($"[Build] Starting {pipeline.DisplayName} build to {outputPath}...");
 
@@ -233,14 +219,11 @@ public static class ProjectBuilder
         // build blocks the main thread instead, so it builds there.
         if (!Program.BuildMode)
         {
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                using (packageHold) ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
-            });
+            System.Threading.Tasks.Task.Run(() => ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun));
         }
         else
         {
-            using (packageHold) ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
+            ProcessBuild(projectPath, pipeline, settings, outputPath, progress, andRun);
         }
 
         return progress;
@@ -296,8 +279,10 @@ public static class ProjectBuilder
         try
         {
             Console.WriteLine($"[BEGIN]{projectPath}[END]");
-            BuildResult result = pipeline.BuildAsync(
-                projectPath, settings, outputPath, progress, progress.Token).GetAwaiter().GetResult();
+            BuildResult result;
+            // Packages stay as they are until the build is done, so it never reads a folder mid-swap.
+            using (Packages.PackageManager.Instance?.Project is { } project ? Packages.PackageManager.Hold(project, progress.Token) : null)
+                result = pipeline.BuildAsync(projectPath, settings, outputPath, progress, progress.Token).GetAwaiter().GetResult();
             progress.Complete(result);
 
             HandleBuildResult(pipeline, result, settings, andRun);
