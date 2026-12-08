@@ -503,7 +503,8 @@ public static class PropertyGridRenderer
                     .Margin(0, 0, isLeafCollection ? UnitValue.Pixels(4) : UnitValue.Stretch(), UnitValue.Stretch())
                     .Text(label, font)
                     .TextColor(isMixed ? theme.Amber.C400 : isOverridden ? theme.Primary.C700 : ink.C300)
-                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label);
 
                 if (isNumeric && !Origami.IsReadOnly)
                 {
@@ -521,10 +522,6 @@ public static class PropertyGridRenderer
                             if (converted != null) onChange(converted);
                         })
                         .Cursor(PaperCursor.ResizeHorizontal);
-                }
-                else
-                {
-                    lbl.IsNotInteractable();
                 }
             }
 

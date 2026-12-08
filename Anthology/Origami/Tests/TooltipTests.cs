@@ -217,6 +217,51 @@ public class TooltipTests
         }
     }
 
+    /// <summary>Builds a label using TooltipIfTruncated for a few frames and returns its handle from the last one.</summary>
+    private static ElementHandle TruncationLabel(string text, int frames, string? description = null)
+    {
+        using var stream = typeof(TooltipTests).Assembly.GetManifestResourceStream("TestFont.ttf")!;
+        var font = new FontFile(stream);
+        var paper = new Paper(new NullRenderer(), 400, 300, new FontAtlasSettings());
+        ElementHandle label = default;
+        for (int i = 0; i < frames; i++)
+        {
+            paper.BeginFrame(0.1f);
+            using (paper.Row("row").PositionType(PositionType.SelfDirected).Position(0, 0).Width(200).Height(30).Enter())
+            {
+                label = paper.Box("label").Width(UnitValue.Stretch(2f)).Height(30)
+                    .Text(text, font).FontSize(16).TextTruncate().TooltipIfTruncated(text, description).Handle;
+                paper.Box("control").Width(UnitValue.Stretch(3f)).Height(30);
+            }
+            paper.EndFrame();
+        }
+        return label;
+    }
+
+    [Fact]
+    public void TooltipIfTruncated_LabelThatFitsGetsNoTooltip()
+        => Assert.Null(TruncationLabel("ab", frames: 2).Data.OnHover);
+
+    [Fact]
+    public void TooltipIfTruncated_LabelWithADescriptionGetsATooltipEvenWhenItFits()
+    {
+        // A description is always shown, so it doesn't wait for truncation (or for a second frame).
+        Assert.NotNull(TruncationLabel("ab", frames: 1, description: "Explains the setting.").Data.OnHover);
+    }
+
+    [Fact]
+    public void TooltipIfTruncated_TruncatedLabelGetsATooltipFromTheSecondFrame()
+    {
+        const string text = "the quick brown fox jumps over the lazy dog";
+        // On its first frame nothing has been drawn, so the label cannot know it will be cut.
+        Assert.Null(TruncationLabel(text, frames: 1).Data.OnHover);
+        Assert.NotNull(TruncationLabel(text, frames: 2).Data.OnHover);
+    }
+
+    [Fact]
+    public void TooltipIfTruncated_LeavesTheLabelInteractable()
+        => Assert.False(TruncationLabel("ab", frames: 2).Data.IsNotInteractable);
+
     private sealed class TooltipScene : IDisposable
     {
         private readonly IDisposable _themeScope;

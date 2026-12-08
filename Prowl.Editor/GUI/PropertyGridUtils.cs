@@ -66,9 +66,9 @@ public static class PropertyGridUtils
             if (hasLabel)
                 paper.Box($"{id}_lbl")
                     .Width(m.LabelColumnWidth).Height(rh).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
-                    .IsNotInteractable()
                     .Text(label, font).TextColor(theme.Ink.C300)
-                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label);
 
             // Label/field split by the theme's LabelWidthPercent, matching EditorGUI.Row(); a list element (no label) fills the row.
             ElementBuilder field = paper.Row($"{id}_field")

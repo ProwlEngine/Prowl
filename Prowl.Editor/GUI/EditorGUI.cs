@@ -46,7 +46,9 @@ public static class EditorGUI
     /// <param name="separator">Whether to draw a divider beneath the row instead of a bottom gap.</param>
     /// <param name="compact">Whether to use the compact (theme editor) style with no horizontal padding.</param>
     /// <param name="minHeight">The minimum row height, or 0 to use the theme's row height.</param>
-    /// <param name="tooltip">An optional tooltip shown when hovering the label.</param>
+    /// <param name="tooltip">An optional description shown when hovering the label, in a tooltip
+    /// titled with the label's full text. When <c>null</c>, the label's full text is shown as a
+    /// tooltip only if it is too wide and has been truncated.</param>
     public static void Row(Paper paper, string id, string label, Action drawControl,
         bool separator = false, bool compact = false, float minHeight = 0f, string? tooltip = null)
     {
@@ -95,14 +97,11 @@ public static class EditorGUI
             {
                 // The label and control split the space left after the gap by the theme's
                 // LabelWidthPercent (40/60 by default).
-                var labelBox = paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(rh)
+                paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(rh)
                     .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(label, font).TextColor(labelColor).FontSize(labelSize)
-                    .Alignment(TextAlignment.MiddleLeft).TextTruncate();
-                if (tooltip != null)
-                    labelBox.Tooltip(tooltip);
-                else
-                    labelBox.IsNotInteractable();
+                    .Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label, tooltip);
             }
 
             // The control sizes to its widget and centers via stretch margins. (A forced MinHeight here
@@ -127,9 +126,9 @@ public static class EditorGUI
                 // Label/control split by the theme's LabelWidthPercent, matching Row().
                 paper.Box($"{id}_lbl")
                     .Width(m.LabelColumnWidth).Height(m.RowHeight).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
-                    .IsNotInteractable()
                     .Text(label, font).TextColor(theme.Ink.C300)
-                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label);
             }
 
             using (paper.Box($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
@@ -235,8 +234,9 @@ public static class EditorGUI
             if (font != null)
                 paper.Box($"{id}_lbl")
                     .Width(Origami.Current.Metrics.LabelColumnWidth).Height(EditorTheme.RowHeight)
-                    .PaddingLeft(4).IsNotInteractable()
-                    .Text(label, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize);
+                    .PaddingLeft(4)
+                    .Text(label, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize)
+                    .TextTruncate().TooltipIfTruncated(label);
 
             using (paper.Row($"{id}_c").Width(Origami.Current.Metrics.ControlColumnWidth).Height(EditorTheme.RowHeight).Gap(6).Enter())
             {

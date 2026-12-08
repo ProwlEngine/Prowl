@@ -256,9 +256,9 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
             if (font != null)
                 paper.Box($"{id}_lbl")
                     .Width(m.LabelColumnWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
-                    .IsNotInteractable()
                     .Text(label, font).TextColor(ink.C500)
-                    .FontSize(m.FontSize);
+                    .FontSize(m.FontSize).TextTruncate()
+                    .TooltipIfTruncated(label);
 
             using (paper.Box($"{id}_ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
             {

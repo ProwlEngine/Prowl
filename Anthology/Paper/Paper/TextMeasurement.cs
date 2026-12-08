@@ -113,6 +113,7 @@ public static class TextMeasurement
         {
             FontSystem fonts = canvas.Text.FontEngine;
             string text = element.Paragraph;
+            bool wasCut = false;
 
             // Single-line truncation: if the text overflows the element, drop trailing characters
             // and append an ellipsis that is guaranteed to fit.
@@ -143,10 +144,11 @@ public static class TextMeasurement
                         else hi = mid - 1;
                     }
                     text = lo > 0 ? text[..lo] + ell : ell;
+                    wasCut = true;
                 }
             }
 
-            layout = cache.Take(key, !widthIndependent);
+            layout = cache.Take(key, !widthIndependent, wasCut);
             fonts.UpdateLayout(layout, text, Scaled(settings, fbScale));
         }
 
@@ -185,6 +187,15 @@ internal sealed class TextLayoutCache
 {
     private TextLayout? _layout, _other;
     private PlainTextKey _key, _otherKey;
+    // Whether each layout's text was cut to fit, so a cache hit still knows.
+    private bool _cut, _otherCut;
+
+    /// <summary>
+    /// Whether the text of the most recently used layout was cut to fit. Every Find hit and Take makes
+    /// its layout the current one, and the render pass is the last to ask, so between frames this
+    /// describes the text that was drawn.
+    /// </summary>
+    public bool CurrentTruncated => _layout != null && _cut;
 
     public TextLayout? Find(in PlainTextKey key)
     {
@@ -196,10 +207,11 @@ internal sealed class TextLayoutCache
     }
 
     /// <summary>The layout to rebuild for <paramref name="key"/>. With <paramref name="keepCurrent"/> the oldest one is given up.</summary>
-    public TextLayout Take(in PlainTextKey key, bool keepCurrent)
+    public TextLayout Take(in PlainTextKey key, bool keepCurrent, bool truncated = false)
     {
         if (keepCurrent) Swap();
         _key = key;
+        _cut = truncated;
         return _layout ??= new TextLayout();
     }
 
@@ -207,6 +219,7 @@ internal sealed class TextLayoutCache
     {
         (_layout, _other) = (_other, _layout);
         (_key, _otherKey) = (_otherKey, _key);
+        (_cut, _otherCut) = (_otherCut, _cut);
     }
 }
 

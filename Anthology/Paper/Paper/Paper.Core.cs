@@ -1119,6 +1119,17 @@ public partial class Paper
         return cache;
     }
 
+    /// <summary>
+    /// Whether the element's text was cut and given an ellipsis by
+    /// <see cref="ElementBuilder.TextTruncate"/> when it was last drawn. Text is laid out at its final
+    /// width while the frame renders, so while an element is being built this describes the previous
+    /// frame. It is <c>false</c> for an element that has not been drawn yet.
+    /// </summary>
+    /// <param name="elementId">The element's ID, as given by its handle's <c>Data.ID</c>.</param>
+    /// <returns><c>true</c> if the element's text was truncated when it was last drawn; otherwise <c>false</c>.</returns>
+    public bool WasTextTruncated(int elementId)
+        => _textCache.TryGetValue(elementId, out TextLayoutCache? cache) && cache.CurrentTruncated;
+
     private void EndOfFrameCleanupStorage()
     {
         // Collect stale ids into a reused scratch list (can't Remove while enumerating _storage.Keys),
