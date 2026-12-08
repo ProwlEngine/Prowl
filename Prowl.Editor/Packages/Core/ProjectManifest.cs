@@ -47,6 +47,9 @@ public sealed class ProjectManifest
         JsonObject root = JsonNode.Parse(text, documentOptions: s_readOptions) as JsonObject
             ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
+        // Anything but an object or nothing would read as no dependencies and be written over on the next save.
+        if (root["dependencies"] is not (null or JsonObject))
+            throw new JsonException($"'{path}': \"dependencies\" must be an object of package names.");
         if (root["dependencies"] is JsonObject deps)
             foreach ((string name, JsonNode? node) in deps)
             {
