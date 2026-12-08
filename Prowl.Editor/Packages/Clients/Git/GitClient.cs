@@ -49,7 +49,24 @@ public sealed partial class GitClient
     private static string OutsideAnyRepository => PackageCache.PrivateFolder("git", "outside");
 
     /// <summary>A new empty folder only the user can open, for a checkout the caller deletes after.</summary>
-    internal static string NewWorkFolder() => PackageCache.PrivateFolder("git", Guid.NewGuid().ToString("N"));
+    internal static string NewWorkFolder()
+    {
+        if (Interlocked.Exchange(ref s_swept, 1) == 0) DeleteOldWorkFolders();
+        return PackageCache.PrivateFolder("git", Guid.NewGuid().ToString("N"));
+    }
+
+    private static int s_swept;
+
+    /// <summary>Deletes checkouts over a day old that an earlier run of the editor left behind.</summary>
+    internal static void DeleteOldWorkFolders()
+    {
+        foreach (string folder in Directory.EnumerateDirectories(PackageCache.PrivateFolder("git")))
+        {
+            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out _)) continue;
+            try { if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddDays(-1)) PackageFiles.DeleteDirectory(folder); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     private static void StayOutsideAnyRepository(ProcessStartInfo start)
     {
