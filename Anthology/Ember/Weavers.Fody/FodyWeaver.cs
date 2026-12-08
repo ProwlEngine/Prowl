@@ -107,27 +107,36 @@ public sealed class FodyWeaver : IWeaver
         if (!task.Execute() && !engine.ReportedError) context.ReportError("Fody failed without saying why.");
     }
 
-    private static readonly Dictionary<string, Type> s_tasks = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (Type Type, string Shadow)> s_tasks = new(StringComparer.Ordinal);
 
     // Each Fody version loads once and stays, as in MSBuild's reused nodes: Fody unloads the weavers itself, and its own
     // context can't hang off one that unloads. It runs from a copy of its folder, keyed by the task file's time and size,
-    // so an update in place loads anew and the package's files can still be replaced or removed.
+    // so an update in place loads anew and the package's files can still be replaced or removed. A copy another process
+    // pruned is loaded again from a fresh one.
     private static Type TaskType(string path)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string key = FolderKey(folder);
         lock (s_tasks)
         {
-            if (!s_tasks.TryGetValue(key, out Type? type))
-            {
-                string root = ShadowRoot();
-                if (s_tasks.Count == 0) Prune(root, [Path.Combine(root, key)]);
-                string shadow = ShadowCopy(folder, key, root);
-                s_tasks[key] = type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
-                    .GetType("Fody.WeavingTask", throwOnError: true)!;
-            }
+            if (s_tasks.TryGetValue(key, out (Type Type, string Shadow) loaded) && KeepAlive(loaded.Shadow)) return loaded.Type;
+            string root = ShadowRoot();
+            if (s_tasks.Count == 0) Prune(root, [Path.Combine(root, key)]);
+            string shadow = ShadowCopy(folder, key, root);
+            Type type = new TaskContext(shadow).LoadFromAssemblyPath(Path.Combine(shadow, Path.GetFileName(path)))
+                .GetType("Fody.WeavingTask", throwOnError: true)!;
+            s_tasks[key] = (type, shadow);
             return type;
         }
+    }
+
+    // Marks a copy as used now, so no prune takes it while it is loaded. False when it is no longer whole.
+    internal static bool KeepAlive(string shadow)
+    {
+        if (!Directory.Exists(shadow) || !IsComplete(shadow)) return false;
+        try { Directory.SetLastWriteTimeUtc(shadow, DateTime.UtcNow); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return true;
     }
 
     // The task folder by path and each file's size and time, so a Fody updated in place is a new version.
@@ -155,12 +164,7 @@ public sealed class FodyWeaver : IWeaver
     internal static string ShadowCopy(string folder, string key, string root)
     {
         string shadow = Path.Combine(root, key);
-        if (Directory.Exists(shadow) && IsComplete(shadow))
-        {
-            try { Directory.SetLastWriteTimeUtc(shadow, DateTime.UtcNow); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            return shadow;
-        }
+        if (KeepAlive(shadow)) return shadow;
         return Place(CopyBeside(folder, shadow), shadow);
     }
 
