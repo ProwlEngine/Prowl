@@ -510,34 +510,24 @@ public sealed partial class PackageManager
             // An operation queued before this one may have installed something that needs it.
             if (DependentsOf(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-            RemoveNow(op, [package.Name], manifest, lockFile);
+            RemoveNow(op, [package.Name], manifest, lockFile, Graph(manifest, lockFile));
             return Task.CompletedTask;
         });
     }
 
-    // Removes the packages in remove and whatever only they needed, each folder set aside until the lock is saved.
-    private void RemoveNow(PackageOperation op, List<string> remove, ProjectManifest manifest, PackageLock lockFile)
+    // Removes the packages in remove and whatever only they needed: what was wanted before (as before, which may be the
+    // graph from ahead of a change that dropped them) and isn't once they are gone. Each folder is set aside until the lock is saved.
+    private void RemoveNow(PackageOperation op, List<string> remove, ProjectManifest manifest, PackageLock lockFile, PackageGraph before)
     {
-        for (int i = 0; i < remove.Count; i++)
+        PackageGraph after = Graph(manifest, lockFile, gone: remove);
+        foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
         {
-            foreach ((string other, PackageLockEntry entry) in lockFile.Packages.ToList())
-            {
-                if (entry.AddedFor == null) continue;
-                int at = entry.AddedFor.FindIndex(a => a.Equals(remove[i], StringComparison.OrdinalIgnoreCase));
-                if (at < 0) continue;
-                entry.AddedFor.RemoveAt(at);
-                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || remove.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
-                // Another package that lists it, a local one say, still needs it and becomes what it was added for.
-                List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name).Where(d => !remove.Contains(d, StringComparer.OrdinalIgnoreCase))];
-                if (stillNeeding.Count > 0)
-                {
-                    entry.AddedFor.AddRange(stillNeeding);
-                    continue;
-                }
-                remove.Add(other);
-                op.Note($"Also removed {other}, which only {remove[i]} needed.");
-            }
+            if (entry.Spec.Length == 0 || remove.Contains(other, StringComparer.OrdinalIgnoreCase) || manifest.Dependencies.ContainsKey(other)) continue;
+            if (!before.IsWanted(other) || after.IsWanted(other)) continue;
+            remove.Add(other);
+            op.Note($"Also removed {other}, which only {string.Join(", ", before.NeededBy(other))} needed.");
         }
+        SetNeeds(manifest, lockFile, after);
 
         op.BeginCommit();
         try
