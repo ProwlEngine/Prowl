@@ -327,13 +327,19 @@ public static class Modal
         modal.OnDismissed?.Invoke(reason);
     }
 
-    /// <summary>Dismisses every modal on the stack, topmost first. One pushed by a dismissal stays open.</summary>
+    /// <summary>Dismisses every modal on the stack, topmost first. One pushed by a dismissal stays open.
+    /// A dismissal that throws does not stop the rest, their exceptions are rethrown together at the end.</summary>
     public static void PopAll()
     {
         IModal[] closing = [.. s_stack];
         s_stack.Clear();
+        List<Exception>? errors = null;
         for (int i = closing.Length - 1; i >= 0; i--)
-            closing[i].OnDismissed?.Invoke(ModalDismissReason.All);
+        {
+            try { closing[i].OnDismissed?.Invoke(ModalDismissReason.All); }
+            catch (Exception e) { (errors ??= []).Add(e); }
+        }
+        if (errors != null) throw new AggregateException(errors);
     }
 
     /// <summary>
