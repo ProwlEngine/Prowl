@@ -354,8 +354,11 @@ internal static class RoslynScriptBackend
     }
 
     // An analyzer's key with every assembly beside it, which it may load, so an updated helper gets a fresh context.
-    private static string FolderKey(string path)
-        => string.Join("||", [FileKey(path), .. Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.dll").Order(StringComparer.Ordinal).Select(FileKey)]);
+    internal static string FolderKey(string path)
+    {
+        try { return string.Join("||", [FileKey(path), .. Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.dll").Order(StringComparer.Ordinal).Select(FileKey)]); }
+        catch (DirectoryNotFoundException) { return FileKey(path); }
+    }
 
     // One reference per version of an analyzer file: loading an assembly is for good.
     private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
