@@ -321,7 +321,7 @@ public sealed partial class PackageManagerPanel
                 .Primary().Small().LeadingIcon(EditorIcons.PenToSquare).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show());
 
     // The project's files and this computer's disagree, as after a pull: one step puts them back in line.
-    private static void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
+    private void DrawOutOfLineCard(Paper paper, PackageManager manager, InstalledPackage package, bool busy)
     {
         if (package.State == FolderState.NeedsRestore)
             Callout(paper, "pm_d_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package),
@@ -336,7 +336,7 @@ public sealed partial class PackageManagerPanel
                     Origami.Button(paper, "pm_d_orphan_keep", Loc.Get("pkg.keep_as_local"), () => manager.KeepAsLocal(package.Name))
                         .Outline().Small().LeadingIcon(EditorIcons.HardDrive).Disabled(busy)
                         .Tooltip(busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.keep_as_local_tooltip")).Show();
-                    Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => ConfirmRemove(manager, package))
+                    Origami.Button(paper, "pm_d_orphan_b", Loc.Get("pkg.remove_ellipsis"), () => RequestRemove(manager, package))
                         .Danger().Outline().Small().LeadingIcon(EditorIcons.Trash).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
                 }
             });
@@ -962,10 +962,6 @@ public sealed partial class PackageManagerPanel
         if (package.State is not (FolderState.Invalid or FolderState.Missing) && (package.Source == PackageSource.Local || hasEdits))
             info.Add(Loc.Get("pkg.remove_keeps_backup", new { folder = BackupFolder(manager) }));
         AddUnsavedNote(info, package);
-
-        // Packages only this one needed go with it; the notes of the finished operation list them.
-        IReadOnlyList<InstalledPackage> dependents = manager.DependentsOf(package.Name);
-        if (dependents.Count > 0) notes.Add(Loc.Get("pkg.remove_breaks", new { list = string.Join(", ", dependents.Select(d => d.Title)) }));
 
         // The safer way out, where there is one: keep an unlisted package as the project's own, keep edits by owning
         // the package, keep using a copied package by putting the original back, or keep the project's own work by exporting it.
