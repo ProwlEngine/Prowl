@@ -531,8 +531,11 @@ public class EditorAssetBackend : AssetBackend
                 // so the ORIGINAL has to keep it. Picking "whichever the directory walk reached second"
                 // gets that backwards half the time, silently retargeting the whole project at the copy.
                 // Older file wins, path as the tiebreak, so the outcome doesn't depend on walk order.
+                // A locked package's files are never rewritten, so its copy keeps the GUID whatever its age.
                 string claimedAbsolute = _project.GetAbsolutePath(oldPath);
-                if (IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
+                bool claimedLocked = FolderLock.IsLocked(_project, oldPath, out _);
+                bool thisLocked = FolderLock.IsLocked(_project, relativePath, out _);
+                if (claimedLocked != thisLocked ? claimedLocked : IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
                 {
                     AssignFreshGuid(file, relativePath, importerName, meta);
                 }
