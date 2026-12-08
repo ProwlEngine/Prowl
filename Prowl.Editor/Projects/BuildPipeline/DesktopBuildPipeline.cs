@@ -1135,42 +1135,23 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         string runtimesDir = Path.Combine(outputDir, "runtimes");
         int managed = 0, native = 0;
-        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (PluginInfo plugin in PluginScanner.ForBuild(PluginScanner.ScanAll(project, editorOnly), platform, architecture))
+        // The player's managed resolver probes runtimes/{assemblyName}.dll, not the file name on disk.
+        string Destination(PluginInfo plugin) => plugin.IsManaged
+            ? Path.Combine(runtimesDir, plugin.Identity + ".dll")
+            : Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native", plugin.FileName);
+        List<PluginInfo> shipped = Ember.Weavers.SameAssembly.FirstOfEach(PluginScanner.ForBuild(PluginScanner.ScanAll(project, editorOnly), platform, architecture),
+            Destination, p => p.AbsolutePath,
+            (kept, dropped) => Runtime.Debug.LogWarning($"[Build] {Ember.Weavers.SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath)}"));
+
+        foreach (PluginInfo plugin in shipped)
         {
             ct.ThrowIfCancellationRequested();
-
-            string dest;
-            if (plugin.IsManaged)
-            {
-                // The player's managed resolver probes runtimes/{assemblyName}.dll - the CLR identity
-                // recorded in referencing assemblies, which is not necessarily the file name on disk.
-                string asmName;
-                try { asmName = AssemblyName.GetAssemblyName(plugin.AbsolutePath).Name ?? Path.GetFileNameWithoutExtension(plugin.FileName); }
-                catch { asmName = Path.GetFileNameWithoutExtension(plugin.FileName); }
-
-                Directory.CreateDirectory(runtimesDir);
-                dest = Path.Combine(runtimesDir, asmName + ".dll");
-                managed++;
-            }
-            else
-            {
-                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native");
-                Directory.CreateDirectory(nativeDir);
-                dest = Path.Combine(nativeDir, plugin.FileName);
-                native++;
-            }
-
-            // The first plugin of a name is the one scripts compiled against, so a later one never replaces it.
-            if (!written.Add(dest))
-            {
-                Runtime.Debug.LogWarning($"[Build] Plugin '{plugin.AbsolutePath}' was left out: another plugin already maps to '{Path.GetFileName(dest)}'.");
-                if (plugin.IsManaged) managed--;
-                else native--;
-                continue;
-            }
+            string dest = Destination(plugin);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             File.Copy(plugin.AbsolutePath, dest, true);
+            if (plugin.IsManaged) managed++;
+            else native++;
         }
 
         if (managed + native > 0)
