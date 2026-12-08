@@ -322,11 +322,7 @@ public static partial class ProwlPackage
         }
 
         /// <summary>The full path of <paramref name="file"/> when it is inside <paramref name="root"/>, otherwise null.</summary>
-        private static string? Within(string root, string file)
-        {
-            string full = Path.GetFullPath(file);
-            return full.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
-        }
+        private static string? Within(string root, string file) => Project.IsInside(file, root) ? Path.GetFullPath(file) : null;
     }
 
     /// <summary>
