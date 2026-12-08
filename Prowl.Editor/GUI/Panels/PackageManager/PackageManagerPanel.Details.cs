@@ -718,10 +718,7 @@ public sealed partial class PackageManagerPanel
                         if (choice == OtherRefChoice) PromptForRef(manager, package);
                         else if (choice != NoChoice) _versionChoice[package.Spec] = choice;
                     }, [.. choices.Select(c => ChoiceLabel(c, c != NoChoice && c.Equals(selfChoice, StringComparison.OrdinalIgnoreCase), ReleaseOf(releases, c)))]);
-                    if (choices.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
-                    if (busy || loading) Origami.BeginReadOnly();
-                    try { dd.Show(); }
-                    finally { if (busy || loading) Origami.EndReadOnly(); }
+                    ShowVersionDropdown(dd, choices.Count, busy || loading);
                 }
 
                 using (Centered(paper, "pm_d_ver_go_w"))
@@ -758,6 +755,15 @@ public sealed partial class PackageManagerPanel
             }
         else if (available.Count == 0 && repo)
             EditorGUI.Note(paper, "pm_d_ver_notags", Loc.Get("pkg.no_tags"));
+    }
+
+    // A long list can be searched; a picker is not changed while a change to the package runs.
+    private static void ShowVersionDropdown(DropdownBuilder<int> dd, int count, bool readOnly)
+    {
+        if (count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
+        if (readOnly) Origami.BeginReadOnly();
+        try { dd.Show(); }
+        finally { if (readOnly) Origami.EndReadOnly(); }
     }
 
     // A source that is switched off throws on lookup; the picker shows that as a failed fetch.

@@ -400,11 +400,7 @@ public sealed partial class PackageManagerPanel
                         int index = Math.Max(0, versions.ToList().FindIndex(x => x.Equals(chosen, StringComparison.OrdinalIgnoreCase)));
                         DropdownBuilder<int> dd = Origami.Dropdown(paper, "pm_gd_ver_dd", index, i => _galleryVersion[result.Spec] = versions[i],
                             [.. versions.Select(x => ReleaseLabel(x.Length == 0 ? Loc.Get("pkg.default_branch") : x, ReleaseOf(releases, x), installed != null && x.Equals(have, StringComparison.OrdinalIgnoreCase)))]);
-                        if (versions.Count > 12) dd.Searchable(Loc.Get("pkg.find_version"));
-                        // Not changed while a change to the package runs, as in the installed package's picker.
-                        if (busy) Origami.BeginReadOnly();
-                        try { dd.Show(); }
-                        finally { if (busy) Origami.EndReadOnly(); }
+                        ShowVersionDropdown(dd, versions.Count, busy);
                     });
                     if (result.LatestVersion.Length > 0) InfoRow(paper, "pm_gd_latest", Loc.Get("pkg.latest"), result.LatestVersion, mono: true);
                     DrawReleaseNotes(paper, "pm_gd_rel", releases, exact, releaseProblem);
