@@ -221,10 +221,32 @@ public sealed partial class GitClient
             .Select(f => Path.GetRelativePath(repo, f).Replace('\\', '/'))
             .Where(f => !f.StartsWith(".git/", StringComparison.Ordinal) && IsLfsPointer(Path.Combine(repo, f)))];
         if (pointers.Length == 0) return;
-        string attributes = await RunOrThrowAsync(repo, null, s_listTimeout, $"read the attributes of {what}", cancel, false,
-            ["check-attr", "filter", "--", .. pointers]).ConfigureAwait(false);
-        if (attributes.Split('\n').Any(l => l.TrimEnd().EndsWith(": filter: lfs", StringComparison.Ordinal)))
-            throw new PackageException(message + " If it is installed, run git lfs install once.");
+        // In batches, so a repository with many pointers stays under the command line limit (32K on Windows).
+        foreach (string[] batch in Batches(pointers, 16_000))
+        {
+            string attributes = await RunOrThrowAsync(repo, null, s_listTimeout, $"read the attributes of {what}", cancel, false,
+                ["check-attr", "filter", "--", .. batch]).ConfigureAwait(false);
+            if (attributes.Split('\n').Any(l => l.TrimEnd().EndsWith(": filter: lfs", StringComparison.Ordinal)))
+                throw new PackageException(message + " If it is installed, run git lfs install once.");
+        }
+    }
+
+    internal static IEnumerable<string[]> Batches(IReadOnlyList<string> args, int maxChars)
+    {
+        var batch = new List<string>();
+        int length = 0;
+        foreach (string arg in args)
+        {
+            if (batch.Count > 0 && length + arg.Length + 3 > maxChars)
+            {
+                yield return [.. batch];
+                batch.Clear();
+                length = 0;
+            }
+            batch.Add(arg);
+            length += arg.Length + 3;
+        }
+        if (batch.Count > 0) yield return [.. batch];
     }
 
     private static bool IsLfsPointer(string file)
@@ -287,7 +309,9 @@ public sealed partial class GitClient
 
         Process process;
         try { process = Process.Start(start) ?? throw new PackageException($"git could not be started. {InstallHint}."); }
-        catch (Win32Exception) { throw new PackageException($"Packages from repositories not on GitHub are fetched with git, which isn't installed or isn't on PATH. {InstallHint}."); }
+        // Only "file not found" means git is missing; a command line too long, say, is something else.
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 2) { throw new PackageException($"Packages from repositories not on GitHub are fetched with git, which isn't installed or isn't on PATH. {InstallHint}."); }
+        catch (Win32Exception ex) { throw new PackageException($"git could not be started: {ex.Message}"); }
 
         using (process)
         {
@@ -304,7 +328,8 @@ public sealed partial class GitClient
                 try { process.Kill(entireProcessTree: true); }
                 catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { }
                 cancel.ThrowIfCancellationRequested();
-                throw new PackageException($"git took longer than {timeout.TotalMinutes:0} minutes and was stopped. Check the connection and try again.");
+                string took = timeout.TotalMinutes >= 1 ? $"{timeout.TotalMinutes:0} minutes" : $"{timeout.TotalSeconds:0} seconds";
+                throw new PackageException($"git took longer than {took} and was stopped. Check the connection and try again.");
             }
 
             // A helper git started (an ssh master connection, a credential cache) can keep the pipes open after git exits.
