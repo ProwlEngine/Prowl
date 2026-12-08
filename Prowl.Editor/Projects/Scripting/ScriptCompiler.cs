@@ -368,7 +368,7 @@ public static partial class ScriptCompiler
                 else
                 {
                     defaultGame.Scripts.Add(script);
-                    if (editorOnly.Unreadable != null && InPackages(project, script))
+                    if (editorOnly.Unreadable != null && Project.IsInside(script, project.PackagesPath))
                         defaultEditor.Scripts.Add(script);
                 }
             }
@@ -675,12 +675,9 @@ public static partial class ScriptCompiler
     private static bool InEditorOnlyPackage(Project project, string absolutePath, Packages.EditorOnlyPackages editorOnly)
         => Project.PackageNameOf(project.GetAssetPath(absolutePath) ?? "") is { } name && editorOnly.Contains(name);
 
-    private static bool InPackages(Project project, string absolutePath)
-        => Path.GetFullPath(absolutePath).StartsWith(Path.GetFullPath(project.PackagesPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
     private static bool IsEditorPath(Project project, string absolutePath)
     {
-        string root = InPackages(project, absolutePath) ? project.PackagesPath : project.AssetsPath;
+        string root = Project.IsInside(absolutePath, project.PackagesPath) ? project.PackagesPath : project.AssetsPath;
         string relative = Path.GetRelativePath(root, absolutePath);
         return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
