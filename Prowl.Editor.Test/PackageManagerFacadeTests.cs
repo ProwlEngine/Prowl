@@ -1183,6 +1183,36 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public async Task ANewDependentDoesNotMoveAManifestPin()
+    {
+        PublishLib3();
+        Publish("com.a.other", "1.0.0", Dep("com.a.lib", "3.0.0"));
+        Run(_manager.Add("fake:com.a.lib", "2.0.0"));
+
+        PackageOperation op = _manager.Add("fake:com.a.other", "1.0.0");
+        await op.Completion;
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal("2.0.0", ProjectManifest.Load(_layout.ManifestPath).Dependencies["com.a.lib"].Version);
+    }
+
+    [Fact]
+    public async Task AMissingDependentStillHoldsItsDependencysPin()
+    {
+        PublishLib3();
+        Publish("com.a.other", "1.0.0", Dep("com.a.lib", "3.0.0"));
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.app"));
+        _manager.Reload();
+
+        PackageOperation op = _manager.Add("fake:com.a.other", "1.0.0");
+        await op.Completion;
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal("2.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].Version);
+    }
+
+    [Fact]
     public void ChangingAVersionIgnoresTheRangesOfPackagesTheChangeDrops()
     {
         _source.CombinesToHighest = true;
