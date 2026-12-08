@@ -96,7 +96,8 @@ public sealed class ZipSource : IPackageSource
         return "zip:" + (IsUrl(address) ? address : PackageSources.PortablePath(address));
     }
 
-    private static readonly string[] s_secretParameters = ["token", "access_token", "key", "api_key", "sig", "signature", "password", "secret"];
+    private static readonly string[] s_secretParameters = ["token", "access_token", "key", "api_key", "apikey", "sig", "signature", "password", "secret", "auth", "jwt"];
+    private static readonly string[] s_secretPrefixes = ["X-Amz-", "X-Goog-"];
 
     // A sign-in in the address, or a query parameter that carries one, as a signed download link does.
     private static bool HoldsSecret(string address)
@@ -105,7 +106,7 @@ public sealed class ZipSource : IPackageSource
         if (uri.UserInfo.Length > 0) return true;
         return uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(p => Uri.UnescapeDataString(p.Split('=')[0]))
-            .Any(name => s_secretParameters.Contains(name, StringComparer.OrdinalIgnoreCase) || name.StartsWith("X-Amz-", StringComparison.OrdinalIgnoreCase));
+            .Any(name => s_secretParameters.Contains(name, StringComparer.OrdinalIgnoreCase) || s_secretPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static bool IsUrl(string address) => address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
