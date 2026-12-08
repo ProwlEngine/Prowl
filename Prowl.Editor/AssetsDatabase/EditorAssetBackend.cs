@@ -224,11 +224,15 @@ public class EditorAssetBackend : AssetBackend
     public void RefreshResourcesMap()
     {
         var resources = new List<ResourceEntry>();
-        foreach (AssetEntry? entry in _guidToEntry.Values.OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (AssetEntry? entry in InResourceOrder(_guidToEntry.Values))
             AddResourcePaths(resources, entry);
         _resources = resources;
         _resourcesIndexVersion = IndexVersion;
     }
+
+    /// <summary> Entries in the order their Resources load paths are claimed: the project's own before any package's, then by path. </summary>
+    internal static IEnumerable<AssetEntry> InResourceOrder(IEnumerable<AssetEntry> entries)
+        => entries.OrderBy(e => Project.IsPackagePath(e.Path)).ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Adds the load paths of <paramref name="entry"/> and its sub assets to <paramref name="resources"/> when it
