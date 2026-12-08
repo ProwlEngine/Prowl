@@ -625,88 +625,98 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private void DrawPackageRow(Paper paper, FontFile font, PackageManager manager, InstalledPackage package)
     {
-        bool selected = package.Name.Equals(_selected, StringComparison.OrdinalIgnoreCase);
         PackageStatus status = manager.StatusOf(package.Name);
         PackageOperation? op = manager.OperationFor(package.Name);
-        FontFile semi = EditorTheme.FontSemiBold ?? font;
-        FontFile mono = EditorTheme.FontMono ?? font;
         string id = $"pm_row_{package.Name}";
+        (string icon, Color color) = SourceGlyph(package);
 
-        using (paper.Row(id).Height(RowH).Padding(8, 10, 0, 0).Gap(10).Margin(0, 0, 0, RowGap)
+        // The same menu as the detail pane's more button, for the package under the pointer.
+        ListRow(paper, id, package.Name.Equals(_selected, StringComparison.OrdinalIgnoreCase), () => _selected = package.Name,
+            () => { _selected = package.Name; OpenPackageMenu(paper, manager, package); },
+            icon, color, SourceLabel(package), PackageIcons.OnDisk(package.Folder),
+            package.Title, package.State == FolderState.Missing ? EditorTheme.Ink300 : EditorTheme.Ink500,
+            package.Name, EditorTheme.FontMono ?? font, ShortVersion(package), () =>
+        {
+            using (paper.Row($"{id}_flags").Width(UnitValue.Auto).Height(14).Margin(UnitValue.StretchOne, 0, 0, 0).Gap(6).Enter())
+            {
+                if (op != null)
+                {
+                    using (paper.Box($"{id}_spin_w").Width(UnitValue.Auto).Height(14).Tooltip(OperationLine(op)).Enter())
+                        Origami.Spinner(paper, $"{id}_spin").XS().Show();
+                }
+                else
+                {
+                    // A change that failed stays on the package until it is dismissed, not only in the status bar.
+                    if (LastFailure(manager, package) is { } failure)
+                        Flag(paper, $"{id}_f_fail", EditorIcons.CircleXmark, EditorTheme.Red400,
+                            Loc.Get("pkg.op_failed", new { title = failure.Title, error = failure.Error ?? "" }));
+                    else if (package.State == FolderState.Missing)
+                        Flag(paper, $"{id}_f_miss", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.flag_missing"));
+                    else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted)
+                        Flag(paper, $"{id}_f_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package));
+                    else if (package.Problem != null)
+                    {
+                        (string glyph, Color tint) = ProblemGlyph(package);
+                        Flag(paper, $"{id}_f_err", glyph, tint, package.Problem);
+                    }
+                    if (OffersUpdate(package, status))
+                        Flag(paper, $"{id}_f_up", EditorIcons.CircleArrowUp, UpdateColor, Loc.Get("pkg.flag_update", new { version = UpdateTarget(package, status) }));
+                    else if (status.UpdateCheckError != null)
+                        Flag(paper, $"{id}_f_chk", CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.flag_check_failed", new { error = status.UpdateCheckError }));
+                    if (package.State == FolderState.Modified)
+                        Flag(paper, $"{id}_f_mod", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.flag_modified"));
+                    // Only a lock that isn't the usual for its kind is flagged: an editable repository package, a locked local one.
+                    if (package.State is not (FolderState.Invalid or FolderState.Missing or FolderState.Unlisted) && package.IsLocked == (package.Source == PackageSource.Local))
+                        Flag(paper, $"{id}_f_lock", package.IsLocked ? EditorIcons.Lock : EditorIcons.LockOpen,
+                            package.IsLocked ? EditorTheme.Ink300 : EditableColor(package),
+                            package.IsLocked ? Loc.Get("pkg.flag_locked")
+                            : package.Source == PackageSource.Remote ? Loc.Get("pkg.flag_editable_github") : Loc.Get("pkg.flag_editable"));
+                    if (package.EditorOnly)
+                        Flag(paper, $"{id}_f_ed", EditorIcons.PenRuler, EditorTheme.Ink300, Loc.Get("pkg.flag_editor_only"));
+                    if (package.AddedFor.Count > 0)
+                        Flag(paper, $"{id}_f_for", EditorIcons.Sitemap, EditorTheme.Ink300, AddedForText(manager, package));
+                }
+            }
+        });
+    }
+
+    // A row of a list: a badge, a title over a subtitle, and a version over flags at the right.
+    private void ListRow(Paper paper, string id, bool selected, Action select, Action? menu, string icon, Color color, string? tooltip, string? image,
+        string title, Color titleColor, string subtitle, FontFile subtitleFont, string version, Action flags)
+    {
+        FontFile font = EditorTheme.DefaultFont!;
+        ElementBuilder row = paper.Row(id).Height(RowH).Padding(8, 10, 0, 0).Gap(10).Margin(0, 0, 0, RowGap)
             .Rounded(Origami.Current.Metrics.Rounding)
             .BackgroundColor(selected ? EditorTheme.Selected : Color.Transparent)
             .BorderColor(selected && _listFocused ? EditorTheme.WithAlpha(EditorTheme.AccentText, 150) : Color.Transparent).BorderWidth(1)
             .Hovered.BackgroundColor(selected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .Cursor(PaperCursor.Pointer)
-            .OnClick(package.Name, (n, _) => _selected = n)
-            // The same menu as the detail pane's more button, for the package under the pointer.
-            .OnRightClick(_ =>
-            {
-                _selected = package.Name;
-                OpenPackageMenu(paper, manager, package);
-            })
-            .Enter())
+            .OnClick(_ => select());
+        if (menu != null) row.OnRightClick(_ => menu());
+
+        using (row.Enter())
         {
-            SourceBadge(paper, $"{id}_ic", package, 28f);
+            Badge(paper, $"{id}_ic", icon, color, 28f, tooltip, image);
 
             using (paper.Column($"{id}_txt").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
             {
                 paper.Box($"{id}_t").Height(18).IsNotInteractable()
-                    .Text(package.Title, semi).TextColor((package.State == FolderState.Missing) ? EditorTheme.Ink300 : EditorTheme.Ink500)
+                    .Text(title, EditorTheme.FontSemiBold ?? font).TextColor(titleColor)
                     .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
                 paper.Box($"{id}_n").Height(15).IsNotInteractable()
-                    .Text(package.Name, mono).TextColor(EditorTheme.Ink300)
+                    .Text(subtitle, subtitleFont).TextColor(EditorTheme.Ink300)
                     .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             }
 
             using (paper.Column($"{id}_meta").Width(UnitValue.Auto).Height(UnitValue.Auto)
                 .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(3).Enter())
             {
-                paper.Box($"{id}_v").Width(UnitValue.Auto).Height(16).Margin(UnitValue.StretchOne, 0, 0, 0).IsNotInteractable()
-                    .Text(ShortVersion(package), mono).TextColor(EditorTheme.Ink400)
-                    .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleRight);
-
-                using (paper.Row($"{id}_flags").Width(UnitValue.Auto).Height(14).Margin(UnitValue.StretchOne, 0, 0, 0).Gap(6).Enter())
-                {
-                    if (op != null)
-                    {
-                        using (paper.Box($"{id}_spin_w").Width(UnitValue.Auto).Height(14).Tooltip(OperationLine(op)).Enter())
-                            Origami.Spinner(paper, $"{id}_spin").XS().Show();
-                    }
-                    else
-                    {
-                        // A change that failed stays on the package until it is dismissed, not only in the status bar.
-                        if (LastFailure(manager, package) is { } failure)
-                            Flag(paper, $"{id}_f_fail", EditorIcons.CircleXmark, EditorTheme.Red400,
-                                Loc.Get("pkg.op_failed", new { title = failure.Title, error = failure.Error ?? "" }));
-                        else if (package.State == FolderState.Missing)
-                            Flag(paper, $"{id}_f_miss", EditorIcons.TriangleExclamation, EditorTheme.Amber400, Loc.Get("pkg.flag_missing"));
-                        else if (package.State is FolderState.NeedsRestore or FolderState.Unlisted)
-                            Flag(paper, $"{id}_f_sync", EditorIcons.TriangleExclamation, EditorTheme.Amber400, OutOfLineText(package));
-                        else if (package.Problem != null)
-                        {
-                            (string glyph, Color tint) = ProblemGlyph(package);
-                            Flag(paper, $"{id}_f_err", glyph, tint, package.Problem);
-                        }
-                        if (OffersUpdate(package, status))
-                            Flag(paper, $"{id}_f_up", EditorIcons.CircleArrowUp, UpdateColor, Loc.Get("pkg.flag_update", new { version = UpdateTarget(package, status) }));
-                        else if (status.UpdateCheckError != null)
-                            Flag(paper, $"{id}_f_chk", CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.flag_check_failed", new { error = status.UpdateCheckError }));
-                        if (package.State == FolderState.Modified)
-                            Flag(paper, $"{id}_f_mod", EditorIcons.PenToSquare, EditorTheme.Amber400, Loc.Get("pkg.flag_modified"));
-                        // Only a lock that isn't the usual for its kind is flagged: an editable repository package, a locked local one.
-                        if (package.State is not (FolderState.Invalid or FolderState.Missing or FolderState.Unlisted) && package.IsLocked == (package.Source == PackageSource.Local))
-                            Flag(paper, $"{id}_f_lock", package.IsLocked ? EditorIcons.Lock : EditorIcons.LockOpen,
-                                package.IsLocked ? EditorTheme.Ink300 : EditableColor(package),
-                                package.IsLocked ? Loc.Get("pkg.flag_locked")
-                                : package.Source == PackageSource.Remote ? Loc.Get("pkg.flag_editable_github") : Loc.Get("pkg.flag_editable"));
-                        if (package.EditorOnly)
-                            Flag(paper, $"{id}_f_ed", EditorIcons.PenRuler, EditorTheme.Ink300, Loc.Get("pkg.flag_editor_only"));
-                        if (package.AddedFor.Count > 0)
-                            Flag(paper, $"{id}_f_for", EditorIcons.Sitemap, EditorTheme.Ink300, AddedForText(manager, package));
-                    }
-                }
+                if (version.Length > 0)
+                    paper.Box($"{id}_v").Width(UnitValue.Auto).Height(16).Margin(UnitValue.StretchOne, 0, 0, 0).IsNotInteractable()
+                        .Text(version, EditorTheme.FontMono ?? font).TextColor(EditorTheme.Ink400)
+                        .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleRight);
+                flags();
             }
         }
     }
@@ -1002,13 +1012,6 @@ public sealed partial class PackageManagerPanel : DockPanel
         { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalColor),
         _ => (EditorIcons.HardDrive, LocalColor),
     };
-
-    // The tinted square that says at a glance where a package comes from.
-    private static void SourceBadge(Paper paper, string id, InstalledPackage package, float size)
-    {
-        (string icon, Color color) = SourceGlyph(package);
-        Badge(paper, id, icon, color, size, SourceLabel(package), PackageIcons.OnDisk(package.Folder));
-    }
 
     // An icon image, when there is one, replaces the glyph.
     private static void Badge(Paper paper, string id, string icon, Color color, float size, string? tooltip = null, string? image = null)

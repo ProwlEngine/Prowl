@@ -262,70 +262,36 @@ public sealed partial class PackageManagerPanel
         List<string> ids = [.. _results.Select(r => r.Spec)];
         if (Navigate(paper, ids, ref _gallerySelected))
         {
-            float top = GalleryPad + ids.FindIndex(r => r.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase)) * (RowH + GalleryRowGap);
-            Origami.ScrollIntoView("pm_gl_scroll", top - GalleryPad, top + RowH + GalleryPad);
+            float top = ListPad + ids.FindIndex(r => r.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase)) * (RowH + RowGap);
+            Origami.ScrollIntoView("pm_gl_scroll", top - ListPad, top + RowH + ListPad);
         }
 
         Origami.ScrollView(paper, "pm_gl_scroll", width, listH).Body(() =>
         {
-            using (paper.Column("pm_gl_rows").Height(UnitValue.Auto).Padding(GalleryPad, GalleryPad, GalleryPad, GalleryPad).Enter())
+            using (paper.Column("pm_gl_rows").Height(UnitValue.Auto).Padding(ListPad, ListPad, ListPad, ListPad).Enter())
                 foreach (CatalogEntry result in _results)
                     DrawResultRow(paper, font, manager, result);
         });
     }
 
-    private const float GalleryPad = 6f;
-    private const float GalleryRowGap = 2f;
-
     private void DrawResultRow(Paper paper, FontFile font, PackageManager manager, CatalogEntry result)
     {
-        bool selected = result.Spec.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase);
         InstalledPackage? installed = InstalledFor(manager, result);
-        FontFile semi = EditorTheme.FontSemiBold ?? font;
-        FontFile mono = EditorTheme.FontMono ?? font;
         string id = $"pm_gr_{NameOf(result)}";
+        string by = result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) })
+            : result.Stars is { } stars ? Loc.Get("pkg.by_stars", new { authors = result.Author, stars = FormatCount(stars) })
+            : Loc.Get("pkg.by", new { authors = result.Author });
 
-        using (paper.Row(id).Height(RowH).Padding(8, 10, 0, 0).Gap(10).Margin(0, 0, 0, GalleryRowGap)
-            .Rounded(Origami.Current.Metrics.Rounding)
-            .BackgroundColor(selected ? EditorTheme.Selected : System.Drawing.Color.Transparent)
-            .BorderColor(selected && _listFocused ? EditorTheme.WithAlpha(EditorTheme.AccentText, 150) : System.Drawing.Color.Transparent).BorderWidth(1)
-            .Hovered.BackgroundColor(selected ? EditorTheme.Selected : EditorTheme.Hover).End()
-            .Cursor(PaperCursor.Pointer)
-            .OnClick(result.Spec, (r, _) => _gallerySelected = r)
-            .Enter())
+        ListRow(paper, id, result.Spec.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase), () => _gallerySelected = result.Spec, null,
+            EditorIcons.Cube, CatalogColor(_galleryScheme), null, result.IconUrl, result.Title, EditorTheme.Ink500, by, font, result.LatestVersion, () =>
         {
-            Badge(paper, $"{id}_ic", EditorIcons.Cube, CatalogColor(_galleryScheme), 28f, image: result.IconUrl);
-
-            using (paper.Column($"{id}_txt").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(1).IsNotInteractable().Enter())
-            {
-                using (paper.Row($"{id}_tr").Height(18).Gap(5).IsNotInteractable().Enter())
-                {
-                    paper.Box($"{id}_t").Width(UnitValue.Auto).Height(18).IsNotInteractable()
-                        .Text(result.Title, semi).TextColor(EditorTheme.Ink500)
-                        .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
-                }
-                paper.Box($"{id}_a").Height(15).IsNotInteractable()
-                    .Text(result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) })
-                        : result.Stars is { } stars ? Loc.Get("pkg.by_stars", new { authors = result.Author, stars = FormatCount(stars) })
-                        : Loc.Get("pkg.by", new { authors = result.Author }), font)
-                    .TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleLeft).TextTruncate();
-            }
-
-            using (paper.Column($"{id}_meta").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(3).Enter())
-            {
-                if (result.LatestVersion.Length > 0)
-                    paper.Box($"{id}_v").Width(UnitValue.Auto).Height(16).Margin(UnitValue.StretchOne, 0, 0, 0).IsNotInteractable()
-                    .Text(result.LatestVersion, mono).TextColor(EditorTheme.Ink400)
-                    .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleRight);
-                if (installed != null)
-                    using (paper.Row($"{id}_inst_r").Width(UnitValue.Auto).Height(17).Margin(UnitValue.StretchOne, 0, 0, 0).Enter())
-                        Pill(paper, $"{id}_inst", installed.Version.Length > 0 ? Loc.Get("pkg.installed_version", new { version = installed.Version })
-                            : Loc.Get("pkg.installed_no_version"), installed.Version.Length > 0 ? EditorTheme.Green400 : EditorTheme.Amber400, font);
-            }
-        }
+            if (installed != null)
+                using (paper.Row($"{id}_inst_r").Width(UnitValue.Auto).Height(17).Margin(UnitValue.StretchOne, 0, 0, 0).Enter())
+                    Pill(paper, $"{id}_inst", installed.Version.Length > 0 ? Loc.Get("pkg.installed_version", new { version = installed.Version })
+                        : Loc.Get("pkg.installed_no_version"), installed.Version.Length > 0 ? EditorTheme.Green400 : EditorTheme.Amber400, font);
+        });
     }
+
 
     // ================================================================
     //  Result detail
