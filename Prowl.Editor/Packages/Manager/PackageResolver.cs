@@ -20,8 +20,7 @@ internal interface IPackageStager
 }
 
 /// <summary>One package in a resolved plan.</summary>
-internal sealed record PlannedPackage(string Name, string Spec, string? Pin, StagedPackage Staged, IReadOnlyList<string> AddedFor,
-    IReadOnlyList<(string Range, string Chain)>? Ranges = null);
+internal sealed record PlannedPackage(string Name, string Spec, string? Pin, StagedPackage Staged, IReadOnlyList<string> AddedFor);
 
 /// <summary>
 /// Collects requests from the manifest and from every package's dependencies. Each package gets one exact pin;
@@ -41,17 +40,16 @@ internal sealed class PackageResolver(IPackageStager stager)
         public required string Spec;
         public required string Identity;
         public string? Pin;
-        public required StagedPackage Staged;
+        public StagedPackage Staged = null!;
         public readonly HashSet<string> Requesters = new(StringComparer.OrdinalIgnoreCase);
-        public string FirstChain = "";
-        public readonly List<(string Range, string Chain)> Ranges = [];
+        public readonly List<(string By, PackageDependency Dep)> Requests = [];
     }
 
     private sealed record Request(string Name, PackageDependency Dependency, string[] Path);
 
     /// <summary>
     /// Resolves <paramref name="roots"/> and everything they need. Returns the packages with dependencies first. A
-    /// dependency that is already <paramref name="installed"/> from the same source starts from its installed version.
+    /// dependency that is already <paramref name="installed"/> from the same source keeps that version where its requests allow it.
     /// </summary>
     public async Task<IReadOnlyList<PlannedPackage>> ResolveAsync(IEnumerable<KeyValuePair<string, PackageDependency>> roots, CancellationToken cancel,
         IReadOnlyDictionary<string, PackageLockEntry>? installed = null)
@@ -59,7 +57,7 @@ internal sealed class PackageResolver(IPackageStager stager)
         KeyValuePair<string, PackageDependency>[] rootList = [.. roots];
         var raised = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         // A package moved to another version may need other things, so the pass starts over with the new version
-        // from the start; each start over raises a version, which bounds them.
+        // preferred from the start.
         for (int pass = 0; pass <= MaxPackages; pass++)
         {
             IReadOnlyList<PlannedPackage>? plan = await ResolvePassAsync(rootList, raised, installed, cancel);
@@ -99,19 +97,13 @@ internal sealed class PackageResolver(IPackageStager stager)
                 if (nodes.TryGetValue(request.Name, out Node? node))
                 {
                     if (node.Identity != identity)
-                        throw new PackageException($"'{request.Name}' is asked for from two places: {node.Spec} ({node.FirstChain}) and {spec} ({chain}).");
-                    string? combined = source.Reconcile(node.Pin, request.Dependency.Version);
-                    if (combined == null && !(node.Pin == null && request.Dependency.Version == null))
-                        throw new PackageException($"'{request.Name}' is asked for at two versions: {Describe(node.Pin)} ({node.FirstChain}) and {Describe(request.Dependency.Version)} ({chain}).");
+                        throw new PackageException($"'{request.Name}' is asked for from two places: {node.Spec} ({node.Requests[0].By}) and {spec} ({chain}).");
                     node.Requesters.Add(requester);
-                    if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
-                    if (combined == node.Pin)
-                    {
-                        CheckRanges(node, source);
-                        continue;
-                    }
+                    node.Requests.Add((chain, request.Dependency));
+                    string? moved = Pick(node, source, raised, installed);
+                    if (moved == node.Pin) continue;
 
-                    raised[request.Name] = combined;
+                    raised[request.Name] = moved;
                     foreach (Node n in nodes.Values) stager.Discard(n.Staged);
                     return null;
                 }
@@ -120,18 +112,14 @@ internal sealed class PackageResolver(IPackageStager stager)
                 if (sameRepo != "")
                     throw new PackageException($"'{request.Name}' and '{sameRepo}' are the same package ({spec}).");
 
-                string? pin = request.Dependency.Version;
-                if (raised.TryGetValue(request.Name, out string? higher))
-                    pin = source.Reconcile(higher, pin) ?? pin;
-                else if (requester != Root && installed?.GetValueOrDefault(request.Name) is { } have && have.Spec == spec)
-                    pin = source.Reconcile(have.Pin, pin) ?? pin;
-                StagedPackage staged = await stager.StageAsync(request.Name, spec, pin, cancel);
-                // The package's own spelling names its folder, not the dependent's ("COM.A.LIB" for com.a.lib).
-                node = new Node { Name = staged.Name, Spec = spec, Identity = identity, Pin = pin, Staged = staged, FirstChain = chain };
+                node = new Node { Name = request.Name, Spec = spec, Identity = identity };
                 node.Requesters.Add(requester);
-                if (request.Dependency.Range != null) node.Ranges.Add((request.Dependency.Range, chain));
+                node.Requests.Add((chain, request.Dependency));
+                node.Pin = Pick(node, source, raised, installed);
+                node.Staged = await stager.StageAsync(request.Name, spec, node.Pin, cancel);
+                // The package's own spelling names its folder, not the dependent's ("COM.A.LIB" for com.a.lib).
+                node.Name = node.Staged.Name;
                 nodes[request.Name] = node;
-                CheckRanges(node, source);
                 CheckLimits(nodes);
                 Enqueue(node, queue, request.Path);
             }
@@ -145,13 +133,15 @@ internal sealed class PackageResolver(IPackageStager stager)
         return Order(nodes, edges);
     }
 
-    // The version that won must be one every dependent says it works with, or the install stops before anything is written.
-    private static void CheckRanges(Node node, IPackageSource source)
+    // The pin every request agrees on, moved to the version an earlier pass raised it to, or else the installed one,
+    // where the requests allow that.
+    private static string? Pick(Node node, IPackageSource source, Dictionary<string, string?> raised, IReadOnlyDictionary<string, PackageLockEntry>? installed)
     {
-        string resolved = node.Staged.Resolved.Resolved;
-        foreach ((string range, string chain) in node.Ranges)
-            if (!source.Satisfies(resolved, range))
-                throw new PackageException($"'{node.Name}' would be installed at {resolved} ({node.FirstChain}), but {chain} only works with {range}. Pick versions that agree, or drop one of the packages.");
+        VersionChoice choice = VersionChoice.Combine(node.Name, node.Spec, node.Requests)!;
+        if (choice.Conflict != null) throw new PackageException(choice.Conflict);
+        string? preferred = raised.TryGetValue(node.Name, out string? higher) ? higher
+            : !node.Requesters.Contains(Root) && installed?.GetValueOrDefault(node.Name) is { } have && have.Spec == node.Spec ? have.Pin : null;
+        return preferred == null ? choice.Pin : source.Reconcile(preferred, choice.Pin) ?? choice.Pin;
     }
 
     private static void Enqueue(Node node, Queue<Request> queue, string[] parentPath)
@@ -169,8 +159,6 @@ internal sealed class PackageResolver(IPackageStager stager)
             throw new PackageException("An install may download at most 2 GB.");
     }
 
-    private static string Describe(string? version) => version ?? "the default";
-
     private static List<PlannedPackage> Order(Dictionary<string, Node> nodes, Dictionary<string, List<string>> edges)
     {
         var result = new List<PlannedPackage>();
@@ -184,7 +172,7 @@ internal sealed class PackageResolver(IPackageStager stager)
 
             bool direct = node.Requesters.Contains(Root);
             string[] addedFor = direct ? [] : [.. node.Requesters.Order(StringComparer.OrdinalIgnoreCase)];
-            result.Add(new PlannedPackage(node.Name, node.Spec, node.Pin, node.Staged, addedFor, [.. node.Ranges]));
+            result.Add(new PlannedPackage(node.Name, node.Spec, node.Pin, node.Staged, addedFor));
         }
 
         foreach (string name in nodes.Keys.Order(StringComparer.OrdinalIgnoreCase)) Visit(name);
