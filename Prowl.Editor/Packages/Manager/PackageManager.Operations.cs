@@ -31,7 +31,7 @@ public sealed partial class PackageManager
             string identity = impl.Identity(spec);
             foreach (InstalledPackage other in _packages)
             {
-                if (other.Spec.Length > 0 && SafeNormalize(other.Spec) != spec && SafeIdentity(other.Spec) == identity)
+                if (other.Spec.Length > 0 && SafeNormalize(other.Spec) != spec && PackageSources.IdentityOf(other.Spec) == identity)
                     throw new PackageException($"'{other.Name}' is already installed as {other.Spec}, which is the same repository. Use {other.Spec} instead.");
             }
 
@@ -68,12 +68,6 @@ public sealed partial class PackageManager
 
     // A version box left empty, or only spaces, means the default rather than a version named "".
     private static string? Blank(string? version) => string.IsNullOrWhiteSpace(version) ? null : version.Trim();
-
-    private static string? SafeIdentity(string spec)
-    {
-        try { return PackageSources.For(spec).Identity(spec); }
-        catch (PackageException) { return null; }
-    }
 
     private static string? SafeNormalize(string spec)
     {
@@ -250,21 +244,21 @@ public sealed partial class PackageManager
     }
 
     /// <summary>
-    /// Checks a resolved plan against what is installed: the same repository under another name is refused, a package
-    /// already installed at an equal pin is kept as it is, and one at a different pin that cannot be combined is an error.
-    /// A package moved to a newer pin keeps its dependents, and a direct one stays direct with its manifest pin moved too.
-    /// Returns whether the manifest changed.
+    /// Checks a resolved plan against what is installed: the same repository under another name is refused, and a
+    /// package already installed at an equal pin is kept as it is. A package moved to another pin keeps its dependents,
+    /// and a direct one stays direct with its manifest pin moved too. Returns whether the manifest changed.
     /// </summary>
     private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
     {
         var result = new List<PlannedPackage>();
+        var versions = new List<(PlannedPackage P, string Resolved)>();
         bool manifestChanged = false;
         foreach (PlannedPackage planned in plan)
         {
             PlannedPackage p = planned;
             string identity = PackageSources.For(p.Spec).Identity(p.Spec);
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
-                if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && SafeIdentity(entry.Spec) == identity)
+                if (entry.Spec.Length > 0 && !other.Equals(p.Name, StringComparison.OrdinalIgnoreCase) && PackageSources.IdentityOf(entry.Spec) == identity)
                     throw new PackageException($"'{p.Name}' is the same package as '{other}' ({entry.Spec}), which is already installed.");
 
             if (p.AddedFor.Count > 0 && Directory.Exists(Layout.FolderOf(p.Name)) && lockFile.Packages.GetValueOrDefault(p.Name) is not { Spec.Length: > 0 })
@@ -283,16 +277,11 @@ public sealed partial class PackageManager
 
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {
-                string? combined = PackageSources.For(p.Spec).Reconcile(have.Pin, p.Pin);
-                if (combined == null)
-                    throw new PackageException($"'{p.Name}' is installed at {have.Pin ?? "the default"}, but {string.Join(", ", p.AddedFor)} needs {p.Pin ?? "the default"}.");
-                if (combined == have.Pin)
+                // In the lock but missing from disk, it is installed again as what it was.
+                if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)))
                 {
-                    foreach ((string range, string chain) in p.Ranges ?? [])
-                        if (!PackageSources.For(p.Spec).Satisfies(have.Resolved, range))
-                            throw new PackageException($"'{p.Name}' is installed at {have.Resolved}, but {chain} only works with {range}.");
-                    // In the lock but missing from disk, it is installed again as what it was.
-                    if (Directory.Exists(Layout.FolderOf(p.Name))) continue;
+                    versions.Add((p, have.Resolved));
+                    continue;
                 }
 
                 // Direct only when the manifest lists it: a lock entry the manifest lost becomes the new dependent's.
@@ -304,36 +293,17 @@ public sealed partial class PackageManager
                 }
             }
             result.Add(p);
+            versions.Add((p, p.Staged.Resolved.Resolved));
         }
-        CheckInstalledRanges(result, manifest, lockFile, listsPlan);
+
+        // Every package wanted once the plan is in, planned or staying installed, must accept each version it puts in.
+        PackageGraph after = Graph(manifest, lockFile,
+            planned: result.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
+            extraRoots: listsPlan ? result.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
+        foreach ((PlannedPackage p, string resolved) in versions)
+            after.Choose(p.Name, p.Spec, (p.AddedFor.Count > 0 ? string.Join(", ", p.AddedFor) : "this change", new PackageDependency(p.Spec, p.Pin)))!.Check(resolved);
         plan = result;
         return manifestChanged;
-    }
-
-    // The packages staying installed must still accept the versions the plan puts in. Ones nothing needs once the plan
-    // is in (left over, or dropped by it) don't count.
-    private void CheckInstalledRanges(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
-    {
-        if (!Directory.Exists(Layout.PackagesFolder)) return;
-        PackageGraph after = Graph(manifest, lockFile,
-            planned: plan.ToDictionary(p => p.Name, p => p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
-            extraRoots: listsPlan ? plan.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
-        foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder))
-        {
-            string other = Path.GetFileName(folder);
-            if (other.StartsWith('.') || plan.Any(p => p.Name.Equals(other, StringComparison.OrdinalIgnoreCase)) || !after.IsWanted(other)) continue;
-            if (PackageDescriptor.TryRead(folder, out _) is not { } descriptor) continue;
-            foreach (PlannedPackage p in plan)
-            {
-                if (!descriptor.Dependencies.TryGetValue(p.Name, out PackageDependency? dep)) continue;
-                IPackageSource source = PackageSources.For(p.Spec);
-                if (dep.Range != null && !source.Satisfies(p.Staged.Resolved.Resolved, dep.Range))
-                    throw new PackageException($"'{p.Name}' would be installed at {p.Staged.Resolved.Resolved}, but the installed '{other}' only works with {dep.Range}.");
-                // A pin that can't be combined with the new one is the same conflict the resolver refuses within a plan.
-                if (dep.Version != null && p.Pin != null && PackageSources.SchemeOf(dep.Source) == source.Scheme && source.Identity(dep.Source) == source.Identity(p.Spec) && source.Reconcile(dep.Version, p.Pin) == null)
-                    throw new PackageException($"'{p.Name}' would be installed at {p.Pin}, but the installed '{other}' needs {dep.Version}.");
-            }
-        }
     }
 
     // ================================================================
