@@ -393,6 +393,70 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
+    public void ChangingWeaverSettingsRequestsARecompile()
+    {
+        string manifest = Path.Combine(Project.PackagesPath, "manifest.json");
+        File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [], }");
+        string before = Packages.EditorPackageHost.CompileKey(manifest);
+        File.WriteAllText(manifest, "// mine\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"], }");
+        Assert.NotEqual(before, Packages.EditorPackageHost.CompileKey(manifest));
+
+        string config = Path.Combine(Project.AssetsPath, Packages.PackageWeavers.FodyConfig);
+        File.WriteAllText(config, "<Weavers />");
+        Assets.Refresh();
+        Projects.Scripting.ScriptAssemblyManager.RecompilePending = false;
+
+        File.WriteAllText(config, "<Weavers><PropertyChanged /></Weavers>");
+        File.SetLastWriteTimeUtc(config, DateTime.UtcNow.AddMinutes(1));
+        Assets.Refresh();
+
+        Assert.True(Projects.Scripting.ScriptAssemblyManager.RecompilePending);
+    }
+
+    [Fact]
+    public void FolderLinksInsideAPackageAreNotFollowed()
+    {
+        string outside = Path.Combine(Path.GetDirectoryName(Project.RootPath)!, "Outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "Outside.cs"), "public class Outside { }");
+        string package = Path.Combine(Project.PackagesPath, "com.acme.link");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.link", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(package, "Own.cs"), "public class Own { }");
+        Directory.CreateSymbolicLink(Path.Combine(package, "Linked"), outside);
+        Directory.CreateSymbolicLink(Path.Combine(package, "Loop"), "..");
+
+        Assets.Refresh();
+
+        Assert.False(File.Exists(Path.Combine(outside, "Outside.cs.meta")));
+        Assert.Equal(["Own.cs"], Projects.Scripting.ScriptCompiler.EnumerateScripts(Project).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void WatcherSeesChangesInAFolderDeletedAndMadeAgain()
+    {
+        string root = Path.Combine(Project.RootPath, "Watched");
+        Directory.CreateDirectory(root);
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+
+        Directory.Delete(root, true);
+        Directory.CreateDirectory(root);
+        Thread.Sleep(200);
+        watcher.WatchNewRoots();
+        string file = Path.Combine(root, "late.txt");
+        File.WriteAllText(file, "x");
+
+        bool seen = false;
+        for (int i = 0; i < 30 && !seen; i++)
+        {
+            Thread.Sleep(100);
+            seen = watcher.DrainEvents(force: true).Any(e => e.Path == file);
+        }
+        Assert.True(seen);
+    }
+
+    [Fact]
     public void DeleteAsset_RemovesFileMetaAndIndex_AndLeavesTheObjectMissing()
     {
         Guid g = CreateScene("S.scene");

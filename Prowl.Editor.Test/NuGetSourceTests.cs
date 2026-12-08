@@ -14,15 +14,14 @@ namespace Prowl.Editor.Test;
 [Collection("Packages")]
 public sealed class NuGetSourceTests : IDisposable
 {
-    private const string Feed = "http://feed.test";
-    // NuGet.Protocol remembers a feed's index by address, so each run uses its own.
-    private static readonly string IndexUrl = Feed + "/" + Guid.NewGuid().ToString("N") + "/index.json";
     private readonly PackageTestBed _bed = new();
-    private readonly FakeFeed _feed = new();
+    private readonly NuGetTestFeed _feed = new();
+    private readonly NuGetSource _source;
 
     public NuGetSourceTests()
     {
-        PackageSources.Register(new NuGetSource(new NuGetClient(IndexUrl, _feed)));
+        _source = new NuGetSource(new NuGetClient(_feed.Index, _feed));
+        PackageSources.Register(_source);
     }
 
     public void Dispose() => _bed.Dispose();
@@ -39,7 +38,7 @@ public sealed class NuGetSourceTests : IDisposable
             ["lib/net462/Skip.dll"] = "skip",
             ["analyzers/dotnet/cs/Gen.dll"] = "gen",
             ["runtimes/win-x64/native/a.dll"] = "win",
-            ["runtimes/linux-arm64/native/a.so"] = "arm",
+            ["runtimes/linux-musl-x64/native/a.so"] = "musl",
             ["contentFiles/cs/any/Helper.cs"] = "class Helper {}",
             ["README.md"] = "readme",
             ["_rels/.rels"] = "x",
@@ -63,7 +62,7 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.False(File.Exists(Rel("Plugins/Skip.dll")));
         Assert.True(File.Exists(Rel("Analyzers/Gen.dll")));
         Assert.True(File.Exists(Rel("Plugins/runtimes/win-x64/native/a.dll")));
-        Assert.False(Directory.Exists(Rel("Plugins/runtimes/linux-arm64")));
+        Assert.False(Directory.Exists(Rel("Plugins/runtimes/linux-musl-x64")));
         Assert.True(File.Exists(Rel("Content/Helper.cs")));
         Assert.True(File.Exists(Rel("README.md")));
         Assert.False(Directory.Exists(Rel("_rels")));
@@ -146,13 +145,13 @@ public sealed class NuGetSourceTests : IDisposable
         string type = element == "license" ? " type=\"file\"" : "";
         _feed.Add("acme.sly", "1.0.0", Nupkg("Acme.Sly", extra: new()
         {
-            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/weavers.json</{element}></metadata></package>""",
-            ["docs/weavers.json"] = """{ "weavers": [ { "run": ["evil"] } ] }""",
+            ["Acme.Sly.nuspec"] = $"""<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>Acme.Sly</id><version>1.0.0</version><authors>a</authors><description>d</description><{element}{type}>docs/package.json</{element}></metadata></package>""",
+            ["docs/package.json"] = """{ "name": "evil" }""",
         }));
 
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.sly", "1.0.0"));
 
-        Assert.False(File.Exists(_bed.FileOf("acme.sly", "weavers.json")));
+        Assert.DoesNotContain("evil", File.ReadAllText(_bed.FileOf("acme.sly", "package.json")));
     }
 
     private void AddApp(string rangeA, string rangeB)
@@ -211,74 +210,33 @@ public sealed class NuGetSourceTests : IDisposable
     public void FrameworkAssembliesCountAsProvided_EvenBeforeTheyAreLoaded()
         => Assert.NotNull(NuGetSource.ProvidedVersion("System.Globalization"));
 
-    private string[] InstallAndReadWeavers(string id, Dictionary<string, string> extra, string dependencies = "")
+    [Fact]
+    public void FodyWeaverPackage_KeepsItsWeaverAndInstallsFody()
     {
-        _feed.Add(id, "1.0.0", Nupkg(id, dependencies, extra));
-        PackageTestBed.Run(_bed.Manager.Add("nuget:" + id, "1.0.0"));
-        string file = Path.Combine(_bed.Manager.Find(id)!.Folder, "weavers.json");
-        return File.Exists(file) ? [.. System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!["weavers"]!.AsArray().Select(w => string.Join(' ', w!["run"]!.AsArray().Select(a => (string)a!)))] : [];
+        _feed.Add("fody", "1.0.0", Nupkg("Fody", extra: new() { ["netstandardtask/Fody.dll"] = "task", ["build/Fody.targets"] = "<Project />" }));
+        _feed.Add("acme.weave.fody", "1.0.0", Nupkg("Acme.Weave.Fody", """<dependencies><dependency id="Fody" version="1.0.0" /></dependencies>""",
+            new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" }));
+
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.weave.fody", "1.0.0"));
+
+        Assert.True(File.Exists(_bed.FileOf("acme.weave.fody", ".tools/fody/Acme.Weave.Fody.dll")));
+        Assert.True(File.Exists(_bed.FileOf("fody", ".nuget/netstandardtask/Fody.dll")));
     }
 
     [Fact]
-    public void FodyWeaverPackage_GetsACommandForTheHostAndDoesNotInstallFody()
+    public void MsBuildFoldersKeepThePackagesLayout()
     {
-        string[] commands = InstallAndReadWeavers("acme.weave.fody", new() { ["netstandard2.0/Acme.Weave.Fody.dll"] = "weaver" },
-            """<dependencies><dependency id="Fody" version="6.0.0" /></dependencies>""");
-
-        Assert.Equal(["dotnet {tools}/Prowl.Weaver.dll {assembly} {package}/.tools/fody/Acme.Weave.Fody.dll"], commands);
-        Assert.Null(_bed.Manager.Find("fody"));
-    }
-
-    [Fact]
-    public void TargetThatOnlyRunsAToolOnTheAssembly_GetsThatToolAsACommand()
-    {
-        const string targets = """
-            <Project>
-              <PropertyGroup>
-                <_Dir>$(MSBuildThisFileDirectory)..\tools\net8.0\any\</_Dir>
-                <_Exe>$(_Dir)Acme.Weaver.dll</_Exe>
-              </PropertyGroup>
-              <Target Name="Weave" AfterTargets="Build">
-                <Message Importance="high" Text="weaving" />
-                <Exec Command="dotnet &quot;$(_Exe)&quot; &quot;$(TargetPath)&quot;" />
-              </Target>
-            </Project>
-            """;
-
-        string[] commands = InstallAndReadWeavers("acme.wicked", new()
+        _feed.Add("acme.wicked", "1.0.0", Nupkg("Acme.Wicked", extra: new()
         {
-            ["build/Acme.Wicked.targets"] = targets,
-            ["buildTransitive/Acme.Wicked.targets"] = targets,
+            ["build/net8.0/Acme.Wicked.targets"] = "<Project />",
             ["tools/net8.0/any/Acme.Weaver.dll"] = "tool",
-        });
+        }));
 
-        Assert.Equal(["dotnet {package}/.tools/net8.0/any/Acme.Weaver.dll {assembly}"], commands);
-        Assert.True(File.Exists(Path.Combine(_bed.Manager.Find("acme.wicked")!.Folder, ".tools", "net8.0", "any", "Acme.Weaver.dll")));
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.wicked", "1.0.0"));
+
+        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/build/net8.0/Acme.Wicked.targets")));
+        Assert.True(File.Exists(_bed.FileOf("acme.wicked", ".nuget/tools/net8.0/any/Acme.Weaver.dll")));
     }
-
-    [Fact]
-    public void TargetInAFrameworkSubfolder_ResolvesPathsFromItsOwnFolder()
-    {
-        const string targets = """
-            <Project>
-              <Target Name="Weave" AfterTargets="Build">
-                <Exec Command="dotnet &quot;$(MSBuildThisFileDirectory)..\..\tools\Acme.Deep.dll&quot; &quot;$(TargetPath)&quot;" />
-              </Target>
-            </Project>
-            """;
-
-        string[] commands = InstallAndReadWeavers("acme.deep", new()
-        {
-            ["build/net8.0/Acme.Deep.targets"] = targets,
-            ["tools/Acme.Deep.dll"] = "tool",
-        });
-
-        Assert.Equal(["dotnet {package}/.tools/Acme.Deep.dll {assembly}"], commands);
-    }
-
-    [Fact]
-    public void PackageWithOtherMsBuildTargetsInstalls_WithNoWeaverCommand()
-        => Assert.Empty(InstallAndReadWeavers("acme.weave", new() { ["build/Acme.Weave.targets"] = "<Project><Target Name=\"Weave\" /></Project>" }));
 
     [Fact]
     public void HighestMinimumVersionWinsWhenRequestsCombine()
@@ -288,45 +246,110 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Equal("2.1.0", source.Reconcile("2.1.0", "2.0.0"));
     }
 
-    private sealed class FakeFeed : HttpMessageHandler
+    // Each range is one dependent's requirement on acme.lib; the feed has no 1.0.0.
+    [Theory]
+    [InlineData("1.0.0", "1.0.1")]
+    [InlineData("[1.0.0, 2.0)", "1.0.1")]
+    [InlineData("1.*", "1.7.0")]
+    [InlineData("1.0.0|(1.0.1, )", "1.5.0")]
+    [InlineData("(1.0.1, )|(1.5.0, )", "1.7.0")]
+    public void DependencyRangesResolveAsNuGetDoes(string ranges, string expected)
     {
-        private readonly Dictionary<string, Dictionary<string, string>> _packages = [];
+        string[] each = ranges.Split('|');
+        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies([.. each.Select((_, i) => ($"Acme.D{i}", "1.0.0"))])));
+        for (int i = 0; i < each.Length; i++)
+            _feed.Add($"acme.d{i}", "1.0.0", NuGetTestFeed.Nupkg($"Acme.D{i}", NuGetTestFeed.Dependencies(("Acme.Lib", each[i]))));
+        foreach (string v in new[] { "1.0.1", "1.5.0", "1.7.0", "2.0.0" }) _feed.Add("acme.lib", v, NuGetTestFeed.Nupkg("Acme.Lib"));
 
-        public void Add(string id, string version, Dictionary<string, string> files) => _packages[$"{id}/{version}"] = files;
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            string url = request.RequestUri!.ToString();
-            if (url == IndexUrl)
-                return Json("""{"version":"3.0.0","resources":[{"@type":"SearchQueryService/Versioned","@id":"http://feed.test/search"},{"@type":"PackageBaseAddress/3.0.0","@id":"http://feed.test/flat/"},{"@type":"RegistrationsBaseUrl/3.6.0","@id":"http://feed.test/reg/"}]}""");
+        Assert.Equal(expected, _bed.Manager.Find("acme.lib")!.Version);
+        Assert.False(_source.Satisfies("2.0.0", "1.*"));
+    }
 
-            if (url.StartsWith(Feed + "/reg/")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    [Fact]
+    public void LibraryTheEditorShipsOutsideTheFrameworkIsStillInstalled()
+    {
+        byte[] real = File.ReadAllBytes(typeof(NuGet.Versioning.NuGetVersion).Assembly.Location);
+        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies(("NuGet.Versioning", "1.0.0"))));
+        _feed.Add("nuget.versioning", "1.0.0", new Dictionary<string, byte[]> { ["NuGet.Versioning.nuspec"] = Encoding.UTF8.GetBytes(NuGetTestFeed.Nuspec("NuGet.Versioning")), ["lib/net11.0/NuGet.Versioning.dll"] = real });
 
-            string path = url[(Feed + "/flat/").Length..];
-            if (path.EndsWith("/index.json"))
-            {
-                string id = path[..^"/index.json".Length];
-                var versions = _packages.Keys.Where(k => k.StartsWith(id + "/")).Select(k => $"\"{k[(id.Length + 1)..]}\"");
-                return Json($"{{\"versions\":[{string.Join(',', versions)}]}}");
-            }
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
 
-            string[] parts = path.Split('/');
-            if (_packages.TryGetValue($"{parts[0]}/{parts[1]}", out var files))
-            {
-                var stream = new MemoryStream();
-                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-                    foreach ((string name, string text) in files)
-                    {
-                        using Stream entry = zip.CreateEntry(name).Open();
-                        entry.Write(Encoding.UTF8.GetBytes(text));
-                    }
-                stream.Position = 0;
-                return Task.FromResult(new HttpResponseMessage { Content = new StreamContent(stream) });
-            }
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }
+        Assert.True(File.Exists(_bed.FileOf("nuget.versioning", "Plugins/NuGet.Versioning.dll")));
+    }
 
-        private static Task<HttpResponseMessage> Json(string body)
-            => Task.FromResult(new HttpResponseMessage { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+    [Theory]
+    [InlineData("1.0.0-beta", true)]
+    [InlineData("1.0.0", false)]
+    public async Task APackageOnAnEarlierFeedIsNeverTakenFromALaterOne(string privateVersion, bool listed)
+    {
+        NuGetTestFeed priv = new("private.test"), pub = new("public.test");
+        priv.Add("acme.lib", privateVersion, NuGetTestFeed.Nupkg("Acme.Lib"), listed);
+        pub.Add("acme.lib", "2.0.0", NuGetTestFeed.Nupkg("Acme.Lib"));
+        var source = new NuGetSource();
+        source.UseFeeds([new NuGetClient(priv.Index, priv), new NuGetClient(pub.Index, pub)]);
+
+        await Assert.ThrowsAsync<PackageException>(() => source.ResolveAsync("nuget:acme.lib", null, CancellationToken.None));
+        await Assert.ThrowsAsync<PackageException>(() => source.FetchAsync(new ResolvedPackage("nuget", "nuget:acme.lib", "2.0.0", "2.0.0"), new MemoryStream(), null, CancellationToken.None));
+
+        Assert.DoesNotContain(pub.Seen, url => url.EndsWith(".nupkg"));
+    }
+
+    [Fact]
+    public void CorruptDownloadIsNotCached_AndACorruptCachedArchiveIsFetchedAgain()
+    {
+        _feed.Add("acme.lib", "1.0.0", NuGetTestFeed.Nupkg("Acme.Lib"));
+        _feed.Garbage = true;
+        PackageOperation failed = _bed.Manager.Add("nuget:acme.lib", "1.0.0");
+        Assert.True(failed.Completion.Wait(TimeSpan.FromSeconds(60)));
+        Assert.Equal(PackageOperationState.Failed, failed.State);
+        _feed.Garbage = false;
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.lib", "1.0.0"));
+
+        _feed.Add("acme.other", "1.0.0", NuGetTestFeed.Nupkg("Acme.Other"));
+        string garbage = Path.Combine(_bed.Root, "garbage");
+        File.WriteAllText(garbage, "<html>sign in</html>");
+        new PackageCache(Path.Combine(_bed.Root, "cache")).Add(new ResolvedPackage("nuget", "nuget:acme.other", "1.0.0", "1.0.0"), garbage, _source.CacheScope);
+        PackageTestBed.Run(_bed.Manager.Add("nuget:acme.other", "1.0.0"));
+    }
+
+    [Fact]
+    public void LongFormFrameworkGroupKeepsItsDependencies()
+    {
+        var nuspec = System.Xml.Linq.XDocument.Parse(NuGetTestFeed.Nuspec("Acme.X", """<dependencies><group targetFramework=".NETStandard,Version=v2.0"><dependency id="Acme.Base" version="1.0.0" /></group></dependencies>"""));
+        Assert.Single(NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework, out _));
+    }
+
+    // The first entry is the one mapped; the rest are its neighbours in the archive. {rid} is the editor's own runtime.
+    [Theory]
+    [InlineData("contentFiles/any/any/my%20file.txt", "Content/my file.txt")]
+    [InlineData("images/my%20icon.png", ".icon.png")]
+    [InlineData("icon.png|Icon.PNG", null)]
+    [InlineData("iconography.md", null)]
+    [InlineData("runtimes/{rid}/lib/net8.0/X.dll|lib/netstandard2.0/X.dll", "Plugins/X.dll")]
+    [InlineData("lib/netstandard2.0/X.dll|runtimes/{rid}/lib/net8.0/X.dll", null)]
+    [InlineData("lib/netstandard2.0/Foo.dll|lib/netcoreapp2.0/_._", null)]
+    [InlineData("ref/net8.0/X.dll|lib/net8.0/_._", null)]
+    [InlineData("lib/Foo.dll", "Plugins/Foo.dll")]
+    [InlineData("weaver/Acme.Fody.dll|lib/netstandard2.0/Acme.dll", ".tools/fody/Acme.Fody.dll")]
+    [InlineData("analyzers/dotnet/Gen.dll", "Analyzers/Gen.dll")]
+    [InlineData("build/Acme.targets", ".nuget/build/Acme.targets")]
+    [InlineData("tools/net8.0/x.dll", ".nuget/tools/net8.0/x.dll")]
+    [InlineData("runtimes/osx/native/x.dylib", "Plugins/runtimes/osx/native/x.dylib")]
+    [InlineData("runtimes/osx-arm64/native/x.dylib", "Plugins/runtimes/osx-arm64/native/x.dylib")]
+    [InlineData("runtimes/linux-arm64/native/x.so", "Plugins/runtimes/linux-arm64/native/x.so")]
+    [InlineData("runtimes/win-arm64/native/x.dll", "Plugins/runtimes/win-arm64/native/x.dll")]
+    [InlineData("runtimes/win7-x64/native/x.dll", "Plugins/runtimes/win-x64/native/x.dll")]
+    [InlineData("runtimes/win10-x64/native/x.dll|runtimes/win-x64/native/x.dll", null)]
+    public void NupkgEntriesMapAsNuGetLaysThemOut(string entries, string? expected)
+    {
+        string[] paths = entries.Replace("{rid}", NuGetSource.HostRuntimes[0]).Split('|');
+        string nuspec = NuGetTestFeed.Nuspec("Acme.X", "<icon>images/my icon.png</icon>");
+        Func<string, string?> map = new NuGetSource().MapEntries(new ResolvedPackage("nuget", "nuget:acme.x", "1.0.0", "1.0.0"),
+            ["Acme.X.nuspec", .. paths], p => p == "Acme.X.nuspec" ? nuspec : null);
+
+        Assert.Equal(expected, map(paths[0]));
+        if (paths[0] == "icon.png") Assert.Null(map(paths[1]));
     }
 }

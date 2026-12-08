@@ -131,6 +131,26 @@ public sealed class LocalSourceTests : IDisposable
         Assert.Contains("did not answer in time", ex.Message);
     }
 
+    [Fact]
+    public void LocalSourcesBesideTheProjectAreWrittenRelativeAndReadFromTheProject()
+    {
+        string beside = Path.Combine(_bed.Root, "Shared");
+        PackageFiles.CopyDirectory(Path.Combine(_src, "tool"), Path.Combine(beside, "tool"));
+        using (var zip = ZipFile.Open(Path.Combine(beside, "tool.zip"), ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("package.json").Open()))
+            writer.Write("""{ "name": "com.acme.zipped", "version": "1.0.0" }""");
+
+        PackageTestBed.Run(_bed.Manager.Add("folder:" + Path.Combine(beside, "tool")));
+        var manifest = ProjectManifest.Load(_bed.Layout.ManifestPath);
+        manifest.Dependencies["com.acme.zipped"] = new PackageDependency("zip:Shared/tool.zip", null);
+        manifest.Save(_bed.Layout.ManifestPath);
+        _bed.Manager.Reload();
+        PackageTestBed.Run(_bed.Manager.RestoreMissing());
+
+        Assert.Contains("\"folder:Shared/tool\"", File.ReadAllText(_bed.Layout.ManifestPath));
+        Assert.True(File.Exists(_bed.FileOf("com.acme.zipped", "package.json")));
+    }
+
     private sealed class Stalled : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

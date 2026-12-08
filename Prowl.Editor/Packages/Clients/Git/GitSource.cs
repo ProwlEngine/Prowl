@@ -23,7 +23,10 @@ internal readonly record struct GitLocator(string Url, string? SubPath, string? 
     {
         locator = default;
         if (!RepositoryLocator.TryParse(text, out RepositoryLocator parsed, out error)) return false;
-        string url = parsed.Url ?? $"https://github.com/{parsed.Owner}/{parsed.Repository}.git";
+        string address = (text ?? "").Trim();
+        bool ssh = address.StartsWith("git@", StringComparison.OrdinalIgnoreCase) || address.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)
+            || address.StartsWith("git+ssh://", StringComparison.OrdinalIgnoreCase);
+        string url = parsed.Url ?? (ssh ? $"git@github.com:{parsed.Owner}/{parsed.Repository}.git" : $"https://github.com/{parsed.Owner}/{parsed.Repository}.git");
         locator = new GitLocator(url, parsed.SubPath, parsed.Ref, parsed.Identity);
         return true;
     }
@@ -70,7 +73,7 @@ public sealed class GitSource(GitClient? git = null) : GitFamilySource
         try
         {
             var status = progress == null ? null : new Progress<string>(s => progress.Report((s, null)));
-            await _git.DownloadArchiveAsync(Parse(package.Spec).Url, package.Resolved, work, archive, status, null, cancel);
+            await _git.DownloadArchiveAsync(Parse(package.Spec).Url, package.Resolved, work, archive, status, null, cancel, package.Version);
         }
         finally
         {

@@ -118,13 +118,14 @@ public static class PluginScanner
     /// Find every plugin under a <c>Plugins/</c> folder in the project's Assets directory.
     /// DLLs outside a Plugins folder are ignored (treated as build artefacts, not plugins).
     /// </summary>
-    public static List<PluginInfo> ScanAll(Project project)
+    /// <param name="editorOnlyPackages">The editor-only packages, read from the manifest when null.</param>
+    public static List<PluginInfo> ScanAll(Project project, HashSet<string>? editorOnlyPackages = null)
     {
         var result = new List<PluginInfo>();
         var roots = new List<string> { project.AssetsPath };
         foreach (string package in project.PackageFolders())
             roots.Add(package);
-        HashSet<string> editorOnlyPackages = EditorOnlyPackages(project);
+        editorOnlyPackages ??= EditorOnlyPackages(project);
 
         foreach (string root in roots)
         {
@@ -150,19 +151,9 @@ public static class PluginScanner
         return result;
     }
 
-    internal static HashSet<string> EditorOnlyPackages(Project project) => EditorOnlyPackages(project, out _);
-
-    /// <summary>The packages the manifest marks editor only. A manifest that can't be read gives none and an <paramref name="error"/>.</summary>
-    internal static HashSet<string> EditorOnlyPackages(Project project, out string? error)
-    {
-        error = null;
-        try { return new(Packages.ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).EditorOnly, StringComparer.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
-        {
-            error = $"Packages/manifest.json could not be read, so which packages are editor only is not known: {ex.Message}";
-            return [];
-        }
-    }
+    /// <summary>The editor-only packages. Throws InvalidOperationException when the manifest can't be read.</summary>
+    internal static HashSet<string> EditorOnlyPackages(Project project)
+        => Packages.ProjectManifest.LoadEditorOnly(Path.Combine(project.PackagesPath, "manifest.json"));
 
     private static PluginInfo Build(string file, string[] segments, string ext)
     {

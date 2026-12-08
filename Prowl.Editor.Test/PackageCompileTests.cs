@@ -4,6 +4,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Prowl.Editor.Packages;
 using Prowl.Editor.Projects.Scripting;
 
 using Xunit;
@@ -125,16 +126,92 @@ public class PackageCompileTests : EditorTestHarness
         finally { context.Unload(); }
     }
 
+    private string Package(string name)
+    {
+        string folder = Path.Combine(Project.PackagesPath, name);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $$"""{ "name": "{{name}}", "version": "1.0.0" }""");
+        return folder;
+    }
+
     [Fact]
-    public void AManifestThatCannotBeReadFailsTheCompile()
+    public void SameGeneratorInTwoPackagesRunsOnce()
+    {
+        string b = Package("com.acme.B");
+        string a = Package("com.acme.a");
+        EmitGenerator(Path.Combine(b, "Analyzers", "PackageGen.dll"));
+        EmitGenerator(Path.Combine(a, "Analyzers", "PackageGen.dll"));
+        File.WriteAllText(Path.Combine(a, "Use.cs"), "public static class Use { public static int V => FromGenerator.Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, compile.Errors);
+        Assert.Equal([a, b], Project.PackageFolders());
+    }
+
+    [Fact]
+    public void UnreadableManifestFailsTheCompileAndThePlayerBuild()
     {
         File.WriteAllText(Path.Combine(Project.AssetsPath, "A.cs"), "public static class A { }");
-        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ <<<<<<< HEAD");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"),
+            "<<<<<<< HEAD\n{ \"dependencies\": {}, \"editorOnly\": [\"com.acme.tool\"] }\n=======\n{ \"dependencies\": {} }\n>>>>>>> other\n");
+
+        ScriptCompiler.CompileResult editor = ScriptCompiler.CompileAll(Project);
+        ScriptCompiler.PlayerCompileResult player = ScriptCompiler.CompileForPlayer(Project, BuildPlatforms.Windows, ["PROWL"],
+            Projects.Settings.BuildConfiguration.Release, Path.Combine(Project.TempPath, "PlayerScripts"));
+
+        Assert.False(editor.Success);
+        Assert.Contains("manifest.json", editor.Errors);
+        Assert.False(player.Result.Success);
+        Assert.Contains("manifest.json", player.Result.Errors);
+        Assert.Contains("manifest.json", Assert.Throws<InvalidOperationException>(() => PluginScanner.ScanAll(Project)).Message);
+    }
+
+    [Fact]
+    public void RuntimeAssemblyReferencingAnEditorOnlyPackageFails()
+    {
+        string tool = Package("com.acme.tool");
+        new AssemblyDefinition { Name = "Acme.Tool" }.WriteToFile(Path.Combine(tool, "Acme.Tool" + AssemblyDefinitionDatabase.Extension));
+        File.WriteAllText(Path.Combine(tool, "ToolThing.cs"), "public static class ToolThing { public const int V = 1; }");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tool"] }""");
+        WriteAssemblyDefinition("Game", new AssemblyDefinition { Name = "Acme.Game", References = { "Acme.Tool" } });
+        WriteScript(Path.Combine("Game", "Use.cs"), "public static class Use { public static int V => ToolThing.V; }");
 
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
 
         Assert.False(compile.Success);
-        Assert.Contains("manifest.json", compile.Errors);
+        Assert.Contains("Acme.Tool, which is editor-only", compile.Errors);
     }
 
+    [Fact]
+    public void GeneratorsReadThePackagesCompilerVisibleProperties()
+    {
+        string package = Package("com.acme.gen");
+        EmitGenerator(Path.Combine(package, "Analyzers", "PackageGen.dll"), """
+            using Microsoft.CodeAnalysis;
+            [Generator]
+            public class G : ISourceGenerator
+            {
+                public void Initialize(GeneratorInitializationContext context) { }
+                public void Execute(GeneratorExecutionContext context)
+                {
+                    context.AnalyzerConfigOptions.GlobalOptions.TryGetValue("build_property.AcmeGreeting", out string greeting);
+                    context.AddSource("Gen.g.cs", $"public static class Greeting {{ public const int {greeting} = 1; }}");
+                }
+            }
+            """);
+        string build = Path.Combine(package, PackageWeavers.MsBuildFolder, "build");
+        Directory.CreateDirectory(build);
+        File.WriteAllText(Path.Combine(build, "com.acme.gen.props"), """
+            <Project>
+              <PropertyGroup><AcmeWord>hello</AcmeWord><AcmeGreeting Condition="'$(AcmeGreeting)' == ''">$(AcmeWord)_there</AcmeGreeting></PropertyGroup>
+              <ItemGroup><CompilerVisibleProperty Include="AcmeGreeting" /></ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(package, "Use.cs"), "public static class Use { public static int V => Greeting.hello_there; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, compile.Errors);
+    }
 }

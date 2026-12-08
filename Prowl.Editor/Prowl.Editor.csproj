@@ -54,6 +54,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
     <PackageReference Include="NuGet.Protocol" Version="8.0.0" />
     <PackageReference Include="Octokit" Version="14.0.0" />
@@ -70,11 +72,6 @@
   <!-- The prowl CLI ships next to the editor, and its wire types are shared from it. -->
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Cli\Prowl.Cli.csproj" />
-  </ItemGroup>
-
-  <!-- The host that runs Fody style weavers from a command, shipped next to the editor. -->
-  <ItemGroup>
-    <ProjectReference Include="..\Prowl.Weaver\Prowl.Weaver.csproj" />
   </ItemGroup>
 
   <ItemGroup>

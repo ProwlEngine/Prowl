@@ -603,6 +603,7 @@ public class PackageManagerFacadeTests : IDisposable
     [Fact]
     public void UpdateBlockedByAFileInUseLeavesTheOldVersionWhole()
     {
+        if (!OperatingSystem.IsWindows()) return;
         Run(_manager.Add("fake:com.a.lib", "2.0.0"));
         Publish("com.a.lib", "2.1.0");
         string packageJson = Path.Combine(_layout.FolderOf("com.a.lib"), "package.json");
@@ -713,5 +714,90 @@ public class PackageManagerFacadeTests : IDisposable
             Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
         }
         finally { PackageSources.Providers.Enable("fake"); }
+    }
+
+    [Theory]
+    [InlineData("<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")]
+    [InlineData("""{"dependencies":{"com.a.lib":"fake:com.a.lib"}}""")]
+    public void AnUnreadableManifestRefusesChanges(string manifest)
+    {
+        Directory.CreateDirectory(_layout.PackagesFolder);
+        File.WriteAllText(_layout.ManifestPath, manifest);
+        _manager.Reload();
+
+        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
+        op.Completion.GetAwaiter().GetResult();
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Equal(_layout.ManifestPath, _manager.LoadErrorFile);
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.lib")));
+    }
+
+    [Fact]
+    public async Task ChangedFilesSeesAnEditToANonUtf8TextFile()
+    {
+        PackageSources.Register(new FolderSource());
+        string folder = Path.Combine(_root, "Latin");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), """{"name":"com.a.latin","version":"1.0.0"}""");
+        File.WriteAllBytes(Path.Combine(folder, "readme.txt"), "caf"u8.ToArray().Append((byte)0xE9).ToArray());
+        Run(_manager.Add("folder:" + folder));
+        File.WriteAllBytes(Path.Combine(_layout.FolderOf("com.a.latin"), "readme.txt"), "caf"u8.ToArray().Append((byte)0xE8).ToArray());
+
+        IReadOnlyList<string> changed = await _manager.ChangedFilesAsync("com.a.latin", TestContext.Current.CancellationToken);
+
+        Assert.Equal(["readme.txt"], changed);
+    }
+
+    [Fact]
+    public void AddFromDiskLeavesOutAProjectKeptInsideThePackage()
+    {
+        string repo = _root + "-repo";
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(repo).FullName, "package.json"), """{"name":"com.a.repo","version":"1.0.0"}""");
+        string project = Path.Combine(repo, "Samples", "Project");
+        var layout = new PackageLayout(Path.Combine(project, "Packages"), Path.Combine(project, "Assets"), Path.Combine(project, "Library"));
+        Directory.CreateDirectory(layout.AssetsFolder);
+        try
+        {
+            using var manager = new PackageManager(layout, _host, new PackageCache(Path.Combine(repo, "cache")));
+            manager.Start();
+
+            Run(manager.AddFromDisk(repo));
+
+            Assert.True(File.Exists(Path.Combine(layout.FolderOf("com.a.repo"), "package.json")));
+            Assert.False(Directory.Exists(Path.Combine(layout.FolderOf("com.a.repo"), "Samples", "Project")));
+        }
+        finally { PackageFiles.DeleteDirectory(repo); }
+    }
+
+    [Fact]
+    public void ANeededPackageIsNotRemovedAndTheTopOfItsChainIsNamed()
+    {
+        Publish("com.a.top", "1.0.0", "\"com.a.app\":{\"source\":\"fake:com.a.app\",\"version\":\"1.0.0\"}");
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+
+        PackageOperation op = _manager.Remove("com.a.lib");
+
+        Assert.Equal(PackageOperationState.Failed, op.State);
+        Assert.Contains("com.a.app", op.Error);
+        Assert.Equal(["com.a.top"], _manager.TopLevelDependentsOf("com.a.lib").Select(p => p.Name));
+        Assert.True(File.Exists(CodeFile("com.a.lib")));
+    }
+
+    [Fact]
+    public void ADependencyGoneFromTheLockAndTheDiskIsRestoredForItsDependent()
+    {
+        Run(_manager.Add("fake:com.a.app", "1.0.0"));
+        PackageFiles.DeleteDirectory(_layout.FolderOf("com.a.lib"));
+        PackageLock lockFile = PackageLock.Load(_layout.LockPath);
+        lockFile.Packages.Remove("com.a.lib");
+        lockFile.Save(_layout.LockPath);
+        _manager.Reload();
+        Assert.Equal(FolderState.Missing, _manager.Find("com.a.lib")!.State);
+
+        Run(_manager.RestoreMissing());
+
+        Assert.Equal(FolderState.Ok, _manager.Find("com.a.lib")!.State);
+        Assert.Equal(["com.a.app"], PackageLock.Load(_layout.LockPath).Packages["com.a.lib"].AddedFor!);
     }
 }

@@ -40,6 +40,11 @@ internal sealed class LocalGitRepository : IDisposable
     /// <summary>Moves the branch back to <paramref name="commit"/>, leaving the commits after it on no branch.</summary>
     public void ResetTo(string commit) => Git("reset", "--quiet", "--hard", commit);
 
+    /// <summary>Points <paramref name="name"/> (a full ref) at <paramref name="commit"/>.</summary>
+    public void SetRef(string name, string commit) => Git("update-ref", name, commit);
+
+    public string Head => Git("rev-parse", "HEAD").Trim();
+
     public void Tag(string name, bool annotated)
     {
         if (annotated) Git("tag", "--annotate", name, "--message", name);
@@ -51,6 +56,8 @@ internal sealed class LocalGitRepository : IDisposable
         try { return RunGit(Path.GetTempPath(), "--version").Exit == 0; }
         catch (System.ComponentModel.Win32Exception) { return false; }
     }
+
+    public static bool GitLfsIsInstalled() => GitIsInstalled() && RunGit(Path.GetTempPath(), "lfs", "version").Exit == 0;
 
     private string Git(params string[] args)
     {
@@ -76,6 +83,8 @@ internal sealed class LocalGitRepository : IDisposable
             start.ArgumentList.Add(setting);
         }
         foreach (string arg in args) start.ArgumentList.Add(arg);
+        // A test may point GIT_DIR elsewhere while this runs.
+        foreach (string inherited in new[] { "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE" }) start.Environment.Remove(inherited);
         using Process process = Process.Start(start)!;
         Task<string> error = process.StandardError.ReadToEndAsync();
         string output = process.StandardOutput.ReadToEnd();

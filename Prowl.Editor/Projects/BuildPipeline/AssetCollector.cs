@@ -24,7 +24,8 @@ public static class AssetCollector
 
     /// <summary>
     /// Collect all assets needed for a set of scenes.
-    /// Walks dependencies transitively and includes all Resources/ folder assets.
+    /// Walks dependencies transitively and includes all Resources/ folder assets. Throws InvalidOperationException
+    /// when Packages/manifest.json can't be read, since then which packages stay out of the player is unknown.
     /// </summary>
     public static CollectionResult Collect(EditorAssetBackend db, List<Guid> sceneGuids, bool dependenciesOnly)
     {
@@ -102,8 +103,7 @@ public static class AssetCollector
         // itself might also be editor-only (e.g. two files under Editor/ referencing each other, where
         // neither should ship unless something outside Editor/ needs the chain).
         var editorOnlyImporters = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project, out string? manifestError);
-        if (manifestError != null) throw new InvalidOperationException(manifestError);
+        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(db.Project);
         var editorOnly = new HashSet<Guid>();
         foreach (AssetEntry? entry in entries)
         {

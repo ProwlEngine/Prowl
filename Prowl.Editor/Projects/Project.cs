@@ -66,12 +66,13 @@ public class Project
     public static bool IsPackageFolder(string absoluteFolder)
         => File.Exists(Path.Combine(absoluteFolder, "package.json")) || File.Exists(Path.Combine(absoluteFolder, ".prowl-lock.json"));
 
-    /// <summary> The package folders under Packages/. Other files and folders there are not assets. </summary>
+    /// <summary> The package folders under Packages/, by name, so every machine sees them in the same order. Other files and folders there are not assets. </summary>
     public IEnumerable<string> PackageFolders()
     {
-        if (!Directory.Exists(PackagesPath)) yield break;
-        foreach (string dir in Directory.EnumerateDirectories(PackagesPath))
-            if (!Path.GetFileName(dir).StartsWith('.') && IsPackageFolder(dir)) yield return dir;
+        if (!Directory.Exists(PackagesPath)) return [];
+        return Directory.EnumerateDirectories(PackagesPath)
+            .Where(dir => !Path.GetFileName(dir).StartsWith('.') && IsPackageFolder(dir))
+            .Order(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary> Assets and each package folder: everything the asset database and the compiler look in. </summary>
@@ -131,7 +132,7 @@ public class Project
         return false;
     }
 
-    /// <summary> Every file (or folder) under a folder, without walking into hidden folders. </summary>
+    /// <summary> Every file (or folder) under a folder, without walking into hidden folders or folder links (symlinks, junctions). </summary>
     public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
     {
         if (!Directory.Exists(folder)) yield break;
@@ -143,7 +144,7 @@ public class Project
             string current = stack.Pop();
             foreach (string dir in Directory.EnumerateDirectories(current, "*", options))
             {
-                if (Path.GetFileName(dir).StartsWith('.')) continue;
+                if (Path.GetFileName(dir).StartsWith('.') || new DirectoryInfo(dir).LinkTarget != null) continue;
                 stack.Push(dir);
                 if (directories && FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(dir))) yield return dir;
             }

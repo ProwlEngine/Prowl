@@ -39,23 +39,30 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow;
         s_nextModifiedLook = DateTime.UtcNow;
         s_askedAbout.Clear();
+        s_chainRestores.Clear();
         s_compileKey = CompileKey(manager.Layout.ManifestPath);
         return manager;
     }
 
-    private static string s_compileKey = "";
-    private static readonly JsonDocumentOptions s_lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+    private static readonly HashSet<string> s_chainRestores = new(StringComparer.OrdinalIgnoreCase);
 
-    // The parts of manifest.json the compile reads: which packages are editor only, and the weaver commands.
-    private static string CompileKey(string manifestPath)
+    private static string s_compileKey = "";
+
+    // What the compile reads outside Assets: which packages are editor only, the installed packages (whose weavers and targets
+    // count), and the project's FodyWeavers.xml.
+    internal static string CompileKey(string manifestPath)
     {
         try
         {
-            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: s_lenient) is JsonObject root
-                ? $"{root["editorOnly"]?.ToJsonString()}|{root["weavers"]?.ToJsonString()}"
-                : "";
+            string packages = Path.GetDirectoryName(Path.GetFullPath(manifestPath))!;
+            string fody = Path.Combine(Path.GetDirectoryName(packages)!, PackageWeavers.FodyConfig);
+            string lockFile = Path.Combine(packages, "packages-lock.json");
+            string key = $"{(File.Exists(fody) ? File.ReadAllText(fody) : "")}|{(File.Exists(lockFile) ? File.ReadAllText(lockFile) : "")}";
+            return File.Exists(manifestPath) && JsonNode.Parse(File.ReadAllText(manifestPath), documentOptions: ProjectManifest.ReadOptions) is JsonObject root
+                ? $"{root["editorOnly"]?.ToJsonString()}|{key}"
+                : key;
         }
-        catch (Exception ex) when (ex is IOException or JsonException) { return s_compileKey; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return s_compileKey; }
     }
 
     private static DateTime s_nextCheck;
@@ -131,6 +138,14 @@ public sealed class EditorPackageHost : IPackageHost
             _ = manager.RefreshModifiedAsync();
             foreach (InstalledPackage p in manager.Packages)
                 if (p.State == FolderState.Modified && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name);
+        }
+
+        // A broken dependency chain is put back without asking, once each time it breaks.
+        s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
+        if (PackageManager.RestoreMode == RestoreOnOpenMode.Automatic && block == PackageBlock.None && !manager.IsBusy)
+        {
+            string[] broken = [.. manager.Packages.Where(p => p.State == FolderState.Missing && p.AddedFor.Count > 0 && s_chainRestores.Add(p.Name)).Select(p => p.Name)];
+            if (broken.Length > 0) manager.RestoreMissing(automatic: true, names: broken);
         }
 
         int outOfLine = OutOfLine(manager);

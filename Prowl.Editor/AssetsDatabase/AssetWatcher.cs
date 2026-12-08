@@ -27,9 +27,8 @@ public struct FileEvent
 public sealed class AssetWatcher : IDisposable
 {
     private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly HashSet<FileSystemWatcher> _dead = [];
     private string[] _roots = [];
-    // When each watched folder was made, so one deleted and made again is watched anew.
-    private readonly Dictionary<FileSystemWatcher, DateTime> _made = [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
@@ -44,20 +43,22 @@ public sealed class AssetWatcher : IDisposable
         WatchNewRoots();
     }
 
-    /// <summary> Starts watching each root given to <see cref="Start"/> that exists now and is not watched yet. </summary>
+    /// <summary>
+    /// Starts watching each root given to <see cref="Start"/> that exists now and is not watched yet. A root deleted since
+    /// it was watched, and perhaps made again, gets a new watcher, since the old one stopped with its folder.
+    /// </summary>
     public void WatchNewRoots()
     {
+        foreach (FileSystemWatcher dead in _watchers.Where(w => IsDead(w) || !Directory.Exists(w.Path)).ToList())
+        {
+            dead.Dispose();
+            _watchers.Remove(dead);
+            lock (_lock) _dead.Remove(dead);
+        }
+
         foreach (string root in _roots)
         {
-            if (!Directory.Exists(root)) continue;
-            DateTime made = Directory.GetCreationTimeUtc(root);
-            if (_watchers.FirstOrDefault(w => w.Path == root) is { } existing)
-            {
-                if (_made.GetValueOrDefault(existing) == made) continue;
-                existing.Dispose();
-                _watchers.Remove(existing);
-                _made.Remove(existing);
-            }
+            if (!Directory.Exists(root) || _watchers.Any(w => w.Path == root)) continue;
 
             var watcher = new FileSystemWatcher(root)
             {
@@ -74,13 +75,18 @@ public sealed class AssetWatcher : IDisposable
             watcher.Renamed += (_, e) => QueueEvent(FileEventType.Renamed, e.FullPath, e.OldFullPath);
             watcher.Error += (_, e) =>
             {
+                // Anything but an overflow (the folder deleted or moved, say) stops the watcher for good.
+                if (e.GetException() is not InternalBufferOverflowException)
+                {
+                    lock (_lock) _dead.Add(watcher);
+                    return;
+                }
                 Runtime.Debug.LogError($"AssetWatcher buffer overflow some file changes may have been missed. Consider reimporting. Error: {e.GetException().Message}");
             };
 
             // Enable after all handlers attached
             watcher.EnableRaisingEvents = true;
             _watchers.Add(watcher);
-            _made[watcher] = made;
         }
     }
 
@@ -93,7 +99,12 @@ public sealed class AssetWatcher : IDisposable
             watcher.Dispose();
         }
         _watchers.Clear();
-        _made.Clear();
+        lock (_lock) _dead.Clear();
+    }
+
+    private bool IsDead(FileSystemWatcher watcher)
+    {
+        lock (_lock) return _dead.Contains(watcher);
     }
 
     private void QueueEvent(FileEventType type, string path, string? oldPath = null)

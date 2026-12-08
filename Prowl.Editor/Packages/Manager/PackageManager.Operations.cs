@@ -300,8 +300,9 @@ public sealed partial class PackageManager
         else
         {
             plan = await ResolveAsync(name, spec, target.Pin, cancel);
-            // A dependency resolved again is still one, needed by the same packages.
-            if (!manifest.Dependencies.ContainsKey(name) && entry?.AddedFor is { Count: > 0 } neededBy)
+            // A dependency resolved again, or brought back for the packages that need it, stays theirs.
+            IReadOnlyList<string>? neededBy = entry?.AddedFor is { Count: > 0 } had ? had : entry == null && target.AddedFor.Count > 0 ? target.AddedFor : null;
+            if (!manifest.Dependencies.ContainsKey(name) && neededBy != null)
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 
@@ -366,7 +367,15 @@ public sealed partial class PackageManager
         byte[] x = File.ReadAllBytes(a), y = File.ReadAllBytes(b);
         if (x.AsSpan().SequenceEqual(y)) return true;
         if (x.AsSpan(0, Math.Min(x.Length, 8000)).IndexOf((byte)0) >= 0) return false;
-        return System.Text.Encoding.UTF8.GetString(x).Replace("\r\n", "\n") == System.Text.Encoding.UTF8.GetString(y).Replace("\r\n", "\n");
+        return WithoutCrlf(x).AsSpan().SequenceEqual(WithoutCrlf(y));
+    }
+
+    private static byte[] WithoutCrlf(byte[] bytes)
+    {
+        var result = new List<byte>(bytes.Length);
+        for (int i = 0; i < bytes.Length; i++)
+            if (bytes[i] != (byte)'\r' || i + 1 >= bytes.Length || bytes[i + 1] != (byte)'\n') result.Add(bytes[i]);
+        return [.. result];
     }
 
     // ================================================================
@@ -380,9 +389,13 @@ public sealed partial class PackageManager
     public PackageOperation Remove(string name)
     {
         if (Find(name) is not { } package) return Failed($"Remove {name}", name, $"'{name}' is not installed.");
+        if (DependentsOf(package.Name) is { Count: > 0 } dependents)
+            return Failed($"Remove {package.Title}", package.Name, NeededMessage(package.Title, dependents));
 
         return Enqueue($"Remove {package.Title}", package.Name, (op, cancel) =>
         {
+            // An operation queued before this one may have installed something that needs it.
+            if (DependentsOf(package.Name) is { Count: > 0 } now) throw new PackageException(NeededMessage(package.Title, now));
             (ProjectManifest manifest, PackageLock lockFile) = ReadState();
             var remove = new List<string> { package.Name };
             for (int i = 0; i < remove.Count; i++)
@@ -430,6 +443,9 @@ public sealed partial class PackageManager
             return Task.CompletedTask;
         });
     }
+
+    private static string NeededMessage(string title, IReadOnlyList<InstalledPackage> dependents)
+        => $"{title} can't be removed: {string.Join(", ", dependents.Select(d => d.Title))} needs it.";
 
     // ================================================================
     //  Looking for changes
@@ -485,6 +501,7 @@ public sealed partial class PackageManager
         Interlocked.Increment(ref _updateChecks);
         try
         {
+            using (ForProject())
             using (unattended ? PackageSources.Unattended() : null)
                 await CheckEachForUpdatesAsync(names, cancel);
         }
@@ -539,6 +556,7 @@ public sealed partial class PackageManager
 
     public Task<IReadOnlyList<string>> VersionsAsync(string source, CancellationToken cancel = default)
     {
+        using IDisposable project = ForProject();
         IPackageSource impl = PackageSources.For(source);
         return impl.ListVersionsAsync(impl.Normalize(source), cancel);
     }

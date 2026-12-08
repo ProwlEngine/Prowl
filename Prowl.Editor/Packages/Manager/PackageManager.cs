@@ -151,8 +151,32 @@ public sealed partial class PackageManager : IDisposable
     public IReadOnlyList<InstalledPackage> DependentsOf(string name)
         => [.. _packages.Where(p => p.Dependencies.ContainsKey(name))];
 
+    /// <summary>The packages at the top of every chain that needs <paramref name="name"/>: the ones no other package needs.</summary>
+    public IReadOnlyList<InstalledPackage> TopLevelDependentsOf(string name)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        var top = new List<InstalledPackage>();
+        var queue = new Queue<InstalledPackage>(DependentsOf(name));
+        while (queue.TryDequeue(out InstalledPackage? p))
+        {
+            if (!seen.Add(p.Name)) continue;
+            IReadOnlyList<InstalledPackage> above = DependentsOf(p.Name);
+            if (above.All(a => seen.Contains(a.Name))) top.Add(p);
+            foreach (InstalledPackage a in above) queue.Enqueue(a);
+        }
+        return top;
+    }
+
     /// <summary>Reads the manifest, the lock and the package folders again.</summary>
     public void Reload()
+    {
+        using (ForProject()) ReloadNow();
+    }
+
+    /// <summary>Makes relative local package paths start from this project for the work inside the scope.</summary>
+    internal IDisposable ForProject() => PackageSources.ForProject(Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!);
+
+    private void ReloadNow()
     {
         ProjectManifest manifest;
         PackageLock lockFile;
@@ -189,6 +213,17 @@ public sealed partial class PackageManager : IDisposable
             list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted));
         }
 
+        // A dependency that is gone from the lock and the disk (removed by hand, or lost in a merge) is missing, so it is restored.
+        foreach (IGrouping<string, (string Name, PackageDependency Dep, string For)> need in list.ToList()
+            .SelectMany(p => p.Dependencies.Select(d => (Name: d.Key, Dep: d.Value, For: p.Name)))
+            .Where(d => !listed.Contains(d.Name) && !Directory.Exists(Layout.FolderOf(d.Name)))
+            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            PackageDependency dep = need.First().Dep;
+            listed.Add(need.Key);
+            list.Add(ReadListed(need.Key, dep.Source, dep.Version, null, manifest, false, [.. need.Select(d => d.For).Order(StringComparer.OrdinalIgnoreCase)]));
+        }
+
         if (Directory.Exists(Layout.PackagesFolder))
         {
             foreach (string folder in Directory.EnumerateDirectories(Layout.PackagesFolder).Order(StringComparer.OrdinalIgnoreCase))
@@ -212,7 +247,8 @@ public sealed partial class PackageManager : IDisposable
     /// <summary>Reloads when the manifest or lock changed on disk, as after a pull.</summary>
     public void ReloadIfChanged()
     {
-        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}";
+        string folders = Directory.Exists(Layout.PackagesFolder) ? Directory.GetLastWriteTimeUtc(Layout.PackagesFolder).Ticks.ToString() : "";
+        string stamp = $"{Stamp(Layout.ManifestPath)}|{Stamp(Layout.LockPath)}|{folders}";
         if (stamp == _stamp) return;
         _stamp = stamp;
         Reload();
@@ -232,7 +268,8 @@ public sealed partial class PackageManager : IDisposable
         return (manifest, lockFile);
     }
 
-    private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted)
+    private InstalledPackage ReadListed(string name, string source, string? pin, PackageLockEntry? entry, ProjectManifest manifest, bool unlisted,
+        List<string>? neededBy = null)
     {
         string folder = Layout.FolderOf(name);
         string scheme = PackageSources.SchemeOf(source) ?? "";
@@ -253,7 +290,7 @@ public sealed partial class PackageManager : IDisposable
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
             InstalledHash = entry?.ContentHash,
-            AddedFor = entry?.AddedFor ?? [],
+            AddedFor = entry?.AddedFor ?? neededBy ?? [],
             DisplayName = descriptor?.DisplayName ?? "",
             Version = descriptor?.Version ?? entry?.Version ?? "",
             Description = descriptor?.Description ?? "",
@@ -424,6 +461,7 @@ public sealed partial class PackageManager : IDisposable
 
     private async Task RunAsync(Task previous, PackageOperation operation, Work work)
     {
+        using IDisposable project = ForProject();
         try { await previous.WaitAsync(operation.Token).ConfigureAwait(false); }
         catch (Exception) { }
         if (operation.Token.IsCancellationRequested)

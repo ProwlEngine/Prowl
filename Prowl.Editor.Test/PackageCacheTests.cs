@@ -77,4 +77,19 @@ public class PackageCacheTests : IDisposable
         Assert.NotNull(cache.TryGet(_pkg));
         Assert.Null(cache.TryGet(other));
     }
+
+    [Fact]
+    public void IndexThatIsNotAHashIsIgnored_AndNothingOutsideTheCacheIsDeleted()
+    {
+        string cacheRoot = Path.Combine(_root, "c");
+        var cache = new PackageCache(cacheRoot);
+        cache.Add(_pkg, Download("one"));
+        string victim = Path.Combine(_root, "victim.zip");
+        File.WriteAllText(victim, "keep");
+        File.WriteAllText(Directory.GetFiles(Path.Combine(cacheRoot, "index"), "*.idx").Single(), "../../victim");
+
+        Assert.Null(cache.TryGet(_pkg));
+        cache.Evict(0);
+        Assert.True(File.Exists(victim));
+    }
 }

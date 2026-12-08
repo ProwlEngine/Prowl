@@ -87,17 +87,19 @@ public sealed partial class GitClient
 
         if (reference == null)
         {
-            string output = await RunOrThrowAsync(null, s_listTimeout, $"read {what}", cancel, interactive, "ls-remote", "--", url, "HEAD").ConfigureAwait(false);
+            string output = await RunOrThrowAsync(null, url, s_listTimeout, $"read {what}", cancel, interactive, "ls-remote", "--", url, "HEAD").ConfigureAwait(false);
             return ParseRefs(output).FirstOrDefault(r => r.Name == "HEAD").Commit
                 ?? throw new PackageException($"{what} has no default branch to install from. Add #branch or #tag to the address.");
         }
 
         // As git itself reads a name: a tag first, then a branch. An annotated tag is followed to its commit.
+        bool full = reference.StartsWith("refs/", StringComparison.Ordinal);
+        string[] list = full ? ["ls-remote", "--", url, reference, reference + "^{}"] : ["ls-remote", "--tags", "--heads", "--", url];
         IReadOnlyList<(string Name, string Commit)> refs = ParseRefs(
-            await RunOrThrowAsync(null, s_listTimeout, $"read {what}", cancel, interactive, "ls-remote", "--tags", "--heads", "--", url).ConfigureAwait(false));
+            await RunOrThrowAsync(null, url, s_listTimeout, $"read {what}", cancel, interactive, list).ConfigureAwait(false));
         string? Find(string name) => refs.FirstOrDefault(r => r.Name == name).Commit;
         string? commit = Find($"refs/tags/{reference}^{{}}") ?? Find($"refs/tags/{reference}") ?? Find($"refs/heads/{reference}")
-            ?? (reference.StartsWith("refs/", StringComparison.Ordinal) ? Find(reference + "^{}") ?? Find(reference) : null);
+            ?? (full ? Find(reference + "^{}") ?? Find(reference) : null);
         if (commit != null) return commit;
 
         throw new PackageException(ShortHash().IsMatch(reference)
@@ -108,7 +110,7 @@ public sealed partial class GitClient
     /// <summary>The repository's tags, each with the commit it points at.</summary>
     public async Task<IReadOnlyList<GitHubTag>> ListTagsAsync(string url, CancellationToken cancel, bool interactive = true)
     {
-        string output = await RunOrThrowAsync(null, s_listTimeout, $"read {Display(url)}", cancel, interactive, "ls-remote", "--tags", "--", url).ConfigureAwait(false);
+        string output = await RunOrThrowAsync(null, url, s_listTimeout, $"read {Display(url)}", cancel, interactive, "ls-remote", "--tags", "--", url).ConfigureAwait(false);
         // An annotated tag is listed twice: as itself, then as name^{} for the commit it points at, which is the one wanted.
         var tags = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach ((string name, string commit) in ParseRefs(output))
@@ -125,18 +127,18 @@ public sealed partial class GitClient
     /// Fetches <paramref name="commit"/> into a repository made in <paramref name="work"/> (an empty folder the caller
     /// deletes after) and writes its files to <paramref name="destination"/> as a zip, everything under one folder and
     /// the commit as its comment, as a GitHub archive has. Only that commit is fetched where the server allows it; a
-    /// server that doesn't has its branches and tags fetched instead.
+    /// server that doesn't has its branches and tags fetched instead, and <paramref name="reference"/> when it is a full ref.
     /// </summary>
     public async Task DownloadArchiveAsync(string url, string commit, string work, Stream destination,
-        IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel)
+        IProgress<string>? status, IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, string? reference = null)
     {
         if (!RepositoryLocator.IsCommitHash(commit)) throw new ArgumentException("A full commit hash is needed.", nameof(commit));
         string what = Display(url);
         string repo = Path.Combine(work, "repo");
         Directory.CreateDirectory(repo);
-        await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
-        // Git LFS downloads from the remote the checkout came from, so the repository needs one.
-        await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "remote", "add", "origin", url).ConfigureAwait(false);
+        await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+        // git-lfs downloads from the remote, so it needs one, even for a file:// address.
+        await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "remote", "add", "origin", url).ConfigureAwait(false);
 
         status?.Report($"Fetching {what}…");
         Action<string> fetching = line =>
@@ -146,54 +148,39 @@ public sealed partial class GitClient
         };
         (int exit, string error) = (1, "");
         if (FetchSingleCommits)
-            (exit, _, error) = await RunAsync(repo, s_fetchTimeout, cancel, fetching, true,
+            (exit, _, error) = await RunAsync(repo, url, s_fetchTimeout, cancel, fetching, true,
                 "fetch", "--depth", "1", "--no-tags", "--progress", "--", url, commit).ConfigureAwait(false);
         if (exit != 0)
         {
             // A server that won't hand out a single commit may still have it on a branch or tag: fetched whole, then
             // looked for. One that can't be reached at all fails the same way twice, and says why the second time.
-            (exit, _, error) = await RunAsync(repo, s_fetchTimeout, cancel, fetching, true,
-                "fetch", "--no-tags", "--progress", "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*").ConfigureAwait(false);
+            List<string> fetch = ["fetch", "--no-tags", "--progress", "--", url, "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*"];
+            if (reference != null && reference.StartsWith("refs/", StringComparison.Ordinal) && RepositoryLocator.IsValidRef(reference))
+                fetch.Add($"+{reference}:refs/prowl/wanted");
+            (exit, _, error) = await RunAsync(repo, url, s_fetchTimeout, cancel, fetching, true, [.. fetch]).ConfigureAwait(false);
             if (exit != 0) throw Failure($"fetch {what}", error);
-            (int found, _, _) = await RunAsync(repo, s_listTimeout, cancel, null, true, "cat-file", "-e", commit + "^{commit}").ConfigureAwait(false);
+            (int found, _, _) = await RunAsync(repo, null, s_listTimeout, cancel, null, true, "cat-file", "-e", commit + "^{commit}").ConfigureAwait(false);
             if (found != 0) throw new PackageException($"{what} has no commit {commit[..7]}: it may have been rewritten or removed from the repository.");
         }
 
         // A checkout rather than git archive, so files kept in Git LFS come out whole when git-lfs is installed. Line
         // endings and symlinks are fixed so the archive has the same bytes on every machine.
         status?.Report($"Checking out {what}…");
-        // With git-lfs installed its filter is named here too, so LFS files come out whole even where it was never set up.
-        string[] lfs = (await RunAsync(repo, s_listTimeout, cancel, null, false, "lfs", "version").ConfigureAwait(false)).Exit == 0
-            ? ["-c", "filter.lfs.process=git-lfs filter-process", "-c", "filter.lfs.smudge=git-lfs smudge -- %f", "-c", "filter.lfs.required=true"]
-            : [];
-        await RunOrThrowAsync(repo, s_fetchTimeout, $"check out {what}", cancel, true,
-            ["-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-            "-c", "core.symlinks=false", .. lfs, "checkout", "--quiet", "--detach", commit]).ConfigureAwait(false);
+        await RunOrThrowAsync(repo, url, s_fetchTimeout, $"check out {what}", cancel, true,
+            "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+            "-c", "core.symlinks=false", "checkout", "--quiet", "--detach", commit).ConfigureAwait(false);
         await ThrowIfLfsMissingAsync(repo, what, cancel).ConfigureAwait(false);
 
-        WriteZip(repo, commit, destination, what, progress, cancel, await ExportIgnoredAsync(repo, cancel).ConfigureAwait(false));
-    }
+        // git archive is what a GitHub download is made from: its list of files leaves out those marked export-ignore.
+        string listing = Path.Combine(work, "listing.zip");
+        await RunOrThrowAsync(repo, null, s_fetchTimeout, $"list the files of {what}", cancel, true,
+            "archive", "--format=zip", "-0", "-o", listing, commit).ConfigureAwait(false);
+        HashSet<string> exported;
+        using (ZipArchive archive = ZipFile.OpenRead(listing))
+            exported = [.. archive.Entries.Where(e => !e.FullName.EndsWith('/')).Select(e => e.FullName)];
+        File.Delete(listing);
 
-    // The files marked export-ignore, which a GitHub archive leaves out, so both ways of fetching give the same files.
-    private async Task<HashSet<string>> ExportIgnoredAsync(string repo, CancellationToken cancel)
-    {
-        var ignored = new HashSet<string>(StringComparer.Ordinal);
-        bool any = Directory.EnumerateFiles(repo, ".gitattributes", SearchOption.AllDirectories)
-            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
-            .Any(f => File.ReadAllText(f).Contains("export-ignore", StringComparison.Ordinal));
-        if (!any) return ignored;
-
-        string listed = await RunOrThrowAsync(repo, s_listTimeout, "list the files", cancel, false, "ls-files", "-z").ConfigureAwait(false);
-        string[] files = listed.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        // In groups, to stay within the length of a command line.
-        foreach (string[] group in files.Chunk(200))
-        {
-            string answer = await RunOrThrowAsync(repo, s_listTimeout, "read the export rules", cancel, false, ["check-attr", "-z", "export-ignore", "--", .. group]).ConfigureAwait(false);
-            string[] fields = answer.Split('\0');
-            for (int i = 0; i + 2 < fields.Length; i += 3)
-                if (fields[i + 2] == "set") ignored.Add(fields[i]);
-        }
-        return ignored;
+        WriteZip(repo, commit, destination, what, progress, cancel, exported);
     }
 
     /// <summary>The folders at <paramref name="reference"/> (null for the default branch) that hold a package.json, read without downloading the files.</summary>
@@ -205,11 +192,11 @@ public sealed partial class GitClient
         Directory.CreateDirectory(repo);
         try
         {
-            await RunOrThrowAsync(repo, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
-            (int exit, _, string error) = await RunAsync(repo, s_fetchTimeout, cancel, null, true,
+            await RunOrThrowAsync(repo, null, s_listTimeout, $"set up a repository for {what}", cancel, true, "init", "--quiet").ConfigureAwait(false);
+            (int exit, _, string error) = await RunAsync(repo, url, s_fetchTimeout, cancel, null, true,
                 "fetch", "--depth", "1", "--filter=blob:none", "--no-tags", "--", url, commit).ConfigureAwait(false);
             if (exit != 0) throw Failure($"read {what}", error);
-            string listed = await RunOrThrowAsync(repo, s_listTimeout, $"read {what}", cancel, true, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
+            string listed = await RunOrThrowAsync(repo, null, s_listTimeout, $"read {what}", cancel, true, "ls-tree", "-r", "-z", "--name-only", commit).ConfigureAwait(false);
             return PackageFoldersIn(listed.Split('\0', StringSplitOptions.RemoveEmptyEntries));
         }
         finally
@@ -236,7 +223,7 @@ public sealed partial class GitClient
     /// <summary>Whether git can be run at all.</summary>
     public async Task<bool> IsAvailableAsync(CancellationToken cancel = default)
     {
-        try { return (await RunAsync(null, TimeSpan.FromSeconds(20), cancel, null, false, "--version").ConfigureAwait(false)).Exit == 0; }
+        try { return (await RunAsync(null, null, TimeSpan.FromSeconds(20), cancel, null, false, "--version").ConfigureAwait(false)).Exit == 0; }
         catch (PackageException) { return false; }
     }
 
@@ -248,13 +235,13 @@ public sealed partial class GitClient
 
     // Stored, not compressed: it is unpacked again at once, on the same disk.
     internal static void WriteZip(string repo, string commit, Stream destination, string what,
-        IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, IReadOnlySet<string>? leaveOut = null)
+        IProgress<(long Received, long? Total)>? progress, CancellationToken cancel, IReadOnlySet<string>? only = null)
     {
         // A checkout can hold symlinks, and following one would copy a file from outside it.
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
         List<string> files = [.. Directory.EnumerateFiles(repo, "*", options)
-            .Where(f => Path.GetRelativePath(repo, f).Replace('\\', '/') is var relative
-                && !relative.StartsWith(".git/", StringComparison.Ordinal) && leaveOut?.Contains(relative) != true)
+            .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
+            .Where(f => only == null || only.Contains(Path.GetRelativePath(repo, f).Replace('\\', '/')))
             .Order(StringComparer.Ordinal)];
         long total = files.Sum(f => new FileInfo(f).Length);
         if (total > GitHubClient.MaxArchiveBytes)
@@ -285,18 +272,38 @@ public sealed partial class GitClient
             .Where(f => !Path.GetRelativePath(repo, f).Replace('\\', '/').StartsWith(".git/", StringComparison.Ordinal))
             .Any(f => File.ReadAllText(f).Contains("filter=lfs", StringComparison.Ordinal));
         if (!usesLfs) return;
-        (int exit, _, _) = await RunAsync(repo, s_listTimeout, cancel, null, false, "lfs", "version").ConfigureAwait(false);
-        if (exit != 0)
-            throw new PackageException($"{what} keeps some files in Git LFS, which needs git-lfs installed to download: install it from https://git-lfs.com, then try again.");
+        string message = $"{what} keeps some files in Git LFS, which needs git-lfs installed to download: install it from https://git-lfs.com, then try again.";
+        (int exit, _, _) = await RunAsync(repo, null, s_listTimeout, cancel, null, false, "lfs", "version").ConfigureAwait(false);
+        if (exit != 0) throw new PackageException(message);
+
+        // git-lfs installed but not set up (no git lfs install) leaves the pointers in place without a word.
+        string[] pointers = [.. Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(repo, f).Replace('\\', '/'))
+            .Where(f => !f.StartsWith(".git/", StringComparison.Ordinal) && IsLfsPointer(Path.Combine(repo, f)))];
+        if (pointers.Length == 0) return;
+        string attributes = await RunOrThrowAsync(repo, null, s_listTimeout, $"read the attributes of {what}", cancel, false,
+            ["check-attr", "filter", "--", .. pointers]).ConfigureAwait(false);
+        if (attributes.Split('\n').Any(l => l.TrimEnd().EndsWith(": filter: lfs", StringComparison.Ordinal)))
+            throw new PackageException(message + " If it is installed, run git lfs install once.");
+    }
+
+    private static bool IsLfsPointer(string file)
+    {
+        const string Header = "version https://git-lfs.github.com/spec/v1";
+        long length = new FileInfo(file).Length;
+        if (length < Header.Length || length > 1024) return false;
+        using FileStream stream = File.OpenRead(file);
+        byte[] start = new byte[Header.Length];
+        return stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && Encoding.ASCII.GetString(start) == Header;
     }
 
     // ================================================================
     //  Running git
     // ================================================================
 
-    private async Task<string> RunOrThrowAsync(string? directory, TimeSpan timeout, string doing, CancellationToken cancel, bool interactive, params string[] args)
+    private async Task<string> RunOrThrowAsync(string? directory, string? url, TimeSpan timeout, string doing, CancellationToken cancel, bool interactive, params string[] args)
     {
-        (int exit, string output, string error) = await RunAsync(directory, timeout, cancel, null, interactive, args).ConfigureAwait(false);
+        (int exit, string output, string error) = await RunAsync(directory, url, timeout, cancel, null, interactive, args).ConfigureAwait(false);
         if (exit != 0) throw Failure(doing, error);
         return output;
     }
@@ -304,9 +311,9 @@ public sealed partial class GitClient
     /// <summary>
     /// Runs git with <paramref name="args"/>, never waiting on a prompt: one that needs a password it has no way to get
     /// fails instead, and a credential manager may still ask in a window of its own. Only plain transports are allowed,
-    /// so an address in a shared manifest can't make git run a command.
+    /// so an address in a shared manifest can't make git run a command. <paramref name="url"/> is the remote it talks to, if any.
     /// </summary>
-    private async Task<(int Exit, string Output, string Error)> RunAsync(string? directory, TimeSpan timeout, CancellationToken cancel,
+    private async Task<(int Exit, string Output, string Error)> RunAsync(string? directory, string? url, TimeSpan timeout, CancellationToken cancel,
         Action<string>? onErrorLine, bool interactive, params string[] args)
     {
         var start = new ProcessStartInfo(_git)
@@ -321,6 +328,8 @@ public sealed partial class GitClient
         };
         if (directory != null) start.WorkingDirectory = directory;
         foreach (string arg in args) start.ArgumentList.Add(arg);
+        // Left over from a hook or a terminal inside another repository, these would point git at that one instead.
+        foreach (string inherited in s_repositoryVariables) start.Environment.Remove(inherited);
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["GIT_ALLOW_PROTOCOL"] = string.Join(':', RepositoryLocator.AllowedSchemes);
         start.Environment["LC_ALL"] = "C";
@@ -330,7 +339,7 @@ public sealed partial class GitClient
         if (!interactive || PackageSources.IsUnattended) start.Environment["GCM_INTERACTIVE"] = "never";
         // As GitHub's own checkout action does: the token as a header for GitHub's address alone. In the environment,
         // not the command line, where other programs could read it.
-        if (GitHubToken is { Length: > 0 } token && GitHubBase != null)
+        if (GitHubToken is { Length: > 0 } token && GitHubBase != null && url != null && url.StartsWith(GitHubBase, StringComparison.OrdinalIgnoreCase))
             AddConfig(start.Environment, $"http.{GitHubBase}.extraheader",
                 "AUTHORIZATION: basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("x-access-token:" + token)));
 
@@ -364,6 +373,9 @@ public sealed partial class GitClient
     }
 
     private static readonly TimeSpan PipeGrace = TimeSpan.FromSeconds(5);
+
+    private static readonly string[] s_repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
 
     private static async Task ReadAllAsync(StreamReader reader, StringBuilder all)
     {

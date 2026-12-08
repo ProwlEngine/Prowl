@@ -19,21 +19,20 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// Weaved scripts through the real compile paths. "fody" runs a ModuleWeaver through Prowl.Weaver, and "tool" runs a plain
-/// command line tool the way Prowl.Wicked is run. Both do what Wicked does to a method: move its body into a __UserCode_ helper.
+/// Weaved scripts through the real compile paths. "fody" runs a Fody weaver through the Fody package's task, and "tool" runs a
+/// package's MSBuild target that calls a tool, as Prowl.Wicked does. Both move a method's body into a __UserCode_ helper.
 /// </summary>
 [Trait("Category", "Build")]
 public class PackageWeaverBuildTests : EditorTestHarness
 {
-    private const string Weaver = """
+    private const string Weave = """
         using Mono.Cecil;
         using Mono.Cecil.Cil;
-        public class ModuleWeaver
+        public static class Weave
         {
-            public ModuleDefinition ModuleDefinition { get; set; }
-            public void Execute()
+            public static void Apply(ModuleDefinition module)
             {
-                foreach (var type in ModuleDefinition.Types.Where(t => t.Methods.Any(m => m.Name == "Bonus")))
+                foreach (var type in module.Types.Where(t => t.Methods.Any(m => m.Name == "Bonus")))
                 {
                     var original = type.Methods.First(m => m.Name == "Bonus");
                     var user = new MethodDefinition("__UserCode_Bonus", MethodAttributes.Private | MethodAttributes.HideBySig, original.ReturnType);
@@ -52,10 +51,18 @@ public class PackageWeaverBuildTests : EditorTestHarness
         }
         """;
 
+    private const string FodyWeaver = """
+        public class ModuleWeaver : Fody.BaseModuleWeaver
+        {
+            public override void Execute() => Weave.Apply(ModuleDefinition);
+            public override System.Collections.Generic.IEnumerable<string> GetAssembliesForScanning() => [];
+        }
+        """;
+
     private const string ToolProgram = """
         using Mono.Cecil;
         var module = ModuleDefinition.ReadModule(args[0], new ReaderParameters { ReadWrite = true });
-        new ModuleWeaver { ModuleDefinition = module }.Execute();
+        Weave.Apply(module);
         module.Write();
         """;
 
@@ -67,33 +74,38 @@ public class PackageWeaverBuildTests : EditorTestHarness
 
     private void InstallWeaver(string style)
     {
-        string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
-        string tools = Path.Combine(package, ".tools");
-        Directory.CreateDirectory(tools);
-        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
-        Assembly cecil = typeof(ModuleDefinition).Assembly;
-
         if (style == "fody")
         {
-            Directory.CreateDirectory(Path.Combine(tools, "fody"));
-            File.WriteAllBytes(Path.Combine(tools, "fody", "Acme.Fody.dll"), PackageWeaverTests.Emit("Acme.Fody", Weaver, cecil));
-            File.WriteAllText(Path.Combine(package, "weavers.json"),
-                """{ "weavers": [ { "run": ["dotnet", "{tools}/Prowl.Weaver.dll", "{assembly}", "{package}/.tools/fody/Acme.Fody.dll"] } ] }""");
+            PackageWeaverTests.InstallFody(Project.PackagesPath);
+            PackageWeaverTests.InstallWeaver(Project.PackagesPath, "com.acme.weave", "Acme.Fody.dll",
+                PackageWeaverTests.Emit("Acme.Fody", Weave + FodyWeaver, PackageWeaverTests.FodyReferences));
             return;
         }
 
-        string tool = Path.Combine(tools, "WeaveTool.dll");
+        string package = Path.Combine(Project.PackagesPath, "com.acme.weave");
+        string tools = Path.Combine(package, Packages.PackageWeavers.MsBuildFolder, "tools");
+        string build = Path.Combine(package, Packages.PackageWeavers.MsBuildFolder, "build");
+        Directory.CreateDirectory(tools);
+        Directory.CreateDirectory(build);
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.weave", "version": "1.0.0" }""");
+        Assembly cecil = typeof(ModuleDefinition).Assembly;
         var compilation = CSharpCompilation.Create("WeaveTool",
-            [CSharpSyntaxTree.ParseText("global using System.Linq;\n" + Weaver), CSharpSyntaxTree.ParseText(ToolProgram)],
+            [CSharpSyntaxTree.ParseText("global using System.Linq;\n" + Weave), CSharpSyntaxTree.ParseText(ToolProgram)],
             PackageWeaverTests.Trusted.Append(cecil.Location).Select(p => MetadataReference.CreateFromFile(p)),
             new CSharpCompilationOptions(OutputKind.ConsoleApplication));
-        var result = compilation.Emit(tool);
+        var result = compilation.Emit(Path.Combine(tools, "WeaveTool.dll"));
         Assert.True(result.Success, string.Join("\n", result.Diagnostics));
         File.Copy(cecil.Location, Path.Combine(tools, "Mono.Cecil.dll"), overwrite: true);
         int major = Environment.Version.Major;
         File.WriteAllText(Path.Combine(tools, "WeaveTool.runtimeconfig.json"),
             $$"""{ "runtimeOptions": { "tfm": "net{{major}}.0", "framework": { "name": "Microsoft.NETCore.App", "version": "{{major}}.0.0" } } }""");
-        File.WriteAllText(Path.Combine(package, "weavers.json"), """{ "weavers": [ { "run": ["dotnet", "{package}/.tools/WeaveTool.dll", "{assembly}"] } ] }""");
+        File.WriteAllText(Path.Combine(build, "com.acme.weave.targets"), """
+            <Project>
+              <Target Name="Weave" AfterTargets="AfterCompile">
+                <Exec Command="dotnet &quot;$(MSBuildThisFileDirectory)../tools/WeaveTool.dll&quot; &quot;@(IntermediateAssembly)&quot;" />
+              </Target>
+            </Project>
+            """);
     }
 
     private static string Enemy(int bonus, string extra = "")

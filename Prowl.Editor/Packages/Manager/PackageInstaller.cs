@@ -126,7 +126,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         CancellationToken cancel, bool freshOnly = false)
     {
         string? cached = freshOnly ? null : cache.TryGet(resolved, expectedHash, source.CacheScope);
-        if (cached != null) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
+        if (cached != null && IsZip(cached)) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
+        if (cached != null) cache.Remove(resolved, source.CacheScope);
 
         Directory.CreateDirectory(cache.Root);
         string temp = Path.Combine(cache.Root, Guid.NewGuid().ToString("N") + ".download");
@@ -134,6 +135,8 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         {
             await using (FileStream stream = File.Create(temp))
                 await source.FetchAsync(resolved, stream, null, cancel);
+            if (!IsZip(temp))
+                throw new PackageException($"The download of {resolved.Spec} is not a package archive. The server may have sent an error page.");
 
             (string hash, string path) = cache.Add(resolved, temp, source.CacheScope);
             if (expectedHash != null && !string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
@@ -147,6 +150,16 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    private static bool IsZip(string path)
+    {
+        try
+        {
+            using ZipArchive zip = ZipFile.OpenRead(path);
+            return true;
+        }
+        catch (InvalidDataException) { return false; }
     }
 
     public void Discard(StagedPackage package)

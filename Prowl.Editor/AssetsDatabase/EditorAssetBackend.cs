@@ -690,6 +690,10 @@ public class EditorAssetBackend : AssetBackend
         if (IsShaderPath(entry.Path))
             InvalidateShaderMenuPath(entry.Guid);
 
+        // Scripts and plugins ask from their importers; a FodyWeavers.xml has none of its own.
+        if (IsWeaverConfig(entry.Path))
+            ScriptAssemblyManager.RequestRecompile();
+
         return imported;
     }
 
@@ -1758,13 +1762,16 @@ public class EditorAssetBackend : AssetBackend
     {
         string ext = Path.GetExtension(path);
         string name = Path.GetFileName(path);
-        // A package's weaver commands, and its package.json, which decides whether its scripts compile at all.
+        // A package's package.json decides whether its scripts compile at all.
         return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(AssemblyDefinitionDatabase.Extension, StringComparison.OrdinalIgnoreCase)
             || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
-            || name.Equals(Packages.PackageWeavers.FileName, StringComparison.OrdinalIgnoreCase)
+            || IsWeaverConfig(path)
             || name.Equals(Packages.PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsWeaverConfig(string assetPath)
+        => Path.GetFileName(assetPath).Equals(Packages.PackageWeavers.FodyConfig, StringComparison.OrdinalIgnoreCase);
 
     private static bool ContainsCompilationInput(string directory)
     {

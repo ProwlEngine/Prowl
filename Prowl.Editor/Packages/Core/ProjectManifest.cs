@@ -27,16 +27,16 @@ public sealed class ProjectManifest
 
     private JsonObject _extra = [];
 
+    /// <summary>How the manifest is parsed: hand edited, so comments and trailing commas are fine.</summary>
+    internal static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
     public static ProjectManifest Load(string path)
     {
         var manifest = new ProjectManifest();
         if (!File.Exists(path)) return manifest;
 
-        JsonObject root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions
-        {
-            CommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true,
-        }) as JsonObject ?? throw new JsonException($"'{path}' must contain a JSON object.");
+        JsonObject root = JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions) as JsonObject
+            ?? throw new JsonException($"'{path}' must contain a JSON object.");
 
         if (root["dependencies"] is JsonObject deps)
             foreach ((string name, JsonNode? node) in deps)
@@ -50,6 +50,19 @@ public sealed class ProjectManifest
         root.Remove("editorOnly");
         manifest._extra = root;
         return manifest;
+    }
+
+    /// <summary>
+    /// The editor-only package names in the manifest at <paramref name="path"/>. A manifest that can't be read throws
+    /// rather than reading as none, which would ship editor-only packages in a player.
+    /// </summary>
+    public static HashSet<string> LoadEditorOnly(string path)
+    {
+        try { return new(Load(path).EditorOnly, StringComparer.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Packages/manifest.json can't be read, so which packages are editor only is unknown: {ex.Message}", ex);
+        }
     }
 
     internal static PackageDependency ReadDependency(string name, JsonNode? node)

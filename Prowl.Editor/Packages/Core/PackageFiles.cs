@@ -452,15 +452,20 @@ public static class PackageFiles
     /// Names of files and folders not copied, a folder's content included, which isn't even walked: <see cref="IsGit"/>
     /// for a clone's history, say. Everything is copied without.
     /// </param>
-    public static void CopyDirectory(string source, string destination, bool includeMeta = true, CancellationToken cancel = default, Func<string, bool>? leaveOut = null)
+    /// <param name="skipFolder">A folder under <paramref name="source"/> not copied, such as a project kept inside a package repository.</param>
+    public static void CopyDirectory(string source, string destination, bool includeMeta = true, CancellationToken cancel = default, Func<string, bool>? leaveOut = null,
+        string? skipFolder = null)
     {
         Directory.CreateDirectory(destination);
+        string? skip = skipFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(skipFolder));
         // Breadth first, so each folder is listed, and made, before what is in it.
         var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
         {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => leaveOut == null || !leaveOut(entry.FileName.ToString()),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
+                && (skip == null || !string.Equals(entry.ToFullPath(), skip, StringComparison.Ordinal)),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => (leaveOut == null || !leaveOut(entry.FileName.ToString()))
+                && (skip == null || !string.Equals(entry.ToFullPath(), skip, StringComparison.Ordinal)),
         };
         foreach ((string path, bool isDirectory) in entries)
         {

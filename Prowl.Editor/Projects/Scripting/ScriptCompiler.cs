@@ -167,12 +167,17 @@ public static partial class ScriptCompiler
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
+        var unitsByName = compileUnits.ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (CompilationUnit? unit in compileUnits)
         {
             string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
-            IReadOnlyList<string[]> weavers = Packages.PackageWeavers.For(project, unit.IsEditorOnly, weaverErrors);
+            Packages.WeavePlan weavers = Packages.PackageWeavers.For(project, unit.IsEditorOnly, weaverErrors,
+                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames);
+            IReadOnlyList<string> analyzers = [];
+            try { analyzers = Packages.PackageAnalyzers.For(project, unit.IsEditorOnly); }
+            catch (InvalidOperationException ex) { weaverErrors.Add(ex.Message); }
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)
@@ -187,8 +192,7 @@ public static partial class ScriptCompiler
 
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                Packages.PackageAnalyzers.For(project, unit.IsEditorOnly), weavers,
-                [.. unit.AssemblyReferences.Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
+                analyzers, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -232,6 +236,17 @@ public static partial class ScriptCompiler
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
         return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
+    }
+
+    // Every unit a unit references, directly or through others, so a weaver can resolve base types further down.
+    private static HashSet<string> ReferencedPeers(CompilationUnit unit, Dictionary<string, CompilationUnit> unitsByName)
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<string>(unit.AssemblyReferences);
+        while (pending.TryPop(out string? name))
+            if (found.Add(name) && unitsByName.TryGetValue(name, out CompilationUnit? peer))
+                foreach (string next in peer.AssemblyReferences) pending.Push(next);
+        return found;
     }
 
     /// <summary>
@@ -304,8 +319,9 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
-        HashSet<string> editorOnlyPackages = PluginScanner.EditorOnlyPackages(project, out string? manifestError);
-        if (manifestError != null) return ([], manifestError);
+        HashSet<string> editorOnlyPackages;
+        try { editorOnlyPackages = PluginScanner.EditorOnlyPackages(project); }
+        catch (InvalidOperationException ex) { return ([], ex.Message); }
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -358,7 +374,7 @@ public static partial class ScriptCompiler
         }
 
         // Resolve plugin and assembly references.
-        List<PluginInfo> plugins = PluginScanner.ScanAll(project);
+        List<PluginInfo> plugins = PluginScanner.ScanAll(project, editorOnlyPackages);
         var autoManaged = plugins.Where(p => p.IsManaged && p.AutoReferenced).ToList();
         // TryAdd (not ToDictionary) so duplicate plugin file names don't throw; first one wins.
         var managedByFile = new Dictionary<string, PluginInfo>(StringComparer.OrdinalIgnoreCase);
@@ -394,6 +410,8 @@ public static partial class ScriptCompiler
                 {
                     if (refName.Equals(unit.Name, StringComparison.OrdinalIgnoreCase))
                         continue; // ignore self-reference
+                    if (!unit.IsEditorOnly && byName.TryGetValue(refName, out CompilationUnit? referenced) && referenced.IsEditorOnly)
+                        return ([], $"{unit.Name} references {referenced.Name}, which is editor-only and never ships in a player. Move the reference to an editor-only assembly, or make {referenced.Name} a runtime assembly.");
                     if (producing.Contains(refName))
                         unit.AssemblyReferences.Add(refName);
                     else if (byName.ContainsKey(refName))

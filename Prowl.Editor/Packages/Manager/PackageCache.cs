@@ -58,6 +58,11 @@ internal sealed class PackageCache
         string hash;
         try { hash = File.ReadAllText(indexFile).Trim(); }
         catch (IOException) { return null; }
+        if (!IsHash(hash))
+        {
+            TryDelete(indexFile);
+            return null;
+        }
 
         string path = ArchivePath(hash);
         if (!File.Exists(path) || (expectedHash != null && !HashEquals(hash, expectedHash)) || !HashEquals(HashFile(path), hash))
@@ -70,6 +75,18 @@ internal sealed class PackageCache
         try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); }
         catch (IOException) { }
         return path;
+    }
+
+    /// <summary>Forgets a resolved package and deletes its archive, for one that turned out to be unreadable.</summary>
+    public void Remove(ResolvedPackage package, string scope = "")
+    {
+        string indexFile = IndexFile(package, scope);
+        try
+        {
+            if (File.Exists(indexFile) && File.ReadAllText(indexFile).Trim() is var hash && IsHash(hash)) TryDelete(ArchivePath(hash));
+        }
+        catch (IOException) { }
+        TryDelete(indexFile);
     }
 
     /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
@@ -138,7 +155,8 @@ internal sealed class PackageCache
         {
             try
             {
-                if (!File.Exists(ArchivePath(File.ReadAllText(file).Trim()))) File.Delete(file);
+                string hash = File.ReadAllText(file).Trim();
+                if (!IsHash(hash) || !File.Exists(ArchivePath(hash))) File.Delete(file);
             }
             catch (IOException) { }
         }
@@ -152,6 +170,9 @@ internal sealed class PackageCache
         string key = scope.Length == 0 ? $"{p.Scheme}\n{p.Spec}\n{p.Resolved}" : $"{p.Scheme}\n{p.Spec}\n{p.Resolved}\n{scope}";
         return Path.Combine(_index, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".idx");
     }
+
+    // An index file only ever holds a SHA-256 in hex; anything else could lead a path out of the cache.
+    private static bool IsHash(string hash) => hash.Length == 64 && hash.All(char.IsAsciiHexDigit);
 
     private static string StripPrefix(string hash) => hash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? hash[7..] : hash;
     private static bool HashEquals(string a, string b) => string.Equals(StripPrefix(a), StripPrefix(b), StringComparison.OrdinalIgnoreCase);
