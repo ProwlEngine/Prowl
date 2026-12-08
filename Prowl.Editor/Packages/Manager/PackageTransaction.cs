@@ -9,11 +9,7 @@ using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// One step of a package operation. Reads the manifest and lock once, gathers the folders to move and the edits to
-/// make, and commits them with one write of each file. A failure undoes the whole step; a crash is finished or undone
-/// on the next start, from the journal written before the first folder moves.
-/// </summary>
+/// <summary>One step of a package operation, committed whole. A crash is finished or undone on the next start from the journal.</summary>
 internal sealed class PackageTransaction
 {
     private readonly PackageManager _manager;
@@ -43,29 +39,23 @@ internal sealed class PackageTransaction
     public ProjectManifest Manifest { get; }
     public PackageLock Lock { get; }
 
-    /// <summary>Whether the commit writes the manifest. The lock is written whenever it changed.</summary>
     public bool WritesManifest { get; set; }
 
     public List<string> Notes { get; } = [];
 
-    /// <summary>Why the packages given to <see cref="Drop"/> stayed installed, when they did.</summary>
     public Exception? DropFailure { get; private set; }
 
     public IReadOnlyList<PlannedPackage> Installed => _installs;
     public IReadOnlyList<string> Dropped => _dropped;
 
-    /// <summary>Packages nothing needs any more that stay installed until removed.</summary>
     public List<string> KeptUnneeded { get; } = [];
 
-    /// <summary>The packages whose folders the commit changed.</summary>
     public IEnumerable<string> Changed => _placed.Select(p => p.Name).Concat(_removed).Concat(DropFailure == null ? _dropped : []);
 
-    /// <summary>What needed what when the step began, before any of its edits.</summary>
     public PackageGraph Before => _before ??= Graph(_manager.ParseState(_manifestText, _lockText));
 
     private PackageGraph Graph((ProjectManifest Manifest, PackageLock Lock) state) => _manager.Graph(state.Manifest, state.Lock);
 
-    /// <summary>Records the packages of <paramref name="plan"/> in the lock, and the direct ones in the manifest when <paramref name="listed"/>.</summary>
     public void Install(IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel)
     {
         Dictionary<string, string> hashes = _installer.Prepare(plan, Manifest, cancel);
@@ -85,7 +75,7 @@ internal sealed class PackageTransaction
                 ContentHash = hashes[p.Name],
                 AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
             };
-            // The entry the manifest already has keeps its spelling and range, with only its version moved, while the range admits it.
+            // An existing manifest entry keeps its spelling and range, only its version moved, while the range admits it.
             if (listed && p.AddedFor.Count == 0)
                 Manifest.Dependencies[p.Name] = Manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? had) && SameSource(had.Source, p.Spec)
                     && (had.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
@@ -101,10 +91,8 @@ internal sealed class PackageTransaction
         catch (PackageException) { return false; }
     }
 
-    /// <summary>Moves <paramref name="folder"/> in as the folder of <paramref name="name"/>, which has none.</summary>
     public void Place(string name, string folder) => _placed.Add((name, folder));
 
-    /// <summary>Takes packages out of the manifest and lock, their folders set aside until the commit is done.</summary>
     public void Remove(IEnumerable<string> names)
     {
         foreach (string name in names)
@@ -116,7 +104,7 @@ internal sealed class PackageTransaction
         WritesManifest = true;
     }
 
-    /// <summary>Like <see cref="Remove"/>, but when a folder can't be moved they all stay installed and the rest goes ahead.</summary>
+    // Like Remove, but when a folder can't be moved they all stay installed and the rest goes ahead.
     public void Drop(IEnumerable<string> names, IEnumerable<string> notes)
     {
         // All or none, as hashing a folder can fail partway.
@@ -208,7 +196,7 @@ internal sealed class PackageTransaction
         _dropNotes.Clear();
     }
 
-    // Every entry's, a direct one's too, as it is still an edge from a package whose files aren't as the lock has them.
+    // A direct entry's too: it is still an edge from a package whose files aren't as the lock has them.
     private static void SetNeeds(PackageLock lockFile, PackageGraph graph)
     {
         foreach ((string name, PackageLockEntry entry) in lockFile.Packages)

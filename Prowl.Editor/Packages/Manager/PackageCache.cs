@@ -14,15 +14,11 @@ using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// Per-user store of package archives exactly as downloaded, named by SHA-256, with an index from
-/// (scheme, spec, resolved) to that hash. Not the source of truth: the lock file and its hashes are.
-/// </summary>
+/// <summary>Per-user archives named by SHA-256, indexed by (scheme, spec, resolved). The lock file, not the cache, is the source of truth.</summary>
 internal sealed class PackageCache
 {
     public const string EnvironmentVariable = "PROWL_PACKAGE_CACHE";
 
-    /// <summary>The most the cache keeps. Older archives go first, never ones the open project's lock names.</summary>
     public const long DefaultMaxBytes = 50L * 1024 * 1024 * 1024;
 
     private readonly string _archives;
@@ -51,7 +47,6 @@ internal sealed class PackageCache
         return Path.Combine(baseDir, "prowl", "package-cache");
     }
 
-    /// <summary>The cache <see cref="PrivateFolder"/> makes its folders in; <see cref="DefaultRoot"/> when null.</summary>
     public static string? PrivateRoot { get; set; }
 
     private const string FallbackPrefix = "prowl-";
@@ -60,7 +55,6 @@ internal sealed class PackageCache
     private static readonly Lazy<string> s_fallbackRoot = new(MakeFallbackRoot);
     private static int s_fallbacksSwept;
 
-    // This run's own folder for when the cache can't have one, deleted when the run ends.
     private static string MakeFallbackRoot()
     {
         string root = Path.Combine(Path.GetTempPath(), FallbackPrefix + Guid.NewGuid().ToString("N"));
@@ -68,7 +62,6 @@ internal sealed class PackageCache
         return root;
     }
 
-    /// <summary>Deletes the user's fallback folders that nothing has written to for over a day, left by earlier runs.</summary>
     internal static void DeleteOldFallbackFolders()
     {
         DateTime old = DateTime.UtcNow.AddDays(-1);
@@ -106,10 +99,7 @@ internal sealed class PackageCache
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>
-    /// A folder under the cache that only the user can open, made if missing. Where the cache can't have one (it can't
-    /// be written, or its disk can't limit who opens a folder), the folder is made in one of this run's own instead.
-    /// </summary>
+    // Only the user can open it. Where the cache can't have one, it is made in this run's own temp folder instead.
     public static string PrivateFolder(params string[] path)
     {
         if (Interlocked.Exchange(ref s_fallbacksSwept, 1) == 0) DeleteOldFallbackFolders();
@@ -162,7 +152,6 @@ internal sealed class PackageCache
         return security.AreAccessRulesProtected && rules.Count > 0 && rules.Cast<FileSystemAccessRule>().All(r => user.Equals(r.IdentityReference));
     }
 
-    /// <summary>The cached archive for a resolved package, or null. An archive whose bytes no longer match its name is dropped.</summary>
     public string? TryGet(ResolvedPackage package, string scope = "")
     {
         string indexFile = IndexFile(package, scope);
@@ -189,10 +178,8 @@ internal sealed class PackageCache
         return path;
     }
 
-    /// <summary>Forgets which archive a resolved package has, leaving the archive for others that share it.</summary>
     public void Forget(ResolvedPackage package, string scope = "") => PackageFiles.TryDelete(IndexFile(package, scope));
 
-    /// <summary>Moves a finished download in. Returns its hash ("sha256:...") and its path in the cache.</summary>
     public (string Hash, string Path) Add(ResolvedPackage package, string downloadedFile, string scope = "")
     {
         string hex = HashFile(downloadedFile);
@@ -200,7 +187,6 @@ internal sealed class PackageCache
         Directory.CreateDirectory(_index);
 
         string path = ArchivePath(hex);
-        // An archive already under this name is kept only while its bytes still are what the name says.
         if (File.Exists(path) && HashEquals(HashFile(path), hex)) File.Delete(downloadedFile);
         else
         {
@@ -217,7 +203,6 @@ internal sealed class PackageCache
         return ("sha256:" + hex, path);
     }
 
-    /// <summary>Removes least recently used archives until the cache fits, never one in <paramref name="keep"/>.</summary>
     public void Evict(long maxBytes, ISet<string>? keep = null)
     {
         if (!Directory.Exists(_archives)) return;
@@ -234,7 +219,6 @@ internal sealed class PackageCache
         DropDanglingIndex();
     }
 
-    /// <summary>The hash of the archive cached for a package, or null when none is.</summary>
     public string? CachedHash(ResolvedPackage package, string scope = "")
     {
         try { return File.Exists(IndexFile(package, scope)) ? File.ReadAllText(IndexFile(package, scope)).Trim() : null; }
@@ -268,7 +252,6 @@ internal sealed class PackageCache
 
     private string ArchivePath(string hash) => Path.Combine(_archives, StripPrefix(hash) + ".zip");
 
-    // The scope, such as the feeds a package was taken from, is part of the key only when there is one.
     private string IndexFile(ResolvedPackage p, string scope)
     {
         string key = scope.Length == 0 ? $"{p.Scheme}\n{p.Spec}\n{p.Resolved}" : $"{p.Scheme}\n{p.Spec}\n{p.Resolved}\n{scope}";

@@ -15,20 +15,13 @@ using Prowl.Editor.Projects;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Whether packages are restored when a project opens.</summary>
 public enum RestoreOnOpenMode { Automatic, Manual }
 
-/// <summary>What one look at the package files found: whether they were read again, and whether the compile's inputs changed.</summary>
 public readonly record struct PackageChanges(bool Reloaded, bool CompileInputs);
 
-/// <summary>The options of a new local package.</summary>
 public sealed record NewPackageOptions(string Name, string DisplayName, string Description = "", string Author = "", bool WithAssemblies = true);
 
-/// <summary>
-/// The project's packages: what the manifest asks for, what the lock says was installed, and what is on disk. Every
-/// change runs as a <see cref="PackageOperation"/> on a background thread, one at a time. The installed list is an
-/// immutable snapshot replaced after each change, safe to read from the UI every frame.
-/// </summary>
+/// <summary>Changes run one at a time on a background thread. The installed list is an immutable snapshot, safe to read from the UI every frame.</summary>
 public sealed class PackageManager : IDisposable
 {
     private const int KeptOperations = 30;
@@ -36,10 +29,8 @@ public sealed class PackageManager : IDisposable
     private static PackageManager? s_instance;
     private static readonly object s_instanceLock = new();
 
-    /// <summary>The package manager of the open project, or null when none is open.</summary>
     public static PackageManager? Instance => s_instance;
 
-    /// <summary>One editor preference, per user: restore on open, or leave packages missing until asked.</summary>
     public static RestoreOnOpenMode RestoreMode { get; set; } = RestoreOnOpenMode.Automatic;
 
     public Project? Project { get; }
@@ -65,7 +56,6 @@ public sealed class PackageManager : IDisposable
     private long _revision;
     private readonly object _reloadLock = new();
 
-    /// <summary>For tests and headless use: a manager over a layout, without a <see cref="Projects.Project"/>.</summary>
     internal PackageManager(PackageLayout layout, IPackageHost host, PackageCache cache, Project? project = null)
     {
         Layout = layout;
@@ -74,7 +64,6 @@ public sealed class PackageManager : IDisposable
         _installer = new PackageInstaller(layout, cache, host.ImporterLookup());
     }
 
-    /// <summary>Opens the package manager of <paramref name="project"/>. <paramref name="cache"/> and <paramref name="sources"/> are for tests.</summary>
     public static PackageManager Attach(Project project, IPackageHost host, string? cacheRoot = null, IEnumerable<IPackageSource>? sources = null)
     {
         PackageSources.EnsureDefaults();
@@ -132,14 +121,13 @@ public sealed class PackageManager : IDisposable
         bool finished;
         try { finished = tail.Wait(TimeSpan.FromSeconds(30)); }
         catch (Exception) { finished = true; }
-        // An operation still running past the wait keeps reading the token, so it is only let go once nothing can.
+        // An operation still running past the wait keeps reading the token.
         if (finished) _closing.Dispose();
     }
 
     public IReadOnlyList<InstalledPackage> Packages => _packages;
     public long Revision => Interlocked.Read(ref _revision);
 
-    /// <summary>Why the manifest or lock could not be read, or null.</summary>
     public string? LoadError => _loadError;
     public string? LoadErrorFile => _loadErrorFile;
 
@@ -154,13 +142,11 @@ public sealed class PackageManager : IDisposable
 
     public PackageStatus StatusOf(string name) => _status.TryGetValue(name, out PackageStatus? status) ? status : PackageStatus.s_none;
 
-    /// <summary>The packages that need <paramref name="name"/>: ones the project wants, that list it among their dependencies.</summary>
     public IReadOnlyList<InstalledPackage> DependentsOf(string name)
         => [.. _graph.NeededBy(name).Select(Find).OfType<InstalledPackage>()];
 
     private volatile PackageGraph _graph = PackageGraph.Empty;
 
-    /// <summary>The packages at the top of every chain that needs <paramref name="name"/>: the ones no other package needs.</summary>
     public IReadOnlyList<InstalledPackage> TopLevelDependentsOf(string name)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
@@ -176,14 +162,12 @@ public sealed class PackageManager : IDisposable
         return top;
     }
 
-    /// <summary>Reads the manifest, the lock and the package folders again.</summary>
     public void Reload()
     {
         lock (_reloadLock)
             using (ForProject()) ReloadNow();
     }
 
-    /// <summary>Makes relative local package paths start from this project for the work inside the scope.</summary>
     internal IDisposable ForProject() => PackageSources.ForProject(Layout.ProjectFolder);
 
     private void ReloadNow()
@@ -218,8 +202,7 @@ public sealed class PackageManager : IDisposable
             list.Add(ReadListed(name, dep.Source, dep.Version, entry, manifest, false));
         }
 
-        // A lock entry nothing needs any more (its dependent removed, or only others nothing needs naming it, as a merge
-        // can leave) is still shown, so it can be removed.
+        // A lock entry nothing needs any more (as a merge can leave) is still shown, so it can be removed.
         foreach ((string name, PackageLockEntry entry) in lockFile.Packages)
         {
             if (listed.Contains(name) || entry.Spec.Length == 0) continue;
@@ -228,8 +211,7 @@ public sealed class PackageManager : IDisposable
             list.Add(ReadListed(name, entry.Spec, entry.Pin, entry, manifest, !wanted, wanted ? [.. graph.NeededBy(name)] : null));
         }
 
-        // A dependency the lock doesn't have (removed by hand, lost in a merge, needed by a local package) is installed
-        // from what the packages needing it ask for: missing without a folder, to restore with one left from a source.
+        // A dependency the lock doesn't have (lost in a merge, needed by a local package) is listed from what its dependents ask for.
         foreach (string name in graph.Wanted.Where(n => !listed.Contains(n) && !IsLocalFolder(n, lockFile)).Order(StringComparer.OrdinalIgnoreCase).ToList())
         {
             if (graph.Requests(name).Select(r => r.Declared).FirstOrDefault(d => d.Source.Length > 0) is not { } first) continue;
@@ -257,12 +239,7 @@ public sealed class PackageManager : IDisposable
         Publish(list, graph);
     }
 
-    /// <summary>
-    /// What needs what: from the manifest and the project's own packages, through each package's dependencies. Those are
-    /// read from its package.json while its folder is what the lock installed, else (missing, or behind a pulled lock)
-    /// from what the lock recorded. Packages in <paramref name="gone"/> count as removed; <paramref name="planned"/> gives
-    /// the dependencies of packages about to be installed, and <paramref name="extraRoots"/> ones about to be listed.
-    /// </summary>
+    // Dependencies come from package.json while the folder is what the lock installed, else from the lock (missing, or behind a pull).
     internal PackageGraph Graph(ProjectManifest manifest, PackageLock lockFile, IReadOnlyCollection<string>? gone = null,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null, IEnumerable<string>? extraRoots = null)
     {
@@ -294,16 +271,11 @@ public sealed class PackageManager : IDisposable
         return PackageGraph.Build(roots, Edges);
     }
 
-    /// <summary>
-    /// The graph with what is installed but nothing wanted in <paramref name="wanted"/> (left by an automatic restore, say)
-    /// as roots too: while such a package is on disk it still compiles, so what it needs stays. Packages in
-    /// <paramref name="planned"/> count as installed.
-    /// </summary>
+    // Installed but unwanted packages are roots too: while on disk they still compile, so what they need stays.
     internal PackageGraph KeptGraph(ProjectManifest manifest, PackageLock lockFile, PackageGraph wanted, IReadOnlyCollection<string>? gone = null,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null)
         => Graph(manifest, lockFile, gone, planned, Leftovers(wanted, planned?.Keys));
 
-    /// <summary>What needs what as the packages are on disk now, what is installed but not wanted included.</summary>
     internal PackageGraph Needs(ProjectManifest manifest, PackageLock lockFile)
     {
         PackageGraph graph = Graph(manifest, lockFile);
@@ -321,7 +293,6 @@ public sealed class PackageManager : IDisposable
         return leftovers;
     }
 
-    // The project's own package: a folder with a package.json, not installed from a source.
     internal bool IsLocalFolder(string name, PackageLock lockFile)
         => Layout.IsChildFolder(name) && File.Exists(Path.Combine(Layout.FolderOf(name), PackageDescriptor.FileName))
             && PackageMarker.Read(Layout.FolderOf(name)) == null && lockFile.Packages.GetValueOrDefault(name) is not { Spec.Length: > 0 };
@@ -333,10 +304,7 @@ public sealed class PackageManager : IDisposable
         Interlocked.Increment(ref _revision);
     }
 
-    /// <summary>
-    /// Looks at the package files once: reloads on a changed manifest, lock, package.json or marker, hashes edited packages
-    /// again and tells whether the compile's inputs changed. A call while one runs gets that one.
-    /// </summary>
+    /// <summary>A call while one runs gets that one.</summary>
     public Task<PackageChanges> CheckAsync(CancellationToken cancel = default)
     {
         lock (_checkLock)
@@ -346,10 +314,8 @@ public sealed class PackageManager : IDisposable
         }
     }
 
-    /// <inheritdoc cref="CheckAsync"/>
     public PackageChanges Check() => CheckAsync().GetAwaiter().GetResult();
 
-    /// <summary>Takes the compile inputs as they are now as seen, as when what changed them is compiled anyway.</summary>
     internal void SettleCompileInputs()
     {
         lock (_checkLock)
@@ -390,8 +356,7 @@ public sealed class PackageManager : IDisposable
         return new(reloaded, compile);
     }
 
-    // What decides how the packages read: the manifest, the lock, and each package's package.json and marker. Null when a
-    // folder moved aside mid-look, as every install does, to be looked at again on the next check.
+    // Null when a folder moved aside mid-look, as every install does, to be looked at again on the next check.
     private string? FilesStamp()
     {
         try
@@ -410,7 +375,7 @@ public sealed class PackageManager : IDisposable
         static string Stamp(string path) => new FileInfo(path) is { Exists: true } info ? info.LastWriteTimeUtc.Ticks + ":" + info.Length : "";
     }
 
-    // What the compile reads outside Assets: which packages are editor only and the lock. Null while one is in use.
+    // Null while the manifest or lock is in use.
     private string? CompileStamp()
     {
         EditorOnlyPackages editorOnly = EditorOnlyPackages.Read(Layout.ManifestPath);
@@ -534,7 +499,6 @@ public sealed class PackageManager : IDisposable
         Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
     };
 
-    /// <summary>Makes every marker's lock flag follow the manifest's <c>editable</c> list, as after a pull.</summary>
     private void SyncMarkers()
     {
         foreach (InstalledPackage p in _packages)
@@ -563,16 +527,12 @@ public sealed class PackageManager : IDisposable
 
     public bool IsBusy => ActiveOperation != null;
 
-    /// <summary>The newest operation about <paramref name="name"/> that is still running or waiting.</summary>
     public PackageOperation? OperationFor(string name)
     {
         lock (_operations) return _operations.LastOrDefault(o => !o.IsDone && o.IsFor(name));
     }
 
-    /// <summary>
-    /// Keeps every editor on <paramref name="project"/> from changing its packages until disposed, for a build or a
-    /// compile reading them. Waits for a change being made to finish; one asked for meanwhile waits in turn.
-    /// </summary>
+    /// <summary>Keeps every editor from changing the packages until disposed, once a change being made has finished.</summary>
     public static IDisposable Hold(Project project, CancellationToken cancel = default)
         => PackageOperationLock.Share(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).HoldLockPath, cancel);
 
@@ -605,7 +565,6 @@ public sealed class PackageManager : IDisposable
 
     private PackageOperation NotRemote(string title, string name) => Failed(title, name, $"'{name}' is not a package installed from a source.");
 
-    // Refused before it was queued: kept in the history and reported like any other, so the user hears why.
     private PackageOperation Failed(string title, string? name, string message)
     {
         var operation = new PackageOperation(title, name);
@@ -630,7 +589,7 @@ public sealed class PackageManager : IDisposable
             return;
         }
 
-        // The outcome is set only once the packages are read again, so nothing sees the operation done before its result.
+        // Set only once the packages are read again, so nothing sees the operation done before its result.
         (PackageOperationState State, string? Message) outcome = (PackageOperationState.Succeeded, null);
         try
         {
@@ -689,7 +648,6 @@ public sealed class PackageManager : IDisposable
         }
     }
 
-    /// <summary>Installs the package at <paramref name="source"/> ("git:...", "nuget:...") with its dependencies.</summary>
     public PackageOperation Add(string source, string? version = null, bool overwriteChanges = false)
     {
         source = source.Trim();
@@ -728,7 +686,7 @@ public sealed class PackageManager : IDisposable
         });
     }
 
-    // Saves downloading a whole repository to find out it is not a package. Anything unclear falls through to the download.
+    // Saves downloading a whole repository to find out it is not a package.
     private static async Task RefuseIfNoPackageFileAsync(IPackageSource source, string spec, string? version, CancellationToken cancel)
     {
         if (source is not IRepositoryIndex index || spec.Contains("?path=", StringComparison.Ordinal)) return;
@@ -739,7 +697,6 @@ public sealed class PackageManager : IDisposable
             throw new PackageException("This repo is not a Prowl package: it has no package.json.");
     }
 
-    // A version box left empty, or only spaces, means the default rather than a version named "".
     private static string? Blank(string? version) => string.IsNullOrWhiteSpace(version) ? null : version.Trim();
 
     private static string? SafeNormalize(string spec)
@@ -748,7 +705,6 @@ public sealed class PackageManager : IDisposable
         catch (PackageException) { return null; }
     }
 
-    /// <summary>Moves a package to another version, tag, branch or revision.</summary>
     public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
     {
         reference = Blank(reference);
@@ -771,7 +727,7 @@ public sealed class PackageManager : IDisposable
         InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true);
     }
 
-    // Installs plan as the one change of tx, merged with what is installed first when merge is set; the staged folders go either way.
+    // The staged folders are discarded either way.
     private void InstallAndCommit(PackageOperation op, PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel,
         bool merge = false, bool listsPlan = false, bool? dropUnneeded = null)
     {
@@ -786,8 +742,7 @@ public sealed class PackageManager : IDisposable
         finally { foreach (PlannedPackage p in staging) _installer.Discard(p.Staged); }
     }
 
-    // The dependencies the change leaves nothing needing (a version that no longer asks for one, say) go with it, or
-    // with remove false stay installed, unlisted, until removed.
+    // Dependencies the change leaves unneeded go with it, or with remove false stay installed, unlisted.
     private void DropUnneeded(PackageOperation op, PackageTransaction tx, bool remove = true)
     {
         try { DropUnneededNow(op, tx, remove); }
@@ -852,7 +807,6 @@ public sealed class PackageManager : IDisposable
         if (tx.DropFailure is { } failure)
             op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", tx.Dropped)}): {Describe(failure)}");
         WarnOutOfRange(op, tx, tx.DropFailure != null ? tx.Dropped : tx.KeptUnneeded);
-        // The files were just written from the source, so they are not modified until a scan says otherwise.
         foreach (PlannedPackage p in tx.Installed)
             if (_status.TryGetValue(p.Name, out PackageStatus? status))
             {
@@ -867,7 +821,6 @@ public sealed class PackageManager : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    // The cache finds an archive only through its index, so what the index names for each entry is what a restore uses.
     private HashSet<string> ArchivesInUse(PackageLock lockFile)
     {
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -884,11 +837,7 @@ public sealed class PackageManager : IDisposable
         return keep;
     }
 
-    /// <summary>
-    /// Checks a resolved plan against what is installed: the same repository under another name is refused, and a
-    /// package already installed at an equal pin is kept as it is. A package moved to another pin keeps its dependents,
-    /// and a direct one stays direct with its manifest pin moved too. Returns whether the manifest changed.
-    /// </summary>
+    // Drops what is already installed at an equal pin and refuses another name for the same repository. Returns whether the manifest changed.
     private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
     {
         var result = new List<PlannedPackage>();
@@ -906,8 +855,7 @@ public sealed class PackageManager : IDisposable
 
             if (p.AddedFor.Count > 0 && Directory.Exists(Layout.FolderOf(p.Name)) && lockFile.Packages.GetValueOrDefault(p.Name) is not { Spec.Length: > 0 })
             {
-                // A folder installed from a source but no longer in the lock is replaced when it came from the same place;
-                // one with neither a package.json nor a marker is no package at all, and goes to the backup folder.
+                // A folder not in the lock is replaced when it came from the same place, or has neither package.json nor marker.
                 PackageMarker? marker = PackageMarker.Read(Layout.FolderOf(p.Name));
                 if (IsLocalFolder(p.Name, lockFile))
                     throw new PackageException($"'{p.Name}' is a local package in this project, but {string.Join(", ", p.AddedFor)} needs it from {p.Spec}. Remove or rename the local package first.");
@@ -920,7 +868,7 @@ public sealed class PackageManager : IDisposable
 
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {
-                // In the lock but missing from disk, it is installed again as what it was.
+                // Missing from disk, it is installed again as what it was.
                 if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)))
                 {
                     versions.Add((p, have.Resolved, manifestPin));
@@ -939,7 +887,6 @@ public sealed class PackageManager : IDisposable
             versions.Add((planned, p.Staged.Resolved.Resolved, manifestPin));
         }
 
-        // Every package wanted once the plan is in, planned or staying installed, must accept each version it puts in.
         PackageGraph after = Graph(manifest, lockFile,
             planned: result.ToDictionary(p => p.Name, p => (IReadOnlyDictionary<string, PackageDependency>)p.Staged.Metadata.Dependencies, StringComparer.OrdinalIgnoreCase),
             extraRoots: listsPlan ? result.Where(p => p.AddedFor.Count == 0).Select(p => p.Name) : null);
@@ -953,7 +900,6 @@ public sealed class PackageManager : IDisposable
         return manifestChanged;
     }
 
-    /// <summary>Brings back packages whose folder is missing or does not match the lock. <paramref name="only"/> or <paramref name="names"/> narrow it.</summary>
     public PackageOperation RestoreMissing(string? only = null, OperationOrigin origin = OperationOrigin.User, IReadOnlyCollection<string>? names = null)
     {
         List<InstalledPackage> targets = [.. _packages.Where(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
@@ -968,7 +914,6 @@ public sealed class PackageManager : IDisposable
             for (int i = 0; i < targets.Count; i++)
             {
                 cancel.ThrowIfCancellationRequested();
-                // Operations queued before this one, or an earlier restore in this one, may have changed the package.
                 Reload();
                 if (Find(targets[i].Name) is not { Source: PackageSource.Remote, State: FolderState.Missing or FolderState.NeedsRestore } target) continue;
                 op.Report($"Restoring {target.Name} ({i + 1} of {targets.Count})", (float)i / targets.Count);
@@ -993,21 +938,18 @@ public sealed class PackageManager : IDisposable
         string spec = impl.Normalize(target.Spec);
         var tx = new PackageTransaction(this, _installer);
 
-        // Without its package.json there is no package left to keep, so it is replaced; what is left goes to the backup folder.
         if (Directory.Exists(folder) && File.Exists(Path.Combine(folder, PackageDescriptor.FileName))
             && PackageInstaller.InstalledHash(folder) is { } installedHash
             && PackageFiles.ContentHash(folder, cancel) != installedHash)
         {
             IReadOnlyList<string> changed;
             try { changed = await ChangedFilesAsync(name, cancel); }
-            // What was installed here can't be fetched as it was any more, so the edits are asked about without a list.
             catch (PackageVerificationException) { changed = []; }
             if (!ActOn(op, name, await _host.AskAboutChangedFilesAsync(name, changed, cancel))) return;
         }
 
         IReadOnlyList<PlannedPackage> plan;
         bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
-        // A dependency restored, from the lock or resolved again, stays one.
         IReadOnlyList<string> neededBy = tx.Manifest.Dependencies.ContainsKey(name) ? [] : tx.Before.NeededBy(name);
         if (fromLock)
         {
@@ -1024,7 +966,6 @@ public sealed class PackageManager : IDisposable
         InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock, dropUnneeded: fromLock ? null : !op.Unattended);
     }
 
-    /// <summary>Puts a package back as the lock has it. Its changed files are kept in the backup folder.</summary>
     public PackageOperation DiscardChanges(string name)
     {
         if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Discard changes to {name}", name);
@@ -1032,14 +973,13 @@ public sealed class PackageManager : IDisposable
         return Enqueue($"Discard changes to {package.Title}", package.Name, (op, cancel) => DiscardNow(op, package.Name, cancel));
     }
 
-    /// <summary>The files of a package that differ from what the lock installed, as relative paths.</summary>
     internal async Task<IReadOnlyList<string>> ChangedFilesAsync(string name, CancellationToken cancel)
     {
         (_, PackageLock lockFile) = ReadState();
         string folder = Layout.FolderOf(name);
         if (!Layout.IsChildFolder(name) || PackageMarker.Read(folder) is not { } marker) return [];
 
-        // The folder is compared with what it was installed as, which after a pull may not be what the lock now names.
+        // Compared with what it was installed as, which after a pull may not be what the lock now names.
         PackageLockEntry? listed = lockFile.Packages.GetValueOrDefault(name);
         var entry = new PackageLockEntry
         {
@@ -1063,10 +1003,6 @@ public sealed class PackageManager : IDisposable
         finally { _installer.Discard(staged); }
     }
 
-    /// <summary>
-    /// Removes a package, and the dependencies only it brought in. The files of a local package, or of a package with
-    /// changes of its own, are kept in the backup folder.
-    /// </summary>
     public PackageOperation Remove(string name)
     {
         if (Find(name) is not { } package) return Failed($"Remove {name}", name, $"'{name}' is not installed.");
@@ -1087,8 +1023,7 @@ public sealed class PackageManager : IDisposable
         });
     }
 
-    // Adds to remove whatever only its packages needed: what was wanted before (as before, which may be the graph from
-    // ahead of a change that dropped them) and isn't once they are gone. Returns notes saying so.
+    // Adds whatever only the removed packages needed; before may be the graph from ahead of a change that dropped them.
     private List<string> AlsoUnneeded(PackageTransaction tx, List<string> remove, PackageGraph before,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, PackageDependency>>? planned = null)
     {
@@ -1104,7 +1039,6 @@ public sealed class PackageManager : IDisposable
         return notes;
     }
 
-    // What still needs a package: what the project wants, or anything installed that compiles against it.
     private IReadOnlyList<string> NeededByInstalled(string name)
     {
         try
@@ -1123,7 +1057,6 @@ public sealed class PackageManager : IDisposable
 
     internal Func<string, CancellationToken, string> ContentHasher { get; set; } = PackageFiles.ContentHash;
 
-    // Compares each installed package's files with the lock, skipping folders whose quick fingerprint is unchanged.
     private void ScanModified(CancellationToken cancel)
     {
         bool changed = false;
@@ -1156,10 +1089,7 @@ public sealed class PackageManager : IDisposable
         if (changed) Reload();
     }
 
-    /// <summary>
-    /// Asks each source for newer versions of the installed packages. An <paramref name="unattended"/> check, one the
-    /// user did not ask for, never prompts for a sign-in.
-    /// </summary>
+    /// <summary>An <paramref name="unattended"/> check never prompts for a sign-in.</summary>
     public async Task CheckForUpdatesAsync(IEnumerable<string>? names = null, CancellationToken cancel = default, bool unattended = false)
     {
         Interlocked.Increment(ref _updateChecks);
@@ -1227,7 +1157,6 @@ public sealed class PackageManager : IDisposable
             ? catalog.SearchAsync(query, includePreRelease, skip, take, cancel)
             : throw new PackageException($"The '{scheme}' source has no catalog to search.");
 
-    /// <summary>Starts a restore when the setting is Automatic and something needs it; null otherwise.</summary>
     public PackageOperation? RestoreOnOpen()
     {
         if (RestoreMode == RestoreOnOpenMode.Manual) return null;
@@ -1236,7 +1165,6 @@ public sealed class PackageManager : IDisposable
             : null;
     }
 
-    /// <summary>Unlocks a package so its files may be edited, or locks it again.</summary>
     public PackageOperation SetEditable(string name, bool editable)
     {
         if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Change {name}", name);
@@ -1260,7 +1188,6 @@ public sealed class PackageManager : IDisposable
             PackageMarker.SetLocked(folder, !editable, LockReason(name));
     }
 
-    /// <summary>Takes a package out of the manifest and keeps its folder as the project's own, remembering where it came from.</summary>
     public PackageOperation MakeLocalCopy(string name)
     {
         if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Make {name} local", name);
@@ -1298,7 +1225,6 @@ public sealed class PackageManager : IDisposable
 
     public static bool CanRevert(InstalledPackage package) => package.IsLocalCopy && package.Origin != null && package.OriginResolved != null;
 
-    /// <summary>Replaces a local copy with the package it came from. The copy's files are kept in the backup folder.</summary>
     public PackageOperation RevertToOrigin(string name)
     {
         if (Find(name) is not { } package || !CanRevert(package))
@@ -1313,7 +1239,6 @@ public sealed class PackageManager : IDisposable
         });
     }
 
-    /// <summary>Asks what to do about a locked package's edits, then does it. Its success is told only when something was done.</summary>
     public PackageOperation ReviewChanges(string name, OperationOrigin origin = OperationOrigin.User)
     {
         if (Find(name) is not { Source: PackageSource.Remote } package) return NotRemote($"Review {name}", name);
@@ -1331,7 +1256,7 @@ public sealed class PackageManager : IDisposable
         }, origin: origin);
     }
 
-    // Keeps the edits or makes a local copy as chosen. Returns whether they are to be discarded, which is left to the caller.
+    // Returns whether the edits are to be discarded, which is left to the caller.
     private bool ActOn(PackageOperation op, string name, ChangedFilesChoice choice)
     {
         if (choice == ChangedFilesChoice.Keep) SetEditableNow(op, name, true);
@@ -1347,7 +1272,6 @@ public sealed class PackageManager : IDisposable
         return InstallLockedAsync(op, tx, name, entry, listed: false, cancel);
     }
 
-    // Installs what entry records, as the one change of tx; checked against its hashes unless check is false.
     private async Task InstallLockedAsync(PackageOperation op, PackageTransaction tx, string name, PackageLockEntry entry, bool listed, CancellationToken cancel,
         bool check = true)
     {
@@ -1355,7 +1279,6 @@ public sealed class PackageManager : IDisposable
         InstallAndCommit(op, tx, [new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? [])], listed, cancel);
     }
 
-    /// <summary>Copies a package folder from disk into the project as a local package.</summary>
     public PackageOperation AddFromDisk(string sourceFolder)
     {
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
@@ -1372,7 +1295,6 @@ public sealed class PackageManager : IDisposable
         }));
     }
 
-    /// <summary>Creates an empty local package: a package.json, a README, and optionally Runtime and Editor folders.</summary>
     public PackageOperation CreateLocal(NewPackageOptions options)
     {
         if (!PackageDescriptor.IsValidName(options.Name, out string nameError))
@@ -1399,7 +1321,6 @@ public sealed class PackageManager : IDisposable
         }));
     }
 
-    // Fills a fresh staging folder and moves it in as the local package name.
     private Task AddLocal(PackageOperation op, string name, Action<string> fill)
     {
         if (Directory.Exists(Layout.FolderOf(name)) || Find(name) != null)
@@ -1430,7 +1351,6 @@ public sealed class PackageManager : IDisposable
         return project.StartsWith(root + Path.DirectorySeparatorChar, PackageFiles.PathComparison) ? project : null;
     }
 
-    /// <summary>Removes the lock marker and the ignore-everything .gitignore an install puts in a package folder.</summary>
     private static void StripInstallMarker(string folder)
     {
         FolderLock.Clear(folder);
@@ -1438,7 +1358,6 @@ public sealed class PackageManager : IDisposable
         if (File.Exists(ignore) && File.ReadAllText(ignore).Trim() == "*") File.Delete(ignore);
     }
 
-    /// <summary>Copies a package, .meta files included, to <c>&lt;destination&gt;/&lt;name&gt;</c>, for use in another project.</summary>
     public PackageOperation ExportCopy(string name, string destinationFolder)
     {
         if (Find(name) is not { State: not (FolderState.Missing or FolderState.Invalid), Folder: not null } found)

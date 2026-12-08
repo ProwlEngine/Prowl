@@ -13,7 +13,6 @@ using System.Threading.Tasks;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>Where a project keeps its packages and the scratch space the installer works in.</summary>
 internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder, string LibraryFolder)
 {
     public string ManifestPath => Path.Combine(PackagesFolder, "manifest.json");
@@ -26,20 +25,15 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
     public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
     public string ProjectFolder => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(PackagesFolder)))!;
 
-    /// <summary>Whether <paramref name="name"/> names a folder right inside Packages, however badly, and not a path out of it.</summary>
     public bool IsChildFolder(string name)
         => name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0 && !Path.IsPathRooted(name);
 }
 
-/// <summary>
-/// Fetches packages into the cache, extracts them into staging folders, and moves finished ones into the project.
-/// A package is built beside the project and renamed into place whole, so a failed install leaves nothing half done.
-/// </summary>
+/// <summary>A package is built beside the project and renamed into place whole, so a failed install leaves nothing half done.</summary>
 internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
 {
     public PackageCache Cache => cache;
 
-    /// <summary>Deletes staging folders an earlier run left behind.</summary>
     public void CleanStaging()
     {
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
@@ -52,10 +46,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return await StageResolvedAsync(name, source, resolved, null, null, cancel);
     }
 
-    /// <summary>
-    /// Stages exactly what the lock recorded, from the cache when it is there. Its files must hash to the lock's content
-    /// hash; files made by another converter hash differently, so then the archive must be the lock's instead.
-    /// </summary>
+    // Files made by another converter hash differently, so then the archive hash is checked instead of the content hash.
     public async Task<StagedPackage> StageLockedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(entry.Spec);
@@ -68,7 +59,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return staged with { ArchiveHash = entry.ArchiveHash ?? staged.ArchiveHash };
     }
 
-    /// <summary>Stages what an entry names without checking it, for a local copy going back to the version it came from.</summary>
     public Task<StagedPackage> StageUncheckedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(entry.Spec);
@@ -92,7 +82,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
     }
 
-    // Null when the files don't hash to contentHash.
     private StagedPackage? Extract(string? name, IPackageSource source, ResolvedPackage resolved, string hash, string archivePath, string? contentHash, CancellationToken cancel)
     {
         string folder = Path.Combine(layout.StagingFolder, Guid.NewGuid().ToString("N"));
@@ -105,7 +94,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 PackageFiles.ExtractMapped(zip, folder, source.MapEntries(resolved, paths, p => ReadEntryText(zip, p)), cancel: cancel);
             }
 
-            // Reading the manifest may change the folder (NuGet writes its package.json), and the lock hashed it after.
+            // Reading the manifest may change the folder (NuGet writes its package.json), so it comes before hashing.
             PackageDescriptor meta = source.ReadManifest(folder, resolved);
             if (contentHash != null && PackageFiles.ContentHash(folder, cancel) != contentHash)
             {
@@ -126,7 +115,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
     }
 
-    // A small entry as text, for a source that needs to read the archive before it maps it.
     private static string? ReadEntryText(ZipArchive zip, string path)
     {
         ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(e => e.FullName.Replace('\\', '/').TrimStart('/').Equals(path, StringComparison.OrdinalIgnoreCase));
@@ -157,7 +145,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         }
     }
 
-    // The cached archive, or null when the cache can't be read or tidied: it is then fetched again.
     private string? TryCached(IPackageSource source, ResolvedPackage resolved)
     {
         try { return cache.TryGet(resolved, source.CacheScope); }
@@ -182,7 +169,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     public PackageLayout Layout => layout;
     public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
 
-    /// <summary>Readies staged packages to be moved in: .meta files seeded, marked as installed, GUIDs checked. Returns their content hashes.</summary>
     public Dictionary<string, string> Prepare(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, CancellationToken cancel)
     {
         var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -215,23 +201,21 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
     internal static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
 
-    /// <summary>A package folder renamed to a hidden .old folder until the commit that replaces or removes it is done.</summary>
     public sealed record SetAside(string Name, bool Keep);
 
-    /// <summary>What a commit is about to do, written before its first move so a crash can be finished or undone.</summary>
+    // Written before the first move so a crash can be finished or undone.
     public sealed class Journal
     {
         public bool Committed { get; set; }
         public List<SetAside> Aside { get; set; } = [];
         public List<string> Placed { get; set; } = [];
 
-        /// <summary>The text of each file in Packages the commit writes, as it was before; null when there was none.</summary>
+        // Each file's text before the commit; null when there was none.
         public Dictionary<string, string?> Files { get; set; } = [];
     }
 
     private string AsideOf(string name) => Path.Combine(layout.PackagesFolder, $".{name}.old");
 
-    /// <summary>Records <paramref name="journal"/>, once anything left aside under its names before is backed up.</summary>
     public void Begin(Journal journal, List<string> notes)
     {
         ClearAside(journal.Aside.Select(a => a.Name), notes);
@@ -239,7 +223,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         Save(journal);
     }
 
-    /// <summary>Backs up what was left aside under <paramref name="names"/> before, so a roll back never takes it for theirs.</summary>
+    // Backs up older leftovers under these names, so a roll back never takes them for its own.
     public void ClearAside(IEnumerable<string> names, List<string> notes)
     {
         foreach (string name in names)
@@ -268,10 +252,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         Save(journal);
     }
 
-    /// <summary>
-    /// Finishes or undoes the commit a journal left behind. Without one, folders an older editor left aside are backed
-    /// up, unless <paramref name="leftovers"/> is false. Returns what was kept where.
-    /// </summary>
+    // Without a journal, folders an older editor left aside are backed up unless leftovers is false.
     public List<string> Recover(bool leftovers = true)
     {
         var notes = new List<string>();
@@ -294,7 +275,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return notes;
     }
 
-    /// <summary>Undoes a commit so far: its new folders go, set aside ones come back, and its files get their old text.</summary>
     public void RollBack(Journal journal)
     {
         bool whole = true;
@@ -305,7 +285,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             {
                 DeletePartial(name);
                 bool aside = journal.Aside.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                // A folder to set aside whose .old folder is missing was never moved, so the one in place is still the old one.
+                // No .old folder means it was never moved, so the one in place is still the old one.
                 if (journal.Placed.Contains(name, StringComparer.OrdinalIgnoreCase) && Directory.Exists(dest) && (!aside || Directory.Exists(AsideOf(name))))
                     PackageFiles.DeleteDirectory(dest);
                 if (aside) PutBack(name);
@@ -324,7 +304,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         if (whole) File.Delete(layout.JournalPath);
     }
 
-    /// <summary>Retires the folders a done commit set aside: deleted, or moved to the backup folder when they held changes.</summary>
     public void Finish(Journal journal, List<string> notes)
     {
         bool whole = true;
@@ -360,7 +339,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     internal static bool KeepsOld(string folder)
         => InstalledHash(folder) is not { } hash || PackageFiles.ContentHash(folder) != hash;
 
-    /// <summary>The content hash a folder was installed with, from its marker: the only record of what is on disk.</summary>
     internal static string? InstalledHash(string folder) => PackageMarker.Read(folder)?.ContentHash;
 
     private string? Retire(string name, string folder, bool keep)
@@ -379,7 +357,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         return $"Kept the old files of {name} in {backup}.";
     }
 
-    /// <summary>Stops the install when a GUID in a staged package is already used by the project or by another package.</summary>
     public void CheckGuids(IReadOnlyList<(string Name, string Folder)> staged)
     {
         var used = new Dictionary<Guid, string>();

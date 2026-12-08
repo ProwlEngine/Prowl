@@ -8,30 +8,20 @@ using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>
-/// A lock file shared by readers or held by one writer, in this process or any other: package operations take turns on
-/// one, and commits wait on another until builds and compiles reading the packages let go.
-/// </summary>
+/// <summary>A cross-process file lock, shared by readers or held by one writer.</summary>
 internal sealed class PackageOperationLock : IDisposable
 {
-    /// <summary>How long a wait goes on before it gives up and says why.</summary>
     internal static TimeSpan s_patience = TimeSpan.FromMinutes(10);
 
     private FileStream? _stream;
 
     private PackageOperationLock(FileStream stream) => _stream = stream;
 
-    /// <summary>The lock to itself, or null while anyone else holds it.</summary>
     public static PackageOperationLock? TryAcquire(string path) => TryOpen(path, FileAccess.ReadWrite, FileShare.None);
 
-    /// <summary>
-    /// The lock to itself once <paramref name="holder"/>, whoever has it now, lets go. <paramref name="waiting"/> is told
-    /// once, when it has to wait.
-    /// </summary>
     public static PackageOperationLock Acquire(string path, string holder, CancellationToken cancel, Action? waiting = null)
         => Wait(path, FileAccess.ReadWrite, FileShare.None, holder, cancel, waiting);
 
-    /// <summary>Shared with other readers, once a change being made has finished.</summary>
     public static PackageOperationLock Share(string path, CancellationToken cancel = default)
         => Wait(path, FileAccess.Read, FileShare.Read, "A package change", cancel, null);
 
