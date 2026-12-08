@@ -162,7 +162,7 @@ internal sealed class WeaveState(byte[] image, WeaveTarget target) : IDisposable
     }
 }
 
-// Resolves by file name from the compile's own references, so weavers see exactly what the compiler saw.
+// Resolves from the compile's own references, by file name, then by assembly name, so weavers see what the compiler saw.
 internal sealed class ReferenceResolver : BaseAssemblyResolver
 {
     private readonly Dictionary<string, string> _paths = new(StringComparer.OrdinalIgnoreCase);
@@ -177,7 +177,9 @@ internal sealed class ReferenceResolver : BaseAssemblyResolver
     public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
     {
         if (_read.TryGetValue(name.Name, out AssemblyDefinition? known)) return known;
-        if (!_paths.TryGetValue(name.Name, out string? path)) return base.Resolve(name, parameters);
+        string? path = _paths.GetValueOrDefault(name.Name)
+            ?? _paths.Values.FirstOrDefault(p => SameAssembly.NameOf(p).Equals(name.Name, StringComparison.OrdinalIgnoreCase));
+        if (path == null) return base.Resolve(name, parameters);
         return _read[name.Name] = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = this });
     }
 
