@@ -673,11 +673,7 @@ public static partial class ScriptCompiler
         => project.ContentFolders().SelectMany(folder => Project.EnumerateVisible(folder, false, "*.cs"));
 
     private static bool InEditorOnlyPackage(Project project, string absolutePath, Packages.EditorOnlyPackages editorOnly)
-    {
-        string relative = Path.GetRelativePath(project.PackagesPath, absolutePath);
-        string first = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-        return first != ".." && !Path.IsPathRooted(relative) && editorOnly.Contains(first);
-    }
+        => Project.PackageNameOf(project.GetAssetPath(absolutePath) ?? "") is { } name && editorOnly.Contains(name);
 
     private static bool InPackages(Project project, string absolutePath)
         => Path.GetFullPath(absolutePath).StartsWith(Path.GetFullPath(project.PackagesPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
