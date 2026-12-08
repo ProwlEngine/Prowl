@@ -427,7 +427,8 @@ public static partial class ScriptCompiler
             if (unit.Source is { Definition.OverrideReferences: true } src)
             {
                 pluginRefs = src.Definition.PrecompiledReferences
-                    .Select(name => managed.FirstOrDefault(p => p.FileName.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    .Select(name => plugins.FirstOrDefault(p => p.IsManaged && p.FileName.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    .Select(named => named == null ? null : managed.FirstOrDefault(p => p.Identity.Equals(named.Identity, StringComparison.OrdinalIgnoreCase)))
                     .Where(p => p != null)!;
                 // Named by hand, it gets the check auto references get: a player never ships an editor-only plugin.
                 if (!unit.IsEditorOnly && pluginRefs.FirstOrDefault(p => p.EditorOnly) is { } editorPlugin)
