@@ -928,8 +928,8 @@ public sealed partial class PackageManagerPanel
         void ShowOwner()
         {
             _removeRefused = null;
-            _selected = owner.Name;
-            _revealSelection = true;
+            // Through the filter and any collapsed group, so the row is there to show.
+            GoToInstalled(owner.Name);
         }
 
         if (package.Name.Equals(_removeRefused, StringComparison.OrdinalIgnoreCase))
