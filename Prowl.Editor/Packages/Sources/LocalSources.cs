@@ -96,7 +96,8 @@ public sealed class ZipSource : IPackageSource
         return "zip:" + (IsUrl(address) ? address : PackageSources.PortablePath(address));
     }
 
-    private static readonly string[] s_secretParameters = ["token", "access_token", "key", "api_key", "apikey", "sig", "signature", "password", "secret", "auth", "jwt"];
+    private static readonly string[] s_secretParameters = ["token", "access_token", "private_token", "key", "api_key", "api-key", "apikey", "x-api-key", "access_key", "sig", "signature",
+        "password", "secret", "client_secret", "credential", "auth", "jwt"];
     private static readonly string[] s_secretPrefixes = ["X-Amz-", "X-Goog-"];
 
     // A sign-in in the address, or a query parameter that carries one, as a signed download link does.
