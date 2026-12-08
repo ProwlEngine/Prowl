@@ -25,10 +25,6 @@ public static class PackageFiles
         public static readonly Limits Default = new();
     }
 
-    // ================================================================
-    //  Archives
-    // ================================================================
-
     /// <summary>
     /// Unpacks <paramref name="archive"/> into <paramref name="destination"/> (empty or absent), putting each entry where
     /// <paramref name="map"/> says or dropping it on null. Archive entries with a hidden segment are skipped before
@@ -138,10 +134,6 @@ public static class PackageFiles
         }
         return first ?? "";
     }
-
-    // ================================================================
-    //  Content
-    // ================================================================
 
     /// <summary>
     /// The files of a package relative to its folder, with forward slashes. What the editor, the package manager or the
@@ -296,10 +288,6 @@ public static class PackageFiles
         return $"{count}:{size}:{newest}:{files}";
     }
 
-    // ================================================================
-    //  Deleting
-    // ================================================================
-
     /// <summary>Deletes a folder, read only files and folders included (git writes its objects read only).</summary>
     public static void DeleteDirectory(string folder)
     {
@@ -440,10 +428,6 @@ public static class PackageFiles
 
     /// <summary>Whether a file or folder name is a .git: a clone's history, or a worktree's or submodule's pointer to it.</summary>
     public static bool IsGit(string name) => name.Equals(GitName, StringComparison.OrdinalIgnoreCase);
-
-    // ================================================================
-    //  Meta files
-    // ================================================================
 
     /// <summary>
     /// Gives every file and folder of a freshly unpacked package a .meta, unless the package shipped one. The GUID comes

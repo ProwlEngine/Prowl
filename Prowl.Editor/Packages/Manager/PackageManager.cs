@@ -136,10 +136,6 @@ public sealed class PackageManager : IDisposable
         if (finished) _closing.Dispose();
     }
 
-    // ================================================================
-    //  Reading
-    // ================================================================
-
     public IReadOnlyList<InstalledPackage> Packages => _packages;
     public long Revision => Interlocked.Read(ref _revision);
 
@@ -553,10 +549,6 @@ public sealed class PackageManager : IDisposable
 
     internal static string LockReason(string name) => $"Installed package {name}. Unlock it in the Package Manager.";
 
-    // ================================================================
-    //  Operations
-    // ================================================================
-
     private delegate Task Work(PackageOperation operation, CancellationToken cancel);
 
     public IReadOnlyList<PackageOperation> Operations
@@ -696,10 +688,6 @@ public sealed class PackageManager : IDisposable
             }
         }
     }
-
-    // ================================================================
-    //  Adding and changing
-    // ================================================================
 
     /// <summary>Installs the package at <paramref name="source"/> ("git:...", "nuget:...") with its dependencies.</summary>
     public PackageOperation Add(string source, string? version = null, bool overwriteChanges = false)
@@ -965,10 +953,6 @@ public sealed class PackageManager : IDisposable
         return manifestChanged;
     }
 
-    // ================================================================
-    //  Restoring
-    // ================================================================
-
     /// <summary>Brings back packages whose folder is missing or does not match the lock. <paramref name="only"/> or <paramref name="names"/> narrow it.</summary>
     public PackageOperation RestoreMissing(string? only = null, OperationOrigin origin = OperationOrigin.User, IReadOnlyCollection<string>? names = null)
     {
@@ -1079,10 +1063,6 @@ public sealed class PackageManager : IDisposable
         finally { _installer.Discard(staged); }
     }
 
-    // ================================================================
-    //  Removing
-    // ================================================================
-
     /// <summary>
     /// Removes a package, and the dependencies only it brought in. The files of a local package, or of a package with
     /// changes of its own, are kept in the backup folder.
@@ -1140,10 +1120,6 @@ public sealed class PackageManager : IDisposable
 
     private string NeededMessage(string title, IReadOnlyList<string> dependents)
         => $"{title} can't be removed: {string.Join(", ", dependents.Select(d => Find(d)?.Title ?? d))} needs it.";
-
-    // ================================================================
-    //  Looking for changes
-    // ================================================================
 
     internal Func<string, CancellationToken, string> ContentHasher { get; set; } = PackageFiles.ContentHash;
 
@@ -1239,10 +1215,6 @@ public sealed class PackageManager : IDisposable
 
     public bool IsCheckingForUpdates => Volatile.Read(ref _updateChecks) > 0;
 
-    // ================================================================
-    //  Browsing
-    // ================================================================
-
     public Task<IReadOnlyList<string>> VersionsAsync(string source, CancellationToken cancel = default)
     {
         using IDisposable project = ForProject();
@@ -1263,10 +1235,6 @@ public sealed class PackageManager : IDisposable
             ? RestoreMissing(origin: OperationOrigin.OnOpen)
             : null;
     }
-
-    // ================================================================
-    //  Locking
-    // ================================================================
 
     /// <summary>Unlocks a package so its files may be edited, or locks it again.</summary>
     public PackageOperation SetEditable(string name, bool editable)
@@ -1291,10 +1259,6 @@ public sealed class PackageManager : IDisposable
         if (PackageDescriptor.IsValidName(name) && Directory.Exists(folder) && PackageMarker.Read(folder) != null)
             PackageMarker.SetLocked(folder, !editable, LockReason(name));
     }
-
-    // ================================================================
-    //  Local copies
-    // ================================================================
 
     /// <summary>Takes a package out of the manifest and keeps its folder as the project's own, remembering where it came from.</summary>
     public PackageOperation MakeLocalCopy(string name)
@@ -1390,10 +1354,6 @@ public sealed class PackageManager : IDisposable
         StagedPackage staged = await (check ? _installer.StageLockedAsync(name, entry, cancel) : _installer.StageUncheckedAsync(name, entry, cancel));
         InstallAndCommit(op, tx, [new PlannedPackage(name, entry.Spec, entry.Pin, staged, entry.AddedFor ?? [])], listed, cancel);
     }
-
-    // ================================================================
-    //  Creating and adding local packages
-    // ================================================================
 
     /// <summary>Copies a package folder from disk into the project as a local package.</summary>
     public PackageOperation AddFromDisk(string sourceFolder)

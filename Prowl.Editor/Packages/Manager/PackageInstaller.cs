@@ -45,10 +45,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
     }
 
-    // ================================================================
-    //  Staging
-    // ================================================================
-
     public async Task<StagedPackage> StageAsync(string? name, string spec, string? pin, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(spec);
@@ -182,10 +178,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     {
         if (Directory.Exists(package.Folder)) PackageFiles.DeleteDirectory(package.Folder);
     }
-
-    // ================================================================
-    //  Committing
-    // ================================================================
 
     public PackageLayout Layout => layout;
     public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
