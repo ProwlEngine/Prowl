@@ -212,7 +212,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
         string owner = parts[0];
         string repo = parts[1];
 
-        if (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) repo = repo[..^4];
+        while (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) repo = repo[..^4];
 
         // A browser address: /tree/<ref>/<folder...> or /blob/<ref>/<file>.
         if (parts.Length > 2)
@@ -310,7 +310,7 @@ public readonly partial record struct RepositoryLocator(string Owner, string Rep
 
         if (segments.Length == 0) { error = "The address names no repository: it needs a path after the server."; return false; }
         string repo = segments[^1];
-        if (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) repo = repo[..^4];
+        while (repo.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) repo = repo[..^4];
         if (repo.Length == 0 || repo is "." or ".." || repo.Any(char.IsControl)) { error = $"'{segments[^1]}' is not a valid repository name."; return false; }
         string owner = segments.Length > 1 ? segments[^2] : Describe(url).Host;
 
