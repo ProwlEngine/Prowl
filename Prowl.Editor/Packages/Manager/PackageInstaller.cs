@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +21,7 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
     public string StagingFolder => Path.Combine(LibraryFolder, "PackageStaging");
     public string BackupFolder => Path.Combine(LibraryFolder, "PackageBackups");
     public string OperationLockPath => Path.Combine(LibraryFolder, "packages.lock");
+    public string JournalPath => Path.Combine(LibraryFolder, "packages-journal.json");
     public string FolderOf(string name) => Path.Combine(PackagesFolder, name);
 
     /// <summary>Whether <paramref name="name"/> names a folder right inside Packages, however badly, and not a path out of it.</summary>
@@ -33,70 +35,12 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
 /// </summary>
 internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
 {
-    /// <summary>Written into a .removed folder once the removal is saved, so a leftover one without it is put back.</summary>
-    internal const string RemovalSavedFile = ".removal-saved";
-
     public PackageCache Cache => cache;
 
     /// <summary>Deletes staging folders an earlier run left behind.</summary>
     public void CleanStaging()
     {
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
-    }
-
-    /// <summary>
-    /// Deals with the folders an interrupted change left behind. An .old folder whose package never got its new folder,
-    /// and that the lock still has or the project owns, goes back in place, as does a .removed folder whose removal was
-    /// never saved; the rest go to the backup folder. Returns what was kept where.
-    /// </summary>
-    public List<string> BackUpLeftovers()
-    {
-        var notes = new List<string>();
-        if (!Directory.Exists(layout.PackagesFolder)) return notes;
-        PackageLock? lockFile;
-        try { lockFile = PackageLock.Load(layout.LockPath); }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { lockFile = null; }
-        ProjectManifest? manifest;
-        try { manifest = ProjectManifest.Load(layout.ManifestPath); }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { manifest = null; }
-
-        foreach (string old in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.old"))
-        {
-            string name = Path.GetFileName(old)[1..^".old".Length];
-            bool ours = File.Exists(Path.Combine(old, PackageDescriptor.FileName))
-                && (PackageMarker.Read(old) == null || lockFile?.Packages.ContainsKey(name) == true);
-            PutBackOrRetire(name, old, ours, notes);
-        }
-
-        foreach (string removed in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.removed"))
-        {
-            string name = Path.GetFileName(removed)[1..^".removed".Length];
-            bool named = lockFile?.Packages.ContainsKey(name) == true || manifest?.Dependencies.ContainsKey(name) == true;
-            bool unsaved = !File.Exists(Path.Combine(removed, RemovalSavedFile)) && (PackageMarker.Read(removed) == null || named);
-            PutBackOrRetire(name, removed, unsaved && File.Exists(Path.Combine(removed, PackageDescriptor.FileName)), notes);
-        }
-
-        // A copy across drives cut short: its source was only removed once the copy was in place, so this is scratch.
-        foreach (string partial in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.partial"))
-            PackageFiles.DeleteDirectory(partial);
-        return notes;
-    }
-
-    private void PutBackOrRetire(string name, string folder, bool putBack, List<string> notes)
-    {
-        string dest = layout.FolderOf(name);
-        if (putBack && !Directory.Exists(dest) && layout.IsChildFolder(name)) PackageFiles.MoveDirectory(folder, dest);
-        else if (Retire(name, folder, keep: true) is { } note) notes.Add(note);
-    }
-
-    /// <summary>Marks each .removed folder as removed for good, once the removal is saved.</summary>
-    public static void MarkRemovalSaved(IEnumerable<SetAside> aside)
-    {
-        foreach (SetAside a in aside)
-        {
-            try { File.WriteAllText(Path.Combine(a.Old, RemovalSavedFile), ""); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
     }
 
     // ================================================================
@@ -244,16 +188,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     public PackageLayout Layout => layout;
     public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
 
-    /// <summary>
-    /// Moves staged packages into the project, then writes the lock (and the manifest, when <paramref name="writeManifest"/>).
-    /// Old folders are renamed aside first and put back if any move fails, so a failure leaves every package as it was.
-    /// Returns notes for the user.
-    /// </summary>
-    public IReadOnlyList<string> Commit(IReadOnlyList<PlannedPackage> plan, PackageLock lockFile, ProjectManifest manifest, bool writeManifest, CancellationToken cancel)
+    /// <summary>Readies staged packages to be moved in: .meta files seeded, marked as installed, GUIDs checked. Returns their content hashes.</summary>
+    public Dictionary<string, string> Prepare(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, CancellationToken cancel)
     {
-        var notes = new List<string>();
         var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
         foreach (PlannedPackage p in plan)
         {
             cancel.ThrowIfCancellationRequested();
@@ -268,9 +206,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
         foreach (PlannedPackage p in plan)
         {
-            string stage = p.Staged.Folder;
-            bool editable = manifest.Editable.Contains(p.Name);
-            FolderLock.Write(stage, !editable, $"Installed package {p.Name}. Unlock it in the Package Manager.", new JsonObject
+            FolderLock.Write(p.Staged.Folder, !manifest.Editable.Contains(p.Name), $"Installed package {p.Name}. Unlock it in the Package Manager.", new JsonObject
             {
                 ["source"] = p.Staged.Resolved.Scheme,
                 ["spec"] = p.Spec,
@@ -280,142 +216,146 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 ["contentHash"] = hashes[p.Name],
             });
         }
+        return hashes;
+    }
 
+    internal static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
+
+    /// <summary>A package folder renamed to a hidden .old folder until the commit that replaces or removes it is done.</summary>
+    public sealed record SetAside(string Name, bool Keep);
+
+    /// <summary>What a commit is about to do, written before its first move so a crash can be finished or undone.</summary>
+    public sealed class Journal
+    {
+        public bool Committed { get; set; }
+        public List<SetAside> Aside { get; set; } = [];
+        public List<string> Placed { get; set; } = [];
+
+        /// <summary>The text of each file in Packages the commit writes, as it was before; null when there was none.</summary>
+        public Dictionary<string, string?> Files { get; set; } = [];
+    }
+
+    private string AsideOf(string name) => Path.Combine(layout.PackagesFolder, $".{name}.old");
+
+    /// <summary>Records <paramref name="journal"/>, once anything left aside under its names before is backed up.</summary>
+    public void Begin(Journal journal, List<string> notes)
+    {
+        foreach (SetAside a in journal.Aside)
+            if (Directory.Exists(AsideOf(a.Name)) && Retire(a.Name, AsideOf(a.Name), keep: true) is { } note) notes.Add(note);
         Directory.CreateDirectory(layout.PackagesFolder);
-        List<SetAside> aside = MoveAside(plan.Select(p => p.Name), lockFile);
-        var placed = new List<string>();
-        try
-        {
-            foreach (PlannedPackage p in plan)
-            {
-                string dest = layout.FolderOf(p.Name);
-                PackageFiles.MoveDirectory(p.Staged.Folder, dest, sourceMayStay: true);
-                placed.Add(dest);
-            }
+        Save(journal);
+    }
 
-            foreach (PlannedPackage p in plan)
-            {
-                lockFile.Packages[p.Name] = new PackageLockEntry
-                {
-                    Spec = p.Spec,
-                    Pin = p.Pin,
-                    Resolved = p.Staged.Resolved.Resolved,
-                    Version = p.Staged.Metadata.Version,
-                    Converter = ConverterOf(p),
-                    ArchiveHash = p.Staged.ArchiveHash,
-                    ContentHash = hashes[p.Name],
-                    AddedFor = p.AddedFor.Count > 0 ? [.. p.AddedFor] : null,
-                };
-                // The entry the manifest already has keeps its spelling and range, with only its version moved, while the range admits it.
-                if (writeManifest && p.AddedFor.Count == 0)
-                    manifest.Dependencies[p.Name] = manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? listed) && SameSource(listed.Source, p.Spec)
-                        && (listed.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, listed.Range))
-                        ? listed with { Version = p.Pin }
-                        : new PackageDependency(p.Spec, p.Pin);
-            }
-            SaveState(lockFile, manifest, writeManifest);
-        }
-        catch
-        {
-            foreach (string dest in placed)
-            {
-                try { PackageFiles.DeleteDirectory(dest); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-            PutBack(aside);
-            throw;
-        }
-        Retire(aside, notes);
+    private void Save(Journal journal) => PackageJson.WriteAtomic(layout.JournalPath, JsonSerializer.Serialize(journal));
 
-        foreach (PlannedPackage p in plan.Where(p => p.AddedFor.Count > 0))
-            notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
+    public void MoveAside(string name)
+    {
+        if (Directory.Exists(layout.FolderOf(name))) PackageFiles.MoveDirectory(layout.FolderOf(name), AsideOf(name));
+    }
+
+    public void PutBack(string name)
+    {
+        if (Directory.Exists(AsideOf(name)) && !Directory.Exists(layout.FolderOf(name))) PackageFiles.MoveDirectory(AsideOf(name), layout.FolderOf(name));
+    }
+
+    public void Place(string name, string folder) => PackageFiles.MoveDirectory(folder, layout.FolderOf(name), sourceMayStay: true);
+
+    public void MarkCommitted(Journal journal)
+    {
+        journal.Committed = true;
+        Save(journal);
+    }
+
+    /// <summary>
+    /// Finishes or undoes the commit a journal left behind. Without one, folders an older editor left aside are backed
+    /// up, unless <paramref name="leftovers"/> is false. Returns what was kept where.
+    /// </summary>
+    public List<string> Recover(bool leftovers = true)
+    {
+        var notes = new List<string>();
+        Journal? journal;
+        try { journal = File.Exists(layout.JournalPath) ? JsonSerializer.Deserialize<Journal>(File.ReadAllText(layout.JournalPath)) : null; }
+        catch (JsonException) { journal = null; }
+        if (journal != null)
+        {
+            if (journal.Committed) Finish(journal, notes);
+            else RollBack(journal);
+            return notes;
+        }
+        if (File.Exists(layout.JournalPath)) File.Delete(layout.JournalPath);
+        if (!leftovers || !Directory.Exists(layout.PackagesFolder)) return notes;
+
+        foreach (string old in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.old").Concat(Directory.EnumerateDirectories(layout.PackagesFolder, ".*.removed")))
+            if (Retire(Path.GetFileName(old)[1..Path.GetFileName(old).LastIndexOf('.')], old, keep: true) is { } note) notes.Add(note);
+        foreach (string partial in Directory.EnumerateDirectories(layout.PackagesFolder, ".*.partial"))
+            PackageFiles.DeleteDirectory(partial);
         return notes;
     }
 
-    private static bool SameSource(string listed, string spec)
+    /// <summary>Undoes a commit so far: its new folders go, set aside ones come back, and its files get their old text.</summary>
+    public void RollBack(Journal journal)
     {
-        try { return PackageSources.For(spec).Normalize(listed) == spec; }
-        catch (PackageException) { return false; }
+        bool whole = true;
+        foreach (string name in journal.Placed.Concat(journal.Aside.Select(a => a.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string dest = layout.FolderOf(name);
+            whole &= Try(() =>
+            {
+                DeletePartial(name);
+                bool aside = journal.Aside.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                // A folder to set aside whose .old folder is missing was never moved, so the one in place is still the old one.
+                if (journal.Placed.Contains(name, StringComparer.OrdinalIgnoreCase) && Directory.Exists(dest) && (!aside || Directory.Exists(AsideOf(name))))
+                    PackageFiles.DeleteDirectory(dest);
+                if (aside) PutBack(name);
+            });
+        }
+        foreach ((string file, string? text) in journal.Files)
+        {
+            string path = Path.Combine(layout.PackagesFolder, file);
+            whole &= Try(() =>
+            {
+                if ((File.Exists(path) ? File.ReadAllText(path) : null) == text) return;
+                if (text == null) File.Delete(path);
+                else PackageJson.WriteAtomic(path, text);
+            });
+        }
+        if (whole) File.Delete(layout.JournalPath);
     }
 
-    private static int ConverterOf(PlannedPackage p) => PackageSources.For(p.Spec).ConverterVersion;
-
-    /// <summary>Writes the lock, then the manifest when asked. A manifest that can't be written puts the lock back as it was.</summary>
-    public void SaveState(PackageLock lockFile, ProjectManifest manifest, bool writeManifest)
+    /// <summary>Retires the folders a done commit set aside: deleted, or moved to the backup folder when they held changes.</summary>
+    public void Finish(Journal journal, List<string> notes)
     {
-        string? oldLock = File.Exists(layout.LockPath) ? File.ReadAllText(layout.LockPath) : null;
-        lockFile.Save(layout.LockPath);
-        if (!writeManifest) return;
-        try { manifest.Save(layout.ManifestPath); }
-        catch
+        bool whole = true;
+        foreach (string name in journal.Placed) whole &= Try(() => DeletePartial(name));
+        foreach (SetAside a in journal.Aside)
         {
+            if (!Directory.Exists(AsideOf(a.Name))) continue;
             try
             {
-                if (oldLock != null) PackageJson.WriteAtomic(layout.LockPath, oldLock);
-                else File.Delete(layout.LockPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw;
-        }
-    }
-
-    /// <summary>A package folder renamed to a hidden .old or .removed folder until the change that replaces or removes it is saved.</summary>
-    public sealed record SetAside(string Name, string Dest, string Old, bool Keep);
-
-    /// <summary>
-    /// Renames the folder of each of <paramref name="names"/> that exists aside, as .removed when <paramref name="removing"/>.
-    /// A failure puts back what moved.
-    /// </summary>
-    public List<SetAside> MoveAside(IEnumerable<string> names, PackageLock lockFile, bool removing = false)
-    {
-        var aside = new List<SetAside>();
-        try
-        {
-            foreach (string name in names)
-            {
-                string dest = layout.FolderOf(name);
-                if (!Directory.Exists(dest)) continue;
-                string old = Path.Combine(layout.PackagesFolder, $".{name}.{(removing ? "removed" : "old")}");
-                bool keep = KeepsOld(dest);
-                if (Directory.Exists(old)) Retire(name, old, keep: true);
-                PackageFiles.MoveDirectory(dest, old);
-                aside.Add(new SetAside(name, dest, old, keep));
-            }
-        }
-        catch
-        {
-            PutBack(aside);
-            throw;
-        }
-        return aside;
-    }
-
-    public static void PutBack(IEnumerable<SetAside> aside)
-    {
-        foreach (SetAside a in aside)
-        {
-            try { if (!Directory.Exists(a.Dest)) PackageFiles.MoveDirectory(a.Old, a.Dest); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
-    /// <summary>Deletes each set aside folder, or moves it to the backup folder when it held changes or was not installed from a source.</summary>
-    public void Retire(IEnumerable<SetAside> aside, List<string> notes)
-    {
-        foreach (SetAside a in aside)
-        {
-            try
-            {
-                if (Retire(a.Name, a.Old, a.Keep) is { } note) notes.Add(note);
+                if (Retire(a.Name, AsideOf(a.Name), a.Keep) is { } note) notes.Add(note);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                notes.Add($"The old files of {a.Name} could not be removed yet and are left in {a.Old}.");
+                notes.Add($"The old files of {a.Name} could not be removed yet and are left in {AsideOf(a.Name)}.");
+                whole = false;
             }
         }
+        if (whole) File.Delete(layout.JournalPath);
     }
 
-    private static bool KeepsOld(string folder)
+    private void DeletePartial(string name)
+    {
+        string partial = Path.Combine(layout.PackagesFolder, $".{name}.partial");
+        if (Directory.Exists(partial)) PackageFiles.DeleteDirectory(partial);
+    }
+
+    private static bool Try(Action action)
+    {
+        try { action(); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool KeepsOld(string folder)
         => InstalledHash(folder) is not { } hash || PackageFiles.ContentHash(folder) != hash;
 
     /// <summary>The content hash a folder was installed with, from its marker: the only record of what is on disk.</summary>
@@ -434,7 +374,6 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}");
         Directory.CreateDirectory(layout.BackupFolder);
         PackageFiles.MoveDirectory(folder, backup);
-        File.Delete(Path.Combine(backup, RemovalSavedFile));
         return $"Kept the old files of {name} in {backup}.";
     }
 

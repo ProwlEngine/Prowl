@@ -126,7 +126,7 @@ internal sealed class PackageTransaction
     {
         string folder = _manager.Layout.FolderOf(name);
         if (_manager.Layout.IsChildFolder(name) && Directory.Exists(folder))
-            into.Add(new(name, PackageInstaller.KeepsOld(name, folder, Lock)));
+            into.Add(new(name, PackageInstaller.KeepsOld(folder)));
     }
 
     private void Forget(string name)
