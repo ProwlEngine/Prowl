@@ -232,11 +232,10 @@ public sealed partial class PackageManager
         return changed;
     }
 
-    // The lock's archive hashes, and the archive actually cached for each entry: one whose bytes differ from the lock but
-    // whose files match is what a restore uses.
+    // The cache finds an archive only through its index, so what the index names for each entry is what a restore uses.
     private HashSet<string> ArchivesInUse(PackageLock lockFile)
     {
-        var keep = lockFile.Packages.Values.Select(e => e.ArchiveHash).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (PackageLockEntry entry in lockFile.Packages.Values.Where(e => e.Spec.Length > 0))
         {
             try
