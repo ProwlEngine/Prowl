@@ -1163,8 +1163,14 @@ public class DesktopBuildPipeline : BuildPipeline
                 native++;
             }
 
+            // The first plugin of a name is the one scripts compiled against, so a later one never replaces it.
             if (!written.Add(dest))
-                Runtime.Debug.LogWarning($"[Build] Plugin '{plugin.FileName}' overwrites '{Path.GetFileName(dest)}' (another plugin maps to the same destination).");
+            {
+                Runtime.Debug.LogWarning($"[Build] Plugin '{plugin.AbsolutePath}' was left out: another plugin already maps to '{Path.GetFileName(dest)}'.");
+                if (plugin.IsManaged) managed--;
+                else native--;
+                continue;
+            }
             File.Copy(plugin.AbsolutePath, dest, true);
         }
 
