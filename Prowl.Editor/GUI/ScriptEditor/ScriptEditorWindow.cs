@@ -812,12 +812,7 @@ public class ScriptEditorWindow : DockPanel
         return failed;
     }
 
-    private static bool IsInside(string path, string folder)
-    {
-        if (!Path.IsPathRooted(path)) return false;
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsInside(string path, string folder) => Path.IsPathRooted(path) && Project.IsInside(path, folder);
 
     /// <summary>The editor a file is open in, or null.</summary>
     internal static OrigamiUI.CodeEditor? EditorFor(string path)
