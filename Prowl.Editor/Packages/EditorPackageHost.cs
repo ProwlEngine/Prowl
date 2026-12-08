@@ -74,11 +74,7 @@ public sealed class EditorPackageHost : IPackageHost
     private static PackageBlock s_lastBlock;
 
     /// <summary>The status bar's words for <paramref name="block"/>.</summary>
-    public static string BlockLabel(PackageBlock block) => block switch
-    {
-        PackageBlock.Busy => Loc.Get("pkg.status_building"),
-        _ => Loc.Get("pkg.status_unreadable"),
-    };
+    public static string BlockLabel(PackageBlock block) => Loc.Get("pkg.status_unreadable");
 
     /// <summary>The first of those packages, to show when the status bar's count is clicked.</summary>
     public static string? FirstNeedingAttention
@@ -93,12 +89,13 @@ public sealed class EditorPackageHost : IPackageHost
     /// </summary>
     public static void Tick()
     {
-        if (s_openRestore is { Completion.IsCompleted: true } restore && PackageManager.Instance is { } attached)
+        if (s_openRestore is { Completion.IsCompleted: true } && PackageManager.Instance is { } attached)
         {
             s_openRestore = null;
             s_openRestoreSettled = true;
             attached.SettleCompileInputs();
-            OpenRestoreFinished(restore, EditorApplication.Instance?.SceneLoadPending == true);
+            // A startup compile only while opening still waits on it; later, one that follows the Play Mode preference.
+            Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
@@ -136,17 +133,15 @@ public sealed class EditorPackageHost : IPackageHost
         // Each package edited outside the editor is asked about once a session.
         if (!manager.IsBusy)
             foreach (InstalledPackage p in manager.Packages)
-                if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) ReviewChanges(manager, p.Name, automatic: true);
+                if (p.State == FolderState.Modified && !p.Editable && s_askedAbout.Add(p.Name)) manager.ReviewChanges(p.Name, OperationOrigin.ChangeReview);
 
         // A broken dependency chain is put back without asking, once each time it breaks.
         s_chainRestores.RemoveWhere(n => manager.Find(n) is not { State: FolderState.Missing });
         if (PackageManager.RestoreMode == RestoreOnOpenMode.Automatic && block == PackageBlock.None && !manager.IsBusy)
         {
             string[] broken = [.. manager.Packages.Where(p => p.State == FolderState.Missing && manager.DependentsOf(p.Name).Count > 0 && !s_chainRestores.Contains(p.Name)).Select(p => p.Name)];
-            // Not while a command line build holds the packages: refused, it would never be tried again.
-            if (broken.Length > 0 && PackageOperationLock.IsHeld(manager.Layout.OperationLockPath)) broken = [];
             foreach (string name in broken) s_chainRestores.Add(name);
-            if (broken.Length > 0) manager.RestoreMissing(automatic: true, names: broken);
+            if (broken.Length > 0) manager.RestoreMissing(origin: OperationOrigin.ChainRestore, names: broken);
         }
 
         // A package left out of line by a change that failed was told with that failure.
@@ -159,14 +154,6 @@ public sealed class EditorPackageHost : IPackageHost
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
         s_outOfLine = outOfLine;
         s_outOfLineUntold = untold;
-    }
-
-    // Compiles what the restore brought back: as a startup compile only while opening still waits on it, otherwise as any
-    // change is, so a restore ending during play follows the Play Mode preference. Only a refused one changed nothing.
-    internal static void OpenRestoreFinished(PackageOperation restore, bool startupPending)
-    {
-        if (restore.Refused) return;
-        Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: startupPending);
     }
 
     // A package whose files no longer match what the project lists, as after pulling someone else's change, and that no
@@ -235,20 +222,6 @@ public sealed class EditorPackageHost : IPackageHost
         return stale.Count == 0 && unlisted.Count == 0;
     }
 
-    /// <summary>
-    /// For a command line build: keeps every editor on the project from changing its packages until disposed, so the
-    /// build never reads a folder mid-swap. Null, with the reason logged, when one is changing them now.
-    /// </summary>
-    public static IDisposable? HoldForBuild(Project project)
-    {
-        try { return PackageOperationLock.AcquireForBuild(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).OperationLockPath); }
-        catch (PackageException ex)
-        {
-            Runtime.Debug.LogError($"[Packages] {ex.Message} The build was not started.");
-            return null;
-        }
-    }
-
     public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel)
         => Dispatch(() => EditorAssetBackend.Instance?.Reconcile(assetPathPrefix), cancel);
 
@@ -284,7 +257,6 @@ public sealed class EditorPackageHost : IPackageHost
             Runtime.Debug.Log($"[Packages] {operation.Title}: {note}");
 
         Action? show = null;
-        bool done = false, problem = false;
         switch (operation.State)
         {
             case PackageOperationState.Succeeded:
@@ -295,23 +267,12 @@ public sealed class EditorPackageHost : IPackageHost
                 else if (operation.Notes.Count > 0)
                     show = () => Toasts.Show(operation.Title, string.Join("\n", operation.Notes), ToastType.Info, 6f);
                 else if (!operation.Quiet)
-                {
                     show = () => Toasts.Show(operation.Title, Loc.Get("pkg.op_done"), ToastType.Success, 3f);
-                    done = true;
-                }
-                break;
-            case PackageOperationState.Failed when operation.Refused:
-                // Not now, rather than failed: a warning, gone once read. One the editor started itself (resuming on
-                // its own, beaten to it by another editor) goes to the console only.
-                Runtime.Debug.LogWarning($"[Packages] {operation.Title}: {operation.Error}");
-                if (!operation.Quiet)
-                    show = () => Toasts.Show(Loc.Get("pkg.op_refused_title", new { title = operation.Title }), operation.Error ?? "", ToastType.Warning, 5f);
-                problem = true;
                 break;
             case PackageOperationState.Failed:
                 Runtime.Debug.LogError($"[Packages] {operation.Title} failed: {operation.Error}");
-                show = () => Toasts.Error(Loc.Get("pkg.op_failed_title", new { title = operation.Title }), operation.Error ?? "");
-                problem = true;
+                if (!operation.ProblemsToConsole)
+                    show = () => Toasts.Error(Loc.Get("pkg.op_failed_title", new { title = operation.Title }), operation.Error ?? "");
                 break;
             case PackageOperationState.Cancelled:
                 Runtime.Debug.Log($"[Packages] {operation.Title}: cancelled.");
@@ -319,45 +280,14 @@ public sealed class EditorPackageHost : IPackageHost
         }
 
         // Counted as told straight away, so the out of line count never sees the failure untold before its toast.
-        List<string> failed = [];
-        if (problem && show != null)
-        {
-            failed.AddRange(operation.Covers);
-            if (operation.PackageName is { } own) failed.Add(own);
-            lock (s_failuresTold) s_failuresTold.UnionWith(failed);
-        }
-        s_reported.AddOrUpdate(operation, operation);
-
-        // A review says Done only when the edits were acted on, and one the editor started itself leaves its problems to the console.
-        Toast(() =>
-        {
-            ChangedFilesChoice? answer = operation.PackageName is { } name && s_answers.Remove(name, out ChangedFilesChoice choice) ? choice : null;
-            if (s_reviews.Remove(operation, out bool automatic))
+        if (operation.State == PackageOperationState.Failed && show != null)
+            lock (s_failuresTold)
             {
-                if (done && answer is null or ChangedFilesChoice.Later) return;
-                if (problem && automatic)
-                {
-                    lock (s_failuresTold) s_failuresTold.ExceptWith(failed);
-                    return;
-                }
+                s_failuresTold.UnionWith(operation.Covers);
+                if (operation.PackageName is { } own) s_failuresTold.Add(own);
             }
-            show?.Invoke();
-        });
-    }
-
-    // Reviews started here, and whether the editor started them on its own.
-    private static readonly Dictionary<PackageOperation, bool> s_reviews = [];
-
-    // The last answer about a package's changed files, until the operation that asked finishes.
-    private static readonly Dictionary<string, ChangedFilesChoice> s_answers = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Asks what to do about a package's edits, through the manager, and tells the outcome only when something was done.</summary>
-    public static PackageOperation ReviewChanges(PackageManager manager, string name, bool automatic = false)
-    {
-        s_answers.Remove(name);
-        PackageOperation operation = manager.ReviewChanges(name);
-        s_reviews[operation] = automatic;
-        return operation;
+        s_reported.AddOrUpdate(operation, operation);
+        if (show != null) Toast(show);
     }
 
     // Queued without waiting: a toast is never worth holding a worker on the main thread, which may be waiting for it.
@@ -381,7 +311,6 @@ public sealed class EditorPackageHost : IPackageHost
 
         GameTask.Post(() =>
         {
-            s_answers.Remove(package);
             if (answer.Task.IsCompleted) return;
             dialog = Origami.Dialog(Loc.Get("pkg.changed_title", new { name = package }), paper =>
             {
@@ -394,7 +323,6 @@ public sealed class EditorPackageHost : IPackageHost
 
             void Pick(ChangedFilesChoice choice)
             {
-                s_answers[package] = choice;
                 Modal.Remove(dialog!);
                 answer.TrySetResult(choice);
             }
@@ -403,10 +331,7 @@ public sealed class EditorPackageHost : IPackageHost
             dialog.Button(Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard), OrigamiVariant.Danger);
             dialog.Button(Loc.Get("pkg.changed_later"), () => Pick(ChangedFilesChoice.Later));
             dialog.CloseOnEscape = false;
-            dialog.OnDismissed = _ =>
-            {
-                if (answer.TrySetResult(ChangedFilesChoice.Later)) s_answers[package] = ChangedFilesChoice.Later;
-            };
+            dialog.OnDismissed = _ => answer.TrySetResult(ChangedFilesChoice.Later);
         });
         return answer.Task;
     }

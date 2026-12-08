@@ -251,16 +251,10 @@ public sealed partial class PackageManagerPanel : DockPanel
     internal static string BlockIcon(PackageBlock block) => block switch
     {
         PackageBlock.None => EditorIcons.Cubes,
-        PackageBlock.Busy => EditorIcons.Clock,
         _ => EditorIcons.CircleXmark,
     };
 
-    // A build is routine; a file that can't be read is not.
-    internal static Color BlockColor(PackageBlock block) => block switch
-    {
-        PackageBlock.None or PackageBlock.Busy => EditorTheme.Ink300,
-        _ => EditorTheme.Red400,
-    };
+    internal static Color BlockColor(PackageBlock block) => block == PackageBlock.None ? EditorTheme.Ink300 : EditorTheme.Red400;
 
     // An update is offered only for a package in line with the project: one to restore or keep first would have
     // what the project asks for written over.
@@ -491,19 +485,11 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static string GalleryBusyTip(PackageOperation? op, bool busy)
         => !busy ? "" : op != null ? Loc.Get("pkg.busy_op") : BlockedShort(PackageManager.Instance);
 
-    // Why nothing can be changed now, for a disabled button's tooltip: a build is reading the project, or the files can't be read.
-    internal static string BlockedShort(PackageManager? manager) => manager?.Block switch
-    {
-        PackageBlock.Busy => Loc.Get("pkg.busy_building"),
-        _ => Loc.Get("pkg.busy_load"),
-    };
+    // Why nothing can be changed now, for a disabled button's tooltip: the files can't be read.
+    internal static string BlockedShort(PackageManager? manager) => Loc.Get("pkg.busy_load");
 
     // The same, at more length, for the toolbar's Add.
-    private static string BlockedTooltip(PackageManager manager) => manager.Block switch
-    {
-        PackageBlock.Busy => Loc.Get("pkg.blocked_building"),
-        _ => Loc.Get("pkg.blocked_by_load_error"),
-    };
+    private static string BlockedTooltip(PackageManager manager) => Loc.Get("pkg.blocked_by_load_error");
 
     private static bool Matches(InstalledPackage? package, string filter)
     {
@@ -794,15 +780,13 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     // The last change to a package, when it failed and that wasn't dismissed. Dismissal is kept on the operation, so
     // closing and reopening the window doesn't bring a failure back.
-    // One turned away as "not now" (a build started, the other editor still has the packages) isn't a failure of the
-    // package, and was told as a warning.
     private static PackageOperation? LastFailure(PackageManager manager, InstalledPackage package)
-        => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(package.Name)) is { State: PackageOperationState.Failed, Dismissed: false, Refused: false } failed
+        => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(package.Name)) is { State: PackageOperationState.Failed, Dismissed: false } failed
             ? failed : null;
 
     // Failures and cancels stay in the status bar until they're dismissed, or put right.
     private static List<PackageOperation> Unresolved(PackageManager manager, IReadOnlyList<PackageOperation> operations)
-        => [.. operations.Where((o, i) => o.State is PackageOperationState.Failed or PackageOperationState.Cancelled && !o.Dismissed && !o.Refused
+        => [.. operations.Where((o, i) => o.State is PackageOperationState.Failed or PackageOperationState.Cancelled && !o.Dismissed
                 && !PutRight(manager, o, operations.Skip(i + 1)))
             .OrderByDescending(o => o.State == PackageOperationState.Failed)];
 
@@ -961,8 +945,6 @@ public sealed partial class PackageManagerPanel : DockPanel
             string state = o.State switch
             {
                 PackageOperationState.Succeeded => Loc.Get("pkg.history_done"),
-                // Turned away before it changed anything: not a failure, as the list of problems doesn't count it one.
-                PackageOperationState.Failed when o.Refused => Loc.Get("pkg.history_refused"),
                 PackageOperationState.Failed => Loc.Get("pkg.history_failed"),
                 _ => Loc.Get("pkg.history_cancelled"),
             };
