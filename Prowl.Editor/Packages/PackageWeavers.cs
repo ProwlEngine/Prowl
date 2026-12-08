@@ -57,7 +57,8 @@ public static class PackageWeavers
         var weavers = new List<IWeaver>();
         var files = new List<string>();
         var diagnostics = new List<WeaveDiagnostic>();
-        // The same weaver shipped by two packages runs once, the first package's, as Fody weavers and analyzers do.
+        // The same weaver shipped by two packages runs once, the first package's, as analyzers do: the same assembly name,
+        // not the same file name, which two different weavers can share. Every file counts as an input all the same.
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in folders)
         {
@@ -65,8 +66,8 @@ public static class PackageWeavers
             if (!Directory.Exists(dir)) continue;
             foreach (string dll in Directory.EnumerateFiles(dir, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal))
             {
-                if (!names.Add(Path.GetFileName(dll))) continue;
                 files.Add(dll);
+                if (!names.Add(PackageAnalyzers.AssemblyNameOf(dll))) continue;
                 weavers.AddRange(WeaverLoader.Load(dll, diagnostics));
             }
         }
