@@ -53,7 +53,7 @@ public static class PackageFiles
 
         int files = 0;
         long total = 0;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new PortableNames();
         string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
 
         foreach ((ZipArchiveEntry entry, string path) in entries)
@@ -80,9 +80,7 @@ public static class PackageFiles
                 continue;
             }
 
-            // Names differing only in case or Unicode form are one file on Windows and macOS.
-            if (!seen.Add(relative.Normalize(NormalizationForm.FormC).ToUpperInvariant()))
-                throw new InvalidDataException($"The package has two files whose names differ only in case or accents ('{relative}'), which some systems can't store, so it was refused.");
+            seen.Claim(string.Join('/', segments));
 
             if (++files > limits.MaxFiles)
                 throw new InvalidDataException($"The package has more than {limits.MaxFiles:N0} files.");
@@ -118,7 +116,7 @@ public static class PackageFiles
         string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
         int files = 0;
         long total = 0;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new PortableNames();
 
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
@@ -138,8 +136,7 @@ public static class PackageFiles
             if (!target.StartsWith(rootWithSeparator, StringComparison.Ordinal))
                 throw new InvalidDataException($"The archive entry '{entry.FullName}' points outside the package and was refused.");
 
-            if (!seen.Add(string.Join('/', segments).Normalize(NormalizationForm.FormC).ToUpperInvariant()))
-                throw new InvalidDataException($"The package has two files whose names differ only in case or accents ('{mapped}'), which some systems can't store, so it was refused.");
+            seen.Claim(string.Join('/', segments));
             if (++files > limits.MaxFiles)
                 throw new InvalidDataException($"The package has more than {limits.MaxFiles:N0} files.");
 
@@ -164,6 +161,27 @@ public static class PackageFiles
         using Stream input = entry.Open();
         using FileStream output = File.Create(target);
         return CopyLimited(input, output, maxBytes, maxBytes, entry.FullName, cancel);
+    }
+
+    // Names differing only in case or Unicode form are one file on Windows and macOS, a file and a folder included.
+    private sealed class PortableNames
+    {
+        private readonly HashSet<string> _files = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
+
+        public void Claim(string relative)
+        {
+            string key = relative.Normalize(NormalizationForm.FormC).ToUpperInvariant();
+            if (_folders.Contains(key) || !_files.Add(key)) Refuse(relative);
+            for (int slash = key.IndexOf('/'); slash > 0; slash = key.IndexOf('/', slash + 1))
+            {
+                if (_files.Contains(key[..slash])) Refuse(relative);
+                _folders.Add(key[..slash]);
+            }
+        }
+
+        private static void Refuse(string relative)
+            => throw new InvalidDataException($"The package has two files or folders whose names differ only in case or accents ('{relative}'), which some systems can't store, so it was refused.");
     }
 
     // Counts what is written rather than trusting the archive's declared sizes, which a crafted archive can lie about.
