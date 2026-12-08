@@ -457,30 +457,19 @@ public sealed class PackageManager : IDisposable
         PackageDescriptor? descriptor = readable ? PackageDescriptor.TryRead(folder, out _) : null;
         PackageMarker? marker = readable ? PackageMarker.Read(folder) : null;
 
-        InstalledPackage Make(FolderState state, string? problem = null) => new()
+        InstalledPackage Make(FolderState state, string? problem = null) => Described(name, PackageSource.Remote, folder, descriptor, entry?.Version) with
         {
-            Name = name,
-            Source = PackageSource.Remote,
             State = state,
             SourceScheme = scheme,
             Spec = source,
             Pin = pin,
             Resolved = entry?.Resolved,
-            Folder = folder,
-            AssetFolder = "Packages:/" + name,
             Editable = manifest.Editable.Contains(name),
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
             InstalledHash = marker?.ContentHash,
             AddedFor = neededBy ?? [],
             LockOnly = unlisted,
-            DisplayName = descriptor?.DisplayName ?? "",
-            Version = descriptor?.Version ?? entry?.Version ?? "",
-            Description = descriptor?.Description ?? "",
-            Author = descriptor?.Author ?? "",
-            License = descriptor?.License ?? "",
-            DocumentationUrl = descriptor?.DocumentationUrl ?? "",
-            Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
         };
 
         if (!PackageDescriptor.IsValidName(name, out string nameError)) return Make(FolderState.Invalid, nameError);
@@ -518,10 +507,8 @@ public sealed class PackageManager : IDisposable
             : !PackageDescriptor.IsValidName(name, out string nameError) ? nameError
             : descriptor.Name != name ? $"Its package.json names it '{descriptor.Name}', but its folder is '{name}'. Rename one so they match."
             : null;
-        return new InstalledPackage
+        return Described(name, marker == null ? PackageSource.Local : PackageSource.Remote, folder, descriptor) with
         {
-            Name = name,
-            Source = marker == null ? PackageSource.Local : PackageSource.Remote,
             State = marker != null ? FolderState.Unlisted : descriptor == null ? FolderState.Invalid : FolderState.Local,
             SourceScheme = PackageSources.SchemeOf(marker?.Spec ?? "") ?? "",
             Spec = marker?.Spec ?? "",
@@ -529,21 +516,27 @@ public sealed class PackageManager : IDisposable
             Resolved = marker?.Resolved,
             Origin = entry?.Origin,
             OriginResolved = entry?.OriginResolved,
-            Folder = folder,
-            AssetFolder = "Packages:/" + name,
             Editable = marker == null || !marker.Locked,
             Problem = descriptor == null ? error : mismatch,
             ProblemLevel = descriptor == null ? ProblemLevel.Error : ProblemLevel.Warning,
             InstalledHash = marker?.ContentHash,
-            DisplayName = descriptor?.DisplayName ?? "",
-            Version = descriptor?.Version ?? "",
-            Description = descriptor?.Description ?? "",
-            Author = descriptor?.Author ?? "",
-            License = descriptor?.License ?? "",
-            DocumentationUrl = descriptor?.DocumentationUrl ?? "",
-            Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
         };
     }
+
+    private static InstalledPackage Described(string name, PackageSource source, string folder, PackageDescriptor? descriptor, string? version = null) => new()
+    {
+        Name = name,
+        Source = source,
+        Folder = folder,
+        AssetFolder = "Packages:/" + name,
+        DisplayName = descriptor?.DisplayName ?? "",
+        Version = descriptor?.Version ?? version ?? "",
+        Description = descriptor?.Description ?? "",
+        Author = descriptor?.Author ?? "",
+        License = descriptor?.License ?? "",
+        DocumentationUrl = descriptor?.DocumentationUrl ?? "",
+        Dependencies = descriptor?.Dependencies ?? new SortedDictionary<string, PackageDependency>(),
+    };
 
     /// <summary>Makes every marker's lock flag follow the manifest's <c>editable</c> list, as after a pull.</summary>
     private void SyncMarkers()
