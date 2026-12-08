@@ -262,6 +262,20 @@ public sealed class EditorPackageHost : IPackageHost
         return stale.Count == 0 && unlisted.Count == 0;
     }
 
+    /// <summary>
+    /// For a command line build: keeps every editor on the project from changing its packages until disposed, so the
+    /// build never reads a folder mid-swap. Null, with the reason logged, when one is changing them now.
+    /// </summary>
+    public static IDisposable? HoldForBuild(Project project)
+    {
+        try { return PackageOperationLock.Acquire(new PackageLayout(project.PackagesPath, project.AssetsPath, project.LibraryPath).OperationLockPath); }
+        catch (PackageException ex)
+        {
+            Runtime.Debug.LogError($"[Packages] {ex.Message} The build was not started.");
+            return null;
+        }
+    }
+
     public void ReconcileAssets(string assetPathPrefix, CancellationToken cancel)
         => Dispatch(() => EditorAssetBackend.Instance?.Reconcile(assetPathPrefix), cancel);
 

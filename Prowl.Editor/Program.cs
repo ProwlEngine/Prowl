@@ -136,6 +136,12 @@ public static class Program
                 Environment.ExitCode = 1;
                 return;
             }
+            using IDisposable? packageHold = Packages.EditorPackageHost.HoldForBuild(project);
+            if (packageHold == null)
+            {
+                Environment.ExitCode = 1;
+                return;
+            }
 
             // Load user script assemblies before registry scanning
             ScriptAssemblyManager.LoadAssemblies(project);
