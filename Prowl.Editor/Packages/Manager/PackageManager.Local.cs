@@ -149,7 +149,10 @@ public sealed partial class PackageManager
     /// <summary>Copies a package folder from disk into the project as a local package.</summary>
     public PackageOperation AddFromDisk(string sourceFolder)
     {
-        string source = Path.GetFullPath(sourceFolder);
+        string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
+        string project = Path.GetDirectoryName(Path.GetFullPath(Layout.PackagesFolder))!;
+        if (string.Equals(source, project, PackageFiles.PathComparison))
+            return Failed("Add from disk", null, "That folder is this project. Pick a package folder outside it, or one beside it.");
         PackageDescriptor? descriptor = PackageDescriptor.TryRead(source, out string? error);
         if (descriptor == null) return Failed("Add from disk", null, error ?? $"'{source}' has no package.json.");
         if (!PackageDescriptor.IsValidName(descriptor.Name, out string nameError)) return Failed("Add from disk", null, nameError);
