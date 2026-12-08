@@ -134,7 +134,7 @@ public sealed partial class PackageManager
     {
         Reload();
         (ProjectManifest manifest, PackageLock lockFile) = ReadState();
-        var unneeded = new List<string>();
+        var unneeded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool changed = false;
         foreach (PlannedPackage p in plan)
             foreach ((string other, PackageLockEntry entry) in lockFile.Packages)
@@ -142,17 +142,43 @@ public sealed partial class PackageManager
                 if (entry.AddedFor == null || p.Staged.Metadata.Dependencies.ContainsKey(other)) continue;
                 if (entry.AddedFor.RemoveAll(a => a.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) == 0) continue;
                 changed = true;
-                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || unneeded.Contains(other, StringComparer.OrdinalIgnoreCase)) continue;
+                if (entry.AddedFor.Count > 0 || manifest.Dependencies.ContainsKey(other) || unneeded.ContainsKey(other)) continue;
                 List<string> stillNeeding = [.. DependentsOf(other).Select(d => d.Name)];
                 if (stillNeeding.Count > 0) entry.AddedFor.AddRange(stillNeeding);
-                else
-                {
-                    unneeded.Add(other);
-                    op.Note($"Also removed {other}, which {p.Name} {p.Staged.Metadata.Version} no longer needs.");
-                }
+                else unneeded[other] = $"Also removed {other}, which {p.Name} {p.Staged.Metadata.Version} no longer needs.";
             }
-        if (unneeded.Count > 0) RemoveNow(op, unneeded, manifest, lockFile);
-        else if (changed) _installer.SaveState(lockFile, manifest, writeManifest: false);
+        if (!changed) return;
+        // Saved first, so a removal that fails still leaves the lock saying what needs what.
+        _installer.SaveState(lockFile, manifest, writeManifest: false);
+        if (unneeded.Count == 0) return;
+
+        try
+        {
+            RemoveNow(op, [.. unneeded.Keys], manifest, lockFile);
+            foreach (string note in unneeded.Values) op.Note(note);
+            return;
+        }
+        catch (Exception ex) when (IsExpected(ex) && ex is not OperationCanceledException)
+        {
+            op.Warn($"Packages no longer needed could not be removed ({string.Join(", ", unneeded.Keys)}): {Describe(ex)}");
+        }
+        WarnOutOfRange(op, unneeded.Keys);
+    }
+
+    // A package left installed that nothing needs may no longer accept the versions now installed beside it.
+    private void WarnOutOfRange(PackageOperation op, IEnumerable<string> names)
+    {
+        PackageLock lockFile = ReadState().Lock;
+        foreach (string name in names)
+        {
+            if (PackageDescriptor.TryRead(Layout.FolderOf(name), out _) is not { } descriptor) continue;
+            foreach ((string dep, PackageDependency wanted) in descriptor.Dependencies)
+            {
+                if (wanted.Range == null || lockFile.Packages.GetValueOrDefault(dep) is not { Spec.Length: > 0, Resolved: { } resolved } installed) continue;
+                if (!PackageSources.For(installed.Spec).Satisfies(resolved, wanted.Range))
+                    op.Warn($"{name} is still installed but only works with {dep} {wanted.Range}, and {dep} is now {resolved}. Remove {name}.");
+            }
+        }
     }
 
     private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, CancellationToken cancel)
