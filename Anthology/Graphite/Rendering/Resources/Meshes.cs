@@ -100,6 +100,14 @@ public sealed class MeshData
 
     /// <summary>How far a vertex stage moves vertices from their positions at most along each axis, in object space, which every chunk's bounds grow by.</summary>
     public Float3 Displacement;
+
+    /// <summary>
+    /// A static mesh whose vertices this one draws with indices of its own instead of keeping a copy, such as a coarser
+    /// level of detail. The data holds the source's vertex count, its positions for culling bounds, which are not
+    /// uploaded again, and the indices and submeshes. It draws nothing while the source is not resident, and follows it
+    /// when it moves.
+    /// </summary>
+    public GpuMesh? VertexSource;
 }
 
 /// <summary>A blend shape frame's words as they are placed: its weight, delta count and where each delta array starts.</summary>
@@ -146,6 +154,9 @@ internal sealed class MeshLayout
 
     /// <summary>Every blend shape frame, shape by shape, and each shape's first frame and frame count.</summary>
     public BlendFrameLayout[] BlendFrames { get; } = [];
+
+    /// <summary>The mesh whose vertices this one draws, null for one with its own, see <see cref="MeshData.VertexSource"/>.</summary>
+    public GpuMesh? VertexSource { get; }
     public (int First, int Count)[] BlendShapes { get; } = [];
 
     /// <summary>Total words of the blend shape frames.</summary>
@@ -155,6 +166,9 @@ internal sealed class MeshLayout
     {
         ArgumentNullException.ThrowIfNull(data);
         VertexCount = data.VertexCount;
+        VertexSource = data.VertexSource;
+        if (VertexSource != null && (data.BlendShapes.Length > 0 || data.GpuStreams.Length > 0 || Array.Exists(data.Streams, s => s.Semantic != VertexSemantic.Position)))
+            throw new ArgumentException("A mesh drawing another's vertices holds only their positions, for its bounds.");
 
         foreach (VertexStream stream in data.Streams)
         {
@@ -212,6 +226,8 @@ internal sealed class MeshLayout
 
         Chunks = [.. chunks];
         Bounds = chunks.Count > 0 ? bounds : new AABB(Float3.Zero, Float3.Zero);
+        if (VertexSource != null)
+            VertexWords = 0;
 
         List<BlendFrameLayout> frames = [];
         BlendShapes = new (int, int)[data.BlendShapes.Length];
