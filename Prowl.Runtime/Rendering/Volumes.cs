@@ -43,7 +43,7 @@ public abstract class VolumeParameter
 }
 
 /// <summary>
-/// A setting of type <typeparamref name="T"/>. Floats, ints, colours and vectors blend linearly, everything else
+/// A setting of type <typeparamref name="T"/>. Floats, ints, uints, colours, vectors and matrices blend linearly, everything else
 /// (bools, enums, textures) switches over at half way.
 /// </summary>
 public class VolumeParameter<T> : VolumeParameter
@@ -108,15 +108,23 @@ internal static class VolumeLerp
         {
             Type t when t == typeof(float) => (Func<float, float, float, float>)((a, b, x) => a + (b - a) * x),
             Type t when t == typeof(double) => (Func<double, double, float, double>)((a, b, x) => a + (b - a) * x),
-            Type t when t == typeof(int) => (Func<int, int, float, int>)((a, b, x) => (int)MathF.Round(a + (b - a) * x)),
+            Type t when t == typeof(int) => (Func<int, int, float, int>)Int,
+            Type t when t == typeof(uint) => (Func<uint, uint, float, uint>)((a, b, x) => (uint)Math.Round(a + ((double)b - a) * x)),
             Type t when t == typeof(Color) => (Func<Color, Color, float, Color>)((a, b, x) => Color.Lerp(a, b, x)),
             Type t when t == typeof(Float2) => (Func<Float2, Float2, float, Float2>)((a, b, x) => Maths.Lerp(a, b, x)),
             Type t when t == typeof(Float3) => (Func<Float3, Float3, float, Float3>)((a, b, x) => Maths.Lerp(a, b, x)),
             Type t when t == typeof(Float4) => (Func<Float4, Float4, float, Float4>)((a, b, x) => Maths.Lerp(a, b, x)),
+            Type t when t == typeof(Int2) => (Func<Int2, Int2, float, Int2>)((a, b, x) => new Int2(Int(a.X, b.X, x), Int(a.Y, b.Y, x))),
+            Type t when t == typeof(Int3) => (Func<Int3, Int3, float, Int3>)((a, b, x) => new Int3(Int(a.X, b.X, x), Int(a.Y, b.Y, x), Int(a.Z, b.Z, x))),
+            Type t when t == typeof(Int4) => (Func<Int4, Int4, float, Int4>)((a, b, x) => new Int4(Int(a.X, b.X, x), Int(a.Y, b.Y, x), Int(a.Z, b.Z, x), Int(a.W, b.W, x))),
+            Type t when t == typeof(Float4x4) => (Func<Float4x4, Float4x4, float, Float4x4>)((a, b, x)
+                => new Float4x4(Maths.Lerp(a.C0, b.C0, x), Maths.Lerp(a.C1, b.C1, x), Maths.Lerp(a.C2, b.C2, x), Maths.Lerp(a.C3, b.C3, x))),
             _ => null,
         };
         return lerp as Func<T, T, float, T>;
     }
+
+    private static int Int(int a, int b, float x) => (int)MathF.Round(a + (b - a) * x);
 }
 
 /// <summary>Where a <see cref="VolumeComponent"/> sits in the editor's Add Override menu, such as "Image/Bloom".</summary>
