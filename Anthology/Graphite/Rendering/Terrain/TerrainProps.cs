@@ -31,6 +31,8 @@ public sealed class TerrainProps : IDisposable
     private readonly TerrainPropKind?[] _kinds;
     private readonly Dictionary<(int, int), List<Placed>> _placed = [];
     private readonly Dictionary<(int, int), Task<IReadOnlyList<TerrainInstance>>> _building = [];
+    private readonly List<((int, int) Cell, double Away)> _wanted = [];
+    private readonly List<(int, int)> _stale = [];
 
     /// <param name="world">The world the props draw in.</param>
     /// <param name="source">Where the placed instances come from.</param>
@@ -66,7 +68,8 @@ public sealed class TerrainProps : IDisposable
         double size = _source.CellSize;
         int cx = (int)Math.Floor((at.X - _source.Origin.X) / size), cz = (int)Math.Floor((at.Y - _source.Origin.Y) / size);
         int reach = (int)Math.Ceiling(Range / size) + 1;
-        List<((int, int) Cell, double Away)> wanted = [];
+        List<((int, int) Cell, double Away)> wanted = _wanted;
+        wanted.Clear();
         for (int z = cz - reach; z <= cz + reach; z++)
             for (int x = cx - reach; x <= cx + reach; x++)
             {
@@ -76,9 +79,12 @@ public sealed class TerrainProps : IDisposable
             }
         wanted.Sort((a, b) => a.Away.CompareTo(b.Away));
 
-        foreach ((int, int) cell in _placed.Keys.ToArray())
+        _stale.Clear();
+        foreach ((int, int) cell in _placed.Keys)
             if (Away(cell.Item1, cell.Item2, at) > Range + size)
-                Clear(cell);
+                _stale.Add(cell);
+        foreach ((int, int) cell in _stale)
+            Clear(cell);
 
         int added = 0;
         foreach (((int x, int z) cell, double _) in wanted)
@@ -97,9 +103,12 @@ public sealed class TerrainProps : IDisposable
             added++;
         }
 
-        foreach ((int, int) cell in _building.Keys.ToArray())
-            if (_building[cell].IsCompleted && Away(cell.Item1, cell.Item2, at) > Range)
-                _building.Remove(cell);
+        _stale.Clear();
+        foreach (((int, int) cell, Task<IReadOnlyList<TerrainInstance>> task) in _building)
+            if (task.IsCompleted && Away(cell.Item1, cell.Item2, at) > Range)
+                _stale.Add(cell);
+        foreach ((int, int) cell in _stale)
+            _building.Remove(cell);
     }
 
     /// <summary>Waits for every cell still building.</summary>

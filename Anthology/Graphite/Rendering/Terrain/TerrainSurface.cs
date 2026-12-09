@@ -39,6 +39,11 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
     private RenderWorld? _world;
     private readonly Material? _ownMaterial;
     private readonly Dictionary<RenderView, CullFrustum> _seen = [];
+    private readonly Dictionary<RenderView, CullFrustum> _seenThisFrame = [];
+    private Double2?[] _slotViewers = [];
+    private CullFrustum?[] _slotFrustums = [], _noFrustums = [];
+    private readonly Func<int, double> _levelRange;
+    private double _grassRange;
     private readonly List<Double3> _viewers = [];
     private RenderView?[] _slotViews = [];
     private long[] _slotFrames = [];
@@ -58,6 +63,7 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
     {
         _renderer = renderer;
         Data = data;
+        _levelRange = level => Math.Max(NodeQuads * Data.SpacingAt(level) * _lodQuality, level == 0 ? _grassRange : 0);
         TerrainHeader header = data.Header;
 
         _pool = new TerrainPool(renderer.Device, data, poolPages);
@@ -222,25 +228,29 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
 
         _frame++;
         _viewers.Clear();
-        Dictionary<RenderView, CullFrustum> seen;
+        Dictionary<RenderView, CullFrustum> seen = _seenThisFrame;
+        seen.Clear();
         lock (_seen)
         {
-            seen = [with(_seen)];
+            foreach ((RenderView view, CullFrustum frustum) in _seen)
+                seen[view] = frustum;
             _seen.Clear();
         }
         foreach (CullFrustum frustum in seen.Values)
             _viewers.Add(frustum.Camera);
         if (Viewer is { } viewer)
             _viewers.Add(viewer);
-        double quality = _lodQuality;
-        double grassRange = GrassRange();
-        _pool.Update(_viewers, level => Math.Max(NodeQuads * Data.SpacingAt(level) * quality, level == 0 ? grassRange : 0));
+        _grassRange = GrassRange();
+        _pool.Update(_viewers, _levelRange);
         _snapshot = _pool.Current;
 
         if (_slotViews.Length == 0)
         {
             _slotViews = new RenderView?[Math.Max(CacheViews, 1)];
             _slotFrames = new long[_slotViews.Length];
+            _slotViewers = new Double2?[_slotViews.Length];
+            _slotFrustums = new CullFrustum?[_slotViews.Length];
+            _noFrustums = new CullFrustum?[_slotViews.Length];
         }
         (Double2?[] slotViewers, CullFrustum?[] slotFrustums) = AssignSlots(seen);
 
@@ -296,7 +306,7 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
         _cardMaterial.SetTexture("_GrassTypes", _grass.Types, SamplerDescription.Point);
         if (GrassCards != null)
             _cardMaterial.SetTexture("_GrassCards", GrassCards, SamplerDescription.Aniso4x);
-        _grass.Update(grow ? frustums : new CullFrustum?[frustums.Length], _details, Data, _position, _pool.DetailMaps);
+        _grass.Update(grow ? frustums : _noFrustums, _details, Data, _position, _pool.DetailMaps);
         _grassFrame = grow ? _grass.Current : null;
     }
 
@@ -327,8 +337,10 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
     // and returns each slot's viewer this frame from the terrain's corner, null for slots not seen
     private (Double2?[] Viewers, CullFrustum?[] Frustums) AssignSlots(Dictionary<RenderView, CullFrustum> seen)
     {
-        Double2?[] viewers = new Double2?[_slotViews.Length];
-        CullFrustum?[] frustums = new CullFrustum?[_slotViews.Length];
+        Double2?[] viewers = _slotViewers;
+        CullFrustum?[] frustums = _slotFrustums;
+        Array.Clear(viewers);
+        Array.Clear(frustums);
         Dictionary<RenderView, int> slots = [];
         foreach ((RenderView view, CullFrustum frustum) in seen)
         {
