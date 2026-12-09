@@ -111,4 +111,18 @@ public class N_PoseSmoothing_Tests
 
         Assert.True(TestClips.RootZ(instance) > 3f, $"the pose froze at {TestClips.RootZ(instance):N3}");
     }
+
+    [Fact]
+    public void PoseSmoothing_PassesItsChildsRootMotionThrough()
+    {
+        Skeleton skeleton = Rig();
+        var graph = new AnimationGraph();
+        graph.SetRoot(graph.AddPoseSmoothing(graph.AddClip(TestClips.Ramp(skeleton, rootTravel: 1f)), 0.1f));
+        AnimationGraphInstance instance = graph.CreateInstance(skeleton);
+
+        instance.Update(0.1f);
+        instance.Update(0.1f);
+
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
+    }
 }

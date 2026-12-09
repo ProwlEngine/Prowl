@@ -335,6 +335,26 @@ public class Animator : Component
         _clips.CrossFade(runtime, normalizedStartTime, fadeDuration, clip.Loop);
     }
 
+    /// <summary>
+    /// Jumps to a clip and smooths over the jump by inertialization: the gap between the motion shown so far and
+    /// the new clip, in pose, velocity and root motion, decays to zero over <paramref name="blendTime"/>. Unlike
+    /// <see cref="CrossFade(AnimationClip, float, float)"/>, only the new clip is sampled during the blend, which
+    /// is better when switching clips often.
+    /// </summary>
+    /// <param name="clip">The clip to play.</param>
+    /// <param name="normalizedStartTime">The time (normalized to 0-1) in <paramref name="clip"/> to start playing.</param>
+    /// <param name="blendTime">How long the gap takes to close, in seconds.</param>
+    public void Inertialize(AnimationClip clip, float normalizedStartTime, float blendTime)
+    {
+        AssertOwner();
+        ArgumentNullException.ThrowIfNull(clip);
+        if (_clips == null || Resolve(clip) is not { } runtime) { Play(clip, normalizedStartTime); return; }
+
+        CurrentClip = clip;
+        _autoPlayPending = false;
+        _clips.Inertialize(runtime, normalizedStartTime, blendTime, clip.Loop);
+    }
+
     /// <summary>Advances the animation and pushes the pose onto the hierarchy.</summary>
     internal void Tick(float deltaTime)
     {

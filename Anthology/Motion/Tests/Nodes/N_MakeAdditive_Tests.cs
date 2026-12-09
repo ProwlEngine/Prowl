@@ -61,4 +61,17 @@ public class N_MakeAdditive_Tests
 
         Assert.Equal(5.5f, RootZ(instance), 3);
     }
+
+    [Fact]
+    public void MakeAdditive_PassesItsChildsRootMotionThrough()
+    {
+        Skeleton skeleton = Rig();
+        var graph = new AnimationGraph();
+        graph.SetRoot(graph.AddMakeAdditive(graph.AddClip(TestClips.Ramp(skeleton, rootTravel: 1f))));
+        AnimationGraphInstance instance = graph.CreateInstance(skeleton);
+
+        instance.Update(0.1f);
+
+        Assert.Equal(0.1, (double)instance.RootMotionDelta.Position.Z, 3);
+    }
 }

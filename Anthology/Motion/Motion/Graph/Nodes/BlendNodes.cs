@@ -7,7 +7,7 @@ namespace Prowl.Motion;
 
 /// <summary>
 /// Absorbs a pose discontinuity instead of cross fading through it: on a trigger, the gap to the new
-/// pose decays to zero over the blend time.
+/// pose, and in its velocity and root motion, decays to zero over the blend time.
 /// </summary>
 public sealed class InertializeDefinition : PoseNodeDefinition
 {
@@ -64,7 +64,6 @@ public sealed class InertializeDefinition : PoseNodeDefinition
         {
             Child.Update(context);
             CopyTimingFrom(Child);
-            RootMotionDelta = Child.RootMotionDelta;
 
             bool start = false;
             if (_trigger is not null)
@@ -79,9 +78,10 @@ public sealed class InertializeDefinition : PoseNodeDefinition
             }
 
             if (start)
-                _inertializer.Begin(Child.Pose, _def.BlendSeconds);
+                _inertializer.Begin(_def.BlendSeconds);
 
             _inertializer.Apply(Child.Pose, Pose, context.DeltaTime);
+            RootMotionDelta = _inertializer.ApplyRootMotion(Child.RootMotionDelta, context.DeltaTime);
         }
     }
 }
