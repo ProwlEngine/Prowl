@@ -225,10 +225,11 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
             throw new ShaderCompileException($"{file}: error: a pass needs a Vertex section, or a Compute section");
 
         Dictionary<string, string> defines = Defines(pass, combo);
+        string constants = ConstantDeclarations(Axes(pass));
         List<GlslStageSource> stages = [];
         foreach ((GlslStage stage, GlslSection section) in stageSections)
         {
-            string source = StageSource(file, shared, section);
+            string source = StageSource(file, shared, section, constants);
             Dictionary<string, string> stageDefines = new(defines) { [StageDefine(stage)] = "1" };
             string preprocessed = Encoding.UTF8.GetString(Invoke(source, stage, file, stageDefines, preprocess: true, warnings));
             stages.Add(new GlslStageSource(stage, preprocessed));
@@ -276,7 +277,7 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
         foreach (Keyword keyword in combo)
         {
             int axis = Array.FindIndex(axes, a => a.Name == keyword.Name);
-            if (axis < 0)
+            if (axis < 0 || axes[axis].IsConstant)
                 continue;
 
             if (axes[axis].IsToggle)
@@ -312,11 +313,34 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
     };
 
 
-    private static string StageSource(string file, GlslSection? shared, GlslSection stage)
+    // A const bool for each constant toggle, a const int and NAME_VALUE consts for each constant axis of values
+    private static string ConstantDeclarations(VariantSpace[] axes)
+    {
+        StringBuilder sb = new();
+        int index = 0;
+        foreach (VariantSpace axis in axes)
+        {
+            if (!axis.IsConstant)
+                continue;
+            uint id = VariantSpace.ConstantId(index++);
+            if (axis.IsToggle)
+            {
+                sb.Append("layout(constant_id = ").Append(id).Append(") const bool ").Append(axis.Name).Append(" = false;\n");
+                continue;
+            }
+            sb.Append("layout(constant_id = ").Append(id).Append(") const int ").Append(axis.Name).Append(" = 0;\n");
+            for (int v = 0; v < axis.Values.Count; v++)
+                sb.Append("const int ").Append(axis.Name).Append('_').Append(axis.Values[v]).Append(" = ").Append(v).Append(";\n");
+        }
+        return sb.ToString();
+    }
+
+    private static string StageSource(string file, GlslSection? shared, GlslSection stage, string constants)
     {
         StringBuilder sb = new();
         sb.Append("#version 460\n");
         sb.Append("#extension GL_GOOGLE_cpp_style_line_directive : require\n");
+        sb.Append(constants);
         if (shared != null)
             sb.Append($"#line {shared.Line} \"{file}\"\n").Append(shared.Body).Append('\n');
         sb.Append($"#line {stage.Line} \"{file}\"\n").Append(stage.Body).Append('\n');
@@ -672,6 +696,12 @@ internal static class GlslPragmas
             scope = VariantScope.Global;
             at++;
         }
+        bool constant = false;
+        if (parts.Length > at && parts[at] == "constant")
+        {
+            constant = true;
+            at++;
+        }
 
         if (parts.Length <= at)
             throw new ShaderCompileException($"{file}: error: '#pragma variant' needs a name");
@@ -687,7 +717,7 @@ internal static class GlslPragmas
         if (values.Length == 1)
             throw new ShaderCompileException($"{file}: error: variant '{axis}' has a single value, give it two or more, or none for an on or off toggle");
 
-        VariantSpace space = values.Length == 0 ? VariantSpace.Toggle(axis, scope) : new VariantSpace(axis, values, scope);
+        VariantSpace space = values.Length == 0 ? VariantSpace.Toggle(axis, scope, constant) : new VariantSpace(axis, values, scope, constant);
         int existing = axes.FindIndex(a => a.Name == axis);
         if (existing < 0)
         {
@@ -696,7 +726,7 @@ internal static class GlslPragmas
         }
 
         VariantSpace other = axes[existing];
-        if (other.IsToggle != space.IsToggle || other.Scope != space.Scope || !SameValues(other.Values, space.Values))
+        if (other.IsToggle != space.IsToggle || other.Scope != space.Scope || other.IsConstant != space.IsConstant || !SameValues(other.Values, space.Values))
             throw new ShaderCompileException($"{file}: error: variant '{axis}' is declared twice with different values");
     }
 
