@@ -407,11 +407,7 @@ public sealed class Gtao : ScreenLightingFeature
     public override void Extract()
     {
         _settings = new Settings(Math.Max(1, Slices), Math.Max(1, DirectionSamples), Math.Max(0, Radius), Intensity, Math.Max(0, BlurRadius), UseTemporal, Math.Clamp(TemporalResponse, 0, 1));
-        (bool, bool) declared = (UseTemporal, BlurRadius > 0.01f);
-        if (declared != _declared)
-        {
-            _declared = declared;
-        }
+        _declared = (UseTemporal, BlurRadius > 0.01f);
     }
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
@@ -576,11 +572,7 @@ public sealed class ScreenSpaceReflections : PostEffect
     public override void Extract()
     {
         _settings = new Settings(Math.Clamp(RayDistance, 1, 100), Math.Clamp(BrdfBias, 0, 1), RayReuse, Normalization, ReduceFireflies, TemporalScale, Math.Clamp(TemporalResponse, 0, 1), ReflectionVelocity, Math.Clamp(ScreenFadeSize, 0, 1));
-        (bool, bool, float) declared = (UseMipMap, UseTemporal, RayResolution.Scale());
-        if (declared != _declared)
-        {
-            _declared = declared;
-        }
+        _declared = (UseMipMap, UseTemporal, RayResolution.Scale());
     }
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
