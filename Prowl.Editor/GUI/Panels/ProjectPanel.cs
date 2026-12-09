@@ -474,15 +474,15 @@ public class ProjectPanel : DockPanel
     // Breadcrumb trail (Origami widget); the Assets root carries a folder icon, deeper segments are labels.
     private void DrawCrumbs(Paper p, Scribe.FontFile font)
     {
-        var items = new List<BreadcrumbItem> { new("Assets", EditorIcons.Folder_I, (object)"") };
-        if (!string.IsNullOrEmpty(_currentFolder))
+        bool packages = Project.IsPackagePath(_currentFolder);
+        string root = packages ? Project.PackagesPrefix : "";
+        string rest = packages ? _currentFolder[Project.PackagesPrefix.Length..].Trim('/', '\\') : _currentFolder;
+        var items = new List<BreadcrumbItem> { new(packages ? "Packages" : "Assets", EditorIcons.Folder_I, (object)root) };
+        string acc = root;
+        foreach (string seg in rest.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
         {
-            string acc = "";
-            foreach (string seg in _currentFolder.Split('/'))
-            {
-                acc = acc.Length > 0 ? acc + "/" + seg : seg;
-                items.Add(new BreadcrumbItem(seg, "", acc));
-            }
+            acc = acc.Length > 0 ? acc + "/" + seg : seg;
+            items.Add(new BreadcrumbItem(seg, "", acc));
         }
 
         using (p.Row("proj_crumbs").Width(UnitValue.Auto).Height(24).Clip().Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
