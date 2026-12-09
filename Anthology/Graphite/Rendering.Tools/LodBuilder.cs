@@ -34,8 +34,9 @@ public sealed class LodChain
     public IReadOnlyList<float> ScreenSizes { get; init; } = [];
 
     /// <summary>
-    /// Each level's indices into the source's vertices, its submeshes as the level's, or null for a level with a
-    /// corner the source lacks.
+    /// Each level's indices into the source's vertices, its submeshes as the level's. A corner whose streams no one
+    /// source vertex holds together takes the source vertex at its position nearest in the rest. Null for a level with
+    /// a corner at a position the source lacks.
     /// </summary>
     public IReadOnlyList<uint[]?> SourceIndices { get; init; } = [];
 
@@ -127,7 +128,7 @@ public static class LodBuilder
             simplify.TargetTriangleCount = Math.Max(1, (int)(sourceTriangles * ratio));
             error += GeometryOperators.Simplify(mesh, simplify).Error;
             levels.Add(MeshOptimizer.Optimize(ToMeshData(mesh, carried, layout.SubMeshes.Length)));
-            sourceIndices.Add(SourceIndicesOf(levels[^1], carried, sourceVertices));
+            sourceIndices.Add(SourceIndicesOf(levels[^1], carried, sourceVertices, layout));
             errors.Add(error);
 
             // The size at which the error projects to PixelError pixels, as the screen metric measures size
@@ -148,20 +149,60 @@ public static class LodBuilder
         return vertices;
     }
 
-    // A level's indices renumbered to the source's vertices, null when one of its corners is not the source's
-    private static uint[]? SourceIndicesOf(MeshData level, List<VertexSemantic> carried, Dictionary<VertexKey, uint> sourceVertices)
+    // A level's indices renumbered to the source's vertices, null when one of its corners sits where no source vertex does
+    private static uint[]? SourceIndicesOf(MeshData level, List<VertexSemantic> carried, Dictionary<VertexKey, uint> sourceVertices, MeshLayout source)
     {
         MeshLayout layout = new(level);
         uint[] map = new uint[layout.VertexCount];
+        Dictionary<VertexKey, List<uint>>? byPosition = null;
         for (uint v = 0; v < layout.VertexCount; v++)
         {
-            if (!sourceVertices.TryGetValue(KeyOf(layout, carried, v), out map[v]))
+            VertexKey key = KeyOf(layout, carried, v);
+            if (sourceVertices.TryGetValue(key, out map[v]))
+                continue;
+            byPosition ??= ByPosition(source);
+            if (!byPosition.TryGetValue(new VertexKey(key.Words[..3]), out List<uint>? candidates))
                 return null;
+            map[v] = Nearest(source, carried, key, candidates);
         }
         uint[] indices = new uint[layout.Indices.Length];
         for (int i = 0; i < indices.Length; i++)
             indices[i] = map[layout.Indices[i]];
         return indices;
+    }
+
+    private static Dictionary<VertexKey, List<uint>> ByPosition(MeshLayout source)
+    {
+        Dictionary<VertexKey, List<uint>> byPosition = new();
+        uint[] positions = source.Streams[(int)VertexSemantic.Position]!;
+        for (uint v = 0; v < source.VertexCount; v++)
+        {
+            VertexKey key = new(positions[(int)(v * 3)..(int)(v * 3 + 3)]);
+            if (!byPosition.TryGetValue(key, out List<uint>? list))
+                byPosition[key] = list = new List<uint>();
+            list.Add(v);
+        }
+        return byPosition;
+    }
+
+    // The candidate whose carried streams, read as floats, lie nearest the corner's
+    private static uint Nearest(MeshLayout source, List<VertexSemantic> carried, VertexKey corner, List<uint> candidates)
+    {
+        uint best = candidates[0];
+        float bestDistance = float.PositiveInfinity;
+        foreach (uint candidate in candidates)
+        {
+            uint[] words = KeyOf(source, carried, candidate).Words;
+            float distance = 0;
+            for (int w = 3; w < words.Length; w++)
+            {
+                float d = BitConverter.UInt32BitsToSingle(words[w]) - BitConverter.UInt32BitsToSingle(corner.Words[w]);
+                distance += float.IsFinite(d) ? d * d : 0;
+            }
+            if (distance < bestDistance)
+                (best, bestDistance) = (candidate, distance);
+        }
+        return best;
     }
 
     private static VertexKey KeyOf(MeshLayout layout, List<VertexSemantic> carried, uint vertex)
@@ -182,6 +223,8 @@ public static class LodBuilder
     private readonly struct VertexKey(uint[] words) : IEquatable<VertexKey>
     {
         private readonly uint[] _words = words;
+
+        public uint[] Words => _words;
 
         public bool Equals(VertexKey other) => _words.AsSpan().SequenceEqual(other._words);
 
