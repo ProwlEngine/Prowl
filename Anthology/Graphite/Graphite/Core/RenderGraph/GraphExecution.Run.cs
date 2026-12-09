@@ -15,6 +15,7 @@ internal sealed partial class GraphExecution
     public void Run(GraphLayout layout, PassContext context)
     {
         IGraphProfiler? profiler = Task.Profilers.Graph;
+        PlanReuse();
         try
         {
             for (int i = 0; i < Graph.PassCount; i++)
@@ -24,6 +25,7 @@ internal sealed partial class GraphExecution
                     continue;
                 EnterGroups(layout, profiler, pass.Group);
                 RunPass(layout, context, profiler, pass, i);
+                ReleaseAfter(pass, i);
             }
         }
         finally
