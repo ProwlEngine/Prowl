@@ -38,6 +38,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
         new("CSG brushes saved as their points and faces instead of planes", ctx => ctx.RewriteEchoAssets(BrushesAsPoints)),
         new("Cameras that set their own HDR, rendering path or early depth keep them over the project's Graphics settings", ctx => ctx.RewriteEchoAssets(CameraRenderingOverride)),
         new("A .gitignore left as Prowl wrote it also ignores Builds/ and IDE files, and only the root's generated projects", UpdateDefaultGitIgnore),
+        new("Engine features that moved into default packages are added to the project", AddDefaultPackages),
     ];
 
     // RenderPath.Deferred and EarlyDepth.All, the camera defaults the project's Graphics settings now hold
