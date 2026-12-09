@@ -50,11 +50,6 @@ internal static class EffectResolutionScale
 }
 
 /// <summary>The Halton sequence term of an index in a radix, 0 to 1.</summary>
-internal sealed class FrameCounter
-{
-    public int Index;
-}
-
 internal static class Halton
 {
     public static float Of(int index, int radix)
@@ -424,8 +419,7 @@ public sealed class Gtao : ScreenLightingFeature
     public override void Render(FeatureContext context)
     {
         ViewState state = context.GetViewState<ViewState>();
-        FrameCounter counter = context.GetViewState<FrameCounter>();
-        counter.Index = (counter.Index + 1) % 64;
+        int frame = (int)(context.Time.FrameIndex % 64);
         RenderTexture depth = context.Get(state.Depth), ao = context.Get(state.Ao);
 
         _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
@@ -439,7 +433,7 @@ public sealed class Gtao : ScreenLightingFeature
         _properties.SetFloat(s_radius, _settings.Radius);
         _properties.SetFloat(s_intensity, _settings.Intensity);
         _properties.SetFloat2(s_noiseScale, size / 256f);
-        _properties.SetFloat2(s_jitterOffset, new Float2(Halton.Of(counter.Index, 2), Halton.Of(counter.Index, 3)));
+        _properties.SetFloat2(s_jitterOffset, new Float2(Halton.Of(frame, 2), Halton.Of(frame, 3)));
         context.Fullscreen(_ao, ao, _properties);
 
         RenderTexture result = ao;
@@ -599,9 +593,8 @@ public sealed class ScreenSpaceReflections : LibraryEffect
     public override void Render(FeatureContext context)
     {
         ViewState state = context.GetViewState<ViewState>();
-        FrameCounter counter = context.GetViewState<FrameCounter>();
-        counter.Index = (counter.Index + 1) % 64;
-        Float2 jitter = new(Halton.Of(counter.Index, 2), Halton.Of(counter.Index, 3));
+        int frame = (int)(context.Time.FrameIndex % 64);
+        Float2 jitter = new(Halton.Of(frame, 2), Halton.Of(frame, 3));
         Float2 screen = new(context.View.Width, context.View.Height);
         RenderTexture rays = context.Get(state.RayData);
         Float2 raySize = new(rays.ColorTextures[0].Width, rays.ColorTextures[0].Height);

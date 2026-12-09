@@ -1083,7 +1083,7 @@ internal sealed partial class FramePipeline : IDisposable
         if (phases > 0 && !camera.IsShadowView)
         {
             int phase = camera.JitterPhase++ % phases + 1;
-            camera.Jitter = new Float2((Halton(phase, 2) - 0.5f) * 2f / width, (Halton(phase, 3) - 0.5f) * 2f / height);
+            camera.Jitter = new Float2((Halton.Of(phase, 2) - 0.5f) * 2f / width, (Halton.Of(phase, 3) - 0.5f) * 2f / height);
         }
         _textures.SetViewBias(camera.ViewTable, phases > 0 ? mipBias : 0);
         float exposure = RenderView.ExposureOf(view.EV100);
@@ -1130,17 +1130,6 @@ internal sealed partial class FramePipeline : IDisposable
 
     /// <summary>A host view's frame state, for tests.</summary>
     internal CameraFrame? Camera(RenderView view) => _cameras.GetValueOrDefault(view.Id);
-
-    private static float Halton(int index, int radix)
-    {
-        float result = 0, fraction = 1f / radix;
-        for (int i = index; i > 0; i /= radix)
-        {
-            result += i % radix * fraction;
-            fraction /= radix;
-        }
-        return result;
-    }
 
     // Refreshes the frame's active views and captures once after shadows and voxels are ready
     private void RefreshActive()

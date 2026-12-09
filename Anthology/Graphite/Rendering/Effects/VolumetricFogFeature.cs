@@ -50,8 +50,8 @@ public sealed class VolumetricFogFeature : RenderFeature
         VolumetricFogDesc fog = context.View.Environment.VolumetricFog;
         Texture light = context.Get(state.Light).ColorTextures[0], history = context.Get(state.History).ColorTextures[0], volume = context.Get(state.Volume).ColorTextures[0];
         CommandBuffer cmd = context.Command;
-        int frame = state.Frame++;
-        Float4 jitter = new(Halton(frame, 2), Halton(frame, 3), Halton(frame, 5), 0f);
+        int frame = state.Frame++ % 64 + 1;
+        Float4 jitter = new(Halton.Of(frame, 2), Halton.Of(frame, 3), Halton.Of(frame, 5), 0f);
         float keep = state.Fresh ? 0f : Math.Clamp(fog.TemporalBlend, 0f, 0.98f);
         uint groupsX = (state.Cells + 3) / 4, groupsY = (state.Rows + 3) / 4, groupsZ = (state.Slices + 3) / 4;
 
@@ -89,18 +89,6 @@ public sealed class VolumetricFogFeature : RenderFeature
             cmd.Dispatch((state.Cells + 7) / 8, (state.Rows + 7) / 8, 1);
             cmd.ComputeBarrier();
         }
-    }
-
-    // The Halton sequence's value at an index, its base a prime, skipping the first which is 0
-    private static float Halton(int index, int radix)
-    {
-        float result = 0f, fraction = 1f;
-        for (int i = index % 64 + 1; i > 0; i /= radix)
-        {
-            fraction /= radix;
-            result += fraction * (i % radix);
-        }
-        return result;
     }
 }
 
