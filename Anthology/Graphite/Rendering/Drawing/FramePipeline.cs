@@ -224,7 +224,7 @@ internal sealed partial class FramePipeline : IDisposable
         int id = camera.View.ViewId;
         _exports.Require(RendererOutputs.DeformedVertices, world, id);
         _exports.Require(RendererOutputs.ObjectProbes, world, id);
-        if (camera.World.Shadows is { } shadows && shadows.AllPages().Any())
+        if (camera.World.Shadows is { } shadows && shadows.HasPages)
         {
             _exports.Require(RendererOutputs.ShadowPages, world, id);
             _exports.Require(RendererOutputs.ShadowFaces, world, id);
