@@ -1538,7 +1538,7 @@ internal sealed partial class FramePipeline
             foreach (int index in world.Buckets.UsersOf(material))
             {
                 if (index < render.Capacity && render.Alive[index] && (render.Flags[index] & RenderableFlags.CastShadows) != 0)
-                    Touch(render.WorldCenter[index], render.WorldRadius[index], (render.Flags[index] & RenderableFlags.Static) != 0);
+                    Touch(render.WorldCenter[index], render.WorldRadius[index], render.CachesShadow(index));
             }
         }
     }

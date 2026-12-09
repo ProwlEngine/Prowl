@@ -1465,7 +1465,7 @@ internal sealed class BucketSet
         {
             if (_world.Alive[index]
                 && (_world.Flags[index] & hidden) == 0
-                && (filter == CasterFilter.All || ((_world.Flags[index] & RenderableFlags.Static) != 0) == (filter == CasterFilter.StaticOnly))
+                && (filter == CasterFilter.All || _world.CachesShadow(index) == (filter == CasterFilter.StaticOnly))
                 && (_world.LayerMask[index] & cullingMask) != 0
                 && frustum.Sphere(_world.WorldCenter[index], _world.WorldRadius[index]))
             {
@@ -1562,7 +1562,7 @@ internal sealed class BucketSet
         {
             if (!InPass(index, pass))
                 continue;
-            if ((_world.Flags[index] & RenderableFlags.Static) != 0)
+            if (_world.CachesShadow(index))
                 statics++;
             else
                 moving++;
