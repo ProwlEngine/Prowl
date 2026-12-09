@@ -670,7 +670,7 @@ public enum PostEffectInputs
 /// </summary>
 public abstract class PostEffect : VolumeComponent<PostEffectFeature>
 {
-    /// <summary>The fragment shader, after Graphite/Fullscreen.glsl.</summary>
+    /// <summary>The fragment shader, after Graphite/Fullscreen.glsl and Graphite/Internal/PostView.glsl.</summary>
     protected abstract string Shader { get; }
 
     /// <summary>When the effect runs.</summary>
@@ -692,7 +692,8 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
             _ => RenderSlot.DisplayPost,
         };
         bool tonemap = Stage == PostEffectStage.Tonemap;
-        string shader = tonemap ? TonemapShader(Shader) : Shader;
+        string body = "#include \"Graphite/Internal/PostView.glsl\"\n" + Shader;
+        string shader = tonemap ? TonemapShader(body) : body;
         return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, Reads, ParameterFields(GetType()), tonemap);
     }
 
