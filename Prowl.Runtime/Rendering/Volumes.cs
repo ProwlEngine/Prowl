@@ -649,7 +649,10 @@ public enum PostEffectInputs
 /// and enums as themselves, doubles as floats, bools as a float 0 or 1, colours, Float2 to Float4 and Int2 to Int4 as
 /// vectors, Float4x4 as a mat4, and any texture as its sampler, a Texture3D as a sampler3D, a Cubemap as a samplerCube.
 /// A texture not loaded yet reads as empty.
-/// The shader reads the colour with Graphite_SampleSource(vUV) and writes outColor.
+/// The shader reads the colour with Graphite_SampleSource(vUV) and writes outColor. Scene textures asked for through
+/// <see cref="Reads"/> are declared as GRAPHITE_SCREEN_TEXTURE and read with Graphite_Sample or Graphite_Fetch, so the
+/// effect also runs on layered views. Graphite_PostView() gives the view, and Graphite_PostLinearDepth turns a depth
+/// into a distance along it.
 /// <code>
 /// [VolumeComponentMenu("Custom/Invert")]
 /// public sealed class Invert : PostEffect
