@@ -102,7 +102,7 @@ public readonly struct FeatureView
     internal FeatureView Culled(bool sceneColor, bool sceneDepth, bool backDepth, bool cascades, bool decals, bool displacement)
         => this with
         {
-            ReadsSceneColor = sceneColor, ReadsSceneDepth = sceneDepth, ReadsBackDepth = backDepth, HasCascades = cascades, HasDecals = decals,
+            HasSceneColor = sceneColor, HasSceneDepth = sceneDepth, HasBackDepth = backDepth, HasCascades = cascades, HasDecals = decals,
             HasDisplacement = displacement,
         };
 
@@ -162,14 +162,10 @@ public readonly struct FeatureView
     /// <summary>Whether the view blends over what its target holds, its scene cleared to transparent black.</summary>
     public bool Overlay { get; }
 
-    /// <summary>Whether the view's transparent renderables sample its scene colour this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsSceneColor { get; private init; }
-
-    /// <summary>Whether the view's transparent renderables fetch its scene depth this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsSceneDepth { get; private init; }
-
-    /// <summary>Whether the view's transmissive renderables read its back depth this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsBackDepth { get; private init; }
+    // Whether the view has its scene colour, scene depth and back depth copies this frame, which their producers fill
+    internal bool HasSceneColor { get; init; }
+    internal bool HasSceneDepth { get; init; }
+    internal bool HasBackDepth { get; init; }
 
     /// <summary>Whether the view has directional cascades this frame. Known from HasWork on, not in IsActive.</summary>
     public bool HasCascades { get; private init; }
@@ -215,6 +211,16 @@ public enum SceneTargets
     /// <see cref="FeatureContext.Reactive"/>. A view has it only on frames it draws a transmissive surface, else null.
     /// </summary>
     Reactive = 8,
+}
+
+/// <summary>The copies of a view's scene that renderables read: its colour, its depth and its volumes' back depth.</summary>
+[Flags]
+internal enum SceneCopies : byte
+{
+    None = 0,
+    Color = 1,
+    Depth = 2,
+    BackDepth = 4,
 }
 
 /// <summary>
@@ -366,9 +372,6 @@ public abstract class RenderFeature : RenderExtension
 
     /// <summary>The scene targets past colour and depth the feature reads, so its views have them.</summary>
     public SceneTargets SceneReads { get; }
-
-    /// <summary>Whether the view copies its opaque colour every frame for it, read before the copy as last frame's.</summary>
-    public virtual bool KeepsSceneColor => false;
 
     /// <summary>
     /// The pass types the feature draws through <see cref="FeatureContext.DrawPass"/>, the shader passes tagged
@@ -885,7 +888,39 @@ public sealed class FeatureBuilder
             return;
         _pass.Draws = true;
         View.Frame.DeclareDrawReads(View, _graph, View.Camera, View.ScreenVisibilityWritten, View.ScreenIrradianceWritten);
+        View.ReadCopies(_graph, DrawnCopies());
     }
+
+    // The scene copies the lists the feature draws read: those of its passes, and from the Transparent slot on with
+    // Forward the transparent list
+    private SceneCopies DrawnCopies()
+    {
+        SceneCopies copies = SceneCopies.None;
+        foreach (PassType type in _pass.Feature.PassArray)
+        {
+            if (View.Camera.FindList(type) is { } list)
+                copies |= list.Copies;
+            if (type == PassType.Forward && _pass.Feature.Slot >= RenderSlot.Transparent)
+                copies |= View.Camera.Transparent.Copies;
+        }
+        return copies;
+    }
+
+    /// <summary>
+    /// Reads the view's scene colour copy, <see cref="FeatureContext.SceneColorCopy"/>: this frame's from a feature after
+    /// the copy, last frame's from one before it, which keeps the copy made every frame.
+    /// </summary>
+    public void ReadSceneColorCopy()
+    {
+        CameraFrame camera = View.Camera;
+        camera.SceneColorUsed = true;
+        camera.EnsureSceneColor(View.View.Width, View.View.Height, (uint)View.Shape.Layers, camera.Build.ColorFormatOf(View.Shape));
+        View.View = View.View with { HasSceneColor = true };
+        View.ReadCopies(_graph, SceneCopies.Color);
+    }
+
+    /// <summary>Writes one of the view's scene copies, which passes after read, so the copy is culled when none of them runs.</summary>
+    internal void WriteCopy(SceneCopies copy) => View.WriteCopy(_graph, copy);
 
     /// <summary>
     /// Writes the view's screen lighting, which renderables drawn after read through Graphite_IndirectDiffuse and
@@ -943,13 +978,14 @@ public sealed class FeatureBuilder
 
     /// <summary>
     /// The view's back depth, which passes tagged "BackDepth" = "Read" read, for the BackDepth pass to be drawn into on
-    /// frames <see cref="FeatureView.ReadsBackDepth"/>, as <see cref="TransmissionDepthFeature"/> does.
+    /// frames a transparent pass reads it, as <see cref="TransmissionDepthFeature"/> does.
     /// </summary>
     public TextureHandle WriteBackDepth()
     {
         if (!View.Camera.BackDepthUsed || View.Camera.BackDepth is not { } target)
             throw new InvalidOperationException($"{_pass.Name} draws the view's back depth, which the view does not read this frame.");
-        return _graph.Write(FrameGraph.Import(target), TextureState.Attachment);
+        WriteCopy(SceneCopies.BackDepth);
+        return _graph.Write(FrameGraph.Import(target, keepsWrites: false), TextureState.Attachment);
     }
 
     /// <summary>
@@ -1249,13 +1285,13 @@ public sealed class FeatureContext
     }
 
     /// <summary>
-    /// The view's scene colour, which passes tagged "SceneColor" = "Read" sample, on frames <see cref="FeatureView.ReadsSceneColor"/>,
+    /// The view's scene colour, which passes tagged "SceneColor" = "Read" sample, on frames one of the view's lists does,
     /// for a feature in the OpaqueColor slot to copy the colour into and fill the mips of, as <see cref="SceneColorFeature"/> does.
     /// </summary>
     public Texture? SceneColorCopy => _pass.Camera.SceneColorUsed ? _pass.Camera.SceneColor : null;
 
     /// <summary>
-    /// The view's scene depth, which passes tagged "SceneDepth" = "Read" fetch, on frames <see cref="FeatureView.ReadsSceneDepth"/>,
+    /// The view's scene depth, which passes tagged "SceneDepth" = "Read" fetch, on frames one of the view's lists does,
     /// for a feature in the OpaqueColor slot to copy the depth into, as <see cref="SceneDepthFeature"/> does.
     /// </summary>
     public Texture? SceneDepthCopy => _pass.Camera.SceneDepthUsed ? _pass.Camera.SceneDepth : null;
@@ -1653,12 +1689,12 @@ public sealed class SceneColorFeature : RenderFeature
 {
     internal SceneColorFeature() : base(RenderSlot.OpaqueColor, group: FeatureGroup.SceneColor, runsOn: ViewKinds.All) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsSceneColor;
+    public override bool HasWork(in FeatureView view) => view.HasSceneColor;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
         builder.ReadColor();
-        builder.HasSideEffects();
+        builder.WriteCopy(SceneCopies.Color);
     }
 
     public override void Render(FeatureContext context)
@@ -1746,12 +1782,12 @@ public sealed class SceneDepthFeature : RenderFeature
 {
     internal SceneDepthFeature() : base(RenderSlot.OpaqueColor, group: FeatureGroup.SceneDepth, runsOn: ViewKinds.All) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsSceneDepth;
+    public override bool HasWork(in FeatureView view) => view.HasSceneDepth;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
         builder.ReadScene();
-        builder.HasSideEffects();
+        builder.WriteCopy(SceneCopies.Depth);
     }
 
     public override void Render(FeatureContext context)
@@ -1777,7 +1813,7 @@ public sealed class TransmissionDepthFeature : RenderFeature
 
     internal TransmissionDepthFeature() : base(RenderSlot.OpaqueColor, 1, FeatureGroup.BackDepth, ViewKinds.All, passes: [PassType.BackDepth]) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsBackDepth;
+    public override bool HasWork(in FeatureView view) => view.HasBackDepth;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {

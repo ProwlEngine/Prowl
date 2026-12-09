@@ -11,6 +11,7 @@ internal sealed class FrameResource
     public bool IsTexture;
     public Lifetime Lifetime;
     public bool Imported;
+    public bool KeepsWrites;
     public bool IsTarget;
     public GraphTextureDesc Texture;
     public GraphBufferDesc Buffer;
@@ -42,6 +43,7 @@ internal sealed class FrameResource
         IsTexture = false;
         Lifetime = default;
         Imported = false;
+        KeepsWrites = false;
         IsTarget = false;
         Texture = default;
         Buffer = default;

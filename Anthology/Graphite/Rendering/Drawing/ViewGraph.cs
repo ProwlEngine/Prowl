@@ -61,6 +61,9 @@ internal sealed class ViewGraph
     public bool ScreenIrradianceWritten { get; set; }
     public bool Upscaled { get; set; }
 
+    private readonly BufferHandle?[] _copies = new BufferHandle?[3];
+    private SceneCopies _readBeforeCopy;
+
     /// <summary>Whether a feature added so far encodes the colour for display, so colours made from here on hold 0 to 1.</summary>
     public bool DisplayEncoded { get; set; }
     public FeatureView View { get; set; }
@@ -127,6 +130,32 @@ internal sealed class ViewGraph
         CurrentIsScene = SceneWritten = CurrentWritten = true;
     }
 
+    /// <summary>Declares a feature reads scene copies: those made this frame by name, the rest kept for it from last frame's.</summary>
+    public void ReadCopies(PassBuilder builder, SceneCopies copies)
+    {
+        for (int i = 0; i < _copies.Length; i++)
+        {
+            SceneCopies copy = (SceneCopies)(1 << i);
+            if ((copies & copy) == 0)
+                continue;
+            if (_copies[i] is { } written)
+                builder.Read(written, BufferAccess.ShaderRead);
+            else
+                _readBeforeCopy |= copy;
+        }
+    }
+
+    /// <summary>Writes a scene copy's name, kept when a feature before it read last frame's.</summary>
+    public void WriteCopy(PassBuilder builder, SceneCopies copy)
+    {
+        int index = System.Numerics.BitOperations.TrailingZeroCount((int)copy);
+        _copies[index] = builder.Write(Graph.Create(s_copyIds[index], GraphBufferDesc.Structured(4, 4), scope: Camera.View.ViewId));
+        if ((_readBeforeCopy & copy) != 0)
+            builder.HasSideEffects();
+    }
+
+    private static readonly RenderResourceID[] s_copyIds = [RenderResourceID.Intern("SceneColorCopy"), RenderResourceID.Intern("SceneDepthCopy"), RenderResourceID.Intern("BackDepthCopy")];
+
     /// <summary>Adds the view's passes: its features in order.</summary>
     public void Build(CameraShape shape)
     {
@@ -137,6 +166,8 @@ internal sealed class ViewGraph
         Current = Scene = default;
         CurrentIsScene = true;
         CurrentWritten = SceneWritten = ScreenVisibilityWritten = ScreenIrradianceWritten = Upscaled = DisplayEncoded = false;
+        Array.Clear(_copies);
+        _readBeforeCopy = SceneCopies.None;
         Camera.Info = Camera.Info.Culled(Camera.SceneColorUsed, Camera.SceneDepthUsed, Camera.BackDepthUsed, Camera.Shadows.FirstCascade() != null,
             Camera.BinCounts[SpatialIndex.DecalsSet] > 0, Camera.Displaces && Camera.Info.DisplacementCell > 0 && Camera.Selected.Exists(static feature => feature.Group == FeatureGroup.Displacement))
             with { Occludes = Camera.Occludes && !Camera.CullFrozen };

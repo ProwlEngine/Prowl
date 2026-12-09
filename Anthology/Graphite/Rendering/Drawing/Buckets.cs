@@ -722,6 +722,9 @@ internal sealed class GpuSegment
 /// <summary>What one pass of one view draws this frame: the instance list, the indirect commands, their draw records and the calls over them.</summary>
 internal sealed class DrawList
 {
+    /// <summary>The copies of the view's scene its renderables read this frame.</summary>
+    public SceneCopies Copies;
+
     /// <summary>The bits of an instance word holding its object, the rest carrying a cross fade.</summary>
     public const uint ObjectMask = 0xFFFFFF;
 

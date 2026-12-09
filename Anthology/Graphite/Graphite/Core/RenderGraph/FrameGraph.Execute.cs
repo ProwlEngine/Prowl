@@ -136,7 +136,8 @@ public sealed partial class FrameGraph
             if (!access.IsOutput)
                 continue;
             writes = true;
-            if (!_resources[access.Resource].IsTransient || _used[access.Resource])
+            FrameResource resource = _resources[access.Resource];
+            if (_used[access.Resource] || (resource.Imported ? resource.KeepsWrites : resource.IsRetained))
                 return true;
         }
         return !writes;

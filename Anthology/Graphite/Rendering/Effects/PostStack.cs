@@ -518,9 +518,6 @@ public sealed class ScreenSpaceReflections : LibraryEffect
         _reproject = Program("Ssr", "#define SSR_REPROJECT 1\n", source: false);
     }
 
-
-    public override bool KeepsSceneColor => true;
-
     /// <summary>The resolution rays are traced at.</summary>
     public EffectResolution RayResolution { get; set; } = EffectResolution.Half;
 
@@ -567,6 +564,7 @@ public sealed class ScreenSpaceReflections : LibraryEffect
     {
         builder.ReadScene();
         builder.DrawsRenderables();
+        builder.ReadSceneColorCopy();
         ViewState state = builder.GetViewState<ViewState>();
         state.GBuffer = GBufferRead.Declare(builder);
         state.Source = builder.Temporary("Source", view.Texture(Hdr));

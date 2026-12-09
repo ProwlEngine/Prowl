@@ -417,9 +417,7 @@ internal sealed partial class FramePipeline : IDisposable
         ResolveScreenLighting(camera, shape, width, height);
         camera.ListSelectedPasses();
         Prepare(camera, view, world, time, width, height);
-        UpdateSceneColor(camera, shape, width, height);
-        UpdateSceneDepth(camera, shape, width, height);
-        UpdateBackDepth(camera, shape, width, height);
+        UpdateSceneCopies(camera, shape, width, height);
         camera.FogWritten = false;
         if ((shape.Targets & SceneTargets.Reactive) != 0 && !DrawsTransmission(camera))
             camera.ShapeKey = shape with { Targets = shape.Targets & ~SceneTargets.Reactive };
@@ -583,48 +581,46 @@ internal sealed partial class FramePipeline : IDisposable
         }
     }
 
-    // Whether the view's transparent list or a feature's pass list reads the scene colour this frame, or a feature keeps
-    // it. Returns whether its
-    // copy was just made, which adds the copy to the view's graph; the lists keep their order through that rebuild, so
-    // what Prepare uploaded holds.
-    private void UpdateSceneColor(CameraFrame camera, CameraShape shape, uint width, uint height)
+    // The copies each of the view's lists reads this frame, then the copies made for any of them. A copy's pass runs
+    // only when a feature drawing a list that reads it runs after it.
+    private void UpdateSceneCopies(CameraFrame camera, CameraShape shape, uint width, uint height)
     {
-        bool used = ListsRead(camera, static (shader, pass) => shader.PassReadsSceneColor(pass)) || camera.Selected.Exists(static feature => feature.KeepsSceneColor);
-        camera.SceneColorUsed = used;
-        if (used)
-            camera.EnsureSceneColor(width, height, (uint)shape.Layers, camera.Build.ColorFormatOf(shape));
-    }
-
-    // Whether the view's transparent list or a feature's pass list reads the scene depth this frame, which makes the copy
-    private void UpdateSceneDepth(CameraFrame camera, CameraShape shape, uint width, uint height)
-    {
-        bool used = ListsRead(camera, static (shader, pass) => shader.PassReadsSceneDepth(pass));
-        camera.SceneDepthUsed = used;
-        if (used)
-            camera.EnsureSceneDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
-    }
-
-    private bool ListsRead(CameraFrame camera, Func<Shader, int, bool> reads)
-    {
-        if (ListReads(camera, camera.Transparent, reads))
-            return true;
+        SceneCopies all = MarkCopies(camera, camera.Transparent);
         foreach ((PassType _, DrawList list) in camera.PassLists)
-        {
-            if (ListReads(camera, list, reads))
-                return true;
-        }
-        return false;
+            all |= MarkCopies(camera, list);
+        if (camera.FindList(PassType.BackDepth) is not { Calls.Count: > 0 })
+            all &= ~SceneCopies.BackDepth;
+
+        camera.SceneColorUsed = (all & SceneCopies.Color) != 0;
+        if (camera.SceneColorUsed)
+            camera.EnsureSceneColor(width, height, (uint)shape.Layers, camera.Build.ColorFormatOf(shape));
+        camera.SceneDepthUsed = (all & SceneCopies.Depth) != 0;
+        if (camera.SceneDepthUsed)
+            camera.EnsureSceneDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
+        camera.BackDepthUsed = (all & SceneCopies.BackDepth) != 0;
+        if (camera.BackDepthUsed)
+            camera.EnsureBackDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
     }
 
-    private bool ListReads(CameraFrame camera, DrawList list, Func<Shader, int, bool> reads)
+    private SceneCopies MarkCopies(CameraFrame camera, DrawList list)
     {
+        SceneCopies copies = SceneCopies.None;
         foreach (DrawCall call in list.Calls)
         {
             DrawProgram program = DrawPrograms[call.Program];
-            if (reads(program.Shader, program.PassIndex) && program.Shader.PassReadsIn(program.PassIndex, camera.Keywords))
-                return true;
+            Shader shader = program.Shader;
+            int pass = program.PassIndex;
+            if (!shader.PassReadsIn(pass, camera.Keywords))
+                continue;
+            if (shader.PassReadsSceneColor(pass))
+                copies |= SceneCopies.Color;
+            if (shader.PassReadsSceneDepth(pass))
+                copies |= SceneCopies.Depth;
+            if (shader.PassReadsBackDepth(pass))
+                copies |= SceneCopies.BackDepth;
         }
-        return false;
+        list.Copies = copies;
+        return copies;
     }
 
     // Whether the view's transparent list holds a Transmission pass, the only writer of the reactive mask
@@ -637,29 +633,6 @@ internal sealed partial class FramePipeline : IDisposable
                 return true;
         }
         return false;
-    }
-
-    // Whether the view's transparent list reads the back depth of its volumes this frame and any volume draws it
-    private void UpdateBackDepth(CameraFrame camera, CameraShape shape, uint width, uint height)
-    {
-        bool used = false;
-        if (camera.FindList(PassType.BackDepth) is not { Calls.Count: > 0 })
-        {
-            camera.BackDepthUsed = false;
-            return;
-        }
-        foreach (DrawCall call in camera.Transparent.Calls)
-        {
-            DrawProgram program = DrawPrograms[call.Program];
-            if (program.Shader.PassReadsBackDepth(program.PassIndex) && program.Shader.PassReadsIn(program.PassIndex, camera.Keywords))
-            {
-                used = true;
-                break;
-            }
-        }
-        camera.BackDepthUsed = used;
-        if (used)
-            camera.EnsureBackDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
     }
 
     internal FrameTime CurrentTime => _currentTime;

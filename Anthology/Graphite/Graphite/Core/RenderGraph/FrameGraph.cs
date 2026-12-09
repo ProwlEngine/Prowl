@@ -89,18 +89,23 @@ public sealed partial class FrameGraph : IDisposable
         return new BufferHandle(id, index, 0);
     }
 
-    public TextureHandle Import(RenderTexture texture)
+    /// <summary>
+    /// Imports a texture. Its writes keep their passes unless <paramref name="keepsWrites"/> is false, for a texture only
+    /// passes later in the frame read, so a pass writing it is culled when none of them runs.
+    /// </summary>
+    public TextureHandle Import(RenderTexture texture, bool keepsWrites = true)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        return ImportTexture(texture, texture);
+        return ImportTexture(texture, texture, keepsWrites);
     }
 
-    public TextureHandle Import(Texture texture)
+    /// <inheritdoc cref="Import(RenderTexture, bool)"/>
+    public TextureHandle Import(Texture texture, bool keepsWrites = true)
     {
         ArgumentNullException.ThrowIfNull(texture);
         if (_imported.TryGetValue(texture, out int existing))
             return TextureHandleOf(existing);
-        return ImportTexture(texture, new RenderTexture(texture));
+        return ImportTexture(texture, new RenderTexture(texture), keepsWrites);
     }
 
     public BufferHandle Import(DeviceBuffer buffer)
@@ -222,13 +227,14 @@ public sealed partial class FrameGraph : IDisposable
         return new TextureHandle(resource.Id, index, resource.Version);
     }
 
-    private TextureHandle ImportTexture(object key, RenderTexture texture)
+    private TextureHandle ImportTexture(object key, RenderTexture texture, bool keepsWrites)
     {
         if (_imported.TryGetValue(key, out int existing))
             return TextureHandleOf(existing);
 
         int index = NewImport(key, isTexture: true, texture.Name, out FrameResource resource);
         resource.ImportedTexture = texture;
+        resource.KeepsWrites = keepsWrites;
         return new TextureHandle(resource.Id, index, 0);
     }
 
@@ -240,6 +246,7 @@ public sealed partial class FrameGraph : IDisposable
         resource.Scope = index;
         resource.IsTexture = isTexture;
         resource.Imported = true;
+        resource.KeepsWrites = true;
         _imported.Add(key, index);
         return index;
     }
