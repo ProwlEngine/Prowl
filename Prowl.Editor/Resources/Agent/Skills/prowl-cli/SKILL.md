@@ -1,16 +1,18 @@
 ---
 name: prowl-cli
-description: Drive the open Prowl editor from the terminal with the prowl CLI. Use for building or changing scenes, creating and editing assets, writing and compiling scripts, entering play mode to test, simulating input, taking screenshots, and building the game.
+description: Drive the Prowl editor from the terminal with the prowl CLI, which starts the editor if needed and can close it. Use for building or changing scenes, creating and editing assets, writing and compiling scripts, entering play mode to test, simulating input, taking screenshots, and building the game.
 ---
 
 # Driving the Prowl editor
 
-The editor must be open with this project. Run the CLI from the project root (from a subfolder use the path to it, such as `../../Library/prowl`):
+Run the CLI from the project root (from a subfolder use the path to it, such as `../../Library/prowl`):
 
 - bash: `Library/prowl <verb> ...`
 - cmd or PowerShell: `Library\prowl.cmd <verb> ...`
 
-The verbs are `status`, `command`, `eval` and `eval_file`. **Every command in this guide runs as `Library/prowl command <name> ...`**, for example `Library/prowl command tree --depth 2`. `Library/prowl command` on its own lists every command with its arguments and defaults.
+If no editor has the project open, every verb except `status` and `quit` starts the editor and waits for it to finish opening the project, which can take a few minutes. Pass `--no-launch` to fail instead. `status` reports whether an editor is running without starting one.
+
+The verbs are `status`, `quit`, `command`, `eval` and `eval_file`. `quit` closes the editor and waits for it to exit. It refuses while anything is unsaved: `quit --save` saves every changed scene and the prefab or model being edited first (stop play mode first, and give never saved scenes a path with `scene --action saveas`), and `quit --discard` loses the changes. With no editor running, `quit` does nothing and succeeds. **Every command in this guide runs as `Library/prowl command <name> ...`**, for example `Library/prowl command tree --depth 2`. `Library/prowl command` on its own lists every command with its arguments and defaults.
 
 Arguments are positional in declared order, or `--name value`, or `--name=value`. A bool flag needs no value. Everything after `--` is positional. An argument that is just `-` is read from stdin, for example `command set /Player:Stats --values - < stats.json`. Add `--json` for raw JSON and `--timeout <seconds>` for long commands. Exit code 0 is success, 1 is an error with the reason on stderr, 130 is cancelled. Logs written while a command ran come back on stderr too.
 
