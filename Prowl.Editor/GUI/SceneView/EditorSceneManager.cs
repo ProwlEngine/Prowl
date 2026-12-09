@@ -585,14 +585,25 @@ public static class EditorSceneManager
 
     private static bool Write(OpenScene scene, string relativePath)
     {
+        relativePath = EditorAssetBackend.NormalizePath(relativePath);
         if (Project.Current == null || scene.Section is not { IsLoaded: true } section) return false;
         if (IsolatedWorld.Current is { } session)
         {
             Debug.LogWarning($"Cannot save a scene while editing {session.Name}. Leave it first.");
             return false;
         }
+        if (!Project.Current.KeepsAssetPath(relativePath))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: scenes are saved in Assets or inside a package.");
+            return false;
+        }
+        if (FolderLock.IsLocked(relativePath, out string reason))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: {reason}");
+            return false;
+        }
 
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, relativePath);
+        string absolutePath = Project.Current.GetAbsolutePath(relativePath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);
 
         try
@@ -701,7 +712,7 @@ public static class EditorSceneManager
     {
         string? path = EditorAssetBackend.Instance?.GetEntry(scene.AssetID)?.Path;
         if (path == null || Project.Current == null) throw new InvalidOperationException($"'{scene.Name}' has no file in the project.");
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, path);
+        string absolutePath = Project.Current.GetAbsolutePath(path);
         if (!File.Exists(absolutePath)) throw new InvalidOperationException($"Scene file not found: {absolutePath}");
 
         var echo = EchoObject.ReadFromString(File.ReadAllText(absolutePath));

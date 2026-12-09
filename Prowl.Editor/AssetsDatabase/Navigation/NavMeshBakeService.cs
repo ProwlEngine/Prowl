@@ -115,7 +115,8 @@ public sealed class NavMeshBakeService
         {
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             string fileRel = BakePath(surface);
-            string fileAbs = Path.Combine(Project.Current!.AssetsPath, fileRel);
+            if (EditorAssetBackend.RefusesWrite(fileRel)) return false;
+            string fileAbs = Project.Current!.GetAbsolutePath(fileRel);
             string? dirAbs = Path.GetDirectoryName(fileAbs);
             if (!string.IsNullOrEmpty(dirAbs))
                 Directory.CreateDirectory(dirAbs);
@@ -152,7 +153,8 @@ public sealed class NavMeshBakeService
 
         Guid assignedGuid = surface.NavMeshData is { } assignedData ? assignedData.AssetID : Guid.Empty;
         string? assigned = db.GuidToPath(assignedGuid);
-        if (!string.IsNullOrEmpty(assigned) && !othersAssets.Contains(assignedGuid))
+        // A navmesh in a locked folder (a package's) is left as it is, and the bake goes beside the scene instead.
+        if (!string.IsNullOrEmpty(assigned) && !othersAssets.Contains(assignedGuid) && !FolderLock.IsLocked(assigned, out _))
             return assigned;
 
         (string folder, string name) = DefaultBakeName(surface);

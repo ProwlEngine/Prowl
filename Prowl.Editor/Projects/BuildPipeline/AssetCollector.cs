@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Prowl.Editor.Projects;
+using Prowl.Editor.Projects.Scripting;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Build;
@@ -22,11 +24,13 @@ public static class AssetCollector
 
     /// <summary>
     /// Collect all assets needed for a set of scenes.
-    /// Walks dependencies transitively and includes all Resources/ folder assets.
+    /// Walks dependencies transitively and includes all Resources/ folder assets. Throws InvalidOperationException
+    /// when Packages/manifest.json can't be read, since then which packages stay out of the player is unknown.
     /// </summary>
-    public static CollectionResult Collect(EditorAssetBackend db, List<Guid> sceneGuids, bool dependenciesOnly)
+    public static CollectionResult Collect(EditorAssetBackend db, Packages.EditorOnlyPackages editorOnlyPackages, List<Guid> sceneGuids, bool dependenciesOnly)
     {
         ArgumentNullException.ThrowIfNull(db);
+        editorOnlyPackages.ThrowIfUnreadable();
 
         var allAssets = new HashSet<Guid>();
         var resourcesMap = new List<ResourceEntry>();
@@ -54,7 +58,7 @@ public static class AssetCollector
 
         // Always include Resources/ folder assets regardless of dependency mode
         var resourceGuids = new List<Guid>();
-        foreach (AssetEntry? entry in entries.OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (AssetEntry? entry in EditorAssetBackend.InResourceOrder(entries))
         {
             if (!IsResourcesAsset(entry.Path)) continue;
 
@@ -103,7 +107,7 @@ public static class AssetCollector
         var editorOnly = new HashSet<Guid>();
         foreach (AssetEntry? entry in entries)
         {
-            if (!IsEditorOnly(entry, editorOnlyImporters)) continue;
+            if (!IsEditorOnly(entry, editorOnlyImporters) && !InEditorOnlyPackage(entry.Path, editorOnlyPackages)) continue;
             editorOnly.Add(entry.Guid);
             foreach (SubAssetEntry sub in entry.SubAssets)
                 editorOnly.Add(sub.Guid);
@@ -133,6 +137,9 @@ public static class AssetCollector
 
         return new CollectionResult { AllAssets = allAssets, ResourcesMap = resourcesMap };
     }
+
+    private static bool InEditorOnlyPackage(string assetPath, Packages.EditorOnlyPackages editorOnly)
+        => Project.PackageNameOf(assetPath) is { } name && editorOnly.Contains(name);
 
     /// <summary>
     /// An asset is editor-only (excluded from build packaging by default - see <see cref="Collect"/>'s

@@ -301,7 +301,9 @@ public sealed class ButtonBuilder
                 }
             }
 
-            bool isHovered = interactive && _paper.IsParentHovered;
+            // A disabled or busy button still says why on hover; only its look stays still.
+            bool pointerOver = _paper.IsParentHovered;
+            bool isHovered = interactive && pointerOver;
             bool isPressed = interactive && _paper.IsParentActive;
             bool isFocused = interactive && _paper.IsElementFocused(handle.Data.ID);
 
@@ -373,7 +375,7 @@ public sealed class ButtonBuilder
             _customContent?.Invoke();
 
             // Hover tooltip routed through the shared TooltipSystem (drawn in Origami.EndFrame).
-            if (!string.IsNullOrEmpty(_tooltip) && isHovered)
+            if (!string.IsNullOrEmpty(_tooltip) && pointerOver)
                 TooltipSystem.Hover(handle, _tooltip!);
         }
     }
@@ -502,7 +504,11 @@ public sealed class ButtonBuilder
             else if (s.LeadingIconObj != null)
                 s.LeadingIconObj.Draw(canvas, new Rect(new Float2(lx, ly), new Float2(lx + iconSize, ly + iconSize)), labelCol);
             else if (s.LeadingIcon != null)
+            {
+                // A glyph is as wide as it is, not as tall as the font: centre what is drawn in an icon-only button.
+                if (s.IconOnly) lx += (iconSize - (float)canvas.MeasureText(s.LeadingIcon, s.FontSize, s.Font).X) * 0.5f;
                 canvas.DrawText(s.LeadingIcon, lx, ly, labelCol, s.FontSize, s.Font);
+            }
             contentX += iconSize + (drawLabel ? Gap : 0);
         }
 

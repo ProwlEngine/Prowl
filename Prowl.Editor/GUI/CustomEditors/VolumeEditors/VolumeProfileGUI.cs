@@ -32,7 +32,6 @@ namespace Prowl.Editor.Inspector;
 /// </summary>
 public static class VolumeProfileGUI
 {
-    private static readonly HashSet<string> s_collapsed = [];
     private static readonly ReloadCache<int, List<Type>> s_types = new(_ => [.. EditorUtils.GetAllTypes()
         .Where(t => typeof(VolumeComponent).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null)
         .OrderBy(VolumeComponent.MenuPath, StringComparer.OrdinalIgnoreCase)]);
@@ -96,42 +95,9 @@ public static class VolumeProfileGUI
 
     private static void DrawCard(Paper paper, string id, VolumeProfile profile, VolumeComponent component, Scribe.FontFile font, Action<string> record, EngineObject recordHolder)
     {
-        bool expanded = !s_collapsed.Contains(id);
-        Scribe.FontFile semi = EditorTheme.FontSemiBold ?? font;
         string title = Leaf(VolumeComponent.MenuPath(component.GetType()));
-
-        using (paper.Column($"{id}_card").Height(UnitValue.Auto).Margin(Origami.Current.Metrics.Padding, Origami.Current.Metrics.Padding, 0, Origami.Current.Metrics.Spacing)
-            .Rounded(EditorTheme.Roundness).BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
-        {
-            using (paper.Row($"{id}_head").Height(30).Padding(8, 6, 0, 0).Gap(6).Enter())
-            {
-                using (paper.Box($"{id}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
-                    Origami.Checkbox(paper, $"{id}_en", component.Active, v => { record("Toggle Override"); component.Active = v; }).NoLabel().Show();
-
-                using (paper.Row($"{id}_click").Width(UnitValue.Stretch()).Height(30).Gap(6).Rounded(EditorTheme.Roundness)
-                    .Hovered.BackgroundColor(Color.FromArgb(13, EditorTheme.Purple400)).End()
-                    .OnClick(id, (key, _) => { if (!s_collapsed.Remove(key)) s_collapsed.Add(key); }).Enter())
-                {
-                    paper.Box($"{id}_chev").Width(11).Height(30).IsNotInteractable()
-                        .Text(expanded ? EditorIcons.ChevronDown : EditorIcons.ChevronRight, font)
-                        .TextColor(EditorTheme.Ink300).FontSize(10f).Alignment(TextAlignment.MiddleCenter);
-                    paper.Box($"{id}_title").Width(UnitValue.Stretch()).Height(30).IsNotInteractable()
-                        .Text(title, semi).TextColor(component.Active ? EditorTheme.Ink500 : EditorTheme.Ink300)
-                        .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft);
-                }
-
-                HeaderText(paper, $"{id}_all", "All", () => { record("Override All"); component.SetAllOverrides(true); });
-                HeaderText(paper, $"{id}_none", "None", () => { record("Override None"); component.SetAllOverrides(false); });
-                EditorGUI.HeaderIconButton(paper, $"{id}_remove", EditorIcons.Trash, Loc.Get("inspector.remove"), () =>
-                {
-                    record("Remove Override");
-                    profile.Remove(component.GetType());
-                });
-            }
-
-            if (!expanded) return;
-
-            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(0, 0, 2, Origami.Current.Metrics.Spacing).Enter())
+        EditorCard.Draw(paper, id, title,
+            body: () =>
             {
                 CustomEditor? custom = EditorRegistries.GetCustomEditor(component.GetType());
                 if (custom != null)
@@ -140,8 +106,19 @@ public static class VolumeProfileGUI
                         custom.OnGUI(paper, $"{id}_custom", component);
                 }
                 else DrawParameters(paper, id, component, record);
-            }
-        }
+            },
+            active: component.Active,
+            setActive: v => { record("Toggle Override"); component.Active = v; },
+            headerExtras: () =>
+            {
+                HeaderText(paper, $"{id}_all", "All", () => { record("Override All"); component.SetAllOverrides(true); });
+                HeaderText(paper, $"{id}_none", "None", () => { record("Override None"); component.SetAllOverrides(false); });
+            },
+            onRemove: () =>
+            {
+                record("Remove Override");
+                profile.Remove(component.GetType());
+            });
     }
 
     private static void HeaderText(Paper paper, string id, string text, Action onClick)

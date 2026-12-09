@@ -47,6 +47,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private BuildSettings _settings = null!;
     private Project _project = null!;
     private BuildProgress? _progress;
+    private Packages.EditorOnlyPackages _editorOnly = Packages.EditorOnlyPackages.None;
 
     /// <summary>
     /// Guards the staged methods against being driven without <see cref="BuildAsync"/> having set the
@@ -93,6 +94,7 @@ public class DesktopBuildPipeline : BuildPipeline
         _settings = settings;
         _project = project;
         _progress = progress;
+        _editorOnly = Packages.EditorOnlyPackages.Read(project);
 
         var request = new BuildRequest
         {
@@ -284,6 +286,7 @@ public class DesktopBuildPipeline : BuildPipeline
                 $"A desktop build needs a {nameof(DesktopBuildProfile)}, got {request.Profile?.GetType().Name ?? "none"}.");
 
         PlatformTarget target = profile.Target;
+        _editorOnly.ThrowIfUnreadable();
 
         // Publish takes one identifier. A target naming several needs the architectures merged after the
         // fact, and shipping the first one under the target's name would be a lie about what was built.
@@ -322,10 +325,8 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         string architecture = ArchitectureOf(target.RuntimeIdentifiers[0]);
 
-        var wrong = PluginScanner.ScanAll(_project)
-            .Where(p => p.IsNative && p.AppliesToBuild(PlatformOf(target)))
-            .Where(p => !p.Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase)
-                     && !p.Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase))
+        var wrong = PluginScanner.ForBuild(PluginScanner.ScanAll(_project, _editorOnly), PlatformOf(target), architecture)
+            .Where(p => p.IsNative && !p.RunsOn(architecture))
             .Select(p => $"{p.FileName} ({p.Cpu})")
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -396,7 +397,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
         context.Log("Compiling game scripts for the player...");
         ScriptCompiler.PlayerCompileResult scripts = ScriptCompiler.CompileForPlayer(
-            _project, targetPlatform, PlayerDefines(_settings, this), request.Configuration, Path.Combine(buildTempDir, "Scripts"));
+            _project, _editorOnly, targetPlatform, PlayerDefines(_settings, this), request.Configuration, Path.Combine(buildTempDir, "Scripts"));
         if (!scripts.Result.Success)
             throw new InvalidOperationException($"Script compilation for the player failed:{Environment.NewLine}{scripts.Result.Errors}");
         List<ScriptCompiler.BuildAssembly> assemblies = scripts.Assemblies;
@@ -423,7 +424,7 @@ public class DesktopBuildPipeline : BuildPipeline
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
 
         context.Log("Start collecting assets...");
-        AssetCollector.CollectionResult collection = CollectAssets(_settings, _progress);
+        AssetCollector.CollectionResult collection = CollectAssets(_settings, _editorOnly, _progress);
         context.Log($"Collected {collection.AllAssets.Count} assets, {collection.ResourcesMap.Count} resources.");
 
         EditorAssetBackend? db = EditorAssetBackend.Instance;
@@ -646,7 +647,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task CopyPluginsStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        CopyPlugins(_project, plan.OutputDirectory, plan.TargetPlatform, _progress, ct);
+        CopyPlugins(_project, _editorOnly, plan.OutputDirectory, plan.TargetPlatform, ArchitectureOf(plan.Profile.RuntimeIdentifier), _progress, ct);
         return Task.CompletedTask;
     }
 
@@ -1130,42 +1131,27 @@ public class DesktopBuildPipeline : BuildPipeline
     /// by the managed assembly resolver), native plugins go to <c>runtimes/{rid}/native</c> (probed by
     /// the native resolver). Editor-only plugins and plugins not targeting this platform are skipped.
     /// </summary>
-    private static void CopyPlugins(Project project, string outputDir, string platform, BuildProgress? progress, CancellationToken ct)
+    private static void CopyPlugins(Project project, Packages.EditorOnlyPackages editorOnly, string outputDir, string platform, string architecture, BuildProgress? progress, CancellationToken ct)
     {
         string runtimesDir = Path.Combine(outputDir, "runtimes");
         int managed = 0, native = 0;
-        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (PluginInfo plugin in PluginScanner.ScanAll(project))
+        // The player's managed resolver probes runtimes/{assemblyName}.dll, not the file name on disk.
+        string Destination(PluginInfo plugin) => plugin.IsManaged
+            ? Path.Combine(runtimesDir, plugin.Identity + ".dll")
+            : Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform, architecture), "native", plugin.FileName);
+        List<PluginInfo> shipped = SameAssembly.FirstOfEach(PluginScanner.ForBuild(PluginScanner.ScanAll(project, editorOnly), platform, architecture),
+            Destination, p => p.AbsolutePath,
+            (kept, dropped) => Runtime.Debug.LogWarning($"[Build] {SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath)}"));
+
+        foreach (PluginInfo plugin in shipped)
         {
             ct.ThrowIfCancellationRequested();
-
-            if (!plugin.AppliesToBuild(platform)) continue;
-
-            string dest;
-            if (plugin.IsManaged)
-            {
-                // The player's managed resolver probes runtimes/{assemblyName}.dll - the CLR identity
-                // recorded in referencing assemblies, which is not necessarily the file name on disk.
-                string asmName;
-                try { asmName = AssemblyName.GetAssemblyName(plugin.AbsolutePath).Name ?? Path.GetFileNameWithoutExtension(plugin.FileName); }
-                catch { asmName = Path.GetFileNameWithoutExtension(plugin.FileName); }
-
-                Directory.CreateDirectory(runtimesDir);
-                dest = Path.Combine(runtimesDir, asmName + ".dll");
-                managed++;
-            }
-            else
-            {
-                string nativeDir = Path.Combine(runtimesDir, plugin.RuntimeIdentifierFor(platform), "native");
-                Directory.CreateDirectory(nativeDir);
-                dest = Path.Combine(nativeDir, plugin.FileName);
-                native++;
-            }
-
-            if (!written.Add(dest))
-                Runtime.Debug.LogWarning($"[Build] Plugin '{plugin.FileName}' overwrites '{Path.GetFileName(dest)}' (another plugin maps to the same destination).");
+            string dest = Destination(plugin);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             File.Copy(plugin.AbsolutePath, dest, true);
+            if (plugin.IsManaged) managed++;
+            else native++;
         }
 
         if (managed + native > 0)

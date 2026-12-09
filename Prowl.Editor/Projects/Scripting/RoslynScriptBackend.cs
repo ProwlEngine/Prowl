@@ -50,9 +50,15 @@ internal static class RoslynScriptBackend
         public bool AllowUnsafe;
         public OptimizationLevel Optimization;
 
+        // The analyzer assemblies whose generators ran last, and the driver that ran them, so a rerun only redoes what changed.
+        public string[] AnalyzerKeys = Array.Empty<string>();
+        public GeneratorDriver? Driver;
+
         // Snapshot of the last SUCCESSFUL compile, used to decide the whole unit skip.
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
+        public string[] SuccessAnalyzerKeys = Array.Empty<string>();
+        public string[] SuccessWeavers = Array.Empty<string>();
         public byte[]? Image;
         public MetadataReference? SelfReference;
         public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
@@ -112,22 +118,38 @@ internal static class RoslynScriptBackend
         OptimizationLevel optimization,
         IReadOnlyDictionary<string, MetadataReference> peerRefs,
         IReadOnlyList<string> nugetDllPaths,
-        CSharpParseOptions? parseOptions = null)
+        CSharpParseOptions? parseOptions = null,
+        IReadOnlyList<string>? analyzerPaths = null,
+        IReadOnlyDictionary<string, string>? buildProperties = null,
+        Packages.WeaveSetup? weaving = null,
+        IReadOnlyList<string>? peerPaths = null)
     {
+        string[] analyzers = [.. analyzerPaths ?? []];
+        var properties = new Dictionary<string, string>(buildProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
+        string[] analyzerKeys = [.. analyzers.Select(FolderKey), .. properties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
+        string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
         parseOptions ??= s_editorParseOptions;
         lock (s_lock)
         {
             // 1. Read + hash every source file.
             var currentHashes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
             var fileBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            var unreadable = new List<Diagnostic>();
             foreach (string file in unit.Scripts)
             {
                 byte[] bytes;
                 try { bytes = File.ReadAllBytes(file); }
-                catch { bytes = Array.Empty<byte>(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Compiled as empty, it would build without its types and call that a success.
+                    unreadable.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLSRC001", "Script not readable",
+                        "'{0}' could not be read: {1}", "Compiler", DiagnosticSeverity.Error, true), Location.None, file, ex.Message));
+                    continue;
+                }
                 fileBytes[file] = bytes;
                 currentHashes[file] = Fnv1a64(bytes);
             }
+            if (unreadable.Count > 0) return new CompileOutcome { Diagnostics = unreadable, Recompiled = true };
 
             List<MetadataReference> references = BuildReferences(unit, peerRefs, nugetDllPaths);
             s_states.TryGetValue(stateKey, out UnitState? state);
@@ -141,7 +163,9 @@ internal static class RoslynScriptBackend
             if (state?.Image != null
                 && state.AllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
-                && SameReferences(state.SuccessReferences, references))
+                && SameReferences(state.SuccessReferences, references)
+                && state.SuccessAnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
+                && state.SuccessWeavers.SequenceEqual(weavers))
             {
                 return new CompileOutcome
                 {
@@ -191,21 +215,51 @@ internal static class RoslynScriptBackend
                     BuildOptions(unit.AllowUnsafe, optimization));
             }
 
-            // 5. Emit with an embedded PDB.
+            // 5. Run the packages' source generators. What they add goes into the compilation that is emitted, not into
+            //    the one kept for the next run; the driver is kept instead and reruns only what changed.
+            var generatorDiagnostics = new List<Diagnostic>();
+            CSharpCompilation emitted = compilation;
+            GeneratorDriver? driver = null;
+            (ImmutableArray<ISourceGenerator> generators, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers) = LoadPackageAnalyzers(analyzers, generatorDiagnostics);
+            var options = new BuildPropertyOptions(properties);
+            if (generators.Length > 0)
+            {
+                driver = state?.Driver != null && state.AnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
+                    ? state.Driver.WithUpdatedParseOptions(parseOptions)
+                    : CSharpGeneratorDriver.Create(generators, parseOptions: parseOptions, optionsProvider: options);
+                driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation withGenerated, out ImmutableArray<Diagnostic> generatorErrors);
+                emitted = (CSharpCompilation)withGenerated;
+                generatorDiagnostics.AddRange(generatorErrors.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+            }
+
+            // 6. Emit with an embedded PDB.
             using var peStream = new MemoryStream();
-            EmitResult result = compilation.Emit(peStream,
+            EmitResult result = emitted.Emit(peStream,
                 options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
 
             var diagnostics = result.Diagnostics
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
                 .ToList();
-            diagnostics.AddRange(RunScriptAnalyzers(compilation));
+            diagnostics.AddRange(generatorDiagnostics);
+            diagnostics.AddRange(RunAnalyzers(emitted, packageAnalyzers, options));
 
             // An analyzer reporting an error is describing something that will not survive being run,
             // so it fails the compile the way the compiler's own errors do. Loading the assembly anyway
             // would report the problem and then hit it at run time regardless.
             bool blocked = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
             byte[]? image = result.Success && !blocked ? peStream.ToArray() : null;
+            MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
+
+            // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
+            if (image != null && weaving is { Weavers.Count: > 0 })
+            {
+                Ember.Weavers.WeaveResult woven = Ember.Weavers.WeavePipeline.Run(image, weaving.Target with
+                {
+                    References = [.. references.OfType<PortableExecutableReference>().Select(r => r.FilePath).OfType<string>().Concat(peerPaths ?? [])],
+                }, weaving.Weavers);
+                diagnostics.AddRange(woven.Diagnostics.Select(WeaverDiagnostic));
+                image = woven.Success ? woven.Image : null;
+            }
 
             // 6. Update state. Compilation/trees/refs reflect what we just built; the success snapshot
             //    only advances when the emit actually succeeded (so a repeat of failing source does not
@@ -218,13 +272,17 @@ internal static class RoslynScriptBackend
             state.AllowUnsafe = unit.AllowUnsafe;
             state.Optimization = optimization;
             state.Diagnostics = diagnostics;
+            state.AnalyzerKeys = analyzerKeys;
+            state.Driver = driver;
 
             if (image != null)
             {
                 state.SuccessHashes = currentHashes;
                 state.SuccessReferences = refArray;
+                state.SuccessAnalyzerKeys = analyzerKeys;
+                state.SuccessWeavers = weavers;
                 state.Image = image;
-                state.SelfReference = MetadataReference.CreateFromImage(image);
+                state.SelfReference = selfReference;
             }
             s_states[stateKey] = state;
 
@@ -238,26 +296,139 @@ internal static class RoslynScriptBackend
         }
     }
 
+    private static Diagnostic WeaverDiagnostic(Ember.Weavers.WeaveDiagnostic d)
+    {
+        var at = new LinePosition(Math.Max(d.Line - 1, 0), Math.Max(d.Column - 1, 0));
+        return Diagnostic.Create(new DiagnosticDescriptor("PROWLWEAVE001", "IL weaver", "{0}", "Compiler",
+            d.IsError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning, true),
+            d.File == null ? Location.None : Location.Create(d.File, default, new LinePositionSpan(at, at)), d.Message);
+    }
+
     /// <summary>Prowl's script safety analyzers, also run live by the code editor.</summary>
     internal static readonly ImmutableArray<DiagnosticAnalyzer> s_scriptAnalyzers =
         ImmutableArray.Create<DiagnosticAnalyzer>(
             new ReloadDiagnosticAnalyzer(), new EngineObjectNullAnalyzer(), new ComponentConstructorAnalyzer(),
             new BlockingWaitAnalyzer(), new SceneAnalyzer());
 
-    /// <summary>Run the Prowl script-safety analyzers over the compilation and surface their diagnostics.</summary>
-    private static IEnumerable<Diagnostic> RunScriptAnalyzers(CSharpCompilation compilation)
+    private static IEnumerable<Diagnostic> RunAnalyzers(CSharpCompilation compilation, ImmutableArray<DiagnosticAnalyzer> packageAnalyzers,
+        AnalyzerConfigOptionsProvider options)
     {
         try
         {
-            return compilation.WithAnalyzers(s_scriptAnalyzers)
+            return compilation.WithAnalyzers(s_scriptAnalyzers.AddRange(packageAnalyzers), new AnalyzerOptions([], options))
                 .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
         }
         catch (Exception ex)
         {
-            Runtime.Debug.LogWarning($"[ScriptCompiler] Hot reload analyzer failed: {ex.Message}");
+            Runtime.Debug.LogWarning($"[ScriptCompiler] Script analyzers failed: {ex.Message}");
             return Array.Empty<Diagnostic>();
         }
+    }
+
+    /// <summary>The build_property.* values MSBuild would hand generators and analyzers as global options.</summary>
+    private sealed class BuildPropertyOptions(IReadOnlyDictionary<string, string> properties) : AnalyzerConfigOptionsProvider
+    {
+        private static readonly Options s_none = new(new Dictionary<string, string>());
+
+        public override AnalyzerConfigOptions GlobalOptions { get; } =
+            new Options(properties.ToDictionary(p => "build_property." + p.Key, p => p.Value, AnalyzerConfigOptions.KeyComparer));
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => s_none;
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => s_none;
+
+        private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptions
+        {
+            public override bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) => values.TryGetValue(key, out value);
+            public override IEnumerable<string> Keys => values.Keys;
+        }
+    }
+
+    /// <summary>A file's path with its write time and size, so a file replaced in place by a package update is a new key.</summary>
+    private static string FileKey(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}" : path;
+    }
+
+    // An analyzer's key with every assembly beside it, which it may load, so an updated helper gets a fresh context.
+    internal static string FolderKey(string path)
+    {
+        try { return string.Join("||", [FileKey(path), .. Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.dll").Order(StringComparer.Ordinal).Select(FileKey)]); }
+        catch (DirectoryNotFoundException) { return FileKey(path); }
+    }
+
+    // One reference per version of an analyzer file: loading an assembly is for good.
+    private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly AnalyzerLoader s_analyzerLoader = new();
+
+    private static (ImmutableArray<ISourceGenerator> Generators, ImmutableArray<DiagnosticAnalyzer> Analyzers) LoadPackageAnalyzers(
+        string[] analyzerPaths, List<Diagnostic> diagnostics)
+    {
+        if (analyzerPaths.Length == 0) return (ImmutableArray<ISourceGenerator>.Empty, ImmutableArray<DiagnosticAnalyzer>.Empty);
+
+        var generators = ImmutableArray.CreateBuilder<ISourceGenerator>();
+        var analyzers = ImmutableArray.CreateBuilder<DiagnosticAnalyzer>();
+        foreach (string path in analyzerPaths)
+        {
+            string key = FolderKey(path);
+            if (!s_analyzerCache.TryGetValue(key, out AnalyzerFileReference? reference))
+            {
+                reference = new AnalyzerFileReference(path, s_analyzerLoader);
+                reference.AnalyzerLoadFailed += (_, e) => Runtime.Debug.LogWarning(
+                    $"[ScriptCompiler] Could not load the analyzer {Path.GetFileName(path)}: {e.Message}");
+                s_analyzerCache[key] = reference;
+            }
+
+            try
+            {
+                generators.AddRange(reference.GetGenerators(LanguageNames.CSharp));
+                analyzers.AddRange(reference.GetAnalyzers(LanguageNames.CSharp));
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLGEN001", "Source generator not loaded",
+                    "The source generators and analyzers in '{0}' could not be loaded: {1}", "Compiler", DiagnosticSeverity.Warning, true),
+                    Location.None, Path.GetFileName(path), ex.Message));
+            }
+        }
+        return (generators.ToImmutable(), analyzers.ToImmutable());
+    }
+
+    // Each analyzer assembly loads into a context of its own, so two packages shipping different builds of one assembly do
+    // not collide; what the editor already has (Roslyn above all) resolves to the editor's copy.
+    private sealed class AnalyzerLoader : IAnalyzerAssemblyLoader
+    {
+        private readonly Dictionary<string, Assembly> _loaded = new(StringComparer.OrdinalIgnoreCase);
+
+        public void AddDependencyLocation(string fullPath) { }
+
+        public Assembly LoadFromPath(string fullPath)
+        {
+            lock (_loaded)
+            {
+                string key = FolderKey(fullPath);
+                if (_loaded.TryGetValue(key, out Assembly? known)) return known;
+                var context = new AnalyzerLoadContext(Path.GetDirectoryName(fullPath)!);
+                return _loaded[key] = context.LoadFromBytes(fullPath);
+            }
+        }
+    }
+
+    private sealed class AnalyzerLoadContext(string directory) : System.Runtime.Loader.AssemblyLoadContext($"Analyzer: {directory}")
+    {
+        protected override Assembly? Load(AssemblyName name)
+        {
+            // A process-wide resolver (Fody's) may answer with an assembly from another analyzer's context: not the editor's.
+            try { if (Default.LoadFromAssemblyName(name) is var found && GetLoadContext(found) == Default) return found; }
+            catch (Exception) when (name.Name != null) { }
+
+            string beside = Path.Combine(directory, name.Name + ".dll");
+            return File.Exists(beside) ? LoadFromBytes(beside) : null;
+        }
+
+        // Read into memory so the package folder is not held open and can still be updated or removed.
+        public Assembly LoadFromBytes(string path) => LoadFromStream(new MemoryStream(File.ReadAllBytes(path)));
     }
 
     /// <summary>Severity overrides from the project's code style, applied on top of the built in ones.</summary>
@@ -320,7 +491,7 @@ internal static class RoslynScriptBackend
 
         // Managed plugins.
         foreach (string pluginPath in unit.ManagedPluginPaths)
-            AddFileReference(refs, seen, Path.GetFileNameWithoutExtension(pluginPath), pluginPath);
+            AddFileReference(refs, seen, SameAssembly.NameOf(pluginPath), pluginPath);
 
         // Peer user assemblies compiled earlier this run (in dependency order), referenced in memory.
         foreach (string refName in unit.AssemblyReferences)
@@ -339,11 +510,12 @@ internal static class RoslynScriptBackend
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
         if (!seen.Add(name)) return; // first definition of a given assembly name wins
 
-        if (!s_refCache.TryGetValue(path, out MetadataReference? mref))
+        string key = FileKey(path);
+        if (!s_refCache.TryGetValue(key, out MetadataReference? mref))
         {
             try { mref = MetadataReference.CreateFromFile(path); }
             catch { return; } // native library or unreadable file
-            s_refCache[path] = mref;
+            s_refCache[key] = mref;
         }
         refs.Add(mref);
     }
@@ -392,6 +564,9 @@ internal static class NuGetReferenceResolver
 {
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
 
+    // Replaced by tests so no real dotnet process runs.
+    internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
+
     /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
     {
@@ -418,7 +593,7 @@ internal static class NuGetReferenceResolver
         foreach (CompilationUnit unit in units)
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
-            (int exit, string? stdout, string? stderr) = ScriptCompiler.RunDotnetCommand(["restore", unit.CsprojPath], project.RootPath);
+            (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");
@@ -433,7 +608,7 @@ internal static class NuGetReferenceResolver
         return result;
     }
 
-    private static List<string> ParseAssetsFile(string assetsPath)
+    internal static List<string> ParseAssetsFile(string assetsPath)
     {
         var result = new List<string>();
         if (!File.Exists(assetsPath)) return result;
@@ -471,7 +646,7 @@ internal static class NuGetReferenceResolver
                         string relNative = rel.Replace('/', Path.DirectorySeparatorChar);
                         foreach (string folder in folders)
                         {
-                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version, relNative);
+                            string abs = Path.Combine(folder, id.ToLowerInvariant(), version.ToLowerInvariant(), relNative);
                             if (File.Exists(abs)) { result.Add(abs); break; }
                         }
                     }

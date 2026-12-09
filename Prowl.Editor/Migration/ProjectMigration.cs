@@ -50,18 +50,19 @@ public static class ProjectMigration
     /// Backs the project up, runs every pending step, then drops the import caches so everything reimports.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
+    /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
     public static void Migrate(Project project)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
 
         List<(MigrationRelease Release, int Index)> pending = PendingSteps(project);
+        var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
             string backup = Backup(project);
             Debug.Log($"Backed up '{project.Name}' to {backup}");
 
-            var context = new MigrationContext(project);
             foreach ((MigrationRelease release, int index) in pending)
             {
                 MigrationStep step = release.Steps[index];
@@ -77,6 +78,10 @@ public static class ProjectMigration
             DeleteDirectory(project.ThumbnailsPath);
             if (File.Exists(project.MetadataDbPath)) File.Delete(project.MetadataDbPath);
         }
+
+        foreach ((string package, HashSet<string> files) in context.HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            Debug.LogWarning($"{package} is installed from a source, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
+                $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
 
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
@@ -141,6 +146,9 @@ public sealed class MigrationContext
     public Project Project { get; }
     public HashSet<string> ChangedFiles { get; } = [with(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary> Packages installed from a source, by name, with the content files of theirs a step would have changed but left. </summary>
+    public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public MigrationContext(Project project) => Project = project;
 
     // Files a step already converted before it failed, so resuming it does not convert them twice.
@@ -201,9 +209,8 @@ public sealed class MigrationContext
             EchoObject echo = binary ? EchoObject.ReadFromBinary(new FileInfo(path)) : EchoObject.ReadFromString(File.ReadAllText(path));
             if (convert(meta.Guid, echo) is not { } result) continue;
 
-            if (binary) result.WriteToBinary(new FileInfo(path));
-            else File.WriteAllText(path, result.WriteToString());
-            Record(path);
+            if (binary) Write(path, () => result.WriteToBinary(new FileInfo(path)));
+            else Write(path, () => File.WriteAllText(path, result.WriteToString()));
         }
     }
 
@@ -216,8 +223,7 @@ public sealed class MigrationContext
             MetaFileData meta = MetaFile.Read(metaPath);
             if (meta.Settings == null || convert(meta.Settings) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            Record(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
@@ -235,8 +241,7 @@ public sealed class MigrationContext
             if (ShortName(meta.ImporterType) != importer) continue;
             if (convert(metaPath[..^".meta".Length], meta.Settings ?? EchoObject.NewCompound()) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            Record(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
@@ -248,8 +253,7 @@ public sealed class MigrationContext
         {
             if (Converted(path)) continue;
             if (convert(EchoObject.ReadFromYaml(File.ReadAllText(path))) is not { } result) continue;
-            File.WriteAllText(path, result.WriteToYaml());
-            Record(path);
+            Write(path, () => File.WriteAllText(path, result.WriteToYaml()));
         }
     }
 
@@ -263,17 +267,35 @@ public sealed class MigrationContext
             string source = File.ReadAllText(path);
             string result = convert(source);
             if (result == source) continue;
-            File.WriteAllText(path, result);
-            Record(path);
+            Write(path, () => File.WriteAllText(path, result));
         }
     }
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Directory.EnumerateFiles(Project.AssetsPath, "*.*", SearchOption.AllDirectories)
+        => Project.EnumerateContent()
             .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
-    private IEnumerable<string> MetaFiles() => Directory.EnumerateFiles(Project.AssetsPath, "*.meta", SearchOption.AllDirectories).Order(StringComparer.Ordinal);
+    private IEnumerable<string> MetaFiles()
+        => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
+
+    /// <summary> Writes a file a step changed, except a source-installed package's content file, which is noted against it. </summary>
+    public void Write(string path, Action write)
+    {
+        if (SourcePackageOf(path) is { } package && !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!HeldPackages.TryGetValue(package, out HashSet<string>? files))
+                HeldPackages[package] = files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            files.Add(path);
+            return;
+        }
+        write();
+        Record(path);
+    }
+
+    private string? SourcePackageOf(string path)
+        => Project.PackageNameOf(Project.GetAssetPath(path) ?? "") is { } name
+            && Packages.PackageMarker.Read(Path.Combine(Project.PackagesPath, name)) != null ? name : null;
 
     private static string ShortName(string typeName) => typeName[(typeName.LastIndexOf('.') + 1)..];
 }

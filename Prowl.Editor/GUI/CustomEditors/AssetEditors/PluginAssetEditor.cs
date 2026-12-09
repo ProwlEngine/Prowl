@@ -43,7 +43,7 @@ public class PluginAssetEditor : ImportSettingsEditor
     {
         if (Project.Current == null) return;
 
-        string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absPath = Project.Current.GetAbsolutePath(entry.Path);
         string metaPath = MetaFile.GetMetaPath(absPath);
         if (!File.Exists(metaPath) || !File.Exists(absPath)) return;
 
@@ -79,7 +79,7 @@ public class PluginAssetEditor : ImportSettingsEditor
 
         bool anyPlatform = Bool(s, PluginInfo.Keys.AnyPlatform);
         Origami.Checkbox(paper, $"{id}_any", anyPlatform,
-                v => s[PluginInfo.Keys.AnyPlatform] = new EchoObject(v))
+                v => Choose(s, PluginInfo.Keys.AnyPlatform, new EchoObject(v)))
             .LabelRight("Any Platform").Show();
 
         if (!anyPlatform)
@@ -93,7 +93,7 @@ public class PluginAssetEditor : ImportSettingsEditor
         {
             PluginCpu cpu = ParseCpu(s.TryGet(PluginInfo.Keys.Cpu, out EchoObject? c) ? c.StringValue : "x64");
             EditorGUI.EnumRow(paper, $"{id}_cpu", "CPU", cpu,
-                v => s[PluginInfo.Keys.Cpu] = new EchoObject(v.ToString()));
+                v => Choose(s, PluginInfo.Keys.Cpu, new EchoObject(v.ToString())));
         }
 
         paper.Box($"{id}_sp3").Height(8);
@@ -101,7 +101,14 @@ public class PluginAssetEditor : ImportSettingsEditor
     }
 
     private static void PlatformToggle(Paper paper, string id, string label, EchoObject s, string key)
-        => Origami.Checkbox(paper, id, Bool(s, key), v => s[key] = new EchoObject(v)).LabelRight(label).Show();
+        => Origami.Checkbox(paper, id, Bool(s, key), v => Choose(s, key, new EchoObject(v))).LabelRight(label).Show();
+
+    // A platform or CPU set here wins over what a runtimes folder implies, even when it matches the defaults.
+    private static void Choose(EchoObject s, string key, EchoObject value)
+    {
+        s[key] = value;
+        s[PluginInfo.Keys.PlatformChosen] = new EchoObject(true);
+    }
 
     private static bool Bool(EchoObject s, string key) => s.TryGet(key, out EchoObject? t) && t.BoolValue;
 

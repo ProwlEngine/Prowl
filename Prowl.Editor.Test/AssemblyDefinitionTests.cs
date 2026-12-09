@@ -60,6 +60,21 @@ public class AssemblyDefinitionTests : EditorTestHarness
         Assert.Contains("reserved", result.Errors, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void ALockedOldDefaultAssemblyDoesNotFailAGoodCompile()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Open files only block a delete on Windows.");
+        Directory.CreateDirectory(Project.ScriptAssemblyPath);
+        string old = Path.Combine(Project.ScriptAssemblyPath, $"{Project.Name}.Game.dll");
+        File.WriteAllBytes(old, [0]);
+
+        ScriptCompiler.CompileResult result;
+        using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None))
+            result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, result.Errors);
+    }
+
     // ---- Build: real compilation / execution ----
 
     [Fact]

@@ -1776,6 +1776,14 @@ public class BuildSystemTests : IDisposable
     public void Arm64Plugin_GetsAnArm64Identifier()
         => Assert.Equal("osx-arm64", Native("arm64").RuntimeIdentifierFor(BuildPlatforms.MacOS));
 
+    [Fact]
+    public void AnyCpuPlugin_GoesUnderTheBuildsOwnArchitecture()
+    {
+        Assert.Equal("osx-arm64", Native("AnyCPU").RuntimeIdentifierFor(BuildPlatforms.MacOS, "arm64"));
+        Assert.Equal("osx-x64", Native("AnyCPU").RuntimeIdentifierFor(BuildPlatforms.MacOS, "x64"));
+        Assert.Equal("osx-x64", Native("x64").RuntimeIdentifierFor(BuildPlatforms.MacOS, "arm64"));
+    }
+
     // Every desktop target's platform name has to be one the plugin copier recognises.
     [Theory]
     [InlineData("windows-x64", "win")]

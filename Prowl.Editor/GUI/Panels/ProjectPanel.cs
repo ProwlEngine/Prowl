@@ -474,15 +474,15 @@ public class ProjectPanel : DockPanel
     // Breadcrumb trail (Origami widget); the Assets root carries a folder icon, deeper segments are labels.
     private void DrawCrumbs(Paper p, Scribe.FontFile font)
     {
-        var items = new List<BreadcrumbItem> { new("Assets", EditorIcons.Folder_I, (object)"") };
-        if (!string.IsNullOrEmpty(_currentFolder))
+        bool packages = Project.IsPackagePath(_currentFolder);
+        string root = packages ? Project.PackagesPrefix : "";
+        string rest = packages ? _currentFolder[Project.PackagesPrefix.Length..].Trim('/', '\\') : _currentFolder;
+        var items = new List<BreadcrumbItem> { new(packages ? "Packages" : "Assets", EditorIcons.Folder_I, (object)root) };
+        string acc = root;
+        foreach (string seg in rest.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
         {
-            string acc = "";
-            foreach (string seg in _currentFolder.Split('/'))
-            {
-                acc = acc.Length > 0 ? acc + "/" + seg : seg;
-                items.Add(new BreadcrumbItem(seg, "", acc));
-            }
+            acc = acc.Length > 0 ? acc + "/" + seg : seg;
+            items.Add(new BreadcrumbItem(seg, "", acc));
         }
 
         using (p.Row("proj_crumbs").Width(UnitValue.Auto).Height(24).Clip().Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
@@ -1357,10 +1357,10 @@ public class ProjectPanel : DockPanel
 
             builder.Item(Loc.Get("project.show_in_explorer"), () =>
             {
-                string absPath = Path.Combine(Project.Current!.AssetsPath, folder);
+                string absPath = Project.Current!.GetAbsolutePath(folder);
                 EditorUtils.OpenFileSystemPath(absPath);
             }, icon: EditorIcons.FolderOpen);
-            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Path.Combine(Project.Current!.AssetsPath, folder)), icon: EditorIcons.Terminal);
+            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Project.Current!.GetAbsolutePath(folder)), icon: EditorIcons.Terminal);
 
             builder.Separator();
 
@@ -1390,7 +1390,7 @@ public class ProjectPanel : DockPanel
         {
             Name = Path.GetFileName(relativePath),
             RelativePath = relativePath,
-            IsFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, relativePath)),
+            IsFolder = Directory.Exists(Project.Current!.GetAbsolutePath(relativePath)),
             Icon = EditorIcons.File
         };
         Selection.Select(newItem);
@@ -1413,7 +1413,7 @@ public class ProjectPanel : DockPanel
                 if (string.IsNullOrEmpty(sel.RelativePath) || sel.IsSubAsset) continue;
                 if (sel.IsFolder)
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (Directory.Exists(absPath))
                         db.DeleteAssetFolder(sel.RelativePath);
                     if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/"))
@@ -1421,7 +1421,7 @@ public class ProjectPanel : DockPanel
                 }
                 else
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (File.Exists(absPath))
                         db.DeleteAsset(sel.RelativePath);
                 }
@@ -1491,7 +1491,7 @@ public class ProjectPanel : DockPanel
         if (!ExternalTools.OpenOnDoubleClick(absPath)) ExternalTools.OpenWithSystem(absPath);
     }
 
-    private static string AbsolutePath(ContentItem item) => Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
+    private static string AbsolutePath(ContentItem item) => Project.Current!.GetAbsolutePath(item.RelativePath);
 
     // The system app, then every tool set up for the file's extension.
     private static void OpenWithMenu(ContextBuilder menu, ContentItem item)
@@ -1506,7 +1506,7 @@ public class ProjectPanel : DockPanel
 
     private static void ShowInExplorer(ContentItem item)
     {
-        string absPath = Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
+        string absPath = Project.Current!.GetAbsolutePath(item.RelativePath);
         EditorUtils.OpenFileSystemPath(absPath);
     }
 

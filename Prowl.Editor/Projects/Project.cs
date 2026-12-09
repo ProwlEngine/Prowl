@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Prowl.Editor.Migration;
+using Prowl.Editor.Packages;
 
 namespace Prowl.Editor.Projects;
 
@@ -55,6 +59,165 @@ public class Project
     public string GameCsprojPath => Path.Combine(RootPath, $"{Name}.Game.csproj");
     public string EditorCsprojPath => Path.Combine(RootPath, $"{Name}.Editor.csproj");
     public string ProjectSolutionPath => Path.Combine(RootPath, $"{Name}.slnx");
+
+    /// <summary> Asset paths under the Packages folder start with this, like a drive letter: Packages:/name/file.png. </summary>
+    public const string PackagesPrefix = "Packages:";
+
+    /// <summary> A folder under Packages/ is a package only if it has a package.json or a lock marker. </summary>
+    public static bool IsPackageFolder(string absoluteFolder)
+        => File.Exists(Path.Combine(absoluteFolder, "package.json")) || File.Exists(Path.Combine(absoluteFolder, FolderLock.FileName));
+
+    /// <summary> The package folders under Packages/, by name, so every machine sees them in the same order. Other files and folders there are not assets. </summary>
+    public IEnumerable<string> PackageFolders()
+    {
+        if (!Directory.Exists(PackagesPath)) return [];
+        return Directory.EnumerateDirectories(PackagesPath)
+            .Where(dir => !Path.GetFileName(dir).StartsWith('.') && IsPackageFolder(dir))
+            .Order(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary> Assets and each package folder: everything the asset database and the compiler look in. </summary>
+    public IEnumerable<string> ContentFolders()
+    {
+        yield return AssetsPath;
+        foreach (string package in PackageFolders()) yield return package;
+    }
+
+    public IEnumerable<string> EnumerateContent(string pattern = "*", bool directories = false)
+        => ContentFolders().SelectMany(folder => EnumerateVisible(folder, directories, pattern));
+
+    /// <summary> The folders that hold assets, each with the asset path prefix that names it. </summary>
+    public IEnumerable<(string Folder, string AssetPath)> AssetRoots()
+    {
+        yield return (AssetsPath, "");
+        yield return (PackagesPath, PackagesPrefix);
+    }
+
+    /// <summary> Whether the asset database keeps a file at this asset path: anywhere in Assets, or inside a package folder. </summary>
+    public bool KeepsAssetPath(string assetPath)
+    {
+        if (!IsPackagePath(assetPath) && Path.IsPathRooted(assetPath)) return false;
+        // Resolved first, so a ".." anywhere in the path can't lead out of the folder it names.
+        string full = Path.GetFullPath(GetAbsolutePath(assetPath));
+        if (GetAssetPath(full) is not { } resolved || IsHidden(resolved)) return false;
+        // A name the file system spells another way (trailing dots or spaces on Windows) would be indexed twice.
+        if (!resolved.Equals(ResolveDots(NormalizePrefix(assetPath.Replace('\\', '/').TrimEnd('/'))), PackageFiles.PathComparison)) return false;
+        return IsInside(full, AssetsPath, PackageFiles.PathComparison) || PackageFolders().Any(f => IsInside(full, f, PackageFiles.PathComparison));
+    }
+
+    public static bool IsInside(string path, string folder, StringComparison comparison = StringComparison.OrdinalIgnoreCase)
+        => Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, comparison);
+
+    // A path that leads out of the project, or into neither asset root, comes back unchanged for the caller to refuse.
+    public static string ResolveDots(string assetPath)
+    {
+        bool package = IsPackagePath(assetPath);
+        string rest = package ? assetPath[PackagesPrefix.Length..] : assetPath;
+        string[] segments = rest.Split('/', '\\');
+        if (!segments.Any(s => s is "." or "..")) return assetPath;
+        if (!package && Path.IsPathRooted(assetPath)) return assetPath;
+
+        var parts = new List<string> { package ? "Packages" : "Assets" };
+        foreach (string segment in segments)
+        {
+            if (segment is "" or ".") continue;
+            if (segment != "..") parts.Add(segment);
+            else if (parts.Count == 0) return assetPath;
+            else parts.RemoveAt(parts.Count - 1);
+        }
+        if (parts.Count == 0) return assetPath;
+
+        string inside = string.Join('/', parts.Skip(1));
+        if (string.Equals(parts[0], "Assets", PackageFiles.PathComparison)) return inside;
+        if (string.Equals(parts[0], "Packages", PackageFiles.PathComparison)) return inside.Length == 0 ? PackagesPrefix : PackagesPrefix + "/" + inside;
+        return assetPath;
+    }
+
+    /// <summary> True for the Packages: root itself and anything under it, in any letter case. "Packages:x" is not one. </summary>
+    public static bool IsPackagePath(string assetPath)
+        => assetPath.StartsWith(PackagesPrefix, StringComparison.OrdinalIgnoreCase)
+            && (assetPath.Length == PackagesPrefix.Length || assetPath[PackagesPrefix.Length] is '/' or '\\');
+
+    /// <summary> The asset path with its Packages: prefix spelled the one way, so every lookup and lock check agrees. </summary>
+    public static string NormalizePrefix(string assetPath)
+        => IsPackagePath(assetPath) && !assetPath.StartsWith(PackagesPrefix, StringComparison.Ordinal)
+            ? PackagesPrefix + assetPath[PackagesPrefix.Length..]
+            : assetPath;
+
+    /// <summary> True for the Packages: root, or anything under it outside a package folder (the manifest, a loose file). </summary>
+    public bool IsOutsidePackage(string assetPath)
+    {
+        assetPath = ResolveDots(assetPath);
+        if (PackageNameOf(assetPath) is not { } package) return IsPackagePath(assetPath);
+        return package.StartsWith('.') || !IsPackageFolder(Path.Combine(PackagesPath, package));
+    }
+
+    /// <summary> The first folder name under Packages: in an asset path, or null for the root and non-package paths. </summary>
+    public static string? PackageNameOf(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return null;
+        string rest = assetPath[PackagesPrefix.Length..].TrimStart('/', '\\');
+        int slash = rest.IndexOfAny(['/', '\\']);
+        return slash >= 0 ? rest[..slash] : rest.Length > 0 ? rest : null;
+    }
+
+    public string GetAbsolutePath(string assetPath)
+    {
+        if (!IsPackagePath(assetPath)) return Path.Combine(AssetsPath, assetPath);
+        string rest = assetPath.Substring(PackagesPrefix.Length).TrimStart('/', '\\');
+        return rest.Length == 0 ? PackagesPath : Path.Combine(PackagesPath, rest);
+    }
+
+    /// <summary> The asset path of a file or folder, or null when it is under neither asset root. </summary>
+    public string? GetAssetPath(string absolutePath)
+    {
+        string full = Path.GetFullPath(absolutePath);
+        foreach ((string folder, string prefix) in AssetRoots())
+        {
+            string root = Path.GetFullPath(folder);
+            if (full.Equals(root, StringComparison.OrdinalIgnoreCase)) return prefix;
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+            string relative = Path.GetRelativePath(root, full).Replace('\\', '/');
+            // A name with a colon could read as a root ("Packages:"), so it is never an asset path.
+            if (relative.Contains(':')) return null;
+            return prefix.Length == 0 ? relative : prefix + "/" + relative;
+        }
+        return null;
+    }
+
+    /// <summary> True when any segment of an asset path starts with a dot. Such paths are never assets. </summary>
+    public static bool IsHidden(string assetPath)
+    {
+        foreach (string segment in assetPath.Split('/', '\\'))
+            if (segment.Length > 0 && segment[0] == '.') return true;
+        return false;
+    }
+
+    /// <summary> Every file (or folder) under a folder, without walking into hidden folders or folder links (symlinks, junctions). </summary>
+    public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
+    {
+        if (!Directory.Exists(folder)) yield break;
+        var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var stack = new Stack<string>();
+        stack.Push(folder);
+        while (stack.Count > 0)
+        {
+            string current = stack.Pop();
+            foreach (string dir in Directory.EnumerateDirectories(current, "*", options))
+            {
+                if (!IsVisibleName(Path.GetFileName(dir)) || new DirectoryInfo(dir).LinkTarget != null) continue;
+                stack.Push(dir);
+                if (directories && FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(dir))) yield return dir;
+            }
+
+            if (directories) continue;
+            foreach (string file in Directory.EnumerateFiles(current, pattern, options))
+                if (IsVisibleName(Path.GetFileName(file))) yield return file;
+        }
+    }
+
+    // Hidden names are skipped, and so are names with a colon, which an asset path can't hold.
+    private static bool IsVisibleName(string name) => !name.StartsWith('.') && !name.Contains(':');
 
     private Project(string rootPath, string name)
     {

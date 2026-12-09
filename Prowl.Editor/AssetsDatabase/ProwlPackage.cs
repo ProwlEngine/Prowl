@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 using Prowl.Editor.GUI.Popups;
+using Prowl.Editor.Packages;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
@@ -47,13 +48,18 @@ public class PackageManifest
 
     [JsonPropertyName("assets")]
     public List<PackageAssetEntry> Assets { get; set; } = [];
+
+    /// <summary> Source-installed packages the exported assets use but were left out, by name, with where each is from. </summary>
+    [JsonPropertyName("packages")]
+    public Dictionary<string, string> Packages { get; set; } = [];
 }
 
 public enum ImportAction
 {
     Add,     // GUID not in project - new asset
     Replace, // GUID exists but content differs
-    Skip     // GUID exists and content is identical
+    Skip,    // GUID exists and content is identical
+    Unavailable, // part of a package the project doesn't have
 }
 
 public static partial class ProwlPackage
@@ -66,10 +72,19 @@ public static partial class ProwlPackage
     {
         Project? project = Project.Current;
         if (project == null) return false;
-        string absPath = Path.Combine(project.AssetsPath, relativePath);
+        string absPath = project.GetAbsolutePath(relativePath);
         if (File.Exists(absPath))
             PackageImportDialog.Open(absPath);
         return true;
+    }
+
+    /// <summary>Where an asset sits in the archive: Assets/&lt;path&gt;, or Packages/&lt;name&gt;/&lt;path&gt; for a package's files.</summary>
+    public static string ZipPath(string assetPath)
+    {
+        assetPath = assetPath.Replace('\\', '/');
+        return Project.IsPackagePath(assetPath)
+            ? "Packages/" + assetPath[Project.PackagesPrefix.Length..].TrimStart('/')
+            : "Assets/" + assetPath;
     }
 
     private static readonly JsonSerializerOptions s_jsonOptions = new()
@@ -86,14 +101,34 @@ public static partial class ProwlPackage
         Project? project = Project.Current ?? throw new InvalidOperationException("No project is open.");
         EditorAssetBackend? db = EditorAssetBackend.Instance ?? throw new InvalidOperationException("Asset database not initialized.");
 
+        var manifest = new PackageManifest
+        {
+            ExportDate = DateTime.UtcNow.ToString("o"),
+            ContainsProjectSettings = includeProjectSettings,
+        };
+
+        // Files of a package installed from a source are not copied: a copy would carry that package's GUIDs. Its name
+        // and where it is from go in the manifest instead.
+        PackageManager? packages = PackageManager.Instance;
+        int leftOut = 0;
+        bool FromSource(string assetPath)
+        {
+            if (packages?.FindContaining(assetPath) is not { Source: PackageSource.Remote } package) return false;
+            manifest.Packages[package.Name] = package.Pin == null ? package.Spec : package.Spec + "#" + package.Pin;
+            return true;
+        }
+
         // Collect all asset paths (including dependencies if requested)
         var allPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<string>(assetRelativePaths);
 
         while (queue.Count > 0)
         {
             string path = queue.Dequeue();
-            if (!allPaths.Add(path)) continue;
+            if (!seen.Add(path)) continue;
+            if (FromSource(path)) { leftOut++; continue; }
+            allPaths.Add(path);
 
             if (includeDependencies)
             {
@@ -105,32 +140,25 @@ public static partial class ProwlPackage
                         // Use GuidToPathIncludingSubAssets so sub-asset dependencies
                         // resolve to their parent asset's file path
                         string? depPath = db.GuidToPathIncludingSubAssets(depGuid);
-                        if (depPath != null && !allPaths.Contains(depPath))
+                        if (depPath != null && !seen.Contains(depPath))
                             queue.Enqueue(depPath);
                     }
                 }
             }
         }
 
-        // Build manifest
-        var manifest = new PackageManifest
-        {
-            ExportDate = DateTime.UtcNow.ToString("o"),
-            ContainsProjectSettings = includeProjectSettings,
-        };
-
         using FileStream stream = File.Create(outputPath);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
 
         foreach (string relPath in allPaths)
         {
-            string absPath = Path.Combine(project.AssetsPath, relPath);
+            string absPath = project.GetAbsolutePath(relPath);
             if (!File.Exists(absPath)) continue;
 
             AssetEntry? entry = db.GetEntry(relPath);
 
             // Add asset file
-            string zipRelPath = "Assets/" + relPath.Replace('\\', '/');
+            string zipRelPath = ZipPath(relPath);
             archive.CreateEntryFromFile(absPath, zipRelPath);
 
             // Add .meta file
@@ -142,8 +170,9 @@ public static partial class ProwlPackage
             foreach (string companion in GetCompanionFiles(absPath))
             {
                 if (!File.Exists(companion)) continue;
-                string companionRel = Path.GetRelativePath(project.AssetsPath, companion).Replace('\\', '/');
-                string companionZip = "Assets/" + companionRel;
+                string? companionRel = project.GetAssetPath(companion);
+                if (companionRel == null || FromSource(companionRel)) continue;
+                string companionZip = ZipPath(companionRel);
                 // Avoid duplicates (companion might also be a tracked asset)
                 if (archive.GetEntry(companionZip) == null)
                     archive.CreateEntryFromFile(companion, companionZip);
@@ -185,6 +214,8 @@ public static partial class ProwlPackage
             writer.Write(manifestJson);
 
         Debug.Log($"[ProwlPackage] Exported {manifest.Assets.Count} assets to '{outputPath}'");
+        if (leftOut > 0)
+            Debug.LogWarning($"[ProwlPackage] Left out {leftOut} files of packages installed from a source ({string.Join(", ", manifest.Packages.Keys.Order(StringComparer.Ordinal))}). A project importing this needs those packages installed.");
     }
 
     /// <summary>
@@ -215,7 +246,7 @@ public static partial class ProwlPackage
     /// </summary>
     public static byte[]? ReadThumbnail(ZipArchive archive, string assetRelPath)
     {
-        string entryPath = "Assets/" + assetRelPath.Replace('\\', '/') + ".thumb";
+        string entryPath = ZipPath(assetRelPath) + ".thumb";
         ZipArchiveEntry? entry = archive.GetEntry(entryPath);
         if (entry == null) return null;
 
@@ -225,19 +256,81 @@ public static partial class ProwlPackage
         return ms.ToArray();
     }
 
-    /// <summary>
-    /// Extract a single asset (file + .meta) from a package to the project's Assets folder.
-    /// Creates directories as needed. Returns true on success.
-    /// </summary>
-    public static bool ExtractAsset(ZipArchive archive, string assetRelPath, string destAssetsPath)
+    // A file of a package the project lacks goes nowhere, as a copy would reuse that package's GUIDs,
+    // unless the archive carries the whole package (package.json too).
+    public sealed class ImportTargets
     {
-        string zipAssetPath = "Assets/" + assetRelPath.Replace('\\', '/');
+        private readonly Project _project;
+        private readonly ZipArchive _archive;
+        private readonly HashSet<string> _listed = new(StringComparer.OrdinalIgnoreCase);
+
+        public ImportTargets(Project project, ZipArchive archive)
+        {
+            _project = project;
+            _archive = archive;
+            try { _listed.UnionWith(ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).Dependencies.Keys); }
+            catch (Exception) { } // unreadable: the package manager says so, and a folder on disk still counts
+        }
+
+        /// <summary>Whether the project has the package <paramref name="name"/> on disk or listed.</summary>
+        public bool Has(string name) => _listed.Contains(name) || Directory.Exists(Path.Combine(_project.PackagesPath, name));
+
+        public (string AssetPath, string File)? Destination(PackageAssetEntry asset)
+            => Existing(asset) ?? (FileOf(asset.Path) is { } file ? (asset.Path.Replace('\\', '/'), file) : null);
+
+        private HashSet<string>? _assetEntries;
+
+        public bool IsListedAsset(string zipPath)
+        {
+            _assetEntries ??= new HashSet<string>(ReadManifest(_archive)?.Assets.Select(a => ZipPath(a.Path)) ?? [], StringComparer.OrdinalIgnoreCase);
+            return _assetEntries.Contains(zipPath);
+        }
+
+        /// <summary>The project's asset with the GUID of <paramref name="asset"/>, as its asset path and file, or null when it has none on disk.</summary>
+        public (string AssetPath, string File)? Existing(PackageAssetEntry asset)
+        {
+            if (!EditorUtils.TryParseNonEmptyGuid(asset.Guid, out Guid guid) || EditorAssetBackend.Instance?.GetEntry(guid) is not { } entry) return null;
+            string file = _project.GetAbsolutePath(entry.Path);
+            return File.Exists(file) ? (entry.Path, file) : null;
+        }
+
+        /// <summary>The file an asset path of the archive is written to, or null when it is part of a package the project does not have.</summary>
+        public string? FileOf(string assetPath)
+        {
+            assetPath = assetPath.Replace('\\', '/');
+            if (Project.PackageNameOf(assetPath) is not { } name)
+            {
+                // A drive ("C:/x") is relative on Linux and macOS, so it would land in Assets there and outside it on Windows.
+                if (Project.IsPackagePath(assetPath) || assetPath.Contains(':')) return null;
+                return Within(_project.AssetsPath, _project.GetAbsolutePath(assetPath));
+            }
+            if (!PackageDescriptor.IsValidName(name)) return null;
+            string? file = Within(Path.Combine(_project.PackagesPath, name), _project.GetAbsolutePath(assetPath));
+            if (file == null) return null;
+            if (Directory.Exists(Path.Combine(_project.PackagesPath, name))) return file;
+            if (_listed.Contains(name)) return null; // its restore goes there
+            bool carried = _archive.Entries.Any(e => e.FullName.Replace('\\', '/').Equals($"Packages/{name}/package.json", StringComparison.OrdinalIgnoreCase));
+            return carried ? file : null;
+        }
+
+        private static string? Within(string root, string file) => Project.IsInside(file, root) ? Path.GetFullPath(file) : null;
+    }
+
+    /// <summary> Extracts an asset and its .meta where targets puts it. False for one that goes nowhere or may not be written. </summary>
+    public static bool ExtractAsset(ZipArchive archive, PackageAssetEntry asset, ImportTargets targets)
+    {
+        string zipAssetPath = ZipPath(asset.Path);
         string zipMetaPath = zipAssetPath + ".meta";
 
         ZipArchiveEntry? assetEntry = archive.GetEntry(zipAssetPath);
         if (assetEntry == null) return false;
+        if (targets.Destination(asset) is not (string destAssetPath, string destFile)) return false;
+        if (FolderLock.IsLocked(destAssetPath, out string reason))
+        {
+            Debug.LogWarning($"[ProwlPackage] Not importing '{destAssetPath}': {reason}");
+            return false;
+        }
 
-        string destFile = Path.Combine(destAssetsPath, assetRelPath);
         Directory.CreateDirectory(Path.GetDirectoryName(destFile)!);
 
         // Extract the asset file
@@ -267,13 +360,13 @@ public static partial class ProwlPackage
             // Check if this entry is a companion in the same directory
             string entryDir = Path.GetDirectoryName(entryPath)?.Replace('\\', '/') ?? "";
             if (entryDir != assetDir) continue;
-            // Skip entries that are other tracked assets (they have their own .meta)
+            // Skip other tracked assets and their metas
+            if (entryPath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase) || targets.IsListedAsset(entryPath)) continue;
             string companionMetaPath = entryPath + ".meta";
             if (archive.GetEntry(companionMetaPath) != null) continue;
 
-            // This is a companion file - extract it
-            string companionRelPath = entryPath["Assets/".Length..];
-            string companionDest = Path.Combine(destAssetsPath, companionRelPath);
+            // This is a companion file - extract it, beside its asset wherever that went
+            string companionDest = Path.Combine(Path.GetDirectoryName(destFile)!, Path.GetFileName(entryPath));
             Directory.CreateDirectory(Path.GetDirectoryName(companionDest)!);
             using Stream csrc = entry.Open();
             using FileStream cdst = File.Create(companionDest);
@@ -306,29 +399,20 @@ public static partial class ProwlPackage
     /// <summary>
     /// Determine the import action for a package asset against the current project.
     /// </summary>
-    public static ImportAction DetermineAction(ZipArchive archive, PackageAssetEntry packageAsset, string assetsPath)
+    public static ImportAction DetermineAction(ZipArchive archive, PackageAssetEntry packageAsset, ImportTargets targets)
     {
-        // Parse the GUID from the package entry
-        if (!EditorUtils.TryParseNonEmptyGuid(packageAsset.Guid, out Guid guid))
-            return ImportAction.Add;
+        // New to the project: added at its path, unless that is in a package the project doesn't have.
+        if (targets.Existing(packageAsset) is not (_, string existingAbsPath))
+            return targets.FileOf(packageAsset.Path) == null ? ImportAction.Unavailable : ImportAction.Add;
 
-        EditorAssetBackend? db = EditorAssetBackend.Instance;
-        if (db == null) return ImportAction.Add;
-
-        AssetEntry? existing = db.GetEntry(guid);
-        if (existing == null) return ImportAction.Add;
-
-        // GUID exists in project - compare file content
-        string existingAbsPath = Path.Combine(assetsPath, existing.Path);
-        if (!File.Exists(existingAbsPath)) return ImportAction.Add;
-
+        // GUID exists in project, wherever it was moved to - compare file content.
         // Quick size check first
         var existingInfo = new FileInfo(existingAbsPath);
         if (existingInfo.Length != packageAsset.FileSize)
             return ImportAction.Replace;
 
         // Size matches - compare hashes
-        string zipAssetPath = "Assets/" + packageAsset.Path.Replace('\\', '/');
+        string zipAssetPath = ZipPath(packageAsset.Path);
         ZipArchiveEntry? zipEntry = archive.GetEntry(zipAssetPath);
         if (zipEntry == null) return ImportAction.Add;
 

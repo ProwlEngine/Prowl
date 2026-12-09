@@ -27,6 +27,7 @@ public static class ScriptAssemblyManager
     private static DateTime s_lastScriptChange;
     private static bool s_isCompiling;
     private static bool s_startupCompilePending;
+    private static bool s_startupRequestedWhileCompiling;
     private static readonly Lock s_pendingLock = new();
     private static ScriptCompiler.CompileResult? s_pendingResult; // published cross-thread under _pendingLock
     private static DateTime s_compileStartedUtc; // when the in-flight compile began, for the summary timing
@@ -83,6 +84,9 @@ public static class ScriptAssemblyManager
             // Sharing a name with a live script assembly without being one means it is a previous build.
             if (live.Contains(asm.GetName().Name ?? string.Empty)) continue;
 
+            // An assembly of a removed package has no live namesake, but its old context may still be pinned.
+            if (!asm.IsDynamic && AssemblyLoadContext.GetLoadContext(asm) is { Name: "ProwlScripts" } context && context != s_scriptContext) continue;
+
             yield return asm;
         }
     }
@@ -118,7 +122,10 @@ public static class ScriptAssemblyManager
     {
         s_recompileRequested = true;
         if (isStartup)
+        {
             s_startupCompilePending = true;
+            s_startupRequestedWhileCompiling = s_isCompiling;
+        }
         s_lastScriptChange = DateTime.UtcNow;
     }
 
@@ -164,8 +171,7 @@ public static class ScriptAssemblyManager
         s_recompileRequested = false;
 
         Project project = Project.Current;
-        bool hasScripts = Directory.Exists(project.AssetsPath) &&
-            Directory.EnumerateFiles(project.AssetsPath, "*.cs", SearchOption.AllDirectories).Any();
+        bool hasScripts = ScriptCompiler.EnumerateScripts(project).Any();
         bool hasPackages = ScriptCompiler.ProjectDeclaresPackages(project);
 
         // Nothing to build and no packages to restore, so there is nothing to do - and nothing for a
@@ -190,7 +196,9 @@ public static class ScriptAssemblyManager
             ScriptCompiler.CompileResult result;
             try
             {
-                result = ScriptCompiler.CompileAll(project);
+                // Packages stay as they are while the compile reads them, so it never meets a folder mid-swap.
+                using (Packages.PackageManager.Hold(project))
+                    result = ScriptCompiler.CompileAll(project);
             }
             catch (Exception ex)
             {
@@ -220,7 +228,9 @@ public static class ScriptAssemblyManager
 
         // Decided, whichever way it went. A compile that failed leaves the scene no better off for
         // waiting, and the errors are in the console, so release the startup gate on every outcome.
-        SettleStartupCompile();
+        // A startup compile asked for while this one ran keeps it closed until that one is decided.
+        if (s_startupRequestedWhileCompiling) s_startupRequestedWhileCompiling = false;
+        else SettleStartupCompile();
 
         int elapsedMs = (int)(DateTime.UtcNow - s_compileStartedUtc).TotalMilliseconds;
 
@@ -332,13 +342,12 @@ public static class ScriptAssemblyManager
         }
         catch { }
 
-        foreach (PluginInfo plugin in PluginScanner.ScanAll(project))
-        {
-            if (plugin.IsManaged)
-                s_managedPlugins[Path.GetFileNameWithoutExtension(plugin.FileName)] = plugin.AbsolutePath;
-            else
-                s_nativePlugins.Add(plugin);
-        }
+        // The editor loads every plugin, editor only or not, so it needs no manifest.
+        List<PluginInfo> plugins = PluginScanner.ScanAll(project, Packages.EditorOnlyPackages.None);
+        // The one of each name the compile takes, so scripts run against what they were compiled against.
+        foreach (PluginInfo plugin in PluginScanner.ChooseManaged(plugins).Chosen)
+            s_managedPlugins.TryAdd(plugin.Identity, plugin.AbsolutePath);
+        s_nativePlugins.AddRange(plugins.Where(p => p.IsNative));
 
         s_nativeResolver ??= ResolveNativePlugin;
     }

@@ -60,6 +60,11 @@ public partial class EditorApplication : Game
     private bool _wasCliActive;
     // A project's scene is queued here and opened by the frame loop once its scripts have been built.
     private bool _sceneLoadPending;
+
+    /// <summary>Whether the project's first scene, or play only start, is still waiting to open.</summary>
+    public bool SceneLoadPending => _sceneLoadPending;
+
+    private bool _toldAwaitingRestore;
     private bool _quitRequested;
     private IDisposable? _origamiScope;
 
@@ -201,6 +206,9 @@ public partial class EditorApplication : Game
             // Project settings load first, since some decide how assets import
             EditorRegistries.Initialize();
             EditorRegistries.OnProjectOpened();
+
+            // Missing packages are restored in the background from the first frame, not before the project opens.
+            Packages.EditorPackageHost.AttachTo(Project.Current!);
 
             // Initialize asset database for the already-opened project
             var db = new EditorAssetBackend(Project.Current!);
@@ -632,6 +640,9 @@ public partial class EditorApplication : Game
                 EditorRegistries.Initialize();
                 EditorRegistries.OnProjectOpened();
 
+                // Missing packages are restored in the background from the first frame, not before the project opens.
+                Packages.EditorPackageHost.AttachTo(Project.Current);
+
                 // Initialize the asset database for the opened project
                 var db = new EditorAssetBackend(Project.Current);
                 db.Initialize();
@@ -702,8 +713,14 @@ public partial class EditorApplication : Game
         }
 
         // The project's scene opens only once its scripts have been built, so it is never deserialized
-        // against types that do not exist yet.
-        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile)
+        // against types that do not exist yet. Play only also waits for the packages restored on opening.
+        bool awaitingRestore = Program.PlayMode && Packages.EditorPackageHost.AwaitingOpenRestore;
+        if (_sceneLoadPending && awaitingRestore && !_toldAwaitingRestore)
+        {
+            _toldAwaitingRestore = true;
+            Runtime.Debug.Log("[Play] Waiting for the project's packages to restore before playing.");
+        }
+        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile && !awaitingRestore)
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;
@@ -1172,11 +1189,68 @@ public partial class EditorApplication : Game
 
                 paper.Box("sb_stats_spacer");
 
+                DrawPackagesCell();
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
 
                 Divider("sb_div3");
                 DrawGitCell();
             }
+        }
+
+        // A running package change with its progress and a Cancel, and packages a pull left out of line.
+        void DrawPackagesCell()
+        {
+            if (Packages.PackageManager.Instance is not { } packages) return;
+
+            if (packages.ActiveOperation is { } active)
+            {
+                string line = string.IsNullOrEmpty(active.Status) ? active.Title : active.Status;
+                using (paper.Row("sb_pkg_op").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Padding(6, 6, 0, 0).Gap(6).Rounded(4).Enter())
+                {
+                    paper.Box("sb_pkg_opi").Width(14).Height(sh).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.AccentText).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                    paper.Box("sb_pkg_opt").Width(UnitValue.Auto).Height(sh).Tooltip(line)
+                        .Text(line, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                    if (active.Progress >= 0f)
+                        paper.Box("sb_pkg_opp").Width(Math.Clamp(active.Progress, 0f, 1f) * 60f + 2f).Height(3).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                            .BackgroundColor(EditorTheme.AccentText).IsNotInteractable();
+                    paper.Box("sb_pkg_opx").Width(UnitValue.Auto).Height(sh).Padding(4, 4, 0, 0).Rounded(4)
+                        .Hovered.BackgroundColor(EditorTheme.Hover).End()
+                        .Tooltip(PackageManagerPanel.CancelTooltip(active)).Cursor(PaperCursor.Pointer)
+                        .OnClick(_ => { if (active.CanCancel) active.Cancel(); })
+                        .Text(Loc.Get("common.cancel"), font).TextColor(active.CanCancel ? EditorTheme.Ink400 : EditorTheme.Ink300).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
+                }
+                Divider("sb_div_pkg_op");
+            }
+
+            Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
+            if (PackageManagerPanel.ChangesStopped(block))
+                PackageCell("sb_pkg_b", PackageManagerPanel.BlockIcon(block), PackageManagerPanel.BlockColor(block), Packages.EditorPackageHost.BlockLabel(block),
+                    Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }), PackageManagerPanel.Show);
+
+            int count = Packages.EditorPackageHost.NeedingAttention;
+            if (count == 0) return;
+            PackageCell("sb_pkg", EditorIcons.Cubes, EditorTheme.Amber400, Loc.GetPlural("pkg.status_attention", count), Loc.Get("pkg.status_attention_tip"), () =>
+            {
+                if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
+                else PackageManagerPanel.Show();
+            });
+        }
+
+        void PackageCell(string id, string glyph, System.Drawing.Color glyphColor, string text, string tooltip, Action onClick)
+        {
+            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => onClick()).Enter())
+            {
+                paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(glyph, font).TextColor(glyphColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+            }
+            Divider(id + "_div");
         }
 
         // Git status for the open project (branch + dirty/clean colour), far right of the footer.
@@ -1645,9 +1719,8 @@ public partial class EditorApplication : Game
         scene ??= EditorSceneManager.ActiveScene;
         OpenFileDialog(FileDialogMode.Save, path =>
         {
-            if (path == null || Project.Current == null) return;
-            string rel = EditorAssetBackend.NormalizePath(
-                System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
+            if (path == null || EditorAssetBackend.Instance is not { } db) return;
+            string rel = db.ToRelativePath(path);
             if (!rel.EndsWith(".scene")) rel += ".scene";
 
             if (EditorSceneManager.SaveAs(scene, rel))
@@ -1674,10 +1747,7 @@ public partial class EditorApplication : Game
         {
             EditorApplication.OpenFileDialog(FileDialogMode.Open, path =>
             {
-                if (path == null || Project.Current == null) return;
-                string rel = EditorAssetBackend.NormalizePath(
-                    System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
-                EditorSceneManager.OpenWithPrompt(rel);
+                if (path != null && EditorAssetBackend.Instance is { } db) EditorSceneManager.OpenWithPrompt(db.ToRelativePath(path));
             }, Project.Current?.AssetsPath,
                ["*.scene"], [Loc.Get("editor.filter_scene")]);
         });
@@ -2325,6 +2395,8 @@ public partial class EditorApplication : Game
 
     private static volatile bool s_closing;
 
+    internal static bool IsClosing => s_closing;
+
     /// <summary>
     /// Saves the scene tool settings and window state, then stops the main thread taking work and shuts down the
     /// CLI server. Runs first in the engine's shutdown, so the settings are saved before anything is torn down.
@@ -2339,6 +2411,9 @@ public partial class EditorApplication : Game
 
         s_closing = true;
         CliServer.Shutdown();
+
+        // Cancels package work that has not started changing the project, and waits for any that has.
+        Packages.PackageManager.Detach();
         base.Closing();
     }
 
@@ -2348,6 +2423,7 @@ public partial class EditorApplication : Game
 
         Tasks.EditorTask.Poll();
         PreviewWidget.ReleaseUndrawn();
+        Packages.EditorPackageHost.Tick();
 
         // The engine ticks the play world. The edit and prefab worlds are the editor's to tick, where only
         // [ExecuteAlways] components run.
