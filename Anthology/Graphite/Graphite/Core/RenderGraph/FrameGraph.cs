@@ -21,6 +21,9 @@ public sealed partial class FrameGraph : IDisposable
     private int _resourceCount;
     private int _passCount;
     private GraphLayout? _layout;
+    private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
+    private readonly List<ulong> _staleLayouts = [];
+    private long _executions;
     private bool _disposed;
 
     public FrameGraph(GraphicsDevice device, string name = "")
@@ -37,7 +40,7 @@ public sealed partial class FrameGraph : IDisposable
 
     public string Name { get; }
 
-    /// <summary>The layout of the last executed frame. The same object while its hash is unchanged.</summary>
+    /// <summary>The layout of the last executed frame. The same object for the same hash while that layout stays in use.</summary>
     public GraphLayout? LastLayout => _layout;
 
     internal FramePass? Building { get; private set; }

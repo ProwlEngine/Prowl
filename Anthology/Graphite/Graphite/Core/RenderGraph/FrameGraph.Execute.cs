@@ -52,8 +52,13 @@ public sealed partial class FrameGraph
             }
         }
 
-        if (_layout != null && _layout.Hash == hash)
-            return _layout;
+        _executions++;
+        ForgetUnusedLayouts();
+        if (_layouts.TryGetValue(hash, out (GraphLayout Layout, long _) known))
+        {
+            _layouts[hash] = (known.Layout, _executions);
+            return _layout = known.Layout;
+        }
 
         GroupInfo[] groups = _groups.ToArray();
         PassLayout[] passes = new PassLayout[_passCount];
@@ -82,7 +87,23 @@ public sealed partial class FrameGraph
             resources[i] = new ResourceLayout(resource.Id, resource.Kind, resource.Lifetime, resource.Imported, resource.Scope);
         }
 
-        return _layout = new GraphLayout(hash, groups, passes, resources);
+        _layout = new GraphLayout(hash, groups, passes, resources);
+        _layouts[hash] = (_layout, _executions);
+        return _layout;
+    }
+
+    // Layouts no frame used for a while, such as those of views since closed
+    private void ForgetUnusedLayouts()
+    {
+        const int Unused = 600;
+        _staleLayouts.Clear();
+        foreach ((ulong hash, (GraphLayout _, long used)) in _layouts)
+        {
+            if (_executions - used > Unused)
+                _staleLayouts.Add(hash);
+        }
+        foreach (ulong hash in _staleLayouts)
+            _layouts.Remove(hash);
     }
 
     private static ulong Mix(ulong hash, int value)
