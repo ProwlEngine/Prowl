@@ -1,0 +1,12 @@
+{
+  "name": "prowl.input-editor",
+  "displayName": "Input Editor",
+  "version": "1.0.0",
+  "description": "The editor for input action maps.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "editor",
+    "engine": ">=4.0.0 <4.1.0"
+  }
+}
