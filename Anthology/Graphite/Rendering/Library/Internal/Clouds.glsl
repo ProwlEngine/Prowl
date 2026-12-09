@@ -351,7 +351,7 @@ void main()
     int steps = int(clamp((from - to) / max(texel * 4.0, 150.0), 32.0, 160.0));
     float step = (from - to) / float(steps);
     float lod = max(log2(texel * _CloudPattern.z * _CloudErosionSize), 0.0);
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float jitter = Graphite_InterleavedGradientNoise(gl_FragCoord.xy);
     float front = to, back = to, optical = 0.0, shell = 0.0;
     bool found = false;
     for (int i = 0; i < steps; i++)

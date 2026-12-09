@@ -1,5 +1,6 @@
 #pragma variant TAA_SHARPEN
 #pragma variant TAA_REACTIVE
+#include "Graphite/Math.glsl"
 // Temporal anti aliasing resolve and sharpen, on a fullscreen pass. The resolve blends the jittered frame with the
 // history reprojected by the nearest surface's motion, clipped to the neighbourhood's colour spread, in tonemapped YCoCg.
 // Sky pixels carry no motion, so they reproject their direction through last frame's view instead. Pixels showing what
@@ -17,18 +18,16 @@ uniform GRAPHITE_SCREEN_TEXTURE _Resolved;
 uniform vec2 _Resolution;
 uniform float _Sharpness;
 
-float Taa_Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-
 // Sharpens brightness only, in tonemapped space, after the resolve was stored as history
 void main()
 {
     vec2 texel = 1.0 / _Resolution;
     vec3 center = Taa_Tonemap(Graphite_Sample(_Resolved, vUV).rgb);
-    float blur = (Taa_Luma(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(-texel.x, 0.0)).rgb))
-        + Taa_Luma(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(texel.x, 0.0)).rgb))
-        + Taa_Luma(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(0.0, -texel.y)).rgb))
-        + Taa_Luma(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(0.0, texel.y)).rgb))) * 0.25;
-    float luma = Taa_Luma(center);
+    float blur = (Graphite_Luma601(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(-texel.x, 0.0)).rgb))
+        + Graphite_Luma601(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(texel.x, 0.0)).rgb))
+        + Graphite_Luma601(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(0.0, -texel.y)).rgb))
+        + Graphite_Luma601(Taa_Tonemap(Graphite_Sample(_Resolved, vUV + vec2(0.0, texel.y)).rgb))) * 0.25;
+    float luma = Graphite_Luma601(center);
     float sharpened = max(luma + (luma - blur) * _Sharpness, 0.0);
     vec3 result = luma > 1e-5 ? center * (sharpened / luma) : center;
     outColor = vec4(Taa_InverseTonemap(min(result, vec3(0.999))), Graphite_Sample(_Resolved, vUV).a);

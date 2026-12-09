@@ -206,7 +206,7 @@ float Graphite_CascadeLit(uint cascade, vec3 position, vec3 geomNormal, vec3 toL
 float graphite_ShadowDither(vec3 position)
 {
 #ifdef GRAPHITE_FRAGMENT
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float noise = Graphite_InterleavedGradientNoise(gl_FragCoord.xy);
     vec2 jitter = Graphite_View().jitter.xy;
     if (jitter.x == 0.0 && jitter.y == 0.0)
         return noise;

@@ -1,19 +1,20 @@
 // FXAA 3.11 on display referred colour: luma edges, a search along the edge for its ends, the pixel moved
 // toward the edge by its place along it, and subpixel smoothing.
 
+#include "Graphite/Math.glsl"
+
 uniform vec2 _Resolution;
 uniform float _EdgeThresholdMin;
 uniform float _EdgeThresholdMax;
 uniform float _SubpixelQuality;
 
-float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 float LumaAt(ivec2 texel, ivec2 offset)
 {
-    return Luma(Graphite_Fetch(Graphite_Source, clamp(texel + offset, ivec2(0), ivec2(_Resolution) - 1), 0).rgb);
+    return Graphite_Luma601(Graphite_Fetch(Graphite_Source, clamp(texel + offset, ivec2(0), ivec2(_Resolution) - 1), 0).rgb);
 }
 
-float LumaSample(vec2 uv) { return Luma(Graphite_SampleSource(uv).rgb); }
+float LumaSample(vec2 uv) { return Graphite_Luma601(Graphite_SampleSource(uv).rgb); }
 
 vec3 Fxaa311(vec2 texCoord)
 {
@@ -22,7 +23,7 @@ vec3 Fxaa311(vec2 texCoord)
     vec2 inverseScreenSize = 1.0 / _Resolution;
     ivec2 texel = ivec2(texCoord * _Resolution);
     vec3 colorCenter = Graphite_Fetch(Graphite_Source, texel, 0).rgb;
-    float lumaCenter = Luma(colorCenter);
+    float lumaCenter = Graphite_Luma601(colorCenter);
     float lumaDown = LumaAt(texel, ivec2(0, -1));
     float lumaUp = LumaAt(texel, ivec2(0, 1));
     float lumaLeft = LumaAt(texel, ivec2(-1, 0));

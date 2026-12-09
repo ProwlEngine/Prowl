@@ -32,7 +32,7 @@ float ContactMarch(Graphite_ViewData view, vec3 position, vec3 toLight)
     if (to.w <= 0.0)
         return 1.0;
     float steps = max(_Settings.y, 1.0);
-    float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy + view.time.z * 5.588238, vec2(0.06711056, 0.00583715))));
+    float start = Graphite_InterleavedGradientNoise(gl_FragCoord.xy + view.time.z * 5.588238);
     for (float i = 0.0; i < steps; i++)
     {
         vec4 clip = mix(from, to, (i + start) / steps);

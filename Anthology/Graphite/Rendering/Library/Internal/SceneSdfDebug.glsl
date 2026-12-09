@@ -10,8 +10,7 @@ uniform int _Mode;
 
 vec3 hashColor(uint id)
 {
-    uint h = id * 747796405u + 2891336453u;
-    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    uint h = Graphite_Hash(id);
     return vec3(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u) / 255.0;
 }
 

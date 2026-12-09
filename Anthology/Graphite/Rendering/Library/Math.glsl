@@ -18,6 +18,12 @@ vec3 Graphite_FromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - 
 // Colour clamped to the largest half float, so a pre-exposed light too bright for a half float target saturates
 vec3 Graphite_SaturateHalf(vec3 c) { return min(c, vec3(65504.0)); }
 
+// Interleaved gradient noise of a pixel, 0 to 1, low discrepancy across neighbours
+float Graphite_InterleavedGradientNoise(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
+
+// Rec. 601 luma
+float Graphite_Luma601(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
 // A well mixed hash of a word, PCG's output step
 uint Graphite_Hash(uint x)
 {
