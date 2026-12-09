@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -131,16 +133,35 @@ public sealed class GitHubSource(GitHubClient? github = null, GitClient? git = n
     public override async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
         RepositoryLocator l = Parse(package.Spec);
-        await ApiOrGitAsync(async api =>
-        {
-            await api.DownloadArchiveAsync(l.Owner, l.Repository, package.Resolved, archive, null, cancel);
-            return true;
-        }, async git =>
+        async Task<bool> ThroughGitAsync(GitClient git)
         {
             archive.SetLength(0);
             await new GitSource(git).FetchAsync(package with { Spec = "git:" + HttpsUrl(l) + RepositoryLocator.PathQuery(l.SubPath) }, archive, progress, cancel);
-            return true;
-        });
+            return false;
+        }
+        bool lfs = await ApiOrGitAsync(async api =>
+        {
+            await api.DownloadArchiveAsync(l.Owner, l.Repository, package.Resolved, archive, null, cancel);
+            return HoldsLfsPointers(archive);
+        }, ThroughGitAsync);
+        // GitHub's archives leave files kept in Git LFS as pointers, which only git fills in.
+        if (lfs) await ThroughGitAsync(_git);
+    }
+
+    private static bool HoldsLfsPointers(Stream archive)
+    {
+        const string Header = "version https://git-lfs.github.com/spec/v1";
+        archive.Position = 0;
+        using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true);
+        byte[] start = new byte[Header.Length];
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            if (entry.Length < Header.Length || entry.Length > 1024) continue;
+            using Stream stream = entry.Open();
+            if (stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && Encoding.ASCII.GetString(start) == Header)
+                return true;
+        }
+        return false;
     }
 }
 
