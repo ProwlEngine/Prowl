@@ -1,0 +1,30 @@
+<Project>
+
+  <!-- Compiles one asmdef folder of a package. The shim project sets ProwlAssemblyFolder, and
+       ProwlEditorOnly for a folder whose asmdef is editor only. Its name is the asmdef's name. -->
+  <PropertyGroup>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</ProwlRoot>
+    <ProwlAssemblyDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '$(ProwlAssemblyFolder)'))</ProwlAssemblyDir>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>8600;8601;8618;8602;8603;8604;8625</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <DefineConstants>$(DefineConstants);PROWL</DefineConstants>
+    <DefineConstants Condition="'$(ProwlEditorOnly)' == 'true'">$(DefineConstants);PROWL_EDITOR</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ProwlAssemblyDir)**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)Prowl.Runtime/Prowl.Runtime.csproj" Private="false" />
+    <ProjectReference Include="$(ProwlRoot)Prowl.Editor/Prowl.Editor.csproj" Private="false" Condition="'$(ProwlEditorOnly)' == 'true'" />
+    <ProjectReference Include="$(ProwlRoot)Prowl.Analyzers/Prowl.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="$(ProwlRoot)Anthology/Ember/Analyzers/Prowl.Ember.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
