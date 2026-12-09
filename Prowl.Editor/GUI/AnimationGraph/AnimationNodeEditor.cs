@@ -358,7 +358,7 @@ public static partial class AnimationNodeFields
         switch (setting.Kind)
         {
             case NodeValueKind.Clip or NodeValueKind.Mask or NodeValueKind.Avatar or NodeValueKind.Graph:
-                using (paper.Box(id + "_host").Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Margin(-Origami.Current.Metrics.PaddingLarge, -Origami.Current.Metrics.PaddingLarge, 0, 0).Enter())
+                using (paper.Box(id + "_host").Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Margin(-Origami.Current.Metrics.PaddingLarge, 0).Enter())
                     AssetField(editing, paper, id, "", record, setting);
                 return;
             case NodeValueKind.Number or NodeValueKind.Integer:

@@ -568,7 +568,7 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
     private void DrawToolbar(Paper paper, Scribe.FontFile font, OrigamiMetrics m)
     {
         using (paper.Row("gw_toolbar").Width(UnitValue.Stretch()).Height(40)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.SpacingMedium)
+            .Padding(m.PaddingLarge, 0).Gap(m.SpacingMedium)
             .BackgroundColor(EditorTheme.Neutral200)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
@@ -597,7 +597,7 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
         if (probe.Candidates.Count == 0)
         {
             paper.Box("gw_watchNone").Width(UnitValue.Auto).Height(26)
-                .Padding(10, 10, 0, 0).IsNotInteractable()
+                .Padding(10, 0).IsNotInteractable()
                 .Text("nothing is running this graph", font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
             return;
@@ -1044,7 +1044,7 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
         EditorGUI.Divider(paper, "gw_footSep");
 
         using (paper.Column("gw_foot").Width(UnitValue.Stretch()).Height(height - 1f)
-            .Padding(m.Padding, m.Padding, 5, 5).Gap(2).Enter())
+            .Padding(m.Padding, 5).Gap(2).Enter())
         {
             if (problems.Count == 0)
             {

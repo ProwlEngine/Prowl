@@ -145,7 +145,7 @@ public sealed class MultiDropdownBuilder<T>
         // Flex-wrap field (prototype .w2field: height auto, minHeight 32, padding 4, gap 4).
         ElementBuilder trigger = _paper.Row(_id)
             .Width(_width).Height(UnitValue.Auto).MinHeight(_height)
-            .WrapContent().Gap(4).LineGap(4).Padding(4, 4, 4, 4)
+            .WrapContent().Gap(4).LineGap(4).Padding(4)
             .BackgroundColor(trigBg)
             .BorderColor(trigBorder).BorderWidth(1)
             .Hovered.BorderColor(trigBorderHover).End()
@@ -189,7 +189,7 @@ public sealed class MultiDropdownBuilder<T>
                 // anywhere on the field opens the popover, so this is just the labelled hint.
                 _paper.Box("add")
                     .Width(UnitValue.Auto).MinWidth(70).Height(22)
-                    .Margin(4, 4, 0, 0)
+                    .Margin(4, 0)
                     .Alignment(TextAlignment.MiddleLeft)
                     .IsNotInteractable()
                     .Text(_placeholder, font)
@@ -254,7 +254,7 @@ public sealed class MultiDropdownBuilder<T>
             .Enter())
         {
             _paper.Box("l").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .IsNotInteractable()
                 .Text(label, font!).TextColor(tx).FontSize(_theme.Metrics.FontSize - 2f).Alignment(TextAlignment.MiddleLeft);
 

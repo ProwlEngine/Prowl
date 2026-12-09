@@ -872,9 +872,9 @@ public abstract class GraphView<TRecord> : GraphCanvas where TRecord : class
             Color colour = problem.Blocking ? EditorTheme.Red400 : EditorTheme.Amber400;
 
             using (paper.Row($"agp_{i}").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-                .Margin(0, 0, i == 0 ? 6 : 4, 0).Gap(8).Enter())
+                .MarginTop(i == 0 ? 6 : 4).Gap(8).Enter())
             {
-                paper.Box($"agp_dot_{i}").Width(7).Height(7).Margin(0, 0, 5, 0).Rounded(4)
+                paper.Box($"agp_dot_{i}").Width(7).Height(7).MarginTop(5).Rounded(4)
                     .BackgroundColor(colour).IsNotInteractable();
                 paper.Box($"agp_text_{i}").Width(UnitValue.Stretch()).Height(UnitValue.Auto).IsNotInteractable()
                     .Text(problem.Message, font).TextColor(EditorTheme.Ink600)

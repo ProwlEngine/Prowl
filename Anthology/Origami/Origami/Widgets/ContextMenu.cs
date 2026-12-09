@@ -290,7 +290,7 @@ public static class ContextMenu
             .BackgroundColor(theme.Popover)
             .BorderColor(theme.BorderStrong).BorderWidth(1)
             .Rounded(MenuRadius)
-            .Padding(MenuPad, MenuPad, MenuPad, MenuPad)
+            .Padding(MenuPad)
             .Layer(layer)
             .ClampToScreen(parentRect)
             .DropShadow(0, 14, 40, 0, theme.Shadow)
@@ -320,7 +320,7 @@ public static class ContextMenu
             .BackgroundColor(theme.Popover)
             .BorderColor(theme.BorderStrong).BorderWidth(1)
             .Rounded(MenuRadius)
-            .Padding(MenuPad, MenuPad, MenuPad, MenuPad)
+            .Padding(MenuPad)
             .DropShadow(0, 14, 40, 0, theme.Shadow);
 
         using (menuBox.Enter())
@@ -468,7 +468,7 @@ public static class ContextMenu
         {
             return paper.Box("l", index)
                 .Size(UnitValue.Auto, RowHeight)
-                .Margin(0, right: LabelMargin, 0, 0)
+                .MarginRight(LabelMargin)
                 .Text(label, font).TextColor(color)
                 .FontSize(size).Alignment(TextAlignment.MiddleLeft);
         }
@@ -490,7 +490,7 @@ public static class ContextMenu
             bool keyOn = Enabled && IsKeyHighlighted(index);
             ElementBuilder row = paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(keyOn ? theme.Hover : Color.Transparent)
@@ -519,7 +519,7 @@ public static class ContextMenu
                 if (!string.IsNullOrEmpty(Shortcut))
                     paper.Box("k", index)
                         .Size(UnitValue.Auto, RowHeight)
-                        .Margin(left: UnitValue.StretchOne + AffordanceMargin, 0, 0, 0)
+                        .MarginLeft(UnitValue.StretchOne + AffordanceMargin)
                         .Text(Shortcut, font).TextColor(Enabled ? ink.C200 : ink.C100)   // t-lo
                         .FontSize(SubFontSize).Alignment(TextAlignment.MiddleRight);
             }
@@ -534,7 +534,7 @@ public static class ContextMenu
 
         public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
-            using (paper.Row($"{id}_ti_{index}").Size(UnitValue.Auto, RowHeight).Padding(RowPadX, RowPadX, 0, 0).Gap(RowGap)
+            using (paper.Row($"{id}_ti_{index}").Size(UnitValue.Auto, RowHeight).Padding(RowPadX, 0).Gap(RowGap)
                 .IsNotInteractable().Enter())
             {
                 // Draw the icon, if any.
@@ -583,7 +583,7 @@ public static class ContextMenu
             bool keyOn = Enabled && IsKeyHighlighted(index);
             ElementBuilder row = paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(keyOn ? theme.Hover : Color.Transparent)
@@ -628,7 +628,7 @@ public static class ContextMenu
         {
             using (paper.Column($"{id}_cu_{index}")
                 .Size(UnitValue.Auto, UnitValue.Auto)
-                .Padding(RowPadX, RowPadX, 2, 2).Gap(theme.Metrics.Spacing).Enter())
+                .Padding(RowPadX, 2).Gap(theme.Metrics.Spacing).Enter())
                 DrawContent?.Invoke(paper);
         }
     }
@@ -639,7 +639,7 @@ public static class ContextMenu
         {
             // .c2sep — 1px bd line, ~5px vertical margin, ~4px horizontal inset.
             paper.Box($"{id}_sep_{index}")
-                .Height(1).Margin(4, 4, 5, 5)
+                .Height(1).Margin(4, 5)
                 .BackgroundColor(theme.Neutral.C200);   // bd
         }
     }
@@ -667,7 +667,7 @@ public static class ContextMenu
 
             using (paper.Row($"{id}_i_{index}")
                 .Size(UnitValue.Auto, RowHeight)
-                .Padding(RowPadX, RowPadX, 0, 0)
+                .Padding(RowPadX, 0)
                 .Gap(RowGap)
                 .Rounded(theme.Metrics.Rounding)
                 .BackgroundColor(submenuIsOpen || keyOn ? theme.Hover : Color.Transparent)
@@ -691,7 +691,7 @@ public static class ContextMenu
                 // Draw the chevron (submenu affordance).
                 using (paper.Box("a", index)
                     .Size(12, RowHeight)
-                    .Margin(left: UnitValue.StretchOne + AffordanceMargin, 0, 0, 0)
+                    .MarginLeft(UnitValue.StretchOne + AffordanceMargin)
                     .IsNotInteractable()
                     .Enter())
                     paper.Draw((canvas, rect) => DrawChevron(canvas, rect, txt));

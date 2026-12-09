@@ -133,7 +133,7 @@ public sealed class ButtonGroupBuilder
         ElementBuilder groupBox = _paper.Row(_id).Width(widthValue).Height(_height).Rounded(rounding);
 
         if (seg)
-            groupBox.BackgroundColor(_theme.Glass).BorderWidth(1).BorderColor(_theme.Neutral.C200).Padding(3, 3, 3, 3);
+            groupBox.BackgroundColor(_theme.Glass).BorderWidth(1).BorderColor(_theme.Neutral.C200).Padding(3);
         else
             groupBox.BorderWidth(1).BorderColor(_theme.Neutral.C200).Clip();
 
@@ -156,7 +156,7 @@ public sealed class ButtonGroupBuilder
                     .Height(UnitValue.Stretch());
 
                 if (seg)
-                    segBox.Rounded(segRound).Margin(isFirst ? 0 : 3, 0, 0, 0);
+                    segBox.Rounded(segRound).MarginLeft(isFirst ? 0 : 3);
                 else
                     segBox.Rounded(isFirst ? rounding : 0, isLast ? rounding : 0, isLast ? rounding : 0, isFirst ? rounding : 0);
 

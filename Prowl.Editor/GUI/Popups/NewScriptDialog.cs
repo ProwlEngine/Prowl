@@ -79,7 +79,7 @@ public static partial class NewScriptDialog
                        .Enter())
             {
                 Origami.ScrollView(paper, "scr_tpls_scroll", ListWidth, BodyHeight)
-                    .Padding(4, 4, 4, 4)
+                    .Padding(4)
                     .ColSpacing(2)
                     .Body(() =>
                     {
@@ -185,7 +185,7 @@ public static partial class NewScriptDialog
             return;
         }
 
-        using (paper.Row("scr_btns").Height(EditorTheme.RowHeight).JustifyContent(LayoutJustification.End).Margin(0,0,0,8).Gap(8).Enter())
+        using (paper.Row("scr_btns").Height(EditorTheme.RowHeight).JustifyContent(LayoutJustification.End).MarginBottom(8).Gap(8).Enter())
         {
             Origami.Button(paper, "scr_cancel", Loc.Get("common.cancel"), () => { Modal.Pop(); }).Width(90).Show();
 

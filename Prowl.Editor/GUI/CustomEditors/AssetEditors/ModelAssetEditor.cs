@@ -127,7 +127,7 @@ public class ModelAssetEditor : ImportSettingsEditor
         if (!HasPendingChanges(entry, asset))
         {
             using (paper.Box($"{id}_reimport_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, m.SpacingLarge).Enter())
+                .Margin(m.PaddingLarge, m.SpacingLarge).Enter())
                 Origami.Button(paper, $"{id}_reimport", $"{EditorIcons.ArrowsRotate}  Reimport", () =>
                 {
                     PreviewWidget.For(entry.Guid, showGrid: true).Invalidate();
@@ -559,7 +559,7 @@ public class ModelAssetEditor : ImportSettingsEditor
         }
 
         using (paper.Row($"{id}_transport").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing).Gap(m.SpacingMedium)
+            .Margin(m.PaddingLarge, m.Spacing).Gap(m.SpacingMedium)
             .AlignItems(LayoutAlignment.Center).Enter())
         {
             bool playing = view.Playing;
@@ -710,5 +710,5 @@ public class ModelAssetEditor : ImportSettingsEditor
     }
 
     private static void SmallButton(Paper paper, string id, string label, Action onClick)
-        => EditorGUI.PillButton(paper, id, label, active: false, onClick).Height(Origami.Current.Metrics.RowHeight - 2).Padding(10, 10, 0, 0);
+        => EditorGUI.PillButton(paper, id, label, active: false, onClick).Height(Origami.Current.Metrics.RowHeight - 2).Padding(10, 0);
 }

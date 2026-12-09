@@ -127,7 +127,7 @@ public static class MenuTreePopup
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(PadX, PadX, PadY, PadY)
+            .Padding(PadX, PadY)
             .Gap(SearchGap)
             .HookToParent()
             .Layer(Layer.Topmost)

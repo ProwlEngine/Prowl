@@ -75,7 +75,7 @@ internal sealed partial class ClipEventTrack
         float TimeAt(float x) => start + Math.Clamp(x / _width, 0f, 1f) * duration;
 
         ElementBuilder track = paper.Box($"{id}_track").Height(height)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
+            .Margin(m.PaddingLarge, m.Spacing)
             .Rounded(m.SmallRounding).Clip()
             .BackgroundColor(EditorTheme.Neutral300)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
@@ -274,7 +274,7 @@ internal sealed partial class ClipEventTrack
             bool outside = e.Time + e.Length < start || e.Time > start + duration;
             string when = e.Length > 0f ? $"{e.Time:0.00} to {e.Time + e.Length:0.00}s" : $"{e.Time:0.00}s";
 
-            using (paper.Row($"{id}_ev{i}").Height(22).Margin(m.PaddingLarge, m.PaddingLarge, 0, 0).Padding(6, 6, 0, 0)
+            using (paper.Row($"{id}_ev{i}").Height(22).Margin(m.PaddingLarge, 0).Padding(6, 0)
                 .Gap(m.SpacingMedium).AlignItems(LayoutAlignment.Center).Rounded(m.SmallRounding)
                 .BackgroundColor(index == _selected ? EditorTheme.Selected : Color.Transparent)
                 .Hovered.BackgroundColor(index == _selected ? EditorTheme.Selected : EditorTheme.Hover).End()
@@ -339,7 +339,7 @@ internal sealed partial class ClipEventTrack
                 Origami.NumericField<float>(paper, $"{sid}_blend_v", e.BlendTime, v => { e.BlendTime = MathF.Max(0f, v); write(); }).Min(0f).Show());
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row($"{sid}_actions").Height(26).Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing).Enter())
+        using (paper.Row($"{sid}_actions").Height(26).Margin(m.PaddingLarge, m.Spacing).Enter())
             Origami.Button(paper, $"{sid}_delete", "Delete Event", () =>
             {
                 events.RemoveAt(_selected);

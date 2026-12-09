@@ -161,7 +161,7 @@ public static class SelectorModal
 
     private static void DrawTabs(Paper paper, Prowl.Scribe.FontFile font)
     {
-        using (paper.Row("sel_tabs").Height(28).Margin(6, 6, 0, 0).Enter())
+        using (paper.Row("sel_tabs").Height(28).Margin(6, 0).Enter())
         {
             Origami.ButtonGroup(paper, "sel_tab_group", s_activeTab == SelectorTabs.Scene ? 0 : 1,
                     i => s_activeTab = i == 0 ? SelectorTabs.Scene : SelectorTabs.Assets)

@@ -54,7 +54,7 @@ public class MeshAssetEditor : AssetImporterEditor
         {
             EditorGUI.SectionHeader(paper, $"{id}_h_info", "Mesh", first: true);
             paper.Box($"{id}_noasset").Height(m.RowHeight)
-                .Margin(m.PaddingLarge, m.PaddingLarge, 0, 0).IsNotInteractable()
+                .Margin(m.PaddingLarge, 0).IsNotInteractable()
                 .Text("Mesh asset failed to load.", font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             return;

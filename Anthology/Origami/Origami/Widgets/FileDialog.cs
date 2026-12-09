@@ -350,7 +350,7 @@ public static class FileDialog
         {
             Color col = enabled ? ink.C400 : ink.C200;
             ElementBuilder b = paper.Box(bid).Width(30).Height(26).Rounded(m.Rounding)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());   // vertically center in the toolbar row
+                .Margin(0, UnitValue.Stretch());   // vertically center in the toolbar row
             if (tooltip != null)
                 b.Tooltip(tooltip!);
             if (enabled) { b.Hovered.BackgroundColor(theme.Hover).End(); b.OnClick(0, (_, _) => onClick()); }
@@ -383,13 +383,13 @@ public static class FileDialog
             using (paper.Row($"{id}_crumbs").Width(UnitValue.Stretch()).Height(ToolbarH)
                 .PaddingLeft(4).Gap(1).Clip().Enter())
             {
-                void Sep(string sid) => paper.Box(sid).Width(UnitValue.Auto).Height(ToolbarH).Padding(2, 2, 0, 0)
+                void Sep(string sid) => paper.Box(sid).Width(UnitValue.Auto).Height(ToolbarH).Padding(2, 0)
                     .Text(">", font).TextColor(ink.C200).FontSize(m.FontSizeSmall - 1).Alignment(TextAlignment.MiddleCenter);
 
                 if (start > 0)
                 {
                     string tp = crumbs[start - 1].Path;
-                    ElementBuilder eb = paper.Box("cr_ell").Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
+                    ElementBuilder eb = paper.Box("cr_ell").Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 0).Rounded(m.SmallRounding)
                         .Text("...", font).TextColor(ink.C300).FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleCenter)
                         .Hovered.BackgroundColor(theme.Hover).End();
                     eb.OnClick(0, (_, _) => NavigateTo(tp, true));
@@ -400,7 +400,7 @@ public static class FileDialog
                 {
                     (string? label, string? cpath) = crumbs[i];
                     bool last = i == crumbs.Count - 1;
-                    ElementBuilder cb = paper.Box("cr", i).Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 5, 0, 0).Rounded(m.SmallRounding)
+                    ElementBuilder cb = paper.Box("cr", i).Width(UnitValue.Auto).Height(ToolbarH).Padding(5, 0).Rounded(m.SmallRounding)
                         .Text(label, last ? titleFont : font).TextColor(last ? ink.C500 : ink.C300)
                         .FontSize(m.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
                     if (!last)
@@ -469,7 +469,7 @@ public static class FileDialog
             // centering, which would override container child-margins and touch the edges.
             using (paper.Row("tb").Height(ToolbarH)
                 .BackgroundColor(theme.Glass).RoundedTop(m.ContainerRounding)
-                .Padding(10, 10, 0, 0).Gap(4).Enter())
+                .Padding(10, 0).Gap(4).Enter())
             {
                 TbBtn($"{id}_back", DrawBack, st.HistoryIndex > 0, NavBack);
                 TbBtn($"{id}_fwd", DrawForward, st.HistoryIndex < st.History.Count - 1, NavFwd);
@@ -490,7 +490,7 @@ public static class FileDialog
             {
                 using (paper.Column("side").Width(SideW).Height(UnitValue.Stretch())
                     .BackgroundColor(s_sideBg)
-                    .Padding(7, 7, 7, 7).Gap(1).Enter())
+                    .Padding(7).Gap(1).Enter())
                 {
                     RefreshPlaces();
 
@@ -523,7 +523,7 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("rn").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).MarginBottom(4).Enter())
                         {
                             using (paper.Box("rn_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawPencil, 15f, theme.Primary.C500));
@@ -539,7 +539,7 @@ public static class FileDialog
                     {
                         tableH -= m.RowHeight + 4f;
                         using (paper.Row("nf").Height(m.RowHeight).BackgroundColor(theme.Selected)
-                            .PaddingLeft(RowPadL).Gap(6).Margin(0, 0, 0, 4).Enter())
+                            .PaddingLeft(RowPadL).Gap(6).MarginBottom(4).Enter())
                         {
                             using (paper.Box("nf_i").Width(IconW).Height(m.RowHeight).IsNotInteractable().Enter())
                                 paper.Draw((canvas, rect) => DrawIcon(canvas, rect, DrawFolder, 15f, theme.Amber.C500));
@@ -627,7 +627,7 @@ public static class FileDialog
             };
             using (paper.Row("foot").Height(FootH)
                 .BackgroundColor(theme.Glass).RoundedBottom(m.ContainerRounding)
-                .Padding(11, 11, 0, 0).Gap(8).Enter())
+                .Padding(11, 0).Gap(8).Enter())
             {
                 paper.Box("foot_l").Width(UnitValue.Auto).Height(FootH)
                     .Text(mode == FileDialogMode.SelectFolder ? "Folder:" : "File name:", font).TextColor(ink.C200)

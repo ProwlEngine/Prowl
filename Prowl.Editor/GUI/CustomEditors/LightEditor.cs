@@ -120,7 +120,7 @@ public class LightEditor : CustomEditor
 
         Row(paper, $"{id}_read", "", help, () =>
         {
-            paper.Box($"{id}_read_dot").Width(6).Height(6).Rounded(3).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+            paper.Box($"{id}_read_dot").Width(6).Height(6).Rounded(3).Margin(0, UnitValue.Stretch())
                 .BackgroundColor(tone).IsNotInteractable();
             paper.Box($"{id}_read_t").Height(EditorTheme.RowHeight).IsNotInteractable()
                 .Text(text, EditorTheme.DefaultFont).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -134,7 +134,7 @@ public class LightEditor : CustomEditor
         {
             if (light.UseTemperature)
             {
-                paper.Box($"{id}_col_sw").Width(22).Height(22).Rounded(4).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                paper.Box($"{id}_col_sw").Width(22).Height(22).Rounded(4).Margin(0, UnitValue.Stretch())
                     .BackgroundColor(Display(light.FinalColor)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
                     .Tooltip("The colour the light shines");
                 Origami.Slider(paper, $"{id}_col_k", Maths.Clamp(light.Temperature, MinKelvin, MaxKelvin),
@@ -249,7 +249,7 @@ public class LightEditor : CustomEditor
         {
             Origami.Checkbox(paper, $"{id}_sh_on", light.CastShadows, v => Edit(light, () => light.CastShadows = v)).NoLabel().Show();
             if (!light.CastShadows) return;
-            using (paper.Box($"{id}_sh_tip").Height(UnitValue.Auto).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Tooltip("Shadow strength").Enter())
+            using (paper.Box($"{id}_sh_tip").Height(UnitValue.Auto).Margin(0, UnitValue.Stretch()).Tooltip("Shadow strength").Enter())
                 Origami.Slider(paper, $"{id}_sh_str", light.ShadowStrength, v => Edit(light, () => light.ShadowStrength = v), 0f, 1f)
                     .Format("0.00").ValueWidth(44).Show();
             ButtonBuilder settings = Origami.IconButton(paper, $"{id}_sh_set", EditorIcons.Sliders, () => _shadowSettings = !_shadowSettings)
@@ -305,7 +305,7 @@ public class LightEditor : CustomEditor
             overridden |= PropertyGridUtils.s_overriddenFields?.Contains(field) == true;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Margin(0, 0, 0, m.SpacingLarge).Enter())
+            .Padding(m.PaddingLarge, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
         {
             if (overridden)
                 using (paper.Box($"{id}_ov").Width(8).Height(m.RowHeight).IsNotInteractable().Enter())
@@ -314,12 +314,12 @@ public class LightEditor : CustomEditor
                         .BackgroundColor(theme.Primary.C500).IsNotInteractable();
 
             ElementBuilder labelBox = paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .Text(label, EditorTheme.DefaultFont).TextColor(overridden ? theme.Primary.C700 : theme.Ink.C300)
                 .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
                 .TooltipIfTruncated(label, help);
 
-            ElementBuilder controls = paper.Row($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Gap(m.Padding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());
+            ElementBuilder controls = paper.Row($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Gap(m.Padding).Margin(0, UnitValue.Stretch());
             if (help != null && label.Length == 0) controls.Tooltip(help);
             using (controls.Enter())
                 draw();

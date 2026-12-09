@@ -298,7 +298,7 @@ internal static class DropdownInternal
             .BorderColor(popBorder).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, p.Theme.Shadow)
             .Rounded(p.Theme.Metrics.ContainerRounding)
-            .Padding(padX, padX, padY, padY)
+            .Padding(padX, padY)
             .Gap(searchGap)
             .HookToParent()
             .Layer(Origami.PopupLayer)
@@ -324,7 +324,7 @@ internal static class DropdownInternal
                     if (icons.Search != null)
                     {
                         paper.Box($"{p.Id}_search_ic")
-                            .Width(14).Height(14).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                            .Width(14).Height(14).Margin(0, UnitValue.Stretch())
                             .Icon(paper, icons.Search, ink.C300);
                     }
 
@@ -412,7 +412,7 @@ internal static class DropdownInternal
                                 .BackgroundColor(rowBg)
                                 .Hovered.BackgroundColor(enabled ? hoverTint : rowBg).End()
                                 .Rounded(p.Theme.Metrics.Rounding)
-                                .Padding(9, 9, 0, 0)
+                                .Padding(9, 0)
                                 .Gap(9)
                                 .OnClick(e =>
                                 {
@@ -493,7 +493,7 @@ internal static class DropdownInternal
             {
                 using (paper.Row($"{p.Id}_pg")
                     .Height(paginationH)
-                    .Padding(2, 2, 0, 0)
+                    .Padding(2, 0)
                     .Gap(4)
                     .Enter())
                 {

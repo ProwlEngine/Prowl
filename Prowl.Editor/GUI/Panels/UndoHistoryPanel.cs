@@ -39,7 +39,7 @@ public class UndoHistoryPanel : DockPanel
 
         using (paper.Column("uh_root").Width(width).Height(height).Clip().Enter())
         {
-            paper.Box("uh_header").Height(RowHeight).Padding(8, 8, 0, 0)
+            paper.Box("uh_header").Height(RowHeight).Padding(8, 0)
                 .Text(which, EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft).IsNotInteractable();
             paper.Box("uh_div").Height(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
@@ -77,7 +77,7 @@ public class UndoHistoryPanel : DockPanel
 
     private static void Row(Paper paper, string id, string name, string detail, Scribe.FontFile font, bool dim, bool current, System.Action? onClick)
     {
-        ElementBuilder row = paper.Row(id).Height(RowHeight).Padding(8, 8, 0, 0).Gap(8)
+        ElementBuilder row = paper.Row(id).Height(RowHeight).Padding(8, 0).Gap(8)
             .BackgroundColor(current ? EditorTheme.Glass : System.Drawing.Color.Transparent);
         if (onClick != null)
             row.Hovered.BackgroundColor(System.Drawing.Color.FromArgb(13, EditorTheme.Purple400)).End()

@@ -211,7 +211,7 @@ public sealed partial class PaperDevTools
             {
                 bool sel = _tab == i;
                 int idx = i;
-                _p.Box("tab", i).Width(_p.Auto).Height(_p.Percent(100)).Padding(14, 14, 0, 0)
+                _p.Box("tab", i).Width(_p.Auto).Height(_p.Percent(100)).Padding(14, 0)
                     .Text(s_tabs[i], _font).FontSize(16)
                     .TextColor(sel ? s_text : s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
                     .BackgroundColor(sel ? s_panel : s_transparent)
@@ -234,7 +234,7 @@ public sealed partial class PaperDevTools
 
     private void ToggleBtn(string label, bool on, Action toggle)
     {
-        _p.Box("tgl_" + label).Width(_p.Auto).Height(_p.Percent(100)).Padding(12, 12, 0, 0)
+        _p.Box("tgl_" + label).Width(_p.Auto).Height(_p.Percent(100)).Padding(12, 0)
             .Text(label, _font).FontSize(15)
             .TextColor(on ? s_accent : s_textDim).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
             .BackgroundColor(on ? s_hover : s_transparent)

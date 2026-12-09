@@ -184,7 +184,7 @@ internal sealed partial class Designer
     {
         if (EditingComponent && node == Screen.Root)
         {
-            using (_ui.Column("component").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+            using (_ui.Column("component").Height(UnitValue.Auto).Padding(10, 8).Gap(6).Rounded(8)
                 .BackgroundColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.12f)).BorderColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.45f)).BorderWidth(1).Enter())
             {
                 Label("t", "Component", 13, ComponentTint, UiSemi);
@@ -197,7 +197,7 @@ internal sealed partial class Designer
         if (root == null) return;
         var owner = Doc.OwnerOf(root.SourceId);
         int overrides = root.Walk().Sum(n => n.Overridden.Count(k => n != root || !ComponentSync.IsPlacement(k.Prop)));
-        using (_ui.Column("instance").Height(UnitValue.Auto).Padding(10, 10, 8, 8).Gap(6).Rounded(8)
+        using (_ui.Column("instance").Height(UnitValue.Auto).Padding(10, 8).Gap(6).Rounded(8)
             .BackgroundColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.08f)).BorderColor(new Color(ComponentTint.R, ComponentTint.G, ComponentTint.B, 0.3f)).BorderWidth(1).Enter())
         {
             Label("t", $"Instance of {(owner.IsValid() ? owner.Name : "a missing component")}", 13, ComponentTint, UiSemi);
@@ -222,7 +222,7 @@ internal sealed partial class Designer
         {
             var c = component;
             int count = InstanceCount(c);
-            using (_ui.Row("comp", i++).Height(34).Padding(10, 10, 0, 0).Gap(8).Rounded(8).AlignItems(LayoutAlignment.Center)
+            using (_ui.Row("comp", i++).Height(34).Padding(10, 0).Gap(8).Rounded(8).AlignItems(LayoutAlignment.Center)
                 .BackgroundColor(Th(EditorTheme.Glass))
                 .Hovered.BackgroundColor(Th(EditorTheme.Hover)).End()
                 .Cursor(PaperCursor.Grab)

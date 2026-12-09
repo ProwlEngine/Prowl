@@ -987,7 +987,7 @@ public sealed class TreeBuilder
             Color iconCol = node.IconColor ?? (isSelected ? ink.C600 : (disabled ? ink.C200 : ink.C400));
             using (_paper.Box("ico")
                 .Width(13).Height(_rowHeight)
-                .Margin(6, 0, 0, 0)
+                .MarginLeft(6)
                 .IsNotInteractable()
                 .Enter())
             {
@@ -1007,7 +1007,7 @@ public sealed class TreeBuilder
             Color iconColor = node.IconColor ?? (isSelected ? ink.C600 : (disabled ? ink.C200 : ink.C400));
             _paper.Box("ico")
                 .Width(13).Height(_rowHeight)
-                .Margin(6, 0, 0, 0)
+                .MarginLeft(6)
                 .IsNotInteractable()
                 .Text(node.Icon, font)
                 .TextColor(iconColor)
@@ -1040,7 +1040,7 @@ public sealed class TreeBuilder
             Color labelColor = node.LabelColor ?? (isSelected ? ink.C600 : (disabled ? ink.C200 : ink.C400));
             _paper.Box("lbl")
                 .Width(UnitValue.Stretch()).Height(_rowHeight)
-                .Margin(6, 0, 0, 0)
+                .MarginLeft(6)
                 .IsNotInteractable()
                 .Text(node.Label, font)
                 .TextColor(labelColor)
@@ -1054,7 +1054,7 @@ public sealed class TreeBuilder
         {
             _paper.Box("badge")
                 .Width(UnitValue.Auto).Height(_rowHeight)
-                .Margin(6, 0, 0, 0)
+                .MarginLeft(6)
                 .IsNotInteractable()
                 .Text(node.Badge, font)
                 .TextColor(isSelected ? ink.C600 : (node.BadgeColor ?? ink.C300))
@@ -1068,7 +1068,7 @@ public sealed class TreeBuilder
             Color trailColor = node.TrailingIconColor ?? (isSelected ? ink.C600 : ink.C400);
             ElementBuilder trailBox = _paper.Box("trail")
                 .Width(18).Height(_rowHeight)
-                .Margin(6, 0, 0, 0)
+                .MarginLeft(6)
                 .Text(node.TrailingIcon, font)
                 .TextColor(trailColor)
                 .FontSize(9f).Alignment(TextAlignment.MiddleCenter);

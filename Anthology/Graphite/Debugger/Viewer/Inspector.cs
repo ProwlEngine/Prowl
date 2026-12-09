@@ -62,7 +62,7 @@ internal sealed partial class ProfilerView
             List<string> chain = new();
             for (ProfileNode? p = node; p != null; p = p.Parent)
                 chain.Insert(0, p.Name);
-            _paper.Box("path").Height(Metrics.CompactHeight).Margin(Metrics.PaddingLarge, Metrics.PaddingLarge, 0, 0).Text(string.Join("  >  ", chain), Style.Mono).FontSize(Style.Small)
+            _paper.Box("path").Height(Metrics.CompactHeight).Margin(Metrics.PaddingLarge, 0).Text(string.Join("  >  ", chain), Style.Mono).FontSize(Style.Small)
                 .TextColor(Style.InkDim).Alignment(TextAlignment.MiddleLeft).TextTruncate().IsNotInteractable();
 
             int selected = Array.IndexOf(tabs, tab);
@@ -268,7 +268,7 @@ internal sealed partial class ProfilerView
             for (int i = 0; i < chips.Count; i++)
             {
                 Chip chip = chips[i];
-                _paper.Box("c", i).Width(UnitValue.Auto).Height(UnitValue.Auto).Padding(Metrics.Padding, Metrics.Padding, Metrics.SpacingSmall, Metrics.SpacingSmall)
+                _paper.Box("c", i).Width(UnitValue.Auto).Height(UnitValue.Auto).Padding(Metrics.Padding, Metrics.SpacingSmall)
                     .BackgroundColor(chip.Fill).BorderColor(chip.Border).BorderWidth(1).Rounded(10)
                     .Text(chip.Text, Style.Mono).FontSize(Style.Tiny).TextColor(chip.Ink)
                     .OnHover(e => { if (chip.Tooltip.Length > 0) Origami.ShowTooltip(e.Source.Data.ID, chip.Tooltip); });
