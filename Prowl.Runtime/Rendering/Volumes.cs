@@ -649,6 +649,15 @@ public enum PostEffectInputs
 
     /// <summary>_CameraMaterialTexture, specular reflectance in rgb and perceptual roughness in a.</summary>
     Material = 8,
+
+    /// <summary>
+    /// _CameraReactiveTexture, how much of each pixel shows what transmissive surfaces refract, 0 to 1 in r. Reads 0 on
+    /// frames the view draws no transmissive surface.
+    /// </summary>
+    Reactive = 16,
+
+    /// <summary>_Noise, the renderer's 256 square tiling noise: blue noise in r, white noise in g, voronoi in b.</summary>
+    Noise = 32,
 }
 
 /// <summary>
@@ -729,7 +738,10 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
 {
     private readonly FullscreenProgram _program;
     private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_CameraNormalsTexture",
-        s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture";
+        s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture", s_reactive = "_CameraReactiveTexture",
+        s_noise = "_Noise";
+    private const PostEffectInputs SceneInputs = PostEffectInputs.Depth | PostEffectInputs.Normals | PostEffectInputs.Motion
+        | PostEffectInputs.Material | PostEffectInputs.Reactive;
     private readonly PostEffectInputs _reads;
     private readonly bool _tonemap;
     private readonly PostEffectParameters _parameters;
@@ -748,7 +760,7 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
-        if (_reads != PostEffectInputs.None) builder.ReadScene();
+        if ((_reads & SceneInputs) != 0) builder.ReadScene();
         builder.WriteColor();
         if (_tonemap) builder.EncodesForDisplay();
     }
@@ -763,6 +775,8 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
             if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals, point);
             if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion, point);
             if ((_reads & PostEffectInputs.Material) != 0 && context.Material is { } material) _properties.SetTexture(s_material, material, point);
+            if ((_reads & PostEffectInputs.Reactive) != 0 && context.Reactive is { } reactive) _properties.SetTexture(s_reactive, reactive, point);
+            if ((_reads & PostEffectInputs.Noise) != 0) _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
         }
         context.Fullscreen(_program, _properties);
     }
@@ -770,7 +784,8 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
     private static SceneTargets SceneReadsFor(PostEffectInputs reads)
         => ((reads & PostEffectInputs.Normals) != 0 ? SceneTargets.Normals : SceneTargets.None)
             | ((reads & PostEffectInputs.Motion) != 0 ? SceneTargets.Motion : SceneTargets.None)
-            | ((reads & PostEffectInputs.Material) != 0 ? SceneTargets.Material : SceneTargets.None);
+            | ((reads & PostEffectInputs.Material) != 0 ? SceneTargets.Material : SceneTargets.None)
+            | ((reads & PostEffectInputs.Reactive) != 0 ? SceneTargets.Reactive : SceneTargets.None);
 
     public void Dispose() => _program.Dispose();
 }
