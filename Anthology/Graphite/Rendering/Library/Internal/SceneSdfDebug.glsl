@@ -1,7 +1,7 @@
 // The world's scene SDF traced from the camera for each pixel: the normal at the hit, the albedo of the renderable hit
 // shaded by its face, a colour per renderable, the steps the trace took, the distance it went, or the cascade it hit
 // in. Pixels whose ray misses show the scene darkened.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/Textures.glsl"
 #include "Graphite/SceneSdf.glsl"
 

@@ -57,7 +57,3 @@ float Graphite_PostPixelsPerMetre(Graphite_ViewData view, float screenHeight, ve
 {
     return abs(view.projection[1][1]) * 0.5 * screenHeight / (Graphite_PostOrthographic(view) ? 1.0 : max(length(relative), 1e-3));
 }
-
-// GTAO's cosine weighted visibility of a slice through the view direction from that direction out to angle h, either
-// side, the normal projected into the slice at angle n
-float Graphite_SliceArc(float h, float n) { return 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n)); }

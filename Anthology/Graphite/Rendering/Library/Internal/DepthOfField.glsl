@@ -1,7 +1,7 @@
 #pragma variant DOF COMBINE COC PREFILTER NEARMAX BOKEH POSTFILTER FOCUS
 // Bokeh depth of field with separate near and far fields.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 #if defined(DOF_COC)
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;

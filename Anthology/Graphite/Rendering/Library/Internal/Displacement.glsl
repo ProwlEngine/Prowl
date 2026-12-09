@@ -5,7 +5,7 @@
 // nothing where lifting would only alias: on surfaces seen dead edge on, where the lift is smaller than a pixel can
 // show, and toward the screen's edge. The way it lifts is its normal blended across the hard creases near it, so a
 // crease's two sides stay joined as they lift. Depth then puts the grid's depth into the scene's, where the grid drew.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/GBuffer.glsl"
 
 #if defined(DISPLACE_FILL)

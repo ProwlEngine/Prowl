@@ -5,7 +5,11 @@
 // depth and last frame's view, as motion is not drawn yet. Positions are in the view matrix's space, the forward axis
 // read from the projection, so either handedness works.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
+
+// GTAO's cosine weighted visibility of a slice through the view direction from that direction out to angle h, either
+// side, the normal projected into the slice at angle n
+float SliceArc(float h, float n) { return 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n)); }
 
 
 float Gtao_FastAcos(float x)
@@ -117,7 +121,7 @@ float CalculateGTAO(vec2 coord, vec3 viewPos, vec3 viewDir, vec3 normal, vec2 di
         }
 
         vec2 h = n + clamp(vec2(Gtao_FastAcos(cHorizonCos.x), -Gtao_FastAcos(cHorizonCos.y)) - n, -GRAPHITE_HALF_PI, GRAPHITE_HALF_PI);
-        visibility += lenV * (Graphite_SliceArc(h.x, n) + Graphite_SliceArc(h.y, n));
+        visibility += lenV * (SliceArc(h.x, n) + SliceArc(h.y, n));
     }
     return rSliceCount * visibility;
 }

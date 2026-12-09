@@ -72,7 +72,7 @@ public sealed class OceanDepthCapture : IDisposable
     private sealed class HeightFeature : RenderFeature, IDisposable
     {
         private const string Fragment = """
-            #include "Graphite/Internal/PostView.glsl"
+            #include "Graphite/PostView.glsl"
             uniform GRAPHITE_SCREEN_TEXTURE _CaptureDepth;
             uniform float _CaptureAbove;
             void main()

@@ -2,7 +2,7 @@
 // interleaved gradient noise, and weighted by how near each sample's depth is to the pixel's so background does not
 // bleed over foreground.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _MotionVectorsTex;
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;

@@ -6,7 +6,7 @@
 // then swaps the probes' share of the top specular lobe for the trace. Depth is reversed, normals are the scene's
 // world normals turned into the view matrix's space, and the roughness is the GBuffer's.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 
 vec3 SsrViewNormal(Graphite_ViewData view, vec2 encoded) { return normalize(mat3(view.view) * Graphite_OctDecode(encoded)); }

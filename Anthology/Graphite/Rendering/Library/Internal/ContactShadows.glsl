@@ -2,7 +2,7 @@
 // view's own depth shows on the way, for the small gaps a shadow map misses. A short march from the pixel toward the
 // sun, started at a different place each pixel and frame so temporal anti aliasing smooths it. 1 where the sun casts
 // no shadow, the pixel takes none or faces away. See ContactShadows.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/Directional.glsl"
 #include "Graphite/GBuffer.glsl"
 

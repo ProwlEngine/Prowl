@@ -33,7 +33,7 @@ void main()
     outColor = vec4(Taa_InverseTonemap(min(result, vec3(0.999))), Graphite_Sample(_Resolved, vUV).a);
 }
 #else
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _History;
 uniform GRAPHITE_SCREEN_TEXTURE _Motion;

@@ -5,7 +5,7 @@
 // the pixel it came from lies, which the lighting reads the rest of the GBuffer at. A quad is left out where no
 // corner is lifted. One that reaches past the edge of its surface has those corners brought in to the surface's last
 // pixels, so the lift runs right up to the edge and the surface's outline moves with it. See DisplacementFeature.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _Depth;
 // Each pixel's way of lifting in rgb, nothing off the GBuffer's surfaces, and its height in a

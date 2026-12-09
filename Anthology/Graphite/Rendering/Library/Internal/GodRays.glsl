@@ -2,7 +2,7 @@
 // the sun's place on screen, decaying with each step, added as warm light shafts. The sun is the world's, a far point
 // against the light's direction from the camera.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
 uniform vec3 _SunDirection;

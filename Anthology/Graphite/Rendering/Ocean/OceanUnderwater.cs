@@ -17,7 +17,7 @@ namespace Prowl.Graphite.Rendering;
 public sealed class OceanUnderwater : RenderFeature, IDisposable
 {
     private const string Fragment = """
-        #include "Graphite/Internal/PostView.glsl"
+        #include "Graphite/PostView.glsl"
         #include "Graphite/Ocean/OceanCaustics.glsl"
         #include "Graphite/Lights.glsl"
         uniform GRAPHITE_SCREEN_TEXTURE _OceanMask;

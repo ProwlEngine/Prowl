@@ -17,7 +17,7 @@
 // The map rides the wind: a texel holds one point of the pattern for as long as it is in the square, wrapped around the
 // map by its place on the wind's lattice, so the map is read with repeat at the position relative to the wind.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform sampler2D _CloudCoverage;    // the weather: how far the cloud rises from the floor and hangs from the ceiling, 0 to 1
 uniform sampler2D _CloudNoise2D;

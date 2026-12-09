@@ -869,7 +869,7 @@ public sealed class Renderer : IDisposable
     /// <summary>
     /// Creates a program making its own geometry from gl_VertexIndex, drawn by features through
     /// <see cref="FeatureContext.DrawProcedural(FullscreenProgram, RenderTexture, uint, PropertySet?, bool)"/>. Its code holds both stages, the vertex one under GRAPHITE_VERTEX, and
-    /// reads the view through Graphite/Internal/PostView.glsl as fullscreen programs do.
+    /// reads the view through Graphite/PostView.glsl as fullscreen programs do.
     /// </summary>
     public FullscreenProgram CreateProceduralProgram(string code, string name = "Procedural", BlendStateDescription? blend = null, bool lit = false, bool depth = false)
         => FullscreenProgram.Create(Device, _compiler, code, name, false, blend, lit, procedural: true, depth: depth, policy: _options.Compile, report: Report);
