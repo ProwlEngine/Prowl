@@ -704,6 +704,12 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
     private readonly FullscreenProgram _program;
     private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_CameraNormalsTexture",
         s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture";
+    private static readonly Graphite.SamplerDescription s_pointClamp = Graphite.SamplerDescription.Point with
+    {
+        AddressModeU = Graphite.SamplerAddressMode.Clamp,
+        AddressModeV = Graphite.SamplerAddressMode.Clamp,
+        AddressModeW = Graphite.SamplerAddressMode.Clamp,
+    };
 
     private readonly PostEffectInputs _reads;
     private readonly bool _tonemap;
@@ -760,10 +766,14 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
                 case ValueTuple<Graphite.Texture, Graphite.Sampler> t: _properties.SetTexture(name, t.Item1, t.Item2); break;
             }
         }
-        if ((_reads & PostEffectInputs.Depth) != 0 && context.Depth is { } depth) _properties.SetTexture(s_depth, depth);
-        if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals);
-        if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion);
-        if ((_reads & PostEffectInputs.Material) != 0 && context.Material is { } material) _properties.SetTexture(s_material, material);
+        if (_reads != PostEffectInputs.None)
+        {
+            Graphite.Sampler point = Graphics.GetSampler(s_pointClamp);
+            if ((_reads & PostEffectInputs.Depth) != 0 && context.Depth is { } depth) _properties.SetTexture(s_depth, depth, point);
+            if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals, point);
+            if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion, point);
+            if ((_reads & PostEffectInputs.Material) != 0 && context.Material is { } material) _properties.SetTexture(s_material, material, point);
+        }
         context.Fullscreen(_program, _properties);
     }
 
