@@ -89,7 +89,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         BlendStateDescription two = new(default, BlendAttachmentDescription.OverrideBlend, BlendAttachmentDescription.OverrideBlend);
         _maps = Program(renderer, "MAPS");
         _march = Program(renderer, "MARCH", two, lit: true);
-        _composite = renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/Clouds.glsl");
+        _composite = renderer.SharedPrograms.Fullscreen(this, "Internal/Clouds.glsl");
         _temporal = Program(renderer, "TEMPORAL");
         _shadow = Program(renderer, "SHADOW");
         _shadowBlur = Program(renderer, "SHADOWBLUR");
@@ -114,7 +114,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
     }
 
     private FullscreenProgram Program(Renderer renderer, string pass, BlendStateDescription? blend = null, bool lit = false)
-        => renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/Clouds.glsl", $"#define CLOUD_{pass} 1\n", source: false, blend: blend, lit: lit);
+        => renderer.SharedPrograms.Fullscreen(this, "Internal/Clouds.glsl", $"#define CLOUD_{pass} 1\n", source: false, blend: blend, lit: lit);
 
     /// <summary>Height of the cloud layer's floor above zero, in meters.</summary>
     public float Altitude { get; set; } = 1500f;

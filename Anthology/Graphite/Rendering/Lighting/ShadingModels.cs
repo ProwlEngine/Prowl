@@ -368,7 +368,7 @@ public sealed class ShadingModels : IDisposable
     }
 
     private FullscreenProgram Create(string source, string variant, Action<RendererError>? report)
-        => FullscreenProgram.Create(_device, _compiler, source, "Graphite/DeferredLighting", source: false, blend: _blend, lit: true, variant: variant, policy: _policy, report: report);
+        => FullscreenProgram.Create(_device, _compiler, source, "Graphite/DeferredLighting", source: false, blend: _blend, lit: true, defines: variant, policy: _policy, report: report);
 
     // The head, each model's code under names of its own, the functions that pick by the pixel's model, then the pass
     // itself. No model adds to the closure, so a pixel pays for its own model's lighting alone.

@@ -863,8 +863,8 @@ public sealed class Renderer : IDisposable
     /// A program with depth tests and writes the scene's depth through gl_FragDepth, drawn by
     /// <see cref="FeatureContext.FullscreenScene"/>.
     /// </remarks>
-    public FullscreenProgram CreateFullscreenProgram(string fragment, string name = "Fullscreen", bool source = true, BlendStateDescription? blend = null, bool lit = false, string variant = "", bool depth = false)
-        => FullscreenProgram.Create(Device, _compiler, fragment, name, source, blend, lit, variant: variant, depth: depth, policy: _options.Compile, report: Report);
+    public FullscreenProgram CreateFullscreenProgram(string fragment, string name = "Fullscreen", bool source = true, BlendStateDescription? blend = null, bool lit = false, string defines = "", bool depth = false)
+        => FullscreenProgram.Create(Device, _compiler, fragment, name, source, blend, lit, defines: defines, depth: depth, policy: _options.Compile, report: Report);
 
     /// <summary>
     /// Creates a program making its own geometry from gl_VertexIndex, drawn by features through

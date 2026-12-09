@@ -33,9 +33,9 @@ public sealed class TemporalAntiAliasing : RenderFeature
     public TemporalAntiAliasing(Renderer renderer) : base(RenderSlot.Upscale, group: FeatureGroup.AntiAliasing, sceneReads: SceneTargets.Motion | SceneTargets.Reactive)
     {
         _resources = renderer.SharedPrograms;
-        _resolve = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl");
-        _reactiveResolve = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl", "#define TAA_REACTIVE 1\n");
-        _sharpen = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl", "#define TAA_SHARPEN 1\n");
+        _resolve = _resources.Fullscreen(this, "Internal/Taa.glsl");
+        _reactiveResolve = _resources.Fullscreen(this, "Internal/Taa.glsl", "#define TAA_REACTIVE 1\n");
+        _sharpen = _resources.Fullscreen(this, "Internal/Taa.glsl", "#define TAA_SHARPEN 1\n");
     }
 
     /// <summary>How much history is kept, 0 to 0.99. Higher is smoother and ghosts more.</summary>

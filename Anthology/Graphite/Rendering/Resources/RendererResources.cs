@@ -42,9 +42,9 @@ internal sealed class RendererResources : IDisposable
         BlendAttachmentDescription kept = written with { ColorWriteMask = ColorWriteMask.None };
         ShadingModels = new ShadingModels(device, compiler, policy, report);
         GBufferDecalsProgram = FullscreenProgram.Create(device, compiler, InternalShaders.PostFragment("GBufferDecals"), "Graphite/GBufferDecals", source: false,
-            blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [written, written, written] }, lit: true, variant: "#define GRAPHITE_DECALS 1\n", policy: policy);
+            blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [written, written, written] }, lit: true, defines: "#define GRAPHITE_DECALS 1\n", policy: policy);
         HiZProgram = FullscreenProgram.Create(device, compiler, InternalShaders.PostFragment("HiZBuild"), "Graphite/HiZBuild", source: false, policy: policy);
-        HiZPackProgram = FullscreenProgram.Create(device, compiler, InternalShaders.PostFragment("HiZBuild"), "Graphite/HiZBuild", source: false, variant: "#define HIZ_PACK 1\n", policy: policy);
+        HiZPackProgram = FullscreenProgram.Create(device, compiler, InternalShaders.PostFragment("HiZBuild"), "Graphite/HiZBuild", source: false, defines: "#define HIZ_PACK 1\n", policy: policy);
 
         SamplerDescription clamp = SamplerDescription.Linear with
         {

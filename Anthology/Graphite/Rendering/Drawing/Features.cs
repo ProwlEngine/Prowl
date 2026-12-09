@@ -636,14 +636,14 @@ public sealed class FullscreenProgram : IDisposable
     }
 
     // Each "#define NAME 1" line as the keyword it picks: the toggle called NAME, or the value of the axis NAME starts with
-    private static List<Keyword> Keywords(IReadOnlyList<VariantSpace> axes, string variant)
+    private static List<Keyword> Keywords(IReadOnlyList<VariantSpace> axes, string defines)
     {
         List<Keyword> keywords = [];
-        foreach (string line in variant.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (string line in defines.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 2 || parts[0] != "#define")
-                throw new ArgumentException($"A variant is #define lines, not '{line}'.", nameof(variant));
+                throw new ArgumentException($"Defines are #define lines, not '{line}'.", nameof(defines));
             string define = parts[1];
             Keyword? found = null;
             foreach (VariantSpace axis in axes)
@@ -653,7 +653,7 @@ public sealed class FullscreenProgram : IDisposable
                 else if (!axis.IsToggle && define.StartsWith(axis.Name + "_", StringComparison.Ordinal) && System.Linq.Enumerable.Contains(axis.Values, define[(axis.Name.Length + 1)..]))
                     found = new Keyword(axis.Name, define[(axis.Name.Length + 1)..]);
             }
-            keywords.Add(found ?? throw new ArgumentException($"No variant axis declares {define}.", nameof(variant)));
+            keywords.Add(found ?? throw new ArgumentException($"No defines axis declares {define}.", nameof(defines)));
         }
         return keywords;
     }
@@ -662,18 +662,18 @@ public sealed class FullscreenProgram : IDisposable
     /// A program whose forms compile under the policy: Async asks for the mono form now at the priority and the layered
     /// one when a layered view first wants it, the other policies build both now.
     /// </summary>
-    internal static FullscreenProgram Create(GraphicsDevice device, IShaderCompiler? compiler, string fragment, string name, bool source = true, BlendStateDescription? blend = null, bool lit = false, bool procedural = false, string variant = "", bool depth = false,
+    internal static FullscreenProgram Create(GraphicsDevice device, IShaderCompiler? compiler, string fragment, string name, bool source = true, BlendStateDescription? blend = null, bool lit = false, bool procedural = false, string defines = "", bool depth = false,
         CompilePolicy policy = CompilePolicy.Sync, CompilePriority priority = CompilePriority.Visible, Action<RendererError>? report = null)
     {
         source &= !procedural;
         PassVariants variants = Pass(fragment, name, lit, procedural).Variants(compiler, device.BackendType);
-        List<Keyword> keywords = Keywords(variants.Axes, variant);
+        List<Keyword> keywords = Keywords(variants.Axes, defines);
         keywords.Add(new Keyword("GRAPHITE_NO_SOURCE", source ? "false" : "true"));
         int[] keys = new int[2];
         for (int form = 0; form < 2; form++)
         {
             if (!variants.TryGetKey([.. keywords, new Keyword("GRAPHITE_LAYERED", form == 1 ? "true" : "false")], out keys[form]))
-                throw new ArgumentException($"{name} has no variant '{variant}'.", nameof(variant));
+                throw new ArgumentException($"{name} has no variant for '{defines}'.", nameof(defines));
         }
 
         FullscreenProgram program = new(device, variants, keys, blend ?? BlendStateDescription.SingleOverrideBlend, name, source, lit, procedural, depth, compiler == null ? CompilePolicy.BakedOnly : policy, priority, report);

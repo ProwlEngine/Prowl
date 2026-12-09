@@ -37,9 +37,9 @@ public sealed class DisplacementFeature : RenderFeature
             BlendAttachmentDescription written = BlendAttachmentDescription.OverrideBlend;
             BlendAttachmentDescription unwritten = written with { ColorWriteMask = ColorWriteMask.None };
             Fill = renderer.CreateFullscreenProgram("#include \"Graphite/Internal/Displacement.glsl\"\n", "Graphite/DisplacementFill", source: false,
-                blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [written, written, written, written] }, variant: "#define DISPLACE_FILL 1\n");
+                blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [written, written, written, written] }, defines: "#define DISPLACE_FILL 1\n");
             Depth = renderer.CreateFullscreenProgram("#include \"Graphite/Internal/Displacement.glsl\"\n", "Graphite/DisplacementDepth", source: false,
-                blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [unwritten] }, variant: "#define DISPLACE_DEPTH 1\n", depth: true);
+                blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [unwritten] }, defines: "#define DISPLACE_DEPTH 1\n", depth: true);
             Grid = renderer.CreateProceduralProgram("#include \"Graphite/Internal/DisplacementGrid.glsl\"\n", "Graphite/DisplacementGrid",
                 blend: BlendStateDescription.SingleOverrideBlend with { AttachmentStates = [written, written, written] }, depth: true);
         }

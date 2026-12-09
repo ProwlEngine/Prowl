@@ -42,17 +42,17 @@ public sealed class SharedPrograms : IDisposable
     }
 
     /// <summary>
-    /// The fullscreen program of a library file, by the name its includes use, under a set of defines, each line
+    /// The fullscreen program of a library file, named past the library's prefix, under a set of defines, each line
     /// ending in a newline, made the first time, which the feature drawing with it waits on. Host thread.
     /// </summary>
-    public FullscreenProgram Fullscreen(RenderFeature user, string include, string defines = "", bool source = true, BlendStateDescription? blend = null, bool lit = false)
+    public FullscreenProgram Fullscreen(RenderFeature user, string file, string defines = "", bool source = true, BlendStateDescription? blend = null, bool lit = false)
     {
-        string key = include + "\n" + defines + (source ? "\n1" : "\n0") + (lit ? "\n1" : "\n0");
+        string key = file + "\n" + defines + (source ? "\n1" : "\n0") + (lit ? "\n1" : "\n0");
         lock (_programs)
         {
             if (!_programs.TryGetValue(key, out FullscreenProgram? program))
             {
-                program = _renderer.CreateFullscreenProgram($"#include \"{include}\"\n", include, source, blend, lit, defines);
+                program = _renderer.CreateFullscreenProgram($"#include \"Graphite/{file}\"\n", "Graphite/" + file, source, blend, lit, defines);
                 _programs[key] = program;
             }
             user.Uses(program);

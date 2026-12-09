@@ -23,7 +23,7 @@ public abstract class LibraryEffect(Renderer renderer, RenderSlot slot, FeatureG
 
     /// <summary>The program of a library file under a set of defines, each line ending in a newline, made the first time. Host thread.</summary>
     protected FullscreenProgram Program(string file, string defines = "", bool source = true, BlendStateDescription? blend = null, bool lit = false)
-        => Resources.Fullscreen(this, $"Graphite/Internal/{file}.glsl", defines, source, blend, lit);
+        => Resources.Fullscreen(this, $"Internal/{file}.glsl", defines, source, blend, lit);
 
     protected static PixelFormat Hdr => PixelFormat.R16_G16_B16_A16_Float;
 
@@ -371,11 +371,11 @@ public sealed class Gtao : ScreenLightingFeature
     public Gtao(Renderer renderer)
     {
         _resources = renderer.SharedPrograms;
-        _depth = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_DEPTH 1\n", source: false);
-        _ao = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_AO 1\n", source: false);
-        _temporal = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_TEMPORAL 1\n", source: false);
-        _blur = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_BLUR 1\n", source: false);
-        _copy = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "", source: false);
+        _depth = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_DEPTH 1\n", source: false);
+        _ao = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_AO 1\n", source: false);
+        _temporal = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_TEMPORAL 1\n", source: false);
+        _blur = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_BLUR 1\n", source: false);
+        _copy = _resources.Fullscreen(this, "Internal/Gtao.glsl", "", source: false);
     }
 
     /// <summary>Slices around each pixel.</summary>

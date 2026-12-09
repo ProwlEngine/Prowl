@@ -116,7 +116,7 @@ public sealed class VolumetricFogSkyFeature : RenderFeature
 
     internal VolumetricFogSkyFeature(Renderer renderer) : base(RenderSlot.AfterTransparents, -1000, FeatureGroup.VolumetricFogSky, ViewKinds.Cameras)
     {
-        _program = renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/VolumetricFogSky.glsl", lit: true);
+        _program = renderer.SharedPrograms.Fullscreen(this, "Internal/VolumetricFogSky.glsl", lit: true);
     }
 
     public override bool IsActive(in FeatureView view) => view.World != null && view.Environment.VolumetricFog.Enabled;
