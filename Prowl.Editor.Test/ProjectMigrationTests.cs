@@ -156,6 +156,30 @@ public class ProjectMigrationTests : IDisposable
         Assert.False(reopened.NeedsMigration);
     }
 
+    private string WritePackageScene(string package, bool fromSource)
+    {
+        string folder = Path.Combine(_root, "Packages", package);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $"{{ \"name\": \"{package}\", \"version\": \"1.0.0\" }}");
+        if (fromSource) FolderLock.Write(folder, true, "installed", new JsonObject { ["spec"] = "fake:x", ["resolved"] = "1" });
+        string scene = Path.Combine(folder, "Main.scene");
+        File.WriteAllText(scene, Scene(OldComponent("MeshRenderer", Guid.NewGuid(), ("ShadowCasting", new EchoObject(0L)))));
+        MetaFile.Write(scene + ".meta", MetaFile.CreateNew("SceneImporter"));
+        return scene;
+    }
+
+    [Fact]
+    public void PackageFromASourceKeepsItsContentButALocalPackageIsMigrated()
+    {
+        string held = WritePackageScene("com.acme.source", fromSource: true);
+        string own = WritePackageScene("com.acme.own", fromSource: false);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.True(Item(held)[0].TryGet("ShadowCasting", out _));
+        Assert.Equal(0L, Item(own)[0]["shadowCasting"].LongValue);
+    }
+
     [Fact]
     public void PartlyMigratedProject_ResumesAtTheNextStep()
     {

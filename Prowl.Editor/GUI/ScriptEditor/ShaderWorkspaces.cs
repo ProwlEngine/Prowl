@@ -42,7 +42,7 @@ internal static class ShaderWorkspaces
     private static ShaderSource? Find(string? dir, string name)
     {
         if (dir != null && Read(Path.Combine(dir, name)) is { } beside) return beside;
-        if (Project.Current is { } project && Read(Path.Combine(project.AssetsPath, name)) is { } inAssets) return inAssets;
+        if (Project.Current is { } project && Read(project.GetAbsolutePath(name)) is { } inAssets) return inAssets;
         return null;
     }
 

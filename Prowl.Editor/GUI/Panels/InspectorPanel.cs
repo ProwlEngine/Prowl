@@ -536,7 +536,7 @@ public class InspectorPanel : DockPanel
         // Import Settings
         if (entry != null && Project.Current != null)
         {
-            string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+            string absPath = Project.Current.GetAbsolutePath(entry.Path);
             string metaPath = MetaFile.GetMetaPath(absPath);
 
             if (File.Exists(metaPath))
@@ -610,6 +610,7 @@ public class InspectorPanel : DockPanel
     internal static void SaveImportSettings(EditorAssetBackend db, Guid guid, string metaPath)
     {
         if (ImportSettingsEditor.Pending(guid) is not EchoObject settings || !File.Exists(metaPath)) return;
+        if (db.GuidToPath(guid) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return;
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject merged = meta.Settings ?? EchoObject.NewCompound();
@@ -630,7 +631,7 @@ public class InspectorPanel : DockPanel
         Origami.Label(paper, "insp_folder_path", $"{Loc.Get("inspector.path")}: {item.RelativePath}").Show();
 
         if (Project.Current == null) return;
-        string absPath = Path.Combine(Project.Current.AssetsPath, item.RelativePath);
+        string absPath = Project.Current.GetAbsolutePath(item.RelativePath);
         if (!Directory.Exists(absPath)) return;
 
         (int Files, int Folders)? counts = GetFolderCounts(item.RelativePath, absPath);

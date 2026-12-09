@@ -152,7 +152,7 @@ public class EditorAssetBackend : AssetBackend
 
         // Start file watching
         _watcher = new AssetWatcher();
-        _watcher.Start(_project.AssetsPath);
+        _watcher.Start(WatchedRoots);
 
         // Watch Directory.Build.props (project root, outside Assets) so adding a NuGet package there
         // triggers a recompile / package restore, the same as editing the Packages UI used to.
@@ -199,11 +199,8 @@ public class EditorAssetBackend : AssetBackend
     /// </summary>
     private void CleanupOrphanedMetaTempFiles()
     {
-        string assetsPath = _project.AssetsPath;
-        if (!Directory.Exists(assetsPath)) return;
-
         foreach (string pattern in new[] { "*.meta.tmp", "*.prefab.tmp" })
-            foreach (string tmp in Directory.EnumerateFiles(assetsPath, pattern, SearchOption.AllDirectories))
+            foreach (string tmp in _project.EnumerateContent(pattern))
             {
                 try { File.Delete(tmp); }
                 catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to delete orphaned temp file '{tmp}': {ex.Message}"); }
@@ -227,11 +224,15 @@ public class EditorAssetBackend : AssetBackend
     public void RefreshResourcesMap()
     {
         var resources = new List<ResourceEntry>();
-        foreach (AssetEntry? entry in _guidToEntry.Values.OrderBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (AssetEntry? entry in InResourceOrder(_guidToEntry.Values))
             AddResourcePaths(resources, entry);
         _resources = resources;
         _resourcesIndexVersion = IndexVersion;
     }
+
+    /// <summary> Entries in the order their Resources load paths are claimed: the project's own before any package's, then by path. </summary>
+    internal static IEnumerable<AssetEntry> InResourceOrder(IEnumerable<AssetEntry> entries)
+        => entries.OrderBy(e => Project.IsPackagePath(e.Path)).ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Adds the load paths of <paramref name="entry"/> and its sub assets to <paramref name="resources"/> when it
@@ -350,7 +351,7 @@ public class EditorAssetBackend : AssetBackend
     private void EnqueueThumbnail(Asset asset)
     {
         string? sourceFile = asset is Runtime.Resources.Texture2D && !_subAssetIndex.ContainsKey(asset.AssetID)
-            ? Path.Combine(_project.AssetsPath, asset.AssetPath)
+            ? _project.GetAbsolutePath(asset.AssetPath)
             : null;
         ThumbnailGenerator.Enqueue(asset.AssetID, asset, sourceFile);
     }
@@ -374,29 +375,36 @@ public class EditorAssetBackend : AssetBackend
     //  Scanning
     // ================================================================
 
-    private void ScanAssets()
+    // A watcher on a folder does not see into the folder links inside it, so each linked package gets its own.
+    private IEnumerable<string> WatchedRoots()
+        => _project.AssetRoots().Select(r => r.Folder)
+            .Concat(_project.PackageFolders().Where(p => new DirectoryInfo(p).LinkTarget != null));
+
+    private static bool IsUnder(string assetPath, string prefix)
+        => prefix.Length == 0
+        || assetPath.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+        || assetPath.StartsWith(prefix.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+
+    private void ScanAssets(string prefix = "")
     {
-        string assetsPath = _project.AssetsPath;
-        if (!Directory.Exists(assetsPath)) return;
+        if (!Directory.Exists(_project.AssetsPath)) return;
 
         // Track which paths we find on disk
         var foundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string file in Directory.EnumerateFiles(assetsPath, "*", SearchOption.AllDirectories))
+        foreach (string file in _project.EnumerateContent())
         {
-            // Skip .meta files and hidden files
             if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-            string fileName = Path.GetFileName(file);
-            if (fileName.StartsWith('.')) continue;
 
-            string relativePath = NormalizePath(Path.GetRelativePath(assetsPath, file));
+            string relativePath = _project.GetAssetPath(file)!;
+            if (!IsUnder(relativePath, prefix)) continue;
             foundPaths.Add(relativePath);
 
             // A single broken file (bad custom importer, corrupt .meta) must not abort scanning the
             // rest of the project - log it and move on, leaving that entry to retry on the next scan.
             try
             {
-                ScanAssetFile(assetsPath, file, relativePath);
+                ScanAssetFile(file, relativePath);
             }
             catch (Exception ex)
             {
@@ -405,10 +413,10 @@ public class EditorAssetBackend : AssetBackend
         }
 
         // Also scan for directories (they need .meta files too for folder GUIDs)
-        foreach (string dir in Directory.EnumerateDirectories(assetsPath, "*", SearchOption.AllDirectories))
+        // A package's own root gets none, so a package named tool.meta stays unambiguous.
+        foreach (string dir in _project.EnumerateContent(directories: true))
         {
-            string dirName = Path.GetFileName(dir);
-            if (dirName.StartsWith('.')) continue;
+            if (!IsUnder(_project.GetAssetPath(dir)!, prefix)) continue;
             // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
             // folder meta must not abort the rest of the scan, same as the file loop above.
             try { MetaFile.EnsureMeta(dir, "DefaultImporter"); }
@@ -416,12 +424,14 @@ public class EditorAssetBackend : AssetBackend
         }
 
         // Remove entries for files that no longer exist
-        var toRemove = _guidToEntry.Where(kv => !foundPaths.Contains(kv.Value.Path))
+        var toRemove = _guidToEntry.Where(kv => IsUnder(kv.Value.Path, prefix) && !foundPaths.Contains(kv.Value.Path))
             .Select(kv => kv.Key).ToList();
 
+        bool removedCompiled = false;
         foreach (Guid guid in toRemove)
         {
             AssetEntry entry = _guidToEntry[guid];
+            removedCompiled |= AffectsCompilation(entry.Path);
 
             // Missing rather than gone, so everything referencing them keeps the GUID.
             AssetDatabase.MarkMissing(guid);
@@ -439,12 +449,14 @@ public class EditorAssetBackend : AssetBackend
 
         if (toRemove.Count > 0)
             Runtime.Debug.Log($"Removed {toRemove.Count} stale entries.");
+        if (removedCompiled)
+            ScriptAssemblyManager.RequestRecompile();
     }
 
     /// <summary>Reconcile a single asset file against the index: register new assets, flag changed ones
     /// for reimport, and handle GUID collisions/regeneration. Isolated per-file so ScanAssets can skip a
     /// broken file without losing the rest of the scan.</summary>
-    private void ScanAssetFile(string assetsPath, string file, string relativePath)
+    private void ScanAssetFile(string file, string relativePath)
     {
         // Determine importer
         string ext = Path.GetExtension(file);
@@ -524,7 +536,7 @@ public class EditorAssetBackend : AssetBackend
         {
             AssetEntry entry = moved;
             string oldPath = entry.Path;
-            bool originalStillExists = File.Exists(Path.Combine(assetsPath, oldPath))
+            bool originalStillExists = File.Exists(_project.GetAbsolutePath(oldPath))
                 && !oldPath.Equals(relativePath, StringComparison.OrdinalIgnoreCase);
 
             if (originalStillExists)
@@ -534,8 +546,11 @@ public class EditorAssetBackend : AssetBackend
                 // so the ORIGINAL has to keep it. Picking "whichever the directory walk reached second"
                 // gets that backwards half the time, silently retargeting the whole project at the copy.
                 // Older file wins, path as the tiebreak, so the outcome doesn't depend on walk order.
-                string claimedAbsolute = Path.Combine(assetsPath, oldPath);
-                if (IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
+                // A locked package's files are never rewritten, so its copy keeps the GUID whatever its age.
+                string claimedAbsolute = _project.GetAbsolutePath(oldPath);
+                bool claimedLocked = FolderLock.IsLocked(_project, oldPath, out _);
+                bool thisLocked = FolderLock.IsLocked(_project, relativePath, out _);
+                if (claimedLocked != thisLocked ? claimedLocked : IsOriginalOf(claimedAbsolute, oldPath, file, relativePath))
                 {
                     AssignFreshGuid(file, relativePath, importerName, meta);
                 }
@@ -698,7 +713,7 @@ public class EditorAssetBackend : AssetBackend
 
     private bool RunImportCore(AssetEntry entry)
     {
-        string absolutePath = Path.Combine(_project.AssetsPath, entry.Path);
+        string absolutePath = _project.GetAbsolutePath(entry.Path);
         if (!File.Exists(absolutePath))
         {
             entry.NeedsReimport = false;
@@ -1164,7 +1179,7 @@ public class EditorAssetBackend : AssetBackend
     {
         if (_projectShaderPaths.TryGetValue(guid, out string? existing)) return existing;
 
-        string path = ReadDeclaredShaderPath(Path.Combine(_project.AssetsPath, relativePath))
+        string path = ReadDeclaredShaderPath(_project.GetAbsolutePath(relativePath))
             ?? Path.GetFileNameWithoutExtension(relativePath);
 
         _projectShaderPaths[guid] = path;
@@ -1281,9 +1296,22 @@ public class EditorAssetBackend : AssetBackend
         _folderIndex.Clear();
         _folderIndexDirty = false;
 
-        string assetsPath = _project.AssetsPath;
-        if (!Directory.Exists(assetsPath)) return;
-        BuildFolderIndex(assetsPath, "");
+        if (!Directory.Exists(_project.AssetsPath)) return;
+        BuildFolderIndex(_project.AssetsPath, "");
+        BuildPackagesIndex();
+    }
+
+    private void BuildPackagesIndex()
+    {
+        var root = new FolderContents();
+        foreach (string package in _project.PackageFolders())
+        {
+            string name = Path.GetFileName(package);
+            string rel = Project.PackagesPrefix + "/" + name;
+            root.SubFolders.Add(new FolderRecord(rel, name));
+            BuildFolderIndex(package, rel);
+        }
+        _folderIndex[Project.PackagesPrefix] = root;
     }
 
     private void BuildFolderIndex(string absolutePath, string relativePath)
@@ -1324,6 +1352,7 @@ public class EditorAssetBackend : AssetBackend
     public DependencyGraph Dependencies => _dependencies;
     /// <summary> Absolute path to the folder where thumbnail cache files are stored. </summary>
     public string ThumbnailsPath => _project.ThumbnailsPath;
+    internal Project Project => _project;
 
     /// <summary>Loads an asset's cached thumbnail as BC7 compressed blocks.</summary>
     /// <param name="guid">The asset whose thumbnail to load.</param>
@@ -1398,7 +1427,7 @@ public class EditorAssetBackend : AssetBackend
     public void CreateAsset(Asset obj, string relativePath)
     {
         relativePath = NormalizePath(relativePath);
-        if (!TryResolveAssetPath(relativePath, out string absolutePath)) return;
+        if (!TryResolveAssetPath(relativePath, out string absolutePath) || Refuse(relativePath)) return;
         Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
 
         string ext = Path.GetExtension(relativePath);
@@ -1502,11 +1531,11 @@ public class EditorAssetBackend : AssetBackend
 
         destinationFolder = NormalizePath(destinationFolder);
         string fileName = Utils.UniqueNames.ForCopy(
-            Path.Combine(_project.AssetsPath, destinationFolder),
+            _project.GetAbsolutePath(destinationFolder),
             Utils.EditorUtils.SafeFileName(asset.Name, "Extracted"),
             menuEntry.Extension);
         string relativePath = destinationFolder.Length == 0 ? fileName : $"{destinationFolder}/{fileName}";
-        if (!TryResolveAssetPath(relativePath, out string absolutePath)) return null;
+        if (!TryResolveAssetPath(relativePath, out string absolutePath) || Refuse(relativePath)) return null;
 
         // Written as the root, so in full, with whatever it references kept as references.
         EchoObject echo = Serializer.Serialize(typeof(object), asset);
@@ -1527,8 +1556,29 @@ public class EditorAssetBackend : AssetBackend
         return SerializeForSave(owner) is { } serialized && SaveAsset(owner.AssetID, serialized);
     }
 
+    /// <summary> True, after logging why, when the path is in a locked folder or under Packages: outside every package. </summary>
+    public static bool RefusesWrite(string assetPath, bool removal = false)
+        => Project.Current is { } project && Refuse(project, NormalizePath(assetPath), removal);
+
+    private bool Refuse(string assetPath, bool removal = false) => Refuse(_project, assetPath, removal);
+
+    private static bool Refuse(Project project, string assetPath, bool removal)
+    {
+        string reason;
+        bool blocked;
+        if (project.IsOutsidePackage(assetPath))
+        {
+            blocked = true;
+            reason = "Only the files inside a package can be changed under Packages:.";
+        }
+        else blocked = removal ? FolderLock.BlocksRemoval(project, assetPath, out reason) : FolderLock.IsLocked(project, assetPath, out reason);
+        if (blocked) Runtime.Debug.LogWarning($"Refused a change to '{assetPath}': {reason}");
+        return blocked;
+    }
+
     /// <summary>Whether edits to this asset can be saved: its source file, or its parent's, is the asset written by Echo.</summary>
-    public bool CanSave(Guid assetId) => SourceOf(OwningEntry(assetId)) != EchoSource.None;
+    public bool CanSave(Guid assetId)
+        => OwningEntry(assetId) is { } entry && SourceOf(entry) != EchoSource.None && !FolderLock.IsLocked(entry.Path, out _);
 
     private static EchoSource SourceOf(AssetEntry? entry) => entry != null && ImporterOf(entry) is { } importer ? importer.Source : EchoSource.None;
 
@@ -1585,7 +1635,7 @@ public class EditorAssetBackend : AssetBackend
     /// </summary>
     public bool SaveAsset(Guid guid, EchoObject serialized)
     {
-        if (!_guidToEntry.TryGetValue(guid, out AssetEntry? entry)) return false;
+        if (!_guidToEntry.TryGetValue(guid, out AssetEntry? entry) || Refuse(entry.Path)) return false;
 
         EchoSource source = SourceOf(entry);
         if (source == EchoSource.None)
@@ -1596,7 +1646,7 @@ public class EditorAssetBackend : AssetBackend
 
         try
         {
-            WriteEcho(serialized, Path.Combine(_project.AssetsPath, entry.Path), source);
+            WriteEcho(serialized, _project.GetAbsolutePath(entry.Path), source);
         }
         catch (Exception ex)
         {
@@ -1620,7 +1670,8 @@ public class EditorAssetBackend : AssetBackend
     public void DeleteAsset(string relativePath)
     {
         relativePath = NormalizePath(relativePath);
-        string absolutePath = Path.Combine(_project.AssetsPath, relativePath);
+        if (Refuse(relativePath, removal: true)) return;
+        string absolutePath = _project.GetAbsolutePath(relativePath);
 
         if (_pathToGuid.TryGetValue(relativePath, out Guid guid))
         {
@@ -1700,7 +1751,8 @@ public class EditorAssetBackend : AssetBackend
     public void DeleteAssetFolder(string relativePath)
     {
         relativePath = NormalizePath(relativePath);
-        string absolutePath = Path.Combine(_project.AssetsPath, relativePath);
+        if (Refuse(relativePath, removal: true)) return;
+        string absolutePath = _project.GetAbsolutePath(relativePath);
         string prefix = relativePath + "/";
         var toDelete = GetAllAssetPaths()
             .Where(p => p.Equals(relativePath, StringComparison.OrdinalIgnoreCase)
@@ -1745,9 +1797,12 @@ public class EditorAssetBackend : AssetBackend
     private static bool AffectsCompilation(string path)
     {
         string ext = Path.GetExtension(path);
+        string name = Path.GetFileName(path);
+        // A package's package.json decides whether its scripts compile at all.
         return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(AssemblyDefinitionDatabase.Extension, StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase);
+            || ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(Packages.PackageDescriptor.FileName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ContainsCompilationInput(string directory)
@@ -1765,6 +1820,7 @@ public class EditorAssetBackend : AssetBackend
         newRelativePath = NormalizePath(newRelativePath);
         if (!TryResolveAssetPath(oldRelativePath, out string oldAbsolute)) return false;
         if (!TryResolveAssetPath(newRelativePath, out string newAbsolute)) return false;
+        if (Refuse(oldRelativePath, removal: true) || Refuse(newRelativePath)) return false;
 
         if (!File.Exists(oldAbsolute)) return false;
 
@@ -1835,6 +1891,7 @@ public class EditorAssetBackend : AssetBackend
 
         if (!TryResolveAssetPath(oldRelativeFolder, out string oldAbs)) return false;
         if (!TryResolveAssetPath(newRelativeFolder, out string newAbs)) return false;
+        if (Refuse(oldRelativeFolder, removal: true) || Refuse(newRelativeFolder)) return false;
 
         if (!Directory.Exists(oldAbs)) return false;
         if (Directory.Exists(newAbs) || File.Exists(newAbs))
@@ -1927,8 +1984,8 @@ public class EditorAssetBackend : AssetBackend
         var moved = new List<string>();
 
         destinationFolder = NormalizePath(destinationFolder);
-        string destinationAbsolute = Path.Combine(_project.AssetsPath, destinationFolder);
-        if (!Directory.Exists(destinationAbsolute)) return moved;
+        string destinationAbsolute = _project.GetAbsolutePath(destinationFolder);
+        if (!Directory.Exists(destinationAbsolute) || Refuse(destinationFolder)) return moved;
 
         int movedCount = 0;
         foreach (string rawSource in sourcePaths)
@@ -1937,6 +1994,7 @@ public class EditorAssetBackend : AssetBackend
             string source = NormalizePath(rawSource);
             string sourceName = Path.GetFileName(source);
             string sourceFolder = Path.GetDirectoryName(source)?.Replace('\\', '/') ?? "";
+            if (Refuse(source, removal: true)) continue;
 
             if (sourceFolder.Equals(destinationFolder, StringComparison.OrdinalIgnoreCase))
             {
@@ -1944,7 +2002,7 @@ public class EditorAssetBackend : AssetBackend
                 continue;
             }
 
-            string sourceAbsolute = Path.Combine(_project.AssetsPath, source);
+            string sourceAbsolute = _project.GetAbsolutePath(source);
             bool isFolder = Directory.Exists(sourceAbsolute) && !File.Exists(sourceAbsolute);
             if (!isFolder && !File.Exists(sourceAbsolute)) continue;
 
@@ -1987,10 +2045,11 @@ public class EditorAssetBackend : AssetBackend
         {
             string source = NormalizePath(rawSource);
             string destinationFolder = NormalizePath(rawFolder);
-            bool isFolder = Directory.Exists(Path.Combine(_project.AssetsPath, source));
+            if (Refuse(destinationFolder)) continue;
+            bool isFolder = Directory.Exists(_project.GetAbsolutePath(source));
 
             string name = Utils.UniqueNames.ForCopy(
-                Path.Combine(_project.AssetsPath, destinationFolder),
+                _project.GetAbsolutePath(destinationFolder),
                 isFolder ? Path.GetFileName(source) : Path.GetFileNameWithoutExtension(source),
                 isFolder ? "" : Path.GetExtension(source));
             string newPath = destinationFolder.Length == 0 ? name : $"{destinationFolder}/{name}";
@@ -2007,7 +2066,7 @@ public class EditorAssetBackend : AssetBackend
     public bool CopyAsset(string sourcePath, string destinationPath)
     {
         string destination = NormalizePath(destinationPath);
-        if (!TryResolveAssetPath(destination, out string destinationAbsolute)) return false;
+        if (!TryResolveAssetPath(destination, out string destinationAbsolute) || Refuse(destination)) return false;
         if (File.Exists(destinationAbsolute) || Directory.Exists(destinationAbsolute))
         {
             Runtime.Debug.LogWarning($"Skipped: '{destination}' already exists.");
@@ -2249,7 +2308,17 @@ public class EditorAssetBackend : AssetBackend
         }
     }
 
-    private void ProcessFileEvent(FileEvent evt, List<AssetEntry> toImport, List<string> deleted)
+    // Files straight under Packages/ (manifest, lock, exported .prowlpackage) are not assets.
+    private bool IsInsideAssetFolder(string absolutePath, string assetPath)
+    {
+        if (!Project.IsPackagePath(assetPath)) return true;
+        string? folder = Path.GetDirectoryName(Path.GetRelativePath(_project.PackagesPath, absolutePath));
+        if (string.IsNullOrEmpty(folder)) return false;
+        string package = Path.Combine(_project.PackagesPath, folder.Split(Path.DirectorySeparatorChar)[0]);
+        return Project.IsPackageFolder(package) || !Directory.Exists(package);
+    }
+
+    internal void ProcessFileEvent(FileEvent evt, List<AssetEntry> toImport, List<string> deleted)
     {
         // Any change to a real (non-.meta) file or folder can add/remove/rename an entry or
         // change a file's size/date, so the cached folder index the Project Panel reads is stale.
@@ -2266,12 +2335,16 @@ public class EditorAssetBackend : AssetBackend
             return;
         }
 
-        string relativePath = ToRelativePath(evt.Path);
+        if (_project.GetAssetPath(evt.Path) is not { } assetPath) return;
+        string relativePath = NormalizePath(assetPath);
+        if (Project.IsHidden(relativePath) || !IsInsideAssetFolder(evt.Path, relativePath)) return;
 
         // Skip .meta files we manage them
         if (relativePath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return;
 
-        switch (evt.Type)
+        // A file deleted and put back since, as when a package update swaps its folder, is checked as a change.
+        FileEventType type = evt.Type == FileEventType.Deleted && File.Exists(evt.Path) ? FileEventType.Modified : evt.Type;
+        switch (type)
         {
             // Moved or deleted since, so its own Renamed or Deleted event does the bookkeeping.
             case FileEventType.Created or FileEventType.Modified when !File.Exists(evt.Path):
@@ -2287,6 +2360,9 @@ public class EditorAssetBackend : AssetBackend
             case FileEventType.Created:
             case FileEventType.Modified:
                 RegisterFileChange(evt.Path, relativePath, toImport);
+                // Scripts, plugins and assembly definitions ask for it as they import; these files have no importer that does.
+                if (Project.IsPackagePath(relativePath) && AffectsCompilation(relativePath) && Path.GetExtension(relativePath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                    ScriptAssemblyManager.RequestRecompile();
                 break;
 
             case FileEventType.Deleted:
@@ -2389,9 +2465,17 @@ public class EditorAssetBackend : AssetBackend
             Runtime.Debug.LogWarning("AssetDatabase.Refresh must run on the main thread; ignoring.");
             return;
         }
+        Reconcile("");
+    }
 
+    /// <summary> Imports what changed under an asset path prefix. Entries for files that are gone become missing. </summary>
+    public void Reconcile(string assetPathPrefix)
+    {
+        if (!AssetLoader.IsMainThread) return;
+
+        _watcher?.WatchNewRoots();
         ProcessFileChanges(force: true);
-        ScanAssets();
+        ScanAssets(NormalizePath(assetPathPrefix));
         ImportDirty();
         MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
         RefreshResourcesMap();
@@ -2433,7 +2517,7 @@ public class EditorAssetBackend : AssetBackend
     /// cached import no longer represents what's on disk.</summary>
     private bool IsSourceNewerThanImport(AssetEntry entry)
     {
-        string absolutePath = Path.Combine(_project.AssetsPath, entry.Path);
+        string absolutePath = _project.GetAbsolutePath(entry.Path);
         if (!File.Exists(absolutePath)) return false;
         return File.GetLastWriteTimeUtc(absolutePath).Ticks != entry.LastModifiedTicks;
     }
@@ -2513,25 +2597,27 @@ public class EditorAssetBackend : AssetBackend
 
     /// <summary>Normalize a path to use forward slashes, relative to Assets/, with no trailing slash.</summary>
     public static string NormalizePath(string path)
-        => path.Replace('\\', '/').TrimEnd('/');
+        => Project.ResolveDots(Project.NormalizePrefix(path.Replace('\\', '/').TrimEnd('/')));
 
     /// <summary>Resolve a relative path to its absolute form, rejecting any that escape the Assets
     /// folder via ".." segments or a rooted path.</summary>
     private bool TryResolveAssetPath(string relativePath, out string absolutePath)
     {
-        absolutePath = Path.GetFullPath(Path.Combine(_project.AssetsPath, relativePath));
-        string assetsRoot = Path.GetFullPath(_project.AssetsPath) + Path.DirectorySeparatorChar;
-        if (!absolutePath.StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase))
+        string rootFolder = Project.IsPackagePath(relativePath) ? _project.PackagesPath : _project.AssetsPath;
+        absolutePath = Path.GetFullPath(_project.GetAbsolutePath(relativePath));
+        string root = Path.GetFullPath(rootFolder) + Path.DirectorySeparatorChar;
+        string inRoot = Project.IsPackagePath(relativePath) ? relativePath[Project.PackagesPrefix.Length..] : relativePath;
+        if (!absolutePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || inRoot.Contains(':'))
         {
-            Runtime.Debug.LogWarning($"Rejected path '{relativePath}': it resolves outside the Assets folder.");
+            Runtime.Debug.LogWarning($"Rejected path '{relativePath}': it resolves outside the asset folders.");
             return false;
         }
         return true;
     }
 
-    /// <summary>Get a relative path from an absolute path, normalized.</summary>
+    /// <summary>Get the asset path of an absolute path, normalized. Paths outside both roots come back relative to Assets/.</summary>
     public string ToRelativePath(string absolutePath)
-        => NormalizePath(Path.GetRelativePath(_project.AssetsPath, absolutePath));
+        => NormalizePath(_project.GetAssetPath(absolutePath) ?? Path.GetRelativePath(_project.AssetsPath, absolutePath));
 
     /// <summary> Dispose the asset watcher, clear thumbnail textures, and unregister this instance from the global AssetDatabase.Current. </summary>
     public void Dispose()

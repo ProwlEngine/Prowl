@@ -25,6 +25,9 @@ public static class BuildPlatforms
     /// <summary>All concrete (non-editor) platforms that a build can target.</summary>
     public static readonly string[] Players = [Windows, Linux, MacOS];
 
+    /// <summary>The platform the editor is running on.</summary>
+    public static string Host => OperatingSystem.IsWindows() ? Windows : OperatingSystem.IsMacOS() ? MacOS : Linux;
+
     /// <summary>Every platform an assembly can be assigned to, editor included.</summary>
     public static readonly string[] All = [Editor, Windows, Linux, MacOS];
 
@@ -207,10 +210,7 @@ public static class AssemblyDefinitionDatabase
     public static List<AsmDefFile> LoadAll(Project project)
     {
         var result = new List<AsmDefFile>();
-        if (!System.IO.Directory.Exists(project.AssetsPath))
-            return result;
-
-        foreach (string file in System.IO.Directory.EnumerateFiles(project.AssetsPath, "*" + Extension, SearchOption.AllDirectories))
+        foreach (string file in project.EnumerateContent("*" + Extension))
         {
             AssemblyDefinition def;
             try { def = AssemblyDefinition.ReadFromFile(file); }

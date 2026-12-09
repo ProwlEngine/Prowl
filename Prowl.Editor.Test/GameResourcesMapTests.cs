@@ -87,7 +87,7 @@ public class GameResourcesMapTests : EditorTestHarness
         (Guid texture, Guid sprite, string? spriteName) = ImportSpriteTexture("Resources/Icons/Heart.png");
         ImportSpriteTexture("Art/Icons/Other.png");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, [], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, Prowl.Editor.Packages.EditorOnlyPackages.None, [], dependenciesOnly: true);
 
         Assert.Contains(collected.ResourcesMap, r => r.LoadPath == "Icons/Heart" && r.Guid == texture);
         Assert.Contains(collected.ResourcesMap, r => r.LoadPath == $"Icons/Heart#{spriteName}" && r.Guid == sprite);
@@ -108,7 +108,7 @@ public class GameResourcesMapTests : EditorTestHarness
         Assert.Equal(sprite, AssetDatabase.FindResourceGuid<Sprite>($"Icons/Heart#{spriteName}"));
         Assert.Equal(Guid.Empty, AssetDatabase.FindResourceGuid<Sprite>("Icons/Heart"));
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, [], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, Prowl.Editor.Packages.EditorOnlyPackages.None, [], dependenciesOnly: true);
         Assert.Contains(collected.ResourcesMap, r => r.Guid == sprite && RuntimeUtils.ResolveType(r.TypeName) == typeof(Sprite));
     }
 
@@ -125,7 +125,7 @@ public class GameResourcesMapTests : EditorTestHarness
         Assert.Equal(first, AssetDatabase.FindResourceGuid<Texture2D>("Icons/Heart"));
         Assert.Equal(first, AssetDatabase.FindResourceGuid<Texture2D>("B/Resources/Icons/Heart.png"));
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, [], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(Assets, Prowl.Editor.Packages.EditorOnlyPackages.None, [], dependenciesOnly: true);
         var hearts = collected.ResourcesMap.Where(r => r.LoadPath == "Icons/Heart").Select(r => r.Guid).ToList();
         Assert.Equal([first, second], hearts);
     }

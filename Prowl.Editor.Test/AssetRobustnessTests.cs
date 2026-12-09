@@ -25,6 +25,19 @@ public class AssetRobustnessTests : EditorTestHarness
         return guid;
     }
 
+    [Fact]
+    public void DeleteEventForAFileThatIsBackKeepsTheAsset()
+    {
+        Guid guid = MakeTexture("Back.png");
+        var toImport = new List<AssetEntry>();
+        var deleted = new List<string>();
+
+        Assets.ProcessFileEvent(new FileEvent { Type = FileEventType.Deleted, Path = AssetAbsolutePath("Back.png") }, toImport, deleted);
+
+        Assert.Empty(deleted);
+        Assert.Equal(guid, Assets.PathToGuid("Back.png"));
+    }
+
     // A .meta that exists but momentarily cannot be read (antivirus, a sync client, a backup agent
     // holding it) must not be replaced with a fresh GUID - that orphans the asset and every sub-asset.
     [Fact]
@@ -60,6 +73,10 @@ public class AssetRobustnessTests : EditorTestHarness
         File.Copy(originalAbs, AssetAbsolutePath("Copy.png"));
         File.Copy(MetaFile.GetMetaPath(originalAbs), MetaFile.GetMetaPath(AssetAbsolutePath("Copy.png")));
 
+        // File.Copy keeps the write time and Linux reports creation as the older of the two, so a copy
+        // would tie the original. A file manager copy gets a new write time; do the same.
+        File.SetLastWriteTimeUtc(AssetAbsolutePath("Copy.png"), DateTime.UtcNow);
+
         // Simulate a fresh checkout: no metadata.db, so the scan has only the .meta files to go on.
         File.Delete(Project.MetadataDbPath);
         ReopenDatabase();
@@ -82,12 +99,72 @@ public class AssetRobustnessTests : EditorTestHarness
         string abs = AssetAbsolutePath("Cached.png");
         File.SetLastWriteTimeUtc(abs, DateTime.UtcNow.AddSeconds(5));
 
-        using (File.Open(cachePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-        {
-            Assets.Reimport(texGuid);
-        }
+        // A directory in the way of the temp file fails the write on every OS. Holding the cache file
+        // open does not, since the write is a rename and Unix allows renaming over an open file.
+        string tempDir = cachePath + ".tmp";
+        Directory.CreateDirectory(tempDir);
+        try { Assets.Reimport(texGuid); }
+        finally { Directory.Delete(tempDir); }
 
         Assert.True(Assets.EnsureCacheUpToDate(texGuid),
             "An import whose cache write failed must still be considered stale.");
     }
+    [Fact]
+    public void AWatchedRootCreatedAfterStartIsWatchedOnceAskedAgain()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-watch-" + Guid.NewGuid().ToString("N"));
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+        Directory.CreateDirectory(root);
+        try
+        {
+            watcher.WatchNewRoots();
+            File.WriteAllText(Path.Combine(root, "a.txt"), "a");
+
+            bool seen = false;
+            for (int i = 0; i < 50 && !seen; i++)
+            {
+                Thread.Sleep(50);
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("a.txt"));
+            }
+            Assert.True(seen);
+        }
+        finally
+        {
+            watcher.Stop();
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void AWatchedRootDeletedAndMadeAgainIsWatchedOnceAskedAgain()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "prowl-watch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        using var watcher = new AssetWatcher();
+        watcher.Start(root);
+        Directory.Delete(root);
+        Thread.Sleep(100);
+        Directory.CreateDirectory(root);
+        try
+        {
+            watcher.WatchNewRoots();
+            watcher.DrainEvents(force: true);
+            File.WriteAllText(Path.Combine(root, "b.txt"), "b");
+
+            bool seen = false;
+            for (int i = 0; i < 50 && !seen; i++)
+            {
+                Thread.Sleep(50);
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("b.txt"));
+            }
+            Assert.True(seen);
+        }
+        finally
+        {
+            watcher.Stop();
+            Directory.Delete(root, true);
+        }
+    }
+
 }

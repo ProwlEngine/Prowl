@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -27,6 +28,8 @@ public enum ModalDismissReason
     Escape,
     /// <summary>A click on the backdrop behind the modal.</summary>
     Backdrop,
+    /// <summary>Every modal closed at once, by <see cref="Modal.PopAll"/>.</summary>
+    All,
 }
 
 public interface IModal
@@ -77,8 +80,11 @@ public sealed class DialogModal : IModal
 {
     public string Title = "";
     public Action<Paper>? DrawContent;
-    public List<(string Label, Action OnClick, OrigamiVariant Variant)> Buttons = [];
+    public List<(string Label, Action OnClick, OrigamiVariant Variant, Func<bool>? Enabled)> Buttons = [];
     public float Width = 344f;
+
+    /// <summary>The first button stands apart, at the left: another way out rather than an answer to the question.</summary>
+    public bool LeadingFirstButton;
     public float Height;
     public bool CloseOnBackdrop { get; set; }
     public bool CloseOnEscape { get; set; } = true;
@@ -88,9 +94,10 @@ public sealed class DialogModal : IModal
     /// <summary>Optional leading vector icon in the title bar (host paints into the slot rect).</summary>
     public IOrigamiIcon? Icon;
 
-    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default)
+    /// <summary>Adds a footer button. <paramref name="enabled"/>, when given, is asked every frame; a false answer greys the button out.</summary>
+    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default, Func<bool>? enabled = null)
     {
-        Buttons.Add((label, onClick, variant));
+        Buttons.Add((label, onClick, variant, enabled));
         return this;
     }
 
@@ -107,7 +114,8 @@ public sealed class DialogModal : IModal
         float dialogX = (screenW - Width) / 2;
         float dialogY = screenH * 0.24f + offsetY;
 
-        ElementBuilder container = paper.Column($"omd_dlg_{stackIndex}")
+        int id = Modal.IdOf(this);
+        ElementBuilder container = paper.Column($"omd_dlg_{id}")
             .PositionType(PositionType.SelfDirected)
             .Position(dialogX, dialogY)
             .Width(Width).Height(Height > 0 ? UnitValue.Pixels(Height) : UnitValue.Auto)
@@ -119,7 +127,7 @@ public sealed class DialogModal : IModal
             .StopEventPropagation();
 
         using (container.Enter())
-            DrawInner(paper, $"omd_{stackIndex}", embedded: false,
+            DrawInner(paper, $"omd_{id}", embedded: false,
                 onClose: () => Modal.Dismiss(this, ModalDismissReason.CloseButton));
     }
 
@@ -221,19 +229,24 @@ public sealed class DialogModal : IModal
                 .Padding(11, 11, 10, 10).Gap(8).JustifyContent(LayoutJustification.End)
                 .Enter())
             {
+                // The last plain button stands in for the primary one only when no button asks for a style itself.
+                bool styled = Buttons.Exists(x => x.Variant != OrigamiVariant.Default);
                 for (int b = 0; b < Buttons.Count; b++)
                 {
-                    (string? label, Action? onClick, OrigamiVariant variant) = Buttons[b];
+                    (string? label, Action? onClick, OrigamiVariant variant, Func<bool>? enabled) = Buttons[b];
                     ButtonBuilder btn = Origami.Button(paper, $"{idp}_btn_{b}", label, onClick);
                     if (embedded) btn.Small();
+                    if (enabled != null && !enabled()) btn.Disabled();
                     bool primaryDefault = variant == OrigamiVariant.Primary
-                        || (variant == OrigamiVariant.Default && b == Buttons.Count - 1);
+                        || (!styled && variant == OrigamiVariant.Default && b == Buttons.Count - 1);
                     if (primaryDefault) btn.Primary();
                     else if (variant == OrigamiVariant.Danger) btn.Danger().Soft();
                     else if (variant == OrigamiVariant.Success) btn.Success();
                     else if (variant == OrigamiVariant.Warning) btn.Warning();
                     else if (variant == OrigamiVariant.Info) btn.Info();
                     btn.Show();
+                    if (b == 0 && LeadingFirstButton && Buttons.Count > 1)
+                        paper.Box($"{idp}_lead").Width(UnitValue.Stretch()).Height(1).IsNotInteractable();
                 }
             }
         }
@@ -284,11 +297,28 @@ public static class Modal
     // Keeps track of how long the _focusedModal has been active.
     private static long s_focusedTime;
 
+    // A stable id per modal instance, so element ids and the focus tracked by them survive the stack shifting.
+    private static readonly ConditionalWeakTable<IModal, StrongBox<int>> s_ids = [];
+    private static int s_nextId;
+
+    internal static int IdOf(IModal modal) => s_ids.GetValue(modal, _ => new StrongBox<int>(++s_nextId)).Value;
+
     public static int Count => s_stack.Count;
     public static bool IsOpen => s_stack.Count > 0;
 
     /// <summary>Whether <paramref name="modal"/> is still on the stack.</summary>
     public static bool Contains(IModal modal) => s_stack.Contains(modal);
+
+    /// <summary>Whether <paramref name="modal"/> is the one on top, the only one keys should reach.</summary>
+    public static bool IsTop(IModal modal) => s_stack.Count > 0 && ReferenceEquals(s_stack[^1], modal);
+
+    // Modals that drew a popup, such as an open dropdown list, this frame and the last.
+    private static HashSet<IModal> s_popupModals = new(ReferenceEqualityComparer.Instance);
+    private static HashSet<IModal> s_lastPopupModals = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Whether a popup such as a dropdown list was open inside <paramref name="modal"/> this frame or the last.
+    /// Keys like Enter and Escape belong to that popup rather than the modal.</summary>
+    public static bool HasOpenPopup(IModal modal) => s_popupModals.Contains(modal) || s_lastPopupModals.Contains(modal);
 
     /// <summary>Push any modal onto the stack.</summary>
     public static void Push(IModal modal)
@@ -313,8 +343,20 @@ public static class Modal
         modal.OnDismissed?.Invoke(reason);
     }
 
-    /// <summary>Pop all modals.</summary>
-    public static void PopAll() => s_stack.Clear();
+    /// <summary>Dismisses every modal on the stack, topmost first. One pushed by a dismissal stays open.
+    /// A dismissal that throws does not stop the rest, their exceptions are rethrown together at the end.</summary>
+    public static void PopAll()
+    {
+        IModal[] closing = [.. s_stack];
+        s_stack.Clear();
+        List<Exception>? errors = null;
+        for (int i = closing.Length - 1; i >= 0; i--)
+        {
+            try { closing[i].OnDismissed?.Invoke(ModalDismissReason.All); }
+            catch (Exception e) { (errors ??= []).Add(e); }
+        }
+        if (errors != null) throw new AggregateException(errors);
+    }
 
     /// <summary>
     /// Render any embeddable modal INLINE in the current layout flow (no stack, no backdrop) — the
@@ -404,14 +446,27 @@ public static class Modal
     // Each modal gets a band: backdrop, content, then room for the popups opened inside it.
     private const int LayerStep = 10;
 
+    // Modals already drawn this pass, so one that moves up the stack while drawing is not drawn twice.
+    private static readonly HashSet<IModal> s_drawn = new(ReferenceEqualityComparer.Instance);
+
     public static void Draw(Paper paper)
     {
+        (s_lastPopupModals, s_popupModals) = (s_popupModals, s_lastPopupModals);
+        s_popupModals.Clear();
+        s_drawn.Clear();
         if (s_stack.Count == 0) return;
 
+        // Only the modal on top when the pass starts takes Escape, so one pushed during the pass never sees the same press.
+        IModal escapeTarget = s_stack[^1];
+
+        // Counts backdrops drawn, which differs from the stack index once a modal closes during its own draw.
+        int slot = -1;
         for (int i = 0; i < s_stack.Count; i++)
         {
             IModal modal = s_stack[i];
-            int layer = BaseLayer + i * LayerStep;
+            if (!s_drawn.Add(modal)) continue;
+            slot++;
+            int layer = BaseLayer + slot * LayerStep;
 
             // It's relatively common for the user to double-click to open a modal.
             // So we momentarily (300ms) block input from reaching anything outside the modal.
@@ -421,7 +476,7 @@ public static class Modal
             // Create a backdrop parent element.
             // If CloseOnBackdrop = False, it always covers everything, preventing event bubbling, and getting progressively darker for each stacked modal.
             // If CloseOnBackdrop = True, it covers everything, but only temporarily, and it's invisible.
-            using (paper.Box($"omd_bg_{i}")
+            using (paper.Box($"omd_bg_{IdOf(modal)}")
                 .PositionType(PositionType.SelfDirected)
                 .Position(0, 0)
                 .Size(blockInput ? UnitValue.Stretch() : 0, blockInput ? UnitValue.Stretch() : 0)
@@ -453,13 +508,28 @@ public static class Modal
 
                 // Let the modal draw itself on layer + 1, with its popups above it
                 int outerPopupLayer = Origami.PopupLayer;
+                bool outerPopupDrawn = Origami.PopupDrawn;
                 Origami.PopupLayer = layer + 3;
+                Origami.PopupDrawn = false;
                 try { modal.Draw(paper, layer + 1, i); }
-                finally { Origami.PopupLayer = outerPopupLayer; }
+                finally
+                {
+                    Origami.PopupLayer = outerPopupLayer;
+                    if (Origami.PopupDrawn) s_popupModals.Add(modal);
+                    Origami.PopupDrawn |= outerPopupDrawn;
+                }
             }
 
-            // Escape handling for the topmost modal only
-            if (i == s_stack.Count - 1 && modal.CloseOnEscape && paper.IsKeyPressed(PaperKey.Escape))
+            // A modal closed or moved up during its own draw shifts the ones above it down, so the next one is at this index now.
+            int at = s_stack.IndexOf(modal);
+            if (at != i)
+            {
+                i = at < 0 || at > i ? i - 1 : at;
+                continue;
+            }
+
+            // Escape handling for the topmost modal only, and only once its popups have closed
+            if (i == s_stack.Count - 1 && ReferenceEquals(modal, escapeTarget) && modal.CloseOnEscape && !HasOpenPopup(modal) && paper.IsKeyPressed(PaperKey.Escape))
             {
                 s_stack.RemoveAt(i);
                 modal.OnDismissed?.Invoke(ModalDismissReason.Escape);

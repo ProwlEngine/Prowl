@@ -55,6 +55,97 @@ public class PluginTests : EditorTestHarness
         finally { TryDeleteDir(outDir); }
     }
 
+    // A package keeps its managed assemblies under Plugins/ inside its own folder, which is not under Assets/.
+    [Fact]
+    public void ManagedPluginOfAPackage_IsReferenced_Shipped_AndUsedAtRuntime()
+    {
+        string pluginDll = CompileLibrary("Acme.PackageGreeter",
+            "namespace Acme.PackageGreeter { public static class Greeter { public static string Message => \"PACKAGE_PLUGIN_OK\"; } }");
+        string package = Path.Combine(Project.PackagesPath, "com.acme.greeter");
+        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.greeter", "version": "1.0.0" }""");
+        File.Copy(pluginDll, Path.Combine(package, "Plugins", "Acme.PackageGreeter.dll"));
+
+        WriteScript("PackagePluginUser.cs", """
+            using Prowl.Runtime;
+            using Acme.PackageGreeter;
+
+            public class PackagePluginUser : Component
+            {
+                public override void Start() => System.Console.WriteLine(Greeter.Message);
+            }
+            """);
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+
+        string outDir = RunBuild(AuthorSceneWithComponent("PackagePluginUser"));
+        try
+        {
+            Assert.True(File.Exists(Path.Combine(outDir, "runtimes", "Acme.PackageGreeter.dll")), "The package's plugin was not shipped.");
+            Assert.Contains("PACKAGE_PLUGIN_OK", RunPlayerHeadless(outDir));
+        }
+        finally { TryDeleteDir(outDir); }
+    }
+
+    // The editor may already hold an older copy of a library a package ships a newer copy of.
+    [Fact]
+    public void PackagePlugin_NewerThanACopyTheEditorAlreadyHas_IsTheOneScriptsUse()
+    {
+        string name = "Dup" + Guid.NewGuid().ToString("N")[..8];
+        string older = CompileLibrary(name, $"namespace {name} {{ public static class Api {{ public static int Old => 1; }} }}", "1.0.0.0");
+        string newer = CompileLibrary(name, $"namespace {name} {{ public static class Api {{ public static int Old => 1; public static int New => 2; }} }}", "2.0.0.0");
+        System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(older);
+
+        string package = Path.Combine(Project.PackagesPath, "com.acme.dup");
+        Directory.CreateDirectory(Path.Combine(package, "Plugins"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.dup", "version": "1.0.0" }""");
+        File.Copy(newer, Path.Combine(package, "Plugins", name + ".dll"));
+        WriteScript("DupUser.cs", $"public static class DupUser {{ public static int Value => {name}.Api.New; }}");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+
+        try
+        {
+            ScriptAssemblyManager.LoadAssemblies(Project);
+            Type user = ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("DupUser")).First(t => t != null)!;
+            Assert.Equal(2, user.GetProperty("Value")!.GetValue(null));
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // A hot reload that drops an assembly (its package was removed) may leave the old one loaded and unreachable.
+    [Fact]
+    public void ScriptAssemblyLeftBehindByAReload_IsNotLive()
+    {
+        string type = "Gone" + Guid.NewGuid().ToString("N")[..8];
+        WriteScript(type + ".cs", $"public static class {type} {{ }}");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        ScriptAssemblyManager.LoadAssemblies(Project);
+        Assert.Contains(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null);
+
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        Type manager = typeof(ScriptAssemblyManager);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
+        var old = (System.Runtime.Loader.AssemblyLoadContext)manager.GetField("s_scriptContext", Flags)!.GetValue(null)!;
+        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
+        try { Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType(type) != null); }
+        finally { old.Unload(); }
+    }
+
+    // LoadAssemblies keeps its context in statics, which would make a later test's first load look like a hot reload.
+    private static void ForgetLoadedScripts()
+    {
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        Type manager = typeof(ScriptAssemblyManager);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
+        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", Flags)!.GetValue(null);
+        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
+        context?.Unload();
+    }
+
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name
     // (that's what the player's managed resolver probes for).
     [Fact]
@@ -102,31 +193,66 @@ public class PluginTests : EditorTestHarness
     {
         string nativeDir = Path.Combine(Project.AssetsPath, "Plugins");
         Directory.CreateDirectory(nativeDir);
-        string nativePath = Path.Combine(nativeDir, "acme_native.dll");
+        string nativeName = OperatingSystem.IsLinux() ? "acme_native.so" : "acme_native.dll";
+        string nativePath = Path.Combine(nativeDir, nativeName);
         File.WriteAllBytes(nativePath, [0x4D, 0x5A, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05]); // not a valid managed assembly
 
-        Assert.True(PluginScanner.ScanAll(Project).Single(p => p.FileName == "acme_native.dll").IsNative,
-            "A fake native .dll should be classified as native.");
+        Assert.True(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single(p => p.FileName == nativeName).IsNative,
+            "A fake native library should be classified as native.");
 
         string outDir = RunBuild(AuthorEmptyScene());
         try
         {
-            // Default desktop profile targets win-x64.
-            string placed = Path.Combine(outDir, "runtimes", "win-x64", "native", "acme_native.dll");
+            string rid = OperatingSystem.IsLinux() ? "linux-x64" : "win-x64";
+            string placed = Path.Combine(outDir, "runtimes", rid, "native", nativeName);
             Assert.True(File.Exists(placed), $"Native plugin not placed at {placed}.");
         }
         finally { TryDeleteDir(outDir); }
     }
 
-    // Two managed plugins with the same file name must not crash the compile (previously threw from ToDictionary).
+    // The editor and a player could each pick a different one of them.
     [Fact]
-    public void DuplicateManagedPluginFilenames_DoNotCrashCompile()
+    public void ManagedPluginsOfTheSameNameAreAnError()
+    {
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Editor", "Plugins", "Common.dll"));
+        CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "Common.dll"));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonB.B Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(compile.Success);
+        Assert.Contains("Common.dll", compile.Errors);
+    }
+
+    [Fact]
+    public void IdenticalManagedPluginsOfTheSameNameCompile()
+    {
+        string library = CompileLibrary("Common", "namespace CommonA { public class A { } }");
+        CopyIntoAssets(library, Path.Combine("Plugins", "A", "Common.dll"));
+        CopyIntoAssets(library, Path.Combine("Plugins", "B", "Common.dll"));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonA.A Value; }");
+
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    }
+
+    [Fact]
+    public void ManagedPluginsOfTheSameNameForOtherPlatformsCompileAgainstTheEditorsOwn()
     {
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonA { public class A { } }"), Path.Combine("Plugins", "A", "Common.dll"));
         CopyIntoAssets(CompileLibrary("Common", "namespace CommonB { public class B { } }"), Path.Combine("Plugins", "B", "Common.dll"));
+        string otherPlatform = OperatingSystem.IsWindows() ? PluginInfo.Keys.Linux : PluginInfo.Keys.Windows;
+        Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.AnyPlatform] = new Prowl.Echo.EchoObject(false);
+        settings[otherPlatform] = new Prowl.Echo.EchoObject(true);
+        string other = Path.Combine(Project.AssetsPath, "Plugins", "A", "Common.dll");
+        MetaFile.Write(MetaFile.GetMetaPath(other), MetaFile.CreateNew("PluginImporter", 1, settings));
+        WriteScript("UsesCommon.cs", "public class UsesCommon { public CommonB.B Value; }");
 
-        Exception? ex = Record.Exception(() => ScriptCompiler.CompileAll(Project));
-        Assert.Null(ex);
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
     }
 
     [Theory]
@@ -157,7 +283,7 @@ public class PluginTests : EditorTestHarness
 
         foreach (string arch in new[] { "x64", "arm64" })
         {
-            PluginInfo chosen = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, arch));
+            PluginInfo chosen = Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None), BuildPlatforms.Linux, arch));
             Assert.Equal("linux-" + arch, chosen.RuntimeIdentifierFor(BuildPlatforms.Linux, arch));
         }
     }
@@ -167,7 +293,7 @@ public class PluginTests : EditorTestHarness
     {
         ScanNative("", "arm64");
 
-        Assert.Equal("arm64", Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project), BuildPlatforms.Linux, "x64")).Cpu);
+        Assert.Equal("arm64", Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None), BuildPlatforms.Linux, "x64")).Cpu);
     }
 
     private PluginInfo ScanNative(string folder, string meta)
@@ -188,6 +314,6 @@ public class PluginTests : EditorTestHarness
             }
             MetaFile.Write(MetaFile.GetMetaPath(file), MetaFile.CreateNew("PluginImporter", 1, settings));
         }
-        return PluginScanner.ScanAll(Project).Single(p => p.AbsolutePath == file);
+        return PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single(p => p.AbsolutePath == file);
     }
 }

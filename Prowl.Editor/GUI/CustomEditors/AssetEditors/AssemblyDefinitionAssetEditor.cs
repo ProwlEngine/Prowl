@@ -53,7 +53,7 @@ public class AssemblyDefinitionAssetEditor : AssetImporterEditor
 
         try
         {
-            def.WriteToFile(Path.Combine(Project.Current.AssetsPath, entry.Path));
+            def.WriteToFile(Project.Current.GetAbsolutePath(entry.Path));
         }
         catch (Exception ex)
         {
@@ -76,7 +76,7 @@ public class AssemblyDefinitionAssetEditor : AssetImporterEditor
     {
         if (Project.Current == null) return;
 
-        string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absPath = Project.Current.GetAbsolutePath(entry.Path);
         if (!File.Exists(absPath)) return;
 
         AssemblyDefinition def = Edits(entry, absPath);

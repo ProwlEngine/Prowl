@@ -685,7 +685,7 @@ public class AvatarEditorWindow : DockPanel
     private static bool SaveSettings(AssetEntry entry, EchoObject settings)
     {
         string? metaPath = MetaPath(entry);
-        if (metaPath == null || !File.Exists(metaPath)) return false;
+        if (metaPath == null || !File.Exists(metaPath) || EditorAssetBackend.RefusesWrite(entry.Path)) return false;
 
         // Merge rather than replace: the inspector may have written keys this window never read.
         MetaFileData meta = MetaFile.Read(metaPath);
@@ -701,6 +701,6 @@ public class AvatarEditorWindow : DockPanel
     private static string? MetaPath(AssetEntry entry)
     {
         if (Project.Current == null) return null;
-        return MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        return MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
     }
 }

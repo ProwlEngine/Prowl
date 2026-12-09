@@ -279,8 +279,10 @@ public static class ProjectBuilder
         try
         {
             Console.WriteLine($"[BEGIN]{projectPath}[END]");
-            BuildResult result = pipeline.BuildAsync(
-                projectPath, settings, outputPath, progress, progress.Token).GetAwaiter().GetResult();
+            BuildResult result;
+            // Packages stay as they are until the build is done, so it never reads a folder mid-swap.
+            using (Packages.PackageManager.Instance?.Project is { } project ? Packages.PackageManager.Hold(project, progress.Token) : null)
+                result = pipeline.BuildAsync(projectPath, settings, outputPath, progress, progress.Token).GetAwaiter().GetResult();
             progress.Complete(result);
 
             HandleBuildResult(pipeline, result, settings, andRun);

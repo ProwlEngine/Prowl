@@ -46,10 +46,10 @@ public static class PackageExportDialog
         s_lastIncludeDependencies = true;
         s_includeProjectSettings = false;
 
-        // Default output path
+        // Default output path: the project's own folder, not Packages, which holds the package manager's packages.
         Project? project = Project.Current;
         if (project != null)
-            s_outputPath = Path.Combine(project.PackagesPath, project.Name + ".prowlpackage");
+            s_outputPath = Path.Combine(project.RootPath, project.Name + ".prowlpackage");
 
         ResolveDependencies();
         RebuildTreeAndEnabled();

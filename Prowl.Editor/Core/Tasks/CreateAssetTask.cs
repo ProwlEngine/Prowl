@@ -28,7 +28,7 @@ public class CreateAssetTask : EditorTask
     private static async void Run(string relativeFolder, string defaultName, string extension, Writer write, bool isFolder)
     {
         string absoluteFolder = AssetCreateMenu.GetAbsoluteFolder(relativeFolder);
-        if (!Directory.Exists(absoluteFolder)) return;
+        if (!Directory.Exists(absoluteFolder) || EditorAssetBackend.RefusesWrite(Combine(relativeFolder, defaultName + extension))) return;
 
         string? chosen = defaultName;
         ProjectPanel? panel = ProjectPanel.Instance;
@@ -53,6 +53,8 @@ public class CreateAssetTask : EditorTask
 
         string name = AssetCreateMenu.FindUniqueName(absoluteFolder, EditorUtils.SafeFileName(chosen, defaultName), extension);
         string absolutePath = Path.Combine(absoluteFolder, name);
+        // Checked again by the final name, since the folder may have been locked while it was being named.
+        if (EditorAssetBackend.RefusesWrite(Combine(relativeFolder, name))) return;
         try
         {
             if (!write(absolutePath, Path.GetFileNameWithoutExtension(name))) return;

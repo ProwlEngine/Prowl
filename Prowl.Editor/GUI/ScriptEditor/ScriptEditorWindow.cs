@@ -393,7 +393,7 @@ public class ScriptEditorWindow : DockPanel
     private static bool OnDoubleClick(string relativePath, Guid guid)
     {
         if (Project.Current is not { } project) return false;
-        string path = Path.Combine(project.AssetsPath, relativePath);
+        string path = project.GetAbsolutePath(relativePath);
         if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn)
             return ExternalTools.OpenScript(path);
         OpenFor(path);
@@ -503,6 +503,14 @@ public class ScriptEditorWindow : DockPanel
     private static bool InAssets(string path)
         => Project.Current is { } project && Path.GetFullPath(path).StartsWith(Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
+    // Project files are editable unless a folder lock (an installed package) says otherwise.
+    private static bool Editable(string path)
+    {
+        if (InAssets(path)) return true;
+        if (Project.Current?.GetAssetPath(path) is not { } assetPath || !Project.IsPackagePath(assetPath)) return false;
+        return !FolderLock.IsLocked(assetPath, out _);
+    }
+
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static bool TryRead(string path, out string text, out bool bom, out DateTime time)
@@ -541,7 +549,7 @@ public class ScriptEditorWindow : DockPanel
             text = source.Text;
         }
         else if (!TryRead(path, out text, out bom, out time)) return null;
-        bool readOnly = library || !InAssets(path);
+        bool readOnly = library || !Editable(path);
 
         bool onFallback = false;
         ShaderFileKind? shaderKind = ShaderLanguage.KindFor(Path.GetExtension(path));
@@ -605,7 +613,7 @@ public class ScriptEditorWindow : DockPanel
                 .BackgroundColor(EditorTheme.Neutral200)
                 .AlignItems(LayoutAlignment.Center).Enter())
             {
-                string shown = !active.ReadOnly && Project.Current is { } project ? Path.GetRelativePath(project.AssetsPath, active.Path) : active.Path;
+                string shown = !active.ReadOnly && Project.Current?.GetAssetPath(active.Path) is { } assetPath ? assetPath : active.Path;
                 paper.Box("se_path").Width(UnitValue.Stretch()).Height(ToolbarH).IsNotInteractable()
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
@@ -699,7 +707,7 @@ public class ScriptEditorWindow : DockPanel
         string? relative = tab.Guid != Guid.Empty ? backend?.GuidToPath(tab.Guid) : null;
         if (relative != null && Project.Current is { } project)
         {
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (SamePath(path, tab.Path)) return;
             string oldName = tab.Name;
             Retarget(tab, path);
@@ -778,17 +786,33 @@ public class ScriptEditorWindow : DockPanel
     {
         if (s_window is not { } window || Project.Current is not { } project) return;
         Guid guid = EditorAssetBackend.Instance?.PathToGuid(newRelative) ?? Guid.Empty;
-        string oldPath = Path.GetFullPath(Path.Combine(project.AssetsPath, oldRelative));
+        string oldPath = Path.GetFullPath(project.GetAbsolutePath(oldRelative));
         ScriptTab? tab = window._tabs.Find(t => (guid != Guid.Empty && t.Guid == guid) || SamePath(t.Path, oldPath));
         if (tab == null) return;
 
-        string newPath = Path.GetFullPath(Path.Combine(project.AssetsPath, newRelative));
+        string newPath = Path.GetFullPath(project.GetAbsolutePath(newRelative));
         if (tab.Path == newPath) return;
         string oldName = tab.Name;
         tab.Guid = guid;
         Retarget(tab, newPath);
         window.AskReload(tab, $"{oldName} was renamed to {tab.Name}.");
     }
+
+    /// <summary>Names of the open scripts inside <paramref name="folder"/> that have changes not saved yet.</summary>
+    internal static IReadOnlyList<string> UnsavedFilesIn(string folder)
+        => s_window == null ? [] : [.. s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name)];
+
+    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes. Returns the names of any that could not be saved.</summary>
+    internal static IReadOnlyList<string> SaveFilesIn(string folder)
+    {
+        if (s_window == null) return [];
+        var failed = new List<string>();
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty && IsInside(tab.Path, folder) && !Save(tab)) failed.Add(tab.Name);
+        return failed;
+    }
+
+    private static bool IsInside(string path, string folder) => Path.IsPathRooted(path) && Project.IsInside(path, folder);
 
     /// <summary>The editor a file is open in, or null.</summary>
     internal static OrigamiUI.CodeEditor? EditorFor(string path)
@@ -931,7 +955,7 @@ public class ScriptEditorWindow : DockPanel
             ScriptTab? open = _tabs.Find(t => SamePath(t.Path, path));
             if (open is { ReadOnly: true }) continue;
             if (open != null) open.Editor.ApplyEdits(fileEdits);
-            else if (Path.IsPathRooted(path) && InAssets(path)) RewriteOnDisk(path, fileEdits);
+            else if (Path.IsPathRooted(path) && Editable(path)) RewriteOnDisk(path, fileEdits);
         }
     }
 
@@ -940,7 +964,7 @@ public class ScriptEditorWindow : DockPanel
         if (_tabs.Count == 0 || Project.Current is not { } project) return false;
         var scripts = new JsonArray();
         foreach (ScriptTab tab in _tabs)
-            if (!tab.ReadOnly) scripts.Add(Path.GetRelativePath(project.AssetsPath, tab.Path));
+            if (!tab.ReadOnly && project.GetAssetPath(tab.Path) is { } assetPath) scripts.Add(assetPath);
         state["scripts"] = scripts;
         state["active"] = _active;
         return true;
@@ -952,7 +976,7 @@ public class ScriptEditorWindow : DockPanel
         foreach (JsonNode? node in scripts)
         {
             if (node?.GetValue<string>() is not { } relative) continue;
-            string path = Path.GetFullPath(Path.Combine(project.AssetsPath, relative));
+            string path = Path.GetFullPath(project.GetAbsolutePath(relative));
             if (File.Exists(path) && Load(path) is { } tab) _tabs.Add(tab);
         }
         _active = state["active"]?.GetValue<int>() ?? 0;

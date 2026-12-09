@@ -129,7 +129,7 @@ public class ScriptCompilationTests : EditorTestHarness
 
         string outDir = Path.Combine(Project.RootPath, "Temp", "PlayerScripts");
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL", "MY_GAME_FLAG"], BuildConfiguration.Release, outDir);
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL", "MY_GAME_FLAG"], BuildConfiguration.Release, outDir);
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
 
         ScriptCompiler.BuildAssembly game = Assert.Single(result.Assemblies);
@@ -138,6 +138,21 @@ public class ScriptCompilationTests : EditorTestHarness
         Type probe = Assembly.Load(File.ReadAllBytes(game.DllPath)).GetType("DefineProbe")!;
         Assert.False((bool)probe.GetField("Editor")!.GetValue(null)!);
         Assert.True((bool)probe.GetField("Flag")!.GetValue(null)!);
+    }
+
+    [Fact]
+    public void ADefaultAssemblyLeftWithoutScriptsLosesItsOldBuild()
+    {
+        WriteScript("GameThing.cs", "public class GameThing { }");
+        WriteScript(Path.Combine("Editor", "EditorThing.cs"), "public class EditorThing { }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.True(File.Exists(Project.EditorAssemblyPath));
+
+        File.Delete(Path.Combine(Project.AssetsPath, "Editor", "EditorThing.cs"));
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, $"Compile failed:\n{result.Errors}");
+        Assert.False(File.Exists(Project.EditorAssemblyPath));
     }
 
     // An asmdef that only exists for the editor through a define constraint is left out of players.
@@ -149,7 +164,7 @@ public class ScriptCompilationTests : EditorTestHarness
         WriteScript("GameThing.cs", "public class GameThing { }");
 
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, Path.Combine(Project.RootPath, "Temp", "PlayerScripts"));
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL"], BuildConfiguration.Release, Path.Combine(Project.RootPath, "Temp", "PlayerScripts"));
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
 
         Assert.Equal([$"{Project.Name}.Game"], result.Assemblies.Select(a => a.Name));
@@ -327,7 +342,7 @@ public class ScriptCompilationTests : EditorTestHarness
     private string CompilePlayerScripts(BuildConfiguration configuration, string outDir)
     {
         ScriptCompiler.PlayerCompileResult result = ScriptCompiler.CompileForPlayer(
-            Project, BuildPlatforms.Windows, ["PROWL"], configuration, outDir);
+            Project, Prowl.Editor.Packages.EditorOnlyPackages.None, BuildPlatforms.Windows, ["PROWL"], configuration, outDir);
         Assert.True(result.Result.Success, $"Compile failed:\n{result.Result.Errors}");
         return Assert.Single(result.Assemblies).DllPath;
     }
@@ -343,5 +358,13 @@ public class ScriptCompilationTests : EditorTestHarness
             if (b.Name == "DockPanel")
                 return true;
         return false;
+    }
+
+    [Fact]
+    public void AnAnalyzerWhoseFolderWasRemovedStillHasAKey()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "prowl-gone-" + Guid.NewGuid().ToString("N"), "Gone.dll");
+
+        Assert.StartsWith(path, RoslynScriptBackend.FolderKey(path));
     }
 }

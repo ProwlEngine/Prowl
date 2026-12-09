@@ -26,51 +26,86 @@ public struct FileEvent
 /// </summary>
 public sealed class AssetWatcher : IDisposable
 {
-    private FileSystemWatcher? _watcher;
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly HashSet<FileSystemWatcher> _dead = [];
+    private Func<IEnumerable<string>> _roots = () => [];
     private readonly Lock _lock = new();
     private readonly List<FileEvent> _pendingEvents = [];
     private DateTime _lastEventTime = DateTime.MinValue;
     private const double DebounceMs = 300;
 
-    /// <summary> Creates a FileSystemWatcher on the given directory and begins monitoring for file changes. </summary>
-    public void Start(string assetsPath)
+    /// <summary> Creates a FileSystemWatcher on each existing root and begins monitoring for file changes. </summary>
+    public void Start(params string[] roots) => Start(() => roots);
+
+    /// <summary> Like <see cref="Start(string[])"/>, with the roots asked for again each time <see cref="WatchNewRoots"/> runs. </summary>
+    public void Start(Func<IEnumerable<string>> roots)
     {
-        if (!Directory.Exists(assetsPath)) return;
-
-        // Dispose any existing watcher before creating a new one
+        // Dispose any existing watchers before creating new ones
         Stop();
-
-        _watcher = new FileSystemWatcher(assetsPath)
-        {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
-                         | NotifyFilters.LastWrite | NotifyFilters.CreationTime
-                         | NotifyFilters.Size,
-            InternalBufferSize = 64 * 1024, // 64KB buffer to reduce overflow risk
-        };
-
-        _watcher.Created += (_, e) => QueueEvent(FileEventType.Created, e.FullPath);
-        _watcher.Changed += (_, e) => QueueEvent(FileEventType.Modified, e.FullPath);
-        _watcher.Deleted += (_, e) => QueueEvent(FileEventType.Deleted, e.FullPath);
-        _watcher.Renamed += (_, e) => QueueEvent(FileEventType.Renamed, e.FullPath, e.OldFullPath);
-        _watcher.Error += (_, e) =>
-        {
-            Runtime.Debug.LogError($"AssetWatcher buffer overflow some file changes may have been missed. Consider reimporting. Error: {e.GetException().Message}");
-        };
-
-        // Enable after all handlers attached
-        _watcher.EnableRaisingEvents = true;
+        _roots = roots;
+        WatchNewRoots();
     }
 
-    /// <summary> Stops monitoring and disposes the underlying FileSystemWatcher. </summary>
+    // A root deleted since it was watched gets a new watcher, since the old one stopped with its folder.
+    public void WatchNewRoots()
+    {
+        string[] roots = [.. _roots()];
+        foreach (FileSystemWatcher dead in _watchers.Where(w => IsDead(w) || !Directory.Exists(w.Path) || !roots.Contains(w.Path)).ToList())
+        {
+            dead.Dispose();
+            _watchers.Remove(dead);
+            lock (_lock) _dead.Remove(dead);
+        }
+
+        foreach (string root in roots)
+        {
+            if (!Directory.Exists(root) || _watchers.Any(w => w.Path == root)) continue;
+
+            var watcher = new FileSystemWatcher(root)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
+                             | NotifyFilters.LastWrite | NotifyFilters.CreationTime
+                             | NotifyFilters.Size,
+                InternalBufferSize = 64 * 1024, // 64KB buffer to reduce overflow risk
+            };
+
+            watcher.Created += (_, e) => QueueEvent(FileEventType.Created, e.FullPath);
+            watcher.Changed += (_, e) => QueueEvent(FileEventType.Modified, e.FullPath);
+            watcher.Deleted += (_, e) => QueueEvent(FileEventType.Deleted, e.FullPath);
+            watcher.Renamed += (_, e) => QueueEvent(FileEventType.Renamed, e.FullPath, e.OldFullPath);
+            watcher.Error += (_, e) =>
+            {
+                // Anything but an overflow (the folder deleted or moved, say) stops the watcher for good.
+                if (e.GetException() is not InternalBufferOverflowException)
+                {
+                    lock (_lock) _dead.Add(watcher);
+                    return;
+                }
+                Runtime.Debug.LogError($"AssetWatcher buffer overflow some file changes may have been missed. Consider reimporting. Error: {e.GetException().Message}");
+            };
+
+            // Enable after all handlers attached
+            watcher.EnableRaisingEvents = true;
+            _watchers.Add(watcher);
+        }
+    }
+
+    /// <summary> Stops monitoring and disposes the underlying FileSystemWatchers. </summary>
     public void Stop()
     {
-        if (_watcher != null)
+        foreach (FileSystemWatcher watcher in _watchers)
         {
-            _watcher.EnableRaisingEvents = false;
-            _watcher.Dispose();
-            _watcher = null;
+            watcher.EnableRaisingEvents = false;
+            watcher.Dispose();
         }
+        _watchers.Clear();
+        lock (_lock) _dead.Clear();
+    }
+
+    private bool IsDead(FileSystemWatcher watcher)
+    {
+        lock (_lock) return _dead.Contains(watcher);
     }
 
     private void QueueEvent(FileEventType type, string path, string? oldPath = null)

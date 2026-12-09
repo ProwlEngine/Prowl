@@ -61,7 +61,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
     protected static string? MetaPathOf(AssetEntry entry)
     {
         if (Project.Current == null) return null;
-        return MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        return MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
     }
 
     private static EchoObject ReadFromDisk(AssetEntry entry)
@@ -88,7 +88,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         if (!s_settings.TryGetValue(entry.Guid, out EchoObject settings)) return false;
 
         string? metaPath = MetaPathOf(entry);
-        if (metaPath == null || !File.Exists(metaPath)) return false;
+        if (metaPath == null || !File.Exists(metaPath) || EditorAssetBackend.RefusesWrite(entry.Path)) return false;
 
         OnBeforeApply(entry, settings);
 

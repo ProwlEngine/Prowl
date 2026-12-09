@@ -34,6 +34,10 @@ public sealed class PluginInfo
     public required string AbsolutePath { get; init; }
     public string FileName => Path.GetFileName(AbsolutePath);
 
+    /// <summary>The assembly name the runtime loads it by, or the file name without its extension for a native.</summary>
+    public string Identity => _identity ??= SameAssembly.NameOf(AbsolutePath);
+    private string? _identity;
+
     /// <summary>True for native libraries (.so/.dylib, or a .dll without a managed assembly header).</summary>
     public required bool IsNative { get; init; }
 
@@ -57,9 +61,16 @@ public sealed class PluginInfo
 
     public bool IsManaged => !IsNative;
 
-    /// <summary>Whether this plugin runs on the given CPU architecture.</summary>
+    public bool LoadsInEditor => AnyPlatform || Platforms.Contains(BuildPlatforms.Host);
+
     public bool RunsOn(string architecture)
         => Cpu.Equals("AnyCPU", StringComparison.OrdinalIgnoreCase) || Cpu.Equals(architecture, StringComparison.OrdinalIgnoreCase);
+
+    internal PluginInfo WithEditorOnly() => new()
+    {
+        AbsolutePath = AbsolutePath, IsNative = IsNative, EditorOnly = true, AutoReferenced = AutoReferenced,
+        AnyPlatform = AnyPlatform, Platforms = Platforms, Cpu = Cpu, CpuFromRuntimeFolder = CpuFromRuntimeFolder,
+    };
 
     /// <summary>Whether this plugin should be shipped when building for the given player platform.</summary>
     /// <remarks>
@@ -122,33 +133,35 @@ public static class PluginScanner
     /// Find every plugin under a <c>Plugins/</c> folder in the project's Assets directory.
     /// DLLs outside a Plugins folder are ignored (treated as build artefacts, not plugins).
     /// </summary>
-    public static List<PluginInfo> ScanAll(Project project)
+    /// <param name="editorOnly">The editor-only packages, whose plugins are all editor only.</param>
+    public static List<PluginInfo> ScanAll(Project project, Packages.EditorOnlyPackages editorOnly)
     {
         var result = new List<PluginInfo>();
-        if (!Directory.Exists(project.AssetsPath))
-            return result;
-
-        foreach (string file in Directory.EnumerateFiles(project.AssetsPath, "*.*", SearchOption.AllDirectories))
+        foreach (string root in project.ContentFolders())
         {
-            string ext = Path.GetExtension(file);
-            if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
-                continue;
+            string relativeBase = root == project.AssetsPath ? root : project.PackagesPath;
+            foreach (string file in Project.EnumerateVisible(root))
+            {
+                string ext = Path.GetExtension(file);
+                if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                    continue;
 
-            string relative = Path.GetRelativePath(project.AssetsPath, file);
-            string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
-                continue; // only files inside a Plugins/ folder are plugins
+                string relative = Path.GetRelativePath(relativeBase, file);
+                string[] segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
+                    continue; // only files inside a Plugins/ folder are plugins
 
-            result.Add(Build(file, segments, ext));
+                PluginInfo plugin = Build(file, segments, ext);
+                if (root != project.AssetsPath && editorOnly.Contains(segments[0]) && !plugin.EditorOnly)
+                    plugin = plugin.WithEditorOnly();
+                result.Add(plugin);
+            }
         }
 
         return result;
     }
 
-    /// <summary>
-    /// The plugins a build of this platform and architecture ships. A native of another CPU is left out
-    /// when its CPU came from a runtimes folder or another plugin of its file name matches the build.
-    /// </summary>
+    // A native of another CPU is left out when its CPU came from a runtimes folder or a same-named plugin matches the build.
     public static List<PluginInfo> ForBuild(IEnumerable<PluginInfo> plugins, string platform, string architecture)
     {
         List<PluginInfo> applicable = plugins.Where(p => p.AppliesToBuild(platform)).ToList();
@@ -159,6 +172,23 @@ public static class PluginScanner
         return applicable
             .Where(p => !p.IsNative || p.RunsOn(architecture) || (!p.CpuFromRuntimeFolder && !matched.Contains(p.FileName)))
             .ToList();
+    }
+
+    // Per assembly name: the first that loads in this editor, else the first of its name.
+    // Two that differ and would both load in the editor are an error.
+    public static (List<PluginInfo> Chosen, string? Error, List<string> Warnings) ChooseManaged(IEnumerable<PluginInfo> plugins)
+    {
+        string? error = null;
+        var warnings = new List<string>();
+        List<PluginInfo> chosen = SameAssembly.FirstOfEach(plugins.Where(p => p.IsManaged).OrderBy(p => p.LoadsInEditor ? 0 : 1),
+            p => p.Identity, p => p.AbsolutePath, (kept, dropped) =>
+            {
+                if (kept.LoadsInEditor && dropped.LoadsInEditor)
+                    error ??= $"The plugins {kept.AbsolutePath} and {dropped.AbsolutePath} have the same name. Remove or rename one of them.";
+                else
+                    warnings.Add(SameAssembly.Warning(kept.AbsolutePath, dropped.AbsolutePath));
+            });
+        return (chosen, error, warnings);
     }
 
     private static PluginInfo Build(string file, string[] segments, string ext)

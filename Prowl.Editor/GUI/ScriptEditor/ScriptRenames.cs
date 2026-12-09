@@ -30,8 +30,8 @@ internal static class ScriptRenames
         string newName = Path.GetFileNameWithoutExtension(newRelative);
         if (oldName == newName || !SyntaxFacts.IsValidIdentifier(newName) || SyntaxFacts.GetKeywordKind(newName) != SyntaxKind.None) return;
 
-        string oldPath = Path.GetFullPath(Path.Combine(project.AssetsPath, oldRelative));
-        string newPath = Path.GetFullPath(Path.Combine(project.AssetsPath, newRelative));
+        string oldPath = Path.GetFullPath(project.GetAbsolutePath(oldRelative));
+        string newPath = Path.GetFullPath(project.GetAbsolutePath(newRelative));
         string? text = ScriptEditorWindow.EditorFor(newPath)?.Document.GetText("\n") ?? Read(newPath);
         if (text == null || DeclarationOffset(text, oldName) < 0) return;
 
