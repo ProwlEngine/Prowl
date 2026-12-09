@@ -52,7 +52,7 @@ public class MSBuildWeaverTests : WeaverTestBase
         Write("com.acme.tool.props", "<Project><PropertyGroup><AcmeMode>fast</AcmeMode></PropertyGroup></Project>");
         Assert.True(Weave(noSdk).Success);
 
-        WriteTargets("""<Message Text="hi" />""");
+        WriteTargets("""<Exec Command="acme-tool" />""");
         Assert.Contains(Weave(noSdk).Diagnostics, d => d.IsError && d.Message.Contains("com.acme.tool") && d.Message.Contains(".NET SDK"));
     }
 

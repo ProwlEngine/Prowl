@@ -88,16 +88,46 @@ public sealed class MSBuildWeaver(string dotnet) : IWeaver
     /// <summary>Whether a build file runs a target on the compiled assembly, rather than only restore or analyzer bookkeeping.</summary>
     public static bool ActsAfterCompile(XDocument file)
     {
+        var targets = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (XElement target in file.Descendants().Where(e => e.Name.LocalName == "Target"))
+            targets[(string?)target.Attribute("Name") ?? ""] = target;
+
         foreach (XElement element in file.Descendants())
         {
             if (element.Name.LocalName == "Target")
             {
-                if (s_beforeHooks.Contains((string?)element.Attribute("Name") ?? "")) return true;
-                if (Hooks((string?)element.Attribute("AfterTargets"), s_afterHooks) || Hooks((string?)element.Attribute("BeforeTargets"), s_beforeHooks)) return true;
+                bool hooked = s_beforeHooks.Contains((string?)element.Attribute("Name") ?? "")
+                    || Hooks((string?)element.Attribute("AfterTargets"), s_afterHooks) || Hooks((string?)element.Attribute("BeforeTargets"), s_beforeHooks);
+                if (hooked && !OnlyMovesFiles(element, targets, new HashSet<string>(StringComparer.OrdinalIgnoreCase))) return true;
             }
             else if (element.Parent?.Name.LocalName == "PropertyGroup" && s_hookLists.Contains(element.Name.LocalName)) return true;
         }
         return false;
+    }
+
+    private static readonly HashSet<string> s_inertTasks = new(StringComparer.Ordinal)
+    {
+        "ItemGroup", "PropertyGroup", "Message", "Copy", "MakeDir", "Delete", "RemoveDir",
+    };
+
+    // Copying and logging can't change the compiled assembly, as a package copying its native libraries after a build does.
+    private static bool OnlyMovesFiles(XElement target, Dictionary<string, XElement> targets, HashSet<string> seen)
+    {
+        if (!string.IsNullOrWhiteSpace((string?)target.Attribute("DependsOnTargets"))) return false;
+        foreach (XElement task in target.Elements())
+        {
+            if (task.Name.LocalName != "CallTarget")
+            {
+                if (!s_inertTasks.Contains(task.Name.LocalName)) return false;
+                continue;
+            }
+            foreach (string called in ((string?)task.Attribute("Targets") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!targets.TryGetValue(called, out XElement? next)) return false;
+                if (seen.Add(called) && !OnlyMovesFiles(next, targets, seen)) return false;
+            }
+        }
+        return true;
     }
 
     // A hook named through a property can't be read without MSBuild, so it counts.
