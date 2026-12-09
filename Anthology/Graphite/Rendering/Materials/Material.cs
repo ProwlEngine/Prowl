@@ -375,6 +375,33 @@ public sealed class Material : IDisposable
             throw new ArgumentException($"The axis {axis.Name} is of the shader {axis.Shader.Name}, this material draws with {_shader.Name}.", nameof(axis));
     }
 
+    /// <summary>The constants word the record holds last, see <see cref="PackConstants"/>.</summary>
+    internal uint PackedConstants { get; set; }
+
+    // Each constant material axis's value, its index among the axis's values, four bits each in the record's constants word
+    internal uint PackConstants()
+    {
+        string[] axes = _shader.Schema.ConstantAxes;
+        uint packed = 0;
+        for (int i = 0; i < axes.Length; i++)
+        {
+            int index = _shader.FindAxis(axes[i], out VariantScope scope);
+            if (index < 0 || scope != VariantScope.Material)
+                continue;
+            IReadOnlyList<string> values = _shader.MaterialAxes[index].Values;
+            string value = ValueOf(axes[i]);
+            for (int v = 0; v < values.Count; v++)
+            {
+                if (values[v] == value)
+                {
+                    packed |= (uint)v << (i * 4);
+                    break;
+                }
+            }
+        }
+        return packed;
+    }
+
     private string ValueOf(string axis)
     {
         for (Material? material = this; material != null; material = material._parent)
@@ -687,6 +714,17 @@ internal sealed class MaterialSystem(GraphicsDevice device, RenderStore store, I
                     dirt |= Material.Dirt.Record | Material.Dirt.Draw;
                 }
 
+                // The constants word follows the axes, which properties and keywords both move
+                if (material.Shader.Schema.ConstantsOffset >= 0 && (dirt & (Material.Dirt.Record | Material.Dirt.Draw)) != 0)
+                {
+                    uint constants = material.PackConstants();
+                    if (constants != material.PackedConstants)
+                    {
+                        material.PackedConstants = constants;
+                        dirt |= Material.Dirt.Record;
+                    }
+                }
+
                 if ((dirt & Material.Dirt.Record) != 0)
                 {
                     int count = material.Shader.Properties.Count;
@@ -694,7 +732,7 @@ internal sealed class MaterialSystem(GraphicsDevice device, RenderStore store, I
                         Array.Resize(ref _resolved, count * 2);
                     Span<MaterialValue> values = _resolved.AsSpan(0, count);
                     material.Resolve(values);
-                    material.Shader.Schema.Pack(values, material.Table.Records.Edit(material.Slot), resources);
+                    material.Shader.Schema.Pack(values, material.Table.Records.Edit(material.Slot), resources, material.PackedConstants);
                     recordChanged?.Add(material);
                 }
 

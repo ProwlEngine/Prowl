@@ -68,6 +68,7 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
         public bool StandInsFound;
         public Entry? Default;
         public Entry? Declared;
+        public Entry? StandIn;
 
         public PassVariants Variants => Id.Variants;
         public int Key => Id.Key;
@@ -78,6 +79,9 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     private readonly record struct Use(bool Mirrored, int Keywords, Entry Entry);
 
     private readonly CompilePolicy _policy = compiler == null ? CompilePolicy.BakedOnly : policy;
+
+    // The constants of a variant's program not specialized, which reads its material axes from the material record
+    private const ulong Unspecialized = ulong.MaxValue;
     private readonly Dictionary<BuildKey, Entry> _entries = [];
     private List<Use>?[] _uses = new List<Use>?[256];
 
@@ -237,10 +241,12 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
         VariantSpace[] axes = entry.Variants.ConstantAxes;
         if (axes.Length == 0)
             return offsets;
-        SpecializationConstant[] all = new SpecializationConstant[offsets.Length + axes.Length];
+        bool specialized = entry.Id.Constants != Unspecialized;
+        SpecializationConstant[] all = new SpecializationConstant[offsets.Length + axes.Length + 1];
         offsets.CopyTo(all, 0);
         for (int i = 0; i < axes.Length; i++)
-            all[offsets.Length + i] = new SpecializationConstant(VariantSpace.ConstantId(i), (uint)((entry.Id.Constants >> (i * 8)) & 0xFF));
+            all[offsets.Length + i] = new SpecializationConstant(VariantSpace.ConstantId(i), specialized ? (uint)((entry.Id.Constants >> (i * 8)) & 0xFF) : 0u);
+        all[^1] = new SpecializationConstant(VariantSpace.SpecializedId, specialized ? 1u : 0u);
         return all;
     }
 
@@ -275,6 +281,8 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
             Release(entry.Default);
         if (entry.Declared != null)
             Release(entry.Declared);
+        if (entry.StandIn != null)
+            Release(entry.StandIn);
     }
 
     public void Dispose()
@@ -388,11 +396,23 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
             compiled.ResourceLayouts = MaterialLayout.Layouts(program.Shader.Name, compiled.ResourceLayouts ?? [], FrameLayout, ViewLayout);
             entry.Built = Build(program, compiled, entry.Mirrored);
             Unfinished(entry, -1);
+            AttachStandIn(entry);
         }
         catch (Exception e)
         {
             Fail(entry, e);
         }
+    }
+
+    // Under async compiles a specialized program draws with the variant's program not specialized while its own pipelines
+    // build in the background, as that one reads every material axis from the material record
+    private void AttachStandIn(Entry entry)
+    {
+        if (_policy != CompilePolicy.Async || entry.Id.Constants == Unspecialized || entry.Built == null
+            || !Array.Exists(entry.Variants.ConstantAxes, a => a.Scope == VariantScope.Material))
+            return;
+        entry.StandIn ??= Acquire(entry.Id with { Constants = Unspecialized }, entry.Program, entry.Priority);
+        entry.Built.StandIn = entry.StandIn.Built;
     }
 
     private void Fail(Entry entry, Exception e)

@@ -22,6 +22,8 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
     /// </summary>
     private readonly Dictionary<VkPipelineCacheKey, VkPipelineCacheEntry> _pipelineCache = [];
     private readonly object _pipelineCacheLock = new();
+    private readonly HashSet<VkPipelineCacheKey> _building = [];
+    private bool _destroyed;
 
     internal DescriptorSetLayout[] DescriptorSetLayouts => _shader._descriptorSetLayouts;
 
@@ -48,12 +50,55 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
         {
             if (_pipelineCache.TryGetValue(key, out VkPipelineCacheEntry entry))
                 return entry;
+            ObjectDisposedException.ThrowIf(_destroyed, this);
 
             entry = VkPipelineCacheFactory.Build(_gd, this, in key);
             _pipelineCache.Add(key, entry);
             _gd.Counters.Allocate(AllocBin.Pipeline);
             return entry;
         }
+    }
+
+    /// <summary>The pipeline for key once built, without waiting on one being built.</summary>
+    internal bool TryGetPipeline(in VkPipelineCacheKey key, out VkPipelineCacheEntry entry)
+    {
+        entry = default;
+        if (!System.Threading.Monitor.TryEnter(_pipelineCacheLock))
+            return false;
+        try
+        {
+            return _pipelineCache.TryGetValue(key, out entry);
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(_pipelineCacheLock);
+        }
+    }
+
+    /// <summary>Builds the pipeline for key on a worker, once, for draws to take up when it is ready.</summary>
+    internal void BuildInBackground(VkPipelineCacheKey key)
+    {
+        lock (_building)
+        {
+            if (!_building.Add(key))
+                return;
+        }
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (!IsDisposed)
+                    GetOrAddPipeline(key);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                lock (_building)
+                    _building.Remove(key);
+            }
+        });
     }
 
     private protected override void BuildPipelineCore(in OutputDescription outputs, PrimitiveTopology topology)
@@ -90,6 +135,9 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
 
     private void DestroyNative()
     {
+        System.Threading.Monitor.Enter(_pipelineCacheLock);
+        _destroyed = true;
+        System.Threading.Monitor.Exit(_pipelineCacheLock);
         int pipelineCount = _pipelineCache.Count;
         foreach (VkPipelineCacheEntry entry in _pipelineCache.Values)
         {

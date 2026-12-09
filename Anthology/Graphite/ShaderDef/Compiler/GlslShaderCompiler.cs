@@ -225,7 +225,7 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
             throw new ShaderCompileException($"{file}: error: a pass needs a Vertex section, or a Compute section");
 
         Dictionary<string, string> defines = Defines(pass, combo);
-        string constants = ConstantDeclarations(Axes(pass));
+        string constants = ConstantDeclarations(Axes(pass), pass.Material);
         List<GlslStageSource> stages = [];
         foreach ((GlslStage stage, GlslSection section) in stageSections)
         {
@@ -319,22 +319,39 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
     };
 
 
-    // A const bool for each constant toggle, a const int and NAME_VALUE consts for each constant axis of values
-    private static string ConstantDeclarations(VariantSpace[] axes)
+    // A const bool for each constant toggle, a const int and NAME_VALUE consts for each constant axis of values. A material
+    // axis of a material pass reads the material record's constants word instead until the program is specialized, so a
+    // program not specialized yet can stand in for every value.
+    private static string ConstantDeclarations(VariantSpace[] axes, MaterialAbi? material)
     {
         StringBuilder sb = new();
+        bool standIn = material != null && material.ConstantShifts.Count > 0;
+        if (standIn)
+        {
+            sb.Append("layout(constant_id = ").Append(VariantSpace.SpecializedId).Append(") const bool GRAPHITE_SPECIALIZED = false;\n");
+            sb.Append("uniform uint ").Append(MaterialAbi.ConstantsProperty).Append(";\n");
+        }
         int index = 0;
         foreach (VariantSpace axis in axes)
         {
             if (!axis.IsConstant)
                 continue;
             uint id = VariantSpace.ConstantId(index++);
-            if (axis.IsToggle)
+            string type = axis.IsToggle ? "bool" : "int";
+            string fallback = axis.IsToggle ? "false" : "0";
+            if (standIn && material!.ConstantShifts.TryGetValue(axis.Name, out int shift))
             {
-                sb.Append("layout(constant_id = ").Append(id).Append(") const bool ").Append(axis.Name).Append(" = false;\n");
-                continue;
+                string word = $"(({MaterialAbi.ConstantsProperty} >> {shift}u) & 15u)";
+                sb.Append("layout(constant_id = ").Append(id).Append(") const ").Append(type).Append(" graphite_Constant_").Append(axis.Name).Append(" = ").Append(fallback).Append(";\n");
+                sb.Append("#define ").Append(axis.Name).Append(" (GRAPHITE_SPECIALIZED ? graphite_Constant_").Append(axis.Name).Append(" : ")
+                    .Append(axis.IsToggle ? $"{word} != 0u" : $"int{word}").Append(")\n");
             }
-            sb.Append("layout(constant_id = ").Append(id).Append(") const int ").Append(axis.Name).Append(" = 0;\n");
+            else
+            {
+                sb.Append("layout(constant_id = ").Append(id).Append(") const ").Append(type).Append(' ').Append(axis.Name).Append(" = ").Append(fallback).Append(";\n");
+            }
+            if (axis.IsToggle)
+                continue;
             for (int v = 0; v < axis.Values.Count; v++)
                 sb.Append("const int ").Append(axis.Name).Append('_').Append(axis.Values[v]).Append(" = ").Append(v).Append(";\n");
         }

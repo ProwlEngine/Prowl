@@ -84,4 +84,7 @@ public readonly struct VariantSpace
 
     /// <summary>The specialization constant id of the pass's constant axis at an index among its constant axes, past the ids globals take.</summary>
     public static uint ConstantId(int index) => 1024u + (uint)index;
+
+    /// <summary>The specialization constant id saying a program is specialized, so its material constant axes read their constants rather than the material record.</summary>
+    public const uint SpecializedId = 1023;
 }

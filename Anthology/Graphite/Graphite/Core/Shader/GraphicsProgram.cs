@@ -83,6 +83,12 @@ public abstract class GraphicsProgram : ShaderProgram
     /// <param name="topology">Primitive topology of the draws.</param>
     public void BuildPipeline(in OutputDescription outputs, PrimitiveTopology topology) => BuildPipelineCore(outputs, topology);
 
+    /// <summary>
+    /// A program drawn in this one's place while the pipeline a draw needs is not built, which then builds on a worker:
+    /// one with the same stages and layouts, such as the same shader not specialized. Null builds it as the draw needs it.
+    /// </summary>
+    public GraphicsProgram? StandIn { get; set; }
+
     private protected abstract void BuildPipelineCore(in OutputDescription outputs, PrimitiveTopology topology);
 
     internal VertexLayoutDescription[] VertexLayoutsArray => _vertexLayouts;

@@ -231,7 +231,7 @@ public sealed class MaterialSchema
     private readonly Dictionary<PropertyID, int> _indices = [];
     private readonly MaterialProperty[] _properties;
 
-    public MaterialSchema(IReadOnlyList<ShaderProperty> properties)
+    public MaterialSchema(IReadOnlyList<ShaderProperty> properties, IReadOnlyList<string>? constantAxes = null)
     {
         MaterialProperty[] result = new MaterialProperty[properties.Count];
         uint offset = 0;
@@ -282,6 +282,14 @@ public sealed class MaterialSchema
             MapMaskOffset = (int)offset;
             offset += 4;
         }
+        ConstantAxes = constantAxes is { Count: > 0 } ? [.. constantAxes] : [];
+        if (ConstantAxes.Length > 8)
+            throw new ArgumentException($"The shader has {ConstantAxes.Length} constant material axes, more than the 8 a record word holds.");
+        if (ConstantAxes.Length > 0)
+        {
+            ConstantsOffset = (int)offset;
+            offset += 4;
+        }
         StrideWords = Math.Max(AlignUp(offset, 16), 16u) / 4;
     }
 
@@ -293,6 +301,15 @@ public sealed class MaterialSchema
     /// </summary>
     public int MapMaskOffset { get; } = -1;
 
+    /// <summary>
+    /// Byte offset of the constant material axes' values after the map mask, four bits each in <see cref="ConstantAxes"/>
+    /// order, -1 for a shader without constant material axes.
+    /// </summary>
+    public int ConstantsOffset { get; } = -1;
+
+    /// <summary>The shader's constant material axes, in the order their values sit in the record's constants word.</summary>
+    public string[] ConstantAxes { get; }
+
     /// <summary>Bytes a [Map] property takes in the record.</summary>
     public const uint MapSize = 28;
 
@@ -302,7 +319,7 @@ public sealed class MaterialSchema
     public int Find(PropertyID name) => _indices.TryGetValue(name, out int index) ? index : -1;
 
     /// <summary>Writes a record from the resolved value of each property.</summary>
-    internal void Pack(ReadOnlySpan<MaterialValue> values, Span<uint> record, IMaterialResources resources)
+    internal void Pack(ReadOnlySpan<MaterialValue> values, Span<uint> record, IMaterialResources resources, uint constants = 0)
     {
         record.Clear();
         uint present = 0;
@@ -335,6 +352,8 @@ public sealed class MaterialSchema
         }
         if (MapMaskOffset >= 0)
             record[MapMaskOffset / 4] = present;
+        if (ConstantsOffset >= 0)
+            record[ConstantsOffset / 4] = constants;
     }
 
     /// <summary>Writes a numeric value as std430 lays out a property of <paramref name="type"/>.</summary>
@@ -555,14 +574,29 @@ public sealed partial class Shader
     /// </summary>
     public Shader(ShaderDefinition definition, IShaderCompiler? compiler) : this(definition, compiler, null) { }
 
+    // The material scoped constant axes of every pass, each once in the order first declared
+    private static List<string> ConstantMaterialAxes(ShaderPass[] passes, IShaderCompiler? compiler)
+    {
+        List<string> names = [];
+        foreach (ShaderPass pass in passes)
+        {
+            foreach (VariantSpace axis in pass.AxesWith(compiler))
+            {
+                if (axis.IsConstant && axis.Scope == VariantScope.Material && !names.Contains(axis.Name))
+                    names.Add(axis.Name);
+            }
+        }
+        return names;
+    }
+
     internal Shader(ShaderDefinition definition, IShaderCompiler? compiler, ShadingModels? models)
     {
         definition = definition.Copy();
         ExpandSurface(definition, models);
         Definition = definition;
         Name = definition.Name ?? "";
-        Schema = new MaterialSchema(definition.Properties ?? []);
         ShaderPass[] passes = definition.Passes ?? [];
+        Schema = new MaterialSchema(definition.Properties ?? [], ConstantMaterialAxes(passes, compiler));
         MaterialAbi abi = MaterialLayout.Abi(Schema);
         foreach (ShaderPass pass in passes)
             pass.Material = abi;
