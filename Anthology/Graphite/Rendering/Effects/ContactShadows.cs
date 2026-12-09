@@ -55,9 +55,9 @@ public sealed class ContactShadows : LibraryEffect
     public override void Render(FeatureContext context)
     {
         State state = context.GetViewState<State>();
-        _properties.SetTexture(s_depth, context.Depth!, PointClamp);
-        _properties.SetTexture(s_normal, context.Normals!, PointClamp);
-        state.GBuffer.BindSurface(context, _properties, PointClamp);
+        _properties.SetTexture(s_depth, context.Depth!, context.PointClamp);
+        _properties.SetTexture(s_normal, context.Normals!, context.PointClamp);
+        state.GBuffer.BindSurface(context, _properties, context.PointClamp);
         _properties.SetFloat4(s_settings, _settings);
         context.Fullscreen(_program, context.Get(state.Mask), _properties);
     }

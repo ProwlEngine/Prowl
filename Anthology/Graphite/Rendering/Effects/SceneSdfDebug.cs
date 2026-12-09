@@ -68,7 +68,7 @@ public sealed class SceneSdfDebug : LibraryEffect
             return;
         }
         Double3 toAnchor = context.View.Position - inputs.Anchor;
-        SceneSdfBindings.Bind(_properties, inputs, LinearClamp, PointClamp);
+        SceneSdfBindings.Bind(_properties, inputs, context.LinearClamp, context.PointClamp);
         _properties.SetFloat4(s_viewToAnchor, new Float4((float)toAnchor.X, (float)toAnchor.Y, (float)toAnchor.Z, 0f));
         _properties.SetInt(s_mode, (int)_mode);
         context.Fullscreen(_program, _properties);
