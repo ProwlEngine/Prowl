@@ -11,7 +11,7 @@ namespace Prowl.Graphite.Rendering;
 public sealed class SharedPrograms : IDisposable
 {
     private readonly Renderer _renderer;
-    private readonly Dictionary<string, FullscreenProgram> _programs = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<(string File, string Defines, bool Source, bool Lit, BlendStateDescription? Blend), FullscreenProgram> _programs = [];
     private readonly Dictionary<string, LazyCompute> _computes = [with(StringComparer.Ordinal)];
 
     internal SharedPrograms(Renderer renderer) => _renderer = renderer;
@@ -47,7 +47,7 @@ public sealed class SharedPrograms : IDisposable
     /// </summary>
     public FullscreenProgram Fullscreen(RenderFeature user, string file, string defines = "", bool source = true, BlendStateDescription? blend = null, bool lit = false)
     {
-        string key = file + "\n" + defines + (source ? "\n1" : "\n0") + (lit ? "\n1" : "\n0");
+        var key = (file, defines, source, lit, blend);
         lock (_programs)
         {
             if (!_programs.TryGetValue(key, out FullscreenProgram? program))
