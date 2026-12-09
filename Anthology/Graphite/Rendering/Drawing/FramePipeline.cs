@@ -119,7 +119,7 @@ internal sealed partial class FramePipeline : IDisposable
         _counts = new ProviderCountsPass(this);
         _upload = new UploadPass(uploader, store);
         _probes = new ProbePass(InternalShaders.Compute(device, compiler, "Internal/Probes.glsl", policy));
-        _deform = new DeformPass(InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
+        _deform = new DeformPass(device, InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
         _gpuCull = new GpuCullPass(InternalShaders.Compute(device, compiler, "Internal/Cull.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/CullLate.glsl", policy), geometry);
         SpatialBins = new SpatialBinPass(InternalShaders.Compute(device, compiler, "Internal/SpatialBins.glsl", policy, lit: true));
         _readback = new ReadbackStaging(device, report);
