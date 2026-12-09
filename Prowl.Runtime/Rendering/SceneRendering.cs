@@ -140,7 +140,7 @@ public sealed class SceneRendering : IDisposable
         worldShadows.MaxResizesPerFrame = shadows.MaxResizesPerFrame;
         worldShadows.LocalDistance = shadows.LocalDistance;
         worldShadows.MinScreenRadius = shadows.MinScreenRadius;
-        worldShadows.DrawMilliseconds = shadows.DrawMilliseconds;
+        worldShadows.MaxUpdatesPerFrame = shadows.MaxUpdatesPerFrame;
 
         LodSettings lod = Graphics.Lod, worldLod = world.Lod;
         worldLod.Transition = lod.Transition;

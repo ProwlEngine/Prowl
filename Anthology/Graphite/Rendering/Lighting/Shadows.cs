@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -39,9 +38,16 @@ public sealed class ShadowSettings
     /// <summary>Local lights smaller on screen than this radius in pixels cast no shadow, fading in up to twice it.</summary>
     public float MinScreenRadius = 16;
 
-    /// <summary>Milliseconds a frame may spend preparing shadow draws, the most important lights first and always at least one.
-    /// Lights left waiting keep their last shadow, or none yet.</summary>
-    public float DrawMilliseconds = 2.5f;
+    /// <summary>
+    /// Local light shadow work a frame, in point lights' worth of faces (6 each) at <see cref="UpdateTileSize"/>, counted in
+    /// faces and texels. Moved and resized lights always draw, new lights come in as there is room, the most important
+    /// first and always at least one, and what a frame draws past it is taken from the frames after. Lights left waiting
+    /// keep their last shadow. 0 draws every light that wants to.
+    /// </summary>
+    public int MaxUpdatesPerFrame = 8;
+
+    /// <summary>The tile size a face counts at in <see cref="MaxUpdatesPerFrame"/>.</summary>
+    public const int UpdateTileSize = 1024;
 
     internal ShadowSettings Copy() => (ShadowSettings)MemberwiseClone();
 }
@@ -532,6 +538,9 @@ internal sealed class LightShadow
     /// <summary>Whether a moving caster or provider reached it since it last drew, which decides again whether it splits.</summary>
     public bool MovingChanged;
 
+    /// <summary>Moved or resized, so its last shadow no longer fits it and it draws whatever the budget holds.</summary>
+    public bool MustDraw;
+
     /// <summary>Whether this frame's plan leaves room for a static copy.</summary>
     public bool SplitAllowed = true;
     public readonly ShadowPage?[] Pages = new ShadowPage?[6];
@@ -862,6 +871,9 @@ internal sealed class WorldShadows(TableHost tables, int worldId)
     public readonly LightGrid Grid = new();
     public readonly ShadowPlanner Planner = new();
     public int PageSize;
+
+    /// <summary>Faces and texels frames before drew past the update budget, which later frames' waiting draws leave room for.</summary>
+    public (int Faces, long Texels) Debt;
 
     /// <summary>The depth format the pages were made in.</summary>
     public PixelFormat PageFormat;
@@ -1258,6 +1270,7 @@ internal sealed partial class FramePipeline
                 light.Key = key;
                 light.Faces = faces;
                 light.Dirty = light.StaticDirty = true;
+                light.MustDraw |= light.Drawn;
             }
 
             if (_shadowPlans.Count == _shadowPlanPool.Count)
@@ -1373,6 +1386,7 @@ internal sealed partial class FramePipeline
                     resizes -= light.Faces;
                     ShadowsGrown++;
                 }
+                light.MustDraw |= light.Drawn;
                 ReleaseShadow(shadows, plan.Light, light, keepState: true);
                 Array.Copy(_resizePages, light.Pages, light.Faces);
                 Array.Copy(_resizeTiles, light.Tiles, light.Faces);
@@ -1380,6 +1394,7 @@ internal sealed partial class FramePipeline
                 continue;
             }
             int had = light.HasTiles ? light.Size : 0;
+            light.MustDraw |= light.Drawn;
             if (light.HasTiles)
                 ReleaseShadow(shadows, plan.Light, light, keepState: true);
             if (!PlaceLight(shadows, light, plan.Target, pageSize))
@@ -1416,22 +1431,31 @@ internal sealed partial class FramePipeline
                 _shadowDraws.Add((index, light, light.Priority * (1 + light.Waited)));
         }
 
-        // Lights with nothing drawn yet go first, then by priority grown with the frames each has waited
-        _shadowDraws.Sort((a, b) => a.Light.Drawn != b.Light.Drawn ? a.Light.Drawn.CompareTo(b.Light.Drawn) : b.Key.CompareTo(a.Key));
-        long start = Stopwatch.GetTimestamp();
-        double budget = Math.Max(settings.DrawMilliseconds, 0);
+        // Lights that must draw go first, then lights with nothing drawn yet, then by priority grown with the frames each has waited
+        _shadowDraws.Sort(static (a, b) => a.Light.MustDraw != b.Light.MustDraw ? b.Light.MustDraw.CompareTo(a.Light.MustDraw)
+            : a.Light.Drawn != b.Light.Drawn ? a.Light.Drawn.CompareTo(b.Light.Drawn) : b.Key.CompareTo(a.Key));
+        int updates = Math.Max(settings.MaxUpdatesPerFrame, 0);
+        (int Faces, long Texels) budget = (updates * WorldShadows.FacesPerLight, (long)updates * WorldShadows.FacesPerLight * ShadowSettings.UpdateTileSize * ShadowSettings.UpdateTileSize);
+        (int Faces, long Texels) spent = default;
         for (int d = 0; d < _shadowDraws.Count; d++)
         {
             (int index, LightShadow light, _) = _shadowDraws[d];
-            if (d > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= budget)
+            (int Faces, long Texels) cost = DrawCost(light);
+            bool room = updates == 0 || spent.Faces == 0
+                || (spent.Faces + cost.Faces <= budget.Faces - shadows.Debt.Faces && spent.Texels + cost.Texels <= budget.Texels - shadows.Debt.Texels);
+            if (!light.MustDraw && !room)
             {
                 light.Waited++;
                 continue;
             }
+            spent = (spent.Faces + cost.Faces, spent.Texels + cost.Texels);
             light.Waited = 0;
             light.Drawn = true;
+            light.MustDraw = false;
             RedrawShadow(world, shadows, index, lighting.Light(index), light, pageSize);
         }
+        shadows.Debt = updates == 0 ? default
+            : (Math.Max(shadows.Debt.Faces + spent.Faces - budget.Faces, 0), Math.Max(shadows.Debt.Texels + spent.Texels - budget.Texels, 0));
 
         foreach ((int index, LightShadow light) in shadows.Lights)
         {
@@ -1571,6 +1595,13 @@ internal sealed partial class FramePipeline
             return false;
         ReleaseShadow(shadows, oldest, shadows.Lights[oldest], keepState: true);
         return true;
+    }
+
+    // The faces and texels a redraw draws: every face of its live tiles, and of its static copy when that redraws too
+    private static (int Faces, long Texels) DrawCost(LightShadow light)
+    {
+        int faces = light.Faces * (light.Split && light.StaticDirty ? 2 : 1);
+        return (faces, (long)faces * light.Size * light.Size);
     }
 
     private void RedrawShadow(WorldFrame world, WorldShadows shadows, int index, in LightDesc desc, LightShadow light, int pageSize)

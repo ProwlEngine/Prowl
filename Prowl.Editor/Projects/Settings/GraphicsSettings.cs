@@ -166,8 +166,8 @@ public class GraphicsSettings : ProjectSettingsBase
             "Local lights farther than this from every camera cast no shadow, fading out over the last tenth.");
         Float("gfx_shadow_radius", "Min Screen Radius", Shadows.MinScreenRadius, v => Shadows.MinScreenRadius = MathF.Max(0f, v),
             "Local lights smaller on screen than this radius in pixels cast no shadow, fading in up to twice it.");
-        Float("gfx_shadow_budget", "Draw Budget (ms)", Shadows.DrawMilliseconds, v => Shadows.DrawMilliseconds = MathF.Max(0f, v),
-            "Milliseconds a frame may spend preparing local light shadow draws, the most important lights first and always at least one. Lights left waiting keep their last shadow.");
+        Int("gfx_shadow_budget", "Updates Per Frame", Shadows.MaxUpdatesPerFrame, v => Shadows.MaxUpdatesPerFrame = Math.Max(0, v),
+            "Local light shadow work a frame, in point lights' worth of 1024 texel faces. Moved and resized lights always draw, others wait their turn by importance and keep their last shadow. 0 draws every light that wants to.");
 
         Origami.Header(paper, "gfx_lod_hdr", $"{EditorIcons.Shapes}  LOD").Underline().Show();
         EditorGUI.SettingsEnumDropdown(paper, "gfx_lod_transition", "Transition", Lod.Transition, v => { Lod.Transition = v; Changed(); },
