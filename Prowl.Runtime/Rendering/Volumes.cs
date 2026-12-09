@@ -612,6 +612,25 @@ public enum PostEffectStage
     AfterTonemap,
 }
 
+/// <summary>The scene textures a <see cref="PostEffect"/> reads, each bound under its own name.</summary>
+[Flags]
+public enum PostEffectInputs
+{
+    None = 0,
+
+    /// <summary>_CameraDepthTexture, reversed: 1 at the near plane falling toward 0.</summary>
+    Depth = 1,
+
+    /// <summary>_CameraNormalsTexture, octahedral world normals in rg, decoded with Graphite_OctDecode.</summary>
+    Normals = 2,
+
+    /// <summary>_CameraMotionVectorsTexture, how far each opaque surface moved across the screen since last frame, in uv.</summary>
+    Motion = 4,
+
+    /// <summary>_CameraMaterialTexture, specular reflectance in rgb and perceptual roughness in a.</summary>
+    Material = 8,
+}
+
 /// <summary>
 /// A post effect written as one fragment shader, the simplest kind there is. Each <see cref="VolumeParameter{T}"/>
 /// field reaches the shader as a uniform named after it with an underscore, Amount as _Amount: floats, ints and
@@ -646,8 +665,8 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
     /// <summary>Effects in the same stage run lowest first.</summary>
     protected virtual int Order => 0;
 
-    /// <summary>Binds the scene's depth as _CameraDepthTexture, reversed: 1 at the near plane falling toward 0.</summary>
-    protected virtual bool ReadsDepth => false;
+    /// <summary>The scene textures the shader reads.</summary>
+    protected virtual PostEffectInputs Reads => PostEffectInputs.None;
 
     protected sealed override PostEffectFeature CreateFeature(Renderer renderer)
     {
@@ -660,7 +679,7 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
         };
         bool tonemap = Stage == PostEffectStage.Tonemap;
         string shader = tonemap ? TonemapShader(Shader) : Shader;
-        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, ReadsDepth, ParameterFields(GetType()), tonemap);
+        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, Reads, ParameterFields(GetType()), tonemap);
     }
 
     // The tonemapper's own main, then its colour clamped and sRGB encoded as the built in tonemapper's is
@@ -683,16 +702,20 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
 public sealed class PostEffectFeature : RenderFeature, IDisposable
 {
     private readonly FullscreenProgram _program;
-    private readonly bool _depth, _tonemap;
+    private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_CameraNormalsTexture",
+        s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture";
+
+    private readonly PostEffectInputs _reads;
+    private readonly bool _tonemap;
     private readonly FieldInfo[] _fields;
     private readonly PropertyID[] _names;
     private readonly object?[] _pending, _values;
     private readonly PropertySet _properties = new();
 
-    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, bool depth, FieldInfo[] fields, bool tonemap)
-        : base(slot, order, tonemap ? FeatureGroup.Tonemap : null)
+    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, PostEffectInputs reads, FieldInfo[] fields, bool tonemap)
+        : base(slot, order, tonemap ? FeatureGroup.Tonemap : null, sceneReads: SceneReadsFor(reads))
     {
-        (_program, _depth, _fields, _tonemap) = (program, depth, fields, tonemap);
+        (_program, _reads, _fields, _tonemap) = (program, reads, fields, tonemap);
         _names = [.. fields.Select(f => (PropertyID)("_" + f.Name))];
         _pending = new object?[fields.Length];
         _values = new object?[fields.Length];
@@ -714,7 +737,7 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
-        if (_depth) builder.ReadScene();
+        if (_reads != PostEffectInputs.None) builder.ReadScene();
         builder.WriteColor();
         if (_tonemap) builder.EncodesForDisplay();
     }
@@ -737,9 +760,17 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
                 case ValueTuple<Graphite.Texture, Graphite.Sampler> t: _properties.SetTexture(name, t.Item1, t.Item2); break;
             }
         }
-        if (_depth) _properties.SetTexture("_CameraDepthTexture", context.Depth!);
+        if ((_reads & PostEffectInputs.Depth) != 0 && context.Depth is { } depth) _properties.SetTexture(s_depth, depth);
+        if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals);
+        if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion);
+        if ((_reads & PostEffectInputs.Material) != 0 && context.Material is { } material) _properties.SetTexture(s_material, material);
         context.Fullscreen(_program, _properties);
     }
+
+    private static SceneTargets SceneReadsFor(PostEffectInputs reads)
+        => ((reads & PostEffectInputs.Normals) != 0 ? SceneTargets.Normals : SceneTargets.None)
+            | ((reads & PostEffectInputs.Motion) != 0 ? SceneTargets.Motion : SceneTargets.None)
+            | ((reads & PostEffectInputs.Material) != 0 ? SceneTargets.Material : SceneTargets.None);
 
     public void Dispose() => _program.Dispose();
 }
