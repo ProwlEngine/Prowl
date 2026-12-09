@@ -32,13 +32,24 @@ public sealed class EditorOnlyPackages
 
     public static EditorOnlyPackages Read(string manifestPath)
     {
-        try { return new(new(ProjectManifest.Load(manifestPath).EditorOnly, StringComparer.OrdinalIgnoreCase), null, false); }
+        try
+        {
+            var names = new HashSet<string>(ProjectManifest.Load(manifestPath).EditorOnly, StringComparer.OrdinalIgnoreCase);
+            names.UnionWith(EditorKind(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!));
+            return new(names, null, false);
+        }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return new([], $"Packages/manifest.json can't be read, so which packages are editor only is unknown: {ex.Message}",
                 ex is IOException or UnauthorizedAccessException);
         }
     }
+
+    // Packages whose own package.json says they are editor only.
+    private static IEnumerable<string> EditorKind(string packages)
+        => !Directory.Exists(packages) ? [] : Directory.EnumerateDirectories(packages)
+            .Where(d => PackageDescriptor.TryRead(d, out _)?.Kind == PackageInfo.EditorKind)
+            .Select(d => Path.GetFileName(d));
 
     public bool Contains(string package) => _names.Contains(package);
 

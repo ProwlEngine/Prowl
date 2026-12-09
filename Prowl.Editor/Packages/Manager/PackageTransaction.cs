@@ -80,10 +80,16 @@ internal sealed class PackageTransaction
                 Manifest.Dependencies[p.Name] = Manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? had) && SameSource(had.Source, p.Spec)
                     && (had.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
                     ? had with { Version = p.Pin }
-                    : new PackageDependency(p.Spec, p.Pin);
+                    : Added(p);
         }
+        if (listed)
+            foreach (PlannedPackage p in plan) Manifest.RemovedDefaults.Remove(p.Name);
         WritesManifest |= listed;
     }
+
+    // A package of Prowl's own added at no particular version follows the one it got.
+    private static PackageDependency Added(PlannedPackage p)
+        => new(p.Spec, p.Pin, p.Pin == null && p.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) ? "^" + p.Staged.Resolved.Resolved : null);
 
     private static bool SameSource(string listed, string spec)
     {
@@ -124,6 +130,8 @@ internal sealed class PackageTransaction
 
     private void Forget(string name)
     {
+        if (Manifest.Dependencies.TryGetValue(name, out PackageDependency? listed) && listed.Source.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal))
+            Manifest.RemovedDefaults.Add(name);
         Manifest.Dependencies.Remove(name);
         Manifest.Editable.Remove(name);
         Manifest.EditorOnly.Remove(name);

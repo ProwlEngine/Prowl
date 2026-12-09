@@ -29,6 +29,10 @@ public sealed partial class PackageDescriptor
     public string License = "";
     public string DocumentationUrl = "";
     public List<string> Keywords = [];
+    /// <summary>"prowl.kind": "editor" makes the whole package editor only.</summary>
+    public string Kind = "";
+    /// <summary>"prowl.engine": the engine versions this works with.</summary>
+    public string? Engine;
     public SortedDictionary<string, PackageDependency> Dependencies = new(StringComparer.OrdinalIgnoreCase);
 
     public string Title => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
@@ -130,6 +134,12 @@ public sealed partial class PackageDescriptor
                 _ => "",
             },
         };
+
+        if (obj["prowl"] is JsonObject prowl)
+        {
+            descriptor.Kind = String(prowl, "kind");
+            descriptor.Engine = String(prowl, "engine") is { Length: > 0 } engine ? engine : null;
+        }
 
         if (obj["keywords"] is JsonArray keywords)
             descriptor.Keywords.AddRange(keywords.OfType<JsonValue>().Select(k => k.TryGetValue(out string? s) ? s : null).OfType<string>());

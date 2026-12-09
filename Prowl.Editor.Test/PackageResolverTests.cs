@@ -12,7 +12,7 @@ public class PackageResolverTests
 {
     private sealed class FakeStager(Dictionary<string, string[]> deps) : IPackageStager
     {
-        public Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel)
+        public Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel, IReadOnlyList<string>? ranges = null)
         {
             var d = (deps.TryGetValue($"{name}@{pin}", out string[]? list) ? list : [])
                 .ToDictionary(x => x.Split('@')[0], x => new PackageDependency("fake:" + x.Split('@')[0], x.Split('@')[1]));

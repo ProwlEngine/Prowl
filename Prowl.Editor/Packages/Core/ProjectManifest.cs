@@ -20,6 +20,9 @@ public sealed class ProjectManifest
 
     public SortedSet<string> EditorOnly { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Default packages the user removed, which an engine update does not add back.</summary>
+    public SortedSet<string> RemovedDefaults { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     private JsonObject _extra = [];
 
     internal static readonly JsonDocumentOptions s_readOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -55,10 +58,12 @@ public sealed class ProjectManifest
 
         ReadNames(root["editable"], manifest.Editable, "editable");
         ReadNames(root["editorOnly"], manifest.EditorOnly, "editorOnly");
+        ReadNames(root["removedDefaults"], manifest.RemovedDefaults, "removedDefaults");
 
         root.Remove("dependencies");
         root.Remove("editable");
         root.Remove("editorOnly");
+        root.Remove("removedDefaults");
         manifest._extra = root;
         return manifest;
     }
@@ -67,7 +72,9 @@ public sealed class ProjectManifest
     {
         if (node is not JsonObject obj || obj["source"] is not JsonValue sv || !sv.TryGetValue(out string? source) || string.IsNullOrWhiteSpace(source))
             throw new JsonException($"Dependency '{name}' needs a \"source\", such as \"git:owner/repo\".");
-        return new PackageDependency(source.Trim(), Text(obj["version"]), Text(obj["range"]));
+        source = source.Trim();
+        if (source == ProwlSource.Prefix) source += name.Trim().ToLowerInvariant();
+        return new PackageDependency(source, Text(obj["version"]), Text(obj["range"]));
     }
 
     // A version written as a number (1.2) is kept as its text.
@@ -103,6 +110,8 @@ public sealed class ProjectManifest
         if (Editable.Count > 0) root["editable"] = new JsonArray([.. Editable.Select(n => (JsonNode?)JsonValue.Create(n))]);
         if (EditorOnly.Count > 0) root["editorOnly"] = new JsonArray([.. EditorOnly.Select(n => (JsonNode?)JsonValue.Create(n))]);
 
+        if (RemovedDefaults.Count > 0) root["removedDefaults"] = new JsonArray([.. RemovedDefaults.Select(n => (JsonNode?)JsonValue.Create(n))]);
+
         foreach ((string key, JsonNode? value) in _extra)
             root[key] = value?.DeepClone();
 
@@ -114,7 +123,8 @@ public sealed class ProjectManifest
         var deps = new JsonObject();
         foreach ((string name, PackageDependency dep) in dependencies)
         {
-            var entry = new JsonObject { ["source"] = dep.Source };
+            bool ownName = dep.Source.Equals(ProwlSource.Prefix + name, StringComparison.OrdinalIgnoreCase);
+            var entry = new JsonObject { ["source"] = ownName ? ProwlSource.Prefix : dep.Source };
             if (dep.Version != null) entry["version"] = dep.Version;
             if (dep.Range != null) entry["range"] = dep.Range;
             deps[name] = entry;
