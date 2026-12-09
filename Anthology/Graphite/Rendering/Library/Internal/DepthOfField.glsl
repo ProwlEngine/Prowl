@@ -3,11 +3,6 @@
 
 #include "Graphite/Internal/PostView.glsl"
 
-float LinearDepth(Graphite_ViewData view, vec2 uv, float depth)
-{
-    return abs(Graphite_PostViewPosition(view, uv, max(depth, 1e-7)).z);
-}
-
 #if defined(DOF_COC)
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
 uniform sampler2D _FocusTex;
@@ -19,7 +14,7 @@ void main()
 {
     Graphite_ViewData view = Graphite_PostView();
     float focus = max(texture(_FocusTex, vec2(0.5)).r, 1e-3);
-    float depth = max(LinearDepth(view, vUV, Graphite_Sample(_CameraDepthTexture, vUV).r), 1e-4);
+    float depth = max(Graphite_PostLinearDepth(view, vUV, Graphite_Sample(_CameraDepthTexture, vUV).r), 1e-4);
     float maxCoC = _MaxBlurRadius * 0.01 * _Resolution.y;
     float coc = (depth - focus) / depth * _FocusStrength * 0.01 * _Resolution.y;
     outColor = vec4(clamp(coc, -maxCoC, maxCoC), 0.0, 0.0, 1.0);
@@ -191,7 +186,7 @@ void main()
         for (int i = 0; i < 5; i++)
         {
             ivec2 pixel = clamp(ivec2(taps[i] * vec2(size)), ivec2(0), size - 1);
-            target = min(target, LinearDepth(view, taps[i], FetchDepth(pixel)));
+            target = min(target, Graphite_PostLinearDepth(view, taps[i], FetchDepth(pixel)));
         }
     }
     float focus = _FocusHistoryValid > 0.5 ? mix(texture(_PrevFocusTex, vec2(0.5)).r, target, _FocusBlend) : target;

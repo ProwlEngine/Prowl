@@ -176,7 +176,7 @@ uniform vec2 _ScreenSize;
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return abs(Graphite_PostViewPosition(view, uv, max(Graphite_Sample(_CameraDepthTexture, uv).r, 1e-7)).z);
+    return Graphite_PostLinearDepth(view, uv, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 // Depth aware, its taps a texel of the full resolution apart, the depth difference taken as a fraction

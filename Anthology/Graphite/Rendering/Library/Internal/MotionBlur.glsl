@@ -19,7 +19,7 @@ float IGN(vec2 pixel)
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return abs(Graphite_PostViewPosition(view, uv, max(Graphite_Sample(_CameraDepthTexture, uv).r, 1e-7)).z);
+    return Graphite_PostLinearDepth(view, uv, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 void main()
