@@ -1265,7 +1265,7 @@ public class HierarchyPanel : DockPanel
     /// <param name="beginRename">When true, the inline rename overlay opens on the new object.
     /// Pass false for objects created as a side effect (e.g. an auto-generated parent Canvas)
     /// so they don't steal selection / rename focus from the object the user actually asked for.</param>
-    internal static GameObject CreateGameObject(string name, GameObject? parent, bool select = true, bool beginRename = true)
+    public static GameObject CreateGameObject(string name, GameObject? parent, bool select = true, bool beginRename = true)
     {
         Scene scene = EditorSceneManager.EditedWorld;
         if (scene.IsNotValid()) return new GameObject(name);
