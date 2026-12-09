@@ -2676,8 +2676,8 @@ public partial class PrefabTests : EditorTestHarness
     /// <param name="field">The field's current name.</param>
     /// <param name="savedName">The name the override was saved under.</param>
     [Theory]
-    [InlineData("Speed", "speed")]
-    [InlineData("Range", "oldRange")]
+    [InlineData(nameof(RenamedFieldComp.Speed), "speed")]
+    [InlineData(nameof(RenamedFieldComp.Range), "oldRange")]
     public void OverrideSavedUnderAnOldFieldName_SurvivesARefresh_AndIsRewrittenToTheCurrentName(string field, string savedName)
     {
         GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out Guid g);
@@ -2697,8 +2697,8 @@ public partial class PrefabTests : EditorTestHarness
     /// <param name="field">The field's current name.</param>
     /// <param name="savedName">The name the override was saved under.</param>
     [Theory]
-    [InlineData("Speed", "speed")]
-    [InlineData("Range", "oldRange")]
+    [InlineData(nameof(RenamedFieldComp.Speed), "speed")]
+    [InlineData(nameof(RenamedFieldComp.Range), "oldRange")]
     public void OverrideSavedUnderAnOldFieldName_CanBeReverted(string field, string savedName)
     {
         GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out _);

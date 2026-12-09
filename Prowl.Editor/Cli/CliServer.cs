@@ -523,7 +523,7 @@ public static class CliServer
     {
         Type type = task.GetType();
         if (!type.IsGenericType || type.GetGenericArguments()[0].Name == "VoidTaskResult") return null;
-        return type.GetProperty("Result")!.GetValue(task);
+        return type.GetProperty(nameof(Task<>.Result))!.GetValue(task);
     }
 
     private static void CaptureLog(LogEvent e) => s_capture.Value?.Add(e.Severity, e.Message);

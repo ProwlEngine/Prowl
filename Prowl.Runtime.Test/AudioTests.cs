@@ -2547,7 +2547,7 @@ public class AudioTests : RuntimeTestBase
 
     private static int DeviceClosingSubscribers()
     {
-        FieldInfo? field = typeof(AudioContext).GetField("DeviceClosing",
+        FieldInfo? field = typeof(AudioContext).GetField(nameof(AudioContext.DeviceClosing),
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
 
         return (field?.GetValue(null) as Action)?.GetInvocationList().Length ?? 0;

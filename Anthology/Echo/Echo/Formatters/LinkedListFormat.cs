@@ -39,7 +39,7 @@ internal sealed class LinkedListFormat : ISerializationFormat
         CollectionReferences.Register(value, linkedList, context);
 
         // Use reflection to get the AddLast method to avoid ambiguity with null values
-        MethodInfo addLastMethod = targetType.GetMethod("AddLast", new[] { elementType })
+        MethodInfo addLastMethod = targetType.GetMethod(nameof(LinkedList<>.AddLast), new[] { elementType })
             ?? throw new InvalidOperationException($"AddLast method not found on type: {targetType}");
 
         foreach (EchoObject tag in CollectionReferences.ListItems(value))

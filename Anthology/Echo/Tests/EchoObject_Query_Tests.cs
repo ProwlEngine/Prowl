@@ -140,7 +140,7 @@ public class EchoObject_Query_Tests
         var echo = EchoObject.NewCompound();
         echo["value"] = new EchoObject(sourceType, 42);
 
-        var method = typeof(EchoObject).GetMethod("GetValue")!.MakeGenericMethod(targetType);
+        var method = typeof(EchoObject).GetMethod(nameof(EchoObject.GetValue))!.MakeGenericMethod(targetType);
         var result = method.Invoke(echo, new object?[] { "value", null });
 
         Assert.NotNull(result);
