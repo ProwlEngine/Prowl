@@ -42,7 +42,6 @@ internal sealed partial class FramePipeline : IDisposable
         public uint Layers;
     }
 
-    private static readonly List<RenderResourceID> s_bufferIds = [];
 
     private readonly GraphicsDevice _device;
     private readonly IShaderCompiler? _compiler;
@@ -792,7 +791,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void CullProviders(CameraFrame camera, in ViewDesc view, WorldFrame world, in CullFrustum frustum)
     {
         camera.Sink.Begin(camera, world, frustum, view.CullingMask, camera.IsShadowView);
-        ViewKinds kind = (ViewKinds)(1 << (int)view.Kind);
+        ViewKinds kind = view.Kind.Flag();
         ProviderView providerView = new(camera.Info, frustum);
         world.World.Transients.Cull(providerView, camera.Sink);
         foreach (RenderProvider provider in world.World._providerSnapshot)

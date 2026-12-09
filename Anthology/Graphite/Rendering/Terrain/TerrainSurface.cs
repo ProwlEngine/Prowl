@@ -376,7 +376,7 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
 
     public override void Cull(in ProviderView view, DrawItemSink sink)
     {
-        ViewKinds kind = (ViewKinds)(1 << (int)view.View.Kind);
+        ViewKinds kind = view.View.Kind.Flag();
         bool camera = (kind & ViewKinds.Cameras) != 0;
         double scale = (kind & ViewKinds.Captures) != 0 ? 0.25 : 1.0;
         RenderView? owner = view.View.RenderView;

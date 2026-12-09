@@ -206,8 +206,8 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
     public static LodView Of(in ViewDesc view, LodSettings settings, LodState? state, double now = 0, bool prepass = false)
     {
         ViewLayer layer = view.Layers[0];
-        bool camera = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Cameras) != 0;
-        bool capture = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Captures) != 0;
+        bool camera = (view.Kind.Flag() & ViewKinds.Cameras) != 0;
+        bool capture = (view.Kind.Flag() & ViewKinds.Captures) != 0;
         return new LodView(layer.Position, MathF.Abs(layer.Projection.C1.Y) * settings.Bias * view.LodBias, layer.Projection.C2.W == 0)
         {
             Offset = capture ? settings.CaptureOffset : 0,

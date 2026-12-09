@@ -1179,7 +1179,7 @@ internal sealed partial class FramePipeline
     }
 
     // Views people look at fit cascades to what they see
-    private static bool Casts(in ViewDesc view) => ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Cameras) != 0;
+    private static bool Casts(in ViewDesc view) => (view.Kind.Flag() & ViewKinds.Cameras) != 0;
 
     private void PrepareLocalShadows(WorldFrame world)
     {

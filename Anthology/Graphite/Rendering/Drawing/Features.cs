@@ -1898,8 +1898,8 @@ internal static class FeatureSelection
 
     private static void Add(List<RenderFeature> result, RenderFeature[] features, in FeatureView info)
     {
-        ViewKinds kind = (ViewKinds)(1 << (int)info.Kind);
-        RenderPaths path = (RenderPaths)(1 << (int)info.Path);
+        ViewKinds kind = info.Kind.Flag();
+        RenderPaths path = info.Path.Flag();
         foreach (RenderFeature feature in features)
         {
             if (!feature._enabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || result.Contains(feature))
