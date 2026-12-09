@@ -424,6 +424,8 @@ public sealed class VolumeStack : IDisposable
     {
         public readonly VolumeComponent Blended = blended;
         public readonly FieldInfo[] Fields = fields;
+        public readonly VolumeParameter[] Targets = [.. fields.Select(f => (VolumeParameter)f.GetValue(blended)!)];
+        public readonly VolumeParameter?[] Defaults = [.. fields.Select(f => f.GetValue(s_defaults[blended.GetType()]) as VolumeParameter)];
         public bool Present;
         public bool Active;
         public int InactiveFrames;
@@ -434,6 +436,7 @@ public sealed class VolumeStack : IDisposable
     private readonly Dictionary<Type, Entry> _entries = [];
     private readonly List<Entry> _order = [];
     private readonly List<(Volume Volume, VolumeProfile Profile, float Weight)> _contributing = [];
+    private static readonly List<Volume> s_noVolumes = [];
 
     /// <summary>The blended component of type <typeparamref name="T"/> from the last resolve, null when no profile has one.</summary>
     public T? Get<T>() where T : VolumeComponent
@@ -477,7 +480,7 @@ public sealed class VolumeStack : IDisposable
             MarkPresent(baseProfile);
 
         _contributing.Clear();
-        List<Volume> volumes = scene.IsValid() ? scene._volumeList : [];
+        List<Volume> volumes = scene.IsValid() ? scene._volumeList : s_noVolumes;
         for (int i = 0; i < volumes.Count; i++)
         {
             Volume volume = volumes[i];
@@ -492,24 +495,22 @@ public sealed class VolumeStack : IDisposable
             _contributing.Add((volume, profile, weight));
             MarkPresent(profile);
         }
-        // Stable, so equal priorities keep the order the volumes were enabled in
-        List<(Volume Volume, VolumeProfile Profile, float Weight)> sorted = [.. _contributing.OrderBy(c => c.Volume.Priority)];
+        SortByPriority(_contributing);
 
         foreach (Entry entry in _order)
         {
             if (!entry.Present && !entry.Active) continue;
-            VolumeComponent defaults = s_defaults[entry.Blended.GetType()];
-            foreach (FieldInfo field in entry.Fields)
+            for (int i = 0; i < entry.Targets.Length; i++)
             {
-                var target = (VolumeParameter)field.GetValue(entry.Blended)!;
-                if (field.GetValue(defaults) is VolumeParameter source) target.CopyValue(source);
+                VolumeParameter target = entry.Targets[i];
+                if (entry.Defaults[i] is { } source) target.CopyValue(source);
                 target.Override = false;
             }
         }
 
         if (baseProfile.IsValid())
             Apply(baseProfile, 1f);
-        foreach ((_, VolumeProfile profile, float weight) in sorted)
+        foreach ((_, VolumeProfile profile, float weight) in _contributing)
             Apply(profile, weight);
 
         foreach (Entry entry in _order)
@@ -524,6 +525,19 @@ public sealed class VolumeStack : IDisposable
                 entry.Active = false;
                 entry.InactiveFrames = 0;
             }
+        }
+    }
+
+    // Stable insertion sort, so equal priorities keep the order the volumes were enabled in
+    private static void SortByPriority(List<(Volume Volume, VolumeProfile Profile, float Weight)> volumes)
+    {
+        for (int i = 1; i < volumes.Count; i++)
+        {
+            var item = volumes[i];
+            int j = i - 1;
+            for (; j >= 0 && volumes[j].Volume.Priority > item.Volume.Priority; j--)
+                volumes[j + 1] = volumes[j];
+            volumes[j + 1] = item;
         }
     }
 
@@ -549,10 +563,10 @@ public sealed class VolumeStack : IDisposable
         {
             if (component == null || !component.Active) continue;
             Entry entry = GetEntry(component.GetType());
-            foreach (FieldInfo field in entry.Fields)
+            for (int i = 0; i < entry.Fields.Length; i++)
             {
-                if (field.GetValue(component) is not VolumeParameter from || !from.Override) continue;
-                var target = (VolumeParameter)field.GetValue(entry.Blended)!;
+                if (entry.Fields[i].GetValue(component) is not VolumeParameter from || !from.Override) continue;
+                VolumeParameter target = entry.Targets[i];
                 target.Interpolate(from, weight);
                 target.Override = true;
             }
