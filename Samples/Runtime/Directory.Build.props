@@ -2,6 +2,8 @@
 
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
+  <Import Project="$(MSBuildThisFileDirectory)../../Packages/Prowl.Packages.props" />
+
   <!-- Every runtime sample targets the same framework, references the runtime and compiles the shared scaffolding. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>

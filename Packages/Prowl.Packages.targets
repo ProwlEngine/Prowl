@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- For projects that reference Prowl.Runtime from source. Drop one with <ProwlPackage Remove="..." />,
+       or all of them with ProwlDefaultPackages=false. -->
+  <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
+    <ProjectReference Include="@(ProwlPackage->'$(MSBuildThisFileDirectory)%(ShimProject)')" />
+  </ItemGroup>
+
+</Project>

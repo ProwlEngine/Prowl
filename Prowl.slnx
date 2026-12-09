@@ -4,6 +4,15 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Folder Name="/Packages/">
+    <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
+    <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
+    <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
+  </Folder>
+  <Folder Name="/Packages/Tools/">
+    <Project Path="Build/PackageCompiler/prowl-pkg/prowl-pkg.csproj" />
+    <Project Path="Build/PackageCompiler/Prowl.PackageCompiler/Prowl.PackageCompiler.csproj" />
+  </Folder>
   <Folder Name="/Players/" />
   <Folder Name="/Players/Desktop/">
     <Project Path="Players/Desktop/Prowl.Player.Desktop.csproj" />
