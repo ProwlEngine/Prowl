@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
+  </PropertyGroup>
+  <Import Project="../../../Build/Packages/Prowl.Package.targets" />
+</Project>
