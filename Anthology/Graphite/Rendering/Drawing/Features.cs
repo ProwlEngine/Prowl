@@ -1160,11 +1160,7 @@ public sealed class FeatureContext
             return;
         Command.SetFramebuffer(scene.Framebuffer, new TargetLoadStoreOps(AttachmentOps.Loaded, AttachmentOps.Loaded));
         Command.SetFullViewport();
-        Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
-        Command.SetVertexSource(VertexSource.None);
-        _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
-        Command.SetProperties(_properties);
-        Command.Draw(3);
+        DrawCopyBack(copy);
     }
 
     /// <summary>A texture the feature declared.</summary>
@@ -1295,13 +1291,31 @@ public sealed class FeatureContext
         Command.SetFramebuffer(Graph.Get(output).Framebuffer);
         Command.SetFullViewport();
         if (_pass.CopyBack is { } copy)
-        {
-            Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
-            Command.SetVertexSource(VertexSource.None);
-            _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
-            Command.SetProperties(_properties);
-            Command.Draw(3);
-        }
+            DrawCopyBack(copy);
+    }
+
+    private void DrawCopyBack(TextureHandle copy)
+    {
+        Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
+        Command.SetVertexSource(VertexSource.None);
+        _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
+        Command.SetProperties(_properties);
+        Command.Draw(3);
+    }
+
+    // Binds a program with the view, lighting, the source colour when given and the properties, then draws
+    private void Draw(GraphicsProgram shader, FullscreenProgram program, Texture? source, PropertySet? properties, uint vertexCount)
+    {
+        Command.SetShader(shader);
+        Command.SetVertexSource(VertexSource.None);
+        BindLighting(program);
+        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
+        if (source != null)
+            _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
+        Command.SetProperties(_properties);
+        if (properties != null)
+            Command.SetProperties(properties);
+        Command.Draw(vertexCount);
     }
 
     /// <summary>
@@ -1344,14 +1358,7 @@ public sealed class FeatureContext
             return;
         Command.SetFramebuffer(framebuffer, ops);
         Command.SetFullViewport();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(vertexCount);
+        Draw(shader, program, null, properties, vertexCount);
     }
 
     private void DrawFullscreen(FullscreenProgram program, Framebuffer framebuffer, PropertySet? properties, int layers, TargetLoadStoreOps ops, (int X, int Y, int Width, int Height)? region)
@@ -1370,16 +1377,7 @@ public sealed class FeatureContext
             int x = Math.Clamp(r.X, 0, width), y = Math.Clamp(r.Y, 0, height);
             Command.SetScissor((uint)x, (uint)y, (uint)Math.Clamp(r.Width, 0, width - x), (uint)Math.Clamp(r.Height, 0, height - y));
         }
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        if (program.HasSource && Color is { } source)
-            _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, program.HasSource ? Color : null, properties, 3);
         if (region != null)
             Command.SetScissor(0, 0, framebuffer.Width, framebuffer.Height);
     }
@@ -1395,15 +1393,7 @@ public sealed class FeatureContext
         if (Program(program) is not { } shader)
             return;
         BeginOutput();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, source, properties, 3);
     }
 
     /// <summary>
@@ -1420,14 +1410,7 @@ public sealed class FeatureContext
         if (Program(program) is not { } shader)
             return;
         BeginOutput();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, null, properties, 3);
     }
 
     // A program the feature draws with, or null once a program it draws with first turned out not ready this frame
