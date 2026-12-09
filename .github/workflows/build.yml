@@ -11,7 +11,10 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     steps:
+      # Tags and history, which verification compares released packages against.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -19,6 +22,9 @@ jobs:
 
       - name: Build
         run: dotnet build Prowl.slnx -c Debug
+
+      - name: Verify packages
+        run: dotnet Build/PackageTool/prowl-pkg.dll verify --strict
 
       - name: Test Runtime
         run: dotnet test --project Prowl.Runtime.Test/Prowl.Runtime.Test.csproj -c Debug --no-build

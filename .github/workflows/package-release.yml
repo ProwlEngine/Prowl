@@ -1,0 +1,62 @@
+# Releases one package, triggered by pushing a tag named pkg/<name>/<version>, then rewrites the package index
+# that editors read.
+
+name: Package Release
+
+"on":
+  push:
+    tags:
+      - 'pkg/*/*'
+
+concurrency:
+  group: package-index
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build and verify
+        run: |
+          set -euo pipefail
+          IFS=/ read -r _ NAME VERSION <<< "$GITHUB_REF_NAME"
+          manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
+          test -n "$manifest" || { echo "No package named $NAME."; exit 1; }
+          test "$(jq -r .version "$manifest")" = "$VERSION" || { echo "$manifest is not at $VERSION."; exit 1; }
+          dotnet build Build/PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
+          for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
+          dotnet Build/PackageTool/prowl-pkg.dll verify --strict "$NAME"
+          dotnet Build/PackageTool/prowl-pkg.dll pack "$NAME" --out release
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Not marked latest, which stays the newest engine release.
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "release/$NAME-$VERSION.zip" --title "$NAME $VERSION" --generate-notes --latest=false
+
+      - name: Publish index
+        run: |
+          set -euo pipefail
+          dotnet Build/PackageTool/prowl-pkg.dll index --rebuild --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/index.json"
+          if git fetch origin package-index; then
+            git worktree add "$RUNNER_TEMP/index" origin/package-index
+          else
+            git worktree add --orphan -b package-index "$RUNNER_TEMP/index"
+          fi
+          cd "$RUNNER_TEMP/index"
+          cp "$RUNNER_TEMP/index.json" index.json
+          git add index.json
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAME $VERSION"
+          git push origin HEAD:package-index
