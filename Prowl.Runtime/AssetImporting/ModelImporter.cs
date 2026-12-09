@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Clay.Importer;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Runtime.AssetImporting;
@@ -141,6 +142,12 @@ public struct ModelImporterSettings
     /// for a direct runtime load with no separate asset-tracking step. The editor importer supplies
     /// its own resolver that only ever produces database textures, with no decode of its own.</summary>
     public IModelTextureResolver? TextureResolver;
+
+    /// <summary>
+    /// File resolver to be used for external file references or streams.
+    /// </summary>
+    public IFileResolver? FileResolver;
+
 
     public ModelImporterSettings() { }
 }

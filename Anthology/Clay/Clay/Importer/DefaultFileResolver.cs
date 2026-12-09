@@ -7,23 +7,31 @@ namespace Prowl.Clay.Importer;
 /// Default <see cref="IFileResolver"/>: resolves relative paths against the directory of the
 /// source model, optionally searching additional fallback directories.
 /// </summary>
-public sealed class DefaultFileResolver : IFileResolver
+public sealed class DefaultFileResolver : FileResolver
 {
-    private readonly string[] _searchDirectories;
+    /// <summary>Initializes a resolver with no extra search directories.</summary>
+    public DefaultFileResolver() : base() { }
+    /// <summary>Initializes a resolver with additional fallback directories.</summary>
+    public DefaultFileResolver(IEnumerable<string> additionalSearchDirectories) : base(additionalSearchDirectories) { }
+}
+
+
+/// <summary>
+/// Default <see cref="IFileResolver"/>: resolves relative paths against the directory of the
+/// source model, optionally searching additional fallback directories.
+/// </summary>
+public abstract class FileResolver : IFileResolver
+{
+    protected readonly string[] _searchDirectories;
 
     /// <summary>Initializes a resolver with no extra search directories.</summary>
-    public DefaultFileResolver() : this(Array.Empty<string>())
-    {
-    }
+    public FileResolver() : this(Array.Empty<string>()) {}
 
     /// <summary>Initializes a resolver with additional fallback directories.</summary>
-    public DefaultFileResolver(IEnumerable<string> additionalSearchDirectories)
-    {
-        _searchDirectories = additionalSearchDirectories.ToArray();
-    }
-
+    public FileResolver(IEnumerable<string> additionalSearchDirectories) =>_searchDirectories = additionalSearchDirectories.ToArray();
+    
     /// <inheritdoc />
-    public string? Resolve(string modelPath, string relativePath)
+    public virtual string? Resolve(string modelPath, string relativePath)
     {
         ArgumentNullException.ThrowIfNull(modelPath);
         ArgumentNullException.ThrowIfNull(relativePath);
@@ -50,11 +58,11 @@ public sealed class DefaultFileResolver : IFileResolver
     }
 
     /// <inheritdoc />
-    public Stream OpenRead(string absolutePath) => File.OpenRead(absolutePath);
+    public virtual Stream OpenRead(string absolutePath) => File.OpenRead(absolutePath);
 
     /// <inheritdoc />
-    public byte[] ReadAllBytes(string absolutePath) => File.ReadAllBytes(absolutePath);
+    public virtual byte[] ReadAllBytes(string absolutePath) => File.ReadAllBytes(absolutePath);
 
     /// <inheritdoc />
-    public bool Exists(string absolutePath) => File.Exists(absolutePath);
+    public virtual bool Exists(string absolutePath) => File.Exists(absolutePath);
 }
