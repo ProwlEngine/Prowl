@@ -232,6 +232,18 @@ public static class AssetDatabase
         if (!ReferenceEquals(old, replacement)) old._registered = false;
     }
 
+    /// <summary>
+    /// Clears the registration of an asset that hot reload dropped because its type is gone. The walk has already
+    /// nulled the registry's reference to it, so the entry holds null, or the dropped object if the walk missed it.
+    /// Either way it is removed, and the GUID makes a fresh object the next time it is asked for.
+    /// </summary>
+    internal static void Forget(Asset dropped)
+    {
+        dropped._registered = false;
+        if (s_assets.TryGetValue(dropped.AssetID, out Asset? current) && (ReferenceEquals(current, null) || ReferenceEquals(current, dropped)))
+            s_assets.TryRemove(new KeyValuePair<Guid, Asset>(dropped.AssetID, current!));
+    }
+
     /// <summary>Whether a GUID has a stable object yet, without making one.</summary>
     public static bool TryGetExisting(Guid assetId, out Asset asset) => s_assets.TryGetValue(assetId, out asset!);
 
@@ -826,6 +838,10 @@ public static class AssetDatabase
         while (s_sweep.MoveNext())
         {
             Asset asset = s_sweep.Current.Value;
+
+            // A hot reload nulls the entry of an asset whose type it dropped, until the entry is forgotten.
+            if (ReferenceEquals(asset, null)) continue;
+
             bool reached = asset._markEpoch == epoch;
             if (!reached) asset._unreachedWalks++;
             if (asset.IsLoaded)

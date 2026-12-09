@@ -56,6 +56,21 @@ Everything user code touches lives in `Prowl.Ember.Contracts`, which has no depe
 - `IReloadObserver` gives you `OnReloadPreserved` and `OnReloadDropped`, the two outcomes that are not a replacement.
 - `ReloadCache<TKey, TValue>` is a cache that empties itself across a reload, for the type keyed maps that would otherwise pin what they were derived from.
 
+### Renames
+
+Ember matches types, fields and methods across the swap by name, so on its own a rename looks like a removal plus an addition:
+
+- **Fields**: a renamed field is treated as new, so it gets its declared initializer and the old value is lost. To keep the value, carry it across in `IReloadAware`'s `ReloadState`.
+- **Methods**: a delegate bound to a renamed method can't be rebound, so `BrokenDelegates` decides what happens to it. By default the delegate becomes null.
+- **Types**: a renamed type counts as removed, and every reference to its instances becomes null, unless `RenamedTypes` maps it. That callback receives each type whose name is gone and returns its new type from the replacement assembly, or null if the type really was removed:
+
+```csharp
+options.RenamedTypes = (previous, current) => current.GetTypes().FirstOrDefault(type =>
+    type.GetCustomAttribute<FormerNameAttribute>()?.Name == previous.FullName);
+```
+
+A mapped type then carries over like any other, along with its nested types, lambdas and state machines. Each mapping is reported as `TypeRenamed`. Ember rejects an answer from outside the replacement assembly, and one the previous build already had under its own name, with `TypeSubstitutionRejected`. If the callback throws, Ember reports `RenamedTypesThrew` and treats the type as removed.
+
 ## Thread Safety
 
 Run one reload at a time, and keep the rest of the program away from the objects being migrated while it runs.
@@ -72,7 +87,7 @@ Run one reload at a time, and keep the rest of the program away from the objects
 
 **Your own code**
 
-- Everything Ember calls back runs on the thread that called `Apply` or `Explain`: `AssemblyBytes`, the diagnostics sink, migrators, `IReloadAware` and `IReloadObserver` hooks, and `[ReloadInitializer]` methods.
+- Everything Ember calls back runs on the thread that called `Apply` or `Explain`: `AssemblyBytes`, `RenamedTypes`, the diagnostics sink, migrators, `IReloadAware` and `IReloadObserver` hooks, and `[ReloadInitializer]` methods.
 
 ## Weavers
 
