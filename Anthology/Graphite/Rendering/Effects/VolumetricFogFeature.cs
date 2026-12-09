@@ -23,7 +23,6 @@ public sealed class VolumetricFogFeature : RenderFeature
     }
 
     private readonly LazyCompute _light, _blend, _integrate;
-    private readonly Sampler _linearClamp;
     private readonly PropertySet _properties = new();
 
     internal VolumetricFogFeature(Renderer renderer) : base(RenderSlot.AfterPrepass, 0, FeatureGroup.VolumetricFog, ViewKinds.Cameras)
@@ -31,7 +30,6 @@ public sealed class VolumetricFogFeature : RenderFeature
         _light = renderer.SharedPrograms.Compute("Internal/VolumetricFogLight.glsl", lit: true);
         _blend = renderer.SharedPrograms.Compute("Internal/VolumetricFogBlend.glsl", lit: true);
         _integrate = renderer.SharedPrograms.Compute("Internal/VolumetricFogIntegrate.glsl", lit: true);
-        _linearClamp = renderer.Shared.LinearClamp;
     }
 
     public override bool IsActive(in FeatureView view) => view.World != null && view.Environment.VolumetricFog.Enabled;
@@ -75,7 +73,7 @@ public sealed class VolumetricFogFeature : RenderFeature
             _properties.Clear();
             _properties.SetTexture("Fog_Raw", volume);
             _properties.SetTexture("Fog_Light", light);
-            _properties.SetTexture("Fog_History", history, _linearClamp);
+            _properties.SetTexture("Fog_History", history, context.LinearClamp);
             _properties.SetFloat4("Fog_Grid", new Float4(state.Cells, state.Rows, first, keep));
             cmd.SetProperties(_properties);
             cmd.Dispatch(groupsX, groupsY, groupsZ);
@@ -114,13 +112,11 @@ public sealed class VolumetricFogFeature : RenderFeature
 public sealed class VolumetricFogSkyFeature : RenderFeature
 {
     private readonly FullscreenProgram _program;
-    private readonly Sampler _pointClamp;
     private readonly PropertySet _properties = new();
 
     internal VolumetricFogSkyFeature(Renderer renderer) : base(RenderSlot.AfterTransparents, -1000, FeatureGroup.VolumetricFogSky, ViewKinds.Cameras)
     {
         _program = renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/VolumetricFogSky.glsl", lit: true);
-        _pointClamp = renderer.Shared.PointClamp;
     }
 
     public override bool IsActive(in FeatureView view) => view.World != null && view.Environment.VolumetricFog.Enabled;
@@ -134,7 +130,7 @@ public sealed class VolumetricFogSkyFeature : RenderFeature
 
     public override void Render(FeatureContext context)
     {
-        _properties.SetTexture("_FogSceneDepth", context.Depth!, _pointClamp);
+        _properties.SetTexture("_FogSceneDepth", context.Depth!, context.PointClamp);
         context.Fullscreen(_program, _properties);
     }
 }

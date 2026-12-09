@@ -88,7 +88,6 @@ public sealed class OceanDepthCapture : IDisposable
 
         private readonly FullscreenProgram _program;
         private readonly RenderTexture _target;
-        private readonly Sampler _point;
         private readonly PropertySet _properties = new();
         private TextureHandle _handle;
         private float _above;
@@ -97,7 +96,6 @@ public sealed class OceanDepthCapture : IDisposable
         {
             _program = renderer.CreateFullscreenProgram(Fragment, "Graphite/OceanDepthCapture", source: false);
             _target = target;
-            _point = renderer.Resources.PointClamp;
         }
 
         public float Above { get; set; }
@@ -112,7 +110,7 @@ public sealed class OceanDepthCapture : IDisposable
 
         public override void Render(FeatureContext context)
         {
-            _properties.SetTexture("_CaptureDepth", context.Depth!, _point);
+            _properties.SetTexture("_CaptureDepth", context.Depth!, context.PointClamp);
             _properties.SetFloat("_CaptureAbove", _above);
             context.Fullscreen(_program, context.Get(_handle), _properties);
         }

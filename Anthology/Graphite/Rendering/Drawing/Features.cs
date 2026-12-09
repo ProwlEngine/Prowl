@@ -1184,6 +1184,15 @@ public sealed class FeatureContext
     /// <summary>The renderer's noise: blue noise in red, white noise in green, voronoi in blue, 256 square, mipmapped.</summary>
     public Texture Noise => _pass.Frame.Resources.Noise;
 
+    /// <summary>Point sampling clamped to the edge, for depth, normals and other values that must not blend.</summary>
+    public Sampler PointClamp => _pass.Frame.Resources.PointClamp;
+
+    /// <summary>Bilinear sampling clamped to the edge.</summary>
+    public Sampler LinearClamp => _pass.Frame.Resources.LinearClamp;
+
+    /// <summary>Bilinear sampling that wraps, for tiling textures such as <see cref="Noise"/>.</summary>
+    public Sampler LinearRepeat => _pass.Frame.Resources.LinearRepeat;
+
     /// <summary>The direction the world's sun shines, its chosen sun or else its brightest directional light, or null without one.</summary>
     public Float3? SunDirection
     {

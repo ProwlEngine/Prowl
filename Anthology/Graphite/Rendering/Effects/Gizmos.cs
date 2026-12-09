@@ -1012,8 +1012,6 @@ public sealed class Gizmos : RenderFeature, IDisposable
     private readonly GraphicsDevice _device;
     private readonly GraphicsProgram _program;
     private readonly FullscreenProgram _copy;
-    private readonly Sampler _point;
-    private readonly Sampler _linear;
     private readonly Texture _white;
 
     // Host thread
@@ -1030,8 +1028,6 @@ public sealed class Gizmos : RenderFeature, IDisposable
     public Gizmos(Renderer renderer, RenderSlot slot = RenderSlot.DisplayPost, int order = 0) : base(slot, order)
     {
         _device = renderer.Device;
-        _point = renderer.Shared.PointClamp;
-        _linear = renderer.Shared.LinearClamp;
         _white = _device.ResourceFactory.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
         _white.Name = "Gizmo white";
         _device.UpdateTexture<byte>(_white, [255, 255, 255, 255], TextureRegion.Whole(_white));
@@ -1154,12 +1150,12 @@ public sealed class Gizmos : RenderFeature, IDisposable
             properties.SetFloat4(s_screen, screen);
             properties.SetFloat4(s_depth, new Float4(draw.Depth.X, draw.Depth.Y, depthScale.X, depthScale.Y));
             properties.SetFloat4(s_style, new Float4(draw.Style.X, draw.Style.Y, draw.Style.Z, pixelsPerUnit));
-            properties.SetTexture(s_sceneDepth, depth, _point);
+            properties.SetTexture(s_sceneDepth, depth, context.PointClamp);
             cmd.SetShader(_program);
             cmd.SetVertexSource(new VertexSource().SetBuffer("POSITION0", vertices));
             foreach (GizmoBatch.Run run in runs)
             {
-                properties.SetTexture(s_icon, run.Texture ?? _white, _linear);
+                properties.SetTexture(s_icon, run.Texture ?? _white, context.LinearClamp);
                 cmd.SetProperties(properties);
                 cmd.Draw(6, (uint)run.Count, 0, (uint)run.Start);
             }

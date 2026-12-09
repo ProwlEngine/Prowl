@@ -356,7 +356,6 @@ public sealed class Gtao : ScreenLightingFeature
         s_blurRadius = "_BlurRadius", s_screenSize = "_ScreenSize", s_blurDirection = "_BlurDirection";
 
     private readonly SharedPrograms _resources;
-    private readonly SharedResources _shared;
     private readonly FullscreenProgram _depth, _ao, _temporal, _blur, _copy;
     private readonly PropertySet _properties = new();
     private Settings _settings;
@@ -372,7 +371,6 @@ public sealed class Gtao : ScreenLightingFeature
     public Gtao(Renderer renderer)
     {
         _resources = renderer.SharedPrograms;
-        _shared = renderer.Shared;
         _depth = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_DEPTH 1\n", source: false);
         _ao = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_AO 1\n", source: false);
         _temporal = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_TEMPORAL 1\n", source: false);
@@ -430,12 +428,12 @@ public sealed class Gtao : ScreenLightingFeature
         counter.Index = (counter.Index + 1) % 64;
         RenderTexture depth = context.Get(state.Depth), ao = context.Get(state.Ao);
 
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, _shared.PointClamp);
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
         context.Fullscreen(_depth, depth, _properties);
 
         Float2 size = new(depth.ColorTextures[0].Width, depth.ColorTextures[0].Height);
-        _properties.SetTexture(s_cameraDepthTexture, depth.ColorTextures[0], _shared.PointClamp);
-        _properties.SetTexture(s_noise, context.Noise, _shared.LinearRepeat);
+        _properties.SetTexture(s_cameraDepthTexture, depth.ColorTextures[0], context.PointClamp);
+        _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
         _properties.SetInt(s_slices, _settings.Slices);
         _properties.SetInt(s_directionSamples, _settings.DirectionSamples);
         _properties.SetFloat(s_radius, _settings.Radius);
@@ -449,10 +447,10 @@ public sealed class Gtao : ScreenLightingFeature
         {
             RenderTexture history = context.Get(state.History);
             RenderTexture? previous = context.History(state.History);
-            _properties.SetTexture(s_mainTex, ao.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, ao.ColorTextures[0], context.LinearClamp);
             if (previous != null && context.HasPreviousFrame)
             {
-                _properties.SetTexture(s_previousBuffer, previous.ColorTextures[0], _shared.LinearClamp);
+                _properties.SetTexture(s_previousBuffer, previous.ColorTextures[0], context.LinearClamp);
                 _properties.SetFloat(s_tResponse, _settings.TemporalResponse);
                 context.Fullscreen(_temporal, history, _properties);
             }
@@ -469,15 +467,15 @@ public sealed class Gtao : ScreenLightingFeature
             RenderTexture blur = context.Get(state.Blur);
             _properties.SetFloat(s_blurRadius, _settings.BlurRadius);
             _properties.SetFloat2(s_screenSize, new Float2(context.View.Width, context.View.Height));
-            _properties.SetTexture(s_mainTex, result.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, result.ColorTextures[0], context.LinearClamp);
             _properties.SetFloat2(s_blurDirection, new Float2(1, 0));
             context.Fullscreen(_blur, blur, _properties);
-            _properties.SetTexture(s_mainTex, blur.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, blur.ColorTextures[0], context.LinearClamp);
             _properties.SetFloat2(s_blurDirection, new Float2(0, 1));
             context.Fullscreen(_blur, visibility, _properties);
             return;
         }
-        _properties.SetTexture(s_mainTex, result.ColorTextures[0], _shared.LinearClamp);
+        _properties.SetTexture(s_mainTex, result.ColorTextures[0], context.LinearClamp);
         context.Fullscreen(_copy, visibility, _properties);
     }
 }

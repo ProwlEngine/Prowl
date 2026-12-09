@@ -705,7 +705,7 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
         bool tonemap = Stage == PostEffectStage.Tonemap;
         string body = "#include \"Graphite/PostView.glsl\"\n" + Shader;
         string shader = tonemap ? TonemapShader(body) : body;
-        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, Reads, renderer.Shared.PointClamp, ParameterFields(GetType()), tonemap);
+        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, Reads, ParameterFields(GetType()), tonemap);
     }
 
     // The tonemapper's own main, then its colour clamped and sRGB encoded as the built in tonemapper's is
@@ -731,15 +731,14 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
     private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_CameraNormalsTexture",
         s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture";
     private readonly PostEffectInputs _reads;
-    private readonly Graphite.Sampler _pointClamp;
     private readonly bool _tonemap;
     private readonly PostEffectParameters _parameters;
     private readonly PropertySet _properties = new();
 
-    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, PostEffectInputs reads, Graphite.Sampler pointClamp, FieldInfo[] fields, bool tonemap)
+    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, PostEffectInputs reads, FieldInfo[] fields, bool tonemap)
         : base(slot, order, tonemap ? FeatureGroup.Tonemap : null, sceneReads: SceneReadsFor(reads))
     {
-        (_program, _reads, _pointClamp, _tonemap) = (program, reads, pointClamp, tonemap);
+        (_program, _reads, _tonemap) = (program, reads, tonemap);
         _parameters = new PostEffectParameters(fields);
     }
 
@@ -759,7 +758,7 @@ public sealed class PostEffectFeature : RenderFeature, IDisposable
         _parameters.Apply(_properties);
         if (_reads != PostEffectInputs.None)
         {
-            Graphite.Sampler point = _pointClamp;
+            Graphite.Sampler point = context.PointClamp;
             if ((_reads & PostEffectInputs.Depth) != 0 && context.Depth is { } depth) _properties.SetTexture(s_depth, depth, point);
             if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals, point);
             if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion, point);

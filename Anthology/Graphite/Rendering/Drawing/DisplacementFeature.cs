@@ -114,7 +114,7 @@ public sealed class DisplacementFeature : RenderFeature
         Texture offset = displaced.ColorTextures[0], height = context.Get(state.Height).ColorTextures[0];
         Texture sceneNormal = scene.ColorTextures[SceneTarget.Normals], sceneMotion = scene.ColorTextures[SceneTarget.Motion];
         Texture normal = decaled is { Length: > GBufferRead.DecaledNormal } ? decaled[GBufferRead.DecaledNormal] : own[GBufferRead.OwnNormal];
-        Sampler point = _shared.PointClamp;
+        Sampler point = context.PointClamp;
         int layers = context.View.LayerCount;
         AttachmentOps cleared = AttachmentOps.Clear(new Color(0f, 0f, 0f, 0f));
 
@@ -133,7 +133,7 @@ public sealed class DisplacementFeature : RenderFeature
         if (across > 0 && down > 0)
         {
             _properties.SetTexture(s_depth, scene.DepthTexture!, point);
-            _properties.SetTexture(s_height, height, _shared.LinearClamp);
+            _properties.SetTexture(s_height, height, context.LinearClamp);
             _properties.SetFloat4(s_grid, new Float4(cell, across, 0, 0));
             Framebuffer grid = state.Sets.Get(_factory, layers, displaced.DepthTexture, offset, sceneNormal, sceneMotion);
             context.DrawProcedural(_programs.Grid, grid, (uint)(across * down * 6), _properties,
