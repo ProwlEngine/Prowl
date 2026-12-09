@@ -23,10 +23,10 @@ internal static class GraphiteGlsl
 {
     public const string FragmentOutput = "target";
 
-    private static readonly Regex Token = new(@"[A-Za-z_]\w*|\d[\w.]*|\S", RegexOptions.Compiled);
-    private static readonly Regex Reference = new(@"(?<dot>\.\s*)?\b(?<id>[A-Za-z_]\w*)\b(?:\s*\.\s*(?<member>[A-Za-z_]\w*))?", RegexOptions.Compiled);
+    private static readonly Regex s_token = new(@"[A-Za-z_]\w*|\d[\w.]*|\S", RegexOptions.Compiled);
+    private static readonly Regex s_reference = new(@"(?<dot>\.\s*)?\b(?<id>[A-Za-z_]\w*)\b(?:\s*\.\s*(?<member>[A-Za-z_]\w*))?", RegexOptions.Compiled);
 
-    private static readonly HashSet<string> Qualifiers =
+    private static readonly HashSet<string> s_qualifiers =
     [
         "uniform", "in", "out", "buffer", "flat", "smooth", "noperspective", "centroid",
         "highp", "mediump", "lowp", "readonly", "writeonly", "coherent", "restrict", "invariant",
@@ -287,7 +287,7 @@ internal static class GraphiteGlsl
     /// is only ever renamed as part of the uniform block instance it belongs to.
     /// </summary>
     private static string Rename(string text, string? instance, Dictionary<string, string> members, Dictionary<string, string> names)
-        => Reference.Replace(text, m =>
+        => s_reference.Replace(text, m =>
         {
             if (m.Groups["dot"].Success)
                 return m.Value;
@@ -374,7 +374,7 @@ internal static class GraphiteGlsl
             return d;
         }
 
-        List<string> t = [.. Token.Matches(text).Select(m => m.Value)];
+        List<string> t = [.. s_token.Matches(text).Select(m => m.Value)];
         int p = 0;
         while (p < t.Count)
         {
@@ -388,7 +388,7 @@ internal static class GraphiteGlsl
                 }
                 p = close + 1;
             }
-            else if (Qualifiers.Contains(t[p]))
+            else if (s_qualifiers.Contains(t[p]))
             {
                 d.Qualifiers.Add(t[p++]);
             }
@@ -434,7 +434,7 @@ internal static class GraphiteGlsl
         while (p < t.Count)
         {
             bool? rowMajor = null;
-            while (t[p] is "row_major" or "column_major" or "layout" || Qualifiers.Contains(t[p]))
+            while (t[p] is "row_major" or "column_major" or "layout" || s_qualifiers.Contains(t[p]))
             {
                 if (t[p] == "layout")
                 {

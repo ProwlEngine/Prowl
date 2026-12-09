@@ -15,7 +15,7 @@ namespace Quill.ShaderGen;
 public static class Program
 {
     // Names the backends bind by, paired with the GLSL type the downgrade should declare them as.
-    private static readonly ShaderUniform[] Uniforms =
+    private static readonly ShaderUniform[] s_uniforms =
     [
         new("projection", "mat4", "float4x4"),
         new("scissorTransform", "vec4", "float4"),
@@ -42,14 +42,14 @@ public static class Program
     ];
 
     // Varyings the canvas stages exchange, in the order the Raylib vertex glue expects them.
-    private static readonly string[] CanvasVaryings = ["fragTexCoord", "fragColor", "fragPos"];
-    private static readonly string[] BlurVaryings = ["vUV"];
+    private static readonly string[] s_canvasVaryings = ["fragTexCoord", "fragColor", "fragPos"];
+    private static readonly string[] s_blurVaryings = ["vUV"];
 
-    private static readonly string[] CanvasEntryPoints = ["Vertex", "Fragment"];
-    private static readonly string[] BlurEntryPoints = ["BlurVertex", "BlurDownsample", "BlurUpsample"];
+    private static readonly string[] s_canvasEntryPoints = ["Vertex", "Fragment"];
+    private static readonly string[] s_blurEntryPoints = ["BlurVertex", "BlurDownsample", "BlurUpsample"];
 
     // The blur pass declares its own small set.
-    private static readonly ShaderUniform[] BlurUniforms =
+    private static readonly ShaderUniform[] s_blurUniforms =
     [
         new("halfpixel", "vec2", "float2"),
         new("offset", "float", "float"),
@@ -67,25 +67,25 @@ public static class Program
             SlangCompile canvas = new(shaderDir, "Canvas");
             SlangCompile blur = new(shaderDir, "Blur");
 
-            string vert330 = Glsl(canvas, CanvasEntryPoints, "Vertex", GlslDialect.Gl330, Uniforms, "vertex", CanvasVaryings);
-            string frag330 = Glsl(canvas, CanvasEntryPoints, "Fragment", GlslDialect.Gl330, Uniforms, "fragment", CanvasVaryings);
-            string vertEs = Glsl(canvas, CanvasEntryPoints, "Vertex", GlslDialect.Es300, Uniforms, "vertex", CanvasVaryings);
-            string fragEs = Glsl(canvas, CanvasEntryPoints, "Fragment", GlslDialect.Es300, Uniforms, "fragment", CanvasVaryings);
+            string vert330 = Glsl(canvas, s_canvasEntryPoints, "Vertex", GlslDialect.Gl330, s_uniforms, "vertex", s_canvasVaryings);
+            string frag330 = Glsl(canvas, s_canvasEntryPoints, "Fragment", GlslDialect.Gl330, s_uniforms, "fragment", s_canvasVaryings);
+            string vertEs = Glsl(canvas, s_canvasEntryPoints, "Vertex", GlslDialect.Es300, s_uniforms, "vertex", s_canvasVaryings);
+            string fragEs = Glsl(canvas, s_canvasEntryPoints, "Fragment", GlslDialect.Es300, s_uniforms, "fragment", s_canvasVaryings);
 
-            string blurVert330 = Glsl(blur, BlurEntryPoints, "BlurVertex", GlslDialect.Gl330, BlurUniforms, "vertex", BlurVaryings);
-            string blurDown330 = Glsl(blur, BlurEntryPoints, "BlurDownsample", GlslDialect.Gl330, BlurUniforms, "fragment", BlurVaryings);
-            string blurUp330 = Glsl(blur, BlurEntryPoints, "BlurUpsample", GlslDialect.Gl330, BlurUniforms, "fragment", BlurVaryings);
+            string blurVert330 = Glsl(blur, s_blurEntryPoints, "BlurVertex", GlslDialect.Gl330, s_blurUniforms, "vertex", s_blurVaryings);
+            string blurDown330 = Glsl(blur, s_blurEntryPoints, "BlurDownsample", GlslDialect.Gl330, s_blurUniforms, "fragment", s_blurVaryings);
+            string blurUp330 = Glsl(blur, s_blurEntryPoints, "BlurUpsample", GlslDialect.Gl330, s_blurUniforms, "fragment", s_blurVaryings);
 
-            string raylibVert330 = RaylibVertex.Build(GlslDialect.Gl330, CanvasVaryings);
+            string raylibVert330 = RaylibVertex.Build(GlslDialect.Gl330, s_canvasVaryings);
 
             // SFML runs on a pre-130 GLSL pipeline, so it takes a legacy fragment stage and its own
             // fixed-function vertex glue. Its blur passes go through sf::Shader on a drawn quad, so
             // they read SFML's gl_TexCoord rather than the generated fullscreen triangle.
-            string sfmlFrag = Glsl(canvas, CanvasEntryPoints, "Fragment", GlslDialect.Legacy, Uniforms, "fragment", CanvasVaryings);
-            string sfmlVert = SfmlVertex.Build(CanvasVaryings);
-            string sfmlBlurDown = Glsl(blur, BlurEntryPoints, "BlurDownsample", GlslDialect.Legacy, BlurUniforms, "fragment", BlurVaryings)
+            string sfmlFrag = Glsl(canvas, s_canvasEntryPoints, "Fragment", GlslDialect.Legacy, s_uniforms, "fragment", s_canvasVaryings);
+            string sfmlVert = SfmlVertex.Build(s_canvasVaryings);
+            string sfmlBlurDown = Glsl(blur, s_blurEntryPoints, "BlurDownsample", GlslDialect.Legacy, s_blurUniforms, "fragment", s_blurVaryings)
                 .Replace("varying vec2 vary_vUV;", "").Replace("vary_vUV", "gl_TexCoord[0].xy").Replace("src", "texture");
-            string sfmlBlurUp = Glsl(blur, BlurEntryPoints, "BlurUpsample", GlslDialect.Legacy, BlurUniforms, "fragment", BlurVaryings)
+            string sfmlBlurUp = Glsl(blur, s_blurEntryPoints, "BlurUpsample", GlslDialect.Legacy, s_blurUniforms, "fragment", s_blurVaryings)
                 .Replace("varying vec2 vary_vUV;", "").Replace("vary_vUV", "gl_TexCoord[0].xy").Replace("src", "texture");
 
             // Raylib runs the blur through DrawTexturePro, so those passes use rlgl's own vertex
@@ -139,10 +139,10 @@ public static class Program
             // column major, which is how Prowl.Vector hands them over.
             SlangOptions graphite = new(MatrixLayoutMode.ColumnMajor, LineDirectiveMode.None);
             string graphiteCanvas = GraphiteGlsl.Build(
-                new SlangCompile(shaderDir, "Canvas", uvOriginTopLeft: true).Link(CompileTarget.Glsl, "glsl_450", CanvasEntryPoints, graphite),
+                new SlangCompile(shaderDir, "Canvas", uvOriginTopLeft: true).Link(CompileTarget.Glsl, "glsl_450", s_canvasEntryPoints, graphite),
                 "Vertex", "Fragment");
             string graphiteBlur = GraphiteGlsl.Build(
-                new SlangCompile(shaderDir, "Blur", uvOriginTopLeft: true).Link(CompileTarget.Glsl, "glsl_450", BlurEntryPoints, graphite),
+                new SlangCompile(shaderDir, "Blur", uvOriginTopLeft: true).Link(CompileTarget.Glsl, "glsl_450", s_blurEntryPoints, graphite),
                 "BlurVertex", "BlurDownsample", ("Upsample", "BlurUpsample"));
 
             foreach (string dir in new[]
@@ -156,8 +156,8 @@ public static class Program
             }
 
             written += WriteUnity(Target(root, Path.Combine("Quill", "Samples", "UnityExample"), "Assets", "Quill", "QuillShader.shader"),
-                canvas.Emit(CompileTarget.Hlsl, "sm_5_0", CanvasEntryPoints, "Vertex"),
-                canvas.Emit(CompileTarget.Hlsl, "sm_5_0", CanvasEntryPoints, "Fragment"));
+                canvas.Emit(CompileTarget.Hlsl, "sm_5_0", s_canvasEntryPoints, "Vertex"),
+                canvas.Emit(CompileTarget.Hlsl, "sm_5_0", s_canvasEntryPoints, "Fragment"));
 
             // Stamp the run so the build can skip it when the Slang source has not moved. The
             // generated files themselves are unsuitable as a build output because an unchanged run
@@ -286,8 +286,8 @@ public static class Program
                         #pragma fragment Fragment
             """);
 
-        string vs = HlslFixup.ForUnity(vertexHlsl, Uniforms);
-        string fs = HlslFixup.ForUnity(fragmentHlsl, Uniforms);
+        string vs = HlslFixup.ForUnity(vertexHlsl, s_uniforms);
+        string fs = HlslFixup.ForUnity(fragmentHlsl, s_uniforms);
 
         sb.AppendLine(Indent(vs, "            "));
         sb.AppendLine(Indent(StripDuplicateDeclarations(fs, vs), "            "));

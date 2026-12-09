@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Generator only; never referenced by Quill itself at runtime. -->
     <IsPublishable>false</IsPublishable>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CS0618</NoWarn>
   </PropertyGroup>
 
