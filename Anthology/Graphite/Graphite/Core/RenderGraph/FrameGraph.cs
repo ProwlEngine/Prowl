@@ -58,6 +58,9 @@ public sealed partial class FrameGraph : IDisposable
 
     internal IReadOnlyList<GroupInfo> Groups => _groups;
 
+    /// <summary>The group passes added now go into, -1 for none.</summary>
+    internal int CurrentGroup => _groupStack.Count > 0 ? _groupStack[^1] : -1;
+
     /// <summary>How many colour targets a texture of this frame's graph has.</summary>
     public int ColorTargetCount(TextureHandle texture)
     {

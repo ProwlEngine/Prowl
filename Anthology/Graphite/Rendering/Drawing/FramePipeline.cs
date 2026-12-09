@@ -256,6 +256,21 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>The counts of the last frame recorded. Any thread.</summary>
     public FrameStats LastStats { get; private set; } = new(0, 0, 0, 0, 0);
 
+    /// <summary>Whether each frame keeps its plan in <see cref="LastPlan"/>.</summary>
+    public bool RecordsPlan { get; set; }
+
+    /// <summary>The last frame's plan while <see cref="RecordsPlan"/> is on. Any thread.</summary>
+    public FramePlan? LastPlan => _lastPlan;
+    private volatile FramePlan? _lastPlan;
+    private readonly List<(int Before, int Group, string Name)> _noWork = [];
+
+    /// <summary>Notes a feature that added no pass this frame, for the plan.</summary>
+    internal void NoteNoWork(string name)
+    {
+        if (RecordsPlan)
+            _noWork.Add((_graph.PassCount, _graph.CurrentGroup, name));
+    }
+
     // Render thread, while the frame records
     internal void CountDraw(bool shadow, int commands)
     {
@@ -268,6 +283,7 @@ internal sealed partial class FramePipeline : IDisposable
     {
         _drawCalls = _drawCommands = _shadowDrawCalls = _shadowDrawCommands = 0;
         _frame++;
+        _noWork.Clear();
         ReleaseViews(released, lastDispatched);
         _currentTime = time;
         _planned.Clear();
@@ -360,6 +376,7 @@ internal sealed partial class FramePipeline : IDisposable
         }
         ExecutionTask task = _graph.Execute(profilers ?? []);
         LastStats = Stats(views);
+        _lastPlan = RecordsPlan && _graph.LastLayout is { } layout ? FramePlan.Of(layout, _noWork) : null;
         _store.RetireAll(task);
         ReturnShadowCameras();
         foreach (IDisposable retired in _shadowRetired)
@@ -1206,3 +1223,67 @@ public sealed record FrameStats(int Views, int DrawCalls, int DrawCommands, int 
 /// and the sub pixel offset its projection was shifted by in clip space, zero when no feature asks for one.
 /// </summary>
 public sealed record ViewStats(RenderView View, bool SceneColorUsed, bool SceneDepthUsed, bool BackDepthUsed, Float2 Jitter);
+
+/// <summary>What became of a pass in a frame's plan.</summary>
+public enum PlannedState
+{
+    /// <summary>It ran.</summary>
+    Ran,
+
+    /// <summary>The graph dropped it: nothing that ran after it used what it writes.</summary>
+    Culled,
+
+    /// <summary>Its feature said it had nothing to do, so it added no pass.</summary>
+    NoWork,
+}
+
+/// <summary>A pass of a frame's plan: its group path, its name, what became of it and the resources it reads and writes.</summary>
+public readonly record struct PlannedPass(string Group, string Name, PlannedState State, string Reads, string Writes);
+
+/// <summary>
+/// The passes of one frame in the order they were added, with the ones culled or never added for lack of work, so a
+/// tool can tell why a pass did not run. Kept while <see cref="Renderer.RecordsFramePlan"/> is on.
+/// </summary>
+public sealed class FramePlan
+{
+    private FramePlan(PlannedPass[] passes) => Passes = passes;
+
+    public IReadOnlyList<PlannedPass> Passes { get; }
+
+    internal static FramePlan Of(GraphLayout layout, List<(int Before, int Group, string Name)> noWork)
+    {
+        List<PlannedPass> passes = new(layout.Passes.Count + noWork.Count);
+        int next = 0;
+        for (int i = 0; i <= layout.Passes.Count; i++)
+        {
+            for (; next < noWork.Count && noWork[next].Before == i; next++)
+                passes.Add(new PlannedPass(GroupPath(layout, noWork[next].Group), noWork[next].Name, PlannedState.NoWork, "", ""));
+            if (i == layout.Passes.Count)
+                break;
+            PassLayout pass = layout.Passes[i];
+            passes.Add(new PlannedPass(GroupPath(layout, pass.GroupIndex), pass.Name, pass.Culled ? PlannedState.Culled : PlannedState.Ran,
+                Names(pass.Accesses, output: false), Names(pass.Accesses, output: true)));
+        }
+        return new FramePlan([.. passes]);
+    }
+
+    private static string GroupPath(GraphLayout layout, int group)
+    {
+        string path = "";
+        for (int g = group; g >= 0; g = layout.Groups[g].ParentIndex)
+            path = path.Length == 0 ? layout.Groups[g].Name : layout.Groups[g].Name + " / " + path;
+        return path;
+    }
+
+    private static string Names(PassResourceAccess[] accesses, bool output)
+    {
+        List<string> names = [];
+        foreach (PassResourceAccess access in accesses)
+        {
+            string name = RenderResourceID.ToString(access.Id) ?? access.Id.ToString();
+            if (access.IsOutput == output && !names.Contains(name))
+                names.Add(name);
+        }
+        return string.Join(", ", names);
+    }
+}

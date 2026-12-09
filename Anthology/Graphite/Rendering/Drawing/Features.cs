@@ -1527,7 +1527,10 @@ internal sealed class FeaturePass
     public void Add()
     {
         if (!Feature.HasWork(View.View))
+        {
+            View.Frame.NoteNoWork(Name);
             return;
+        }
         View.Graph.AddPass(Name, _setup, static (context, pass) => pass.Render(context));
     }
 
