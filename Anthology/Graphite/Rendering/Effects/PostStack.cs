@@ -429,7 +429,7 @@ public sealed class Gtao : ScreenLightingFeature
         _properties.SetInt(s_directionSamples, _settings.DirectionSamples);
         _properties.SetFloat(s_radius, _settings.Radius);
         _properties.SetFloat(s_intensity, _settings.Intensity);
-        _properties.SetFloat2(s_noiseScale, size / 256f);
+        _properties.SetFloat2(s_noiseScale, size / new Float2(context.Noise.Width, context.Noise.Height));
         _properties.SetFloat2(s_jitterOffset, new Float2(Halton.Of(frame, 2), Halton.Of(frame, 3)));
         context.Fullscreen(_ao, ao, _properties);
 
@@ -497,7 +497,7 @@ public sealed class ScreenSpaceReflections : LibraryEffect
     private Settings _settings;
     private (bool MipMap, bool Temporal, float Scale) _declared = (true, true, 0.5f);
 
-    private readonly record struct Settings(float RayDistance, float BrdfBias, bool RayReuse, bool Normalization, bool Fireflies, float TemporalScale, float TemporalResponse, bool ReflectionVelocity, float ScreenFade);
+    private readonly record struct Settings(int MaxSteps, float BrdfBias, bool RayReuse, bool Normalization, bool Fireflies, float TemporalScale, float TemporalResponse, bool ReflectionVelocity, float ScreenFade);
 
     private sealed class ViewState
     {
@@ -526,7 +526,7 @@ public sealed class ScreenSpaceReflections : LibraryEffect
     public EffectResolution RayResolution { get; set; } = EffectResolution.Half;
 
     /// <summary>Most ray march steps, 1 to 100.</summary>
-    public float RayDistance { get; set; } = 70;
+    public int MaxSteps { get; set; } = 70;
 
     /// <summary>Pulls rays toward the mirror direction, 0 the whole GGX lobe to 1 a mirror.</summary>
     public float BrdfBias { get; set; } = 0.7f;
@@ -560,7 +560,7 @@ public sealed class ScreenSpaceReflections : LibraryEffect
 
     public override void Extract()
     {
-        _settings = new Settings(Math.Clamp(RayDistance, 1, 100), Math.Clamp(BrdfBias, 0, 1), RayReuse, Normalization, ReduceFireflies, TemporalScale, Math.Clamp(TemporalResponse, 0, 1), ReflectionVelocity, Math.Clamp(ScreenFadeSize, 0, 1));
+        _settings = new Settings(Math.Clamp(MaxSteps, 1, 100), Math.Clamp(BrdfBias, 0, 1), RayReuse, Normalization, ReduceFireflies, TemporalScale, Math.Clamp(TemporalResponse, 0, 1), ReflectionVelocity, Math.Clamp(ScreenFadeSize, 0, 1));
         _declared = (UseMipMap, UseTemporal, RayResolution.Scale());
     }
 
@@ -602,11 +602,12 @@ public sealed class ScreenSpaceReflections : LibraryEffect
         state.GBuffer.BindSurface(context, _properties, context.PointClamp);
         _properties.SetTexture(s_cameraMotionVectorsTexture, context.Motion!, context.PointClamp);
         _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
-        _properties.SetFloat2(s_noiseSize, new Float2(256, 256));
-        _properties.SetFloat4(s_jitterSizeAndOffset, new Float4(raySize.X / 256f, raySize.Y / 256f, jitter.X, jitter.Y));
+        Float2 noiseSize = new(context.Noise.Width, context.Noise.Height);
+        _properties.SetFloat2(s_noiseSize, noiseSize);
+        _properties.SetFloat4(s_jitterSizeAndOffset, new Float4(raySize.X / noiseSize.X, raySize.Y / noiseSize.Y, jitter.X, jitter.Y));
         _properties.SetFloat2(s_resolveSize, screen);
         _properties.SetFloat2(s_screenSize, screen);
-        _properties.SetFloat(s_numSteps, _settings.RayDistance);
+        _properties.SetFloat(s_numSteps, _settings.MaxSteps);
         _properties.SetFloat(s_brdfBias, _settings.BrdfBias);
         _properties.SetFloat(s_edgeFactor, _settings.ScreenFade);
         _properties.SetFloat(s_maxMipMap, MaxMip);
