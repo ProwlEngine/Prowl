@@ -598,7 +598,7 @@ public class PaperSurface : Component
         private readonly List<RenderView> _stalePasses = [];
 
         public ScreenFeature(Renderer renderer) : base(RenderSlot.Ui, order: 10, runsOn: ViewKinds.Game | ViewKinds.RenderTexture | ViewKinds.Preview)
-            => _copy = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "Paper Surface Copy");
+            => _copy = renderer.SharedPrograms.Copy(this);
 
         public override void Extract()
         {
@@ -650,7 +650,6 @@ public class PaperSurface : Component
 
         public void Release()
         {
-            Graphics.DeferDispose(_copy);
             foreach ((PaperRenderer.UiPass pass, ulong _) in _passes.Values) Graphics.DeferDispose(pass);
             _passes.Clear();
         }

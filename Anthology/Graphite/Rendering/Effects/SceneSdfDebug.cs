@@ -45,7 +45,7 @@ public sealed class SceneSdfDebug : LibraryEffect
     public SceneSdfDebug(Renderer renderer) : base(renderer, RenderSlot.DisplayPost)
     {
         _program = Program("SceneSdfDebug", lit: true);
-        _passThrough = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "SceneSdfDebug pass through");
+        _passThrough = Resources.Copy(this);
         Order = 1000;
     }
 

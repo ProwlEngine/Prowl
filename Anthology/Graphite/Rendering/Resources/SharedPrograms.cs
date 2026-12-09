@@ -13,11 +13,14 @@ public sealed class SharedPrograms : IDisposable
     private readonly Renderer _renderer;
     private readonly Dictionary<(string File, string Defines, bool Source, bool Lit, BlendStateDescription? Blend), FullscreenProgram> _programs = [];
     private readonly Dictionary<string, LazyCompute> _computes = [with(StringComparer.Ordinal)];
+    private FullscreenProgram? _copy;
 
     internal SharedPrograms(Renderer renderer) => _renderer = renderer;
 
     public void Dispose()
     {
+        _copy?.Dispose();
+        _copy = null;
         foreach (FullscreenProgram program in _programs.Values)
             program.Dispose();
         _programs.Clear();
@@ -57,6 +60,17 @@ public sealed class SharedPrograms : IDisposable
             }
             user.Uses(program);
             return program;
+        }
+    }
+
+    /// <summary>The program drawing the source colour unchanged, made the first time. Host thread.</summary>
+    public FullscreenProgram Copy(RenderFeature user)
+    {
+        lock (_programs)
+        {
+            _copy ??= _renderer.CreateFullscreenProgram(InternalShaders.CopyBack, "Graphite/Copy");
+            user.Uses(_copy);
+            return _copy;
         }
     }
 }

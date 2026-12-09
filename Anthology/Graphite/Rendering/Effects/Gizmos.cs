@@ -1031,7 +1031,7 @@ public sealed class Gizmos : RenderFeature, IDisposable
         _white = _device.ResourceFactory.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
         _white.Name = "Gizmo white";
         _device.UpdateTexture<byte>(_white, [255, 255, 255, 255], TextureRegion.Whole(_white));
-        _copy = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "Graphite/GizmoCopy");
+        _copy = renderer.SharedPrograms.Copy(this);
 
         ShaderDescription description = renderer.CompileGraphicsProgram(Source, "Graphite/Gizmos");
         description.VertexLayouts =
@@ -1253,7 +1253,6 @@ public sealed class Gizmos : RenderFeature, IDisposable
         }
         _gpu.Clear();
         _program.Dispose();
-        _copy.Dispose();
         _white.Dispose();
     }
 }
