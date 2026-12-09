@@ -157,6 +157,10 @@ internal static partial class MiniAudioExNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial UInt64 ma_ex_audio_source_get_pcm_length(IntPtr source);
 
+    [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_ex_audio_source_get_clip")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial IntPtr ma_ex_audio_source_get_clip(IntPtr source);
+
     [LibraryImport(LIB_MINIAUDIO_EX, EntryPoint = "ma_ex_audio_source_set_loop")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void ma_ex_audio_source_set_loop(IntPtr source, UInt32 loop);
