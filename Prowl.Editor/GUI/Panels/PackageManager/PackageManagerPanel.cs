@@ -360,6 +360,10 @@ public sealed partial class PackageManagerPanel : DockPanel
             bool toRestore = manager.Packages.Any(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null);
             MenuItem(menu, Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null), EditorIcons.Download,
                 !CanChange(manager) ? BlockedTooltip() : !toRestore ? Loc.Get("pkg.nothing_to_restore") : null);
+            IReadOnlyList<string> removed = manager.RemovedDefaults();
+            if (removed.Count > 0)
+                MenuItem(menu, Loc.Get("pkg.restore_defaults"), () => manager.RestoreDefaults(), EditorIcons.CircleArrowUp,
+                    !CanChange(manager) ? BlockedTooltip() : null);
             MenuItem(menu, Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), EditorIcons.ArrowsRotate,
                 manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : null,
                 ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")));

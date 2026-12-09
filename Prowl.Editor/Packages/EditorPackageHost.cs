@@ -37,10 +37,45 @@ public sealed class EditorPackageHost : IPackageHost
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
+        s_coreUpdatesOffered = false;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
         lock (s_failuresTold) s_failuresTold.Clear();
         return manager;
+    }
+
+    private static bool s_coreUpdatesOffered;
+
+    private static void OfferCoreUpdates(PackageManager manager, Project project)
+    {
+        var pending = new CoreUpdates(project.LibraryPath);
+        IReadOnlyList<CoreUpdate> updates = pending.Pending(manager.Packages);
+        if (updates.Count == 0) return;
+
+        DialogModal? dialog = null;
+        dialog = Origami.Dialog(Loc.Get("pkg.core_title"), paper =>
+        {
+            GUI.Panels.PackageDialogs.Paragraph(paper, "pkd_core_body", Loc.Get("pkg.core_body"), Theming.EditorTheme.Ink500);
+            for (int i = 0; i < updates.Count; i++)
+                GUI.Panels.PackageDialogs.Note(paper, $"pkd_core{i}", Theming.EditorIcons.CircleArrowUp, Theming.EditorTheme.Ink400,
+                    $"{manager.Find(updates[i].Name)?.Title ?? updates[i].Name}: {updates[i].From} -> {updates[i].To}");
+        }, 460);
+        dialog.Button(Loc.Get("pkg.core_update"), () =>
+        {
+            Modal.Remove(dialog!);
+            foreach (CoreUpdate update in updates) manager.Update(update.Name, update.To);
+        }, OrigamiVariant.Primary);
+        dialog.Button(Loc.Get("pkg.core_notes"), () =>
+        {
+            foreach (CoreUpdate update in updates)
+                Utils.EditorUtils.OpenUrl($"https://github.com/{ProwlSource.Repository}/releases/tag/{Uri.EscapeDataString($"pkg/{update.Name}/{update.To}")}");
+        });
+        dialog.Button(Loc.Get("pkg.core_skip"), () =>
+        {
+            Modal.Remove(dialog!);
+            foreach (CoreUpdate update in updates) pending.Skip(update);
+        });
+        dialog.Button(Loc.Get("pkg.core_later"), () => Modal.Remove(dialog!));
     }
 
     private static readonly HashSet<string> s_chainRestores = new(StringComparer.OrdinalIgnoreCase);
@@ -79,6 +114,13 @@ public sealed class EditorPackageHost : IPackageHost
             s_openRestoreSettled = true;
             attached.SettleCompileInputs();
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
+        }
+
+        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && EditorApplication.Instance != null
+            && PackageManager.Instance is { IsBusy: false } settled && Project.Current is { } project)
+        {
+            s_coreUpdatesOffered = true;
+            OfferCoreUpdates(settled, project);
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;

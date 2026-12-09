@@ -178,7 +178,7 @@ public sealed partial class PackageManagerPanel
         if (ShowsUpdateButton(package, status))
         {
             string target = UpdateTarget(package, status);
-            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : status.LatestVersion))
+            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : status.LatestVersion, update: !FollowsBranch(package)))
                 .Primary().Small().LeadingIcon(EditorIcons.CircleArrowUp).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
         }
 
@@ -927,12 +927,18 @@ public sealed partial class PackageManagerPanel
         return (Loc.Get("pkg.make_local_copy_instead"), () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)));
     }
 
-    private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target)
+    private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target, bool update = false)
     {
+        void Change(bool overwriteChanges)
+        {
+            if (update && target != null) manager.Update(package.Name, target, overwriteChanges);
+            else manager.ChangeVersion(package.Name, target, overwriteChanges);
+        }
+
         bool unsaved = UnsavedScripts(package).Count > 0;
         if (!MayHaveEdits(package, status, unsaved))
         {
-            manager.ChangeVersion(package.Name, target);
+            Change(overwriteChanges: false);
             return;
         }
 
@@ -940,7 +946,7 @@ public sealed partial class PackageManagerPanel
         (string, Action) alternative = LocalCopyInstead(manager, package, info);
         ConfirmSaving(package, Loc.Get("pkg.update_modified_title", new { name = package.Title }),
             package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"),
-            Loc.Get("pkg.update_anyway"), danger: true, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true), info, alternative);
+            Loc.Get("pkg.update_anyway"), danger: true, () => Change(overwriteChanges: true), info, alternative);
     }
 
     private static void ConfirmRevert(PackageManager manager, InstalledPackage package)
