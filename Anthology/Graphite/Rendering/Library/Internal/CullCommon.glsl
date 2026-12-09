@@ -35,6 +35,7 @@ layout(set = 0, binding = 6, std430) readonly buffer Cull_View
                            // that draws everything in its frustum as the words hold nothing yet
     vec4 screen;           // width, height and their reciprocals, in pixels
     mat4 viewProjection;   // camera relative and without jitter
+    vec4 cull;             // the screen size below which nothing draws, 0 for none, then unused
 } view;
 layout(set = 0, binding = 7, std430) readonly buffer Cull_Maps { uint maps[]; };
 layout(set = 0, binding = 8, std430) buffer Cull_Commands { uint commands[]; };
@@ -222,6 +223,13 @@ uint Cull(uint index)
     if (!Sphere((centerHigh.xyz - view.cameraHigh.xyz) + (centerLow.xyz - view.cameraLow.xyz), centerHigh.w))
         return 0u;
 
+    // A renderable's projected diameter over the view height, its LOD bias applied
+    float size = centerHigh.w * view.lod.x * uintBitsToFloat(object.y);
+    if (view.levels.w == 0)
+        size /= max(length((centerHigh.xyz - view.lodHigh.xyz) + (centerLow.xyz - view.lodLow.xyz)), 1e-6);
+    if (size < view.cull.x)
+        return 0u;
+
     uint levels = shapes[shape] & 0xFFu;
     bool keeps = view.counts.w != 0u, kept = false;
     uint stamp = view.counts.z;
@@ -233,9 +241,6 @@ uint Cull(uint index)
         if (chosen < 0)
         {
             // A level coarser than the one the view last kept waits until the size falls the hysteresis share under its own
-            float size = centerHigh.w * view.lod.x * uintBitsToFloat(object.y);
-            if (view.levels.w == 0)
-                size /= max(length((centerHigh.xyz - view.lodHigh.xyz) + (centerLow.xyz - view.lodLow.xyz)), 1e-6);
             int previous = keeps && state.y == stamp - 1u ? int(state.x & 0xFFu) : -1;
             if (previous < 0 || previous > int(levels))
                 previous = int(levels);

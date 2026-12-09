@@ -147,6 +147,7 @@ public sealed class SceneRendering : IDisposable
         worldLod.FadeSeconds = lod.FadeSeconds;
         worldLod.Bias = lod.Bias;
         worldLod.FinestLevel = lod.FinestLevel;
+        worldLod.MinScreenSize = lod.MinScreenSize;
         worldLod.Hysteresis = lod.Hysteresis;
         worldLod.ShadowOffset = lod.ShadowOffset;
         worldLod.CaptureOffset = lod.CaptureOffset;
