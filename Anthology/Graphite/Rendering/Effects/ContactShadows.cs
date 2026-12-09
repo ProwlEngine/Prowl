@@ -9,7 +9,7 @@ namespace Prowl.Graphite.Rendering;
 /// GBuffer toward the sun, for the small gaps and contact points a shadow map misses. It runs before the lighting and
 /// publishes the result as <see cref="RendererOutputs.SunShadowMask"/>, which the lighting dims the sun by.
 /// </summary>
-public sealed class ContactShadows : PostEffect
+public sealed class ContactShadows : LibraryEffect
 {
     private static readonly PropertyID s_depth = "_Depth", s_normal = "_Normal", s_settings = "_Settings";
 

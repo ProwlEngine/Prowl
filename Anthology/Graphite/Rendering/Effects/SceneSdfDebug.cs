@@ -29,7 +29,7 @@ public enum SceneSdfDebugMode
 /// show the image darkened. Draws the image unchanged while the world has no scene SDF, see
 /// <see cref="RenderWorld.SetSceneSdf"/>.
 /// </summary>
-public sealed class SceneSdfDebug : PostEffect
+public sealed class SceneSdfDebug : LibraryEffect
 {
     private static readonly PropertyID s_viewToAnchor = "_ViewToAnchor", s_mode = "_Mode";
 

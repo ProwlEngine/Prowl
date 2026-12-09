@@ -6,11 +6,11 @@ using Prowl.Vector;
 namespace Prowl.Graphite.Rendering;
 
 /// <summary>
-/// A stock effect: its programs built from the library's Graphite/Internal files
+/// An effect of the library: its programs built from its Graphite/Internal files
 /// and its settings copied at Extract. Effects of one renderer share their programs, which the renderer owns. An effect
 /// sits out of its views until its programs are compiled, so the colour passes through unchanged meanwhile.
 /// </summary>
-public abstract class PostEffect(Renderer renderer, RenderSlot slot, FeatureGroup? group = null, SceneTargets sceneReads = SceneTargets.None)
+public abstract class LibraryEffect(Renderer renderer, RenderSlot slot, FeatureGroup? group = null, SceneTargets sceneReads = SceneTargets.None)
     : RenderFeature(slot, group: group, sceneReads: sceneReads)
 {
     private protected SharedPrograms Resources { get; } = renderer.SharedPrograms;
@@ -89,7 +89,7 @@ public enum TonemapOperator
 /// The tonemapper, the Tonemap slot's exclusive feature: an operator into 0 to 1, then the sRGB encode. Later slots
 /// read display encoded colour, which the present decodes for sRGB targets.
 /// </summary>
-public sealed class Tonemapper : PostEffect
+public sealed class Tonemapper : LibraryEffect
 {
     private static readonly PropertyID s_operator = "_TonemapOperator";
 
@@ -123,7 +123,7 @@ public sealed class Tonemapper : PostEffect
 /// from the next frame on, in place of their <see cref="RenderView.EV100"/>. It changes no colour itself. A
 /// layered view measures its first layer and its layers share one exposure.
 /// </summary>
-public sealed class AutoExposure : PostEffect
+public sealed class AutoExposure : LibraryEffect
 {
     private static readonly PropertyID s_mainTex = "_MainTex", s_logMin = "_LogMin", s_logMax = "_LogMax", s_adaptedTex = "_AdaptedTex",
         s_lowPercent = "_LowPercent", s_highPercent = "_HighPercent", s_adaptSpeedUp = "_AdaptSpeedUp", s_adaptSpeedDown = "_AdaptSpeedDown",
@@ -242,7 +242,7 @@ public sealed class AutoExposure : PostEffect
 /// Dual filter bloom: bright colour past a soft knee threshold at half resolution, a chain of downsamples,
 /// upsamples mixing each level with the blurred one below by scatter, added back to the colour.
 /// </summary>
-public sealed class Bloom : PostEffect
+public sealed class Bloom : LibraryEffect
 {
     private static readonly PropertyID s_threshold = "_Threshold", s_softKnee = "_SoftKnee", s_clamp = "_Clamp", s_antiFlicker = "_AntiFlicker",
         s_mainTex = "_MainTex", s_scatter = "_Scatter", s_highTex = "_HighTex", s_bloomTex = "_BloomTex", s_intensity = "_Intensity";
@@ -488,7 +488,7 @@ public sealed class Gtao : ScreenLightingFeature
 /// <see cref="RendererOutputs.Reflections"/>, which the lighting takes in place of the reflection probes in the top
 /// specular lobe.
 /// </summary>
-public sealed class ScreenSpaceReflections : PostEffect
+public sealed class ScreenSpaceReflections : LibraryEffect
 {
     private static readonly PropertyID s_hiZ = "_HiZ";
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_cameraNormalsTexture = "_CameraNormalsTexture",
@@ -676,7 +676,7 @@ public sealed class ScreenSpaceReflections : PostEffect
 /// Motion blur: the colour sampled along each pixel's motion, at most a largest radius in pixels, weighted by how
 /// close each sample's depth is so background does not bleed over foreground.
 /// </summary>
-public sealed class MotionBlur : PostEffect
+public sealed class MotionBlur : LibraryEffect
 {
     private static readonly PropertyID s_motionVectorsTex = "_MotionVectorsTex", s_cameraDepthTexture = "_CameraDepthTexture",
         s_resolution = "_Resolution", s_intensity = "_Intensity", s_samples = "_Samples", s_maxBlurRadius = "_MaxBlurRadius";
@@ -737,7 +737,7 @@ public enum DepthOfFieldQuality
 /// foreground spreads over what is behind it. The focus distance eases toward its target on the GPU, from the first
 /// layer's center when automatic, so a layered view's layers share it.
 /// </summary>
-public sealed class DepthOfField : PostEffect
+public sealed class DepthOfField : LibraryEffect
 {
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_prevFocusTex = "_PrevFocusTex",
         s_useAutoFocus = "_UseAutoFocus", s_manualFocusPoint = "_ManualFocusPoint", s_focusBlend = "_FocusBlend",
@@ -872,7 +872,7 @@ public sealed class DepthOfField : PostEffect
 /// God rays as an HDR effect: bright sky along the line to the sun on screen, decaying each step, added as warm
 /// shafts. The sun is the world's, so a world without a directional light draws none.
 /// </summary>
-public sealed class GodRays : PostEffect
+public sealed class GodRays : LibraryEffect
 {
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_sunDirection = "_SunDirection",
         s_godRayIntensity = "_GodRayIntensity", s_godRayDecay = "_GodRayDecay", s_godRayDensity = "_GodRayDensity", s_godRayWeight = "_GodRayWeight",
@@ -932,7 +932,7 @@ public sealed class GodRays : PostEffect
 /// this order: pixelation, chromatic aberration, sharpening, edges, grading and the LUT, then anti aliasing, then film
 /// grain and vignette so grain is not smoothed away.
 /// </summary>
-public abstract class DisplayEffect : PostEffect
+public abstract class DisplayEffect : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution";
 
@@ -1153,7 +1153,7 @@ public sealed class Vignette(Renderer renderer) : DisplayEffect(renderer, "VIGNE
 }
 
 /// <summary>FXAA 3.11 on display referred colour, in the AntiAliasing group with TAA and SMAA, before film grain and vignette.</summary>
-public sealed class Fxaa : PostEffect
+public sealed class Fxaa : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution", s_edgeThresholdMax = "_EdgeThresholdMax",
         s_edgeThresholdMin = "_EdgeThresholdMin", s_subpixelQuality = "_SubpixelQuality";
@@ -1195,7 +1195,7 @@ public sealed class Fxaa : PostEffect
 /// SMAA 1x with luma edges on display referred colour: edges, blend weights from the reference's area and search
 /// tables, then neighbourhood blending. In the AntiAliasing group with TAA and FXAA.
 /// </summary>
-public sealed class Smaa : PostEffect
+public sealed class Smaa : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution", s_edgeThreshold = "_EdgeThreshold", s_mainTex = "_MainTex",
         s_areaTex = "_AreaTex", s_searchTex = "_SearchTex", s_blendTex = "_BlendTex";
