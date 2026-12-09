@@ -355,3 +355,12 @@ Design/
 .claude/
 Wulferis_Local/
 
+# The package sources and tooling live beside the build output
+!/Build/
+/Build/*
+!/Build/Packages/
+!/Build/PackageCompiler/
+!/Packages/
+!/Packages/**
+/Build/PackageCompiler/**/bin/
+/Build/PackageCompiler/**/obj/
