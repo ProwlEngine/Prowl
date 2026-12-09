@@ -45,7 +45,15 @@ public sealed class Tonemapping : VolumeComponent<G.Tonemapper>
 
     protected override G.Tonemapper CreateFeature(G.Renderer renderer) => new(renderer);
 
-    protected override void Apply(G.Tonemapper feature, Camera camera) => feature.Operator = (G.TonemapOperator)((int)Mode.Value - 1);
+    protected override void Apply(G.Tonemapper feature, Camera camera) => feature.Operator = Mode.Value switch
+    {
+        TonemappingMode.AgXNeutral => G.TonemapOperator.AgXNeutral,
+        TonemappingMode.AgXPunchy => G.TonemapOperator.AgXPunchy,
+        TonemappingMode.Reinhard => G.TonemapOperator.Reinhard,
+        TonemappingMode.RomBinDaHouse => G.TonemapOperator.RomBinDaHouse,
+        TonemappingMode.Uncharted2 => G.TonemapOperator.Uncharted2,
+        _ => G.TonemapOperator.Aces,
+    };
 }
 
 /// <summary>Adapts exposure to the scene's brightness over time, in place of the camera's EV100.</summary>
