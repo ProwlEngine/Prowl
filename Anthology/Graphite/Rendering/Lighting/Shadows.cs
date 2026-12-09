@@ -2039,8 +2039,11 @@ internal sealed partial class FramePipeline
         => LodView.Texels(layer, tile, world.World._lodSnapshot, world.World._lodSnapshot.ShadowOffset);
 
     // A shadow view's casters culled against the given frustum for a tile of the given size, its draw lists ready to record
+    // Texels past a receiver the five texel filter and the normal bias reach
+    private const float ReceiverMarginTexels = 6;
+
     private void DrawShadowView(CameraFrame camera, WorldFrame world, int tile, in ViewLayer layer, in CullFrustum cull, float near, float far, CasterFilter filter, in LodView lod,
-        Keyword[]? keywords = null, RenderableFlags hidden = RenderableFlags.Hidden)
+        Keyword[]? keywords = null, RenderableFlags hidden = RenderableFlags.Hidden, ShadowReceivers? receivers = null)
     {
         ViewDesc view = new()
         {
@@ -2056,6 +2059,7 @@ internal sealed partial class FramePipeline
         camera.ShadowCull = cull;
         camera.ShadowFilter = filter;
         camera.ShadowHidden = hidden;
+        camera.ShadowReceivers = receivers;
         camera.OwnLod = lod;
         ShadowViewsDrawn++;
         PrepareShadowView(camera, view, world, (uint)tile);
@@ -2225,8 +2229,14 @@ internal sealed partial class FramePipeline
                 ViewLayer layer = new() { View = rotation, Projection = projection, Position = cascade.Center };
                 LodSettings lods = camera.World.World._lodSnapshot;
                 LodView lod = LodView.Of(camera.Desc, lods, null);
-                DrawShadowView(cascade.Camera!, camera.World, (int)resolution, layer, new CullFrustum(cascade.Shape, cascade.Center, nearPlane: false), -reach, radius, CasterFilter.All,
-                    lod with { Offset = lod.Offset + lods.ShadowOffset }, camera.Desc.Keywords, RenderableFlagsExtensions.HiddenIn(camera.Desc.Kind));
+                CullFrustum cull = new(cascade.Shape, cascade.Center, nearPlane: false);
+
+                // Only a cascade fitted every frame can trust this frame's view, the others are read until their next fit
+                bool everyFrame = c == 0 && !around;
+                ShadowReceivers receivers = new(cull, cascade.Center, radius, light.Direction, everyFrame ? new CullFrustum(view.Layers, view.LayerCount) : null,
+                    ReceiverMarginTexels * 2f * radius / resolution);
+                DrawShadowView(cascade.Camera!, camera.World, (int)resolution, layer, cull, -reach, radius, CasterFilter.All,
+                    lod with { Offset = lod.Offset + lods.ShadowOffset }, camera.Desc.Keywords, RenderableFlagsExtensions.HiddenIn(camera.Desc.Kind), receivers);
                 cascade.Draws.Add(new ShadowDraw(cascade.Camera!, whole, Clear: true, cascadeLight.Light, c, Cascade: true));
             }
 

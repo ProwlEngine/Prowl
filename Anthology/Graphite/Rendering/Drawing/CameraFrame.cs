@@ -286,7 +286,7 @@ internal sealed class CameraFrame : IDisposable
     public uint CullObjects;
     private uint[] _cullWords = new uint[CullViewWords];
     private uint[] _maps = [];
-    private const int CullViewWords = OcclusionWords + 28, OcclusionWords = 184 + 8 * MaxCullLists, MaxCullLists = 16;
+    private const int CullViewWords = OcclusionWords + 60, OcclusionWords = 184 + 8 * MaxCullLists, MaxCullLists = 16;
 
     /// <summary>The buffers the view and its draws read, collected each frame.</summary>
     public readonly BufferSet Buffers = new();
@@ -297,6 +297,9 @@ internal sealed class CameraFrame : IDisposable
 
     /// <summary>The flags that keep a caster out of this shadow view: those of the view it is drawn for, for a view's own cascades.</summary>
     public RenderableFlags ShadowHidden = RenderableFlags.Hidden;
+
+    /// <summary>Where a cascade's shadow is read, which its casters must reach, null for other shadow views.</summary>
+    public ShadowReceivers? ShadowReceivers;
 
     /// <summary>How a shadow or voxel view picks levels of detail, set before it is prepared. Other views pick by their layers.</summary>
     public LodView OwnLod = LodView.OwnMesh;
@@ -742,6 +745,18 @@ internal sealed class CameraFrame : IDisposable
         bool keeps = view.Lod.State != null;
         (_cullWords[180], _cullWords[181], _cullWords[182], _cullWords[183]) = (objects, (uint)lists, CullStamp, keeps ? 1u : 0);
         floats[OcclusionWords + 24] = view.Lod.MinSize;
+        if (view.Receivers is { } receivers)
+        {
+            (floats[OcclusionWords + 28], floats[OcclusionWords + 29], floats[OcclusionWords + 30], floats[OcclusionWords + 31]) = (receivers.Center.X, receivers.Center.Y, receivers.Center.Z, receivers.Radius);
+            (floats[OcclusionWords + 32], floats[OcclusionWords + 33], floats[OcclusionWords + 34]) = (receivers.Direction.X, receivers.Direction.Y, receivers.Direction.Z);
+            _cullWords[OcclusionWords + 35] = (uint)receivers.PlaneCount;
+            for (int i = 0; i < receivers.PlaneCount; i++)
+            {
+                Float4 plane = receivers.Planes[i];
+                int at = OcclusionWords + 36 + i * 4;
+                (floats[at], floats[at + 1], floats[at + 2], floats[at + 3]) = (plane.X, plane.Y, plane.Z, plane.W);
+            }
+        }
         CullObjects = objects;
 
         if (CullFrozen && _frozen)

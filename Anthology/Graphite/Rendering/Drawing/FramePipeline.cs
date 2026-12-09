@@ -993,7 +993,7 @@ internal sealed partial class FramePipeline : IDisposable
         camera.BinSphereList.Clear();
         if (shadow)
         {
-            world.Buckets.Cull(frustum, view.CullingMask, lod, camera.ShadowFilter, camera.ShadowHidden);
+            world.Buckets.Cull(frustum, view.CullingMask, lod, camera.ShadowFilter, camera.ShadowHidden, camera.ShadowReceivers);
             if (camera.ShadowFilter == CasterFilter.StaticOnly)
                 camera.Sink.Begin(camera, world, frustum, 0);
             else

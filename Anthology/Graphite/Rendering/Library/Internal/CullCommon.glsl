@@ -36,6 +36,9 @@ layout(set = 0, binding = 6, std430) readonly buffer Cull_View
     vec4 screen;           // width, height and their reciprocals, in pixels
     mat4 viewProjection;   // camera relative and without jitter
     vec4 cull;             // the screen size below which nothing draws, 0 for none, then unused
+    vec4 receiverSphere;   // a cascade's sphere relative to the camera, radius 0 for a view without receivers
+    vec4 receiverLight;    // the way the light travels, then how many receiver planes there are as uint bits
+    vec4 receiverPlanes[6];
 } view;
 layout(set = 0, binding = 7, std430) readonly buffer Cull_Maps { uint maps[]; };
 layout(set = 0, binding = 8, std430) buffer Cull_Commands { uint commands[]; };
@@ -68,6 +71,30 @@ bool Sphere(vec3 center, float radius)
             return true;
     }
     return false;
+}
+
+// Whether a caster's sphere, swept the way the light travels, reaches where the cascade is read
+bool ReachesReceivers(vec3 center, float radius)
+{
+    vec4 sphere = view.receiverSphere;
+    if (sphere.w <= 0.0)
+        return true;
+    vec3 direction = view.receiverLight.xyz, toSphere = sphere.xyz - center;
+    float along = dot(toSphere, direction);
+    if (along + radius < -sphere.w)
+        return false;
+    vec3 across = toSphere - direction * along;
+    float reach = sphere.w + radius;
+    if (dot(across, across) > reach * reach)
+        return false;
+    uint planes = floatBitsToUint(view.receiverLight.w);
+    for (uint i = 0u; i < planes; i++)
+    {
+        vec4 p = view.receiverPlanes[i];
+        if (dot(p.xyz, direction) <= 0.0 && dot(p.xyz, center) + p.w < -radius)
+            return false;
+    }
+    return true;
 }
 
 bool Box(vec3 center, vec3 extents)
@@ -220,7 +247,8 @@ uint Cull(uint index)
     if (view.masks.z != 0u && ((flags & StaticFlag) != 0u) != (view.masks.z == StaticOnly))
         return 0u;
     vec4 centerHigh = bounds[index * 3u], centerLow = bounds[index * 3u + 1u];
-    if (!Sphere((centerHigh.xyz - view.cameraHigh.xyz) + (centerLow.xyz - view.cameraLow.xyz), centerHigh.w))
+    vec3 relative = (centerHigh.xyz - view.cameraHigh.xyz) + (centerLow.xyz - view.cameraLow.xyz);
+    if (!Sphere(relative, centerHigh.w) || !ReachesReceivers(relative, centerHigh.w))
         return 0u;
 
     // A renderable's projected diameter over the view height, its LOD bias applied

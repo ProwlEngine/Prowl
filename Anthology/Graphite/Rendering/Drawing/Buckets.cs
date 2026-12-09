@@ -695,7 +695,75 @@ internal readonly struct CullFrustum
 }
 
 /// <summary>How a view culls on the GPU: the frustum, which renderables it takes and how it picks their levels.</summary>
-internal readonly record struct GpuCullView(CullFrustum Frustum, uint CullingMask, CasterFilter Filter, RenderableFlags Hidden, LodView Lod);
+internal readonly record struct GpuCullView(CullFrustum Frustum, uint CullingMask, CasterFilter Filter, RenderableFlags Hidden, LodView Lod, ShadowReceivers? Receivers = null);
+
+/// <summary>
+/// Where a cascade's shadow is read: inside its sphere and, for a cascade fitted every frame, the camera's view. A caster
+/// whose bounds, swept the way the light travels, miss that space shades nothing through the cascade.
+/// </summary>
+internal readonly struct ShadowReceivers
+{
+    public const int MaxPlanes = 6;
+
+    [InlineArray(MaxPlanes)]
+    public struct PlaneSet
+    {
+        private Float4 _first;
+    }
+
+    /// <summary>The camera's planes, inside where positive, relative to the cull's camera and moved out by the margin. None for a cascade kept between fits.</summary>
+    public readonly PlaneSet Planes;
+    public readonly int PlaneCount;
+
+    /// <summary>The sphere relative to the cull's camera, its radius widened by the margin.</summary>
+    public readonly Float3 Center;
+    public readonly float Radius;
+
+    /// <summary>The way the light travels.</summary>
+    public readonly Float3 Direction;
+
+    /// <summary>The space for a sphere and, given one, a camera, widened by margin for the filter and bias reaching past a receiver.</summary>
+    public ShadowReceivers(in CullFrustum cull, Double3 center, float radius, Float3 direction, in CullFrustum? camera, float margin)
+    {
+        Center = cull.Relative(center);
+        Radius = radius + margin;
+        float length = MathF.Sqrt(direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z);
+        Direction = length > 1e-6f ? direction / length : new Float3(0, -1, 0);
+        if (camera is { Layers: 1 } view)
+        {
+            Float3 offset = view.Relative(cull.Camera);
+            PlaneCount = view.PlaneCount(0);
+            for (int i = 0; i < PlaneCount; i++)
+            {
+                Float4 p = view.Plane(0, i);
+                p.W += p.X * offset.X + p.Y * offset.Y + p.Z * offset.Z + margin;
+                Planes[i] = p;
+            }
+        }
+    }
+
+    /// <summary>Whether a caster's sphere relative to the cull's camera, swept along the light, reaches the space.</summary>
+    public bool Reaches(Float3 c, float radius)
+    {
+        Float3 toSphere = Center - c;
+        float along = toSphere.X * Direction.X + toSphere.Y * Direction.Y + toSphere.Z * Direction.Z;
+        if (along + radius < -Radius)
+            return false;
+        Float3 across = toSphere - Direction * along;
+        float reach = Radius + radius;
+        if (across.X * across.X + across.Y * across.Y + across.Z * across.Z > reach * reach)
+            return false;
+
+        // Behind a camera plane the light never carries it across
+        for (int i = 0; i < PlaneCount; i++)
+        {
+            Float4 p = Planes[i];
+            if (p.X * Direction.X + p.Y * Direction.Y + p.Z * Direction.Z <= 0 && p.X * c.X + p.Y * c.Y + p.Z * c.Z + p.W < -radius)
+                return false;
+        }
+        return true;
+    }
+}
 
 /// <summary>
 /// The commands of a list the GPU cull fills: one for each bucket of the pass in order, then, when the view fades, a fade
@@ -924,6 +992,7 @@ internal sealed class BucketSet
     private bool[] _onGpu = [];
     private readonly List<int> _rebuilt = [];
     private GpuCullView? _gpuView;
+    private ShadowReceivers? _receivers;
     private int _gpuIds;
     private readonly Stack<int> _freeGpuIds = new();
     private Shape?[] _shapeOf = [];
@@ -1430,11 +1499,13 @@ internal sealed class BucketSet
         => Cull(frustum, cullingMask, LodView.OwnMesh, filter, hidden);
 
     /// <summary>Culls as the other overload does, each renderable at the level of detail the view picks for it.</summary>
-    public void Cull(in CullFrustum frustum, uint cullingMask, in LodView lod, CasterFilter filter = CasterFilter.All, RenderableFlags hidden = RenderableFlags.Hidden)
+    public void Cull(in CullFrustum frustum, uint cullingMask, in LodView lod, CasterFilter filter = CasterFilter.All, RenderableFlags hidden = RenderableFlags.Hidden, ShadowReceivers? receivers = null)
     {
         bool gpu = GpuCulling && UseGpu;
-        _gpuView = gpu ? new GpuCullView(frustum, cullingMask, filter, hidden, lod) : null;
+        _gpuView = gpu ? new GpuCullView(frustum, cullingMask, filter, hidden, lod, receivers) : null;
+        _receivers = receivers;
         CullObjects(gpu ? _cpuTree : _tree, frustum, cullingMask, lod, filter, hidden);
+        _receivers = null;
         foreach (int index in _world.Deforming)
         {
             if (index < _visible.Length && _visible[index])
@@ -1467,7 +1538,8 @@ internal sealed class BucketSet
                 && (_world.Flags[index] & hidden) == 0
                 && (filter == CasterFilter.All || _world.CachesShadow(index) == (filter == CasterFilter.StaticOnly))
                 && (_world.LayerMask[index] & cullingMask) != 0
-                && frustum.Sphere(_world.WorldCenter[index], _world.WorldRadius[index]))
+                && frustum.Sphere(_world.WorldCenter[index], _world.WorldRadius[index])
+                && (_receivers is not { } receivers || receivers.Reaches(frustum.Relative(_world.WorldCenter[index]), _world.WorldRadius[index])))
             {
                 int level = Level(index, lod);
                 if (level < 0)
