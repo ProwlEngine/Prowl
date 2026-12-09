@@ -1004,7 +1004,8 @@ public sealed class FeatureBuilder
         List<(ViewShadows.Cascade Cascade, TextureHandle Handle)> targets = _pass.Cascades;
         targets.Clear();
         View.Frame.Buffers.ReadWorld(FrameGraph, _graph, camera.World);
-        List<RenderTexture> written = [];
+        List<RenderTexture> written = _pass.WrittenCascades;
+        written.Clear();
         foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
         {
             for (int c = 0; c < light.Count; c++)
@@ -1477,6 +1478,7 @@ internal sealed class FeaturePass
 
     /// <summary>The cascades the feature declared this frame, with their textures.</summary>
     public readonly List<(ViewShadows.Cascade Cascade, TextureHandle Handle)> Cascades = [];
+    public readonly List<RenderTexture> WrittenCascades = [];
     public bool Draws;
     public bool PassedThrough;
     public bool EncodesForDisplay;
