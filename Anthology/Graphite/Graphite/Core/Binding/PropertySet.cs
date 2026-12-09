@@ -86,6 +86,9 @@ public sealed partial class PropertySet
     /// <summary>Sets int4 uniform.</summary>
     public void SetInt4(PropertyID name, Int4 v) => WriteUniform(name, v, UniformScalarType.Int4);
 
+    /// <summary>Sets uint uniform.</summary>
+    public void SetUInt(PropertyID name, uint v) => WriteUniform(name, v, UniformScalarType.UInt1);
+
     /// <summary>Sets a bool uniform.</summary>
     public void SetBool(PropertyID name, bool v) => WriteUniform(name, v ? 1u : 0u, UniformScalarType.UInt1);
 
