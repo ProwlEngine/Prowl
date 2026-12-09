@@ -17,7 +17,7 @@ void main()
 {
     Graphite_ViewData view = Graphite_PostView();
     vec4 clip = view.viewProjection * vec4(-_SunDirection * 10000.0, 1.0);
-    vec2 sunUV = vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+    vec2 sunUV = Graphite_ClipToUV(clip);
 
     vec4 color = Graphite_SampleSource(vUV);
     vec2 deltaUV = (vUV - sunUV) * _GodRayDensity / float(_GodRaySamples);

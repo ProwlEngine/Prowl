@@ -753,12 +753,11 @@ void main()
     }
 
     vec3 ray = normalize(Graphite_RelativeFromDepth(view, gl_FragCoord.xy / _CloudLowResolution, 1.0));
-    vec3 shift = (view.cameraHigh.xyz - view.previousCameraHigh.xyz) + (view.cameraLow.xyz - view.previousCameraLow.xyz);
-    vec3 point = ray * (distance > 0.0 ? distance : 1e6) + shift - vec3(_CloudWindMoved.x, 0.0, _CloudWindMoved.y);
+    vec3 point = ray * (distance > 0.0 ? distance : 1e6) + Graphite_CameraMoved(view) - vec3(_CloudWindMoved.x, 0.0, _CloudWindMoved.y);
     vec4 previous = view.previousViewProjection * vec4(point, 1.0);
     if (previous.w <= 0.0)
         return;
-    vec2 uv = vec2(previous.x / previous.w * 0.5 + 0.5, 0.5 - previous.y / previous.w * 0.5);
+    vec2 uv = Graphite_ClipToUV(previous);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return;
 

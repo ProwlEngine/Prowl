@@ -153,7 +153,7 @@ void main()
     float current = Graphite_Sample(_MainTex, vUV).r;
     float depth = Graphite_Sample(_CameraDepthTexture, vUV).r;
     Graphite_ViewData view = Graphite_PostView();
-    vec2 prevUV = depth <= 0.0 ? vUV : Graphite_PostPreviousUV(view, Graphite_RelativeFromDepth(view, vUV, depth));
+    vec2 prevUV = depth <= 0.0 ? vUV : Graphite_PreviousUV(view, Graphite_RelativeFromDepth(view, vUV, depth));
 
     // Bound the history to the current 3x3 range so it cannot ghost where occlusion changed
     vec2 texel = 1.0 / vec2(Graphite_Size(_MainTex, 0));
@@ -180,7 +180,7 @@ uniform vec2 _ScreenSize;
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return Graphite_PostLinearDepth(view, uv, Graphite_Sample(_CameraDepthTexture, uv).r);
+    return Graphite_ViewLinearDepth(view, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 // Depth aware, its taps a texel of the full resolution apart, the depth difference taken as a fraction

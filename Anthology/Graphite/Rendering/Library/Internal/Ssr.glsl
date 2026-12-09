@@ -91,8 +91,8 @@ bool Trace(vec3 startScreen, vec3 reflViewDir, float jitter, out vec2 hitUV)
         c1 = ssr_View.projection * vec4(startView + reflViewDir * reach, 1.0);
     }
     vec3 n0 = c0.xyz / c0.w, n1 = c1.xyz / c1.w;
-    vec2 p0 = vec2(n0.x * 0.5 + 0.5, 0.5 - n0.y * 0.5) * _ScreenSize;
-    vec2 p1 = vec2(n1.x * 0.5 + 0.5, 0.5 - n1.y * 0.5) * _ScreenSize;
+    vec2 p0 = Graphite_NdcToUV(n0.xy) * _ScreenSize;
+    vec2 p1 = Graphite_NdcToUV(n1.xy) * _ScreenSize;
     float pixels = length(p1 - p0);
     if (pixels < 1.0)
         return false;
@@ -275,7 +275,7 @@ vec2 ReflectionVelocity(vec2 uv)
     Graphite_ViewData view = Graphite_PostView();
     vec4 rd = Graphite_Sample(_RayCast, uv);
     float hitDepth = max(Graphite_Sample(_CameraDepthTexture, rd.w > 0.0 ? rd.xy : uv).r, 1e-7);
-    return uv - Graphite_PostPreviousUV(view, Graphite_RelativeFromDepth(view, uv, hitDepth));
+    return uv - Graphite_PreviousUV(view, Graphite_RelativeFromDepth(view, uv, hitDepth));
 }
 
 void main()

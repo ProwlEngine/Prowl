@@ -11,9 +11,7 @@ layout(set = 1, binding = 35) uniform sampler Graphite_SceneColorSampler;
 // Where a camera relative position lands on the view's screen textures, uv 0 to 1 from the first row
 vec2 Graphite_RelativeToScreenUV(vec3 relative)
 {
-    vec4 clip = Graphite_RelativeToClip(relative);
-    vec2 ndc = clip.xy / clip.w;
-    return vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    return Graphite_ClipToUV(Graphite_RelativeToClip(relative));
 }
 
 // The scene colour's mip count, the last mip a single texel

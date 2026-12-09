@@ -56,7 +56,7 @@ vec3 Graphite_ShadowBias(vec3 position, vec3 geomNormal, vec3 toLight, float tex
 vec3 Graphite_ShadowCoords(vec4 clip, vec4 rect)
 {
     vec3 ndc = clip.xyz / clip.w;
-    vec2 local = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    vec2 local = Graphite_NdcToUV(ndc.xy);
     return vec3(rect.xy + local * rect.z, clamp(ndc.z, 0.0, 1.0));
 }
 

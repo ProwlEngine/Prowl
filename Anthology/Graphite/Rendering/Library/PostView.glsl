@@ -22,28 +22,6 @@ vec3 Graphite_PostViewPosition(Graphite_ViewData view, vec2 uv, float depth)
     return mat3(view.view) * Graphite_RelativeFromDepth(view, uv, depth);
 }
 
-// The distance along the view of a uv and reversed Z depth
-float Graphite_PostLinearDepth(Graphite_ViewData view, vec2 uv, float depth)
-{
-    return abs(Graphite_PostViewPosition(view, uv, max(depth, 1e-7)).z);
-}
-
-// How far the camera moved since last frame, added to a camera relative position to make it relative to last frame's
-vec3 Graphite_PostCameraMoved(Graphite_ViewData view)
-{
-    return (view.cameraHigh.xyz - view.previousCameraHigh.xyz) + (view.cameraLow.xyz - view.previousCameraLow.xyz);
-}
-
-// Where a camera relative position was on screen last frame, in uv, off screen where it was behind the camera
-vec2 Graphite_PostPreviousUV(Graphite_ViewData view, vec3 relative)
-{
-    vec4 clip = view.previousViewProjection * vec4(relative + Graphite_PostCameraMoved(view), 1.0);
-    if (clip.w <= 0.0)
-        return vec2(-1.0);
-    vec2 ndc = clip.xy / clip.w;
-    return vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-}
-
 // The direction from a camera relative position at a uv toward the camera, the same everywhere when orthographic
 vec3 Graphite_PostTowardCamera(Graphite_ViewData view, vec2 uv, vec3 relative)
 {

@@ -101,7 +101,7 @@ vec4 Graphite_VolumetricFog(vec3 relativePos)
         return vec4(0.0, 0.0, 0.0, 1.0);
     Graphite_ViewData view = Graphite_View();
     vec4 clip = view.viewProjection * vec4(relativePos, 1.0);
-    vec2 uv = vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+    vec2 uv = Graphite_ClipToUV(clip);
     float slice = Graphite_FogSlice(length(relativePos));
     float z = (float(GRAPHITE_VIEW_INDEX) * slices + clamp(slice - 0.5, 0.5, slices - 0.5)) / float(size.z);
 

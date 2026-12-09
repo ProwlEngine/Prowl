@@ -26,16 +26,10 @@ layout(location = 3) out vec3 vLifted;
 vec2 DisplaceCameraMotion(Graphite_ViewData view, vec3 relative)
 {
     vec4 clip = view.viewProjection * vec4(relative, 1.0);
-    vec2 previous = Graphite_PostPreviousUV(view, relative);
+    vec2 previous = Graphite_PreviousUV(view, relative);
     if (clip.w <= 0.0 || previous.x < 0.0)
         return vec2(0.0);
-    return vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5) - previous;
-}
-
-// How far in front of the camera a reversed Z depth lies, under either kind of projection
-float DisplaceDistance(mat4 projection, float depth)
-{
-    return abs((projection[3][2] - depth * projection[3][3]) / (depth * projection[2][3] - projection[2][2]));
+    return Graphite_ClipToUV(clip) - previous;
 }
 
 void main()
@@ -57,7 +51,7 @@ void main()
     {
         pixels[i] = min((first + ivec2(i & 1, i >> 1)) * cell, last);
         float depth = Graphite_Fetch(_Depth, pixels[i], 0).r;
-        distances[i] = depth > 0.0 ? DisplaceDistance(view.projection, depth) : -1.0;
+        distances[i] = depth > 0.0 ? Graphite_ViewLinearDepth(view, depth) : -1.0;
         heights[i] = Graphite_Fetch(_Height, pixels[i], 0).a;
         if (heights[i] > heights[tallest])
             tallest = i;
@@ -95,7 +89,7 @@ void main()
         {
             p += toward * ivec2(notEqual(p, pixels[tallest]));
             float depth = Graphite_Fetch(_Depth, p, 0).r;
-            if (depth > 0.0 && abs(DisplaceDistance(view.projection, depth) - reach) <= gap)
+            if (depth > 0.0 && abs(Graphite_ViewLinearDepth(view, depth) - reach) <= gap)
                 break;
         }
     }

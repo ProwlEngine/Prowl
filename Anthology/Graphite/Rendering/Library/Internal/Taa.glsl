@@ -101,7 +101,7 @@ vec2 Taa_Motion(vec2 uv, vec2 texelSize)
     vec4 previous = view.previousViewProjection * view.inverseViewProjection * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
     if (abs(previous.w) < 1e-8)
         return vec2(0.0);
-    vec2 previousUV = vec2(previous.x / previous.w * 0.5 + 0.5, 0.5 - previous.y / previous.w * 0.5);
+    vec2 previousUV = Graphite_ClipToUV(previous);
     return uv - previousUV;
 }
 

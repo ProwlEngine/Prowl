@@ -14,7 +14,7 @@ uniform float _MaxBlurRadius;
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return Graphite_PostLinearDepth(view, uv, Graphite_Sample(_CameraDepthTexture, uv).r);
+    return Graphite_ViewLinearDepth(view, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 void main()

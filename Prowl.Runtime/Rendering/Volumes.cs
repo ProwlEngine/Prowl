@@ -682,7 +682,7 @@ public enum PostEffectInputs
 /// A texture not loaded yet reads as empty.
 /// The shader reads the colour with Graphite_SampleSource(vUV) and writes outColor. Scene textures asked for through
 /// <see cref="Reads"/> are declared as GRAPHITE_SCREEN_TEXTURE and read with Graphite_Sample or Graphite_Fetch, so the
-/// effect also runs on layered views. Graphite_PostView() gives the view, and Graphite_PostLinearDepth turns a depth
+/// effect also runs on layered views. Graphite_PostView() gives the view, and Graphite_ViewLinearDepth turns a depth
 /// into a distance along it.
 /// <code>
 /// [VolumeComponentMenu("Custom/Invert")]
