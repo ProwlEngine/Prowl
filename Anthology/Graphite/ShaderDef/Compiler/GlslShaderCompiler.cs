@@ -291,6 +291,12 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
             }
         }
 
+        // Marks each constant axis, so library code can tell its spec constant from an axis given as a define
+        foreach (VariantSpace axis in axes)
+        {
+            if (axis.IsConstant)
+                defines[$"GRAPHITE_CONSTANT_{axis.Name}"] = "1";
+        }
         return defines;
     }
 

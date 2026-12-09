@@ -70,9 +70,7 @@ void Terrain_Vertex()
     vColor = v.color;
 #endif
 
-#ifdef TERRAIN_HOLES
     vTerrainHole = vec3(Terrain_PageUV(page), node.x);
-#endif
 
 #ifdef GRAPHITE_STANDARD_FRAME
     vNormal = v.normal;

@@ -11,10 +11,8 @@
 // Discards the pixel when the quad under it is a hole, the quad's lowest corner holding its bit as the physics reads it
 void Terrain_ClipHoles()
 {
-#ifdef TERRAIN_HOLES
-    if (Terrain_IsHole(vTerrainHole))
+    if (TERRAIN_HOLES && Terrain_IsHole(vTerrainHole))
         discard;
-#endif
 }
 
 #endif

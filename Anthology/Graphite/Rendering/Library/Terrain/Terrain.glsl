@@ -9,9 +9,17 @@ uniform sampler2DArray _TerrainHeights;
 uniform sampler2DArray _TerrainNormals;
 uniform vec4 _TerrainParams;    // the height of a 0 sample, metres to a 1 sample, the finest level's quads along x and z
 
-#ifdef TERRAIN_HOLES
-GRAPHITE_STANDARD_VARYING vec3 vTerrainHole;    // uv in the pools and the slice, for the hole bits in every pass
+// TERRAIN_HOLES as a boolean, whether a pass declares it as a constant axis, as a define or not at all
+#ifndef GRAPHITE_CONSTANT_TERRAIN_HOLES
+    #ifdef TERRAIN_HOLES
+        #undef TERRAIN_HOLES
+        #define TERRAIN_HOLES true
+    #else
+        #define TERRAIN_HOLES false
+    #endif
 #endif
+
+GRAPHITE_STANDARD_VARYING vec3 vTerrainHole;    // uv in the pools and the slice, for the hole bits in every pass
 
 #ifdef GRAPHITE_STANDARD_FRAME
 GRAPHITE_STANDARD_VARYING vec3 vTerrainPage;    // uv in the pools and the slice

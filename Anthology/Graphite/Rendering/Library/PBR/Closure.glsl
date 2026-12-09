@@ -33,30 +33,13 @@
 // fuzz lobes from the surroundings only. It keeps thin walled and subsurface whole, the sheet's back lighting included.
 #pragma once
 
-#if defined(PBR_THIN_WALLED) || defined(PBR_TRANSMISSION)
-#define PBR_TRANSMITS
-#endif
+#include "Graphite/PBR/Axes.glsl"
 
-#if defined(PBR_SUBSURFACE) && defined(PBR_THIN_WALLED)
-#define PBR_SHEET
-#define GRAPHITE_LIGHT_BACK
-#elif defined(PBR_SUBSURFACE)
-#define PBR_WRAP
-#endif
+#define GRAPHITE_LIGHT_BACK PBR_SHEET
+#define GRAPHITE_LIGHT_COAT PBR_DIRECT_COAT
 
 #ifdef PBR_TIER_LITE
 #define GRAPHITE_MAX_BLENDED_PROBES 1
-#else
-#ifdef PBR_COAT
-#define PBR_DIRECT_COAT
-#define GRAPHITE_LIGHT_COAT
-#endif
-#ifdef PBR_FUZZ
-#define PBR_DIRECT_FUZZ
-#endif
-#ifdef PBR_ANISOTROPY
-#define PBR_ANISOTROPIC
-#endif
 #endif
 
 #ifdef PBR_TIER_MAX
@@ -71,8 +54,10 @@
 #endif
 
 // Every lobe lit here needs the light in front of the base normal
-#if !defined(GRAPHITE_CUSTOM_BRDF) && !defined(PBR_SHEET) && !defined(PBR_WRAP) && !defined(PBR_DIRECT_COAT) && !defined(PBR_DIRECT_FUZZ)
-#define GRAPHITE_LIGHT_FRONT
+#ifdef GRAPHITE_CUSTOM_BRDF
+#define GRAPHITE_LIGHT_FRONT false
+#else
+#define GRAPHITE_LIGHT_FRONT (!PBR_SHEET && !PBR_WRAP && !PBR_DIRECT_COAT && !PBR_DIRECT_FUZZ)
 #endif
 
 #include "Graphite/Lighting.glsl"
@@ -92,11 +77,9 @@ struct PBR_Closure
     float NdotV;
     float roughness;         // the base specular lobe's, roughened by the coat and after specular antialiasing
     float alpha2;            // its GGX alpha squared
-#ifdef PBR_ANISOTROPIC
-    vec3  tangent;
+    vec3  tangent;           // with anisotropy
     vec3  bitangent;
     vec2  alpha;             // GGX alphas along the tangent and bitangent, filtered
-#endif
 
     float metalness;
     float dielectricEta;     // the relative IOR specular_weight leaves, at least 1, for the Fresnel and energy tables
@@ -112,34 +95,25 @@ struct PBR_Closure
     float diffuseWeight;     // the grey throughput reaching the diffuse lobe, (1 - metalness) (1 - E_spec)
     vec3  diffuseSingle;     // EON's single scattering rho A / pi, times the throughput
     vec3  diffuseMultiple;   // EON's multiple scattering lobe on the view's side, times the throughput
-#ifdef PBR_WRAP
-    vec3  subsurfaceAlbedo;  // subsurface_weight times subsurface_color times the throughput
+    vec3  subsurfaceAlbedo;  // in bulk, subsurface_weight times subsurface_color times the throughput
     vec3  subsurfaceWrap;    // how far past the terminator light wraps, per channel
-#endif
-#ifdef PBR_SHEET
-    float sheetSingle;       // a white EON lobe's terms at the view, the sheet's shape
+    float sheetSingle;       // thin walled, a white EON lobe's terms at the view, the sheet's shape
     float sheetMultiple;
     vec3  sheetReflection;   // 0.5 S (1 - g) times subsurface_weight and the throughput
     vec3  sheetTransmission; // 0.5 S (1 + g) the same way, lit from the far side
-#endif
-#ifdef PBR_TRANSMITS
     vec3  transmission;      // the translucent base's share of what is behind, tinted unless a volume absorbs, below the coat and fuzz
-#endif
 
     vec3  specularAlbedo;    // the compensated directional albedo of the base specular lobes, tinted
     vec3  diffuseAlbedo;     // the diffuse lobe's directional albedo times its throughput
 
-#ifdef PBR_COAT
     float coatWeight;
     vec3  coatNormal;
     float coatNdotV;
     float coatRoughness;     // after specular antialiasing
     float coatAlpha2;
-#ifdef PBR_ANISOTROPIC
     vec3  coatTangent;
     vec3  coatBitangent;
     vec2  coatAlpha;
-#endif
     float coatEta;
     float coatScale;         // coat_weight times the coat's Turquin factor
     float coatAlbedo;        // coat_weight times the coat's compensated directional albedo E_coat
@@ -148,15 +122,12 @@ struct PBR_Closure
     float coatInvMuO;        // 1 over the view's cosine refracted into the coat
     vec3  darkening;         // the modulated darkening factor lerp(1, Delta, C coat_darkening)
     vec3  coatedBase;        // what reaches the base and back toward the view, absorption at the view's angle on both paths
-#endif
 
-#ifdef PBR_FUZZ
     vec3  fuzzNormal;
     vec3  fuzzAxis;          // the LTC frame's X
     vec2  fuzzLtc;           // the inverse LTC matrix's a and b
     vec3  fuzzAlbedo;        // fuzz_weight times fuzz_color times E_fuzz
     float fuzzThroughput;    // 1 - fuzz_weight E_fuzz, untinted
-#endif
 
     vec3  emission;          // nits, before the exposure, under the coat
     float opacity;
@@ -167,13 +138,9 @@ struct PBR_Closure
 struct PBR_Indirect
 {
     vec3 irradiance;         // diffuse light over pi from the lightmap, probes or sky, so a white Lambert surface reflects it as is
-#ifdef PBR_SHEET
-    vec3 irradianceBack;     // the same on the far side, the normal flipped
-#endif
+    vec3 irradianceBack;     // thin walled subsurface, the same on the far side, the normal flipped
     vec3 specular;          // the base specular lobe's probe radiance, its specular and horizon occlusion applied
-#ifdef PBR_COAT
     vec3 coat;               // the coat lobe's, the same way
-#endif
 };
 
 
@@ -192,13 +159,15 @@ PBR_Closure PBR_Prepare(PBR_Params p, vec3 relativePos, vec3 view, vec3 geomNorm
     float specularRoughness = rb;
     float baseEta = max(p.specularIor, 1e-4);
     float eta = baseEta;
-#ifdef PBR_COAT
-    C = clamp(p.coatWeight, 0.0, 1.0);
-    float rc = clamp(p.coatRoughness, 0.0, 1.0);
-    float nc = max(p.coatIor, 1e-4);
-    rb = mix(rb, pow(min(1.0, rb * rb * rb * rb + 2.0 * rc * rc * rc * rc), 0.25), C);
-    eta = mix(baseEta, nc > baseEta ? nc / baseEta : baseEta / nc, C);
-#endif
+    float rc = 0.0, nc = 1.5;
+    if (PBR_COAT)
+    {
+        C = clamp(p.coatWeight, 0.0, 1.0);
+        rc = clamp(p.coatRoughness, 0.0, 1.0);
+        nc = max(p.coatIor, 1e-4);
+        rb = mix(rb, pow(min(1.0, rb * rb * rb * rb + 2.0 * rc * rc * rc * rc), 0.25), C);
+        eta = mix(baseEta, nc > baseEta ? nc / baseEta : baseEta / nc, C);
+    }
 
     float alpha = PBR_Alpha(rb);
 #ifdef GRAPHITE_FRAGMENT
@@ -208,20 +177,23 @@ PBR_Closure PBR_Prepare(PBR_Params p, vec3 relativePos, vec3 view, vec3 geomNorm
 #endif
     c.alpha2 = clamp(alpha * alpha + variance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0);
     c.roughness = sqrt(sqrt(c.alpha2));
-#ifdef PBR_ANISOTROPIC
-    c.tangent = PBR_TangentFor(c.normal, p.geometryTangent);
-    c.bitangent = cross(c.normal, c.tangent);
-    vec2 anisotropic = PBR_AnisotropicAlpha(rb, p.specularRoughnessAnisotropy);
-    c.alpha = sqrt(clamp(anisotropic * anisotropic + variance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0));
-#endif
+    c.tangent = vec3(0.0);
+    c.bitangent = vec3(0.0);
+    c.alpha = vec2(alpha);
+    if (PBR_ANISOTROPIC)
+    {
+        c.tangent = PBR_TangentFor(c.normal, p.geometryTangent);
+        c.bitangent = cross(c.normal, c.tangent);
+        vec2 anisotropic = PBR_AnisotropicAlpha(rb, p.specularRoughnessAnisotropy);
+        c.alpha = sqrt(clamp(anisotropic * anisotropic + variance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0));
+    }
 
     float M = clamp(p.baseMetalness, 0.0, 1.0);
     float weight = max(p.specularWeight, 0.0);
     vec3 dfg = PBR_Dfg(c.NdotV, c.roughness);
-#ifdef PBR_ANISOTROPIC
     vec3 isotropicDfg = dfg;
-    dfg = PBR_AnisotropicDfg(c.NdotV, c.roughness, p.specularRoughnessAnisotropy, PBR_Azimuth(c.tangent, c.bitangent, view));
-#endif
+    if (PBR_ANISOTROPIC)
+        dfg = PBR_AnisotropicDfg(c.NdotV, c.roughness, p.specularRoughnessAnisotropy, PBR_Azimuth(c.tangent, c.bitangent, view));
     float E1 = PBR_DfgE1(dfg);
 
     float unmodulatedF0 = (eta - 1.0) / (eta + 1.0);
@@ -236,9 +208,8 @@ PBR_Closure PBR_Prepare(PBR_Params p, vec3 relativePos, vec3 view, vec3 geomNorm
     float dielectricF0 = (eta - 1.0) / (eta + 1.0);
     float dielectricE = dielectricF0 * dielectricF0 * dfg.x + dfg.y;
 #endif
-#ifdef PBR_ANISOTROPIC
-    dielectricE *= PBR_AnisotropicScale(dfg, isotropicDfg, eta);
-#endif
+    if (PBR_ANISOTROPIC)
+        dielectricE *= PBR_AnisotropicScale(dfg, isotropicDfg, eta);
     c.metalness = M;
     c.dielectricEta = eta;
     c.refractionEta = baseEta < 1.0 ? 1.0 / baseEta : baseEta;
@@ -269,24 +240,26 @@ PBR_Closure PBR_Prepare(PBR_Params p, vec3 relativePos, vec3 view, vec3 geomNorm
     c.diffuseRoughness = rd;
     c.diffuseWeight = (1.0 - M) * (1.0 - Graphite_Luminance(dielectricE3));
     float opaque = c.diffuseWeight;
-#ifdef PBR_TRANSMITS
-    float T = clamp(p.transmissionWeight, 0.0, 1.0);
-    vec3 tint = clamp(p.transmissionColor, 0.0, 1.0);
-#ifdef PBR_THIN_WALLED
-    tint = pow(tint, vec3(1.0 / max(PBR_RefractedCosine(c.NdotV, c.refractionEta), 1e-4)));
-#else
-    tint = p.transmissionDepth > 0.0 ? vec3(1.0) : tint;
-#endif
-    c.transmission = (1.0 - M) * T * tint * c.dielectricTransmission;
-#ifdef PBR_TRANSMISSION
-    opaque *= 1.0 - T;
-#endif
-#endif
+    c.transmission = vec3(0.0);
+    if (PBR_TRANSMITS)
+    {
+        float T = clamp(p.transmissionWeight, 0.0, 1.0);
+        vec3 tint = clamp(p.transmissionColor, 0.0, 1.0);
+        if (PBR_THIN_WALLED)
+            tint = pow(tint, vec3(1.0 / max(PBR_RefractedCosine(c.NdotV, c.refractionEta), 1e-4)));
+        else
+            tint = p.transmissionDepth > 0.0 ? vec3(1.0) : tint;
+        c.transmission = (1.0 - M) * T * tint * c.dielectricTransmission;
+        if (PBR_TRANSMISSION)
+            opaque *= 1.0 - T;
+    }
     float S = 0.0;
-#ifdef PBR_SUBSURFACE
-    S = clamp(p.subsurfaceWeight, 0.0, 1.0);
-    vec3 subsurface = S * opaque * clamp(p.subsurfaceColor, 0.0, 1.0);
-#endif
+    vec3 subsurface = vec3(0.0);
+    if (PBR_SUBSURFACE)
+    {
+        S = clamp(p.subsurfaceWeight, 0.0, 1.0);
+        subsurface = S * opaque * clamp(p.subsurfaceColor, 0.0, 1.0);
+    }
     float diffuse = (1.0 - S) * opaque;
 #ifdef PBR_ROUGH_DIFFUSE
     float singleShape = 1.0 / ((1.0 + PBR_FON_C1 * rd) * GRAPHITE_PI);
@@ -300,90 +273,120 @@ PBR_Closure PBR_Prepare(PBR_Params p, vec3 relativePos, vec3 view, vec3 geomNorm
     c.diffuseAlbedo = rho * diffuse;
 #endif
     c.diffuseSingle = rho * (diffuse * singleShape);
-#ifdef PBR_SHEET
-    float g = clamp(p.subsurfaceScatterAnisotropy, -1.0, 1.0);
-    c.sheetSingle = singleShape;
-    c.sheetMultiple = multipleShape;
-    c.sheetReflection = subsurface * (0.5 * (1.0 - g));
-    c.sheetTransmission = subsurface * (0.5 * (1.0 + g));
-    c.diffuseAlbedo += c.sheetReflection;
-#elif defined(PBR_WRAP)
-    vec3 reach = max(p.subsurfaceRadius, 0.0) * max(p.subsurfaceRadiusScale, 0.0);
-    c.subsurfaceAlbedo = subsurface;
-    c.subsurfaceWrap = reach / (1.0 + reach);
-    c.diffuseAlbedo += subsurface;
-#endif
+    c.sheetSingle = 0.0;
+    c.sheetMultiple = 0.0;
+    c.sheetReflection = vec3(0.0);
+    c.sheetTransmission = vec3(0.0);
+    c.subsurfaceAlbedo = vec3(0.0);
+    c.subsurfaceWrap = vec3(0.0);
+    if (PBR_SHEET)
+    {
+        float g = clamp(p.subsurfaceScatterAnisotropy, -1.0, 1.0);
+        c.sheetSingle = singleShape;
+        c.sheetMultiple = multipleShape;
+        c.sheetReflection = subsurface * (0.5 * (1.0 - g));
+        c.sheetTransmission = subsurface * (0.5 * (1.0 + g));
+        c.diffuseAlbedo += c.sheetReflection;
+    }
+    else if (PBR_WRAP)
+    {
+        vec3 reach = max(p.subsurfaceRadius, 0.0) * max(p.subsurfaceRadiusScale, 0.0);
+        c.subsurfaceAlbedo = subsurface;
+        c.subsurfaceWrap = reach / (1.0 + reach);
+        c.diffuseAlbedo += subsurface;
+    }
 
     c.emission = p.emissionColor * p.emissionLuminance;
 
-#ifdef PBR_COAT
-    c.coatWeight = C;
-    c.coatNormal = normalize(p.geometryCoatNormal);
-    c.coatNdotV = max(dot(c.coatNormal, view), 1e-4);
-    float coatAlpha = PBR_Alpha(rc);
+    c.coatWeight = 0.0;
+    c.coatNormal = c.normal;
+    c.coatNdotV = c.NdotV;
+    c.coatRoughness = c.roughness;
+    c.coatAlpha2 = c.alpha2;
+    c.coatTangent = c.tangent;
+    c.coatBitangent = c.bitangent;
+    c.coatAlpha = c.alpha;
+    c.coatEta = 1.5;
+    c.coatScale = 0.0;
+    c.coatAlbedo = 0.0;
+    c.coatThroughput = 1.0;
+    c.coatLogColor = vec3(0.0);
+    c.coatInvMuO = 1.0;
+    c.darkening = vec3(1.0);
+    c.coatedBase = vec3(1.0);
+    if (PBR_COAT)
+    {
+        c.coatWeight = C;
+        c.coatNormal = normalize(p.geometryCoatNormal);
+        c.coatNdotV = max(dot(c.coatNormal, view), 1e-4);
+        float coatAlpha = PBR_Alpha(rc);
 #ifdef GRAPHITE_FRAGMENT
-    float coatVariance = PBR_FilterVariance(c.coatNormal, 0.0);
+        float coatVariance = PBR_FilterVariance(c.coatNormal, 0.0);
 #else
-    float coatVariance = 0.0;
+        float coatVariance = 0.0;
 #endif
-    c.coatAlpha2 = clamp(coatAlpha * coatAlpha + coatVariance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0);
-    c.coatRoughness = sqrt(sqrt(c.coatAlpha2));
-#ifdef PBR_ANISOTROPIC
-    c.coatTangent = PBR_TangentFor(c.coatNormal, p.geometryCoatTangent);
-    c.coatBitangent = cross(c.coatNormal, c.coatTangent);
-    vec2 coatAnisotropic = PBR_AnisotropicAlpha(rc, p.coatRoughnessAnisotropy);
-    c.coatAlpha = sqrt(clamp(coatAnisotropic * coatAnisotropic + coatVariance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0));
-#endif
-    c.coatEta = nc < 1.0 ? 1.0 / nc : nc;
-    vec3 coatDfg = PBR_Dfg(c.coatNdotV, c.coatRoughness);
-    float coatScale = 1.0;
-#ifdef PBR_ANISOTROPIC
-    vec3 coatIsotropic = coatDfg;
-    coatDfg = PBR_AnisotropicDfg(c.coatNdotV, c.coatRoughness, p.coatRoughnessAnisotropy, PBR_Azimuth(c.coatTangent, c.coatBitangent, view));
-    coatScale = PBR_AnisotropicScale(coatDfg, coatIsotropic, c.coatEta);
-#endif
+        c.coatAlpha2 = clamp(coatAlpha * coatAlpha + coatVariance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0);
+        c.coatRoughness = sqrt(sqrt(c.coatAlpha2));
+        if (PBR_ANISOTROPIC)
+        {
+            c.coatTangent = PBR_TangentFor(c.coatNormal, p.geometryCoatTangent);
+            c.coatBitangent = cross(c.coatNormal, c.coatTangent);
+            vec2 coatAnisotropic = PBR_AnisotropicAlpha(rc, p.coatRoughnessAnisotropy);
+            c.coatAlpha = sqrt(clamp(coatAnisotropic * coatAnisotropic + coatVariance, PBR_MIN_ALPHA * PBR_MIN_ALPHA, 1.0));
+        }
+        c.coatEta = nc < 1.0 ? 1.0 / nc : nc;
+        vec3 coatDfg = PBR_Dfg(c.coatNdotV, c.coatRoughness);
+        float coatScale = 1.0;
+        if (PBR_ANISOTROPIC)
+        {
+            vec3 coatIsotropic = coatDfg;
+            coatDfg = PBR_AnisotropicDfg(c.coatNdotV, c.coatRoughness, p.coatRoughnessAnisotropy, PBR_Azimuth(c.coatTangent, c.coatBitangent, view));
+            coatScale = PBR_AnisotropicScale(coatDfg, coatIsotropic, c.coatEta);
+        }
 #ifdef PBR_ENERGY_COMPENSATION
-    float coatTurquin = PBR_TurquinFactor(PBR_DfgE1(coatDfg), PBR_DielectricFavg(c.coatEta));
-    float coatE = PBR_DielectricE(c.coatNdotV, c.coatRoughness, c.coatEta) * coatScale * coatTurquin;
+        float coatTurquin = PBR_TurquinFactor(PBR_DfgE1(coatDfg), PBR_DielectricFavg(c.coatEta));
+        float coatE = PBR_DielectricE(c.coatNdotV, c.coatRoughness, c.coatEta) * coatScale * coatTurquin;
 #else
-    float coatTurquin = 1.0;
-    float coatF0 = (c.coatEta - 1.0) / (c.coatEta + 1.0);
-    float coatE = (coatF0 * coatF0 * coatDfg.x + coatDfg.y) * coatScale;
+        float coatTurquin = 1.0;
+        float coatF0 = (c.coatEta - 1.0) / (c.coatEta + 1.0);
+        float coatE = (coatF0 * coatF0 * coatDfg.x + coatDfg.y) * coatScale;
 #endif
-    c.coatScale = C * coatTurquin;
-    c.coatAlbedo = C * coatE;
-    c.coatThroughput = 1.0 - coatE;
-    c.coatLogColor = log2(clamp(p.coatColor, 1e-6, 1.0));
-    c.coatInvMuO = 1.0 / max(PBR_RefractedCosine(c.coatNdotV, c.coatEta), 1e-4);
+        c.coatScale = C * coatTurquin;
+        c.coatAlbedo = C * coatE;
+        c.coatThroughput = 1.0 - coatE;
+        c.coatLogColor = log2(clamp(p.coatColor, 1e-6, 1.0));
+        c.coatInvMuO = 1.0 / max(PBR_RefractedCosine(c.coatNdotV, c.coatEta), 1e-4);
 
-    float coatF = PBR_FresnelDielectric(c.coatNdotV, nc);
-    float Kr = 1.0 - (1.0 - PBR_FresnelAverage(nc)) / (nc * nc);
-    float rDielectric = mix(1.0, specularRoughness, clamp(weight * unmodulatedF0, 0.0, 1.0));
-    float K = mix(coatF, Kr, mix(rDielectric, specularRoughness, M));
-    vec3 Eb =mix(mix(rho, clamp(p.subsurfaceColor, 0.0, 1.0), S), weight * rho, M);
-    vec3 delta = (1.0 - K) / max(1.0 - Eb * K, 1e-4);
-    c.darkening = mix(vec3(1.0), delta, C * clamp(p.coatDarkening, 0.0, 1.0));
+        float coatF = PBR_FresnelDielectric(c.coatNdotV, nc);
+        float Kr = 1.0 - (1.0 - PBR_FresnelAverage(nc)) / (nc * nc);
+        float rDielectric = mix(1.0, specularRoughness, clamp(weight * unmodulatedF0, 0.0, 1.0));
+        float K = mix(coatF, Kr, mix(rDielectric, specularRoughness, M));
+        vec3 Eb =mix(mix(rho, clamp(p.subsurfaceColor, 0.0, 1.0), S), weight * rho, M);
+        vec3 delta = (1.0 - K) / max(1.0 - Eb * K, 1e-4);
+        c.darkening = mix(vec3(1.0), delta, C * clamp(p.coatDarkening, 0.0, 1.0));
 
-    vec3 viewAbsorption = exp2(c.coatLogColor * c.coatInvMuO);
-    c.coatedBase = mix(vec3(1.0), c.coatThroughput * viewAbsorption, C) * c.darkening;
-    c.emission *= mix(vec3(1.0), viewAbsorption * (1.0 - coatF), C);
-#endif
+        vec3 viewAbsorption = exp2(c.coatLogColor * c.coatInvMuO);
+        c.coatedBase = mix(vec3(1.0), c.coatThroughput * viewAbsorption, C) * c.darkening;
+        c.emission *= mix(vec3(1.0), viewAbsorption * (1.0 - coatF), C);
+    }
 
-#ifdef PBR_FUZZ
-    float fuzzWeight = clamp(p.fuzzWeight, 0.0, 1.0);
-    float fuzzRoughness = clamp(p.fuzzRoughness, PBR_FUZZ_MIN_ROUGHNESS, 1.0);
-#ifdef PBR_COAT
-    c.fuzzNormal = normalize(mix(c.normal, c.coatNormal, C));
-#else
     c.fuzzNormal = c.normal;
-#endif
-    float fuzzNdotV = clamp(dot(c.fuzzNormal, view), 1e-4, 1.0);
-    float fuzzE = PBR_FuzzAlbedo(fuzzNdotV, fuzzRoughness);
-    c.fuzzAxis = PBR_FuzzAxis(c.fuzzNormal, view, fuzzNdotV);
-    c.fuzzLtc = PBR_FuzzLtc(fuzzNdotV, fuzzRoughness);
-    c.fuzzAlbedo = fuzzWeight * fuzzE * clamp(p.fuzzColor, 0.0, 1.0);
-    c.fuzzThroughput = 1.0 - fuzzWeight * fuzzE;
-#endif
+    c.fuzzAxis = vec3(1.0, 0.0, 0.0);
+    c.fuzzLtc = vec2(1.0, 0.0);
+    c.fuzzAlbedo = vec3(0.0);
+    c.fuzzThroughput = 1.0;
+    if (PBR_FUZZ)
+    {
+        float fuzzWeight = clamp(p.fuzzWeight, 0.0, 1.0);
+        float fuzzRoughness = clamp(p.fuzzRoughness, PBR_FUZZ_MIN_ROUGHNESS, 1.0);
+        c.fuzzNormal = PBR_COAT ? normalize(mix(c.normal, c.coatNormal, C)) : c.normal;
+        float fuzzNdotV = clamp(dot(c.fuzzNormal, view), 1e-4, 1.0);
+        float fuzzE = PBR_FuzzAlbedo(fuzzNdotV, fuzzRoughness);
+        c.fuzzAxis = PBR_FuzzAxis(c.fuzzNormal, view, fuzzNdotV);
+        c.fuzzLtc = PBR_FuzzLtc(fuzzNdotV, fuzzRoughness);
+        c.fuzzAlbedo = fuzzWeight * fuzzE * clamp(p.fuzzColor, 0.0, 1.0);
+        c.fuzzThroughput = 1.0 - fuzzWeight * fuzzE;
+    }
 
     c.opacity = clamp(p.geometryOpacity, 0.0, 1.0);
     c.occlusion = clamp(p.occlusion, 0.0, 1.0);
@@ -399,13 +402,8 @@ Graphite_LightFrame PBR_LightFrame(PBR_Closure c)
     f.geomNormal = c.geomNormal;
     f.baseNormal = c.normal;
     f.baseAlpha = sqrt(c.alpha2);
-#ifdef PBR_COAT
-    f.coatNormal = c.coatNormal;
-    f.coatAlpha = sqrt(c.coatAlpha2);
-#else
-    f.coatNormal = c.normal;
-    f.coatAlpha = f.baseAlpha;
-#endif
+    f.coatNormal = PBR_COAT ? c.coatNormal : c.normal;
+    f.coatAlpha = PBR_COAT ? sqrt(c.coatAlpha2) : f.baseAlpha;
     return f;
 }
 
@@ -441,21 +439,17 @@ vec3 pbr_EonLobe(PBR_Closure c, vec3 single, vec3 multiple, vec3 L)
 vec3 PBR_EvaluateDiffuse(PBR_Closure c, vec3 L)
 {
     vec3 color = pbr_EonLobe(c, c.diffuseSingle, c.diffuseMultiple, L);
-#ifdef PBR_SHEET
-    color += c.sheetReflection * pbr_EonLobe(c, vec3(c.sheetSingle), vec3(c.sheetMultiple), L);
-#endif
+    if (PBR_SHEET)
+        color += c.sheetReflection * pbr_EonLobe(c, vec3(c.sheetSingle), vec3(c.sheetMultiple), L);
     return color;
 }
 
-#ifdef PBR_SHEET
 // The sheet's transmission toward the view of light from the far side along L, mirrored through the sheet, without the cosine
 vec3 PBR_EvaluateSheetTransmission(PBR_Closure c, vec3 L)
 {
     return c.sheetTransmission * pbr_EonLobe(c, vec3(c.sheetSingle), vec3(c.sheetMultiple), reflect(L, c.normal));
 }
-#endif
 
-#ifdef PBR_WRAP
 // Bulk subsurface lit by a light along L: Lambert with the light wrapping past the terminator, normalized so it keeps
 // its energy. irradiance and attenuation are the light's facing and full irradiance per unit radiance.
 vec3 PBR_EvaluateWrap(PBR_Closure c, vec3 L, float irradiance, float attenuation)
@@ -464,7 +458,6 @@ vec3 PBR_EvaluateWrap(PBR_Closure c, vec3 L, float irradiance, float attenuation
     vec3 w = c.subsurfaceWrap;
     return c.subsurfaceAlbedo / GRAPHITE_PI * max(irradiance + attenuation * (w + behind), 0.0) / ((1.0 + w) * (1.0 + w));
 }
-#endif
 
 // The base lobes' specular BRDF toward the light along L, Turquin compensated, without the cosine
 vec3 PBR_EvaluateSpecular(PBR_Closure c, vec3 L)
@@ -473,18 +466,15 @@ vec3 PBR_EvaluateSpecular(PBR_Closure c, vec3 L)
     float NdotL = clamp(dot(c.normal, L), 0.0, 1.0);
     float NdotH = clamp(dot(c.normal, H), 0.0, 1.0);
     float LdotH = clamp(dot(L, H), 0.0, 1.0);
-#ifdef PBR_ANISOTROPIC
-    float dv = PBR_DistributionAnisotropic(dot(c.tangent, H), dot(c.bitangent, H), NdotH, c.alpha)
-        * PBR_VisibilityAnisotropic(vec3(dot(c.tangent, c.view), dot(c.bitangent, c.view), c.NdotV), vec3(dot(c.tangent, L), dot(c.bitangent, L), NdotL), c.alpha);
-#else
-    float dv = PBR_DistributionGGX(NdotH, c.alpha2) * PBR_VisibilitySmithGGX(c.NdotV, NdotL, c.alpha2);
-#endif
+    float dv = PBR_ANISOTROPIC
+        ? PBR_DistributionAnisotropic(dot(c.tangent, H), dot(c.bitangent, H), NdotH, c.alpha)
+            * PBR_VisibilityAnisotropic(vec3(dot(c.tangent, c.view), dot(c.bitangent, c.view), c.NdotV), vec3(dot(c.tangent, L), dot(c.bitangent, L), NdotL), c.alpha)
+        : PBR_DistributionGGX(NdotH, c.alpha2) * PBR_VisibilitySmithGGX(c.NdotV, NdotL, c.alpha2);
     vec3 dielectric = vec3(c.dielectricScale * pbr_Fresnel(LdotH, c.dielectricEta));
     vec3 metal = c.metalScale * PBR_FresnelF82(LdotH, c.metalF0, c.metalTint);
     return (c.specularColor * dielectric + metal) * dv;
 }
 
-#ifdef PBR_COAT
 // The coat lobe's BRDF toward the light along L, coat_weight and Turquin applied, without the cosine
 float PBR_EvaluateCoat(PBR_Closure c, vec3 L)
 {
@@ -493,12 +483,10 @@ float PBR_EvaluateCoat(PBR_Closure c, vec3 L)
     float NdotL = clamp(dot(N, L), 0.0, 1.0);
     float NdotH = clamp(dot(N, H), 0.0, 1.0);
     float LdotH = clamp(dot(L, H), 0.0, 1.0);
-#ifdef PBR_ANISOTROPIC
-    float dv = PBR_DistributionAnisotropic(dot(c.coatTangent, H), dot(c.coatBitangent, H), NdotH, c.coatAlpha)
-        * PBR_VisibilityAnisotropic(vec3(dot(c.coatTangent, c.view), dot(c.coatBitangent, c.view), c.coatNdotV), vec3(dot(c.coatTangent, L), dot(c.coatBitangent, L), NdotL), c.coatAlpha);
-#else
-    float dv = PBR_DistributionGGX(NdotH, c.coatAlpha2) * PBR_VisibilitySmithGGX(c.coatNdotV, NdotL, c.coatAlpha2);
-#endif
+    float dv = PBR_ANISOTROPIC
+        ? PBR_DistributionAnisotropic(dot(c.coatTangent, H), dot(c.coatBitangent, H), NdotH, c.coatAlpha)
+            * PBR_VisibilityAnisotropic(vec3(dot(c.coatTangent, c.view), dot(c.coatBitangent, c.view), c.coatNdotV), vec3(dot(c.coatTangent, L), dot(c.coatBitangent, L), NdotL), c.coatAlpha)
+        : PBR_DistributionGGX(NdotH, c.coatAlpha2) * PBR_VisibilitySmithGGX(c.coatNdotV, NdotL, c.coatAlpha2);
     return c.coatScale * pbr_Fresnel(LdotH, c.coatEta) * dv;
 }
 
@@ -506,45 +494,37 @@ float PBR_EvaluateCoat(PBR_Closure c, vec3 L)
 // refracted paths, darkening
 vec3 PBR_CoatedBase(PBR_Closure c, vec3 L)
 {
-#ifdef PBR_DIRECT_COAT
+    if (!PBR_DIRECT_COAT)
+        return c.coatedBase;
     float invMuI = 1.0 / max(PBR_RefractedCosine(clamp(dot(c.coatNormal, L), 0.0, 1.0), c.coatEta), 1e-4);
     vec3 absorption = exp2(c.coatLogColor * (0.5 * (invMuI + c.coatInvMuO)));
     return mix(vec3(1.0), c.coatThroughput * absorption, c.coatWeight) * c.darkening;
-#else
-    return c.coatedBase;
-#endif
 }
-#endif
 
 // What a light gives the closure, each lobe from its own direction
 vec3 PBR_EvaluateLight(PBR_Closure c, Graphite_LightContribution l)
 {
     vec3 specular = l.shareSpecular ? c.specularAlbedo : PBR_EvaluateSpecular(c, l.specularL);
     vec3 color = PBR_EvaluateDiffuse(c, l.diffuseL) * l.diffuse + specular * l.specular;
-#ifdef PBR_WRAP
-    color += PBR_EvaluateWrap(c, l.diffuseL, l.diffuse, l.attenuation);
-#endif
-#ifdef PBR_SHEET
-    vec3 back = PBR_EvaluateSheetTransmission(c, l.diffuseL) * l.diffuseBack;
-#endif
-#ifdef PBR_COAT
-    color *= PBR_CoatedBase(c, l.diffuseL);
-#ifdef PBR_SHEET
-    back *= c.coatedBase;
-#endif
-#ifdef PBR_DIRECT_COAT
-    color += (l.shareSpecular ? c.coatAlbedo : PBR_EvaluateCoat(c, l.coatL)) * l.coat;
-#endif
-#endif
-#ifdef PBR_SHEET
+    if (PBR_WRAP)
+        color += PBR_EvaluateWrap(c, l.diffuseL, l.diffuse, l.attenuation);
+    vec3 back = vec3(0.0);
+    if (PBR_SHEET)
+        back = PBR_EvaluateSheetTransmission(c, l.diffuseL) * l.diffuseBack;
+    if (PBR_COAT)
+    {
+        color *= PBR_CoatedBase(c, l.diffuseL);
+        back *= c.coatedBase;
+        if (PBR_DIRECT_COAT)
+            color += (l.shareSpecular ? c.coatAlbedo : PBR_EvaluateCoat(c, l.coatL)) * l.coat;
+    }
     color += back;
-#endif
-#ifdef PBR_FUZZ
-    color *= c.fuzzThroughput;
-#ifdef PBR_DIRECT_FUZZ
-    color += c.fuzzAlbedo * (PBR_FuzzLobe(l.diffuseL, c.fuzzNormal, c.fuzzAxis, c.fuzzLtc) * l.attenuation);
-#endif
-#endif
+    if (PBR_FUZZ)
+    {
+        color *= c.fuzzThroughput;
+        if (PBR_DIRECT_FUZZ)
+            color += c.fuzzAlbedo * (PBR_FuzzLobe(l.diffuseL, c.fuzzNormal, c.fuzzAxis, c.fuzzLtc) * l.attenuation);
+    }
     return color * l.radiance;
 }
 
@@ -552,32 +532,25 @@ vec3 PBR_EvaluateLight(PBR_Closure c, Graphite_LightContribution l)
 vec3 PBR_EvaluateAmbient(PBR_Closure c, PBR_Indirect i)
 {
     vec3 color = c.diffuseAlbedo * i.irradiance + c.specularAlbedo * i.specular;
-#ifdef PBR_SHEET
-    color += c.sheetTransmission * i.irradianceBack;
-#endif
-#ifdef PBR_COAT
-    color = color * c.coatedBase + c.coatAlbedo * i.coat;
-#endif
-#ifdef PBR_FUZZ
-    color = color * c.fuzzThroughput + c.fuzzAlbedo * i.irradiance;
-#endif
+    if (PBR_SHEET)
+        color += c.sheetTransmission * i.irradianceBack;
+    if (PBR_COAT)
+        color = color * c.coatedBase + c.coatAlbedo * i.coat;
+    if (PBR_FUZZ)
+        color = color * c.fuzzThroughput + c.fuzzAlbedo * i.irradiance;
     return color;
 }
 
-#ifdef PBR_TRANSMITS
 // What of the light from behind reaches the view through the translucent base, the coat and fuzz on the view's side
 vec3 PBR_Transmittance(PBR_Closure c)
 {
     vec3 transmittance = c.transmission;
-#ifdef PBR_COAT
-    transmittance *= c.coatedBase;
-#endif
-#ifdef PBR_FUZZ
-    transmittance *= c.fuzzThroughput;
-#endif
+    if (PBR_COAT)
+        transmittance *= c.coatedBase;
+    if (PBR_FUZZ)
+        transmittance *= c.fuzzThroughput;
     return transmittance;
 }
-#endif
 
 vec3 Graphite_BRDF(PBR_Closure c, Graphite_LightContribution l);
 
@@ -610,10 +583,8 @@ vec3 PBR_ShadeLights(PBR_Closure c, Graphite_LightIterator it)
 
 #ifdef PBR_LIGHT_WRAPS
     bool wraps = PBR_LIGHT_WRAPS;
-#elif defined(PBR_WRAP)
-    bool wraps = true;
 #else
-    bool wraps = false;
+    bool wraps = PBR_WRAP;
 #endif
     Graphite_LightSample L;
     while (Graphite_NextLight(it, L))
@@ -638,10 +609,8 @@ vec3 PBR_ShadeLights(PBR_Closure c)
 
 #ifdef PBR_LIGHT_WRAPS
     bool wraps = PBR_LIGHT_WRAPS;
-#elif defined(PBR_WRAP)
-    bool wraps = true;
 #else
-    bool wraps = false;
+    bool wraps = PBR_WRAP;
 #endif
     Graphite_LightIterator it = Graphite_BeginLights(c.position);
     Graphite_LightSample L;
@@ -672,12 +641,10 @@ vec3 PBR_ProbeLight(Graphite_ProbeSet probes, vec4 screen, float visibility, vec
     return Graphite_ProbeRadiance(probes, N, V, alpha) + screen.rgb * blocked;
 }
 
-#ifdef PBR_COAT
 float PBR_CoatSpecularOcclusion(PBR_Closure c)
 {
     return Graphite_SpecularOcclusion(c.coatNdotV, c.occlusion, sqrt(c.coatAlpha2)) * Graphite_HorizonOcclusion(reflect(-c.view, c.coatNormal), c.geomNormal);
 }
-#endif
 
 // The probes around the closure, found once per pixel for every lobe sampling them, none before the sky is captured
 Graphite_ProbeSet PBR_FindProbes(PBR_Closure c)
@@ -691,17 +658,16 @@ Graphite_ProbeSet PBR_FindProbes(PBR_Closure c)
 PBR_Indirect graphite_FinishIndirect(PBR_Indirect i, PBR_Closure c, Graphite_ProbeSet probes, vec4 screen, float visibility)
 {
     i.specular = vec3(0.0);
-#ifdef PBR_COAT
     i.coat = vec3(0.0);
-#endif
     if (Graphite_ReflectionProbesReady())
     {
         float alpha = sqrt(c.alpha2);
         i.specular = PBR_ProbeLight(probes, screen, visibility, c.normal, c.view, c.NdotV, c.occlusion, alpha) * PBR_BaseSpecularOcclusion(c);
-#ifdef PBR_COAT
-        float coatAlpha = sqrt(c.coatAlpha2);
-        i.coat = PBR_ProbeLight(probes, screen, visibility, c.coatNormal, c.view, c.coatNdotV, c.occlusion, coatAlpha) * PBR_CoatSpecularOcclusion(c);
-#endif
+        if (PBR_COAT)
+        {
+            float coatAlpha = sqrt(c.coatAlpha2);
+            i.coat = PBR_ProbeLight(probes, screen, visibility, c.coatNormal, c.view, c.coatNdotV, c.occlusion, coatAlpha) * PBR_CoatSpecularOcclusion(c);
+        }
     }
     return i;
 }
@@ -713,9 +679,7 @@ PBR_Indirect graphite_GatherIndirect(PBR_Closure c, vec2 lightmapUV, Graphite_Pr
 {
     PBR_Indirect i;
     i.irradiance = (perVertex ? Graphite_IndirectDiffuse(lightmapUV, objectAmbient) : Graphite_IndirectDiffuse(c.normal, lightmapUV)) * c.occlusion;
-#ifdef PBR_SHEET
-    i.irradianceBack = Graphite_IndirectDiffuse(-c.normal, lightmapUV) * c.occlusion;
-#endif
+    i.irradianceBack = PBR_SHEET ? Graphite_IndirectDiffuse(-c.normal, lightmapUV) * c.occlusion : vec3(0.0);
     return graphite_FinishIndirect(i, c, probes, vec4(0.0), 1.0);
 }
 
@@ -740,9 +704,7 @@ PBR_Indirect PBR_GatherIndirectBaked(PBR_Closure c, vec3 baked, Graphite_ProbeSe
     float visibility;
     Graphite_ScreenLighting(screen, visibility);
     i.irradiance = (baked * visibility * (1.0 - screen.a) + screen.rgb) * c.occlusion;
-#ifdef PBR_SHEET
     i.irradianceBack = i.irradiance;
-#endif
     return graphite_FinishIndirect(i, c, probes, screen, visibility);
 }
 
@@ -753,19 +715,19 @@ vec3 PBR_TopReflectance(PBR_Closure c, out vec3 normal, out float roughness)
     vec3 reflectance = c.specularAlbedo * PBR_BaseSpecularOcclusion(c);
     normal = c.normal;
     roughness = c.roughness;
-#ifdef PBR_COAT
-    reflectance *= c.coatedBase;
-    float coat = c.coatAlbedo * PBR_CoatSpecularOcclusion(c);
-    if (coat > Graphite_Luminance(reflectance))
+    if (PBR_COAT)
     {
-        reflectance = vec3(coat);
-        normal = c.coatNormal;
-        roughness = c.coatRoughness;
+        reflectance *= c.coatedBase;
+        float coat = c.coatAlbedo * PBR_CoatSpecularOcclusion(c);
+        if (coat > Graphite_Luminance(reflectance))
+        {
+            reflectance = vec3(coat);
+            normal = c.coatNormal;
+            roughness = c.coatRoughness;
+        }
     }
-#endif
-#ifdef PBR_FUZZ
-    reflectance *= c.fuzzThroughput;
-#endif
+    if (PBR_FUZZ)
+        reflectance *= c.fuzzThroughput;
     return reflectance;
 }
 #endif

@@ -11,6 +11,18 @@
 // Spot and directional lights cast shadows through Graphite/Shadows.glsl.
 #pragma once
 
+// A model's light paths, each false unless it sets it to an expression: GRAPHITE_LIGHT_COAT lights the coat lobe,
+// GRAPHITE_LIGHT_BACK the light reaching the surface's back, GRAPHITE_LIGHT_FRONT skips lights behind the base normal
+#ifndef GRAPHITE_LIGHT_COAT
+#define GRAPHITE_LIGHT_COAT false
+#endif
+#ifndef GRAPHITE_LIGHT_BACK
+#define GRAPHITE_LIGHT_BACK false
+#endif
+#ifndef GRAPHITE_LIGHT_FRONT
+#define GRAPHITE_LIGHT_FRONT false
+#endif
+
 #include "Graphite/Math.glsl"
 #include "Graphite/Trees.glsl"
 #include "Graphite/Shadows.glsl"
@@ -235,7 +247,7 @@ void Graphite_ShadowLights(Graphite_LightIterator it, vec3 relativePos, vec3 geo
 }
 #endif
 
-// Where and how a point is lit, each specular lobe with its own normal and GGX alpha. A model defines GRAPHITE_LIGHT_COAT
+// Where and how a point is lit, each specular lobe with its own normal and GGX alpha. A model sets GRAPHITE_LIGHT_COAT
 // to have the coat lobe lit and GRAPHITE_LIGHT_BACK to have the light reaching its back, else neither is computed.
 struct Graphite_LightFrame
 {
@@ -256,13 +268,9 @@ struct Graphite_LightContribution
     vec3  specularL;         // unit direction to the light's most representative point for the base normal
     float specular;          // N.L of specularL over distance squared, windowed, scaled and times Graphite_AreaEnergy at the base alpha
     vec2  extent;            // the light's angular extent across two axes seen along specularL, 0 for a point
-#ifdef GRAPHITE_LIGHT_COAT
-    vec3  coatL;             // as specularL for the coat normal
+    vec3  coatL;             // as specularL for the coat normal, with GRAPHITE_LIGHT_COAT
     float coat;              // as specular for the coat normal and alpha
-#endif
-#ifdef GRAPHITE_LIGHT_BACK
-    float diffuseBack;       // as diffuse on the back, the normal flipped
-#endif
+    float diffuseBack;       // as diffuse on the back, the normal flipped, with GRAPHITE_LIGHT_BACK
     float attenuation;       // irradiance per unit radiance facing the light
     bool  shareSpecular;     // specular and coat are the shares of their lobes the light covers, for the surface to weight by each lobe's albedo
 };
@@ -451,11 +459,7 @@ vec3 Graphite_LightMask(Graphite_LightSample L, vec3 w)
 // The normal shadows offset along, turned toward a light behind a surface lit through its back
 vec3 graphite_ShadowNormal(vec3 geomNormal, vec3 L)
 {
-#ifdef GRAPHITE_LIGHT_BACK
-    return dot(geomNormal, L) < 0.0 ? -geomNormal : geomNormal;
-#else
-    return geomNormal;
-#endif
+    return GRAPHITE_LIGHT_BACK && dot(geomNormal, L) < 0.0 ? -geomNormal : geomNormal;
 }
 
 // What a local light gives a frame. backLit keeps lights behind the surface. lookUp finds its shadow here, else it is knownShadow.
@@ -474,9 +478,9 @@ bool graphite_ContributeLocal(Graphite_LightSample L, Graphite_LightFrame f, boo
     c.specularL = Lc;
     c.extent = vec2(0.0);
     c.shareSpecular = false;
-#ifdef GRAPHITE_LIGHT_COAT
     c.coatL = Lc;
-#endif
+    c.coat = 0.0;
+    c.diffuseBack = 0.0;
     float shadow = 1.0;
 
     if (L.type == GRAPHITE_LIGHT_POINT || L.type == GRAPHITE_LIGHT_SPOT)
@@ -494,12 +498,10 @@ bool graphite_ContributeLocal(Graphite_LightSample L, Graphite_LightFrame f, boo
         float radius = Graphite_LightSourceRadius(L);
         bool sphere = radius > 1e-4;
         float facing = NdotL;
-#ifdef GRAPHITE_LIGHT_COAT
-        facing = max(facing, dot(f.coatNormal, Lc));
-#endif
-#ifdef GRAPHITE_LIGHT_BACK
-        facing = max(facing, -NdotL);
-#endif
+        if (GRAPHITE_LIGHT_COAT)
+            facing = max(facing, dot(f.coatNormal, Lc));
+        if (GRAPHITE_LIGHT_BACK)
+            facing = max(facing, -NdotL);
         if (facing <= 0.0 && !backLit && !sphere)
             return false;
 
@@ -517,25 +519,21 @@ bool graphite_ContributeLocal(Graphite_LightSample L, Graphite_LightFrame f, boo
         {
             c.diffuse = max(NdotL, 0.0) * c.attenuation;
             c.specular = c.diffuse;
-#ifdef GRAPHITE_LIGHT_COAT
-            c.coat = max(dot(f.coatNormal, Lc), 0.0) * c.attenuation;
-#endif
-#ifdef GRAPHITE_LIGHT_BACK
-            c.diffuseBack = max(-NdotL, 0.0) * c.attenuation;
-#endif
+            if (GRAPHITE_LIGHT_COAT)
+                c.coat = max(dot(f.coatNormal, Lc), 0.0) * c.attenuation;
+            if (GRAPHITE_LIGHT_BACK)
+                c.diffuseBack = max(-NdotL, 0.0) * c.attenuation;
         }
         else
         {
             float sinSigma2 = min(radius * radius / max(dist2, 1e-8), 1.0);
             float toNits = window * cone / (GRAPHITE_PI * radius * radius);
             c.diffuse = Graphite_SphereIrradiance(NdotL, sinSigma2) * toNits;
-#ifdef GRAPHITE_LIGHT_BACK
-            c.diffuseBack = Graphite_SphereIrradiance(-NdotL, sinSigma2) * toNits;
-#endif
+            if (GRAPHITE_LIGHT_BACK)
+                c.diffuseBack = Graphite_SphereIrradiance(-NdotL, sinSigma2) * toNits;
             c.specular = graphite_SphereSpecular(toLight, radius, dist, c.attenuation, N, f.view, f.baseAlpha, c.specularL);
-#ifdef GRAPHITE_LIGHT_COAT
-            c.coat = graphite_SphereSpecular(toLight, radius, dist, c.attenuation, f.coatNormal, f.view, f.coatAlpha, c.coatL);
-#endif
+            if (GRAPHITE_LIGHT_COAT)
+                c.coat = graphite_SphereSpecular(toLight, radius, dist, c.attenuation, f.coatNormal, f.view, f.coatAlpha, c.coatL);
             c.extent = vec2(radius / (2.0 * max(dist, 1e-4)));
         }
         c.radiance *= Graphite_LightMask(L, -Lc);
@@ -554,16 +552,14 @@ bool graphite_ContributeLocal(Graphite_LightSample L, Graphite_LightFrame f, boo
         // The side, then the two caps together as a sphere at its middle
         float sinSigma2 = min(tubeRadius * tubeRadius / max(dist2, 1e-8), 1.0);
         c.diffuse = (Graphite_TubeIrradiance(a, b, tubeRadius, N) + Graphite_SphereIrradiance(NdotL, sinSigma2)) * window;
-#ifdef GRAPHITE_LIGHT_BACK
-        c.diffuseBack = (Graphite_TubeIrradiance(a, b, tubeRadius, -N) + Graphite_SphereIrradiance(-NdotL, sinSigma2)) * window;
-#endif
+        if (GRAPHITE_LIGHT_BACK)
+            c.diffuseBack = (Graphite_TubeIrradiance(a, b, tubeRadius, -N) + Graphite_SphereIrradiance(-NdotL, sinSigma2)) * window;
         c.attenuation = (2.0 * tubeRadius * tubeLength + GRAPHITE_PI * tubeRadius * tubeRadius) * window / max(dist2, 0.01);
         c.specular = graphite_LtcTube(a, b, direction, tubeRadius, N, f.view, f.baseAlpha) * window;
         c.shareSpecular = true;
         c.extent = vec2(tubeRadius, 0.5 * tubeLength) / max(dist, 1e-4);
-#ifdef GRAPHITE_LIGHT_COAT
-        c.coat = graphite_LtcTube(a, b, direction, tubeRadius, f.coatNormal, f.view, f.coatAlpha) * window;
-#endif
+        if (GRAPHITE_LIGHT_COAT)
+            c.coat = graphite_LtcTube(a, b, direction, tubeRadius, f.coatNormal, f.view, f.coatAlpha) * window;
     }
     else
     {
@@ -587,36 +583,27 @@ bool graphite_ContributeLocal(Graphite_LightSample L, Graphite_LightFrame f, boo
             float r2 = halfSize.x * halfSize.x;
             float sinSigma2 = r2 / (r2 + dist2);
             c.diffuse = Graphite_SphereIrradiance(NdotL, sinSigma2) * front * window;
-#ifdef GRAPHITE_LIGHT_BACK
-            c.diffuseBack = Graphite_SphereIrradiance(-NdotL, sinSigma2) * front * window;
-#endif
+            if (GRAPHITE_LIGHT_BACK)
+                c.diffuseBack = Graphite_SphereIrradiance(-NdotL, sinSigma2) * front * window;
         }
         else
         {
             vec3 hx = right * halfSize.x, hy = up * halfSize.y;
             vec3 p0 = toLight - hx - hy, p1 = toLight + hx - hy, p2 = toLight + hx + hy, p3 = toLight - hx + hy;
             c.diffuse = Graphite_QuadIrradiance(p0, p1, p2, p3, N) * window;
-#ifdef GRAPHITE_LIGHT_BACK
-            c.diffuseBack = Graphite_QuadIrradiance(p0, p1, p2, p3, -N) * window;
-#endif
+            if (GRAPHITE_LIGHT_BACK)
+                c.diffuseBack = Graphite_QuadIrradiance(p0, p1, p2, p3, -N) * window;
         }
 
         vec3 shapeX = right * halfSize.x, shapeY = up * halfSize.y;
         c.specular = graphite_LtcShape(toLight, shapeX, shapeY, disk, N, f.view, f.baseAlpha) * window;
         c.shareSpecular = true;
         c.extent = halfSize / max(dist, 1e-4);
-#ifdef GRAPHITE_LIGHT_COAT
-        c.coat = graphite_LtcShape(toLight, shapeX, shapeY, disk, f.coatNormal, f.view, f.coatAlpha) * window;
-#endif
+        if (GRAPHITE_LIGHT_COAT)
+            c.coat = graphite_LtcShape(toLight, shapeX, shapeY, disk, f.coatNormal, f.view, f.coatAlpha) * window;
     }
 
-    float lit = c.diffuse + c.specular;
-#ifdef GRAPHITE_LIGHT_COAT
-    lit += c.coat;
-#endif
-#ifdef GRAPHITE_LIGHT_BACK
-    lit += c.diffuseBack;
-#endif
+    float lit = c.diffuse + c.specular + c.coat + c.diffuseBack;
     if (lit <= 0.0 && !backLit)
         return false;
 
@@ -685,7 +672,7 @@ vec3 graphite_DiskDirection(Graphite_DirectionalLight d, vec3 N, vec3 V)
 // A program may define GRAPHITE_SUN_SHADOW_MASK, a float saying how much of the sun still reaches the point being lit
 // past what its shadow map says, which dims the sun where it casts a shadow.
 // What a directional light gives a frame. A model defining GRAPHITE_SUN_DISK has each specular lobe lit from the nearest
-// direction inside the light's disk, else from its centre. A model defining GRAPHITE_LIGHT_FRONT takes nothing from a
+// direction inside the light's disk, else from its centre. A model setting GRAPHITE_LIGHT_FRONT takes nothing from a
 // light behind its base normal, so those pixels skip the shadow. A program lighting several models defines
 // GRAPHITE_LIGHT_FRONT_WHEN in its place, an expression saying whether the one being lit does. index 0 is the sun.
 bool Graphite_ContributeDirectional(Graphite_DirectionalLight d, uint index, Graphite_LightFrame f, out Graphite_LightContribution c)
@@ -693,10 +680,9 @@ bool Graphite_ContributeDirectional(Graphite_DirectionalLight d, uint index, Gra
     if ((d.layers & Graphite_SurfaceLayers()) == 0u)
         return false;
     float NdotL = dot(f.baseNormal, d.direction);
-#if defined(GRAPHITE_LIGHT_FRONT)
-    if (NdotL <= -d.sinRadius)
+    if (GRAPHITE_LIGHT_FRONT && NdotL <= -d.sinRadius)
         return false;
-#elif defined(GRAPHITE_LIGHT_FRONT_WHEN)
+#ifdef GRAPHITE_LIGHT_FRONT_WHEN
     if ((GRAPHITE_LIGHT_FRONT_WHEN) && NdotL <= -d.sinRadius)
         return false;
 #endif
@@ -713,13 +699,9 @@ bool Graphite_ContributeDirectional(Graphite_DirectionalLight d, uint index, Gra
     c.specular = c.diffuse;
     c.extent = vec2(0.0);
     c.shareSpecular = false;
-#ifdef GRAPHITE_LIGHT_COAT
     c.coatL = d.direction;
-    c.coat = max(dot(f.coatNormal, d.direction), 0.0);
-#endif
-#ifdef GRAPHITE_LIGHT_BACK
-    c.diffuseBack = max(-NdotL, 0.0);
-#endif
+    c.coat = GRAPHITE_LIGHT_COAT ? max(dot(f.coatNormal, d.direction), 0.0) : 0.0;
+    c.diffuseBack = GRAPHITE_LIGHT_BACK ? max(-NdotL, 0.0) : 0.0;
 #ifdef GRAPHITE_SUN_DISK
     if (d.sinRadius > 0.0)
     {
@@ -727,10 +709,11 @@ bool Graphite_ContributeDirectional(Graphite_DirectionalLight d, uint index, Gra
         c.extent = vec2(extent);
         c.specularL = graphite_DiskDirection(d, f.baseNormal, f.view);
         c.specular = max(dot(f.baseNormal, c.specularL), 0.0) * Graphite_AreaEnergy(f.baseAlpha, extent, extent);
-#ifdef GRAPHITE_LIGHT_COAT
-        c.coatL = graphite_DiskDirection(d, f.coatNormal, f.view);
-        c.coat = max(dot(f.coatNormal, c.coatL), 0.0) * Graphite_AreaEnergy(f.coatAlpha, extent, extent);
-#endif
+        if (GRAPHITE_LIGHT_COAT)
+        {
+            c.coatL = graphite_DiskDirection(d, f.coatNormal, f.view);
+            c.coat = max(dot(f.coatNormal, c.coatL), 0.0) * Graphite_AreaEnergy(f.coatAlpha, extent, extent);
+        }
     }
 #endif
     return true;

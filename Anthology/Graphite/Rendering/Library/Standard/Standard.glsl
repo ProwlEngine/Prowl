@@ -42,11 +42,15 @@
 // white unless the host sets one) multiplies the base colour and coverage.
 #pragma once
 
-#pragma variant _SURFACE OPAQUE CUTOUT TRANSPARENT
+#pragma variant constant _SURFACE OPAQUE CUTOUT TRANSPARENT
 
-#if defined(_SURFACE_CUTOUT) || defined(_SURFACE_TRANSPARENT)
-    #define GRAPHITE_STANDARD_ALPHA
-#endif
+#include "Graphite/PBR/Axes.glsl"
+
+// The surface type as booleans. Every pass has the inputs alpha needs, GRAPHITE_STANDARD_ALPHA, as the type is fixed only
+// when the pipeline is built.
+#define GRAPHITE_SURFACE_CUTOUT (_SURFACE == _SURFACE_CUTOUT)
+#define GRAPHITE_SURFACE_TRANSPARENT (_SURFACE == _SURFACE_TRANSPARENT)
+#define GRAPHITE_STANDARD_ALPHA
 
 #if defined(GRAPHITE_STANDARD_FORWARD) && !defined(GRAPHITE_STANDARD_UNLIT)
     #define GRAPHITE_STANDARD_LIT
@@ -56,15 +60,18 @@
     #define GRAPHITE_GBUFFER_PASS
 #endif
 
-#if defined(GRAPHITE_STANDARD_SHADOW) && (defined(_SURFACE_TRANSPARENT) || (!defined(GRAPHITE_STANDARD_UNLIT) && (defined(PBR_TRANSMISSION) || (defined(PBR_SUBSURFACE) && defined(PBR_THIN_WALLED)))))
+// Shadow casters can dither, which transparent, transmissive and thin subsurface surfaces do, GRAPHITE_STANDARD_DITHERS
+#ifdef GRAPHITE_STANDARD_SHADOW
     #define GRAPHITE_STANDARD_SHADOW_DITHER
 #endif
-
-// Passes whose fragments read the vertex colour and relative position: forward, back depth, voxelize, dithered shadow
-// casters and the depth passes of cutout surfaces
-#if defined(GRAPHITE_STANDARD_FORWARD) || defined(GRAPHITE_STANDARD_BACK_DEPTH) || defined(GRAPHITE_STANDARD_SHADOW_DITHER) || defined(_SURFACE_CUTOUT) || defined(GRAPHITE_STANDARD_IMPOSTOR)
-    #define GRAPHITE_STANDARD_VERTEX_DATA
+#ifdef GRAPHITE_STANDARD_UNLIT
+    #define GRAPHITE_STANDARD_DITHERS GRAPHITE_SURFACE_TRANSPARENT
+#else
+    #define GRAPHITE_STANDARD_DITHERS (GRAPHITE_SURFACE_TRANSPARENT || PBR_TRANSMISSION || PBR_SHEET)
 #endif
+
+// Every pass's fragments can read the vertex colour and relative position, as a cutout surface's depth passes do
+#define GRAPHITE_STANDARD_VERTEX_DATA
 
 // Passes whose fragments read the tangent frame: the lit ones
 #if defined(GRAPHITE_STANDARD_LIT) || defined(GRAPHITE_STANDARD_IMPOSTOR)

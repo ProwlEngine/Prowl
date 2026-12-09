@@ -73,7 +73,7 @@ Shader "Graphite/Lit"
         {
             #define GRAPHITE_STANDARD_FORWARD
             #pragma variant global PBR_TIER FULL LITE MAX
-            #pragma variant PBR_THIN_WALLED
+            #pragma variant constant PBR_THIN_WALLED
             #pragma surface_lighting
             #include "Graphite/Standard/PBRSurface.glsl"
         }
@@ -130,7 +130,7 @@ Shader "Graphite/Lit"
             #define GRAPHITE_STANDARD_FORWARD
             #define PBR_TRANSMISSION
             #pragma variant global PBR_TIER FULL LITE MAX
-            #pragma variant PBR_THIN_WALLED
+            #pragma variant constant PBR_THIN_WALLED
             #pragma surface_lighting
             #include "Graphite/Standard/PBRSurface.glsl"
         }
@@ -210,8 +210,8 @@ Shader "Graphite/Lit"
         {
             #define GRAPHITE_STANDARD_DEPTH
             #define GRAPHITE_STANDARD_SHADOW
-            #pragma variant PBR_THIN_WALLED
-            #pragma variant PBR_TRANSMISSION
+            #pragma variant constant PBR_THIN_WALLED
+            #pragma variant constant PBR_TRANSMISSION
             #include "Graphite/Standard/PBRSurface.glsl"
         }
         Vertex
