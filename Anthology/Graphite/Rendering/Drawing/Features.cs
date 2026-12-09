@@ -99,12 +99,11 @@ public readonly struct FeatureView
     internal FeatureView AtOutput() => this with { Width = OutputWidth, Height = OutputHeight, RenderScale = 1, Upscaled = true };
 
     /// <summary>The view once it is culled, with what its draws read this frame.</summary>
-    internal FeatureView Culled(bool sceneColor, bool sceneDepth, bool backDepth, bool cascades, bool decals, bool displacement, bool hiZBeforeOpaques, bool hiZAfterOpaques)
+    internal FeatureView Culled(bool sceneColor, bool sceneDepth, bool backDepth, bool cascades, bool decals, bool displacement)
         => this with
         {
             ReadsSceneColor = sceneColor, ReadsSceneDepth = sceneDepth, ReadsBackDepth = backDepth, HasCascades = cascades, HasDecals = decals,
             HasDisplacement = displacement,
-            ReadsHiZBeforeOpaques = hiZBeforeOpaques, ReadsHiZAfterOpaques = hiZAfterOpaques,
         };
 
     public RenderWorld World { get; }
@@ -183,13 +182,6 @@ public readonly struct FeatureView
     /// that keeps a height. Known from HasWork on, not in IsActive.
     /// </summary>
     public bool HasDisplacement { get; private init; }
-
-    /// <summary>Whether a feature of the view reads its depth pyramid this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsHiZ => ReadsHiZBeforeOpaques || ReadsHiZAfterOpaques;
-
-    // Readers before the opaque colour take the pyramid of the prepass depth, later ones that of the opaque depth
-    internal bool ReadsHiZBeforeOpaques { get; private init; }
-    internal bool ReadsHiZAfterOpaques { get; private init; }
 
     /// <summary>Whether the view culls what is hidden this frame, drawing its prepass in an early and a late part.</summary>
     internal bool Occludes { get; init; }
@@ -377,13 +369,6 @@ public abstract class RenderFeature : RenderExtension
 
     /// <summary>Whether the view copies its opaque colour every frame for it, read before the copy as last frame's.</summary>
     public virtual bool KeepsSceneColor => false;
-
-    /// <summary>
-    /// Whether the feature reads the view's depth pyramid, published as <see cref="RendererOutputs.HiZ"/>, which the view
-    /// builds once for every feature reading it: after the prepass for features before the opaque colour, after the
-    /// opaques for the rest. See Graphite/HiZ.glsl.
-    /// </summary>
-    public virtual bool ReadsHiZ => false;
 
     /// <summary>
     /// The pass types the feature draws through <see cref="FeatureContext.DrawPass"/>, the shader passes tagged
@@ -927,6 +912,9 @@ public sealed class FeatureBuilder
 
     /// <summary>Measures the GPU time of this feature's pass, every view it runs for, into the timer.</summary>
     public void MeasureGpuTime(GpuTimer timer) => _graph.MeasureGpuTime(timer);
+
+    /// <inheritdoc cref="PassBuilder.HasSideEffects"/>
+    public void HasSideEffects() => _graph.HasSideEffects();
 
     /// <summary>The texel a feature that measures exposure writes the view's next exposure into, as R32 float.</summary>
     public TextureHandle WriteExposure()
@@ -1667,7 +1655,11 @@ public sealed class SceneColorFeature : RenderFeature
 
     public override bool HasWork(in FeatureView view) => view.ReadsSceneColor;
 
-    public override void Setup(FeatureBuilder builder, in FeatureView view) => builder.ReadColor();
+    public override void Setup(FeatureBuilder builder, in FeatureView view)
+    {
+        builder.ReadColor();
+        builder.HasSideEffects();
+    }
 
     public override void Render(FeatureContext context)
     {
@@ -1679,8 +1671,8 @@ public sealed class SceneColorFeature : RenderFeature
 }
 
 /// <summary>
-/// Builds the view's nearest depth pyramid and publishes it as <see cref="RendererOutputs.HiZ"/> on frames a feature of
-/// the view reads it. One runs after the prepass for readers before the opaque colour, another at the start of the
+/// Builds the view's nearest depth pyramid and publishes it as <see cref="RendererOutputs.HiZ"/>, culled on frames no
+/// feature of the view reads it. One runs after the prepass for readers before the opaque colour, another at the start of the
 /// opaque colour for the rest, as surfaces without a prepass write their depth in between. See Graphite/HiZ.glsl.
 /// </summary>
 public sealed class HiZFeature : RenderFeature
@@ -1703,8 +1695,6 @@ public sealed class HiZFeature : RenderFeature
         _resources = resources;
         _afterOpaques = afterOpaques;
     }
-
-    public override bool HasWork(in FeatureView view) => _afterOpaques ? view.ReadsHiZAfterOpaques : view.ReadsHiZBeforeOpaques;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -1758,7 +1748,11 @@ public sealed class SceneDepthFeature : RenderFeature
 
     public override bool HasWork(in FeatureView view) => view.ReadsSceneDepth;
 
-    public override void Setup(FeatureBuilder builder, in FeatureView view) => builder.ReadScene();
+    public override void Setup(FeatureBuilder builder, in FeatureView view)
+    {
+        builder.ReadScene();
+        builder.HasSideEffects();
+    }
 
     public override void Render(FeatureContext context)
     {

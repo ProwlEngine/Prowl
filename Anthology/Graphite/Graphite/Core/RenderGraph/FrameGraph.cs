@@ -24,6 +24,7 @@ public sealed partial class FrameGraph : IDisposable
     private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
     private readonly List<ulong> _staleLayouts = [];
     private long _executions;
+    private bool[] _used = [];
     private bool _disposed;
 
     public FrameGraph(GraphicsDevice device, string name = "")

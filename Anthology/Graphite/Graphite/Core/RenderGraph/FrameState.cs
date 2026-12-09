@@ -81,6 +81,8 @@ internal sealed class FramePass
     public int Group;
     public PassRenderer Render = null!;
     public GpuTimer? Timer;
+    public bool SideEffects;
+    public bool Culled;
 
     public bool Declares(int resource)
     {
@@ -99,5 +101,7 @@ internal sealed class FramePass
         Group = group;
         Render = null!;
         Timer = null;
+        SideEffects = false;
+        Culled = false;
     }
 }

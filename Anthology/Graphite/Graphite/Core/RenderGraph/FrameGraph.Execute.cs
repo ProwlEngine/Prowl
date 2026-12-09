@@ -18,6 +18,7 @@ public sealed partial class FrameGraph
 
         try
         {
+            CullPasses();
             GraphLayout layout = BuildLayout();
             return Device.ExecuteFrame(layout, _context, _execution, profilers);
         }
@@ -41,6 +42,7 @@ public sealed partial class FrameGraph
             FramePass pass = _passes[i];
             hash = Mix(hash, pass.Name);
             hash = Mix(hash, pass.Group);
+            hash = Mix(hash, pass.Culled ? 1 : 0);
             foreach (ResourceAccess access in pass.Accesses)
             {
                 hash = Mix(hash, access.Id._value);
@@ -77,7 +79,7 @@ public sealed partial class FrameGraph
                     access.DepthUsage,
                     access.BufferUsage);
             }
-            passes[i] = new PassLayout(pass.Name, pass.Group, accesses);
+            passes[i] = new PassLayout(pass.Name, pass.Group, accesses, pass.Culled);
         }
 
         ResourceLayout[] resources = new ResourceLayout[_resourceCount];
@@ -104,6 +106,40 @@ public sealed partial class FrameGraph
         }
         foreach (ulong hash in _staleLayouts)
             _layouts.Remove(hash);
+    }
+
+    // Walks back from the last pass: one runs when it has side effects or writes what a pass after it that runs uses
+    private void CullPasses()
+    {
+        if (_used.Length < _resourceCount)
+            _used = new bool[Math.Max(_resourceCount, _used.Length * 2)];
+        else
+            Array.Clear(_used, 0, _resourceCount);
+
+        for (int i = _passCount - 1; i >= 0; i--)
+        {
+            FramePass pass = _passes[i];
+            pass.Culled = !pass.SideEffects && !WritesUsed(pass);
+            if (pass.Culled)
+                continue;
+            foreach (ResourceAccess access in pass.Accesses)
+                _used[access.Resource] = true;
+        }
+    }
+
+    // A pass's writes matter when one is kept past the frame or used later, or when it declares none to judge by
+    private bool WritesUsed(FramePass pass)
+    {
+        bool writes = false;
+        foreach (ResourceAccess access in pass.Accesses)
+        {
+            if (!access.IsOutput)
+                continue;
+            writes = true;
+            if (!_resources[access.Resource].IsTransient || _used[access.Resource])
+                return true;
+        }
+        return !writes;
     }
 
     private static ulong Mix(ulong hash, int value)

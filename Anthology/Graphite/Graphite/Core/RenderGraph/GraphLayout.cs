@@ -2,8 +2,8 @@ using System.Collections.Generic;
 
 namespace Prowl.Graphite;
 
-/// <summary>One pass of a layout: its name, its group and every resource access it declared.</summary>
-public readonly record struct PassLayout(string Name, int GroupIndex, PassResourceAccess[] Accesses);
+/// <summary>One pass of a layout: its name, its group, every resource access it declared and whether it was culled.</summary>
+public readonly record struct PassLayout(string Name, int GroupIndex, PassResourceAccess[] Accesses, bool Culled);
 
 /// <summary>One resource of a layout.</summary>
 public readonly record struct ResourceLayout(RenderResourceID Id, GraphResourceKind Kind, Lifetime Lifetime, bool Imported, int Scope);

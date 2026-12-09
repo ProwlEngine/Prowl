@@ -518,7 +518,6 @@ public sealed class ScreenSpaceReflections : LibraryEffect
         _reproject = Program("Ssr", "#define SSR_REPROJECT 1\n", source: false);
     }
 
-    public override bool ReadsHiZ => true;
 
     public override bool KeepsSceneColor => true;
 
