@@ -118,10 +118,35 @@ internal static class ModelRigBuilder
     /// nothing about hold their reference pose, so a clip animating one finger stays a clip about one
     /// finger.
     /// </summary>
-    public static CompressedAnimationClip BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart = 0f, float trimEnd = 0f)
+    /// <param name="source">The clip as the file describes it.</param>
+    /// <param name="model">The model the clip came from, which blend shape channels are looked up in.</param>
+    /// <param name="rig">The rig the clip is sampled onto.</param>
+    /// <param name="sampleRate">Frames per second to sample at. Zero or less means 30.</param>
+    /// <param name="trimStart">Where the kept slice starts, in seconds of the take.</param>
+    /// <param name="trimEnd">Where the kept slice ends, in seconds of the take. Zero or less keeps the rest of the take.</param>
+    /// <returns>The sampled clip, compressed.</returns>
+    public static AnimationClipBase BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart = 0f, float trimEnd = 0f)
         => BuildClip(source, model, rig, sampleRate, trimStart, trimEnd, RootExtraction.None);
 
-    public static CompressedAnimationClip BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart, float trimEnd, RootExtraction root)
+    /// <summary>
+    /// Samples a Clay clip onto the rig at a fixed rate, moving the parts of the body bone's movement
+    /// <paramref name="root"/> names into root motion. Bones the clip says nothing about hold their
+    /// reference pose.
+    /// </summary>
+    /// <param name="source">The clip as the file describes it.</param>
+    /// <param name="model">The model the clip came from, which blend shape channels are looked up in.</param>
+    /// <param name="rig">The rig the clip is sampled onto.</param>
+    /// <param name="sampleRate">Frames per second to sample at. Zero or less means 30.</param>
+    /// <param name="trimStart">Where the kept slice starts, in seconds of the take.</param>
+    /// <param name="trimEnd">Where the kept slice ends, in seconds of the take. Zero or less keeps the rest of the take.</param>
+    /// <param name="root">Which parts of the body bone's movement become root motion.</param>
+    /// <param name="compress">
+    /// Whether to quantize the frames into a <see cref="CompressedAnimationClip"/>, which stores each rotation in
+    /// three 16-bit words and each translation and scale component in 16 bits across the bone's range. Off keeps
+    /// every frame at full precision in a plain <see cref="MotionClip"/>, at several times the size.
+    /// </param>
+    /// <returns>The sampled clip: compressed when <paramref name="compress"/> is set, otherwise uncompressed.</returns>
+    public static AnimationClipBase BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart, float trimEnd, RootExtraction root, bool compress = true)
     {
         MotionSkeleton skeleton = rig.Skeleton;
         float rate = sampleRate > 0f ? sampleRate : 30f;
@@ -164,7 +189,8 @@ internal static class ModelRigBuilder
         }
 
         RootMotion? rootMotion = root.Any ? ExtractRootMotion(poses, skeleton, duration, root) : null;
-        return new CompressedAnimationClip(new MotionClip(skeleton, poses, duration, rootMotion: rootMotion));
+        var clip = new MotionClip(skeleton, poses, duration, rootMotion: rootMotion);
+        return compress ? new CompressedAnimationClip(clip) : clip;
     }
 
     /// <summary>

@@ -60,6 +60,9 @@ public class EditorModelImporter : AssetImporter
                 importSettings.LoopAnimations = !s.TryGet("loopAnimations", out EchoObject? la) || la.BoolValue;
                 importSettings.RigType = (ModelRigType)(s.TryGet("rigType", out EchoObject? rt) ? rt.IntValue : (int)ModelRigType.Generic);
                 importSettings.AnimationSampleRate = s.TryGet("animationSampleRate", out EchoObject? asr) ? asr.FloatValue : 0f;
+                // Humanoid clips are baked to full precision muscle values, so compressing them first only adds error.
+                importSettings.CompressAnimations = importSettings.RigType != ModelRigType.Humanoid
+                    && (!s.TryGet("compressAnimations", out EchoObject? ca) || ca.BoolValue);
                 importSettings.ClipOverrides = ModelImportOverrides.ReadClips(s);
                 importSettings.MaterialResolver = new ExtractedMaterialResolver(s);
                 importSettings.HumanoidBoneMap = ModelImportOverrides.ReadHumanoidMap(s);
@@ -170,6 +173,7 @@ public class EditorModelImporter : AssetImporter
         s["loopAnimations"] = new EchoObject(true);
         s["rigType"] = new EchoObject((int)ModelRigType.Generic);
         s["animationSampleRate"] = new EchoObject(0f);
+        s["compressAnimations"] = new EchoObject(true);
         s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);

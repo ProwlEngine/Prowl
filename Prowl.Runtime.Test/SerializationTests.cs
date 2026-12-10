@@ -431,4 +431,41 @@ public class SerializationTests : RuntimeTestBase
         Assert.Equal(0.5f, named.StartTime, 3);
         Assert.Equal(0.25f, named.Duration, 3);
     }
+
+    /// <summary>
+    /// Motion bakes events into the decoded clip, so changing the asset's list has to produce a fresh
+    /// decode, while a clip already handed out keeps what it had.
+    /// </summary>
+    [Fact]
+    public void AnimationClip_ChangingItsEvents_RedecodesTheClip()
+    {
+        Motion.Skeleton skeleton = TwoBoneSkeleton();
+        Avatar avatar = Avatar.CreateGeneric(skeleton, 0, "Rig");
+        var pose = new Motion.Pose(skeleton);
+        pose.SetToReferencePose();
+        AnimationClip clip = AnimationClip.FromSkeletal(new Motion.AnimationClip(skeleton, new[] { pose, pose }, 2f), avatar, "Walk");
+
+        Motion.AnimationClipBase before = clip.GetClip(null)!;
+        Assert.Empty(before.Events);
+        Assert.Same(before, clip.GetClip(null));
+
+        clip.Events.Add(new ClipEvent { Kind = ClipEventKind.Named, Time = 1f, Name = "Swing" });
+        Motion.AnimationClipBase added = clip.GetClip(null)!;
+        Assert.NotSame(before, added);
+        Assert.Empty(before.Events);
+        Motion.IdEvent swing = Assert.IsType<Motion.IdEvent>(Assert.Single(added.Events));
+        Assert.Equal(0.5f, swing.StartTime, 3);
+        Assert.Same(added, clip.GetClip(null));
+
+        // Editing an event in place goes unseen until it is assigned back to its slot.
+        ClipEvent edited = clip.Events[0];
+        edited.Time = 0.5f;
+        Assert.Same(added, clip.GetClip(null));
+        clip.Events[0] = edited;
+        Assert.Equal(0.25f, Assert.Single(clip.GetClip(null)!.Events).StartTime, 3);
+
+        clip.Events.Clear();
+        Assert.Empty(clip.GetClip(null)!.Events);
+        Assert.Throws<ArgumentNullException>(() => clip.Events.Add(null!));
+    }
 }
