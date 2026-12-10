@@ -67,7 +67,7 @@ public class ModelRigImportTests
     }
 
     private static ModelImportResult Import(ModelRigType rig = ModelRigType.Generic, float sampleRate = 30f, float lastKeyTime = 1f,
-        float endZ = 0f, Dictionary<string, ModelClipSettings>? clips = null)
+        float endZ = 0f, Dictionary<string, ModelClipSettings>? clips = null, bool compress = true)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(RiggedGltf(lastKeyTime, endZ)));
         return ClayBackedImporter.Import(stream, "rig.gltf", new ModelImporterSettings
@@ -75,7 +75,31 @@ public class ModelRigImportTests
             RigType = rig,
             AnimationSampleRate = sampleRate,
             ClipOverrides = clips,
+            CompressAnimations = compress,
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompressAnimationsPicksTheStorageFormat(bool compress)
+    {
+        ModelImportResult result = Import(compress: compress);
+        MotionClip? clip = result.Animations[0].GetClip(result.Avatar!.Runtime);
+
+        Assert.NotNull(clip);
+        if (compress) Assert.IsType<CompressedAnimationClip>(clip);
+        else Assert.IsType<Prowl.Motion.AnimationClip>(clip);
+    }
+
+    [Fact]
+    public void TheClipExposesTheSkeletonItWasAuthoredOn()
+    {
+        ModelImportResult result = Import();
+        AnimationClip asset = result.Animations[0];
+
+        Assert.Same(result.Avatar!.Skeleton, asset.Skeleton);
+        Assert.Same(asset.GetClip(null)!.Skeleton, asset.Skeleton);
     }
 
     [Fact]

@@ -759,8 +759,8 @@ internal static class ClayBackedImporter
             : source.FrameRate is float authored && authored > 0f ? MathF.Min(authored, 240)
             : DefaultFrameRate;
 
-        Motion.CompressedAnimationClip sampled = ModelRigBuilder.BuildClip(
-            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root);
+        Motion.AnimationClipBase sampled = ModelRigBuilder.BuildClip(
+            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root, settings.CompressAnimations);
 
         (float start, float end) = ModelRigBuilder.Trim(source, sampleRate, overrides.TrimStart, overrides.TrimEnd);
         List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;

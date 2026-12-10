@@ -103,6 +103,13 @@ public struct ModelImporterSettings
     /// </summary>
     public float AnimationSampleRate = 0f;
 
+    /// <summary>
+    /// Whether animation clips are stored in a compressed format. Compressed clips are several times
+    /// smaller, but the quantization means they can visibly step on bones that travel a long way.
+    /// Off keeps every frame at full precision.
+    /// </summary>
+    public bool CompressAnimations = true;
+
     /// <summary>Generate a lightmap UV set (UV2) for every mesh via Prowl.Unwrapper. Off by default
     /// (it's slow and some models ship their own UV2); the built-in default models force it on.</summary>
     public bool GenerateLightmapUVs = false;

@@ -439,6 +439,12 @@ public class ModelAssetEditor : ImportSettingsEditor
                     v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show(),
                 tooltip: "Resamples each clip at the given rate.\n\n" +
                 "Automatic: samples each clip at the rate it was authored at, or 30 fps if the source rate is not available.");
+
+            // Compression quantizes bone rotations, translations and scales to 16 bits; off keeps full precision.
+            // Humanoid clips are baked to full precision muscle values, so the import never compresses them.
+            if ((ModelRigType)Int(settings, "rigType", (int)ModelRigType.Generic) != ModelRigType.Humanoid)
+                EditorGUI.SettingsToggle(paper, $"{id}_compressAnims", "Compress Animations", Bool(settings, "compressAnimations", true),
+                    v => settings["compressAnimations"] = new EchoObject(v), separator: false);
         }
 
         EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
