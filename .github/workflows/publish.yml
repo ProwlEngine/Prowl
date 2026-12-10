@@ -16,7 +16,10 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # Bundled packages are checked against their release tags.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -28,7 +31,7 @@ jobs:
 
       # Releases leave out every sample project and the test projects CI cannot run: Graphite needs a GPU,
       # Clay needs model assets that are not committed and Slang needs native binaries fetched after the tests.
-      # Prowl.Runtime joins the libraries so it is built and packed with them.
+      # Prowl.Runtime and the runtime packages join the libraries so they are built and packed with them.
       - name: Trim solution
         working-directory: Anthology
         run: |
@@ -37,7 +40,7 @@ jobs:
           echo "Leaving out:"
           echo "$excluded"
           dotnet sln Publish.slnx remove $excluded
-          dotnet sln Publish.slnx add ../Prowl.Runtime/Prowl.Runtime.csproj
+          dotnet sln Publish.slnx add ../Prowl.Runtime/Prowl.Runtime.csproj $(grep -L ProwlEditorOnly ../Packages/*/.build/*.csproj)
 
       - name: Restore
         run: dotnet restore Anthology/Publish.slnx
@@ -57,7 +60,12 @@ jobs:
         run: dotnet run UpdateSources.cs
 
       - name: Pack
-        run: dotnet pack Anthology/Publish.slnx -c Release --no-build -o artifacts/nuget
+        run: >
+          dotnet pack Anthology/Publish.slnx -c Release --no-build -o artifacts/nuget
+          -p:ProwlRequireReleasedPackages=true
+
+      - name: Verify packages
+        run: dotnet Build/PackageTool/prowl-pkg.dll verify --strict
 
       - name: NuGet auth (trusted publishing)
         uses: NuGet/login@v1
