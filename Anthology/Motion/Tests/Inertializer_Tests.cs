@@ -197,7 +197,8 @@ public class Inertializer_Tests
         Assert.InRange(speed, 0.7f, 1.1f);
     }
 
-    // Root motion keeps the old speed through a jump and eases to the new one.
+    // Root motion keeps the old speed through a jump, moves to the new one without a jump, and makes up the distance
+    // the old speed lost, so after the blend the root is where the new motion alone puts it.
     [Fact]
     public void RootMotionSpeedEasesAcrossTheJump()
     {
@@ -213,10 +214,54 @@ public class Inertializer_Tests
             speeds.Add(blender.ApplyRootMotion(Move(3f), Step).Position.Z / Step);
 
         Assert.InRange(speeds[0], 0.99f, 1.01f);
-        Assert.InRange(speeds[1], 0.99f, 1.3f);
         for (int i = 1; i < speeds.Count; i++)
-            Assert.True(speeds[i] >= speeds[i - 1] - 1e-4f && speeds[i] - speeds[i - 1] < 0.4f, $"speed jumped at step {i}");
+            Assert.True(MathF.Abs(speeds[i] - speeds[i - 1]) < 1f, $"speed jumped at step {i}");
         Assert.Equal(3f, speeds[^1], 3);
+
+        // Once the blend is over, the root has covered exactly what the new motion did since the jump.
+        float distance = 0f;
+        foreach (float speed in speeds)
+            distance += speed * Step;
+        Assert.Equal(3f * Step * speeds.Count, distance, 3);
+    }
+
+    // A foot planted in both the old and the new motion: the root moves forward and the foot moves back by as much in
+    // the pose, so it stays put in the world. Across a jump between motions of different speeds, the root's offset and
+    // the pose's offset must cancel, or the foot slides by the speed gap times the blend time.
+    [Theory]
+    [InlineData(3f, 0f)]
+    [InlineData(0f, 3f)]
+    [InlineData(2f, 0.5f)]
+    public void APlantedFootDoesNotSlideAcrossAJump(float oldSpeed, float newSpeed)
+    {
+        Skeleton skeleton = OneBone();
+        var blender = new Inertializer(skeleton);
+        var result = new Pose(skeleton);
+        Transform3D Move(float speed) => new(new Float3(0f, 0f, speed * Step), Quaternion.Identity, Float3.One);
+
+        // The world foot is at z = 1 in both motions; only the root's speed differs.
+        float root = 0f, oldRoot = 0f, newRoot = 0f;
+        float WorldFoot() => root + result.GetTransform(0).Position.Z;
+        for (int i = 0; i < 4; i++)
+        {
+            oldRoot += oldSpeed * Step;
+            root += blender.ApplyRootMotion(Move(oldSpeed), Step).Position.Z;
+            blender.Apply(At(skeleton, 1f - oldRoot), result, Step);
+        }
+        float planted = WorldFoot();
+
+        blender.Begin(0.3f);
+        newRoot = oldRoot;
+        float furthest = 0f;
+        for (int i = 0; i < 40; i++)
+        {
+            newRoot += newSpeed * Step;
+            root += blender.ApplyRootMotion(Move(newSpeed), Step).Position.Z;
+            blender.Apply(At(skeleton, 1f - newRoot), result, Step);
+            furthest = MathF.Max(furthest, MathF.Abs(WorldFoot() - planted));
+        }
+
+        Assert.True(furthest < 0.01f, $"the foot slid {furthest:F3} m");
     }
 
     private static Skeleton OneBone() => new(

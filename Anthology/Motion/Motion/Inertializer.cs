@@ -137,10 +137,13 @@ public sealed class Inertializer
     private Stage _stage;
     private float _blendSeconds;
 
-    // Root motion: the offsets are in speed and turn rate, so the blend eases between them without catching up
-    // on the distance the old speed covered.
+    // Root motion: the offsets are in distance and turn, starting from the gap in speed and turn rate, and decay as
+    // the pose offsets do. The distance the old speed covers is taken back, so the root ends up where the new motion
+    // puts it and a planted foot, whose pose offset carries the opposite speed gap, stays still.
     private VectorChannel _rootPosition;
     private VectorChannel _rootRotation;
+    private Float3 _rootPositionOffset;
+    private Float3 _rootRotationOffset;
     private Float3 _rootVelocity;
     private Float3 _rootAngularVelocity;
     private bool _rootHasHistory;
@@ -192,6 +195,8 @@ public sealed class Inertializer
         _stage = Stage.None;
         _rootPosition.Clear();
         _rootRotation.Clear();
+        _rootPositionOffset = Float3.Zero;
+        _rootRotationOffset = Float3.Zero;
         _rootHasHistory = false;
         _rootStage = Stage.None;
     }
@@ -359,9 +364,11 @@ public sealed class Inertializer
     }
 
     /// <summary>
-    /// Returns a frame's root motion with any running offset in speed and turn rate added. Call it once a frame,
-    /// alongside <see cref="Apply"/>; <see cref="Begin"/> starts its blend too. The speed and turn rate ease from the
-    /// old ones to the new; the distance the old speed covered is not made up afterwards.
+    /// Returns a frame's root motion with any running offset added. Call it once a frame, alongside
+    /// <see cref="Apply"/>; <see cref="Begin"/> starts its blend too. The speed and turn rate carry on from the old
+    /// ones, and the extra distance and turn this causes decay back to nothing over the blend time, as the pose
+    /// offsets do. So the root ends up where the new motion alone puts it, and a foot planted in both the old and the
+    /// new motion doesn't slide.
     /// </summary>
     /// <param name="delta">This frame's root motion, before inertialization.</param>
     /// <param name="deltaTime">The time since the last call, in seconds.</param>
@@ -378,28 +385,42 @@ public sealed class Inertializer
             // Nothing to blend: pass the delta through as it is, and only record its speed and turn rate.
             _rootVelocity = move / deltaTime;
             _rootAngularVelocity = turn / deltaTime;
+            _rootPositionOffset = Float3.Zero;
+            _rootRotationOffset = Float3.Zero;
             _rootHasHistory = true;
             return delta;
         }
 
         if (_rootStage == Stage.Requested)
         {
-            // The jump frame: carry the old speed and turn rate on.
-            move = _rootVelocity * deltaTime;
-            turn = _rootAngularVelocity * deltaTime;
+            // The jump frame: carry the old speed and turn rate on. How far that takes the root from where the new
+            // motion would have it is added to the offset.
+            Float3 carriedMove = _rootVelocity * deltaTime;
+            Float3 carriedTurn = _rootAngularVelocity * deltaTime;
+            _rootPositionOffset += carriedMove - move;
+            _rootRotationOffset += carriedTurn - turn;
+            move = carriedMove;
+            turn = carriedTurn;
             _rootStage = Stage.Measuring;
         }
         else
         {
             if (_rootStage == Stage.Measuring)
             {
-                _rootPosition.Begin(_rootVelocity - move / deltaTime, Float3.Zero, _blendSeconds);
-                _rootRotation.Begin(_rootAngularVelocity - turn / deltaTime, Float3.Zero, _blendSeconds);
+                // The offset as of the jump frame is whatever is left of the last blend, and it changes at the gap
+                // between the old speed and the new. Advancing by this step then brings it to now.
+                _rootPosition.Begin(_rootPositionOffset, _rootVelocity - move / deltaTime, _blendSeconds);
+                _rootRotation.Begin(_rootRotationOffset, _rootAngularVelocity - turn / deltaTime, _blendSeconds);
                 _rootStage = Stage.None;
             }
 
-            move += _rootPosition.Advance(deltaTime) * deltaTime;
-            turn += _rootRotation.Advance(deltaTime) * deltaTime;
+            // Move by how much the offset changed this step.
+            Float3 positionOffset = _rootPosition.Advance(deltaTime);
+            Float3 rotationOffset = _rootRotation.Advance(deltaTime);
+            move += positionOffset - _rootPositionOffset;
+            turn += rotationOffset - _rootRotationOffset;
+            _rootPositionOffset = positionOffset;
+            _rootRotationOffset = rotationOffset;
         }
 
         _rootVelocity = move / deltaTime;
