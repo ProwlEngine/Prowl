@@ -1,9 +1,16 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics;
+using System.Reflection;
+
+using Prowl.Editor.Build;
 using Prowl.Editor.Packages;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
+using Prowl.Editor.Projects.Settings;
+using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 using Xunit;
 
@@ -93,6 +100,68 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         BundledPackages.Current!.OfferDefaults(project);
         Assert.DoesNotContain("prowl.ocean", ProjectManifest.Load(manifestPath).Dependencies.Keys);
         Assert.Contains("prowl.ocean", ProjectManifest.Load(manifestPath).RemovedDefaults);
+    }
+
+    [Fact]
+    [Trait("Category", "Build")]
+    public async Task PlayerBuild_RunsASceneSavedBeforeOceanWasAPackage()
+    {
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        project.SetActive();
+        PackageTestBed.Run(manager.RestoreMissing());
+        File.WriteAllText(Path.Combine(project.AssetsPath, "Report.cs"), """
+            public class Report : Prowl.Runtime.Component
+            {
+                public override void Start()
+                {
+                    foreach (var c in GameObject.GetComponents<Prowl.Runtime.Component>())
+                        System.Console.WriteLine("PROWL_HAS|" + c.GetType().FullName);
+                }
+            }
+            """);
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(project);
+        Assert.True(compile.Success, compile.Errors);
+
+        Assets.Dispose();
+        Assets.Dispose();
+        var assets = new EditorAssetBackend(project);
+        assets.Initialize();
+        var scene = new Scene(SceneMode.Edit);
+        var sea = new GameObject("Sea");
+        sea.AddComponent<Prowl.Runtime.Rendering.Ocean>();
+        sea.AddComponent(Assembly.Load(File.ReadAllBytes(project.GameAssemblyPath)).GetType("Report")!);
+        scene.Add(sea);
+
+        string text = scene.ActiveSection.CaptureTree().WriteToString();
+        Assert.Contains("Ocean, Prowl.Ocean", text);
+        File.WriteAllText(Path.Combine(project.AssetsPath, "Main.scene"), text.Replace("Ocean, Prowl.Ocean", "Ocean, Prowl.Runtime"));
+        Guid sceneGuid = assets.ImportFile("Main.scene");
+
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        build.Scenes.Clear();
+        build.Scenes.Add(new SceneBuildEntry { Path = "Main.scene", SceneGuid = sceneGuid, Enabled = true });
+        build.OutputDirectory = _temp["build"];
+        DesktopBuildProfile profile = build.GetOrCreateProfile<DesktopBuildProfile>();
+        string previousTarget = profile.SelectedTargetId;
+        profile.SelectTarget(TargetRegistry.Shared.Get(OperatingSystem.IsWindows() ? BuiltInTargets.WindowsX64.Id
+            : OperatingSystem.IsMacOS() ? BuiltInTargets.MacOSArm64.Id : BuiltInTargets.LinuxX64.Id));
+
+        var pipeline = new DesktopBuildPipeline();
+        BuildResult result = await pipeline.BuildAsync(project.RootPath, build, _temp["build"], cancellation: TestContext.Current.CancellationToken);
+        string executable = pipeline.GetExecutablePath(result.OutputPath, build);
+        profile.SelectedTargetId = previousTarget;
+        Assert.True(result.Success, result.Errors);
+
+        using Process player = Process.Start(new ProcessStartInfo(executable, "--headless --frames 10 --fps 0")
+        {
+            RedirectStandardOutput = true,
+            WorkingDirectory = result.OutputPath,
+        })!;
+        string output = await player.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await player.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(player.ExitCode == 0, output);
+        Assert.Contains("PROWL_HAS|Prowl.Runtime.Rendering.Ocean", output);
     }
 
     [Fact]
