@@ -261,13 +261,25 @@ public static class RuntimeUtils
     private static Type? ResolveTypeInAssembly(Assembly? asm, string typeName, bool ignoreCase)
     {
         if (asm != null)
-            return asm.GetType(typeName, throwOnError: false, ignoreCase);
+            return asm.GetType(typeName, throwOnError: false, ignoreCase) ?? FindMovedType(asm.GetName().Name, typeName, ignoreCase);
 
         // No assembly qualifier on this portion of the name - search every loaded assembly.
         foreach (Assembly candidate in AssemblySource())
         {
             Type? t = candidate.GetType(typeName, throwOnError: false, ignoreCase);
             if (t != null)
+                return t;
+        }
+
+        return null;
+    }
+
+    private static Type? FindMovedType(string? from, string typeName, bool ignoreCase)
+    {
+        foreach (Assembly candidate in AssemblySource())
+        {
+            Type? t = candidate.GetType(typeName, throwOnError: false, ignoreCase);
+            if (t?.GetCustomAttribute<MovedFromAttribute>()?.Assembly.Equals(from, StringComparison.OrdinalIgnoreCase) == true)
                 return t;
         }
 
