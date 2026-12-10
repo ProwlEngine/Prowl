@@ -16,10 +16,10 @@ namespace Quill.ShaderGen;
 /// </summary>
 internal static class GlslDowngrade
 {
-    private static readonly Regex BindingQualifier = new(@"^\s*layout\(binding\s*=\s*\d+\)\s*$", RegexOptions.Compiled);
-    private static readonly Regex LineDirective = new(@"^\s*#line\b.*$", RegexOptions.Compiled);
-    private static readonly Regex SamplerDecl = new(@"^\s*uniform\s+sampler2D\s+(\w+?)_\d+\s*;\s*$", RegexOptions.Compiled);
-    private static readonly Regex LocationQualifier = new(@"^\s*layout\(location\s*=\s*\d+\)\s*$", RegexOptions.Compiled);
+    private static readonly Regex s_bindingQualifier = new(@"^\s*layout\(binding\s*=\s*\d+\)\s*$", RegexOptions.Compiled);
+    private static readonly Regex s_lineDirective = new(@"^\s*#line\b.*$", RegexOptions.Compiled);
+    private static readonly Regex s_samplerDecl = new(@"^\s*uniform\s+sampler2D\s+(\w+?)_\d+\s*;\s*$", RegexOptions.Compiled);
+    private static readonly Regex s_locationQualifier = new(@"^\s*layout\(location\s*=\s*\d+\)\s*$", RegexOptions.Compiled);
 
     public static string Run(string glsl, GlslDialect dialect, IReadOnlyList<ShaderUniform> uniforms, string stage, IReadOnlyList<string> varyings)
     {
@@ -63,8 +63,8 @@ internal static class GlslDowngrade
         {
             string line = lines[i];
 
-            if (LineDirective.IsMatch(line)) continue;
-            if (BindingQualifier.IsMatch(line)) continue;                 // GL 4.2+, bound by name instead
+            if (s_lineDirective.IsMatch(line)) continue;
+            if (s_bindingQualifier.IsMatch(line)) continue;                 // GL 4.2+, bound by name instead
             if (line.TrimStart().StartsWith("#version")) continue;        // replaced by BuildHeader
             if (line.Trim() == "layout(column_major) buffer;") continue;  // no storage buffers are used
             // Block layout qualifiers are dead once the uniform block is unpacked into loose
@@ -73,7 +73,7 @@ internal static class GlslDowngrade
             // Needed only for the gl_BaseVertex that RewriteVertexBuiltins folds away.
             if (line.Trim() == "#extension GL_ARB_shader_draw_parameters : require") continue;
 
-            if (LocationQualifier.IsMatch(line))
+            if (s_locationQualifier.IsMatch(line))
             {
                 // Pre-130 GLSL has no location qualifiers at all.
                 if (dialect.LegacyIO)
@@ -95,7 +95,7 @@ internal static class GlslDowngrade
         for (int i = from + 1; i < lines.Count; i++)
         {
             string t = lines[i].Trim();
-            if (t.Length == 0 || LineDirective.IsMatch(lines[i])) continue;
+            if (t.Length == 0 || s_lineDirective.IsMatch(lines[i])) continue;
             return t;
         }
         return string.Empty;
@@ -218,7 +218,7 @@ internal static class GlslDowngrade
         List<string> samplers = [];
         foreach (string line in body.Split('\n'))
         {
-            Match m = SamplerDecl.Match(line);
+            Match m = s_samplerDecl.Match(line);
             if (m.Success) samplers.Add(m.Groups[1].Value);
         }
 
