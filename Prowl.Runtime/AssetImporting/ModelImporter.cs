@@ -263,6 +263,10 @@ public static class ModelImporter
 
     private static ModelImportResult PostProcess(ModelImportResult result, ModelImporterSettings settings)
     {
+        // Edge case for mixamo animations
+        if (result.Animations.Count == 1 && String.CompareOrdinal(result.Animations[0].Name, "mixamo.com") == 0)
+            result.Animations[0].Name = result.RootGO.Name;
+
         // Lightmap UV2 generation lives in the runtime import path so the built-in default models
         // (parsed via this importer at runtime) get it too, not just editor-imported models.
         if (settings.GenerateLightmapUVs)
